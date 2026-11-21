@@ -10,7 +10,7 @@ readTimeMin: 26
 tags: [redis, cache-aside, consistency, cache-stampede, cache-penetration, cache-avalanche, bloom-filter]
 updatedAt: 2026-11-13
 relatedQuestions: [q-redis-02, q-redis-16]
-relatedArticles: [system-design-caching, spring-data-redis-basics, redis-atomicity-lua, redis-production-incidents, redis-real-world-problems, redis-hot-key-big-key]
+relatedArticles: [system-design-caching, spring-data-redis-basics, redis-atomicity-lua, redis-production-incidents, redis-real-world-problems, redis-hot-key-big-key, system-design-probabilistic-structures]
 ---
 
 Thêm cache thì dễ, giữ cache đúng thì khó. Hai lỗi kinh điển của cache trên production là dữ liệu cũ nằm trong cache hàng giờ sau khi database đã đổi, và database sập ngay khoảnh khắc một key nóng hết hạn. Bài này đi sâu vào cách hai lỗi đó xảy ra với Redis và Spring Boot, cùng các kỹ thuật phòng chống đã được kiểm chứng; khái niệm cache tổng quát nằm ở bài System Design `system-design-caching`.

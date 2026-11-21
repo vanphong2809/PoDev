@@ -10,7 +10,7 @@ readTimeMin: 32
 tags: [kafka, replication, isr, high-watermark, leader-epoch, unclean-leader-election, kraft]
 updatedAt: 2026-11-13
 relatedQuestions: [q-kafka-24, q-kafka-25]
-relatedArticles: [kafka-fundamentals, kafka-producer-reliability, kafka-storage-retention, kafka-operations-tuning, kafka-production-incidents]
+relatedArticles: [kafka-fundamentals, kafka-producer-reliability, kafka-storage-retention, kafka-operations-tuning, kafka-production-incidents, system-design-consensus-leader-election]
 ---
 
 Mọi lời hứa về độ bền của Kafka (`acks=all` không mất dữ liệu, consumer không đọc được thứ sau này biến mất, chịu được mất một broker) đều dựa trên một giao thức sao chép khá đơn giản: follower kéo dữ liệu từ leader, leader theo dõi ai đang theo kịp. Sự đơn giản đó có những góc cạnh mà chỉ lộ ra trong sự cố: high watermark trễ một nhịp, ISR co lại âm thầm trước khi broker chết, follower phải cắt bỏ dữ liệu khi quay lại, controller phải quyết định giữa mất dữ liệu và ngừng phục vụ. Bài này đi qua giao thức đó từ đầu tới cuối, cùng tầng điều khiển KRaft đã thay hoàn toàn ZooKeeper từ Kafka 4.0.

@@ -10,7 +10,7 @@ readTimeMin: 32
 tags: [cap, pacelc, consistency, linearizability, eventual-consistency, quorum, crdt, read-your-writes]
 updatedAt: 2026-11-13
 relatedQuestions: [q-system-design-05, q-system-design-24, q-system-design-25]
-relatedArticles: [system-design-consistent-hashing, system-design-saga-outbox, system-design-interview-approach]
+relatedArticles: [system-design-consistent-hashing, system-design-saga-outbox, system-design-interview-approach, system-design-consensus-leader-election]
 ---
 
 "Hệ thống của bạn là CP hay AP?" là câu hỏi phỏng vấn kinh điển, và cũng là câu hay được trả lời sai nhất: "chọn hai trong ba" là cách hiểu phổ biến nhưng không đúng. CAP chỉ nói về một tình huống cụ thể (mạng bị chia cắt), và phần lớn thời gian hệ thống phải đánh đổi một thứ khác: độ trễ. Bài này giải thích CAP và PACELC theo đúng nghĩa, các mức nhất quán mà một hệ thống có thể hứa, và cách chọn mức phù hợp cho từng chức năng thay vì cho cả hệ thống.

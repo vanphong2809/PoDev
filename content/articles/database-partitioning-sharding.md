@@ -10,7 +10,7 @@ readTimeMin: 29
 tags: [partitioning, sharding, partition-pruning, shard-key, resharding, citus, postgresql]
 updatedAt: 2026-11-13
 relatedQuestions: [q-database-31, q-database-32]
-relatedArticles: [database-index-advanced, database-replication, database-sql-vs-nosql]
+relatedArticles: [database-index-advanced, database-replication, database-sql-vs-nosql, system-design-id-generation]
 ---
 
 Bảng `orders` tăng 3 triệu dòng mỗi ngày; sau hai năm nó có hơn 2 tỉ dòng, index không còn vừa RAM, VACUUM chạy hàng giờ, xoá dữ liệu cũ làm database ì ạch cả đêm. Đến một lúc nào đó, cả một máy primary cũng không gánh nổi lượng ghi. **Partitioning** chia một bảng lớn thành nhiều bảng nhỏ trong cùng database; **sharding** chia dữ liệu ra nhiều máy database. Hai kỹ thuật nghe giống nhau nhưng giải quyết hai vấn đề khác nhau và có cái giá rất khác nhau. Senior+ phải biết khi nào cần cái nào, và quan trọng hơn: khi nào **chưa** cần.

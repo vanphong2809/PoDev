@@ -10,7 +10,7 @@ readTimeMin: 31
 tags: [kafka, event-design, schema-registry, avro, protobuf, schema-evolution, compatibility]
 updatedAt: 2026-11-13
 relatedQuestions: [q-kafka-27, q-kafka-35]
-relatedArticles: [spring-kafka-basics, kafka-partitioning-ordering, kafka-outbox-cdc, kafka-real-world-problems, kafka-production-incidents]
+relatedArticles: [spring-kafka-basics, kafka-partitioning-ordering, kafka-outbox-cdc, kafka-real-world-problems, kafka-production-incidents, system-design-event-sourcing-cqrs]
 ---
 
 Một topic Kafka là một **hợp đồng** giữa đội phát sự kiện và mọi đội đọc nó, kể cả những đội chưa tồn tại lúc topic được tạo. Khác với API REST, nơi phiên bản cũ và mới có thể chạy song song trên hai đường dẫn, dữ liệu trong topic **ở lại**: consumer sẽ đọc cả sự kiện ghi tuần trước bằng schema cũ lẫn sự kiện ghi hôm nay bằng schema mới. Một lần đổi tên field "cho đẹp" có thể làm năm service chết cùng lúc lúc 2 giờ sáng. Bài này đi qua hai nửa của hợp đồng đó: nội dung (event nên chứa gì) và hình thức (schema được kiểm tra và tiến hoá thế nào).

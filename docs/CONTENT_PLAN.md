@@ -233,7 +233,7 @@ Spring là phần hỏi nhiều nhất trong phỏng vấn Java backend nhưng S
 | spring *(mới)* | 12 | 0 | 0 | 12 | 12 | 30 (xong) | 50 (xong) |
 | design-pattern | 28 | 0 | 1 | 27 | 28 | 61 (xong) | 50 (xong) |
 | solid-clean | 11 | 0 | 1 | 10 | 11 | 30 (xong) | 50 (xong) |
-| system-design | 14 | 0 | 1 | 13 | 14 | 34 (xong) | 50 (xong) |
+| system-design | 24 | 0 | 1 | 23 | 24 | 44 (xong) | 50 (xong) |
 | security | 14 | 0 | 1 | 13 | 14 | 34 (xong) | 50 (xong) |
 | kafka | 15 | 0 | 1 | 14 | 15 | 36 (xong) | 50 (xong) |
 | redis | 16 | 0 | 2 | 14 | 16 | 38 (xong) | 50 (xong) |
@@ -242,7 +242,7 @@ Spring là phần hỏi nhiều nhất trong phỏng vấn Java backend nhưng S
 | aws | 15 | 0 | 1 | 14 | 15 | 36 (xong) | 50 (xong) |
 | devops *(mới)* | 15 | 0 | 0 | 15 | 15 | 36 (xong) | 50 (xong) |
 | ai *(mới, mục 28)* | 18 | 0 | 0 | 18 | 18 | 42 | 0 → 50 |
-| **Tổng** | **203** | **2** | **11** | **190** | **203** | **480 / 480** | **600 / 650** |
+| **Tổng** | **213** | **2** | **11** | **200** | **213** | **490 / 490** | **600 / 650** |
 
 > Cột **Trắc nghiệm**: bộ 50 câu trắc nghiệm mỗi chủ đề (chi tiết ở mục 27). "50 (xong)" = đã viết, nhập vào web và kiểm tra; "0 → 50" = chưa làm. Tổng: số câu đã xong / mục tiêu 12 chủ đề × 50.
 
@@ -1039,6 +1039,27 @@ Ký hiệu: 🆕 viết mới · ♻️ viết lại.
 - Sau khi viết xong: chạy validator, chép nội dung vào container backend, kiểm tra hiển thị sơ đồ trên web. Mobile làm sau khi hoàn thành web.
 
 **Kết quả (2026-11-13):** đã viết 14 bài (13 bài mới, viết lại `distributed-rate-limiter` giữ slug và id), mỗi bài có mục 3 và mục 4 đạt mức tối thiểu theo level và 2–3 sơ đồ động; 34 câu hỏi (rà soát và gắn bài cho 6 câu cũ, thêm 28 câu); thêm hạn mức `system-design` vào validator; validator 0 lỗi, không còn cảnh báo cho chủ đề này; đã deploy web. Ghi chú: các bài nấc nền (`basic`) dài khoảng 4.700–5.000 từ, vượt nhẹ mức tham khảo 4.000 từ do yêu cầu mục 3–4 chi tiết. Mobile làm sau.
+
+### 20.4 Mở rộng 10 bài (2026-11-22)
+
+Theo yêu cầu: thêm 10 bài System Design không trùng các bài đã có (kể cả bài ở chủ đề Database, Redis, Kafka, Spring), phân bố 2 cơ bản, 3 trung cấp, 3 nâng cao, 2 chuyên gia. **Riêng đợt này không bắt buộc theo khung mục 1.1–1.5 của `ARTICLE_WRITING_RULES.md`**: mỗi bài tự chọn cấu trúc hợp với nội dung và cấp độ (case study đi theo trình tự phỏng vấn: yêu cầu, ước lượng, kiến trúc, đi sâu, sự cố). Vẫn giữ ràng buộc của validator: lead, `## N.` đánh số, `## Key takeaways` cuối bài, callout `:::interview`.
+
+| # | slug | Nội dung | level | Câu hỏi |
+|---|---|---|---|---|
+| 5.1 | `system-design-api-design` | API là hợp đồng (Hyrum's Law), tài nguyên và ngữ nghĩa HTTP, quy ước dữ liệu, phân trang offset và cursor, RFC 9457 Problem Details, job resource, tiến hoá và versioning | basic | 35 |
+| 5.2 | `system-design-webhooks` | Webhook thay polling, outbox, thử lại có backoff, cô lập endpoint, ký HMAC và chống phát lại, chặn SSRF, phía nhận chống trùng | basic | 36 |
+| 5.3 | `system-design-id-generation` | Auto-increment, UUIDv4, UUIDv7, Snowflake (đồng hồ chạy lùi, lease worker id), cấp phát theo dải | intermediate | 37 |
+| 5.4 | `system-design-probabilistic-structures` | Bloom filter, HyperLogLog, Count-Min Sketch và top-K, cách chọn kích thước, gộp sketch giữa nhiều instance | intermediate | 38 |
+| 5.5 | `system-design-notification-system` | Case study thông báo đa kênh: ưu tiên tách hàng đợi, chống trùng, preference, quiet hours, lỗi nhà cung cấp | intermediate | 39 |
+| 5.6 | `system-design-consensus-leader-election` | Quorum, Raft, kích thước cụm, lease và fencing token, row lease trên PostgreSQL, Kubernetes Lease | advanced | 40 |
+| 5.7 | `system-design-news-feed` | Case study feed: fan-out on write/read, mô hình lai cho celebrity, timeline Redis, phân trang, xếp hạng, lọc lúc đọc | advanced | 41 |
+| 5.8 | `system-design-event-sourcing-cqrs` | Event store trên PostgreSQL, ghi có kiểm tra phiên bản, snapshot, projection và checkpoint, tiến hoá schema, crypto-shredding | advanced | 42 |
+| 5.9 | `system-design-payment-ledger` | Case study sổ cái bút toán kép, giữ tiền, account nóng, máy trạng thái PSP có UNKNOWN, đối soát ba lớp | expert | 43 |
+| 5.10 | `system-design-ride-hailing` | Case study gọi xe: geohash, quadtree, S2, H3, location service trạng thái mềm, ghép theo ETA, CAS lời mời, ghép theo lô | expert | 44 |
+
+Chủ đề realtime (polling, SSE, WebSocket) được cân nhắc nhưng bỏ vì trùng bài `spring-realtime-sse-websocket`; thay bằng bài webhook.
+
+**Hạn mức mới:** 44 câu = 11 Junior + 14 Middle + 12 Senior + 7 Senior+ (thêm `q-system-design-35` → `44`, mỗi bài một câu); đã cập nhật `TOPIC_LEVEL_QUOTA` trong validator. Các bài cũ liên quan được thêm liên kết ngược trong `relatedArticles`. Trắc nghiệm giữ nguyên 50 câu.
 
 ---
 

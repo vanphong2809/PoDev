@@ -10,7 +10,7 @@ readTimeMin: 24
 tags: [synchronous, asynchronous, rest, grpc, message-queue, timeout, deadline]
 updatedAt: 2026-11-13
 relatedQuestions: [q-system-design-13, q-system-design-14]
-relatedArticles: [system-design-fundamentals, system-design-message-queues, system-design-resilience, system-design-idempotency, system-design-observability]
+relatedArticles: [system-design-fundamentals, system-design-message-queues, system-design-resilience, system-design-idempotency, system-design-observability, system-design-api-design]
 ---
 
 Khi hệ thống tách thành nhiều service, mỗi chức năng trở thành một chuỗi lời gọi qua mạng. Đặt hàng ở ShopNow gọi tồn kho, thanh toán, vận chuyển, khuyến mãi; một service chậm ba giây là cả trang đặt hàng chậm ba giây, và một lời gọi không có timeout có thể giữ một thread mãi mãi. Bài này giải thích hai cách service giao tiếp, cái giá của mỗi cách, và quy tắc đơn giản nhất mà nhiều hệ thống vẫn quên: mọi lời gọi qua mạng phải có thời hạn.

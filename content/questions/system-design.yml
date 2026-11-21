@@ -1295,3 +1295,325 @@ questions:
       - "Giữ chỗ không có hạn nên hàng bị khoá tới hết sự kiện."
       - "Chuyển trạng thái không điều kiện, thanh toán và hết hạn cùng thắng."
       - "Giải phóng trong database mà quên trả suất về Redis."
+
+  - id: q-system-design-35
+    title: "Thiết kế API danh sách đơn hàng: phân trang, định dạng lỗi và tiến hoá thế nào để không phá client?"
+    subtopic: "API design"
+    level: basic
+    frequent: true
+    tags: [api-design, pagination, cursor, problem-details, versioning]
+    estimatedSeconds: 180
+    article: art-system-design-api-design
+    short: |
+      Tài nguyên là danh từ (`GET /v1/orders`), method đúng ngữ nghĩa, status code nhất quán (4xx lỗi client, 5xx và 429 thử lại được). Danh sách dài và thay đổi liên tục dùng **cursor** theo `(createdAt, id)` thay vì offset. Lỗi trả theo **RFC 9457 Problem Details** có `code` ổn định. Tiến hoá bằng thay đổi tương thích (chỉ thêm trường, client bỏ qua trường lạ); phiên bản lớn chỉ khi buộc phá.
+    detail: |
+      **Vì sao cursor:** offset (`?page=500`) bắt database đọc rồi bỏ hàng nghìn dòng, càng về sau càng chậm; đơn mới chèn vào đầu làm trang sau lặp phần tử. Cursor là chuỗi mờ mã hoá `(createdAt, id)` của phần tử cuối; truy vấn `WHERE (created_at, id) < (?, ?) ORDER BY created_at DESC, id DESC LIMIT n+1` nhảy thẳng tới vị trí nhờ index, lấy dư một dòng để biết còn trang sau. Chặn `limit` tối đa (ví dụ 100).
+
+      **Quy ước dữ liệu chốt từ đầu:** id là chuỗi (JavaScript chỉ chính xác tới 2^53), tiền là số nguyên ở đơn vị nhỏ nhất kèm mã tiền tệ, thời gian ISO 8601 UTC, enum là chuỗi và client chịu được giá trị lạ.
+
+      **Lỗi:** `application/problem+json` với `type`, `title`, `status`, `detail` và trường mở rộng `code`, `traceId`. Client phân nhánh theo `type`/`code`, không theo câu chữ. Lỗi 5xx không lộ stack trace.
+
+      **Tiến hoá:**
+
+      | Tương thích | Không tương thích |
+      |---|---|
+      | Thêm endpoint, thêm trường response | Đổi tên, xoá trường, đổi kiểu |
+      | Thêm tham số tuỳ chọn có mặc định giữ hành vi cũ | Thêm tham số bắt buộc, đổi ý nghĩa |
+
+      Khi buộc phá: `/v2`, chạy song song, header `Deprecation`/`Sunset`, đo lượng gọi bản cũ theo client trước khi tắt. Thao tác `POST` quan trọng nhận idempotency key.
+    code: null
+    followups:
+      - "Vì sao không nên trả tổng số dòng (`total`) cho danh sách lớn?"
+      - "Đối tác cần đồng bộ toàn bộ đơn mỗi đêm thì API nên hỗ trợ thế nào?"
+      - "Versioning trong URL và trong header khác nhau ra sao?"
+    pitfalls:
+      - "Trả 200 kèm `success: false` cho mọi lỗi."
+      - "Danh sách không phân trang hoặc dùng offset cho feed thay đổi liên tục."
+      - "Dùng số thực cho tiền, id 64 bit dạng số trong JSON."
+
+  - id: q-system-design-36
+    title: "Thiết kế tính năng webhook cho đối tác: gửi đáng tin và nhận an toàn thế nào?"
+    subtopic: "Integration"
+    level: basic
+    frequent: false
+    tags: [webhook, retry, hmac-signature, idempotency, ssrf]
+    estimatedSeconds: 180
+    article: art-system-design-webhooks
+    short: |
+      Đối tác đăng ký URL và loại sự kiện, nhận signing secret riêng. Event ghi qua **outbox** cùng transaction nghiệp vụ; worker gửi `POST` có chữ ký **HMAC** trên timestamp và body, timeout ngắn, thử lại theo **backoff có jitter** trong vài ngày. Vì thử lại nên giao nhận là **at-least-once**: mỗi event có id để bên nhận chống trùng. Cô lập từng endpoint và chặn **SSRF**.
+    detail: |
+      **Phía gửi:**
+      - Không gọi webhook trong request tạo đơn: đối tác chậm làm khách chờ, transaction rollback sau khi đã gửi thì đối tác nhận đơn không tồn tại. Dùng outbox.
+      - Lịch thử lại tăng dần (1 phút, 5 phút, 30 phút, 2 giờ... tới khoảng 3 ngày), cộng ngẫu nhiên; hết lịch thì `FAILED` với nút gửi lại.
+      - Giới hạn đồng thời theo endpoint để một đối tác treo không làm tắc tất cả; tự tắt endpoint lỗi liên tục nhiều ngày và báo đối tác.
+      - Cung cấp API liệt kê event theo cursor làm lưới an toàn khi đối tác lỡ event.
+
+      **Bảo mật:** chữ ký `HMAC_SHA256(secret, timestamp + "." + rawBody)`; bên nhận từ chối request lệch quá vài phút để chống phát lại; hỗ trợ hai secret cùng lúc khi xoay vòng. URL do người ngoài nhập nên phải phân giải DNS và chặn IP nội bộ, loopback, link-local (`169.254.169.254`) **ngay trước mỗi lần gửi**, không theo redirect, không trả nội dung response cho người dùng.
+
+      **Phía nhận:** kiểm tra chữ ký trên byte thô (parse rồi serialize lại sẽ lệch), so sánh thời gian hằng, lưu event với unique `event_id` rồi trả 2xx ngay, xử lý bất đồng bộ. Không phụ thuộc thứ tự tới: dùng event tối giản (chỉ id, gọi API lấy trạng thái hiện tại) hoặc so `createdAt`.
+    code: null
+    followups:
+      - "Event đầy đủ (fat) và event tối giản (thin) khác nhau thế nào? Khi nào chọn cái nào?"
+      - "Hệ thống gửi ngừng 2 giờ rồi khởi động lại: làm sao không làm sập đối tác nhỏ?"
+      - "Vì sao phải kiểm tra IP đích lúc gửi chứ không chỉ lúc đăng ký?"
+    pitfalls:
+      - "Hứa exactly-once cho webhook."
+      - "Xử lý nặng trong handler nhận khiến bên gửi timeout và gửi lại."
+      - "Không ký request hoặc tạm tắt kiểm tra chữ ký vì không khớp."
+
+  - id: q-system-design-37
+    title: "Sinh id duy nhất cho hệ thống nhiều instance và nhiều shard: UUID, UUIDv7, Snowflake hay cấp phát theo dải?"
+    subtopic: "ID generation"
+    level: intermediate
+    frequent: true
+    tags: [id-generation, uuidv7, snowflake, clock-skew, sharding]
+    estimatedSeconds: 200
+    article: art-system-design-id-generation
+    short: |
+      Chọn theo yêu cầu: 64 hay 128 bit, có cần sắp theo thời gian, có cần khó đoán, sinh ở client không. **UUIDv4** ngẫu nhiên làm insert rơi khắp B-Tree; **UUIDv7** (RFC 9562) sắp theo thời gian, sinh ở đâu cũng được, là mặc định tốt. **Snowflake** gói vào 64 bit nhưng phụ thuộc đồng hồ và cấp worker id. **Cấp phát theo dải** không phụ thuộc đồng hồ nhưng không tăng dần toàn cục.
+    detail: |
+      | | UUIDv4 | UUIDv7 | Snowflake | Dải (segment) |
+      |---|---|---|---|---|
+      | Kích thước | 128 bit | 128 bit | 64 bit | 64 bit |
+      | Phối hợp | Không | Không | Cấp worker id | Mỗi dải |
+      | Sắp theo thời gian | Không | Gần đúng | Gần đúng | Từng instance |
+      | Phụ thuộc đồng hồ | Không | Ít | Nhiều | Không |
+
+      **Snowflake:** 41 bit mili giây từ epoch riêng (khoảng 69 năm), 10 bit worker (1.024), 12 bit sequence (4.096 id/ms/worker). Hai rủi ro phải tự nêu:
+      - **Đồng hồ chạy lùi** (NTP chỉnh, VM di chuyển): lùi ít thì chờ tới mốc cũ, lùi nhiều thì từ chối sinh; lưu mốc lớn nhất đã dùng để không sinh trùng sau khi khởi động lại.
+      - **Hai tiến trình cùng worker id**: trên Kubernetes cấp bằng lease (`UPDATE ... FOR UPDATE SKIP LOCKED` trên bảng lease, gia hạn định kỳ), mất lease thì ngừng sinh; chỉ giành lại sau khi hết hạn cộng khoảng đệm.
+
+      **Dải:** `UPDATE id_segment SET max_id = max_id + step RETURNING max_id`, phát trong bộ nhớ, xin trước dải kế khi còn 10–20%.
+
+      Lưới an toàn: ràng buộc unique ở database, id 64 bit gửi dạng chuỗi trong JSON, không dùng id phân tán để suy thứ tự nhân quả. Id công khai nên tách khỏi id nội bộ nếu id nội bộ đoán được.
+    code: null
+    followups:
+      - "Vì sao UUIDv4 làm khoá chính bảng lớn lại chậm insert?"
+      - "Cấp worker id cho pod Kubernetes thế nào để không trùng?"
+      - "Id 64 bit gửi xuống trình duyệt gặp vấn đề gì?"
+    pitfalls:
+      - "Một service trung tâm cấp từng id qua mạng mà không thấy điểm nghẽn."
+      - "Không biết Snowflake sinh trùng khi đồng hồ chạy lùi."
+      - "Dùng id tự tăng làm id công khai, lộ số lượng và mở đường dò tài nguyên."
+
+  - id: q-system-design-38
+    title: "Bloom filter, HyperLogLog và Count-Min Sketch giải quyết bài toán gì? Sai số của chúng ra sao?"
+    subtopic: "Probabilistic data structures"
+    level: intermediate
+    frequent: false
+    tags: [bloom-filter, hyperloglog, count-min-sketch, top-k, cardinality]
+    estimatedSeconds: 200
+    article: art-system-design-probabilistic-structures
+    short: |
+      Ba cấu trúc đổi sai số nhỏ có giới hạn lấy bộ nhớ nhỏ hơn hàng nghìn lần. **Bloom filter** trả lời "có trong tập không": chỉ có false positive. **HyperLogLog** đếm số phần tử khác nhau với khoảng 12 KB, sai số khoảng 0,81%. **Count-Min Sketch** ước lượng tần suất, chỉ đếm dư, dùng cho heavy hitter và top-K. Không dùng cho tiền hay quyết định cứng.
+    detail: |
+      **Bloom filter:** mảng m bit, k hàm băm. Thêm: bật k bit. Kiểm tra: có bit 0 thì chắc chắn chưa có; tất cả bằng 1 thì có thể có. 1% nhầm cần khoảng 9,6 bit mỗi phần tử (10 triệu phần tử ≈ 12 MB), k = 7. Không xoá được (tắt bit sinh false negative): dựng lại định kỳ, xoay vòng theo ngày, hoặc counting Bloom/Cuckoo filter. Dùng: tránh đọc đĩa trong LSM-tree, chặn cache penetration, loại URL đã crawl, loại bài đã xem.
+
+      **HyperLogLog:** băm phần tử, đếm số bit 0 đầu dài nhất trong m register; sai số `1,04/√m`. Redis dùng 16.384 register (12 KB, 0,81%). **Gộp được** (max từng register = hợp hai tập): khách khác nhau cả tuần = gộp 7 HLL ngày. Tính **giao** rất kém vì sai số cộng dồn.
+
+      **Count-Min Sketch:** bảng d × w bộ đếm; ghi tăng d ô, đọc lấy min. `w = e/ε`, `d = ln(1/δ)`; sai số dư tối đa ε·N với N là **tổng** lượt ghi, nên đúng cho phần tử phổ biến, vô nghĩa cho phần tử hiếm. Top-K: kèm min-heap K phần tử. Cửa sổ thời gian: một sketch mỗi phút rồi cộng.
+
+      **Phân tán:** mỗi instance giữ sketch cục bộ, định kỳ gửi về gộp; điều kiện là cùng kích thước và cùng hạt giống băm.
+    code: null
+    followups:
+      - "Thiết kế top 10 từ khoá thịnh hành trong 5 phút từ 30 instance search."
+      - "Vì sao không xoá được phần tử khỏi Bloom filter chuẩn?"
+      - "Vì sao không nên tính 'khách xem cả A và B' bằng HyperLogLog?"
+    pitfalls:
+      - "Dùng Bloom filter để quyết định từ chối khách (false positive thành khiếu nại)."
+      - "Không nói được sai số kiểu gì (dư hay thiếu, tương đối hay theo tổng)."
+      - "Gộp sketch khác cấu hình hoặc khác hạt giống băm."
+
+  - id: q-system-design-39
+    title: "Thiết kế hệ thống gửi thông báo (push, email, SMS) cho ứng dụng 20 triệu người dùng."
+    subtopic: "Case study"
+    level: intermediate
+    frequent: true
+    tags: [notification, priority-queue, deduplication, push-notification, case-study]
+    estimatedSeconds: 240
+    article: art-system-design-notification-system
+    short: |
+      Dịch vụ tập trung: ingest (idempotency theo dedup key) → planner (template, tuỳ chọn người dùng, quiet hours, giới hạn tần suất) → **hàng đợi theo kênh và mức ưu tiên** → worker → nhà cung cấp (APNs, FCM, email, SMS) → webhook trạng thái. Tách hàng đợi, worker và hạn mức để **OTP không bao giờ xếp sau quảng cáo**. Giao nhận at-least-once nên chống trùng nhiều lớp; phân loại lỗi nhà cung cấp.
+    detail: |
+      **Ước lượng** cho thấy điểm mấu chốt: giao dịch khoảng 350 tin/giây, nhưng một chiến dịch 50 triệu tin trong 1 giờ là khoảng 14.000 tin/giây, gấp 40 lần. Chung hàng đợi thì OTP chắc chắn bị kẹt.
+
+      **Ưu tiên:** hàng đợi vật lý riêng (`critical`, `transactional`, `bulk`), worker riêng, worker bulk có giới hạn tốc độ dưới hạn mức nhà cung cấp để chừa phần cho critical (bulkhead ở mức hàng đợi).
+
+      **Chống trùng:** dedup key ở ingest (`order-shipped:ord_123`); worker giành delivery nguyên tử (`SET delivery:{id} NX EX`) trước khi gửi; `apns-collapse-id`/`collapse_key` cho push. Vẫn còn khoảng hở (gửi xong, chết trước khi ghi trạng thái) nên trùng chỉ giảm về mức hiếm.
+
+      **Lỗi nhà cung cấp:**
+      | Loại | Xử lý |
+      |---|---|
+      | Timeout, 5xx, 429 | Thử lại có backoff, tôn trọng `Retry-After` |
+      | Token chết (APNs 410 `Unregistered`, FCM `UNREGISTERED`) | Vô hiệu hoá token, không thử lại |
+      | Payload sai | Dead letter, báo đội sở hữu template |
+      | Nhà cung cấp sập | Circuit breaker, chuyển nhà cung cấp dự phòng (SMS) |
+
+      **Lọc trước khi gửi:** preference (OTP không cho tắt), quiet hours theo múi giờ khách (hoãn, không huỷ), frequency cap, digest. **Vận hành:** time-to-send p99 theo ưu tiên, lag hàng đợi, chi phí SMS theo giờ (phát hiện SMS pumping), uy tín email (SPF, DKIM, DMARC).
+    code: null
+    followups:
+      - "Gửi 50 triệu tin trong một giờ: planner có thành điểm nghẽn không?"
+      - "Chuyển sang nhà cung cấp SMS dự phòng khi bên chính timeout có rủi ro gì?"
+      - "Lưu trạng thái 80 triệu bản ghi mỗi ngày ở đâu?"
+    pitfalls:
+      - "Một hàng đợi chung với trường priority trong message."
+      - "Thử lại mọi lỗi giống nhau, kể cả token đã chết."
+      - "Quên tuỳ chọn người dùng và quiet hours."
+
+  - id: q-system-design-40
+    title: "Làm sao đảm bảo chỉ một instance làm việc độc quyền (leader) mà không bị split brain?"
+    subtopic: "Consensus"
+    level: advanced
+    frequent: true
+    tags: [leader-election, consensus, raft, lease, fencing-token]
+    estimatedSeconds: 240
+    article: art-system-design-consensus-leader-election
+    short: |
+      Dùng **lease** có thời hạn trên một kho có đồng thuận hoặc nguyên tử (etcd, ZooKeeper, Kubernetes Lease, hoặc row lease trên database dùng `now()` của database); leader gia hạn định kỳ và tự dừng khi quá hạn gia hạn, có vùng đệm trước khi người khác giành được. Lease một mình không đủ vì GC dừng hay mạng trễ chen giữa kiểm tra và ghi: cần **fencing token** tăng dần, kiểm tra ở nơi ghi.
+    detail: |
+      **Consensus và quorum:** cụm N node quyết định khi đa số ⌊N/2⌋+1 đồng ý; hai đa số luôn giao nhau nên không có hai quyết định mâu thuẫn. 3 node chịu 1 lỗi, 5 node chịu 2; số chẵn không giúp gì. Trải đều trên 3 AZ.
+
+      **Raft tóm tắt:** follower không nghe heartbeat quá election timeout (ngẫu nhiên, ví dụ 150–300 ms) thì tăng term, ứng cử; mỗi node bỏ một phiếu mỗi term, chỉ bầu cho candidate có log ít nhất mới bằng mình; được đa số thì làm leader. Ghi: leader thêm vào log, nhân bản, commit khi đa số đã ghi bền, tốn một vòng mạng và fsync mỗi lần.
+
+      **Vì sao lease không đủ:** A giữ lease 15 giây, GC dừng 20 giây, lease hết hạn, B giành và ghi; A tỉnh lại ghi đè. Không kiểm tra lại nào đóng được khoảng hở giữa "kiểm tra" và "ghi".
+
+      **Fencing token:** mỗi lần giành quyền nhận số tăng dần; lệnh ghi kèm token; tài nguyên từ chối token nhỏ hơn token lớn nhất đã thấy, ví dụ `UPDATE run_guard SET last_token = ? WHERE last_token <= ?` trong cùng transaction với dữ liệu nghiệp vụ.
+
+      **Thời gian:** Kubernetes dùng lease 15 s, gia hạn trong 10 s, thử lại mỗi 2 s; leader dừng trước khi người khác có thể bắt đầu. Dùng đồng hồ đơn điệu (`System.nanoTime`) để đo cục bộ.
+
+      **Trước khi bầu leader:** việc idempotent thì khoá đơn giản là đủ; chia được theo khoá thì partition thay vì một leader.
+    code: null
+    followups:
+      - "Vì sao cụm etcd không nên trải qua nhiều region xa nhau?"
+      - "Redis `SET NX` có dùng được cho leader election không? Khi nào?"
+      - "Tài nguyên không kiểm tra được token (API bên thứ ba) thì sao?"
+    pitfalls:
+      - "Tin rằng TTL ngắn giải quyết được split brain."
+      - "Cụm 2 hoặc 4 node 'cho dự phòng'."
+      - "Chỉ kiểm tra quyền lúc bắt đầu một việc dài."
+
+  - id: q-system-design-41
+    title: "Thiết kế news feed: fan-out khi ghi hay khi đọc? Xử lý tài khoản có hàng chục triệu follower thế nào?"
+    subtopic: "Case study"
+    level: advanced
+    frequent: true
+    tags: [news-feed, fan-out, celebrity-problem, timeline, case-study]
+    estimatedSeconds: 270
+    article: art-system-design-news-feed
+    short: |
+      **Push** (fan-out on write) chèn id bài vào timeline của mọi follower khi đăng: đọc rẻ, ghi tỉ lệ với số follower. **Pull** gom bài lúc đọc: ghi rẻ, đọc tỉ lệ với số người follow. Thực tế dùng **lai**: push cho tác giả thường, pull cho tài khoản vượt ngưỡng follower, trộn lúc đọc. Timeline chỉ chứa id, có trần, dựng lại được; quyền và chặn lọc lúc đọc.
+    detail: |
+      **Ước lượng:** 100 triệu DAU × 10 lượt mở = khoảng 11.600 lượt đọc/giây; 10 triệu bài/ngày × 200 follower = 2 tỉ lượt chèn/ngày nếu push. Tỉ lệ đọc/ghi khoảng 100 lần, nên ưu tiên đọc rẻ, nhưng tài khoản 50 triệu follower biến một bài thành 50 triệu lượt chèn.
+
+      **Thiết kế:**
+      - Timeline: Redis sorted set, member là `post_id`, score là thời gian, giữ khoảng 800 mục (`ZREMRANGEBYRANK`). Là dữ liệu dẫn xuất từ `posts` và `follows`.
+      - Fan-out worker đọc follower theo lô, pipeline lệnh, **chỉ cho người hoạt động gần đây**; timeline của người quay lại được dựng bằng pull.
+      - Lai: tác giả trên ngưỡng (ví dụ 100.000 follower) không fan-out; lúc đọc lấy thêm bài gần đây của các celebrity người dùng follow (cache nhân bản), loại trùng, trộn.
+      - Phân trang bằng cursor `(score, post_id)`; feed xếp hạng thì xếp một lô mỗi phiên rồi phân trang trên lô.
+      - Xếp hạng: candidate generation → scoring → re-rank (đa dạng hoá, loại bài đã xem bằng Bloom filter).
+
+      **Xoá, chặn, riêng tư, unfollow:** lọc lúc đọc theo trạng thái hiện tại; timeline chỉ là gợi ý ứng viên. Đọc dư để bù bài bị lọc.
+
+      **Bộ đếm like** của bài nóng: chia nhỏ bộ đếm hoặc gộp ghi vài giây. **Vận hành:** độ trễ fan-out theo kích thước tác giả, lag topic, tỉ lệ timeline miss.
+    code: null
+    followups:
+      - "Một tài khoản vượt ngưỡng celebrity giữa chừng thì xử lý bài cũ và bài mới ra sao?"
+      - "Node Redis chứa timeline chết: dựng lại thế nào mà không quá tải database?"
+      - "Vì sao lưu id bài chứ không lưu nội dung trong timeline?"
+    pitfalls:
+      - "Một câu JOIN cho mỗi lần mở feed."
+      - "Push cho mọi tác giả mà không nhắc celebrity."
+      - "Chỉ lọc chặn và quyền riêng tư lúc fan-out."
+
+  - id: q-system-design-42
+    title: "Event sourcing và CQRS là gì? Ghi đồng thời, read model trễ và tiến hoá schema event xử lý thế nào?"
+    subtopic: "Event sourcing"
+    level: advanced
+    frequent: false
+    tags: [event-sourcing, cqrs, projection, optimistic-concurrency, snapshot]
+    estimatedSeconds: 240
+    article: art-system-design-event-sourcing-cqrs
+    short: |
+      **CQRS** tách mô hình ghi khỏi mô hình đọc; **event sourcing** lưu chuỗi event không đổi làm nguồn sự thật, trạng thái là kết quả phát lại. Ghi đồng thời chặn bằng kiểm tra phiên bản (unique `stream_id, version`). Read model do projection dựng nên luôn trễ; quyết định nghiệp vụ phải ở phía ghi. Chỉ dùng cho bounded context cần lịch sử và kiểm toán.
+    detail: |
+      **Phía ghi:** đọc stream (hoặc snapshot + event sau nó), phát lại thành aggregate, `decide` kiểm tra luật và sinh event, ghi với điều kiện phiên bản vẫn như lúc đọc. Event store tối giản trên PostgreSQL: bảng `events(global_position bigserial, stream_id, version, type, payload jsonb, metadata)` với `UNIQUE(stream_id, version)`; hai command cùng ghi v5 thì một bên vi phạm unique, đọc lại và thử lại. `apply` không kiểm tra luật vì event là sự thật đã xảy ra. Snapshot chỉ là tối ưu; stream quá dài thì "đóng sổ" theo kỳ.
+
+      **Phía đọc:** projection đọc theo `global_position` từ checkpoint, cập nhật read model, lưu checkpoint cùng transaction (hoặc cập nhật idempotent). Bẫy: `bigserial` cấp số lúc insert, không phải lúc commit, nên projection có thể bỏ qua event commit muộn; chừa khoảng an toàn hoặc dựa vào transaction cũ nhất đang mở.
+
+      **Read model trễ:** trả kết quả từ phía ghi trong response; hoặc lệnh ghi trả position, truy vấn sau chờ projection vượt qua position đó (read-your-writes). Không kiểm tra số dư trên read model.
+
+      **Tiến hoá:** event không sửa được; thêm trường tuỳ chọn, upcasting khi đọc, hoặc loại event mới. Dựng lại read model bằng projection mới chạy song song từ đầu; bộ xử lý tác dụng phụ (gửi email) không chạy lại. Dữ liệu cá nhân: để ngoài event hoặc crypto-shredding.
+
+      Kafka hợp làm kênh phân phối event, không hợp làm event store phía ghi vì thiếu ghi có điều kiện theo stream.
+    code: null
+    followups:
+      - "Khi nào CQRS không cần event sourcing?"
+      - "Projection bỏ sót event dù có trong bảng: nguyên nhân và cách sửa?"
+      - "Aggregate nhận hàng trăm command mỗi giây gây xung đột phiên bản liên tục thì làm gì?"
+    pitfalls:
+      - "Đồng nhất event sourcing với 'dùng Kafka'."
+      - "Kiểm tra luật nghiệp vụ trên read model."
+      - "Đề xuất event sourcing cho mọi service."
+
+  - id: q-system-design-43
+    title: "Thiết kế ví điện tử và thanh toán: làm sao không tạo ra hay làm mất tiền khi có retry, timeout và crash?"
+    subtopic: "Case study"
+    level: expert
+    frequent: true
+    tags: [payment, ledger, double-entry, reconciliation, idempotency]
+    estimatedSeconds: 300
+    article: art-system-design-payment-ledger
+    short: |
+      **Sổ cái bút toán kép** bất biến: mọi thay đổi là một entry có tổng posting bằng 0, ghi trong một transaction, sai thì đảo ngược chứ không sửa; tiền là số nguyên. Chặn chi vượt bằng cập nhật có điều kiện, khoá account theo thứ tự id. Với cổng thanh toán: timeout là **UNKNOWN** chứ không phải thất bại, idempotency key lưu bền dùng lại khi retry. **Đối soát** hằng ngày là lưới an toàn.
+    detail: |
+      **Sổ cái:** `ledger_account` (cả account đại diện bên ngoài như tiền đang ở PSP, ngân hàng), `journal_entry` (unique `idempotency_key`), `posting` (số có dấu, `bigint` đơn vị nhỏ nhất). Thanh toán 500.000 phí 2,5%: ví khách −500.000, ví cửa hàng +487.500, doanh thu phí +12.500. Bất biến kiểm tra bằng máy: tổng mọi posting theo loại tiền bằng 0. Giữ tiền là chuyển sang account `hold`, capture hoặc giải phóng sau.
+
+      **Đồng thời:** `UPDATE ... SET balance = balance - ? WHERE id = ? AND balance >= ?` hoặc `FOR UPDATE` theo id tăng dần (tránh deadlock). **Account nóng** (doanh thu phí, cửa hàng lớn) tạo hàng đợi khoá trên một dòng: không cập nhật balance cache cho account chỉ nhận tiền, chia account con, hoặc gộp lô.
+
+      **PSP:** máy trạng thái `CREATED → PENDING → SUCCEEDED | FAILED | UNKNOWN`. Ghi payment và outbox trước khi gọi; timeout thì `UNKNOWN`, đơn chờ, job truy vấn PSP bằng cùng idempotency key; chỉ ghi sổ khi có bằng chứng thành công. Webhook có thể trùng, sai thứ tự, mất: xác thực chữ ký, idempotent, không dựa duy nhất vào nó.
+
+      **Đối soát ba lớp:** sổ cái với file giao dịch PSP, PSP với sao kê ngân hàng, số dư account bên ngoài với thực tế. Phân loại break (có ở PSP không có trong sổ, ngược lại, lệch tiền, lệch thời điểm), theo dõi số lượng và tuổi.
+
+      **Giám sát bất biến:** tổng posting bằng 0 mỗi giờ, balance cache khớp `SUM(posting)`, payment `UNKNOWN` quá 15 phút, account không được âm đang âm.
+    code: null
+    followups:
+      - "Retry sinh idempotency key mới mỗi lần gọi PSP thì chuyện gì xảy ra?"
+      - "Số dư khả dụng và số dư sổ cái khác nhau thế nào?"
+      - "Khi nào không cần sổ cái bút toán kép đầy đủ?"
+    pitfalls:
+      - "Trừ ví và cộng ví ở hai thao tác hoặc hai service riêng."
+      - "Coi timeout của PSP là thất bại rồi huỷ đơn."
+      - "Dùng float/double cho tiền; không nhắc đối soát."
+
+  - id: q-system-design-44
+    title: "Thiết kế hệ thống tìm và ghép tài xế cho ứng dụng gọi xe."
+    subtopic: "Case study"
+    level: expert
+    frequent: true
+    tags: [ride-hailing, geospatial, h3, geohash, matching, case-study]
+    estimatedSeconds: 300
+    article: art-system-design-ride-hailing
+    short: |
+      1 triệu tài xế cập nhật mỗi 4 giây = 250.000 lượt ghi/giây nhưng trạng thái hiện tại chỉ khoảng 100 MB: vị trí là **trạng thái mềm** trong bộ nhớ, chỉ mục theo ô (**geohash**, **quadtree**, **H3**), chia shard theo thành phố rồi theo ô thô. Ghép: mở rộng vòng ô, xếp hạng theo **ETA đường đi**, lời mời độc quyền bằng **CAS** có hạn, gán chuyến bằng `UPDATE` có điều kiện trong database.
+    detail: |
+      **Chỉ mục:** B-Tree trên `(lat, lng)` chỉ thu hẹp theo cột đầu, và 250.000 `UPDATE`/giây là tải database chịu kém. Chia mặt phẳng thành ô:
+      | | Geohash | Quadtree | H3 |
+      |---|---|---|---|
+      | Ô | Chữ nhật, cố định | Thích nghi mật độ | Lục giác |
+      | Hàng xóm | 8, phải xét 9 ô vì vấn đề biên | Theo cây | 6, cách đều |
+      Chọn H3 độ phân giải 9 (ô khoảng 0,1 km²) cho chỉ mục, độ phân giải 7 cho chia shard và cung cầu. Quy mô nhỏ: Redis GEO (`GEOSEARCH`).
+
+      **Location service:** kết nối sống lâu từ app; mỗi cập nhật có số thứ tự, bỏ gói tới muộn; chỉ sửa chỉ mục khi đổi ô; loại tài xế im lặng quá 30 giây; đẩy lịch sử vào Kafka. Node chết không cần nhân bản: chỉ mục tự đầy lại sau một chu kỳ cập nhật. Truy vấn gần ranh giới hỏi nhiều shard; ô nóng (sân vận động) gán lại theo tải đo được.
+
+      **Ghép:** k-ring 1 rồi mở rộng tới đủ ứng viên; lọc trạng thái, loại xe; ETA từ routing (lọc trước bằng khoảng cách, cache ETA giữa cặp ô). Lời mời: CAS `AVAILABLE → OFFERED(trip, hạn 15 s)` nguyên tử (Lua trên Redis); chấp nhận: `UPDATE trip SET driver = ? WHERE status = 'SEARCHING'` bền vững, partial unique index làm lưới an toàn. Ghép tham lam khi cung dồi dào, theo lô (bài toán phân công) khi khan hiếm.
+
+      **Tiền:** giữ theo giá ước tính khi đặt, thu số thực tế khi xong, tách khỏi đường nóng. **Cô lập:** kiến trúc theo thành phố, triển khai thử ở thành phố nhỏ trước.
+    code: null
+    followups:
+      - "50.000 truy vấn bản đồ 'xe quanh tôi' mỗi giây phục vụ thế nào?"
+      - "Ghép tham lam và ghép theo lô khác nhau ra sao? Khi nào đáng ghép theo lô?"
+      - "Deploy gateway làm hàng chục nghìn tài xế biến mất khỏi bản đồ: vì sao và sửa thế nào?"
+    pitfalls:
+      - "Ghi mỗi cập nhật vị trí vào PostgreSQL."
+      - "Tìm gần bằng khoảng cách đường chim bay, không nhắc vấn đề biên của geohash."
+      - "Kiểm tra rồi ghi trạng thái tài xế bằng hai lệnh riêng."

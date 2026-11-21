@@ -10,7 +10,7 @@ readTimeMin: 27
 tags: [idempotency, idempotency-key, retry, exactly-once, deduplication, payment]
 updatedAt: 2026-11-13
 relatedQuestions: [q-system-design-03, q-system-design-15]
-relatedArticles: [system-design-communication, system-design-message-queues, system-design-resilience, system-design-saga-outbox]
+relatedArticles: [system-design-communication, system-design-message-queues, system-design-resilience, system-design-saga-outbox, system-design-api-design, system-design-webhooks, system-design-notification-system, system-design-payment-ledger]
 ---
 
 Mạng không đáng tin, nên mọi hệ thống phân tán đều phải thử lại. Nhưng thử lại một lời gọi "thu 1.250.000 đồng" mà không biết lần trước đã thành công hay chưa là cách nhanh nhất để thu tiền khách hai lần. Idempotency là kỹ thuật biến "làm lại" thành "an toàn": cùng một yêu cầu gửi một hay mười lần, kết quả nghiệp vụ chỉ xảy ra một lần. Bài này đi từ khái niệm tới cài đặt đúng, kể cả trường hợp khó nhất: hai lần gửi tới cùng một lúc.

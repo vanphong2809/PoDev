@@ -10,7 +10,7 @@ readTimeMin: 22
 tags: [redis, data-structures, hash, sorted-set, hyperloglog, geo, bitmap]
 updatedAt: 2026-11-13
 relatedQuestions: [q-redis-01, q-redis-10]
-relatedArticles: [redis-fundamentals, spring-data-redis-basics, redis-performance-internals, redis-real-world-problems, redis-memory-eviction, redis-pubsub-streams]
+relatedArticles: [redis-fundamentals, spring-data-redis-basics, redis-performance-internals, redis-real-world-problems, redis-memory-eviction, redis-pubsub-streams, system-design-probabilistic-structures]
 ---
 
 Redis không chỉ là một cái map từ chuỗi sang chuỗi. Mỗi value có kiểu riêng với bộ lệnh riêng, và chọn đúng kiểu quyết định code ngắn hay dài, đếm đúng hay sai, tốn 12 KB hay 500 MB. Bài này đi qua từng kiểu dữ liệu với một bài toán của ShopNow, kèm những lệnh tưởng vô hại nhưng có thể làm Redis đứng hình.

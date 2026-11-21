@@ -10,7 +10,7 @@ readTimeMin: 38
 tags: [redis, distributed-lock, redlock, fencing-token, redisson, etcd]
 updatedAt: 2026-11-14
 relatedQuestions: [q-redis-05, q-redis-37]
-relatedArticles: [redis-atomicity-lua, redis-replication-sentinel, redis-cluster-hash-slots, distributed-rate-limiter]
+relatedArticles: [redis-atomicity-lua, redis-replication-sentinel, redis-cluster-hash-slots, distributed-rate-limiter, system-design-consensus-leader-election]
 ---
 
 Khi ứng dụng chạy nhiều instance, `synchronized` hay `ReentrantLock` không còn ngăn được hai instance cùng làm một việc. Distributed lock giải quyết đúng vấn đề đó, và Redis là cách phổ biến nhất để làm nó. Nhưng lock dựa trên Redis có những giới hạn mà nếu không hiểu, bạn sẽ mất dữ liệu đúng vào lúc hệ thống gặp sự cố. Senior cần biết lock của mình bảo vệ điều gì, khi nào nó hỏng, và khi nào nên dùng thứ khác.

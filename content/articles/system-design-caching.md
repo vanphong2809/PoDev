@@ -10,7 +10,7 @@ readTimeMin: 24
 tags: [cache, cache-aside, ttl, invalidation, cache-stampede, hot-key, cdn, redis]
 updatedAt: 2026-11-13
 relatedQuestions: [q-system-design-10, q-system-design-11, q-system-design-12, q-system-design-23]
-relatedArticles: [system-design-fundamentals, system-design-scaling-basics, system-design-consistent-hashing]
+relatedArticles: [system-design-fundamentals, system-design-scaling-basics, system-design-consistent-hashing, system-design-news-feed]
 ---
 
 "Có hai thứ khó trong khoa học máy tính: làm mất hiệu lực cache và đặt tên." Câu đùa cũ vẫn đúng: thêm Redis trước database chỉ mất một buổi chiều, nhưng giá cũ hiển thị sau khi đã đổi giá, hàng nghìn request cùng đập vào database khi một khoá hết hạn, hay Redis đầy rồi bắt đầu từ chối ghi, mới là những thứ chiếm phần lớn thời gian sau đó. Bài này giải thích cache hoạt động thế nào và những quyết định khiến nó đúng.

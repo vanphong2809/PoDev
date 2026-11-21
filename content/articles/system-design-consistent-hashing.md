@@ -10,7 +10,7 @@ readTimeMin: 25
 tags: [consistent-hashing, hash-ring, virtual-nodes, sharding, rendezvous-hashing, redis-cluster]
 updatedAt: 2026-11-13
 relatedQuestions: [q-system-design-22]
-relatedArticles: [system-design-caching, system-design-scaling-basics, system-design-consistency-cap]
+relatedArticles: [system-design-caching, system-design-scaling-basics, system-design-consistency-cap, system-design-id-generation, system-design-ride-hailing]
 ---
 
 Khi dữ liệu không còn vừa một máy, câu hỏi đầu tiên là: khoá này nằm ở máy nào? Cách tự nhiên nhất, `hash(khoá) mod số_máy`, chạy rất tốt cho tới ngày bạn thêm một máy và gần như mọi khoá đổi chỗ cùng lúc. Với cụm cache, điều đó nghĩa là cache gần như trống trong một giây và database nhận toàn bộ tải. Consistent hashing giải quyết đúng vấn đề này, và các biến thể của nó có mặt trong Cassandra, DynamoDB, load balancer và nhiều thư viện cache.

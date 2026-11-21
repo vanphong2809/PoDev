@@ -30,7 +30,7 @@ TOPIC_LEVEL_QUOTA = {
     "design-pattern": {"basic": 13, "intermediate": 27, "advanced": 17, "expert": 4},
     "database": {"basic": 9, "intermediate": 11, "advanced": 9, "expert": 5},
     "solid-clean": {"basic": 8, "intermediate": 10, "advanced": 8, "expert": 4},
-    "system-design": {"basic": 9, "intermediate": 11, "advanced": 9, "expert": 5},
+    "system-design": {"basic": 11, "intermediate": 14, "advanced": 12, "expert": 7},
     "security": {"basic": 9, "intermediate": 11, "advanced": 9, "expert": 5},
     "kafka": {"basic": 9, "intermediate": 11, "advanced": 11, "expert": 5},
     "redis": {"basic": 8, "intermediate": 12, "advanced": 10, "expert": 8},
