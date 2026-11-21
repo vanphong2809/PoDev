@@ -60,7 +60,7 @@ class HttpProvidersTest {
     }
 
     private TutorProperties.Provider cfg(String model, String effort) {
-        return new TutorProperties.Provider("test-key", model, base(), effort, Duration.ofSeconds(5), 4000);
+        return new TutorProperties.Provider("test-key", model, base(), effort, Duration.ofSeconds(5), 4000, null, null);
     }
 
     private static final GradeRequest GRADE = new GradeRequest("Kafka", "intermediate", "Consumer group là gì?",
@@ -174,7 +174,7 @@ class HttpProvidersTest {
 
     @Test
     void missingKeyIsNotConfigured() {
-        var noKey = new TutorProperties.Provider("", "gpt-6.2-sol", base(), "medium", Duration.ofSeconds(5), 4000);
+        var noKey = new TutorProperties.Provider("", "gpt-6.2-sol", base(), "medium", Duration.ofSeconds(5), 4000, null, null);
         OpenAiTutorAi ai = new OpenAiTutorAi(noKey, mapper);
         assertThat(ai.isConfigured()).isFalse();
         assertThatThrownBy(() -> ai.grade(GRADE)).isInstanceOfSatisfying(AiException.class,

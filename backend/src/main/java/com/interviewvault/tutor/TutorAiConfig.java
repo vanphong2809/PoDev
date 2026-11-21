@@ -20,29 +20,39 @@ public class TutorAiConfig {
         return build(props, mapper, clock);
     }
 
-    /** Dựng AI theo {@code app.tutor.providers}: 1 nhà cung cấp → dùng thẳng; 2 → model chính + dự phòng. */
+    /**
+     * Dựng AI theo {@code app.tutor.providers}: 1 nhà cung cấp → dùng thẳng; 2 → model chính + dự phòng.
+     * Chỉ dùng Gemini và có {@code gemini.fallback-model} → model chính Gemini + dự phòng là model Gemini đó.
+     * Khi có dự phòng, model chính chỉ gọi 1 lần (không thử lại) để lỗi/quá giờ là chuyển ngay.
+     */
     static TutorAi build(TutorProperties props, ObjectMapper mapper, Clock clock) {
         if (props.stub()) {
-            log.warn("Ôn tập với AI đang dùng AI GIẢ (TUTOR_AI_STUB=true) — chỉ dùng khi thử nghiệm");
+            log.warn("Luyện tự luận với AI đang dùng AI GIẢ (TUTOR_AI_STUB=true) — chỉ dùng khi thử nghiệm");
             return new StubTutorAi();
         }
         List<String> names = props.providers() == null || props.providers().isEmpty() ? List.of("gemini") : props.providers();
-        List<TutorAi> chain = new ArrayList<>();
+        if (names.size() > 2) throw new IllegalStateException("app.tutor.providers tối đa 2 nhà cung cấp");
+        List<HttpTutorAi> chain = new ArrayList<>();
         List<String> desc = new ArrayList<>();
         for (String raw : names) {
             String name = raw.trim().toLowerCase(Locale.ROOT);
-            HttpTutorAi ai = switch (name) {
-                case "gemini" -> new GeminiTutorAi(props.gemini(), mapper);
-                case "openai" -> new OpenAiTutorAi(props.openai(), mapper);
+            switch (name) {
+                case "gemini" -> add(chain, desc, new GeminiTutorAi(props.gemini(), mapper), props.gemini());
+                case "openai" -> add(chain, desc, new OpenAiTutorAi(props.openai(), mapper), props.openai());
                 default -> throw new IllegalStateException("app.tutor.providers không hỗ trợ: " + raw + " (dùng gemini hoặc openai)");
-            };
-            chain.add(ai);
-            TutorProperties.Provider cfg = "gemini".equals(name) ? props.gemini() : props.openai();
-            desc.add(cfg.model() + " (" + (ai.isConfigured() ? "có khoá" : "CHƯA có khoá") + ")");
+            }
         }
-        if (chain.size() > 2) throw new IllegalStateException("app.tutor.providers tối đa 2 nhà cung cấp");
-        log.info("Ôn tập với AI: model chính {}{}", desc.get(0), chain.size() > 1 ? ", dự phòng " + desc.get(1) : ", không có dự phòng");
-        return chain.size() == 1 ? chain.get(0)
-            : new FailoverTutorAi(chain.get(0), chain.get(1), props.breakerThreshold(), props.breakerOpen(), clock);
+        if (chain.size() == 1 && "gemini".equals(names.get(0).trim().toLowerCase(Locale.ROOT)) && props.gemini().hasFallback()) {
+            TutorProperties.Provider fb = props.gemini().forFallback();
+            add(chain, desc, new GeminiTutorAi(fb, mapper), fb);
+        }
+        log.info("Luyện tự luận với AI: model chính {}{}", desc.get(0), chain.size() > 1 ? ", dự phòng " + desc.get(1) : ", không có dự phòng");
+        if (chain.size() == 1) return chain.get(0);
+        return new FailoverTutorAi(chain.get(0).singleAttempt(), chain.get(1), props.breakerThreshold(), props.breakerOpen(), clock);
+    }
+
+    private static void add(List<HttpTutorAi> chain, List<String> desc, HttpTutorAi ai, TutorProperties.Provider cfg) {
+        chain.add(ai);
+        desc.add(cfg.model() + " (" + (ai.isConfigured() ? "có khoá" : "CHƯA có khoá") + ")");
     }
 }

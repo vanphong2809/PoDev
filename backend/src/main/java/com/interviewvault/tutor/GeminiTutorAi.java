@@ -7,7 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/** Model dự phòng: Google Gemini (mặc định Gemini 3.8 Flash) qua generateContent, trả JSON theo schema. */
+/** Google Gemini qua generateContent, trả JSON theo schema. Có thể giới hạn token suy nghĩ ({@code thinkingBudget}). */
 public class GeminiTutorAi extends HttpTutorAi {
 
     private static final Set<String> BLOCKED = Set.of("SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII");
@@ -27,6 +27,7 @@ public class GeminiTutorAi extends HttpTutorAi {
         gen.put("responseMimeType", "application/json");
         gen.put("responseSchema", TutorPrompts.toGeminiSchema(schema));
         gen.put("maxOutputTokens", cfg.maxOutputTokens() > 0 ? cfg.maxOutputTokens() : 16000);
+        if (cfg.thinkingBudget() != null) gen.put("thinkingConfig", Map.of("thinkingBudget", cfg.thinkingBudget()));
 
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("systemInstruction", Map.of("parts", List.of(Map.of("text", system))));

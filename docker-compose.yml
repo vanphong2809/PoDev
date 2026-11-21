@@ -40,6 +40,10 @@ services:
       OPENAI_REASONING_EFFORT: ${OPENAI_REASONING_EFFORT:-medium}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.8-flash}
+      # Model chính lỗi/quá GEMINI_TIMEOUT thì chuyển ngay sang model dự phòng; GEMINI_THINKING_BUDGET nhỏ = trả lời nhanh hơn
+      GEMINI_FALLBACK_MODEL: ${GEMINI_FALLBACK_MODEL-gemini-3.5-flash-lite}
+      GEMINI_THINKING_BUDGET: ${GEMINI_THINKING_BUDGET:-512}
+      GEMINI_TIMEOUT: ${GEMINI_TIMEOUT:-PT45S}
       TUTOR_DAILY_LIMIT: ${TUTOR_DAILY_LIMIT:-100}
     ports:
       - "${API_HOST_PORT:-8080}:8080"

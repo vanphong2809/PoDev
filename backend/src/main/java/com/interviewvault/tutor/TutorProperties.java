@@ -14,11 +14,26 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 public record TutorProperties(List<String> providers, Provider openai, Provider gemini, int dailyLimit, int passScore,
                               int breakerThreshold, Duration breakerOpen, boolean stub) {
 
-    /** {@code reasoningEffort} chỉ dùng cho OpenAI. */
+    /**
+     * {@code reasoningEffort} chỉ dùng cho OpenAI.
+     * {@code thinkingBudget} (Gemini): số token suy nghĩ tối đa, null = để model tự quyết; nhỏ thì trả lời nhanh hơn.
+     * {@code fallbackModel} (Gemini): model cùng nhà cung cấp dùng khi model chính lỗi hoặc quá thời gian chờ.
+     */
     public record Provider(String apiKey, String model, String baseUrl, String reasoningEffort,
-                           Duration timeout, int maxOutputTokens) {
+                           Duration timeout, int maxOutputTokens, Integer thinkingBudget, String fallbackModel) {
+
         public boolean configured() {
             return apiKey != null && !apiKey.isBlank() && model != null && !model.isBlank();
+        }
+
+        /** Có model dự phòng khác model chính. */
+        public boolean hasFallback() {
+            return fallbackModel != null && !fallbackModel.isBlank() && !fallbackModel.trim().equals(model);
+        }
+
+        /** Cấu hình cho model dự phòng: cùng khoá/địa chỉ, để model tự quyết mức suy nghĩ. */
+        public Provider forFallback() {
+            return new Provider(apiKey, fallbackModel.trim(), baseUrl, reasoningEffort, timeout, maxOutputTokens, null, null);
         }
     }
 }

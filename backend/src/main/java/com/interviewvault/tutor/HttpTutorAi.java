@@ -27,6 +27,8 @@ abstract class HttpTutorAi implements TutorAi {
     protected final TutorProperties.Provider cfg;
     protected final ObjectMapper mapper;
     protected final RestClient http;
+    /** Số lần gọi tối đa; model chính có dự phòng chỉ gọi 1 lần để chuyển sang dự phòng ngay khi lỗi/quá giờ. */
+    private int maxAttempts = MAX_ATTEMPTS;
 
     protected HttpTutorAi(TutorProperties.Provider cfg, ObjectMapper mapper) {
         this.cfg = cfg;
@@ -39,6 +41,16 @@ abstract class HttpTutorAi implements TutorAi {
     }
 
     protected abstract String providerName();
+
+    /** Không thử lại: dùng khi đã có model dự phòng phía sau. */
+    HttpTutorAi singleAttempt() {
+        this.maxAttempts = 1;
+        return this;
+    }
+
+    int maxAttempts() {
+        return maxAttempts;
+    }
 
     @Override
     public boolean isConfigured() {
@@ -74,7 +86,7 @@ abstract class HttpTutorAi implements TutorAi {
         if (!isConfigured()) throw new AiException(AiException.Kind.NOT_CONFIGURED, providerName() + " chưa có khoá API");
         AiException last = null;
         long started = System.nanoTime();
-        for (int attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+        for (int attempt = 1; attempt <= maxAttempts; attempt++) {
             try {
                 return op.get();
             } catch (AiException e) {
@@ -84,7 +96,7 @@ abstract class HttpTutorAi implements TutorAi {
                 log.warn("{} lỗi lần {} ({}): {}", providerName(), attempt, e.kind(), e.getMessage());
                 // Giới hạn tổng thời gian: đã quá 90 giây thì không thử lại nữa (tránh người dùng chờ quá lâu).
                 boolean overBudget = java.util.concurrent.TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - started) > RETRY_BUDGET_SECONDS;
-                if (!again || attempt == MAX_ATTEMPTS || overBudget) break;
+                if (!again || attempt == maxAttempts || overBudget) break;
                 // Lùi dần 1,5 s rồi 4 s (hoặc theo retry-after, tối đa 5 s) để model quá tải kịp hồi lại.
                 sleep(e.retryAfterMillis() > 0 ? Math.min(e.retryAfterMillis(), 5000) : (attempt == 1 ? 1500 : 4000));
             }

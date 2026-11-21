@@ -68,8 +68,13 @@ app:
       api-key: ${GEMINI_API_KEY:}
       model: ${GEMINI_MODEL:gemini-3.8-flash}
       base-url: ${GEMINI_BASE_URL:https://generativelanguage.googleapis.com/v1beta}
-      timeout: ${GEMINI_TIMEOUT:PT60S}
+      # Chờ model chính tối đa 45 s; quá giờ hoặc lỗi thì chuyển ngay sang fallback-model.
+      timeout: ${GEMINI_TIMEOUT:PT45S}
       max-output-tokens: 16000
+      # Giới hạn token suy nghĩ của model chính để trả lời nhanh hơn (để trống = model tự quyết).
+      thinking-budget: ${GEMINI_THINKING_BUDGET:512}
+      # Model dự phòng cùng khoá Gemini (để trống = không dự phòng).
+      fallback-model: ${GEMINI_FALLBACK_MODEL:gemini-3.5-flash-lite}
     daily-limit: ${TUTOR_DAILY_LIMIT:100}
     pass-score: ${TUTOR_PASS_SCORE:70}
     breaker-threshold: 3
