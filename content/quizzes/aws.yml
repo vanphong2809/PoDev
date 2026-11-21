@@ -1,0 +1,855 @@
+topic: aws
+quizzes:
+  # ============================================================ CƠ BẢN (14)
+  - id: qz-aws-01
+    type: single
+    subtopic: "Nền tảng"
+    level: basic
+    tags: [availability-zone, region, fault-isolation]
+    question: |
+      Availability Zone (AZ) của AWS là gì?
+    options:
+      - "Một hoặc nhiều trung tâm dữ liệu riêng biệt trong một Region, có điện, mạng và làm mát độc lập để cô lập lỗi; thiết kế chịu lỗi thường trải trên nhiều AZ"
+      - "Một quốc gia"
+      - "Một loại máy chủ ảo"
+      - "Một gói giá"
+    answer: [A]
+    explanation: |
+      Mỗi Region gồm nhiều AZ (thường từ 3 trở lên) nối với nhau bằng mạng độ trễ thấp nhưng tách biệt về hạ tầng vật lý. Chạy ứng dụng ở ít nhất hai AZ giúp sống sót khi một AZ gặp sự cố. Lưu ý lưu lượng giữa các AZ có tính phí truyền dữ liệu.
+    article: art-aws-fundamentals
+
+  - id: qz-aws-02
+    type: single
+    subtopic: "Nền tảng"
+    level: basic
+    tags: [vpc, subnet, availability-zone]
+    question: |
+      Quan hệ giữa VPC, subnet và AZ như thế nào?
+    options:
+      - "VPC thuộc một AZ duy nhất"
+      - "Mỗi subnet có thể trải trên mọi AZ"
+      - "Mỗi subnet nằm trong đúng một AZ"
+      - "Subnet thuộc nhiều Region cùng lúc"
+    answer: [C]
+    explanation: |
+      Một VPC thuộc một Region và trải trên nhiều AZ; trong đó mỗi **subnet** gắn với đúng một AZ. Vì vậy để tài nguyên chịu được mất AZ cần tạo subnet ở nhiều AZ và đặt các instance, task, database vào các subnet đó.
+    article: art-aws-fundamentals
+
+  - id: qz-aws-03
+    type: single
+    subtopic: "Nền tảng"
+    level: basic
+    tags: [shared-responsibility, security, customer-duty]
+    question: |
+      Theo mô hình trách nhiệm chung (shared responsibility), phần nào luôn thuộc về khách hàng?
+    options:
+      - "Dữ liệu, cấu hình IAM, quy tắc mạng và việc vá hệ điều hành trên EC2 do khách hàng tự quản lý"
+      - "Bảo mật phần cứng mạng của AWS"
+      - "Virtualization layer của AWS"
+      - "Bảo mật hạ tầng vật lý của trung tâm dữ liệu"
+    answer: [D]
+    explanation: |
+      AWS chịu trách nhiệm "bảo mật **của** đám mây" (cơ sở vật lý, phần cứng, lớp ảo hoá), khách hàng chịu trách nhiệm "bảo mật **trong** đám mây": dữ liệu, IAM, mã hoá, cấu hình security group và bucket, ứng dụng, và với EC2 cả hệ điều hành. Với dịch vụ quản lý hơn (RDS, Fargate), AWS lo thêm một phần (vá hệ điều hành host) nhưng dữ liệu và quyền vẫn là của bạn.
+    article: art-aws-fundamentals
+
+  - id: qz-aws-04
+    type: single
+    subtopic: "Nền tảng"
+    level: basic
+    tags: [cost, nat-gateway, data-transfer]
+    question: |
+      Khoản nào sau đây thường gây hoá đơn AWS tăng bất ngờ cho người mới?
+    options:
+      - "Dùng một instance nhỏ trong 1 giờ"
+      - "Lưu lượng đi qua NAT Gateway (tính phí theo giờ và theo GB xử lý), truyền dữ liệu giữa các AZ hoặc ra Internet, và ghi log lên CloudWatch"
+      - "Tạo một IAM user"
+      - "Chọn Region"
+    answer: [B]
+    explanation: |
+      Những khoản "ẩn" hay gặp: NAT Gateway (phí cố định theo giờ cộng phí mỗi GB), data transfer giữa AZ và ra ngoài, CloudWatch Logs (phí ghi và lưu), tài nguyên bị bỏ quên (EBS chưa gắn, load balancer không dùng, snapshot). Nên đặt AWS Budgets với cảnh báo và gắn tag để truy vết chi phí theo dịch vụ.
+    article: art-aws-fundamentals
+
+  - id: qz-aws-05
+    type: single
+    subtopic: "IAM"
+    level: basic
+    tags: [iam-role, sts, temporary-credentials]
+    question: |
+      IAM role khác IAM user ở điểm quan trọng nào?
+    options:
+      - "Role cấp credential tạm thời (qua STS) cho dịch vụ hoặc ứng dụng đảm nhận nó, không cần access key dài hạn"
+      - "Role luôn có mật khẩu đăng nhập console"
+      - "Role chỉ dành cho con người"
+      - "Role không có policy"
+    answer: [A]
+    explanation: |
+      Role không gắn với một người cụ thể: ai đó (EC2, ECS task, Lambda, người dùng liên kết, tài khoản khác) **đảm nhận** nó và nhận thông tin xác thực tạm thời tự xoay vòng. Đây là cách ứng dụng chạy trên AWS truy cập dịch vụ khác mà không phải lưu access key trong code hay cấu hình.
+    article: art-aws-iam-basics
+
+  - id: qz-aws-06
+    type: single
+    subtopic: "IAM"
+    level: basic
+    tags: [least-privilege, iam-policy, s3]
+    question: |
+      Ứng dụng chỉ cần đọc object trong bucket `shopnow-invoices`. Policy IAM theo nguyên tắc quyền tối thiểu?
+    options:
+      - "`s3:GetObject` chỉ trên `arn:aws:s3:::shopnow-invoices/*`"
+      - "`s3:*` trên mọi bucket"
+      - "`Action: \"*\"` trên `Resource: \"*\"`"
+      - "Quyền `AdministratorAccess`"
+    answer: [C]
+    explanation: |
+      Chỉ cấp **action** cần thiết (`s3:GetObject`) trên **resource** cụ thể (các object trong một bucket). Nếu ứng dụng bị chiếm hoặc lộ credential, thiệt hại giới hạn trong đúng phạm vi đó. Khởi đầu bằng policy hẹp và nới dần theo nhu cầu thật, thay vì cấp rộng rồi thu hẹp.
+    article: art-aws-iam-basics
+
+  - id: qz-aws-07
+    type: single
+    subtopic: "IAM"
+    level: basic
+    tags: [default-credentials-provider, task-role, sdk]
+    question: |
+      Ứng dụng Java chạy trên ECS Fargate dùng AWS SDK v2 lấy credential như thế nào mà không cần access key trong code?
+    options:
+      - "SDK dùng chuỗi nhà cung cấp credential mặc định, tự lấy credential tạm thời của IAM task role gắn với task"
+      - "Phải nhập mật khẩu root"
+      - "Phải đặt access key vào biến môi trường của repo công khai"
+      - "Phải đặt access key vào `application.yml`"
+    answer: [D]
+    explanation: |
+      `DefaultCredentialsProvider` thử lần lượt: biến môi trường, system properties, profile, web identity (EKS), thông tin container (ECS task role), và instance profile (EC2). Trên ECS chỉ cần gắn **task role** có policy cần thiết; code chỉ `S3Client.create()` mà không chứa bí mật nào.
+    article: art-aws-iam-basics
+
+  - id: qz-aws-08
+    type: multiple
+    subtopic: "IAM"
+    level: basic
+    tags: [iam-user, mfa, root-account, access-key]
+    question: |
+      Phát biểu nào sau đây về IAM là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "IAM role dùng credential tạm thời"
+      - "IAM user có thể có access key dài hạn, sẽ nguy hiểm nếu bị lộ"
+      - "MFA chỉ cần cho tài khoản root, không cần cho IAM user có quyền cao"
+      - "Nên dùng tài khoản root cho công việc hằng ngày"
+    answer: [A, B]
+    explanation: |
+      Root chỉ dùng cho vài tác vụ đặc biệt (đóng tài khoản, đổi gói hỗ trợ), nên khoá bằng MFA và không có access key. Người dùng quyền cao cũng cần MFA. Ưu tiên role và credential tạm thời; nếu bắt buộc dùng access key dài hạn thì xoay vòng định kỳ và giám sát.
+    article: art-aws-iam-basics
+
+  - id: qz-aws-09
+    type: single
+    subtopic: "IAM"
+    level: basic
+    tags: [leaked-access-key, incident-response, cloudtrail]
+    question: |
+      Phát hiện access key IAM bị đẩy lên GitHub công khai. Việc cần làm ngay là gì?
+    options:
+      - "Vô hiệu hoá hoặc xoá access key ngay, xem CloudTrail để biết đã bị lạm dụng chưa, rồi cấp thông tin xác thực mới (ưu tiên chuyển sang role)"
+      - "Xoá commit rồi coi như xong"
+      - "Đợi vài ngày xem có chuyện gì không"
+      - "Chỉ đổi mật khẩu console"
+    answer: [B]
+    explanation: |
+      Bot quét GitHub tìm khoá AWS trong vài phút; xoá commit không thu hồi khoá đã bị sao chép. Thứ tự: vô hiệu hoá khoá, kiểm tra CloudTrail và hoá đơn (tài nguyên lạ như instance đào coin), xoá tài nguyên do kẻ tấn công tạo, phát hành khoá mới và khắc phục gốc (role, secret scanning, git-secrets).
+    article: art-aws-iam-basics
+
+  - id: qz-aws-10
+    type: single
+    subtopic: "Lưu trữ"
+    level: basic
+    tags: [s3, durability, storage-class]
+    question: |
+      Độ bền (durability) thiết kế của Amazon S3 Standard là bao nhiêu?
+    options:
+      - "Khoảng 99,9%"
+      - "Khoảng 99%"
+      - "99,999999999% (11 chữ số 9), dữ liệu được lưu dư thừa trên nhiều AZ"
+      - "Khoảng 90%"
+    answer: [A]
+    explanation: |
+      Độ bền khác độ sẵn sàng: S3 Standard thiết kế độ bền 11 số 9 (xác suất mất object cực nhỏ) nhờ nhân bản qua nhiều AZ, còn availability SLA thấp hơn nhiều. Độ bền cao không thay thế việc bảo vệ khỏi xoá nhầm hoặc ghi đè: cần versioning, quyền chặt và sao chép liên Region khi cần.
+    article: art-aws-s3-basics
+
+  - id: qz-aws-11
+    type: single
+    subtopic: "Lưu trữ"
+    level: basic
+    tags: [presigned-url, s3, temporary-access]
+    question: |
+      Presigned URL của S3 là gì?
+    options:
+      - "Một bản sao lưu của bucket"
+      - "Một URL vĩnh viễn công khai cho cả bucket"
+      - "Một URL tạm thời, được ký bằng quyền của người tạo, cho phép tải lên hoặc tải xuống một object cụ thể trong thời hạn giới hạn mà không cần credential AWS"
+      - "Một loại mã hoá"
+    answer: [C]
+    explanation: |
+      Backend ký một URL (chứa chữ ký và thời hạn) và gửi cho client; client dùng nó để upload hoặc download thẳng với S3, không qua server. Quyền của URL không vượt quá quyền của danh tính đã ký, và URL hết hạn tự động. Nên đặt thời hạn ngắn và giới hạn kích thước, kiểu nội dung.
+    article: art-aws-s3-basics
+
+  - id: qz-aws-12
+    type: single
+    subtopic: "Lưu trữ"
+    level: basic
+    tags: [multipart-upload, large-file, s3]
+    question: |
+      Cần upload một file 10 GB lên S3. Cách đúng?
+    options:
+      - "Không thể lưu file lớn trên S3"
+      - "Chia file thành nhiều phần nhỏ và dùng multipart upload (một PUT tối đa 5 GB; multipart khuyến nghị cho file trên khoảng 100 MB)"
+      - "Nén thành 1 KB"
+      - "Một lệnh PUT duy nhất, vì S3 chấp nhận mọi kích thước"
+    answer: [D]
+    explanation: |
+      Multipart upload chia file thành nhiều part (tối đa 10.000 part, object tối đa 5 TB), tải song song, thử lại riêng từng part khi lỗi và ghép lại ở phía S3. SDK (Transfer Manager, `S3TransferManager` của SDK v2) làm việc này tự động. Nên đặt lifecycle rule dọn các upload dở dang để không tốn phí lưu trữ.
+    article: art-aws-s3-basics
+
+  - id: qz-aws-13
+    type: multiple
+    subtopic: "Lưu trữ"
+    level: basic
+    tags: [versioning, lifecycle, bucket-policy, s3]
+    question: |
+      Phát biểu nào sau đây về S3 là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Bucket luôn công khai mặc định để dễ chia sẻ"
+      - "Versioning giúp khôi phục khi ghi đè hoặc xoá nhầm object"
+      - "S3 là hệ thống file có khoá, hỗ trợ nhiều người ghi cùng một file như ổ đĩa mạng"
+      - "Lifecycle rule có thể chuyển object sang storage class rẻ hơn hoặc xoá theo thời gian"
+    answer: [B, D]
+    explanation: |
+      S3 là object storage: thao tác trên cả object, không có khoá file hay ghi một phần. Bucket mới mặc định **riêng tư** (Block Public Access được bật). Kết hợp versioning, lifecycle (Standard sang IA sang Glacier) và mã hoá mặc định là cấu hình nền tảng cho bucket production.
+    article: art-aws-s3-basics
+
+  - id: qz-aws-14
+    type: multiple
+    subtopic: "Lưu trữ"
+    level: basic
+    tags: [block-public-access, encryption, presigned-url, s3-security]
+    question: |
+      Phát biểu nào sau đây về bảo mật S3 là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Presigned URL nên có thời hạn rất dài (nhiều năm) cho tiện"
+      - "Nên bật Block Public Access ở mức tài khoản hoặc bucket"
+      - "Nên bật mã hoá mặc định at-rest (SSE) cho bucket"
+      - "Mở công khai bucket là cách phù hợp để chia sẻ file riêng tư"
+    answer: [B, C]
+    explanation: |
+      Rất nhiều vụ lộ dữ liệu bắt nguồn từ bucket công khai cấu hình sai. Giữ riêng tư mặc định, cấp truy cập qua IAM, bucket policy hoặc presigned URL có thời hạn ngắn. Mã hoá at-rest (SSE-S3 hoặc SSE-KMS) và bắt buộc truyền qua TLS (`aws:SecureTransport`) là các lớp phòng thủ cơ bản.
+    article: art-aws-s3-basics
+
+  # ====================================================== TRUNG CẤP (16)
+  - id: qz-aws-15
+    type: single
+    subtopic: "Mạng"
+    level: intermediate
+    tags: [security-group, network-acl, stateful]
+    question: |
+      Security Group khác Network ACL ở những điểm chính nào?
+    options:
+      - "Hai thứ giống hệt nhau"
+      - "Security Group có trạng thái (stateful), gắn với ENI/instance và chỉ có luật cho phép; Network ACL không trạng thái (stateless), áp dụng cho cả subnet và có cả luật cho phép lẫn chặn"
+      - "Security Group không trạng thái, Network ACL có trạng thái"
+      - "Network ACL gắn với từng instance"
+    answer: [B]
+    explanation: |
+      Stateful nghĩa là cho phép request đi vào thì response tự được phép đi ra. NACL stateless nên cần luật cho cả hai chiều (kể cả cổng tạm thời), được đánh giá theo số thứ tự. Thực tế dùng Security Group làm lớp kiểm soát chính (tham chiếu theo Security Group khác), NACL cho các luật chặn thô ở mức subnet.
+    article: art-aws-vpc-microservices
+
+  - id: qz-aws-16
+    type: single
+    subtopic: "Mạng"
+    level: intermediate
+    tags: [nat-gateway, private-subnet, outbound]
+    question: |
+      NAT Gateway dùng để làm gì?
+    options:
+      - "Cho phép tài nguyên ở private subnet khởi tạo kết nối ra Internet (cập nhật, API ngoài) mà không cho kết nối từ Internet vào"
+      - "Cho phép người dùng Internet truy cập trực tiếp vào instance riêng"
+      - "Mã hoá dữ liệu"
+      - "Thay thế load balancer"
+    answer: [A]
+    explanation: |
+      NAT Gateway đặt ở public subnet, route của private subnet trỏ `0.0.0.0/0` về nó. Phí tính theo giờ cộng theo GB xử lý nên lưu lượng lớn tới dịch vụ AWS (S3, ECR, DynamoDB) nên đi qua VPC endpoint. Cần một NAT Gateway cho mỗi AZ để không phụ thuộc chéo AZ.
+    article: art-aws-vpc-microservices
+
+  - id: qz-aws-17
+    type: single
+    subtopic: "Mạng"
+    level: intermediate
+    tags: [vpc-endpoint, gateway-endpoint, cost-reduction]
+    question: |
+      Làm thế nào để ứng dụng ở private subnet truy cập S3 mà không đi qua NAT Gateway (giảm chi phí và tăng an toàn)?
+    options:
+      - "Tạo VPC gateway endpoint cho S3 và thêm vào bảng route của subnet"
+      - "Mở Security Group cho mọi IP"
+      - "Đặt tất cả trong public subnet"
+      - "Dùng Internet Gateway cho mọi instance"
+    answer: [C]
+    explanation: |
+      Gateway endpoint (cho S3 và DynamoDB) là một mục trong route table, miễn phí và giữ lưu lượng trong mạng AWS. Dịch vụ khác dùng interface endpoint (PrivateLink, tính phí theo giờ và GB). Có thể giới hạn bằng endpoint policy chỉ cho phép bucket cụ thể.
+    article: art-aws-vpc-microservices
+
+  - id: qz-aws-18
+    type: multiple
+    subtopic: "Mạng"
+    level: intermediate
+    tags: [subnet-design, public-subnet, nat-per-az]
+    question: |
+      Phát biểu nào sau đây về thiết kế VPC cho microservice là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Chỉ cần một NAT Gateway duy nhất cho tất cả AZ và không có rủi ro nào"
+      - "Mọi tài nguyên nên ở public subnet để đơn giản"
+      - "ALB đặt ở public subnet để nhận lưu lượng từ Internet"
+      - "Đặt ứng dụng và database ở private subnet"
+    answer: [C, D]
+    explanation: |
+      Mẫu chuẩn: public subnet chứa ALB (và NAT), private subnet chứa ứng dụng, subnet riêng (không có đường ra Internet) cho database. Một NAT Gateway duy nhất là điểm lỗi theo AZ và tạo lưu lượng chéo AZ có phí; production thường dùng một NAT mỗi AZ.
+    article: art-aws-vpc-microservices
+
+  - id: qz-aws-19
+    type: single
+    subtopic: "Compute"
+    level: intermediate
+    tags: [ecs-fargate, compute-choice, containers]
+    question: |
+      Nhóm nhỏ chạy container Spring Boot, không muốn quản lý máy chủ hay cluster Kubernetes. Lựa chọn hợp lý nhất?
+    options:
+      - "ECS với Fargate (container serverless, không quản lý máy chủ)"
+      - "Một cụm Kubernetes tự dựng trên EC2"
+      - "Bare metal tự mua"
+      - "EC2 tự vá và tự quản lý"
+    answer: [D]
+    explanation: |
+      Fargate chạy container mà bạn chỉ khai báo CPU và bộ nhớ; AWS lo máy chủ. EKS phù hợp khi đã dùng Kubernetes hoặc cần hệ sinh thái của nó; EC2 khi cần kiểm soát sâu hoặc tối ưu chi phí theo quy mô; Lambda cho tác vụ ngắn theo sự kiện. Chọn theo kỹ năng đội và mẫu tải, không chỉ theo giá.
+    article: art-aws-compute-choices
+
+  - id: qz-aws-20
+    type: single
+    subtopic: "Compute"
+    level: intermediate
+    tags: [lambda, cold-start, snapstart]
+    question: |
+      Lambda viết bằng Java bị cold start chậm. Cách giảm hợp lý?
+    options:
+      - "Bật Lambda SnapStart (và/hoặc provisioned concurrency), giảm kích thước và thời gian khởi tạo (ít framework nặng)"
+      - "Bỏ Lambda hoàn toàn"
+      - "Tăng timeout lên 15 phút"
+      - "Dùng thêm nhiều thư viện hơn"
+    answer: [B]
+    explanation: |
+      Cold start của Java đến từ khởi động JVM, nạp class và khởi tạo framework. **SnapStart** chụp snapshot môi trường đã khởi tạo rồi khôi phục (giảm xuống mức dưới giây). Provisioned concurrency giữ sẵn môi trường nóng (có phí). Ngoài ra: ít phụ thuộc, khởi tạo lười, GraalVM native image.
+    article: art-aws-compute-choices
+
+  - id: qz-aws-21
+    type: single
+    subtopic: "Compute"
+    level: intermediate
+    tags: [ecs, rolling-update, minimum-healthy-percent]
+    question: |
+      Để deploy ECS không rớt request, cấu hình rolling update nào cho phép chạy thêm task mới trước khi dừng task cũ?
+    options:
+      - "`minimumHealthyPercent` 100 và `maximumPercent` 200 (cùng health check và graceful shutdown phù hợp)"
+      - "`minimumHealthyPercent` 0 và `maximumPercent` 100"
+      - "Dừng hết task cũ rồi mới tạo task mới"
+      - "Không cần cấu hình gì"
+    answer: [A]
+    explanation: |
+      Với `minimumHealthyPercent=100`, ECS không được giảm số task khoẻ dưới số mong muốn, và `maximumPercent=200` cho phép tạo thêm task mới song song. ALB chỉ đưa task mới vào khi health check đạt, và task cũ được rút khỏi target group (deregistration delay) trước khi bị dừng. Cần thêm graceful shutdown ở ứng dụng.
+    article: art-aws-compute-choices
+
+  - id: qz-aws-22
+    type: single
+    subtopic: "Database"
+    level: intermediate
+    tags: [rds, multi-az, read-replica]
+    question: |
+      RDS Multi-AZ khác read replica ở điểm nào?
+    options:
+      - "Read replica đồng bộ và dùng cho failover tự động, Multi-AZ để đọc"
+      - "Hai thứ giống nhau"
+      - "Multi-AZ giữ standby đồng bộ ở AZ khác để failover tự động (độ sẵn sàng cao); read replica sao chép bất đồng bộ để mở rộng khả năng đọc (có thể trễ)"
+      - "Multi-AZ chỉ tăng dung lượng đĩa"
+    answer: [C]
+    explanation: |
+      Multi-AZ (cấu hình instance cổ điển) là mục tiêu **HA**: standby không phục vụ truy vấn, khi primary lỗi DNS endpoint chuyển sang standby. Read replica phục vụ đọc và có thể được thăng cấp thành instance độc lập, nhưng do bất đồng bộ nên có replication lag và có thể mất dữ liệu nếu dùng làm failover.
+    article: art-aws-rds-aurora
+
+  - id: qz-aws-23
+    type: single
+    subtopic: "Database"
+    level: intermediate
+    tags: [aurora, storage-architecture, readers]
+    question: |
+      Điểm khác biệt kiến trúc chính của Amazon Aurora so với RDS PostgreSQL thông thường?
+    options:
+      - "Aurora không có replica"
+      - "Aurora chỉ chạy trên một AZ"
+      - "Aurora không hỗ trợ PostgreSQL"
+      - "Lớp lưu trữ tách rời khỏi compute và dùng chung: dữ liệu có 6 bản trên 3 AZ, hỗ trợ nhiều reader (tới 15) cùng đọc một kho lưu trữ, failover nhanh"
+    answer: [D]
+    explanation: |
+      Compute và storage tách riêng: storage tự mở rộng (đến hàng chục TB) và tự sao chép; reader dùng chung volume nên replica lag thường rất nhỏ (mili giây) và failover chỉ cần thăng cấp một reader (thường dưới một phút). Có endpoint cluster (writer), reader (cân bằng tải đọc) và endpoint instance.
+    article: art-aws-rds-aurora
+
+  - id: qz-aws-24
+    type: single
+    subtopic: "Database"
+    level: intermediate
+    tags: [failover, dns-caching, jdbc, connection-pool]
+    question: |
+      Sau failover RDS, ứng dụng Java mất kết nối tới database nhiều phút dù database đã sẵn sàng. Nguyên nhân thường gặp và cách xử lý?
+    options:
+      - "AWS xoá database"
+      - "Ứng dụng giữ kết nối cũ hoặc JVM cache DNS tới IP cũ của endpoint; đặt TTL cache DNS thấp (`networkaddress.cache.ttl`), cấu hình timeout và kiểm tra kết nối trong pool, và giới hạn tuổi kết nối"
+      - "Phải khởi động lại toàn bộ Region"
+      - "Phải đổi tên database"
+    answer: [B]
+    explanation: |
+      Failover đổi IP phía sau cùng một endpoint DNS. Nếu JVM cache DNS lâu hoặc pool giữ kết nối chết (không có timeout/validation), ứng dụng tiếp tục gọi vào node cũ. Giải pháp: TTL DNS ngắn, `connectionTimeout`, `maxLifetime`, kiểm tra kết nối, retry có backoff và thử khi gặp lỗi kết nối.
+    article: art-aws-rds-aurora
+
+  - id: qz-aws-25
+    type: multiple
+    subtopic: "Database"
+    level: intermediate
+    tags: [multi-az, read-replica, aurora-endpoints]
+    question: |
+      Phát biểu nào sau đây về RDS và Aurora là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Dùng RDS Multi-AZ làm thay thế cho sao lưu"
+      - "Reader endpoint của Aurora luôn trỏ vào writer"
+      - "RDS Multi-AZ có failover tự động sang standby"
+      - "Read replica có thể được thăng cấp thành instance độc lập"
+    answer: [C, D]
+    explanation: |
+      Reader endpoint của Aurora cân bằng đọc giữa các reader, không trỏ vào writer. Multi-AZ không thay sao lưu: lỗi logic (xoá nhầm dữ liệu) được sao chép sang standby ngay lập tức; cần automated backup và snapshot, point-in-time recovery.
+    article: art-aws-rds-aurora
+
+  - id: qz-aws-26
+    type: single
+    subtopic: "Database"
+    level: intermediate
+    tags: [dynamodb, partition-key, hot-partition]
+    question: |
+      Nguyên tắc chọn partition key trong DynamoDB là gì?
+    options:
+      - "Chọn thuộc tính có nhiều giá trị phân bố đều để dữ liệu và lưu lượng trải đều qua các partition, tránh hot partition"
+      - "Chọn thuộc tính chỉ có vài giá trị"
+      - "Luôn dùng ngày hôm nay làm partition key"
+      - "Dùng một giá trị cố định cho mọi item"
+    answer: [A]
+    explanation: |
+      DynamoDB phân phối dữ liệu theo băm của partition key; mỗi partition có giới hạn thông lượng. Key tập trung (trạng thái `ACTIVE`, ngày hiện tại, một khách hàng lớn) tạo hot partition và bị throttle dù tổng dung lượng còn dư. Thiết kế key theo mẫu truy cập, và thêm hậu tố ngẫu nhiên (write sharding) khi cần.
+    article: art-aws-dynamodb
+
+  - id: qz-aws-27
+    type: single
+    subtopic: "Database"
+    level: intermediate
+    tags: [dynamodb, gsi, eventual-consistency]
+    question: |
+      Phát biểu nào đúng về Global Secondary Index (GSI) của DynamoDB?
+    options:
+      - "GSI không tốn dung lượng"
+      - "GSI luôn cho đọc strongly consistent"
+      - "GSI cho phép truy vấn theo thuộc tính khác partition key của bảng và chỉ hỗ trợ đọc eventually consistent"
+      - "GSI thay đổi partition key của bảng gốc"
+    answer: [C]
+    explanation: |
+      GSI là bản sao dữ liệu có khoá khác, được cập nhật bất đồng bộ từ bảng gốc nên độ trễ nhỏ và đọc chỉ eventually consistent. GSI có dung lượng đọc/ghi riêng (ghi vào bảng sinh thêm ghi vào GSI) nên tốn chi phí; chỉ tạo cho mẫu truy cập thật sự cần.
+    article: art-aws-dynamodb
+
+  - id: qz-aws-28
+    type: single
+    subtopic: "Database"
+    level: intermediate
+    tags: [dynamodb, conditional-write, optimistic-locking]
+    question: |
+      Dùng gì trong DynamoDB để chống ghi đè hoặc tạo trùng item khi nhiều tiến trình cùng ghi?
+    options:
+      - "Khoá toàn bộ bảng"
+      - "Không có cách nào"
+      - "Dùng `Thread.sleep`"
+      - "Ghi có điều kiện với `ConditionExpression` (ví dụ `attribute_not_exists(pk)` hoặc so sánh cột version); ghi thất bại nếu điều kiện sai"
+    answer: [D]
+    explanation: |
+      Conditional write nguyên tử ở phía DynamoDB: `PutItem` kèm `attribute_not_exists(pk)` đảm bảo chỉ tạo mới; cập nhật kèm điều kiện `version = :v` là optimistic locking. Khi vi phạm, nhận `ConditionalCheckFailedException` để thử lại hoặc báo xung đột. Cũng là nền tảng của idempotency key trên DynamoDB.
+    article: art-aws-dynamodb
+
+  - id: qz-aws-29
+    type: single
+    subtopic: "Messaging"
+    level: intermediate
+    tags: [sqs, fifo, standard-queue]
+    question: |
+      SQS Standard và FIFO khác nhau thế nào?
+    options:
+      - "Standard đảm bảo thứ tự nghiêm ngặt, FIFO thì không"
+      - "Standard giao ít nhất một lần, thứ tự không đảm bảo, thông lượng rất cao; FIFO đảm bảo thứ tự trong từng message group và loại bỏ trùng (deduplication), thông lượng thấp hơn"
+      - "Hai loại giống nhau"
+      - "FIFO không có hàng đợi lỗi"
+    answer: [B]
+    explanation: |
+      Dùng FIFO khi thứ tự theo đối tượng (đơn hàng) hoặc loại trùng là bắt buộc; đặt `MessageGroupId` để giữ thứ tự theo nhóm và cho phép xử lý song song giữa các nhóm. Standard hợp cho tác vụ độc lập, kèm consumer idempotent vì có thể nhận trùng.
+    article: art-aws-messaging
+
+  - id: qz-aws-30
+    type: single
+    subtopic: "Messaging"
+    level: intermediate
+    tags: [visibility-timeout, dead-letter-queue, sqs]
+    question: |
+      Visibility timeout và dead-letter queue (DLQ) của SQS hoạt động thế nào?
+    options:
+      - "Message vừa được nhận sẽ ẩn với consumer khác trong visibility timeout; nếu không xoá kịp nó hiện lại để xử lý lần nữa, và sau `maxReceiveCount` lần sẽ được chuyển vào DLQ"
+      - "Message bị xoá ngay khi nhận"
+      - "Message luôn hiển thị với mọi consumer"
+      - "DLQ tự xử lý lại message lỗi vô hạn"
+    answer: [A]
+    explanation: |
+      Consumer phải xoá message sau khi xử lý xong. Nếu xử lý lâu hơn visibility timeout, message hiện lại và bị xử lý trùng, nên đặt timeout lớn hơn thời gian xử lý tối đa (hoặc gia hạn). DLQ giữ các message độc để điều tra, cần cảnh báo khi DLQ có message.
+    article: art-aws-messaging
+
+  # ========================================================= NÂNG CAO (12)
+  - id: qz-aws-31
+    type: multiple
+    subtopic: "Messaging"
+    level: advanced
+    tags: [sns, sqs-fanout, eventbridge, kinesis]
+    question: |
+      Phát biểu nào sau đây về các dịch vụ messaging của AWS là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "SNS kết hợp SQS (fanout) đưa một sự kiện tới nhiều hàng đợi độc lập"
+      - "SQS cho phép nhiều nhóm consumer cùng đọc lại toàn bộ lịch sử message như Kafka"
+      - "Kinesis Data Streams lưu luồng có thứ tự trong từng shard và cho phép đọc lại trong thời gian lưu giữ"
+      - "EventBridge định tuyến sự kiện theo nội dung bằng các rule"
+    answer: [A, C, D]
+    explanation: |
+      SQS là hàng đợi: message bị xoá sau khi xử lý và không replay theo nhóm consumer. Muốn nhiều nhóm độc lập: SNS fanout hoặc EventBridge tới nhiều SQS. Cần luồng có thứ tự, replay: Kinesis (hoặc MSK/Kafka). Chọn theo mẫu sử dụng: tác vụ, fanout sự kiện, luồng dữ liệu.
+    article: art-aws-messaging
+
+  - id: qz-aws-32
+    type: multiple
+    subtopic: "Messaging"
+    level: advanced
+    tags: [sqs, long-polling, dlq, at-least-once]
+    question: |
+      Phát biểu nào sau đây về SQS là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Standard queue đảm bảo đúng một lần và đúng thứ tự gửi"
+      - "Long polling giảm số request rỗng và chi phí so với short polling"
+      - "DLQ giúp cô lập message lỗi lặp đi lặp lại để điều tra"
+      - "Nên xoá message trước khi xử lý để tránh bị trùng"
+    answer: [B, C]
+    explanation: |
+      Xoá trước khi xử lý nghĩa là crash giữa chừng làm mất việc. Hãy xoá **sau** khi xử lý thành công và thiết kế consumer idempotent. Standard queue giao ít nhất một lần và không đảm bảo thứ tự; FIFO mới có thứ tự trong group và deduplication.
+    article: art-aws-messaging
+
+  - id: qz-aws-33
+    type: single
+    subtopic: "IAM"
+    level: advanced
+    tags: [policy-evaluation, explicit-deny, iam]
+    question: |
+      Khi đánh giá quyền IAM, nếu một policy cho phép một hành động nhưng một policy khác có `Deny` tường minh cho hành động đó, kết quả là gì?
+    options:
+      - "Từ chối: `Deny` tường minh luôn thắng mọi `Allow`"
+      - "Tuỳ ngẫu nhiên"
+      - "Cho phép"
+      - "Hỏi lại người dùng"
+    answer: [C]
+    explanation: |
+      Logic: mặc định **từ chối ngầm**; có `Allow` phù hợp thì cho phép; nhưng bất kỳ `Deny` tường minh nào (identity policy, resource policy, SCP, permission boundary, session policy) đều ghi đè. Các cơ chế giới hạn (SCP, boundary, session policy) không tự cấp quyền mà chỉ thu hẹp phần giao.
+    article: art-aws-iam-advanced
+
+  - id: qz-aws-34
+    type: single
+    subtopic: "IAM"
+    level: advanced
+    tags: [scp, aws-organizations, guardrail]
+    question: |
+      Service Control Policy (SCP) trong AWS Organizations có tác dụng gì?
+    options:
+      - "Tạo VPC tự động"
+      - "Tự cấp quyền admin cho mọi tài khoản"
+      - "Mã hoá dữ liệu"
+      - "Đặt giới hạn quyền tối đa cho các tài khoản trong tổ chức (guardrail); SCP không tự cấp quyền, chỉ thu hẹp những gì IAM có thể cho phép"
+    answer: [D]
+    explanation: |
+      SCP áp dụng lên account hoặc OU, kể cả với người dùng quyền cao nhất trong account đó (trừ management account). Dùng để chặn các hành động không bao giờ được phép (tắt CloudTrail, tạo tài nguyên ở Region ngoài danh sách) bất kể IAM bên trong cấu hình thế nào.
+    article: art-aws-iam-advanced
+
+  - id: qz-aws-35
+    type: single
+    subtopic: "IAM"
+    level: advanced
+    tags: [assume-role, external-id, confused-deputy, cross-account]
+    question: |
+      Vì sao khi cấp quyền cho một bên thứ ba assume role trong account của bạn nên yêu cầu `ExternalId`?
+    options:
+      - "Để tăng tốc độ assume role"
+      - "Để chống tấn công confused deputy: ngăn bên thứ ba bị lợi dụng để assume role của bạn thay mặt khách hàng khác"
+      - "Để mã hoá dữ liệu"
+      - "Để xoá role sau khi dùng"
+    answer: [B]
+    explanation: |
+      ExternalId là giá trị bí mật do bạn tạo, đặt trong điều kiện của trust policy và chỉ chia sẻ với bên thứ ba cho đúng quan hệ của bạn. Nếu không, một khách hàng khác của cùng bên thứ ba có thể đoán ARN role của bạn và nhờ dịch vụ kia assume thay họ. Với account nội bộ trong cùng tổ chức, kiểm soát bằng trust policy và điều kiện khác.
+    article: art-aws-iam-advanced
+
+  - id: qz-aws-36
+    type: single
+    subtopic: "Bảo mật"
+    level: advanced
+    tags: [kms, envelope-encryption, generate-data-key]
+    question: |
+      Vì sao dùng envelope encryption với KMS (`GenerateDataKey`) thay vì gọi KMS `Encrypt` trực tiếp cho dữ liệu lớn?
+    options:
+      - "KMS `Encrypt` trực tiếp chỉ xử lý tối đa khoảng 4 KB; mẫu envelope sinh khoá dữ liệu để mã hoá dữ liệu cục bộ rồi dùng KMS bảo vệ khoá đó, nhanh và ít gọi KMS"
+      - "Vì KMS không mã hoá được"
+      - "Vì envelope encryption không an toàn"
+      - "Vì KMS chỉ chạy trên Windows"
+    answer: [A]
+    explanation: |
+      Ứng dụng nhận một cặp khoá dữ liệu (bản rõ để mã hoá ngay, bản đã mã hoá bởi KMS key để lưu cạnh dữ liệu), vứt bản rõ sau khi dùng. Khi đọc, gọi `Decrypt` để lấy lại khoá dữ liệu. KMS key không rời KMS, mọi lần dùng được kiểm soát bằng key policy và ghi CloudTrail.
+    article: art-aws-kms-secrets
+
+  - id: qz-aws-37
+    type: single
+    subtopic: "Bảo mật"
+    level: advanced
+    tags: [secrets-manager, rotation, lambda]
+    question: |
+      Xoay vòng mật khẩu database bằng Secrets Manager mà không làm gián đoạn ứng dụng thường dựa trên điều gì?
+    options:
+      - "Gửi mật khẩu qua email"
+      - "Tắt database khi xoay vòng"
+      - "Một hàm Lambda thực hiện xoay vòng, kết hợp chiến lược hai người dùng luân phiên; ứng dụng đọc secret động (có cache ngắn) thay vì cố định mật khẩu lúc khởi động"
+      - "Lưu mật khẩu trong code"
+    answer: [C]
+    explanation: |
+      Hàm Lambda tạo mật khẩu mới, đặt vào database, kiểm tra và cập nhật secret. Với chiến lược alternating users, hai người dùng database thay phiên nhau nên kết nối đang dùng mật khẩu cũ không bị cắt. Ứng dụng nên dùng client có cache (AWS Secrets Manager caching) và xử lý lỗi xác thực bằng cách làm mới secret.
+    article: art-aws-kms-secrets
+
+  - id: qz-aws-38
+    type: single
+    subtopic: "Compute"
+    level: advanced
+    tags: [alb, http-502, keep-alive, deregistration-delay]
+    question: |
+      Khi deploy hoặc scale in sau ALB xuất hiện 502/503. Nguyên nhân và cách xử lý hợp lý?
+    options:
+      - "Phải tắt health check"
+      - "ALB hỏng vĩnh viễn"
+      - "Do ALB không hỗ trợ HTTP"
+      - "Target bị dừng trước khi ALB ngừng gửi request hoặc ứng dụng đóng kết nối keep-alive sớm hơn idle timeout của ALB; cần deregistration delay, graceful shutdown và đặt keep-alive timeout của ứng dụng lớn hơn idle timeout của ALB"
+    answer: [D]
+    explanation: |
+      Hai nguyên nhân kinh điển: (1) task bị dừng khi ALB vẫn còn gửi request (race giữa deregistration và SIGTERM), (2) server đóng kết nối rảnh (Tomcat mặc định ngắn) trong khi ALB (idle timeout mặc định 60 giây) vẫn dùng lại kết nối đó. Cách sửa: `deregistration_delay` phù hợp, shutdown graceful, keep-alive của ứng dụng dài hơn idle timeout của ALB.
+    article: art-aws-load-balancing-autoscaling
+
+  - id: qz-aws-39
+    type: multiple
+    subtopic: "Compute"
+    level: advanced
+    tags: [auto-scaling, target-tracking, scheduled-scaling, warm-up]
+    question: |
+      Phát biểu nào sau đây về auto scaling cho dịch vụ Spring Boot là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Scheduled scaling hợp với tải dự đoán trước được như đợt flash sale"
+      - "Scale in nên làm tức thì mọi lúc, không cần cooldown"
+      - "Target tracking giữ một metric (CPU, request mỗi target) quanh giá trị mục tiêu"
+      - "Instance JVM mới cần thời gian warm-up trước khi được tính vào metric và nhận tải đầy đủ"
+    answer: [A, C, D]
+    explanation: |
+      Scale in quá hung hăng gây dao động (flapping) và rớt request; cần cooldown hoặc chỉ giảm chậm. JVM mới khởi động chậm và nguội (JIT) nên cần warm-up/`slow start` ở ALB. Kết hợp: target tracking cho tải thường ngày, scheduled cho sự kiện biết trước, đặt dung lượng dự phòng cho đỉnh tăng nhanh.
+    article: art-aws-load-balancing-autoscaling
+
+  - id: qz-aws-40
+    type: multiple
+    subtopic: "Vận hành"
+    level: advanced
+    tags: [cloudwatch, logs-cost, tracing, alarms]
+    question: |
+      Phát biểu nào sau đây về quan sát và chi phí trên AWS là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Distributed tracing (X-Ray hoặc OpenTelemetry) giúp tìm dịch vụ chậm trong chuỗi gọi"
+      - "CloudWatch Logs tính phí theo lượng log ghi vào và lưu trữ; nên đặt thời gian lưu giữ (retention)"
+      - "Alarm chỉ cần theo dõi CPU của một instance duy nhất"
+      - "Log lưu mãi mãi mà không tốn phí"
+    answer: [A, B]
+    explanation: |
+      Log là khoản chi bất ngờ phổ biến (log DEBUG khối lượng lớn). Đặt retention, lọc log, và với truy vấn nặng cân nhắc đưa sang S3. Alarm nên bám vào tín hiệu ảnh hưởng người dùng (tỉ lệ lỗi, độ trễ p99, lag hàng đợi), không chỉ CPU một máy.
+    article: art-aws-observability-cost
+
+  - id: qz-aws-41
+    type: single
+    subtopic: "Kiến trúc"
+    level: advanced
+    tags: [github-oidc, ci-cd, no-long-lived-keys]
+    question: |
+      CI/CD (GitHub Actions) deploy lên AWS mà không lưu access key dài hạn bằng cách nào?
+    options:
+      - "Lưu access key của root trong secret của repo"
+      - "Dùng OIDC: workflow nhận token tạm từ GitHub và assume một IAM role (web identity) có điều kiện giới hạn theo repo, nhánh; credential tạm thời tự hết hạn"
+      - "Gửi key qua chat"
+      - "Chạy deploy bằng tay từ máy cá nhân"
+    answer: [B]
+    explanation: |
+      Cấu hình IAM OIDC identity provider cho `token.actions.githubusercontent.com` và role có trust policy khớp điều kiện `sub` (đúng repo, nhánh, môi trường). Không có bí mật dài hạn để lộ; quyền của role được giới hạn (chỉ deploy dịch vụ cần thiết). Đây là cách đang được khuyến nghị thay cho access key trong biến môi trường của CI.
+    article: art-aws-shopnow-architecture
+
+  - id: qz-aws-42
+    type: multiple
+    subtopic: "Kiến trúc"
+    level: advanced
+    tags: [outbox, multi-account, infrastructure-as-code]
+    question: |
+      Phát biểu nào sau đây về kiến trúc tham chiếu ShopNow trên AWS là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Tách các môi trường (dev, staging, production) bằng các tài khoản AWS riêng"
+      - "Dùng outbox pattern để phát sự kiện đáng tin từ database sang SQS/SNS"
+      - "Mọi môi trường dùng chung một database production để đỡ tốn kém"
+      - "Terraform hay CDK không phù hợp vì nên tạo hạ tầng bằng tay"
+    answer: [A, B]
+    explanation: |
+      Tách account giới hạn phạm vi ảnh hưởng và quyền (SCP khác nhau theo môi trường). Hạ tầng bằng code giúp tái tạo môi trường, review thay đổi và tránh drift. Dùng chung database production cho môi trường khác là nguồn rò rỉ dữ liệu và sự cố nghiêm trọng.
+    article: art-aws-shopnow-architecture
+
+  # ======================================================= CHUYÊN GIA (8)
+  - id: qz-aws-43
+    type: single
+    subtopic: "Độ sẵn sàng"
+    level: expert
+    tags: [rto, rpo, disaster-recovery]
+    question: |
+      RTO và RPO là gì?
+    options:
+      - "RTO là thời gian tối đa chấp nhận để khôi phục dịch vụ sau sự cố; RPO là lượng dữ liệu tối đa chấp nhận mất, tính bằng khoảng thời gian"
+      - "RTO là dung lượng đĩa; RPO là băng thông"
+      - "RTO là chi phí; RPO là số người dùng"
+      - "Hai khái niệm đồng nghĩa"
+    answer: [A]
+    explanation: |
+      Ví dụ RTO 1 giờ, RPO 5 phút: sau sự cố phải chạy lại trong 1 giờ và chỉ được mất tối đa 5 phút dữ liệu gần nhất. RPO quyết định chiến lược sao chép dữ liệu (đồng bộ, bất đồng bộ, backup định kỳ), RTO quyết định mức chuẩn bị hạ tầng (nguội, ấm, nóng). Cả hai đều tăng chi phí khi càng nhỏ.
+    article: art-aws-high-availability-dr
+
+  - id: qz-aws-44
+    type: single
+    subtopic: "Độ sẵn sàng"
+    level: expert
+    tags: [warm-standby, dr-strategy, multi-region]
+    question: |
+      Chiến lược DR nào duy trì một phiên bản thu nhỏ của hệ thống luôn chạy ở Region khác và scale lên khi có sự cố?
+    options:
+      - "Warm standby"
+      - "Pilot light chỉ giữ dữ liệu, tắt mọi compute"
+      - "Backup and restore"
+      - "Không có chiến lược nào"
+    answer: [C]
+    explanation: |
+      Bốn mức theo RTO/RPO giảm dần và chi phí tăng dần: backup and restore (rẻ nhất, RTO giờ đến ngày), pilot light (dữ liệu sao chép, compute chưa chạy), warm standby (chạy thu nhỏ, scale lên khi cần), multi-site active-active (nhận traffic cả hai Region). Chọn theo yêu cầu kinh doanh của từng hệ thống.
+    article: art-aws-high-availability-dr
+
+  - id: qz-aws-45
+    type: multiple
+    subtopic: "Độ sẵn sàng"
+    level: expert
+    tags: [multi-az, dr-drill, cross-region-replication]
+    question: |
+      Phát biểu nào sau đây về HA và DR trên AWS là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Backup and restore là chiến lược có RTO ngắn nhất"
+      - "Multi-AZ không bảo vệ trước sự cố cả một Region"
+      - "Cần diễn tập DR định kỳ để biết RTO và RPO thực tế"
+      - "Sao chép dữ liệu liên Region (Aurora Global Database, S3 Cross-Region Replication) giúp giảm RPO"
+    answer: [B, C, D]
+    explanation: |
+      Backup and restore là chiến lược rẻ nhưng có RTO dài nhất (phải dựng lại hạ tầng và khôi phục dữ liệu). Kế hoạch DR chưa từng diễn tập thường thất bại vì thiếu phụ thuộc (secrets, quyền, quota, image) ở Region dự phòng. Sao chép liên Region đưa dữ liệu tới Region khác với độ trễ thấp.
+    article: art-aws-high-availability-dr
+
+  - id: qz-aws-46
+    type: multiple
+    subtopic: "Sự cố"
+    level: expert
+    tags: [az-failure, nat-gateway, capacity, health-check]
+    question: |
+      Một AZ gặp sự cố và hệ thống vẫn sập dù "đã multi-AZ". Những nguyên nhân hoặc biện pháp nào sau đây là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Vẫn còn phụ thuộc một AZ duy nhất, ví dụ chỉ có một NAT Gateway đặt ở AZ đó"
+      - "Health check cần phát hiện target lỗi để ALB ngừng gửi request tới đó"
+      - "Các AZ còn lại không đủ dung lượng dự phòng để gánh tải khi mất một AZ"
+      - "Chỉ cần tạo subnet ở hai AZ là đủ, không cần quan tâm tài nguyên bên trong"
+    answer: [A, B, C]
+    explanation: |
+      Multi-AZ là điều kiện cần chứ không đủ: mọi thành phần trên đường đi (NAT, database, cache, cấu hình, dịch vụ dùng chung) phải chịu được mất một AZ, và phần còn lại phải gánh được 100% tải (N+1 hoặc dư dung lượng, không chỉ trông vào autoscaling nhanh kịp). Cần thử bằng mô phỏng mất AZ.
+    article: art-aws-production-incidents
+
+  - id: qz-aws-47
+    type: single
+    subtopic: "Sự cố"
+    level: expert
+    tags: [nat-cost, vpc-endpoint, ecr, incident]
+    question: |
+      Hoá đơn AWS tháng này tăng vọt; phân tích cho thấy phần lớn là phí xử lý dữ liệu của NAT Gateway do các task kéo image từ ECR và đọc S3 qua NAT. Cách khắc phục chính?
+    options:
+      - "Chuyển mọi thứ sang public subnet"
+      - "Tắt toàn bộ ứng dụng"
+      - "Mua thêm NAT Gateway"
+      - "Tạo VPC endpoint (gateway cho S3, interface cho ECR) để lưu lượng tới dịch vụ AWS không đi qua NAT"
+    answer: [B]
+    explanation: |
+      Lưu lượng tới dịch vụ AWS qua NAT bị tính phí xử lý theo GB. Gateway endpoint cho S3 miễn phí; endpoint cho ECR (api, dkr) cộng với S3 gateway endpoint cho phép kéo image mà không qua NAT. Theo dõi chi phí theo tag và Cost Explorer, đặt cảnh báo ngân sách để phát hiện sớm.
+    article: art-aws-production-incidents
+
+  - id: qz-aws-48
+    type: multiple
+    subtopic: "Sự cố"
+    level: expert
+    tags: [service-quotas, throttling, lambda-concurrency]
+    question: |
+      Phát biểu nào sau đây về service quota và throttling trên AWS là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Nhiều quota có thể xin tăng thông qua Service Quotas"
+      - "Không cần theo dõi quota vì AWS tự tăng vô hạn khi cần"
+      - "Quota không bao giờ thay đổi và không thể yêu cầu tăng"
+      - "Service quota (như Lambda concurrency) có thể gây throttle khi tải tăng"
+    answer: [A, D]
+    explanation: |
+      Mỗi tài khoản có hạn mức theo Region (ví dụ giới hạn thực thi đồng thời của Lambda mặc định 1.000, số vCPU EC2, số request API). Chạm hạn mức gây throttle và lỗi `429` trong đợt cao điểm. Nên theo dõi mức sử dụng, cảnh báo ở 70 đến 80%, xin tăng trước các sự kiện lớn và thiết kế retry có backoff.
+    article: art-aws-production-incidents
+
+  - id: qz-aws-49
+    type: multiple
+    subtopic: "Sự cố"
+    level: expert
+    tags: [access-denied, cloudtrail, scp, permission-boundary]
+    question: |
+      Phát biểu nào sau đây về xử lý sự cố quyền trên AWS là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "SCP hoặc permission boundary có thể chặn hành động dù policy của role cho phép"
+      - "Access key bị lộ có thể để nguyên miễn là đã đổi mật khẩu console"
+      - "Có thể điều tra `AccessDenied` bằng CloudTrail, IAM policy simulator và giải mã thông báo lỗi"
+      - "Cấp `*` cho mọi action để hết lỗi là cách xử lý tốt"
+    answer: [A, C]
+    explanation: |
+      Một yêu cầu bị từ chối có thể do nhiều lớp: identity policy thiếu, resource policy, SCP, permission boundary, session policy, hoặc điều kiện (IP, MFA, VPC endpoint). Cấp quyền rộng để "cho chạy" tạo rủi ro lớn; đúng cách là xác định lớp nào chặn rồi nới đúng chỗ. Access key lộ phải bị vô hiệu hoá ngay.
+    article: art-aws-production-incidents
+
+  - id: qz-aws-50
+    type: multiple
+    subtopic: "Độ sẵn sàng"
+    level: expert
+    tags: [route53-failover, dns-ttl, regional-dependencies]
+    question: |
+      Chuyển hệ thống sang Region dự phòng khi Region chính gặp sự cố kéo dài. Phát biểu nào sau đây là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Route 53 health check và failover routing có thể chuyển DNS sang Region dự phòng"
+      - "TTL của DNS đặt dài sẽ làm việc chuyển đổi chậm"
+      - "Dữ liệu ở Region dự phòng tự động luôn mới nhất mà không cần cấu hình sao chép nào"
+      - "Cần kiểm tra các phụ thuộc như secrets, image ECR, quyền IAM và quota đã sẵn sàng ở Region dự phòng"
+    answer: [A, B, D]
+    explanation: |
+      Quyết định failover (tự động hay thủ công) cần tiêu chí rõ để tránh chuyển nhầm và split brain về dữ liệu. DNS TTL ngắn từ trước, dữ liệu đã được sao chép liên Region (với RPO đã biết), và mọi phụ thuộc đã được dựng sẵn hoặc có thể dựng nhanh. Runbook phải được diễn tập, gồm cả quy trình quay lại Region chính.
+    article: art-aws-high-availability-dr

@@ -1,0 +1,654 @@
+id: exam-29
+title: "Đề thi tổng hợp số 29"
+description: "50 câu trắc nghiệm trộn nhiều chủ đề, gồm 5 câu chọn nhiều đáp án và 5 câu kiến thức nền tảng bắt buộc."
+questions:
+  - id: ex29-01
+    topic: system-design
+    level: basic
+    type: single
+    must_know: true
+    question: "Vì sao cần chạy ít nhất hai instance cho dịch vụ quan trọng?"
+    options:
+      - "Vì load balancer yêu cầu"
+      - "Để chạy nhanh gấp đôi mọi request"
+      - "Một instance lỗi hoặc đang deploy thì instance kia vẫn phục vụ"
+      - "Để dùng hai database"
+    answer: [C]
+    explanation: "Dư thừa là nền tảng của độ sẵn sàng cao."
+  - id: ex29-02
+    topic: java
+    level: basic
+    type: single
+    must_know: true
+    question: "Kiểu `String` trong Java là kiểu gì?"
+    options:
+      - "Lớp (kiểu tham chiếu) bất biến"
+      - "Enum"
+      - "Mảng ký tự có thể sửa"
+      - "Kiểu nguyên thuỷ"
+    answer: [A]
+    explanation: "Mọi phương thức \"sửa\" chuỗi đều trả về chuỗi mới."
+  - id: ex29-03
+    topic: devops
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các bước thường có trong pipeline CI cho dự án Java."
+    options:
+      - "Gửi mật khẩu qua chat"
+      - "Phân tích tĩnh, quét phụ thuộc lỗ hổng"
+      - "Sửa tay mã trên máy chủ production"
+      - "Biên dịch và chạy unit test"
+    answer: [B, D]
+    explanation: "Kết quả là artifact đã kiểm tra, sẵn sàng triển khai."
+  - id: ex29-04
+    topic: database
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`UNIQUE` trên cột cho phép nhiều giá trị NULL không (PostgreSQL mặc định)?"
+    options:
+      - "Có, NULL không được coi là bằng nhau"
+      - "Không cho NULL"
+      - "Tuỳ kích thước bảng"
+      - "Không, chỉ một NULL"
+    answer: [A]
+    explanation: "PostgreSQL 15 có `NULLS NOT DISTINCT` để coi NULL là trùng."
+  - id: ex29-05
+    topic: ai
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các cách cung cấp kiến thức mới cho ứng dụng LLM."
+    options:
+      - "Tăng temperature"
+      - "RAG truy hồi tài liệu cập nhật"
+      - "Cho agent gọi công cụ tìm kiếm hoặc API"
+      - "Lặp lại câu hỏi nhiều lần"
+    answer: [B, C]
+    explanation: "Fine-tuning hợp với hành vi/định dạng hơn là kiến thức thay đổi thường xuyên."
+  - id: ex29-06
+    topic: spring
+    level: expert
+    type: single
+    must_know: false
+    question: "Micrometer Observation API trong Spring Boot 3 cung cấp gì?"
+    options:
+      - "Thay thế cơ sở dữ liệu"
+      - "Một API chung tạo cả metrics và trace cho cùng thao tác"
+      - "Bảo mật endpoint"
+      - "Tự động sinh test"
+    answer: [B]
+    explanation: "Kết hợp OpenTelemetry/Zipkin để xem trace phân tán."
+  - id: ex29-07
+    topic: security
+    level: expert
+    type: single
+    must_know: false
+    question: "Pipeline CI chạy workflow cho pull request từ fork bên ngoài. Cấu hình an toàn với secret là gì?"
+    options:
+      - "Cấp toàn bộ secret để test đầy đủ"
+      - "Lưu secret trong file YAML của repo"
+      - "Không cấp secret cho workflow từ fork; chỉ chạy bước cần secret sau khi được duyệt"
+      - "In secret ra log để kiểm tra"
+    answer: [C]
+    explanation: "Kẻ tấn công có thể sửa workflow trong PR để đánh cắp secret."
+  - id: ex29-08
+    topic: aws
+    level: advanced
+    type: single
+    must_know: false
+    question: "Cần sao lưu RDS tự động và khôi phục về thời điểm bất kỳ trong 7 ngày. Tính năng nào?"
+    options:
+      - "Read replica"
+      - "Automated backups với point-in-time recovery"
+      - "Snapshot thủ công mỗi tháng"
+      - "Multi-AZ"
+    answer: [B]
+    explanation: "PITR dựa trên snapshot hằng ngày cộng log giao dịch."
+  - id: ex29-09
+    topic: database
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Hai bảng lớn join trên cột không có chỉ mục. Planner thường chọn cách nào?"
+    options:
+      - "Merge join không cần sắp xếp"
+      - "Nested loop dùng chỉ mục"
+      - "Hash join"
+      - "Không thể join"
+    answer: [C]
+    explanation: "Hash join xây bảng băm từ bảng nhỏ hơn rồi quét bảng kia."
+  - id: ex29-10
+    topic: kafka
+    level: advanced
+    type: single
+    must_know: false
+    question: "Consumer group \"đơ\" sau khi deploy vì mọi instance khởi động cùng lúc gây rebalance liên tục. Cấu hình nào giúp?"
+    options:
+      - "Giảm `session.timeout.ms` xuống 1 giây"
+      - "Tắt commit offset"
+      - "Tăng `fetch.max.bytes`"
+      - "Static membership (`group.instance.id`) và cooperative sticky assignor"
+    answer: [D]
+    explanation: "Instance khởi động lại với cùng id không gây rebalance ngay."
+  - id: ex29-11
+    topic: security
+    level: basic
+    type: single
+    must_know: false
+    question: "Vì sao không nên cắm USB lạ vào máy tính công ty?"
+    options:
+      - "USB làm chậm máy"
+      - "Vì USB hết dung lượng"
+      - "Có thể chứa mã độc tự chạy hoặc giả lập bàn phím"
+      - "USB làm hỏng màn hình"
+    answer: [C]
+    explanation: "Đây là kỹ thuật tấn công xã hội phổ biến."
+  - id: ex29-12
+    topic: java
+    level: advanced
+    type: single
+    must_know: false
+    question: "`ExecutorService` tạo bởi `Executors.newCachedThreadPool()` có rủi ro gì dưới tải đột biến?"
+    options:
+      - "Chỉ chạy một luồng"
+      - "Từ chối mọi tác vụ"
+      - "Không tái sử dụng luồng"
+      - "Tạo luồng không giới hạn, có thể làm cạn bộ nhớ và CPU"
+    answer: [D]
+    explanation: "Nên dùng `ThreadPoolExecutor` có giới hạn rõ ràng."
+  - id: ex29-13
+    topic: spring
+    level: advanced
+    type: single
+    must_know: false
+    question: "`@Async` trả về `void` ném ngoại lệ. Ngoại lệ đi đâu?"
+    options:
+      - "Rollback giao dịch nơi gọi"
+      - "Dừng ứng dụng"
+      - "Tới `AsyncUncaughtExceptionHandler`, mặc định chỉ ghi log"
+      - "Ném về nơi gọi"
+    answer: [C]
+    explanation: "Muốn nơi gọi biết lỗi thì trả `CompletableFuture`."
+  - id: ex29-14
+    topic: elasticsearch
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các cách cải thiện độ liên quan (relevance) tìm kiếm."
+    options:
+      - "Dùng synonym và analyzer phù hợp ngôn ngữ"
+      - "Tăng `refresh_interval`"
+      - "Tăng trọng số (boost) trường quan trọng như tiêu đề"
+      - "Tăng số replica"
+    answer: [A, C]
+    explanation: "Đánh giá bằng tập truy vấn mẫu với `_rank_eval`."
+  - id: ex29-15
+    topic: solid-clean
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Đâu là ví dụ tốt của nguyên lý \"Tell, Don't Ask\"?"
+    options:
+      - "`if (account.getBalance() > x) account.setBalance(...)`"
+      - "Dùng biến toàn cục"
+      - "Gọi getter cho mọi trường"
+      - "`account.withdraw(amount)` thay vì lấy số dư, tự tính rồi set lại"
+    answer: [D]
+    explanation: "Đối tượng tự quyết định dựa trên dữ liệu của nó."
+  - id: ex29-16
+    topic: solid-clean
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao kiến trúc phân tầng truyền thống (controller → service → repository) dễ thành \"lasagna\" kém hiệu quả?"
+    options:
+      - "Vì không test được"
+      - "Nhiều lớp chỉ chuyển tiếp lời gọi không thêm giá trị, logic nghiệp vụ mỏng"
+      - "Vì tầng không thể gọi nhau"
+      - "Vì Spring cấm"
+    answer: [B]
+    explanation: "Tổ chức theo tính năng (vertical slice) là một lựa chọn khác."
+  - id: ex29-17
+    topic: redis
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`SINTER a b` dùng cho tình huống nào?"
+    options:
+      - "Đếm khoá"
+      - "Xoá phần tử"
+      - "Tìm phần tử chung của hai tập, ví dụ bạn chung"
+      - "Gộp hai list"
+    answer: [C]
+    explanation: "`SUNION` là hợp, `SDIFF` là hiệu."
+  - id: ex29-18
+    topic: system-design
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Thiết kế hệ thống đặt lịch gửi tin nhắn hẹn giờ cho hàng triệu người dùng. Cách hợp lý?"
+    options:
+      - "Cron riêng cho mỗi người dùng"
+      - "Gửi hết ngay rồi để client tự hiển thị đúng giờ"
+      - "Lưu lịch theo thời điểm, worker quét theo khung thời gian và đẩy vào hàng đợi gửi"
+      - "Mỗi tin nhắn một luồng `sleep` tới giờ"
+    answer: [C]
+    explanation: "Phân mảnh theo thời gian giúp mở rộng và chịu lỗi."
+  - id: ex29-19
+    topic: devops
+    level: basic
+    type: single
+    must_know: false
+    question: "Mục đích của file `README.md` trong repository là gì?"
+    options:
+      - "Lưu log"
+      - "Cấu hình Docker"
+      - "Giới thiệu dự án và hướng dẫn cài đặt, chạy"
+      - "Lưu mật khẩu"
+    answer: [C]
+    explanation: "Tài liệu tốt giúp người mới bắt đầu nhanh."
+  - id: ex29-20
+    topic: kafka
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các thông tin nên đặt trong header của message Kafka."
+    options:
+      - "Toàn bộ dữ liệu nghiệp vụ lớn"
+      - "Trace id để tracing phân tán"
+      - "Mật khẩu người dùng"
+      - "Loại sự kiện và phiên bản schema"
+    answer: [B, D]
+    explanation: "Header phù hợp metadata nhỏ; dữ liệu nằm ở value."
+  - id: ex29-21
+    topic: elasticsearch
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Cần xoá toàn bộ log cũ hơn 30 ngày nhanh nhất. Cách thiết kế giúp việc này dễ?"
+    options:
+      - "`delete_by_query` trên một index khổng lồ"
+      - "Đặt TTL cho từng document"
+      - "Xoá từng document"
+      - "Index theo thời gian (hoặc data stream) rồi xoá cả index cũ"
+    answer: [D]
+    explanation: "Xoá index gần như tức thì, không tạo tombstone."
+  - id: ex29-22
+    topic: spring
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao validate ở cả DTO (`@Valid`) lẫn ràng buộc database?"
+    options:
+      - "Để chạy nhanh hơn"
+      - "DTO trả lỗi sớm, thân thiện; database là chốt chặn cuối cho toàn vẹn dữ liệu"
+      - "Một lớp là đủ"
+      - "Vì Spring yêu cầu hai lớp"
+    answer: [B]
+    explanation: "Ví dụ unique email cần constraint vì race condition."
+  - id: ex29-23
+    topic: design-pattern
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Thay vì nhiều `if` kiểm tra loại sự kiện để gọi handler, ta đăng ký handler vào `Map<EventType, Handler>`. Đây gần với mẫu nào?"
+    options:
+      - "Composite"
+      - "Singleton"
+      - "Strategy/Command (bảng tra handler)"
+      - "Memento"
+    answer: [C]
+    explanation: "Thêm loại sự kiện mới chỉ cần đăng ký handler mới."
+  - id: ex29-24
+    topic: ai
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao nên giới hạn \"blast radius\" khi agent chạy tự động trong thời gian dài?"
+    options:
+      - "Để giảm số token"
+      - "Lỗi hoặc bị điều khiển sai chỉ gây thiệt hại trong phạm vi nhỏ có thể khôi phục"
+      - "Để agent nhanh hơn"
+      - "Để agent không cần log"
+    answer: [B]
+    explanation: "Ví dụ chạy trên nhánh riêng, môi trường staging, quyền chỉ đọc khi có thể."
+  - id: ex29-25
+    topic: aws
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các lợi ích của Application Load Balancer."
+    options:
+      - "Thay thế database"
+      - "Định tuyến theo đường dẫn và host"
+      - "Health check và tích hợp Auto Scaling"
+      - "Tự viết lại mã ứng dụng"
+    answer: [B, C]
+    explanation: "ALB hoạt động ở tầng 7, hỗ trợ HTTP/2, WebSocket."
+  - id: ex29-26
+    topic: redis
+    level: basic
+    type: single
+    must_know: false
+    question: "`SMEMBERS key` trả về gì?"
+    options:
+      - "Phần tử ngẫu nhiên"
+      - "Số phần tử của set"
+      - "Tất cả phần tử của set"
+      - "TTL của set"
+    answer: [C]
+    explanation: "Với set lớn nên dùng `SSCAN`."
+  - id: ex29-27
+    topic: database
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên tránh `SELECT *` khi dùng covering index?"
+    options:
+      - "Chỉ mục không hoạt động với `*`"
+      - "Lấy cột không có trong chỉ mục buộc phải đọc bảng, mất lợi ích index-only scan"
+      - "`SELECT *` sai cú pháp"
+      - "Vì tăng khoá"
+    answer: [B]
+    explanation: "Chỉ chọn cột cần thiết."
+  - id: ex29-28
+    topic: system-design
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao \"chatty\" microservice (gọi qua lại hàng chục lần cho một request) là vấn đề?"
+    options:
+      - "Không có vấn đề"
+      - "Độ trễ cộng dồn và xác suất lỗi tăng theo số lời gọi"
+      - "Vì tốn băng thông lưu trữ"
+      - "Vì HTTP không cho gọi nhiều lần"
+    answer: [B]
+    explanation: "Gộp API, cache hoặc xem lại ranh giới dịch vụ."
+  - id: ex29-29
+    topic: kafka
+    level: basic
+    type: single
+    must_know: false
+    question: "Consumer Kafka nhận message theo cơ chế nào?"
+    options:
+      - "Producer gửi trực tiếp cho consumer"
+      - "Qua email"
+      - "Consumer chủ động kéo (pull) bằng `poll()`"
+      - "Broker đẩy (push) vào consumer"
+    answer: [C]
+    explanation: "Pull cho phép consumer tự điều tiết tốc độ."
+  - id: ex29-30
+    topic: security
+    level: advanced
+    type: single
+    must_know: false
+    question: "Ứng dụng nhúng khoá API bên thứ ba vào mã JavaScript phía client. Rủi ro gì?"
+    options:
+      - "Trình duyệt tự mã hoá khoá"
+      - "Ai cũng xem được khoá và lạm dụng hạn mức hoặc dữ liệu"
+      - "Không rủi ro vì đã minify"
+      - "Chỉ ảnh hưởng hiệu năng"
+    answer: [B]
+    explanation: "Gọi qua backend hoặc dùng khoá công khai có giới hạn tên miền."
+  - id: ex29-31
+    topic: database
+    level: basic
+    type: single
+    must_know: true
+    question: "`INSERT INTO users (name) VALUES ('An')` làm gì?"
+    options:
+      - "Tạo bảng `users`"
+      - "Sửa tên người dùng thành An"
+      - "Thêm một dòng mới với cột `name` là An"
+      - "Xoá người dùng An"
+    answer: [C]
+    explanation: "Cột không chỉ định nhận giá trị mặc định hoặc NULL."
+  - id: ex29-32
+    topic: ai
+    level: basic
+    type: single
+    must_know: false
+    question: "Trong ứng dụng LLM, \"streaming\" phản hồi nghĩa là gì?"
+    options:
+      - "Huấn luyện liên tục"
+      - "Lưu câu trả lời vào database"
+      - "Phát video"
+      - "Gửi dần từng phần câu trả lời tới người dùng khi mô hình đang sinh"
+    answer: [D]
+    explanation: "Giảm thời gian chờ thấy chữ đầu tiên."
+  - id: ex29-33
+    topic: design-pattern
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao \"Event Notification\" khác \"Event-carried State Transfer\"?"
+    options:
+      - "State transfer không dùng sự kiện"
+      - "Event notification chỉ báo có thay đổi (bên nhận phải gọi lại lấy dữ liệu); state transfer mang đủ dữ liệu trong sự kiện"
+      - "Notification luôn mang toàn bộ dữ liệu"
+      - "Hai kiểu giống nhau"
+    answer: [B]
+    explanation: "State transfer giảm gọi ngược nhưng sự kiện lớn hơn và lộ nhiều dữ liệu."
+  - id: ex29-34
+    topic: design-pattern
+    level: basic
+    type: single
+    must_know: false
+    question: "Mẫu Builder trong Java thường thấy ở đâu?"
+    options:
+      - "`Runtime.getRuntime()`"
+      - "`Thread.sleep`"
+      - "`StringBuilder`, Lombok `@Builder`, `HttpRequest.newBuilder()`"
+      - "`Collections.sort`"
+    answer: [C]
+    explanation: "Gọi chuỗi phương thức rồi `build()` tạo đối tượng."
+  - id: ex29-35
+    topic: database
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao \"write amplification\" của B-Tree lớn hơn LSM-tree khi ghi nhiều?"
+    options:
+      - "Hai cấu trúc như nhau"
+      - "B-Tree không ghi đĩa"
+      - "LSM không cần đĩa"
+      - "B-Tree cập nhật tại chỗ nhiều trang và chỉ mục; LSM ghi tuần tự rồi gộp nền"
+    answer: [D]
+    explanation: "LSM (RocksDB, Cassandra) tối ưu ghi, đổi lại đọc và compaction tốn hơn."
+  - id: ex29-36
+    topic: security
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao endpoint đăng nhập nên dùng `POST` thay vì `GET` với tham số trên URL?"
+    options:
+      - "Vì `GET` chậm hơn"
+      - "`GET` không gửi được dữ liệu"
+      - "`POST` được mã hoá còn `GET` thì không"
+      - "URL có thể bị lưu trong log, lịch sử trình duyệt và header Referer"
+    answer: [D]
+    explanation: "Cả hai đều cần HTTPS; dữ liệu nhạy cảm không đặt trên URL."
+  - id: ex29-37
+    topic: spring
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`spring.datasource.hikari.maximum-pool-size` cấu hình gì?"
+    options:
+      - "Số luồng Tomcat"
+      - "Kích thước heap"
+      - "Số kết nối tối đa trong pool HikariCP"
+      - "Số bean tối đa"
+    answer: [C]
+    explanation: "HikariCP là pool mặc định của Spring Boot."
+  - id: ex29-38
+    topic: java
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên khai báo biến theo interface (`List<String> x = new ArrayList<>()`)?"
+    options:
+      - "Tiết kiệm bộ nhớ"
+      - "Chạy nhanh hơn"
+      - "Dễ đổi cài đặt sau này mà không sửa mã dùng biến"
+      - "Bắt buộc theo cú pháp"
+    answer: [C]
+    explanation: "Lập trình theo interface, không theo cài đặt."
+  - id: ex29-39
+    topic: java
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Đoạn `List<String> list = new ArrayList<>(); list.add(null);` có hợp lệ không?"
+    options:
+      - "Chỉ hợp lệ với `LinkedList`"
+      - "Ném `NullPointerException`"
+      - "Hợp lệ, `ArrayList` cho phép phần tử null"
+      - "Lỗi biên dịch"
+    answer: [C]
+    explanation: "Ngược lại `List.of(null)` ném NPE."
+  - id: ex29-40
+    topic: redis
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao dùng `KEYS pattern` để xoá khoá theo tiền tố trên production là sai?"
+    options:
+      - "Vì `KEYS` chỉ chạy trên replica"
+      - "Lệnh quét toàn bộ keyspace, chặn server; nên dùng `SCAN` theo lô và `UNLINK`"
+      - "Vì `KEYS` xoá luôn khoá"
+      - "Vì `KEYS` không hỗ trợ ký tự đại diện"
+    answer: [B]
+    explanation: "Tốt hơn nữa là thiết kế khoá để có thể xoá theo phiên bản hoặc TTL."
+  - id: ex29-41
+    topic: redis
+    level: advanced
+    type: single
+    must_know: false
+    question: "Ứng dụng dùng một kết nối Redis cho mọi luồng và gặp nghẽn. Thư viện Lettuce xử lý thế nào?"
+    options:
+      - "Lettuce chỉ chạy đồng bộ"
+      - "Lettuce không hỗ trợ đa luồng"
+      - "Lettuce tạo kết nối cho mỗi lệnh"
+      - "Lettuce dùng một kết nối dùng chung, bất đồng bộ, an toàn luồng; lệnh chặn như `BLPOP` cần kết nối riêng"
+    answer: [D]
+    explanation: "Jedis thì cần pool kết nối."
+  - id: ex29-42
+    topic: solid-clean
+    level: basic
+    type: single
+    must_know: true
+    question: "Nguyên lý Single Responsibility giúp gì?"
+    options:
+      - "Giảm số lớp trong dự án"
+      - "Không cần test"
+      - "Lớp nhỏ, dễ hiểu, thay đổi một yêu cầu ít ảnh hưởng phần khác"
+      - "Chạy nhanh hơn"
+    answer: [C]
+    explanation: "Ít lý do thay đổi nghĩa là ít rủi ro khi sửa."
+  - id: ex29-43
+    topic: ai
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Khi nào nên dùng mô hình embedding đa ngôn ngữ?"
+    options:
+      - "Khi chỉ có số liệu"
+      - "Khi dữ liệu là ảnh"
+      - "Khi tài liệu và câu hỏi có nhiều ngôn ngữ (ví dụ tiếng Việt và tiếng Anh)"
+      - "Khi không cần tìm kiếm"
+    answer: [C]
+    explanation: "Mô hình đa ngôn ngữ đặt câu cùng nghĩa ở các ngôn ngữ gần nhau."
+  - id: ex29-44
+    topic: spring
+    level: basic
+    type: single
+    must_know: true
+    question: "Dependency Injection trong Spring nghĩa là gì?"
+    options:
+      - "Tiêm mã độc vào ứng dụng"
+      - "Đối tượng tự gọi `new` mọi phụ thuộc"
+      - "Container tự cung cấp phụ thuộc cho đối tượng thay vì đối tượng tự tạo"
+      - "Tải thư viện từ Internet"
+    answer: [C]
+    explanation: "Giúp ghép nối lỏng và dễ test."
+  - id: ex29-45
+    topic: system-design
+    level: expert
+    type: single
+    must_know: false
+    question: "Cuckoo filter khác Bloom filter ở điểm nào hữu ích?"
+    options:
+      - "Hỗ trợ xoá phần tử"
+      - "Không bao giờ có dương tính giả"
+      - "Không cần hàm băm"
+      - "Lưu được giá trị kèm khoá"
+    answer: [A]
+    explanation: "Hữu ích khi tập phần tử thay đổi theo thời gian."
+  - id: ex29-46
+    topic: devops
+    level: advanced
+    type: single
+    must_know: false
+    question: "Pod bị `OOMKilled` liên tục. Hướng xử lý hợp lý?"
+    options:
+      - "Kiểm tra bộ nhớ thực dùng, điều chỉnh `limits` và cấu hình heap JVM theo container"
+      - "Đổi image sang `latest`"
+      - "Xoá limit bộ nhớ hoàn toàn trên mọi pod"
+      - "Tăng CPU"
+    answer: [A]
+    explanation: "Có thể là rò rỉ bộ nhớ; xem heap dump."
+  - id: ex29-47
+    topic: elasticsearch
+    level: basic
+    type: single
+    must_know: false
+    question: "Tại sao Elasticsearch được gọi là \"near real-time\"?"
+    options:
+      - "Vì chạy chậm"
+      - "Vì đồng bộ mỗi giờ"
+      - "Document mới chỉ tìm thấy sau lần refresh kế tiếp (mặc định khoảng 1 giây)"
+      - "Vì cần khởi động lại"
+    answer: [C]
+    explanation: "Đọc theo `_id` (GET) thì thấy ngay."
+  - id: ex29-48
+    topic: kafka
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao xoá topic trong Kafka nên được kiểm soát chặt (`delete.topic.enable`, ACL)?"
+    options:
+      - "Vì xoá topic tạo partition mới"
+      - "Xoá topic mất dữ liệu ngay và không hoàn tác được"
+      - "Topic không thể xoá"
+      - "Xoá topic làm sập broker"
+    answer: [B]
+    explanation: "Phân quyền thao tác quản trị cho nhóm vận hành."
+  - id: ex29-49
+    topic: java
+    level: expert
+    type: single
+    must_know: false
+    question: "Biến cục bộ được JIT đặt trong thanh ghi và không thấy cập nhật từ luồng khác trong vòng lặp `while(!stop)`. Cách sửa đúng?"
+    options:
+      - "Thêm `System.gc()` trong vòng lặp"
+      - "Dùng `final`"
+      - "Khai báo `stop` là `volatile` (hoặc dùng `AtomicBoolean`)"
+      - "Đổi `while` thành `for`"
+    answer: [C]
+    explanation: "Không có happens-before, luồng đọc có thể không bao giờ thấy giá trị mới."
+  - id: ex29-50
+    topic: aws
+    level: basic
+    type: single
+    must_know: false
+    question: "Security Group trong AWS mặc định cho phép gì?"
+    options:
+      - "Chỉ cho phép SSH"
+      - "Chặn mọi lưu lượng ra"
+      - "Chặn mọi lưu lượng vào, cho phép mọi lưu lượng ra"
+      - "Cho phép mọi lưu lượng vào"
+    answer: [C]
+    explanation: "Thêm quy tắc inbound cho cổng cần mở."

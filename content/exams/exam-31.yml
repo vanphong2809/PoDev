@@ -1,0 +1,654 @@
+id: exam-31
+title: "Đề thi tổng hợp số 31"
+description: "50 câu trắc nghiệm trộn nhiều chủ đề, gồm 5 câu chọn nhiều đáp án và 5 câu kiến thức nền tảng bắt buộc."
+questions:
+  - id: ex31-01
+    topic: java
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao gọi phương thức `synchronized` trên đối tượng chuỗi hằng (`synchronized(\"lock\")`) nguy hiểm?"
+    options:
+      - "Không biên dịch được"
+      - "Chuỗi hằng được intern dùng chung toàn JVM nên mã khác có thể vô tình khoá cùng đối tượng"
+      - "Chuỗi không thể làm khoá"
+      - "Làm chậm GC"
+    answer: [B]
+    explanation: "Dùng `private final Object lock = new Object()`."
+  - id: ex31-02
+    topic: security
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao cookie phiên nên có thời hạn và xoay vòng sau khi đăng nhập?"
+    options:
+      - "Giảm nguy cơ session fixation và lạm dụng phiên bị đánh cắp"
+      - "Vì trình duyệt yêu cầu"
+      - "Để tăng tốc"
+      - "Để tiết kiệm bộ nhớ"
+    answer: [A]
+    explanation: "Cấp session id mới khi quyền thay đổi."
+  - id: ex31-03
+    topic: database
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao \"SELECT ... FOR UPDATE\" trong giao dịch dài có thể làm hệ thống chậm?"
+    options:
+      - "Không khoá gì"
+      - "Giữ khoá dòng lâu, các giao dịch khác cần dòng đó phải chờ"
+      - "Làm dữ liệu sai"
+      - "Khoá cả database"
+    answer: [B]
+    explanation: "Khoá muộn nhất có thể và giải phóng sớm nhất có thể."
+  - id: ex31-04
+    topic: security
+    level: basic
+    type: single
+    must_know: false
+    question: "Vì sao cần sao lưu dữ liệu quan trọng ở nơi tách biệt?"
+    options:
+      - "Để chia sẻ công khai"
+      - "Để máy nhanh hơn"
+      - "Khôi phục khi bị ransomware, xoá nhầm hoặc hỏng phần cứng"
+      - "Để tiết kiệm dung lượng"
+    answer: [C]
+    explanation: "Quy tắc 3-2-1: 3 bản, 2 loại phương tiện, 1 bản ở nơi khác."
+  - id: ex31-05
+    topic: system-design
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao \"write-ahead log\" là nền tảng của nhiều hệ thống lưu trữ?"
+    options:
+      - "Ghi thay đổi tuần tự vào log trước, cho phép khôi phục sau sự cố và nhân bản"
+      - "Để mã hoá"
+      - "Để đọc nhanh hơn"
+      - "Để nén dữ liệu"
+    answer: [A]
+    explanation: "Database, Kafka, etcd đều dựa vào log."
+  - id: ex31-06
+    topic: ai
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các thông tin cần ghi khi giám sát ứng dụng LLM trên production."
+    options:
+      - "Số token và chi phí theo yêu cầu"
+      - "Mật khẩu người dùng"
+      - "Độ trễ và tỉ lệ lỗi"
+      - "Khoá API nhà cung cấp"
+    answer: [A, C]
+    explanation: "Thêm phản hồi người dùng (thumbs up/down) để đánh giá chất lượng."
+  - id: ex31-07
+    topic: java
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`Math.round(2.5)` và `Math.round(-2.5)` trả về gì?"
+    options:
+      - "`2` và `-3`"
+      - "`3` và `-2`"
+      - "`3` và `-3`"
+      - "`2` và `-2`"
+    answer: [B]
+    explanation: "`round` tương đương `floor(x + 0.5)`."
+  - id: ex31-08
+    topic: spring
+    level: basic
+    type: single
+    must_know: false
+    question: "`@Autowired(required = false)` có tác dụng gì?"
+    options:
+      - "Tắt DI"
+      - "Bắt buộc phải có hai bean"
+      - "Không lỗi khởi động nếu không có bean phù hợp, trường giữ null"
+      - "Tạo bean mới nếu thiếu"
+    answer: [C]
+    explanation: "Cách hiện đại hơn là tiêm `Optional<T>` hoặc `ObjectProvider<T>`."
+  - id: ex31-09
+    topic: ai
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên giới hạn số kết quả truy hồi (top-k) đưa vào prompt?"
+    options:
+      - "Mô hình chỉ đọc được 1 đoạn"
+      - "Để tăng ảo giác"
+      - "Vì vector store giới hạn 3 kết quả"
+      - "Quá nhiều đoạn gây nhiễu, tốn token và có thể làm mô hình bỏ sót thông tin chính"
+    answer: [D]
+    explanation: "Truy hồi rộng rồi re-rank để chọn ít đoạn tốt nhất."
+  - id: ex31-10
+    topic: kafka
+    level: basic
+    type: single
+    must_know: false
+    question: "Message trong Kafka có bị xoá ngay sau khi consumer đọc không?"
+    options:
+      - "Chỉ xoá khi mọi consumer đọc xong"
+      - "Có, xoá ngay"
+      - "Có, sau 1 phút"
+      - "Không, message giữ theo retention, nhiều consumer có thể đọc lại"
+    answer: [D]
+    explanation: "Khác với hàng đợi truyền thống."
+  - id: ex31-11
+    topic: ai
+    level: basic
+    type: single
+    must_know: false
+    question: "\"Agent\" trong ứng dụng AI khác chatbot đơn giản ở điểm nào?"
+    options:
+      - "Agent không cần prompt"
+      - "Agent không dùng LLM"
+      - "Agent chỉ trả lời một câu"
+      - "Agent có thể lập kế hoạch và gọi công cụ để thực hiện hành động nhiều bước"
+    answer: [D]
+    explanation: "Chatbot đơn giản chỉ sinh văn bản trả lời."
+  - id: ex31-12
+    topic: elasticsearch
+    level: advanced
+    type: single
+    must_know: false
+    question: "Cluster `red` vì một primary shard không phân bổ được. Bước chẩn đoán đầu tiên?"
+    options:
+      - "Khởi động lại mọi node cùng lúc"
+      - "Gọi `GET _cluster/allocation/explain`"
+      - "Xoá cluster"
+      - "Tăng replica"
+    answer: [B]
+    explanation: "API cho biết lý do như đĩa đầy, thiếu node, lỗi dữ liệu."
+  - id: ex31-13
+    topic: kafka
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Cần đọc message theo key nhanh như database. Kafka có phù hợp không?"
+    options:
+      - "Có, dùng `seek` theo key"
+      - "Có, dùng ZooKeeper"
+      - "Có, Kafka có chỉ mục theo key"
+      - "Không trực tiếp; Kafka là log tuần tự, cần dựng view (Kafka Streams state store, database) để tra theo key"
+    answer: [D]
+    explanation: "Kafka tối ưu đọc tuần tự theo offset."
+  - id: ex31-14
+    topic: aws
+    level: advanced
+    type: single
+    must_know: false
+    question: "Cần cho phép tài khoản AWS khác đọc bucket S3 của bạn. Cách chuẩn?"
+    options:
+      - "Bucket policy cấp quyền cho principal của tài khoản kia (hoặc role trong tài khoản bạn để họ assume)"
+      - "Copy dữ liệu qua email"
+      - "Chia sẻ access key root"
+      - "Đặt bucket công khai"
+    answer: [A]
+    explanation: "Bên kia cũng cần IAM policy cho phép thao tác."
+  - id: ex31-15
+    topic: system-design
+    level: basic
+    type: single
+    must_know: false
+    question: "Vì sao nên nén (gzip) phản hồi HTTP văn bản?"
+    options:
+      - "Mã hoá dữ liệu"
+      - "Giảm CPU máy chủ"
+      - "Tăng bảo mật"
+      - "Giảm dung lượng truyền, trang tải nhanh hơn"
+    answer: [D]
+    explanation: "Ảnh JPEG đã nén nên không cần gzip."
+  - id: ex31-16
+    topic: system-design
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Thiết kế dịch vụ tạo mã OTP gửi qua SMS. Cần chú ý điều gì?"
+    options:
+      - "Mã OTP giữ mãi"
+      - "Lưu OTP dạng rõ trong log"
+      - "Giới hạn số lần gửi và số lần thử, mã có hạn ngắn và dùng một lần"
+      - "Cho phép thử không giới hạn"
+    answer: [C]
+    explanation: "Rate limit chống spam SMS (tốn tiền) và brute force."
+  - id: ex31-17
+    topic: kafka
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các nguyên nhân làm partition bị under-replicated."
+    options:
+      - "Consumer xử lý chậm"
+      - "Producer dùng nén"
+      - "Follower chậm không bắt kịp leader"
+      - "Broker chứa follower bị chết"
+    answer: [C, D]
+    explanation: "Follower tụt quá `replica.lag.time.max.ms` bị loại khỏi ISR."
+  - id: ex31-18
+    topic: design-pattern
+    level: basic
+    type: single
+    must_know: true
+    question: "Mẫu Adapter giải quyết vấn đề gì?"
+    options:
+      - "Thông báo sự kiện"
+      - "Cho hai interface không tương thích làm việc được với nhau"
+      - "Tạo đối tượng phức tạp"
+      - "Bảo đảm một đối tượng duy nhất"
+    answer: [B]
+    explanation: "Giống bộ chuyển đổi ổ cắm điện."
+  - id: ex31-19
+    topic: database
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Isolation level nào cho phép đọc dữ liệu chưa commit của giao dịch khác?"
+    options:
+      - "`REPEATABLE READ`"
+      - "`READ COMMITTED`"
+      - "`READ UNCOMMITTED`"
+      - "`SERIALIZABLE`"
+    answer: [C]
+    explanation: "PostgreSQL coi READ UNCOMMITTED như READ COMMITTED."
+  - id: ex31-20
+    topic: devops
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên định nghĩa SLO dựa trên trải nghiệm người dùng (ví dụ % request dưới 300 ms) thay vì CPU?"
+    options:
+      - "CPU cao chưa chắc ảnh hưởng người dùng; SLO cần phản ánh điều người dùng cảm nhận"
+      - "Vì Kubernetes yêu cầu"
+      - "CPU không đo được"
+      - "Vì CPU luôn thấp"
+    answer: [A]
+    explanation: "Chỉ số nội bộ dùng để chẩn đoán, không làm mục tiêu."
+  - id: ex31-21
+    topic: redis
+    level: basic
+    type: single
+    must_know: false
+    question: "Lệnh `RPUSH tasks a` rồi `LPOP tasks` cho kết quả gì nếu list ban đầu rỗng?"
+    options:
+      - "Lỗi"
+      - "`nil`"
+      - "Số 1"
+      - "`a`"
+    answer: [D]
+    explanation: "Phần tử thêm cuối, lấy ra từ đầu."
+  - id: ex31-22
+    topic: kafka
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao Kafka transaction không bảo đảm exactly-once khi consumer ghi kết quả ra database bên ngoài?"
+    options:
+      - "Giao dịch Kafka chỉ bao các thao tác ghi trên Kafka; database ngoài không tham gia"
+      - "Vì offset không thể commit"
+      - "Vì database không hỗ trợ SQL"
+      - "Vì transaction bị tắt mặc định"
+    answer: [A]
+    explanation: "Cần idempotency hoặc lưu offset cùng database."
+  - id: ex31-23
+    topic: solid-clean
+    level: intermediate
+    type: single
+    must_know: false
+    question: "\"Data clumps\" là code smell gì?"
+    options:
+      - "Biến không dùng"
+      - "Dữ liệu trong database lớn"
+      - "Dữ liệu bị mã hoá"
+      - "Nhóm dữ liệu luôn xuất hiện cùng nhau (ví dụ street, city, zip) nhưng chưa gom thành đối tượng"
+    answer: [D]
+    explanation: "Gom thành `Address` value object."
+  - id: ex31-24
+    topic: database
+    level: basic
+    type: single
+    must_know: false
+    question: "`UNION` loại bỏ điều gì?"
+    options:
+      - "Các dòng có giá trị âm"
+      - "Các dòng trùng lặp giữa hai kết quả"
+      - "Các cột NULL"
+      - "Không loại bỏ gì"
+    answer: [B]
+    explanation: "`UNION ALL` giữ lại dòng trùng và nhanh hơn."
+  - id: ex31-25
+    topic: database
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Bảng `audit_log` chỉ ghi thêm và truy vấn theo khoảng thời gian. Thiết kế phù hợp?"
+    options:
+      - "Chỉ mục hash trên mọi cột"
+      - "Một bảng không chỉ mục"
+      - "Lưu trong một cột JSON khổng lồ"
+      - "Partition theo thời gian và chỉ mục (hoặc BRIN) trên cột thời gian"
+    answer: [D]
+    explanation: "Xoá dữ liệu cũ bằng cách bỏ partition."
+  - id: ex31-26
+    topic: redis
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các cách giảm bộ nhớ Redis."
+    options:
+      - "Tắt `maxmemory`"
+      - "Đặt TTL hợp lý và xoá khoá không dùng"
+      - "Dùng hash nhỏ thay nhiều khoá chuỗi riêng lẻ"
+      - "Lưu JSON dài nguyên văn cho mọi thứ"
+    answer: [B, C]
+    explanation: "Nén dữ liệu ở ứng dụng cũng là một cách."
+  - id: ex31-27
+    topic: solid-clean
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao aggregate trong DDD nên nhỏ?"
+    options:
+      - "Để có nhiều bảng"
+      - "Vì JPA giới hạn"
+      - "Để không cần repository"
+      - "Giảm tranh chấp khi ghi đồng thời và giao dịch gọn; tham chiếu aggregate khác bằng id"
+    answer: [D]
+    explanation: "Aggregate lớn gây khoá rộng và tải dữ liệu thừa."
+  - id: ex31-28
+    topic: aws
+    level: basic
+    type: single
+    must_know: false
+    question: "AWS Free Tier là gì?"
+    options:
+      - "AWS miễn phí vĩnh viễn mọi dịch vụ"
+      - "Một region riêng"
+      - "Gói hỗ trợ kỹ thuật"
+      - "Mức sử dụng miễn phí giới hạn cho một số dịch vụ để thử nghiệm"
+    answer: [D]
+    explanation: "Vượt mức sẽ tính phí; nên đặt cảnh báo ngân sách."
+  - id: ex31-29
+    topic: aws
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các dịch vụ AWS dùng để chạy container."
+    options:
+      - "Amazon Route 53"
+      - "Amazon ECS"
+      - "Amazon Glacier"
+      - "Amazon EKS"
+    answer: [B, D]
+    explanation: "Fargate là chế độ chạy không máy chủ cho cả ECS và EKS."
+  - id: ex31-30
+    topic: system-design
+    level: expert
+    type: single
+    must_know: false
+    question: "Hệ thống đấu giá cần xác định giá thầu cao nhất chính xác khi nhiều người đặt cùng lúc. Cách đảm bảo?"
+    options:
+      - "Tuần tự hoá giá thầu theo phiên đấu giá (một partition/actor/khoá mỗi phiên) và so sánh nguyên tử"
+      - "Mỗi máy chủ tự quyết định"
+      - "Lấy giá thầu theo đồng hồ client"
+      - "Cache giá cao nhất không đồng bộ"
+    answer: [A]
+    explanation: "Phân vùng theo auction id cho phép song song giữa các phiên."
+  - id: ex31-31
+    topic: spring
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Bean A cần bean B nhưng chỉ dùng thỉnh thoảng và B khởi tạo đắt. Cách tiêm phù hợp?"
+    options:
+      - "Đổi B thành static"
+      - "`ObjectProvider<B>` và gọi `getObject()` khi cần"
+      - "Dùng `new B()`"
+      - "Tiêm trực tiếp B"
+    answer: [B]
+    explanation: "Kết hợp `@Lazy` cũng là một lựa chọn."
+  - id: ex31-32
+    topic: redis
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao Redis Cluster cần ít nhất 3 master?"
+    options:
+      - "Đủ đa số để phát hiện lỗi và bầu replica lên master khi một master chết"
+      - "Vì mỗi master giữ 1 database"
+      - "Vì 16384 chia hết cho 3"
+      - "Không cần, 1 master là đủ"
+    answer: [A]
+    explanation: "Failover cần đa số master đồng ý node lỗi."
+  - id: ex31-33
+    topic: security
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các thông tin phù hợp để ghi audit log."
+    options:
+      - "Toàn bộ nội dung thẻ thanh toán"
+      - "Đối tượng bị tác động và kết quả"
+      - "Ai thực hiện, hành động gì, lúc nào"
+      - "Mật khẩu người dùng đã nhập"
+    answer: [B, C]
+    explanation: "Audit log phục vụ truy vết, cần chống sửa xoá."
+  - id: ex31-34
+    topic: elasticsearch
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`size: 0` trong request tìm kiếm có aggregation dùng để làm gì?"
+    options:
+      - "Tìm document rỗng"
+      - "Trả về 0 aggregation"
+      - "Xoá kết quả"
+      - "Không trả document, chỉ lấy kết quả aggregation, nhanh hơn"
+    answer: [D]
+    explanation: "Thường dùng cho dashboard thống kê."
+  - id: ex31-35
+    topic: elasticsearch
+    level: basic
+    type: single
+    must_know: true
+    question: "Analyzer trong Elasticsearch làm gì?"
+    options:
+      - "Biến văn bản thành các token để đánh chỉ mục và tìm kiếm"
+      - "Sao lưu dữ liệu"
+      - "Phân quyền người dùng"
+      - "Phân tích hiệu năng cluster"
+    answer: [A]
+    explanation: "Gồm char filter, tokenizer và token filter."
+  - id: ex31-36
+    topic: java
+    level: advanced
+    type: single
+    must_know: false
+    question: "Tại sao nên dùng `Instant` cho thời điểm lưu database và `ZonedDateTime` khi hiển thị?"
+    options:
+      - "Vì `Date` nhanh hơn"
+      - "`ZonedDateTime` không lưu được"
+      - "`Instant` là thời điểm tuyệt đối UTC; múi giờ chỉ áp khi trình bày cho người dùng"
+      - "`Instant` có múi giờ"
+    answer: [C]
+    explanation: "Tránh lỗi giờ mùa hè và lệch múi giờ máy chủ."
+  - id: ex31-37
+    topic: devops
+    level: basic
+    type: single
+    must_know: true
+    question: "Mục đích của Continuous Integration là gì?"
+    options:
+      - "Triển khai lên production mỗi giây"
+      - "Viết tài liệu tự động"
+      - "Tích hợp mã thường xuyên và tự động build, test để phát hiện lỗi sớm"
+      - "Tắt kiểm thử"
+    answer: [C]
+    explanation: "Mỗi lần push đều được kiểm tra tự động."
+  - id: ex31-38
+    topic: devops
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`kubectl describe pod <tên>` giúp gì?"
+    options:
+      - "Xem chi tiết pod: sự kiện, trạng thái container, lý do lỗi"
+      - "Tạo pod mới"
+      - "Đổi image"
+      - "Xoá pod"
+    answer: [A]
+    explanation: "Phần Events thường chỉ ra lỗi kéo image hay lập lịch."
+  - id: ex31-39
+    topic: design-pattern
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Ứng dụng cần đổi nhà cung cấp gửi SMS mà không sửa mã nghiệp vụ. Thiết kế phù hợp?"
+    options:
+      - "Interface `SmsSender` với các adapter cho từng nhà cung cấp"
+      - "Copy mã cho mỗi nhà cung cấp"
+      - "Dùng biến toàn cục"
+      - "Gọi trực tiếp SDK nhà cung cấp trong service"
+    answer: [A]
+    explanation: "Kết hợp DI để chọn adapter theo cấu hình."
+  - id: ex31-40
+    topic: database
+    level: expert
+    type: single
+    must_know: false
+    question: "Replication đồng bộ (synchronous) trong PostgreSQL đánh đổi gì?"
+    options:
+      - "Đọc chậm hơn"
+      - "Không mất giao dịch đã commit khi primary chết, nhưng độ trễ ghi tăng và có thể treo nếu standby không phản hồi"
+      - "Không hỗ trợ failover"
+      - "Không có đánh đổi"
+    answer: [B]
+    explanation: "Thường dùng `ANY 1 (s1, s2)` để giảm rủi ro treo."
+  - id: ex31-41
+    topic: ai
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao \"prompt chaining\" (chuỗi prompt) có thể tốt hơn một prompt khổng lồ?"
+    options:
+      - "Không bao giờ sai"
+      - "Không cần mô hình"
+      - "Luôn rẻ hơn"
+      - "Mỗi bước tập trung một nhiệm vụ, dễ kiểm tra và gỡ lỗi từng bước"
+    answer: [D]
+    explanation: "Đổi lại tăng số lời gọi và độ trễ."
+  - id: ex31-42
+    topic: solid-clean
+    level: basic
+    type: single
+    must_know: true
+    question: "Interface Segregation Principle khuyên gì?"
+    options:
+      - "Gộp mọi interface thành một"
+      - "Chia interface lớn thành các interface nhỏ, chuyên biệt"
+      - "Mỗi lớp cài mọi interface"
+      - "Không dùng interface"
+    answer: [B]
+    explanation: "Client không phải phụ thuộc phương thức nó không dùng."
+  - id: ex31-43
+    topic: spring
+    level: advanced
+    type: single
+    must_know: false
+    question: "Controller nhận file upload lớn bị lỗi `MaxUploadSizeExceededException`. Cấu hình nào?"
+    options:
+      - "`spring.servlet.multipart.max-file-size` và `max-request-size`"
+      - "`server.port`"
+      - "`spring.jpa.show-sql`"
+      - "`spring.main.lazy-initialization`"
+    answer: [A]
+    explanation: "Với file rất lớn nên upload thẳng lên object storage."
+  - id: ex31-44
+    topic: java
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Interface `Comparable<T>` yêu cầu cài phương thức nào?"
+    options:
+      - "`equals(T o)`"
+      - "`compareTo(T o)`"
+      - "`sort()`"
+      - "`compare(T a, T b)`"
+    answer: [B]
+    explanation: "`Comparator` mới có `compare(a, b)`."
+  - id: ex31-45
+    topic: design-pattern
+    level: advanced
+    type: single
+    must_know: false
+    question: "Mẫu \"Saga\" cần \"compensating transaction\" để làm gì?"
+    options:
+      - "Khoá dữ liệu toàn cục"
+      - "Hoàn tác về mặt nghiệp vụ các bước đã thành công khi một bước sau thất bại"
+      - "Tăng tốc giao dịch"
+      - "Thay thế log"
+    answer: [B]
+    explanation: "Ví dụ huỷ giữ chỗ khách sạn khi thanh toán thất bại."
+  - id: ex31-46
+    topic: spring
+    level: expert
+    type: single
+    must_know: false
+    question: "Hai instance ứng dụng chạy cùng `@Scheduled` job gửi báo cáo, khách nhận email trùng. Giải pháp?"
+    options:
+      - "Đặt `@Async`"
+      - "Chạy một instance duy nhất mãi mãi"
+      - "Dùng khoá phân tán (ShedLock, Redis/DB lock) để chỉ một instance chạy"
+      - "Tăng `fixedRate`"
+    answer: [C]
+    explanation: "Hoặc chuyển sang scheduler tập trung như Quartz cluster."
+  - id: ex31-47
+    topic: redis
+    level: advanced
+    type: single
+    must_know: false
+    question: "Ứng dụng đọc dữ liệu từ replica Redis và thấy giá trị cũ ngay sau khi ghi. Vì sao?"
+    options:
+      - "Replication bất đồng bộ nên replica có độ trễ"
+      - "Replica dùng thuật toán khác"
+      - "Replica tự sửa dữ liệu"
+      - "TTL khác nhau"
+    answer: [A]
+    explanation: "Đọc yêu cầu mới nhất thì đọc từ master."
+  - id: ex31-48
+    topic: spring
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Spring Boot dùng thư viện log mặc định nào?"
+    options:
+      - "Log4j 1.x"
+      - "`System.out`"
+      - "JUL duy nhất"
+      - "Logback qua SLF4J"
+    answer: [D]
+    explanation: "Cấu hình mức log bằng `logging.level.<package>=DEBUG`."
+  - id: ex31-49
+    topic: security
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao cần \"rate limit theo tài khoản\" ngoài rate limit theo IP cho đăng nhập?"
+    options:
+      - "Kẻ tấn công dùng nhiều IP (botnet) để dò một tài khoản"
+      - "Không cần"
+      - "Vì tài khoản ít hơn IP"
+      - "IP không đo được"
+    answer: [A]
+    explanation: "Kết hợp phát hiện bất thường và CAPTCHA khi nghi ngờ."
+  - id: ex31-50
+    topic: java
+    level: basic
+    type: single
+    must_know: true
+    question: "Phương thức `equals` mặc định của `Object` so sánh gì?"
+    options:
+      - "Địa chỉ tham chiếu (giống `==`)"
+      - "Tên lớp"
+      - "Nội dung các trường"
+      - "`toString()`"
+    answer: [A]
+    explanation: "Lớp cần so sánh theo giá trị phải ghi đè `equals` và `hashCode`."

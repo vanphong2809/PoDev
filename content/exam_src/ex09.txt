@@ -1,0 +1,47 @@
+database|basic|s|1|Lệnh nào xoá dòng khỏi bảng theo điều kiện?|`DELETE ... WHERE`|`DROP TABLE`|`SELECT`|`CREATE`|`DELETE` xoá dòng; `DROP` xoá cả bảng.
+java|basic|s|1|Lớp nào là lớp cha của mọi lớp trong Java?|`Object`|`Class`|`System`|`Main`|Mọi lớp kế thừa trực tiếp hoặc gián tiếp từ `Object`.
+java|intermediate|s|0|Từ khoá `default` trong interface Java 8 cho phép gì?|Cung cấp cài đặt mặc định cho phương thức|Tạo biến|Tạo lớp|Chặn kế thừa|Giúp mở rộng interface không phá vỡ lớp cũ.
+java|intermediate|s|0|`Stream.map` khác `flatMap` thế nào?|`flatMap` làm phẳng các luồng con|Giống nhau|`map` làm phẳng|`flatMap` lọc|Biến mỗi phần tử thành nhiều.
+java|advanced|s|0|Pattern nào tránh `ConcurrentModificationException` khi xoá khi duyệt?|Dùng `Iterator.remove()` hoặc `removeIf`|Xoá trực tiếp trong for-each|Dùng `synchronized`|Dùng `volatile`|Sửa tập hợp qua iterator hợp lệ.
+java|advanced|s|0|GC pause lớn thường giải quyết bằng cách nào?|Chọn collector và điều chỉnh heap phù hợp, ví dụ ZGC|Tăng luồng|Tắt GC|Giảm RAM|Phân tích log GC trước.
+java|advanced|m2|0|Chọn các phát biểu đúng về `Optional`.|Không nên dùng làm trường entity|Có `orElseGet` trì hoãn tính giá trị mặc định|Nên dùng `get()` không kiểm tra|Thay thế mọi tham số|Dùng cho giá trị trả về.
+spring|intermediate|s|0|`@Component` khác `@Bean` thế nào?|`@Component` dùng trên lớp, `@Bean` trên phương thức cấu hình|Giống nhau|`@Bean` trên lớp|`@Component` trên phương thức|Bean cho thư viện bên ngoài.
+spring|intermediate|s|0|Cách đọc biến môi trường vào bean?|`@Value("${...}")` hoặc `@ConfigurationProperties`|`System.exit`|`@Entity`|`@Table`|Spring Boot ánh xạ thuộc tính.
+spring|advanced|s|0|`@EnableJpaRepositories` làm gì?|Kích hoạt quét repository Spring Data|Tạo bảng|Mã hoá|Bật cache|Boot thường tự cấu hình.
+spring|advanced|s|0|Nguyên nhân phổ biến của `LazyInitializationException`?|Truy cập quan hệ lazy ngoài phiên Hibernate|Thiếu bean|Lỗi cú pháp|Hết RAM|Dùng fetch join hoặc DTO.
+database|intermediate|s|0|`DISTINCT` làm gì?|Loại các dòng kết quả trùng|Sắp xếp|Nối bảng|Đếm|Áp dụng lên toàn bộ dòng chọn.
+database|advanced|s|0|Phản chuẩn hoá (denormalization) đánh đổi gì?|Đọc nhanh hơn nhưng dư thừa và khó giữ nhất quán|Ghi nhanh hơn luôn|Giảm dung lượng|Không đổi gì|Dùng có chủ đích cho báo cáo.
+database|advanced|s|0|Isolation level mặc định của PostgreSQL?|`READ COMMITTED`|`SERIALIZABLE`|`READ UNCOMMITTED`|`REPEATABLE READ`|Mỗi câu lệnh thấy dữ liệu đã commit.
+database|advanced|s|0|Tác dụng của `SELECT ... FOR UPDATE`?|Khoá các dòng được chọn đến hết giao dịch|Tăng tốc đọc|Xoá dòng|Tạo index|Ngăn giao dịch khác sửa.
+redis|intermediate|s|0|`SETNX` hiện được thay bằng gì?|`SET ... NX`|`GETSET`|`APPEND`|`DEL`|Cho phép đặt cùng TTL trong một lệnh.
+redis|advanced|s|0|Replication Redis mặc định là đồng bộ hay bất đồng bộ?|Bất đồng bộ|Đồng bộ|Không có|Hai chiều|Có thể mất ghi khi failover.
+redis|advanced|s|0|Tại sao nên đặt `maxmemory`?|Tránh dùng hết RAM máy chủ|Tăng tốc|Mã hoá|Giảm CPU|Kết hợp chính sách eviction.
+redis|advanced|m2|0|Chọn các cấu trúc Redis dùng được cho hàng đợi.|List|Stream|Bitmap|HyperLogLog|List và Stream hỗ trợ tiêu thụ tuần tự.
+kafka|intermediate|s|0|Key `null` khiến producer chọn partition thế nào?|Phân phối luân phiên hoặc theo chiến lược sticky|Luôn partition 0|Lỗi|Bỏ message|Không giữ thứ tự theo khoá.
+kafka|advanced|s|0|Khi nào dùng transaction trong Kafka?|Ghi nguyên tử nhiều partition hoặc topic, đọc-xử-lý-ghi|Mã hoá|Tăng tốc|Giảm đĩa|Cần `isolation.level=read_committed`.
+kafka|advanced|s|0|Kafka Streams là gì?|Thư viện xử lý luồng chạy trong ứng dụng|Một broker|Công cụ giám sát|Hệ quản trị DB|Không cần cụm xử lý riêng.
+kafka|advanced|s|0|Vì sao nên đặt thời gian retention phù hợp?|Cân bằng dung lượng đĩa và khả năng phát lại|Mã hoá|Tăng tốc|Giảm consumer|Quá ngắn mất dữ liệu phát lại.
+security|basic|s|0|Tường lửa dùng để làm gì?|Lọc lưu lượng mạng theo quy tắc|Lưu mật khẩu|Biên dịch|Tăng tốc|Chặn lưu lượng không mong muốn.
+security|intermediate|s|0|HttpOnly cookie ngăn điều gì?|JavaScript đọc cookie|Gửi cookie|Hết hạn|Mã hoá|Giảm rủi ro đánh cắp qua XSS.
+security|advanced|s|0|Vì sao cần giới hạn số lần đăng nhập sai?|Chống dò mật khẩu vét cạn|Tăng tốc|Giảm RAM|Mã hoá|Rate limit và khoá tạm thời.
+security|advanced|s|0|JWT `alg: none` là rủi ro gì?|Bỏ qua kiểm tra chữ ký nếu server chấp nhận|Quá dài|Mã hoá yếu|Hết hạn|Server phải chỉ định thuật toán.
+system-design|basic|s|0|Sao lưu (backup) và dự phòng (replication) khác nhau thế nào?|Backup là bản sao cố định thời điểm, replication cập nhật liên tục|Giống nhau|Replication chỉ cho ảnh|Backup tức thì|Replication không bảo vệ khỏi xoá nhầm.
+system-design|intermediate|s|0|Hàng đợi ưu tiên phù hợp khi nào?|Tác vụ có mức khẩn cấp khác nhau|Mọi tác vụ như nhau|Không cần thứ tự|Chỉ lưu|Xử lý theo độ ưu tiên.
+system-design|advanced|s|0|Gossip protocol dùng để làm gì?|Lan truyền thông tin trạng thái giữa các nút|Mã hoá|Nén|Sao lưu|Dùng trong Cassandra.
+system-design|advanced|m2|0|Chọn các đặc điểm của hệ thống có khả năng mở rộng ngang tốt.|Dịch vụ không trạng thái|Dữ liệu được phân mảnh|Phụ thuộc một máy duy nhất|Session lưu trong bộ nhớ từng máy|Stateless và sharding hỗ trợ scale-out.
+design-pattern|intermediate|s|0|Mẫu Bridge tách điều gì?|Trừu tượng khỏi cài đặt để thay đổi độc lập|Hai đối tượng|Cây|Trạng thái|Hai hệ phân cấp độc lập.
+design-pattern|advanced|s|0|Mẫu Null Object dùng để làm gì?|Thay `null` bằng đối tượng có hành vi mặc định|Tạo null|Sao chép|Bọc|Tránh kiểm tra null rải rác.
+design-pattern|advanced|s|0|Mẫu Repository trừu tượng hoá điều gì?|Truy cập tập hợp dữ liệu như bộ sưu tập|Giao diện|Cache|Mạng|Tách logic nghiệp vụ khỏi chi tiết lưu trữ.
+solid-clean|advanced|s|0|Ubiquitous language trong DDD là gì?|Ngôn ngữ chung giữa nhà phát triển và chuyên gia nghiệp vụ|Một framework|Một thư viện|Một DB|Thể hiện trong mã.
+elasticsearch|basic|s|0|Elasticsearch xây dựng trên thư viện nào?|Apache Lucene|Hibernate|Netty|Spring|Lucene cung cấp lập chỉ mục và tìm kiếm.
+elasticsearch|intermediate|s|0|Fuzzy query dùng để làm gì?|Tìm khớp gần đúng cho lỗi chính tả|Khớp chính xác|Lọc số|Sắp xếp|Dựa trên khoảng cách chỉnh sửa.
+elasticsearch|advanced|s|0|Vì sao tránh wildcard bắt đầu bằng `*`?|Phải quét nhiều thuật ngữ nên chậm|Quá nhanh|Bị cấm|Mã hoá|Không tận dụng chỉ mục thuật ngữ.
+aws|basic|s|0|IAM dùng để làm gì?|Quản lý danh tính và quyền truy cập|Lưu trữ|Mạng|Tính toán|Kiểm soát ai làm được gì.
+aws|intermediate|s|0|Elastic Beanstalk là gì?|Nền tảng triển khai ứng dụng được quản lý|Cơ sở dữ liệu|DNS|Hàng đợi|Tự động hoá hạ tầng.
+aws|advanced|s|0|Vì sao dùng DLQ với SQS?|Giữ message xử lý lỗi nhiều lần để điều tra|Tăng tốc|Mã hoá|Giảm chi phí|Dead letter queue.
+devops|intermediate|s|0|Liveness và readiness probe khác nhau thế nào?|Readiness báo sẵn sàng nhận lưu lượng, liveness báo còn sống|Giống nhau|Liveness nhận lưu lượng|Readiness khởi động lại|Hai mục đích khác nhau.
+devops|advanced|s|0|Vì sao nên giới hạn tài nguyên (resource limits) cho Pod?|Tránh một Pod chiếm hết tài nguyên node|Mã hoá|Tăng tốc|Giảm image|Dùng requests và limits.
+ai|intermediate|s|0|Vì sao cần chia nhỏ tác vụ cho agent?|Giảm lỗi và dễ kiểm soát từng bước|Tăng token|Giảm bảo mật|Không cần|Phân rã mục tiêu lớn.
+ai|advanced|s|0|Guardrails trong ứng dụng LLM là gì?|Lớp kiểm soát đầu vào và đầu ra theo chính sách|Một mô hình|Một CSDL|Một GPU|Chặn nội dung không phù hợp.
+ai|advanced|m2|0|Chọn các tiêu chí đánh giá một hệ thống RAG.|Độ chính xác của truy xuất|Mức bám sát nguồn của câu trả lời|Màu giao diện|Số dòng mã|Đo cả truy xuất và sinh.
+solid-clean|advanced|m2|0|Chọn các nguyên tắc của Clean Architecture.|Phụ thuộc hướng vào lõi nghiệp vụ|Framework và DB là chi tiết bên ngoài|Nghiệp vụ phụ thuộc vào framework web|Giao diện quyết định mô hình miền|Lõi độc lập hạ tầng để dễ thay thế.

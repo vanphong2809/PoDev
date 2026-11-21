@@ -1,0 +1,1486 @@
+topic: java
+questions:
+  - id: q-java-01
+    title: "`==`, `equals()` và `hashCode()` khác nhau thế nào? Khi nào phải override cả hai?"
+    subtopic: "Java Core"
+    level: basic
+    frequent: true
+    tags: [equals, hashcode, string-pool, integer-cache]
+    estimatedSeconds: 120
+    article: art-java-core-essentials
+    short: |
+      `==` so sánh **tham chiếu** (với kiểu nguyên thủy thì so sánh giá trị). `equals()` so sánh **nội dung logic** do lớp định nghĩa. `hashCode()` phải nhất quán với `equals()`: hai đối tượng `equals` thì phải cùng `hashCode`. Override `equals` thì bắt buộc override `hashCode`, nếu không `HashMap`/`HashSet` hoạt động sai.
+    detail: |
+      **Hợp đồng `equals`**: phản xạ, đối xứng, bắc cầu, nhất quán, và `x.equals(null) == false`.
+
+      **Hợp đồng `hashCode`**: cùng đối tượng thì trả giá trị ổn định trong một lần chạy; hai đối tượng `equals` thì cùng hash. Ngược lại **không** bắt buộc (khác nhau vẫn có thể trùng hash, đó là collision).
+
+      Nếu chỉ override `equals`, hai đối tượng "bằng nhau" có thể rơi vào bucket khác nhau, nên `set.contains(x)` trả `false` dù đã `add` một bản sao bằng nhau.
+
+      **Bẫy hay hỏi:**
+      - `new String("a") == "a"` là `false`, còn `"a" == "a"` là `true` nhờ **String pool**.
+      - `Integer` cache từ **-128 đến 127**: `Integer.valueOf(127) == Integer.valueOf(127)` là `true`, với 128 là `false`.
+      - Dùng đối tượng **mutable** làm key: sửa trường tham gia `hashCode` sau khi `put` thì không tìm lại được.
+
+      Thực hành: dùng `record` (tự sinh `equals`/`hashCode`/`toString`), hoặc `Objects.equals`/`Objects.hash`. Với JPA entity cần cẩn trọng vì id có thể null trước khi persist.
+    code:
+      language: java
+      text: |
+        public final class Money {
+            private final long amount;
+            private final String currency;
+
+            public Money(long amount, String currency) {
+                this.amount = amount;
+                this.currency = currency;
+            }
+
+            @Override public boolean equals(Object o) {
+                if (this == o) return true;
+                if (!(o instanceof Money m)) return false;
+                return amount == m.amount && currency.equals(m.currency);
+            }
+
+            @Override public int hashCode() {
+                return Objects.hash(amount, currency);
+            }
+        }
+
+        // Hoặc gọn hơn từ Java 16:
+        public record Money2(long amount, String currency) {}
+    followups:
+      - "Điều gì xảy ra nếu hai đối tượng khác nhau nhưng trùng `hashCode`?"
+      - "Vì sao không nên dùng đối tượng mutable làm key của `HashMap`?"
+      - "`equals` với kế thừa: dùng `instanceof` hay `getClass()`, ảnh hưởng gì đến tính đối xứng?"
+    pitfalls:
+      - "Chỉ override `equals` mà quên `hashCode`."
+      - "Dùng `==` để so sánh `String` hoặc `Integer` (đúng trong test nhỏ nhờ cache/pool, sai khi chạy thật)."
+      - "Đưa trường mutable hoặc trường tự sinh (id null) vào `hashCode` của entity."
+
+  - id: q-java-02
+    title: "HashMap hoạt động thế nào trong Java 8+? Khi nào bucket chuyển sang cây đỏ-đen?"
+    subtopic: "Collections"
+    level: intermediate
+    frequent: true
+    tags: [hashmap, treeify, load-factor, resize]
+    estimatedSeconds: 180
+    article: art-java-collections-internals
+    short: |
+      `HashMap` là mảng bucket, mỗi bucket là linked list. Vị trí = `(n - 1) & hash` với `n` là lũy thừa của 2. Khi số phần tử vượt `capacity × 0,75` thì resize gấp đôi. Từ Java 8, nếu một bucket **vượt ngưỡng 8 node** **và** mảng có ít nhất **64** bucket thì bucket đó chuyển thành **cây đỏ-đen** để tìm kiếm O(log n) thay vì O(n).
+    detail: |
+      **Luồng `put(k, v)`:** tính `hash = h ^ (h >>> 16)` (trộn bit cao xuống bit thấp để giảm collision khi mảng nhỏ), chọn bucket bằng `(n - 1) & hash`. Bucket rỗng thì đặt node; có node thì so `hash` và `equals` để cập nhật hoặc nối thêm vào cuối danh sách.
+
+      **Treeify:** khi độ dài chuỗi vượt `TREEIFY_THRESHOLD = 8` (lúc nối node thứ 9):
+      - nếu mảng còn nhỏ (< `MIN_TREEIFY_CAPACITY = 64`) thì **resize** thay vì tạo cây;
+      - nếu đã đủ lớn thì chuyển thành `TreeNode` (red-black tree). So sánh dùng `hash`, rồi `compareTo` nếu key là `Comparable`, cuối cùng dùng tie-break.
+      - Khi co lại còn ≤ `UNTREEIFY_THRESHOLD = 6` thì đổi về danh sách.
+
+      **Resize:** capacity gấp đôi, mỗi node hoặc ở lại vị trí cũ hoặc dời đến `cũ + oldCap` (chỉ cần nhìn một bit của hash), giữ nguyên thứ tự tương đối.
+
+      **Đặc điểm:** cho phép một key `null`, không thread-safe (đa luồng có thể mất dữ liệu; Java 7 còn có thể vòng lặp vô hạn khi resize). Dùng `ConcurrentHashMap` khi truy cập song song. Khởi tạo với kích thước dự kiến (`HashMap.newHashMap(n)` từ Java 19) để tránh resize.
+    code:
+      language: java
+      text: |
+        static int spread(int h) {            // tương đương HashMap.hash()
+            return h ^ (h >>> 16);
+        }
+        int index = (table.length - 1) & spread(key.hashCode());
+    followups:
+      - "Vì sao capacity luôn là lũy thừa của 2?"
+      - "`ConcurrentHashMap` đạt thread-safe thế nào ở Java 8+ (CAS và khóa theo bucket)?"
+      - "Key có `hashCode` tệ (hằng số) thì `HashMap` suy biến ra sao, cây đỏ-đen cứu được đến đâu?"
+      - "Khác biệt giữa `HashMap`, `LinkedHashMap`, `TreeMap`?"
+    pitfalls:
+      - "Chỉ nhắc độ dài chuỗi mà bỏ qua điều kiện mảng ≥ 64 bucket (mảng nhỏ thì resize thay vì treeify)."
+      - "Cho rằng `HashMap` luôn O(1): trường hợp xấu là O(log n) (Java 8+), hoặc O(n) khi key tồi và không `Comparable`."
+      - "Dùng `HashMap` chung giữa nhiều thread mà không đồng bộ."
+
+  - id: q-java-03
+    title: "`volatile`, `synchronized` và `Atomic*` khác nhau thế nào? Khi nào dùng cái nào?"
+    subtopic: "Concurrency/JMM"
+    level: intermediate
+    frequent: false
+    tags: [volatile, synchronized, atomic, cas, longadder]
+    estimatedSeconds: 180
+    article: art-java-memory-model
+    short: |
+      `volatile` đảm bảo **visibility** và **thứ tự** nhưng **không** nguyên tử cho thao tác ghép (`count++`). `synchronized` đảm bảo **loại trừ tương hỗ** cộng visibility. `Atomic*` dùng **CAS** để làm thao tác đọc-sửa-ghi nguyên tử không khóa. Cờ trạng thái đơn giản → `volatile`; bộ đếm → `Atomic`/`LongAdder`; bất biến nhiều trường → `synchronized`/`Lock`.
+    detail: |
+      **`volatile`**: mỗi lần ghi được thấy ngay bởi mọi thread, và tạo quan hệ *happens-before* giữa ghi và đọc sau đó. Chống reorder quanh biến này. Không bảo vệ chuỗi thao tác: `count++` là đọc, cộng, ghi nên hai thread vẫn có thể mất cập nhật.
+
+      **`synchronized`**: một thread tại một thời điểm vào vùng găng; thoát khóa thì đẩy thay đổi ra, vào khóa thì thấy thay đổi trước đó. Reentrant. Dùng khi cần bảo vệ một **bất biến gồm nhiều biến** (ví dụ chuyển tiền giữa hai tài khoản).
+
+      **`AtomicInteger`/`AtomicReference`**: `compareAndSet` ở mức CPU (`cmpxchg`), vòng thử lại khi thất bại. Nhanh khi tranh chấp thấp. Với tranh chấp **cao** (đếm metrics), `LongAdder` chia nhỏ ô đếm theo thread và tổng hợp khi đọc, thường nhanh hơn nhiều.
+
+      **Chọn:**
+      - Cờ `running`, publish một đối tượng bất biến → `volatile`.
+      - Bộ đếm, sinh id → `AtomicLong`/`LongAdder`.
+      - Nhiều trường phải nhất quán cùng lúc → `synchronized` hoặc `ReentrantLock`.
+      - Tránh ABA bằng `AtomicStampedReference` khi cần.
+    code:
+      language: java
+      text: |
+        class Counter {
+            private volatile boolean running = true;          // cờ: OK
+            private volatile int unsafe;                      // unsafe++ KHÔNG an toàn
+            private final AtomicInteger safe = new AtomicInteger();
+            private final LongAdder hits = new LongAdder();   // tranh chấp cao
+
+            void tick() {
+                safe.incrementAndGet();
+                hits.increment();
+            }
+        }
+    followups:
+      - "Vì sao `count++` trên biến `volatile` vẫn sai? Mô tả kịch bản xen kẽ."
+      - "CAS là gì, vấn đề ABA là gì và xử lý ra sao?"
+      - "`synchronized` và `ReentrantLock` khác nhau thế nào (tryLock, fair, Condition)?"
+    pitfalls:
+      - "Nói `volatile` thay thế được `synchronized`."
+      - "Dùng `Atomic` cho nhiều biến liên quan rồi tưởng cả nhóm nguyên tử."
+      - "Đồng bộ trên đối tượng thay đổi được (`synchronized(this.lockField)` rồi gán lại field) hoặc trên `String`/`Integer` dùng chung."
+
+  - id: q-java-04
+    title: "Java Memory Model: happens-before là gì và vì sao Double-Checked Locking cần `volatile`?"
+    subtopic: "Concurrency/JMM"
+    level: advanced
+    frequent: true
+    tags: [jmm, happens-before, dcl, reordering, safe-publication]
+    estimatedSeconds: 240
+    article: art-java-memory-model
+    short: |
+      **Happens-before** là quan hệ do JMM định nghĩa: nếu A happens-before B thì mọi hiệu ứng của A (ghi bộ nhớ) chắc chắn **thấy được** ở B. Không có quan hệ này, compiler/CPU được tự do reorder và thread khác có thể thấy giá trị cũ hoặc đối tượng **khởi tạo dở**. DCL cần `volatile` vì khởi tạo đối tượng (cấp phát, chạy constructor, gán tham chiếu) có thể bị reorder.
+    detail: |
+      **Các quy tắc chính tạo happens-before:**
+      - *Program order*: trong một thread, hành động trước đứng trước hành động sau (về mặt hiệu ứng quan sát).
+      - *Monitor lock*: `unlock` happens-before `lock` kế tiếp trên cùng monitor.
+      - *Volatile*: ghi vào biến `volatile` happens-before đọc biến đó sau đó.
+      - *Thread start/join*: `Thread.start()` happens-before mọi hành động trong thread con; mọi hành động của thread con happens-before `join()` trả về.
+      - *Final field*: sau khi constructor kết thúc, các trường `final` được thấy đúng giá trị (nếu `this` không bị rò rỉ).
+      - *Bắc cầu*.
+
+      **Vì sao DCL hỏng nếu thiếu `volatile`:** `instance = new Foo()` gồm cấp phát, gọi constructor, gán tham chiếu. Nếu gán tham chiếu bị đẩy lên trước constructor, thread khác thấy `instance != null` ở lần kiểm tra không khóa và dùng một đối tượng **chưa khởi tạo xong**. `volatile` cấm reorder này và bảo đảm visibility.
+
+      **Cách an toàn hơn:** Initialization-on-demand holder, `enum` singleton, hoặc để container (Spring) quản lý. Hiểu *safe publication*: publish qua `volatile`, `final`, khóa, hoặc cấu trúc concurrent.
+    code:
+      language: java
+      text: |
+        public final class Config {
+            private static volatile Config instance;   // bắt buộc volatile
+            private Config() {}
+
+            public static Config get() {
+                Config local = instance;                // đọc volatile 1 lần
+                if (local == null) {
+                    synchronized (Config.class) {
+                        local = instance;
+                        if (local == null) {
+                            instance = local = new Config();
+                        }
+                    }
+                }
+                return local;
+            }
+        }
+    followups:
+      - "Data race là gì? Chương trình có data race thì JMM bảo đảm gì?"
+      - "Khác biệt giữa visibility và atomicity? Cho ví dụ."
+      - "Safe publication là gì và có những cách nào?"
+      - "Giải thích hiệu ứng của `final` field trong constructor."
+    pitfalls:
+      - "Giải thích happens-before như 'chạy trước theo thời gian thực'; nó là bảo đảm về **visibility/thứ tự**, không phải về đồng hồ."
+      - "Cho rằng `synchronized` chỉ để loại trừ tương hỗ mà quên vai trò visibility."
+      - "Rò rỉ `this` ra ngoài trong constructor (đăng ký listener) làm hỏng bảo đảm của `final`."
+
+  - id: q-java-05
+    title: "So sánh G1 và ZGC: chọn bộ thu gom nào cho dịch vụ cần độ trễ thấp?"
+    subtopic: "JVM & GC"
+    level: advanced
+    frequent: true
+    tags: [g1, zgc, gc, latency, pause-time]
+    estimatedSeconds: 240
+    article: art-jvm-gc-g1-vs-zgc
+    short: |
+      **G1** (mặc định từ JDK 9) chia heap thành region, nhắm mục tiêu pause mềm (mặc định 200 ms) và cân bằng throughput với latency. **ZGC** thu gom **đồng thời** gần như toàn bộ công việc (dùng colored pointer và load barrier) nên pause thường dưới 1 ms và gần như không phụ thuộc kích thước heap, đổi lại tốn thêm CPU/bộ nhớ. Dịch vụ p99 nghiêm ngặt hoặc heap lớn → ZGC; throughput batch → G1/Parallel.
+    detail: |
+      **G1:** heap chia region (1–32 MB). Young collection tạm dừng toàn bộ ứng dụng để copy sống sót; *mixed collection* dọn thêm các region old nhiều rác. Pause phụ thuộc lượng dữ liệu sống phải copy, nên heap lớn và tốc độ cấp phát cao dễ vượt mục tiêu. Gặp **humongous object** (≥ 50% kích thước region) hoặc **evacuation failure** thì rơi vào Full GC, có thể tới vài giây.
+
+      **ZGC:** mark, relocate, remap chạy đồng thời với thread ứng dụng; chỉ có các pha dừng ngắn đồng bộ gốc. Từ JDK 21 có **Generational ZGC** (`-XX:+UseZGC -XX:+ZGenerational`), mặc định bật từ JDK 23 và chế độ không phân thế hệ bị gỡ ở JDK 24. Generational giúp giảm CPU và headroom bộ nhớ cho tải có nhiều đối tượng chết trẻ.
+
+      **Cách chọn:**
+      - SLA p99/p999 chặt, heap hàng chục GB → ZGC.
+      - Heap nhỏ vừa, ưu tiên throughput, tài nguyên ít → G1.
+      - Luôn **đo** bằng GC log (`-Xlog:gc*`) trên tải thật trước khi đổi; đừng chỉ nhìn pause mà bỏ qua CPU và throughput.
+    code:
+      language: bash
+      text: |
+        # G1 với mục tiêu pause
+        java -XX:+UseG1GC -XX:MaxGCPauseMillis=100 -Xlog:gc*:file=gc.log -jar app.jar
+
+        # ZGC (JDK 21: bật generational)
+        java -XX:+UseZGC -XX:+ZGenerational -Xlog:gc*:file=gc.log -jar app.jar
+    followups:
+      - "Humongous object là gì và xử lý thế nào trong G1?"
+      - "Colored pointer và load barrier của ZGC hoạt động ra sao?"
+      - "Làm sao đọc GC log để biết nguyên nhân pause dài?"
+      - "Khi chuyển G1 → ZGC, bạn rollout và đánh giá rủi ro thế nào?"
+    pitfalls:
+      - "Nói ZGC 'không có pause' hoặc 'luôn tốt hơn G1'."
+      - "Tăng `-Xmx` thật lớn để 'hết GC' mà không đo allocation rate."
+      - "Dùng cờ ZGenerational như mặc định ở mọi phiên bản mà không kiểm tra JDK đang chạy."
+
+  - id: q-java-06
+    title: "Virtual thread (Java 21) khác platform thread thế nào? Khi nào dùng và có bẫy gì?"
+    subtopic: "Java 17/21"
+    level: expert
+    frequent: true
+    tags: [virtual-threads, loom, pinning, java21]
+    estimatedSeconds: 240
+    article: art-java-virtual-threads
+    short: |
+      Virtual thread (JEP 444, chính thức ở Java 21) là thread nhẹ do JVM lập lịch, chạy trên một nhóm nhỏ **carrier thread** (platform thread). Khi gặp blocking I/O, nó được **unmount** và nhường carrier. Phù hợp tác vụ I/O-bound với hàng chục nghìn kết nối đồng thời; **không** giúp tác vụ CPU-bound. Bẫy chính: **pinning** (JDK 21 với `synchronized` + blocking), `ThreadLocal` nặng, và việc không giới hạn tài nguyên downstream.
+    detail: |
+      **Mô hình:** mỗi virtual thread có stack lưu ở heap, chỉ chiếm vài trăm byte đến vài KB khi còn rỗi, nên tạo hàng triệu cái là khả thi. Lập lịch bởi `ForkJoinPool` (số carrier mặc định bằng số core). Viết code đồng bộ kiểu thread-per-request nhưng đạt khả năng mở rộng gần với reactive.
+
+      **Nên dùng:** máy chủ web gọi DB/HTTP nhiều, fan-out nhiều lời gọi. Với Spring Boot 3.2+: `spring.threads.virtual.enabled=true`.
+
+      **Không nên:**
+      - **Đừng pool** virtual thread; mỗi tác vụ một thread (`newVirtualThreadPerTaskExecutor`).
+      - CPU-bound vẫn bị chặn bởi số core.
+      - **Pinning:** ở JDK 21, nếu block bên trong `synchronized` (hoặc native/foreign call) thì virtual thread giữ chặt carrier. JDK 24 (JEP 491) gỡ phần lớn trường hợp với `synchronized`. Cách xử lý ở JDK 21: đổi sang `ReentrantLock`, phát hiện bằng `-Djdk.tracePinnedThreads`.
+      - `ThreadLocal` nhân theo số thread nên có thể phình bộ nhớ; cân nhắc `ScopedValue` (preview).
+      - Số thread vô hạn nghĩa là có thể làm sập **downstream** (DB pool 20 connection). Dùng `Semaphore` hoặc giới hạn pool để kiểm soát đồng thời.
+    code:
+      language: java
+      text: |
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            List<Future<String>> futures = urls.stream()
+                .map(u -> executor.submit(() -> httpGet(u)))   // blocking OK
+                .toList();
+            for (var f : futures) System.out.println(f.get());
+        }
+
+        // Giới hạn đồng thời tới downstream
+        private final Semaphore dbPermits = new Semaphore(20);
+        void query() throws InterruptedException {
+            dbPermits.acquire();
+            try { /* gọi DB */ } finally { dbPermits.release(); }
+        }
+    followups:
+      - "Virtual thread khác reactive (WebFlux) ở đâu, khi nào chọn cái nào?"
+      - "Pinning là gì? Làm sao phát hiện và khắc phục ở JDK 21?"
+      - "Structured concurrency (`StructuredTaskScope`) giải quyết vấn đề gì?"
+      - "Tại sao không nên pool virtual thread?"
+    pitfalls:
+      - "Nghĩ virtual thread làm CPU-bound chạy nhanh hơn."
+      - "Dùng `synchronized` bao quanh I/O blocking ở JDK 21 và bị pinning mà không biết."
+      - "Bật virtual thread rồi để connection pool quá nhỏ (hoặc không giới hạn tải), gây nghẽn cổ chai ở DB."
+
+  - id: q-java-07
+    title: "Vì sao `String` immutable? String pool là gì? `StringBuilder` khác `StringBuffer` ra sao?"
+    subtopic: "Java Core"
+    level: basic
+    frequent: true
+    tags: [string, immutability, string-pool, stringbuilder]
+    estimatedSeconds: 120
+    article: art-java-core-essentials
+    short: |
+      `String` là **immutable**: mọi thao tác "sửa" đều trả về object mới. Nhờ vậy JVM chia sẻ được một bản duy nhất cho mỗi literal trong **String pool**, `String` an toàn đa luồng không cần khoá, và `hashCode` được tính một lần rồi cache. `StringBuilder` là bộ đệm sửa được, không đồng bộ; `StringBuffer` giống vậy nhưng mọi phương thức đều `synchronized`.
+    detail: |
+      **Ba lý do thiết kế immutable:**
+      - **Chia sẻ an toàn**: mọi chỗ dùng literal `"VND"` trỏ về cùng một object trong pool mà không sợ bị sửa.
+      - **Thread-safe**: không ai sửa được thì không cần đồng bộ.
+      - **Bảo mật và hash ổn định**: chuỗi làm key `HashMap`, tên class, đường dẫn file không thể bị đổi sau khi đã kiểm tra.
+
+      **String pool** (nằm trong heap từ Java 7) chứa các literal và hằng số tính được lúc biên dịch (`"a" + "b"`). Chuỗi tạo lúc chạy (đọc từ request, nối biến) là object mới, không nằm trong pool trừ khi gọi `intern()`. Vì vậy `"a" == "a"` là `true` còn `new String("a") == "a"` là `false`.
+
+      **Hệ quả về hiệu năng:** `s += x` trong vòng lặp tạo một chuỗi mới mỗi vòng và chép lại toàn bộ nội dung cũ, tổng chi phí cỡ O(n²). `StringBuilder` giữ mảng có thể mở rộng nên chỉ O(n). Một biểu thức nối đơn lẻ (`a + b + c`) thì không sao: từ Java 9 compiler sinh lời gọi `StringConcatFactory` hiệu quả.
+
+      **StringBuffer** chỉ cần khi thật sự chia sẻ bộ đệm giữa nhiều thread, trường hợp rất hiếm; mặc định dùng `StringBuilder`. Từ Java 9, `String` lưu dạng `byte[]` (compact strings): 1 byte/ký tự với Latin-1, 2 byte với ký tự khác như tiếng Việt có dấu.
+    code:
+      language: java
+      text: |
+        String a = "VND";
+        String b = "VND";
+        String c = new String("VND");
+        System.out.println(a == b);       // true: cùng object trong pool
+        System.out.println(a == c);       // false: c là object mới
+        System.out.println(a.equals(c));  // true
+
+        var sb = new StringBuilder(orders.size() * 32);
+        for (Order o : orders) {
+            sb.append(o.id()).append(',').append(o.total()).append('\n');
+        }
+        String csv = sb.toString();
+    followups:
+      - '`new String("a")` tạo ra bao nhiêu object?'
+      - "`intern()` làm gì và khi nào nên (không nên) dùng?"
+      - "Nối chuỗi bằng `+` trong một biểu thức có chậm không? Còn trong vòng lặp?"
+    pitfalls:
+      - "Nói `StringBuilder` thread-safe (đó là `StringBuffer`)."
+      - "So sánh chuỗi bằng `==` vì test với literal thấy đúng."
+
+  - id: q-java-08
+    title: "Interface và abstract class khác nhau thế nào từ Java 8 (default/static method)? Khi nào chọn cái nào?"
+    subtopic: "Java Core"
+    level: basic
+    frequent: true
+    tags: [interface, abstract-class, default-method, oop]
+    estimatedSeconds: 120
+    article: art-java-oop-fundamentals
+    short: |
+      Interface mô tả **khả năng** (hợp đồng), không có trạng thái instance, một class implement được nhiều interface. Abstract class mô tả **một loại chung**, có field, constructor, code dùng chung, nhưng chỉ kế thừa được một class. Từ Java 8 interface có `default`/`static` method, Java 9 thêm `private` method, nhưng vẫn không có field instance. Mặc định thiết kế bằng interface; dùng abstract class khi cần chia sẻ trạng thái hoặc luồng xử lý.
+    detail: |
+      **Khác biệt chính:**
+      - **Trạng thái**: interface chỉ có hằng số (`public static final`); abstract class có field instance.
+      - **Constructor**: chỉ abstract class có.
+      - **Đa kế thừa**: class implement nhiều interface nhưng chỉ `extends` một class.
+      - **Phạm vi truy cập**: method trong interface mặc định `public`; abstract class dùng được `protected`.
+
+      **Vì sao Java 8 thêm `default` method:** để mở rộng interface mà không làm vỡ các class đã implement (ví dụ `Collection.stream()`, `Iterable.forEach`). Nếu một class implement hai interface có cùng `default` method, compiler bắt buộc override và có thể gọi `A.super.method()` để chọn.
+
+      **Cách chọn:**
+      - Nhiều class không liên quan cùng "có khả năng" làm gì đó (`Comparable`, `PaymentGateway`): interface.
+      - Các class cùng loại chia sẻ field và một luồng xử lý cố định (Template Method: đo thời gian, retry, log quanh `doCharge()`): abstract class, thường vẫn implement một interface để code gọi chỉ phụ thuộc interface.
+      - Tập con cố định, biết trước: `sealed interface` (Java 17).
+
+      Trong Spring, inject theo interface giúp thay cài đặt và mock khi test; abstract class là chi tiết cài đặt.
+    code:
+      language: java
+      text: |
+        public interface PaymentGateway {
+            PaymentResult charge(OrderId id, Money amount);
+
+            default PaymentResult refund(OrderId id, Money amount) {   // thêm sau, không vỡ class cũ
+                throw new UnsupportedOperationException("Chưa hỗ trợ hoàn tiền");
+            }
+        }
+
+        public abstract class AbstractPaymentGateway implements PaymentGateway {
+            private final MeterRegistry metrics;                         // trạng thái dùng chung
+            protected AbstractPaymentGateway(MeterRegistry m) { this.metrics = m; }
+
+            @Override public final PaymentResult charge(OrderId id, Money amount) {
+                return metrics.timer("payment.charge").record(() -> doCharge(id, amount));
+            }
+            protected abstract PaymentResult doCharge(OrderId id, Money amount);
+        }
+    followups:
+      - "Hai interface có cùng `default` method thì class implement cả hai xử lý thế nào?"
+      - "Interface có thể có field không? Có constructor không?"
+      - "Vì sao Java không cho đa kế thừa class nhưng cho đa kế thừa interface?"
+    pitfalls:
+      - "Nói interface từ Java 8 'giống hệt' abstract class (vẫn không có trạng thái instance và constructor)."
+      - "Dùng abstract class chỉ để chia sẻ vài hàm tiện ích không cần trạng thái."
+
+  - id: q-java-09
+    title: "Checked và unchecked exception khác nhau thế nào? `try-with-resources` giải quyết vấn đề gì?"
+    subtopic: "Java Core"
+    level: basic
+    frequent: false
+    tags: [exception, checked, unchecked, try-with-resources, transactional]
+    estimatedSeconds: 120
+    article: art-java-exception-handling
+    short: |
+      **Checked exception** (con của `Exception` nhưng không phải `RuntimeException`) bắt buộc phải `catch` hoặc khai báo `throws`; **unchecked** (`RuntimeException`, `Error`) thì không. Checked dùng cho lỗi mà nơi gọi có thể khôi phục; unchecked cho lỗi lập trình và lỗi nghiệp vụ xử lý tập trung. **try-with-resources** (Java 7) tự đóng tài nguyên `AutoCloseable` kể cả khi có exception, không cần `finally` thủ công.
+    detail: |
+      **Cây exception:** `Throwable` → `Error` (OOM, StackOverflow: không nên bắt) và `Exception` → checked (`IOException`, `SQLException`) và `RuntimeException` (`IllegalArgumentException`, `NullPointerException`).
+
+      **Khi nào dùng loại nào:**
+      - Lỗi nghiệp vụ (hết hàng, sai trạng thái đơn): unchecked, chuyển thành HTTP response ở `@ControllerAdvice`.
+      - Lỗi mà nơi gọi gần nhất xử lý được khác đi (file cấu hình tuỳ chọn không có): checked có thể hợp lý.
+      - Code dùng lambda/Stream: checked exception không đi qua `Function` được, nên thường bọc lại.
+
+      **Liên quan tới Spring:** `@Transactional` mặc định chỉ rollback với unchecked exception và `Error`. Ném checked exception thì transaction vẫn **commit**, trừ khi khai báo `rollbackFor`.
+
+      **try-with-resources:** tài nguyên khai báo trong `try (...)` được đóng theo thứ tự ngược với lúc mở. Nếu cả thân `try` và `close()` cùng ném exception, exception chính được giữ, exception từ `close()` được gắn vào qua `getSuppressed()`, thay vì che mất lỗi gốc như khi tự viết `finally`.
+
+      **Nguyên tắc:** không nuốt exception (`catch` rỗng); khi bọc lại luôn truyền `cause`; không `return` trong `finally`.
+    code:
+      language: java
+      text: |
+        public class OutOfStockException extends RuntimeException {     // unchecked: Spring rollback
+            public OutOfStockException(Sku sku) { super("Hết hàng: " + sku.value()); }
+        }
+
+        try (var writer = Files.newBufferedWriter(path);
+             var rs = statement.executeQuery(sql)) {
+            while (rs.next()) writer.write(rs.getString("id"));
+        } catch (IOException | SQLException e) {
+            throw new ReportException("Không xuất được báo cáo", e);      // giữ cause
+        }
+    followups:
+      - "Spring có rollback khi gặp checked exception không? Cấu hình thế nào?"
+      - "Suppressed exception là gì?"
+      - "Vì sao nhiều framework hiện đại chuyển sang dùng unchecked exception?"
+    pitfalls:
+      - "Bắt `Exception` rồi bỏ qua, hoặc chỉ `printStackTrace()`."
+      - "Bọc exception mà không truyền `cause`, mất stack trace gốc."
+      - "Dùng checked exception cho lỗi nghiệp vụ trong method `@Transactional` mà không đặt `rollbackFor`."
+
+  - id: q-java-10
+    title: "`ArrayList`, `LinkedList`, `HashSet`, `TreeMap`…: chọn collection nào cho bài toán nào?"
+    subtopic: "Collections"
+    level: basic
+    frequent: true
+    tags: [collections, arraylist, linkedlist, hashmap, treemap, arraydeque]
+    estimatedSeconds: 150
+    article: art-java-collections-internals
+    short: |
+      Chọn theo thao tác xảy ra nhiều nhất. `ArrayList` là mặc định cho danh sách (truy cập theo chỉ số O(1), duyệt nhanh). `HashMap`/`HashSet` cho tra cứu theo khoá O(1) trung bình, không thứ tự. `LinkedHashMap` giữ thứ tự chèn hoặc làm LRU. `TreeMap`/`TreeSet` khi cần sắp xếp hoặc truy vấn khoảng O(log n). Hàng đợi/stack dùng `ArrayDeque`. `LinkedList` hiếm khi là lựa chọn đúng.
+    detail: |
+      **List:**
+      - `ArrayList`: mảng tự mở rộng 1,5 lần; `get(i)` O(1), thêm cuối amortized O(1), chèn/xoá giữa O(n). Phần tử liền nhau nên thân thiện với cache CPU.
+      - `LinkedList`: danh sách liên kết đôi; thêm/xoá ở đầu/cuối O(1) nhưng `get(i)` O(n), mỗi phần tử là một node riêng tốn bộ nhớ. Vòng `for` với `get(i)` trên `LinkedList` là O(n²).
+
+      **Set/Map:**
+      - `HashMap`/`HashSet`: O(1) trung bình, phụ thuộc `hashCode` tốt.
+      - `LinkedHashMap`: thêm danh sách liên kết để giữ thứ tự chèn, hoặc thứ tự truy cập (`accessOrder = true` + `removeEldestEntry` làm cache LRU nhỏ).
+      - `TreeMap`/`TreeSet`: cây đỏ-đen, có thứ tự; có `floorKey`, `ceilingEntry`, `subMap` cho truy vấn khoảng.
+      - `EnumMap`/`EnumSet`: key là enum, rất nhanh và gọn.
+
+      **Queue:** `ArrayDeque` cho hàng đợi và stack một thread (thay `Stack` và `LinkedList`); `PriorityQueue` cho top-K, lịch hẹn; đa luồng dùng `BlockingQueue`.
+
+      **Collection bất biến:** `List.of`, `Map.of` (Java 9+) và `Stream.toList()` không sửa được và không nhận `null`; `Arrays.asList` có kích thước cố định.
+
+      Khi nhiều thread cùng truy cập, chọn bản concurrent (`ConcurrentHashMap`, `CopyOnWriteArrayList`) thay vì bản thường.
+    code:
+      language: java
+      text: |
+        List<CartLine> lines = new ArrayList<>(cart.size());           // mặc định cho List
+        Map<Sku, Product> catalog = HashMap.newHashMap(500_000);       // Java 19+, khởi tạo đủ chỗ
+        Deque<Task> stack = new ArrayDeque<>();                         // thay Stack/LinkedList
+        NavigableMap<Instant, Money> prices = new TreeMap<>();          // truy vấn khoảng
+        Money p = prices.floorEntry(now).getValue();                    // mốc gần nhất <= now
+    followups:
+      - "Khi nào `LinkedList` thật sự tốt hơn `ArrayList`?"
+      - "Làm cache LRU đơn giản bằng collection có sẵn thế nào?"
+      - "`HashSet` được cài đặt bên trong ra sao?"
+    pitfalls:
+      - "Nói `LinkedList` chèn nhanh hơn nên tốt hơn, bỏ qua chi phí tìm vị trí O(n) và bộ nhớ."
+      - "Dùng `TreeMap` khi không cần thứ tự, chịu O(log n) không cần thiết."
+
+  - id: q-java-11
+    title: "Stack và heap chứa những gì? Vì sao nói Java luôn pass-by-value?"
+    subtopic: "Java Core"
+    level: basic
+    frequent: false
+    tags: [stack, heap, pass-by-value, reference, jvm]
+    estimatedSeconds: 120
+    article: art-java-types-and-values
+    short: |
+      **Heap** là vùng chung chứa mọi object, do GC quản lý. **Stack** là vùng riêng của mỗi thread, chứa các frame của lời gọi hàm: biến cục bộ, tham số và **tham chiếu** tới object. Java luôn truyền **bản sao giá trị**: với kiểu nguyên thuỷ là bản sao số, với object là bản sao tham chiếu. Vì vậy hàm sửa được object qua tham chiếu nhưng không làm biến của nơi gọi trỏ sang object khác.
+    detail: |
+      **Khi gọi một hàm:** JVM đẩy một frame mới lên stack của thread hiện tại. Frame chứa tham số và biến cục bộ. Hàm trả về thì frame bị bỏ đi. Object tạo bằng `new` nằm trên heap và sống tới khi không còn tham chiếu nào, rồi được GC thu hồi.
+
+      **Pass-by-value với object:**
+      - `o.setDiscount(10)` trong hàm được gọi: sửa **object** trên heap, nơi gọi thấy thay đổi.
+      - `o = new Order()` trong hàm được gọi: chỉ đổi **bản sao tham chiếu**, biến ở nơi gọi vẫn trỏ object cũ.
+
+      Đây là lý do không viết được hàm `swap(a, b)` hoán đổi hai biến của nơi gọi trong Java.
+
+      **Hệ quả đa luồng:** biến cục bộ nằm trên stack riêng nên thread khác không thấy được; chỉ object trên heap mới có thể bị chia sẻ và cần đồng bộ.
+
+      **Chi tiết thêm:**
+      - Stack mỗi platform thread mặc định 1 MB trên Linux 64-bit (`-Xss`); đệ quy quá sâu gây `StackOverflowError`.
+      - JIT có **escape analysis**: object không thoát khỏi hàm có thể không được cấp trên heap.
+      - Ngoài heap và stack, JVM còn có metaspace (thông tin class), code cache, direct memory.
+    code:
+      language: java
+      text: |
+        void applyDiscount(Order o, int percent) {
+            o.setDiscount(percent);   // sửa object: nơi gọi thấy
+            o = new Order();          // đổi bản sao tham chiếu: nơi gọi không thấy
+            percent = 0;              // đổi bản sao số: nơi gọi không thấy
+        }
+    followups:
+      - "Vì sao biến cục bộ an toàn đa luồng còn field của object thì không?"
+      - "`StackOverflowError` và `OutOfMemoryError: Java heap space` khác nhau thế nào?"
+      - "Escape analysis là gì?"
+    pitfalls:
+      - "Nói Java pass-by-reference với object."
+      - "Nói object nhỏ hoặc object cục bộ nằm trên stack (về ngữ nghĩa object luôn trên heap; escape analysis chỉ là tối ưu ngầm)."
+
+  - id: q-java-12
+    title: "`ConcurrentHashMap` khác `Hashtable` và `Collections.synchronizedMap` thế nào? Fail-fast và fail-safe iterator là gì?"
+    subtopic: "Collections"
+    level: intermediate
+    frequent: true
+    tags: [concurrenthashmap, hashtable, cas, fail-fast, iterator]
+    estimatedSeconds: 180
+    article: art-java-collections-internals
+    short: |
+      `Hashtable` và `synchronizedMap` khoá **cả map** cho mỗi thao tác. `ConcurrentHashMap` (Java 8+) đọc không khoá, ghi dùng **CAS** khi bucket rỗng và `synchronized` trên **node đầu của bucket** khi đã có dữ liệu, nên các thread ghi vào bucket khác nhau không chặn nhau; nó không cho `null`. Iterator **fail-fast** (`HashMap`, `ArrayList`) ném `ConcurrentModificationException` khi collection bị sửa lúc duyệt; iterator của `ConcurrentHashMap` là **weakly consistent**, không ném lỗi.
+    detail: |
+      **ConcurrentHashMap Java 8+:**
+      - `get`: đọc bảng và node theo ngữ nghĩa `volatile`, không khoá.
+      - `put` vào bucket rỗng: CAS đặt node đầu; thất bại thì thử lại.
+      - `put` vào bucket có node: `synchronized` trên node đầu bucket đó.
+      - `size`: phân tán vào nhiều ô đếm (giống `LongAdder`).
+      - Resize: nhiều thread cùng giúp chuyển dữ liệu.
+      - Java 7 dùng 16 `Segment`, mỗi segment một `ReentrantLock`.
+
+      **Không cho `null`:** trong map đồng thời, `get(k) == null` phải có nghĩa duy nhất "không có key"; nếu cho value `null` thì không phân biệt được mà không có race.
+
+      **Thao tác ghép:** từng `get`/`put` là nguyên tử, nhưng chuỗi `get` rồi `put` thì không. Dùng `merge`, `compute`, `computeIfAbsent`, `putIfAbsent`.
+
+      **Fail-fast:** collection giữ `modCount`; iterator so `modCount` mỗi bước, khác thì ném lỗi. Đây là cơ chế **best-effort** để phát hiện bug, không phải đồng bộ. Xoá khi duyệt dùng `iterator.remove()` hoặc `removeIf`.
+
+      **Fail-safe / weakly consistent:** `ConcurrentHashMap` duyệt trên bảng hiện tại, có thể thấy một phần thay đổi; `CopyOnWriteArrayList` duyệt trên snapshot.
+
+      **`synchronizedMap`:** khi duyệt phải tự `synchronized (map)` bên ngoài, nếu không vẫn có thể gặp `ConcurrentModificationException`.
+    code:
+      language: java
+      text: |
+        Map<Sku, Long> views = new ConcurrentHashMap<>();
+
+        // Sai: check-then-act, mất cập nhật
+        views.put(sku, views.getOrDefault(sku, 0L) + 1);
+
+        // Đúng: nguyên tử theo từng key
+        views.merge(sku, 1L, Long::sum);
+
+        // Xoá khi duyệt list thường
+        lines.removeIf(l -> l.quantity() == 0);
+    followups:
+      - "Vì sao `ConcurrentHashMap` không cho key hoặc value `null`?"
+      - "`size()` của `ConcurrentHashMap` có chính xác tuyệt đối không?"
+      - "Khi nào dùng `CopyOnWriteArrayList`?"
+    pitfalls:
+      - "Dùng `ConcurrentHashMap` rồi viết `if (!map.containsKey(k)) map.put(k, v)`."
+      - "Nói `ConcurrentHashMap` Java 8 vẫn dùng Segment."
+      - "Gọi fail-fast là cơ chế bảo đảm an toàn đa luồng."
+
+  - id: q-java-13
+    title: "Các tham số của `ThreadPoolExecutor` (core, max, queue, rejection policy). Vì sao không nên dùng bừa `Executors.newCachedThreadPool()`?"
+    subtopic: "Concurrency/JMM"
+    level: intermediate
+    frequent: true
+    tags: [threadpool, executor, rejection-policy, backpressure]
+    estimatedSeconds: 180
+    article: art-java-concurrency-toolkit
+    short: |
+      `ThreadPoolExecutor` xử lý task theo thứ tự: dưới **core** thì tạo thread mới; đủ core thì đưa vào **queue**; queue đầy thì tạo thêm thread tới **max**; vượt max thì gọi **rejection policy**. `newCachedThreadPool` có max vô hạn và queue không chứa gì, nên khi task chờ I/O nó tạo thread không giới hạn và có thể làm sập service. `newFixedThreadPool` thì ngược lại: queue không giới hạn, dễ hết heap. Nên tự cấu hình pool với queue có giới hạn.
+    detail: |
+      **Các tham số:** `corePoolSize`, `maximumPoolSize`, `keepAliveTime` (thread vượt core rảnh quá lâu thì huỷ), `workQueue`, `threadFactory` (đặt tên thread), `handler` (rejection policy).
+
+      **Điểm hay bị hiểu sai:** thread vượt core **chỉ được tạo khi queue đầy**. Với `LinkedBlockingQueue` không giới hạn, max không bao giờ được dùng.
+
+      **Factory của `Executors`:**
+      - `newFixedThreadPool(n)`: core = max = n, queue không giới hạn → task dồn lại, hết heap.
+      - `newCachedThreadPool()`: core 0, max `Integer.MAX_VALUE`, `SynchronousQueue` → mỗi task không có thread rảnh là một thread mới → `unable to create native thread`.
+      - `newSingleThreadExecutor()` và `newScheduledThreadPool()` cũng có queue không giới hạn.
+
+      **Rejection policy:**
+      - `AbortPolicy` (mặc định): ném `RejectedExecutionException`.
+      - `CallerRunsPolicy`: thread gọi tự chạy task, tạo backpressure tự nhiên.
+      - `DiscardPolicy` / `DiscardOldestPolicy`: bỏ task.
+
+      **Kích thước khởi điểm:** CPU-bound ≈ số CPU; I/O-bound ≈ số CPU × (1 + thời gian chờ / thời gian tính), rồi đo lại. Theo dõi số thread active, độ dài queue và số task bị từ chối.
+    code:
+      language: java
+      text: |
+        var counter = new AtomicInteger();
+        var executor = new ThreadPoolExecutor(
+                20, 50,                                     // core, max
+                60, TimeUnit.SECONDS,                       // keepAlive cho thread vượt core
+                new ArrayBlockingQueue<>(500),              // queue có giới hạn
+                r -> new Thread(r, "downstream-" + counter.incrementAndGet()),
+                new ThreadPoolExecutor.CallerRunsPolicy()); // quá tải: thread gọi tự chạy
+    followups:
+      - "Pool có core 10, max 50, queue 100. Gửi 200 task chờ lâu thì chuyện gì xảy ra?"
+      - "`submit()` khác `execute()` thế nào khi task ném exception?"
+      - "Tính số thread cho pool gọi API bên ngoài thế nào?"
+    pitfalls:
+      - "Nói thread vượt core được tạo ngay khi các thread core đều bận."
+      - "Đặt max lớn nhưng dùng queue không giới hạn và nghĩ pool sẽ mở rộng."
+      - "Không đặt tên thread, khiến thread dump khó đọc."
+
+  - id: q-java-14
+    title: "`CompletableFuture`: `thenApply` khác `thenCompose` thế nào, xử lý exception và chọn executor ra sao?"
+    subtopic: "Concurrency/JMM"
+    level: intermediate
+    frequent: false
+    tags: [completablefuture, async, executor, timeout]
+    estimatedSeconds: 180
+    article: art-java-concurrency-toolkit
+    short: |
+      `thenApply` biến đổi kết quả bằng hàm đồng bộ `T -> U` (giống `map`); `thenCompose` nối một bước **bất đồng bộ phụ thuộc** kết quả trước, hàm trả về `CompletableFuture<U>` (giống `flatMap`); `thenCombine` ghép hai future chạy song song. Exception được bọc trong `CompletionException` và xử lý bằng `exceptionally`, `handle`, `whenComplete`. Không chỉ executor thì `supplyAsync` chạy trên `ForkJoinPool.commonPool()`; với I/O luôn truyền executor riêng.
+    detail: |
+      **Callback chạy trên thread nào:**
+      - Không có hậu tố `Async` (`thenApply`): chạy trên thread hoàn thành bước trước, hoặc ngay trên thread gọi nếu bước trước đã xong.
+      - `thenApplyAsync(fn)`: chạy trên common pool.
+      - `thenApplyAsync(fn, executor)`: chạy trên executor chỉ định.
+
+      Common pool có số thread bằng số CPU trừ 1 và dùng chung với `parallelStream`. Task chờ HTTP trên đó làm nghẽn mọi thứ khác dùng common pool.
+
+      **Ghép:**
+      - Dùng `thenApply` với hàm trả về future sẽ được `CompletableFuture<CompletableFuture<U>>`: dấu hiệu cần `thenCompose`.
+      - `allOf(...)` chờ nhiều future, trả `CompletableFuture<Void>`; lấy kết quả từng cái sau đó bằng `join()`.
+
+      **Lỗi và timeout:**
+      - `exceptionally(fn)`: trả giá trị thay thế khi lỗi.
+      - `handle((v, ex) -> ...)`: xử lý cả hai trường hợp.
+      - `whenComplete`: quan sát (log) mà không đổi kết quả.
+      - `orTimeout`, `completeOnTimeout` (Java 9+): hoàn thành future khi quá hạn, nhưng **không dừng** task đang chạy; client HTTP vẫn cần timeout riêng.
+      - `join()` ném `CompletionException` (unchecked), `get()` ném `ExecutionException` (checked).
+    code:
+      language: java
+      text: |
+        var priceF = CompletableFuture.supplyAsync(() -> pricing.quote(cart), ioExecutor)
+                .orTimeout(300, TimeUnit.MILLISECONDS);
+        var shipF = CompletableFuture.supplyAsync(() -> shipping.fee(addr), ioExecutor)
+                .completeOnTimeout(ShippingFee.DEFAULT, 300, TimeUnit.MILLISECONDS)
+                .exceptionally(ex -> ShippingFee.DEFAULT);
+
+        CheckoutView view = priceF.thenCombine(shipF, CheckoutView::of).join();
+
+        CompletableFuture<Receipt> r = payment.chargeAsync(order)
+                .thenCompose(p -> notifier.sendAsync(order, p));   // bước sau phụ thuộc bước trước
+    followups:
+      - "`orTimeout` có huỷ lời gọi HTTP đang chạy không?"
+      - "`cancel(true)` trên `CompletableFuture` có ngắt thread đang chạy không?"
+      - "Với Java 21, có nên thay chuỗi `CompletableFuture` bằng virtual thread không?"
+    pitfalls:
+      - "Gọi `supplyAsync` cho tác vụ I/O mà không truyền executor."
+      - "Không xử lý exception ở cuối chuỗi, lỗi biến mất."
+      - "Gọi `get()`/`join()` bên trong task của cùng pool, gây treo pool."
+
+  - id: q-java-15
+    title: "Stream API: lazy evaluation, intermediate và terminal operation; khi nào dùng `parallelStream()`?"
+    subtopic: "Java 17/21"
+    level: intermediate
+    frequent: false
+    tags: [stream, lazy, parallel-stream, forkjoinpool]
+    estimatedSeconds: 150
+    article: art-java-modern-features
+    short: |
+      **Intermediate operation** (`filter`, `map`, `sorted`) chỉ xây pipeline và trả Stream mới; **terminal operation** (`toList`, `collect`, `sum`) mới kích hoạt xử lý. Dữ liệu đi **dọc** pipeline từng phần tử, nên `limit`, `findFirst`, `anyMatch` dừng sớm. `parallelStream()` chạy trên `ForkJoinPool.commonPool()` dùng chung; chỉ hợp với tác vụ CPU-bound, dữ liệu lớn, không có trạng thái chung, và phải đo trước khi dùng.
+    detail: |
+      **Lazy:** không có terminal operation thì không có gì chạy, kể cả `peek`. Stream chỉ dùng một lần; gọi terminal lần hai ném `IllegalStateException`.
+
+      **Stateless và stateful:** `filter`, `map` xử lý từng phần tử độc lập; `sorted`, `distinct` phải gom hết phần tử trước khi đi tiếp. `sorted()` đặt trước `limit(10)` nghĩa là sắp xếp toàn bộ danh sách.
+
+      **Parallel stream:**
+      - Chia dữ liệu bằng `Spliterator`, chạy trên common pool (số thread = số CPU − 1), dùng chung với `CompletableFuture` không chỉ executor.
+      - Có lợi khi: tính toán nặng, hàng chục nghìn phần tử trở lên, nguồn chia tốt (`ArrayList`, mảng), không cần thứ tự.
+      - Có hại khi: gọi I/O (chiếm common pool), dữ liệu nhỏ (chi phí chia và gộp lớn hơn lợi), nguồn chia kém (`LinkedList`, `Stream.iterate`), có thao tác phụ thuộc thứ tự (`findFirst`, `limit` trên stream có thứ tự).
+      - Không bao giờ sửa collection bên ngoài trong lambda; để `collect`/`toList()` gom kết quả.
+
+      **Hiệu năng:** Stream không tự nhanh hơn vòng `for`; với số nguyên thuỷ dùng `mapToLong`/`IntStream` để tránh boxing.
+    code:
+      language: java
+      text: |
+        List<String> firstTwo = orders.stream()
+                .filter(o -> o.total() > 1_000_000)   // chưa chạy
+                .map(Order::id)                       // chưa chạy
+                .limit(2)                             // chưa chạy
+                .toList();                            // kích hoạt; dừng sau 2 phần tử khớp
+
+        long revenue = orders.stream().mapToLong(Order::total).sum();   // tránh boxing
+    followups:
+      - "`peek` có chạy nếu không có terminal operation không?"
+      - "Làm sao cho parallel stream chạy trên pool riêng, và có nên làm vậy không?"
+      - "`Collectors.groupingBy` với collector con dùng thế nào?"
+    pitfalls:
+      - "Dùng `parallelStream()` để gọi API hoặc database."
+      - "Nói Stream luôn nhanh hơn vòng `for`."
+      - "Thêm phần tử vào `ArrayList` bên ngoài từ `forEach` của parallel stream."
+
+  - id: q-java-16
+    title: "Record, sealed class và pattern matching (Java 17/21) giải quyết vấn đề gì?"
+    subtopic: "Java 17/21"
+    level: intermediate
+    frequent: false
+    tags: [record, sealed, pattern-matching, switch, java21]
+    estimatedSeconds: 150
+    article: art-java-modern-features
+    short: |
+      **Record** (Java 16) là class bất biến chỉ để chứa dữ liệu, tự sinh constructor, accessor, `equals`, `hashCode`, `toString`. **Sealed** (Java 17) giới hạn danh sách class con được phép. **Pattern matching cho `switch`** (Java 21) vừa kiểm tra kiểu vừa tách dữ liệu, và khi `switch` trên kiểu sealed thì compiler **bắt buộc phủ đủ mọi trường hợp**. Bộ ba này mô hình hoá tập biến thể đóng an toàn hơn chuỗi `if-instanceof`.
+    detail: |
+      **Record:**
+      - Mọi component là `final`; có thể thêm validate trong compact constructor.
+      - Hợp cho DTO, value object, event, key của `HashMap`.
+      - Không hợp làm JPA entity (cần constructor rỗng và field thay đổi được).
+
+      **Sealed:** `sealed interface PaymentMethod permits Card, Wallet, Cod`. Class con phải là `final`, `sealed` hoặc `non-sealed` (record ngầm định `final`). Khác enum: enum là tập **giá trị** cố định, sealed là tập **kiểu** cố định mà mỗi kiểu mang dữ liệu riêng.
+
+      **Pattern matching:**
+      - `instanceof` (Java 16): `if (o instanceof Card c)` không cần ép kiểu.
+      - `switch` (Java 21): `case Card c when ...`, record pattern `case Cod(String address)`.
+      - Exhaustive: thiếu case cho một kiểu được `permits` là **lỗi biên dịch**. Thêm biến thể mới, mọi `switch` chưa xử lý lập tức không build được.
+
+      **Bẫy:** thêm `default` vào `switch` trên kiểu sealed làm mất kiểm tra exhaustive. Thứ tự case quan trọng: case có `when` phải đứng trước case cùng kiểu không điều kiện.
+    code:
+      language: java
+      text: |
+        public sealed interface PaymentMethod permits Card, Wallet, Cod {}
+        public record Card(String brand, String last4) implements PaymentMethod {}
+        public record Wallet(String provider) implements PaymentMethod {}
+        public record Cod(String address) implements PaymentMethod {}
+
+        long fee(PaymentMethod p, long amount) {
+            return switch (p) {
+                case Card c when c.brand().equals("AMEX") -> amount * 3 / 100;
+                case Card c                               -> amount * 2 / 100;
+                case Wallet w                             -> 1_000;
+                case Cod(String address)                  -> 20_000;
+            };   // không default: thiếu case là lỗi biên dịch
+        }
+    followups:
+      - "Sealed interface khác enum thế nào? Khi nào dùng cái nào?"
+      - "Vì sao không dùng record làm JPA entity?"
+      - "Record có thể có method và static field không?"
+    pitfalls:
+      - "Thêm `default` vào `switch` trên kiểu sealed rồi tưởng compiler vẫn kiểm tra đủ trường hợp."
+      - "Nói record 'giống Lombok @Data' (record bất biến, không có setter)."
+
+  - id: q-java-17
+    title: "Class loading và parent delegation model. `ClassNotFoundException` khác `NoClassDefFoundError` thế nào?"
+    subtopic: "JVM & GC"
+    level: intermediate
+    frequent: false
+    tags: [classloader, class-loading, parent-delegation, noclassdeffounderror]
+    estimatedSeconds: 180
+    article: art-jvm-memory-and-classloading
+    short: |
+      Class được nạp qua ba bước: **loading** (đọc bytecode), **linking** (verify, chuẩn bị field static, resolve), **initialization** (chạy khối `static`) ở lần dùng đầu tiên. Class loader dùng **parent delegation**: hỏi cha trước rồi mới tự nạp. `ClassNotFoundException` là checked exception khi nạp theo tên lúc chạy không thấy; `NoClassDefFoundError` là `Error` khi class có lúc biên dịch nhưng lúc chạy không nạp hoặc không khởi tạo được.
+    detail: |
+      **Class loader từ Java 9:** Bootstrap (module `java.base`) ← Platform (các module JDK khác) ← Application (classpath của ứng dụng) ← loader tuỳ biến (Spring Boot fat jar, Tomcat webapp, plugin).
+
+      **Parent delegation** bảo đảm class lõi như `java.lang.String` luôn đến từ bootstrap. Một số container (Tomcat với webapp) cố ý tìm trong webapp trước để mỗi ứng dụng dùng phiên bản thư viện riêng.
+
+      **Danh tính class = tên + class loader.** Cùng file `Order.class` được hai loader nạp là hai class khác nhau, dẫn tới lỗi kiểu `Order cannot be cast to Order` (hay gặp với Spring DevTools hoặc plugin).
+
+      **Initialization** chạy đúng một lần, thread-safe; đây là nền tảng của singleton dạng holder class.
+
+      **Phân biệt hai lỗi:**
+      - `ClassNotFoundException`: `Class.forName`, `ClassLoader.loadClass` không tìm thấy (thiếu jar driver JDBC).
+      - `NoClassDefFoundError`: thiếu jar lúc chạy dù biên dịch được, xung đột phiên bản thư viện, hoặc khối `static` đã từng ném exception. Trường hợp cuối: lần đầu thấy `ExceptionInInitializerError`, các lần sau thấy `NoClassDefFoundError: Could not initialize class X`, nên phải tìm lỗi đầu tiên trong log.
+
+      Công cụ: `-verbose:class` hoặc `-Xlog:class+load` để xem class nạp từ jar nào; `mvn dependency:tree` để tìm xung đột phiên bản.
+    code:
+      language: java
+      text: |
+        public class TaxRules {
+            static final Map<String, BigDecimal> RATES = loadFromFile("tax.csv");  // nếu ném exception...
+        }
+        // Lần đầu dùng TaxRules: ExceptionInInitializerError (kèm nguyên nhân thật)
+        // Các lần sau:           NoClassDefFoundError: Could not initialize class TaxRules
+    followups:
+      - "Vì sao cần parent delegation? Có trường hợp nào phá vỡ nó?"
+      - "Class loader leak gây `OutOfMemoryError: Metaspace` thế nào?"
+      - "Làm sao biết một class được nạp từ jar nào?"
+    pitfalls:
+      - "Cho rằng hai lỗi là một, hoặc `NoClassDefFoundError` luôn do thiếu jar."
+      - "Chỉ đọc lỗi cuối cùng trong log mà bỏ qua `ExceptionInInitializerError` xảy ra trước."
+
+  - id: q-java-18
+    title: "Deadlock xảy ra khi nào, phát hiện và phòng tránh ra sao? `ReentrantLock` hơn `synchronized` ở điểm gì?"
+    subtopic: "Concurrency/JMM"
+    level: advanced
+    frequent: true
+    tags: [deadlock, reentrantlock, synchronized, trylock, thread-dump]
+    estimatedSeconds: 240
+    article: art-java-concurrency-toolkit
+    short: |
+      Deadlock xảy ra khi đủ bốn điều kiện Coffman: loại trừ tương hỗ, giữ và chờ, không thể giật khoá, chờ vòng tròn. Phá một điều kiện là hết: phổ biến nhất là **thứ tự khoá cố định** (theo id) hoặc **`tryLock` có timeout**. Phát hiện bằng thread dump (`Found one Java-level deadlock`). `ReentrantLock` thêm `tryLock`, `lockInterruptibly`, chế độ fair và nhiều `Condition`, và không gây pinning với virtual thread trên JDK 21–23.
+    detail: |
+      **Ví dụ kinh điển:** chuyển tiền A→B khoá A rồi B, cùng lúc B→A khoá B rồi A. Mỗi thread giữ một khoá và chờ khoá còn lại mãi mãi.
+
+      **Phòng tránh:**
+      - **Thứ tự khoá toàn cục**: luôn khoá ví có id nhỏ hơn trước, bất kể chiều chuyển. Phá điều kiện chờ vòng tròn.
+      - **`tryLock(timeout)`**: không lấy được khoá thứ hai thì nhả khoá thứ nhất, retry có backoff. Phá điều kiện không thể giật khoá.
+      - **Giữ khoá ngắn**: không gọi I/O, callback, code của module khác khi đang giữ khoá.
+      - **Khoá thô hơn** hoặc tránh chia sẻ trạng thái (dùng database với `SELECT ... FOR UPDATE` theo thứ tự id).
+
+      **Phát hiện:** `jcmd <pid> Thread.print` hoặc `jstack` in mục deadlock kèm thread và khoá liên quan; `ThreadMXBean.findDeadlockedThreads()` dùng được trong health check. Trạng thái thread liên quan thường là `BLOCKED` (monitor) hoặc `WAITING` (`ReentrantLock`).
+
+      **`synchronized` hay `ReentrantLock`:** hiệu năng tương đương trong đa số trường hợp. `synchronized` gọn và tự nhả khoá khi có exception. `ReentrantLock` cần `unlock()` trong `finally` nhưng có timeout, có thể bị ngắt, tuỳ chọn fair, nhiều điều kiện chờ. Trên JDK 21–23, block I/O bên trong `synchronized` ghim virtual thread vào carrier; JDK 24 (JEP 491) đã xử lý phần lớn trường hợp này.
+    code:
+      language: java
+      text: |
+        void transfer(Wallet from, Wallet to, long amount) {
+            Wallet first  = from.id() < to.id() ? from : to;   // thứ tự cố định theo id
+            Wallet second = from.id() < to.id() ? to : from;
+            first.lock().lock();
+            try {
+                second.lock().lock();
+                try {
+                    from.debit(amount);
+                    to.credit(amount);
+                } finally { second.lock().unlock(); }
+            } finally { first.lock().unlock(); }
+        }
+    followups:
+      - "Livelock và starvation khác deadlock thế nào?"
+      - "Deadlock trong database phát hiện và xử lý ra sao?"
+      - "Fair lock có nhược điểm gì?"
+    pitfalls:
+      - "Gọi `lock()` mà không `unlock()` trong `finally`."
+      - "Chỉ nói 'tránh dùng khoá' mà không đưa được kỹ thuật cụ thể."
+      - "Khoá theo thứ tự tham số hàm (from, to) thay vì theo một thứ tự toàn cục."
+
+  - id: q-java-19
+    title: "Các loại `OutOfMemoryError` (Java heap, Metaspace, Direct buffer, unable to create native thread): nguyên nhân và cách xử lý?"
+    subtopic: "JVM & GC"
+    level: advanced
+    frequent: false
+    tags: [oom, heap, metaspace, direct-memory, native-thread]
+    estimatedSeconds: 240
+    article: art-jvm-memory-and-classloading
+    short: |
+      Thông báo đi kèm `OutOfMemoryError` cho biết vùng nào hết. **Java heap space**: dữ liệu sống quá lớn hoặc leak. **Metaspace**: quá nhiều class, thường do class loader leak hoặc sinh class động. **Direct buffer memory**: bộ nhớ ngoài heap của NIO/Netty. **Unable to create native thread**: hệ điều hành không cho tạo thêm thread. Mỗi loại sửa một cách khác nhau; tăng `-Xmx` chỉ đúng với loại đầu tiên và chỉ khi không phải leak.
+    detail: |
+      **Java heap space** (và `GC overhead limit exceeded` với Parallel GC): đọc heap dump (`-XX:+HeapDumpOnOutOfMemoryError`) bằng Eclipse MAT, xem dominator tree. Nguyên nhân: cache không giới hạn, tải cả bảng vào `List`, response khổng lồ. Sửa leak hoặc phân trang/stream; tăng heap chỉ khi live set thật sự cần.
+
+      **Metaspace:** metadata class nằm ngoài heap, mặc định không giới hạn. Class loader cũ bị giữ (thread chưa dừng, `ThreadLocal`, driver JDBC chưa gỡ đăng ký) sau redeploy nóng; hoặc sinh class liên tục (script Groovy, proxy động theo request). Kiểm tra bằng metric `jvm.classes.loaded`, `jcmd VM.classloader_stats`. Đặt `-XX:MaxMetaspaceSize` để lỗi lộ sớm.
+
+      **Direct buffer memory:** `ByteBuffer.allocateDirect` giới hạn bởi `-XX:MaxDirectMemorySize` (mặc định xấp xỉ `-Xmx`). Buffer chỉ được trả khi object `ByteBuffer` bị GC; thư viện giữ buffer hoặc cấp quá nhanh gây lỗi. Dùng pool buffer, nâng thư viện, đặt giới hạn có chủ đích.
+
+      **Unable to create native thread:** không liên quan heap; chạm giới hạn số thread của hệ điều hành/container (`ulimit -u`, `pids.max`) hoặc hết bộ nhớ cho stack. Thường do tạo thread không giới hạn (`newCachedThreadPool`, `new Thread` mỗi request). Dùng pool có giới hạn hoặc virtual thread.
+
+      **Phân biệt với OOMKilled:** container bị kernel giết (exit code 137) khi tổng RSS vượt limit, không có `OutOfMemoryError` nào trong log.
+    code:
+      language: bash
+      text: |
+        -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/dumps
+        -XX:+ExitOnOutOfMemoryError
+        -XX:MaxMetaspaceSize=256m
+        -XX:MaxDirectMemorySize=256m
+
+        jcmd <pid> VM.classloader_stats
+        jcmd <pid> VM.native_memory summary    # cần -XX:NativeMemoryTracking=summary
+    followups:
+      - "Pod bị OOMKilled nhưng không có `OutOfMemoryError` trong log. Vì sao?"
+      - "Có nên bắt `OutOfMemoryError` trong code không?"
+      - "Làm sao biết heap dump cho thấy leak hay chỉ là heap quá nhỏ?"
+    pitfalls:
+      - "Tăng `-Xmx` cho mọi loại OOM."
+      - "Không bật heap dump khi OOM, mất bằng chứng sau khi restart."
+
+  - id: q-java-20
+    title: "Java có memory leak không? Kể các nguồn leak hay gặp (`ThreadLocal`, cache không giới hạn, listener) và cách tìm ra."
+    subtopic: "JVM & GC"
+    level: advanced
+    frequent: true
+    tags: [memory-leak, heap-dump, threadlocal, cache, eclipse-mat]
+    estimatedSeconds: 240
+    article: art-jvm-production-diagnostics
+    short: |
+      Có. GC chỉ thu hồi object **không còn tham chiếu**; leak trong Java là object không còn dùng nhưng vẫn bị một GC root giữ. Nguồn hay gặp: map/cache tĩnh không giới hạn, `ThreadLocal` trong thread pool không `remove()`, listener không huỷ đăng ký, persistence context giữ entity trong batch dài, class loader leak. Dấu hiệu là **live set tăng dần** sau mỗi lần GC; xác nhận bằng so sánh histogram rồi heap dump và path to GC roots.
+    detail: |
+      **Dấu hiệu:** heap sau mỗi lần GC Old (live set) cao dần theo giờ/ngày (metric `jvm.gc.live.data.size`), GC chạy ngày càng dày, cuối cùng `OutOfMemoryError`. Heap dùng nhiều nhưng ổn định **không** phải leak.
+
+      **Nguồn phổ biến:**
+      - `static Map` dùng làm cache, chỉ thêm không xoá.
+      - `ThreadLocal` trên thread của pool: thread sống mãi nên giá trị sống mãi (còn gây lộ dữ liệu giữa request).
+      - Listener/callback đăng ký vào object sống lâu mà không huỷ.
+      - Hibernate session trong batch dài giữ mọi entity đã nạp (cần `flush` + `clear` định kỳ).
+      - Class loader leak khi redeploy nóng (biểu hiện ở Metaspace).
+
+      **Quy trình tìm:**
+      1. Xác nhận live set tăng.
+      2. `jcmd <pid> GC.class_histogram` hai lần cách nhau vài giờ, so class tăng đều.
+      3. Heap dump trên instance đã rút khỏi traffic (dừng ứng dụng, file cỡ heap).
+      4. Eclipse MAT: Leak Suspects, dominator tree theo retained size, "Path to GC Roots" loại trừ weak/soft reference để thấy ai đang giữ.
+
+      **Sửa:** cache có giới hạn và hết hạn (Caffeine `maximumSize`, `expireAfterWrite`), `ThreadLocal.remove()` trong `finally`, huỷ đăng ký listener, `clear()` persistence context theo lô.
+    code:
+      language: java
+      text: |
+        // Leak: bản nháp chỉ bị xoá khi đặt hàng thành công
+        static final Map<String, OrderDraft> PENDING = new ConcurrentHashMap<>();
+
+        // Sửa: cache có giới hạn và hết hạn
+        Cache<String, OrderDraft> pending = Caffeine.newBuilder()
+                .maximumSize(200_000)
+                .expireAfterWrite(Duration.ofHours(24))
+                .build();
+    followups:
+      - "Shallow size và retained size khác nhau thế nào?"
+      - "`WeakHashMap` có phải lời giải cho cache không?"
+      - "Làm sao lấy heap dump an toàn trên Kubernetes?"
+    pitfalls:
+      - "Nói Java có GC nên không thể leak."
+      - "Gọi heap dùng nhiều là leak mà không xem xu hướng live set."
+      - "Lấy heap dump trên instance đang nhận traffic lúc cao điểm."
+
+  - id: q-java-21
+    title: "Tuning GC cho service: kích thước heap, `-Xms`/`-Xmx`, `MaxGCPauseMillis`, đọc GC log thế nào?"
+    subtopic: "JVM & GC"
+    level: advanced
+    frequent: false
+    tags: [gc-tuning, g1, gc-log, heap-size, maxgcpausemillis]
+    estimatedSeconds: 240
+    article: art-jvm-gc-g1-vs-zgc
+    short: |
+      Bắt đầu bằng đo: bật GC log, xác định **live set** (heap sau GC) và **allocation rate**. Đặt `-Xms` bằng `-Xmx`, heap khoảng 3–4 lần live set cho G1 (điểm khởi đầu theo kinh nghiệm). Chỉ đặt `MaxGCPauseMillis` (mặc định 200 ms), không cố định kích thước Young. Đọc log để tìm humongous allocation, evacuation failure và Full GC. Mỗi lần chỉ đổi một tham số và so sánh trên cùng tải.
+    detail: |
+      **Bật log (JDK 9+):** `-Xlog:gc*:file=gc.log:time,uptime,level,tags:filecount=5,filesize=20m`. Mỗi dòng cho biết loại pause, nguyên nhân, heap trước → sau và thời gian dừng.
+
+      **Đọc log G1:**
+      - Heap sau các lần GC ≈ live set; tăng dần là dấu hiệu leak.
+      - `Pause Young (Normal)` dài dần: nhiều object sống sót qua Young.
+      - `G1 Humongous Allocation`: object từ nửa region trở lên; tăng `G1HeapRegionSize` hoặc chia nhỏ dữ liệu.
+      - `Evacuation Failure` (JDK cũ: `To-space exhausted`) rồi `Pause Full`: heap quá chật hoặc marking bắt đầu muộn.
+
+      **Nguyên tắc tuning:**
+      - `Xms = Xmx` (cộng `AlwaysPreTouch`) để heap không co giãn lúc chạy.
+      - Trong container dùng `MaxRAMPercentage` khoảng 70–75%, chừa chỗ cho phần ngoài heap.
+      - Giảm `MaxGCPauseMillis` làm Young nhỏ hơn, GC dày hơn, throughput giảm; đặt quá thấp G1 không đạt được.
+      - Không đặt `-Xmn`/`NewRatio` với G1.
+      - Giảm allocation từ code (tránh object trung gian, chuỗi lớn, boxing) thường hiệu quả hơn mọi cờ.
+      - Chỉ cân nhắc đổi sang ZGC khi chứng minh được gai latency trùng pause GC.
+
+      **Metric:** `jvm.gc.pause`, `jvm.gc.memory.allocated`, `jvm.gc.live.data.size`.
+    code:
+      language: bash
+      text: |
+        java -XX:+UseG1GC \
+             -Xms14g -Xmx14g -XX:+AlwaysPreTouch \
+             -XX:MaxGCPauseMillis=100 \
+             -XX:G1HeapRegionSize=16m \
+             -Xlog:gc*:file=/logs/gc.log:time,uptime,level,tags:filecount=5,filesize=20m \
+             -jar app.jar
+    followups:
+      - "Humongous object là gì và vì sao nó gây hại cho G1?"
+      - "Vì sao tăng heap có thể làm pause dài hơn?"
+      - "Làm sao biết gai latency có phải do GC hay không?"
+    pitfalls:
+      - "Đổi nhiều cờ cùng lúc rồi không biết cờ nào có tác dụng."
+      - "Đặt `-Xmn` cố định khiến G1 không bám được mục tiêu pause."
+      - "Tăng heap để 'hết GC' mà không đo live set."
+
+  - id: q-java-22
+    title: "Chạy JVM trong container: `MaxRAMPercentage`, giới hạn CPU, vì sao pod bị OOMKilled dù heap chưa đầy?"
+    subtopic: "JVM & GC"
+    level: advanced
+    frequent: false
+    tags: [container, kubernetes, oomkilled, maxrampercentage, cpu-limit]
+    estimatedSeconds: 240
+    article: art-jvm-memory-and-classloading
+    short: |
+      Từ JDK 10 (và 8u191) JVM đọc giới hạn bộ nhớ và CPU của container; không đặt `-Xmx` thì heap mặc định chỉ 25% limit. Pod bị **OOMKilled** khi **tổng RSS** của tiến trình vượt limit, mà RSS gồm heap cộng metaspace, thread stack, code cache, direct memory, GC. Đặt heap khoảng 70–75% limit bằng `MaxRAMPercentage`, giới hạn metaspace và direct memory, và nhớ rằng limit CPU quyết định số thread GC, kích thước common pool và có thể gây throttling.
+    detail: |
+      **Hai giới hạn độc lập:** JVM ném `OutOfMemoryError` khi một vùng bên trong chạm giới hạn của nó; kernel giết tiến trình (exit 137, không có log Java) khi tổng RSS chạm limit container.
+
+      **Ngân sách bộ nhớ (pod 2 GB, minh hoạ):** heap ~1,4 GB, metaspace ~150 MB, thread stack 200 thread × tới 1 MB, code cache tới 240 MB, direct memory của Netty/driver, cộng phần của GC. `-Xmx2g` trong pod 2 GB gần như chắc chắn bị OOMKilled khi tải cao.
+
+      **Cấu hình nên có:** `-XX:MaxRAMPercentage=70`, `-XX:MaxMetaspaceSize`, `-XX:MaxDirectMemorySize`, `-XX:+HeapDumpOnOutOfMemoryError`, `-XX:+ExitOnOutOfMemoryError`. Đo phần ngoài heap bằng Native Memory Tracking (`jcmd <pid> VM.native_memory summary`).
+
+      **CPU:**
+      - `availableProcessors()` lấy từ limit CPU; nó quyết định số thread GC, JIT, `ForkJoinPool.commonPool()` và số carrier của virtual thread.
+      - Container dưới khoảng 1,8 GB và dưới 2 CPU khiến JVM chọn Serial GC; đặt rõ `-XX:+UseG1GC` nếu cần.
+      - Limit CPU được thực thi bằng CFS quota: dùng hết quota trong chu kỳ 100 ms thì mọi thread bị dừng tới chu kỳ sau (throttling), gây gai latency mà JVM không thấy. Theo dõi `container_cpu_cfs_throttled_periods_total`.
+
+      Hỗ trợ cgroup v2 có từ JDK 15 (backport 11.0.16, 8u372); JDK cũ hơn trên node cgroup v2 có thể đọc sai giới hạn.
+    code:
+      language: yaml
+      text: |
+        resources:
+          requests: { memory: "2Gi", cpu: "1" }
+          limits:   { memory: "2Gi", cpu: "2" }
+        env:
+          - name: JAVA_TOOL_OPTIONS
+            value: >-
+              -XX:MaxRAMPercentage=70
+              -XX:MaxMetaspaceSize=256m
+              -XX:MaxDirectMemorySize=128m
+              -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/dumps
+              -XX:+ExitOnOutOfMemoryError
+    followups:
+      - "Làm sao đo bộ nhớ ngoài heap của một JVM đang chạy?"
+      - "CPU throttling là gì và ảnh hưởng tới latency thế nào?"
+      - "Nên đặt `requests` và `limits` CPU cho service Java ra sao?"
+    pitfalls:
+      - "Đặt `-Xmx` bằng limit bộ nhớ của container."
+      - "Dùng JDK cũ không nhận cgroup v2, JVM tưởng có toàn bộ RAM của node."
+
+  - id: q-java-23
+    title: "Service Java bị CPU 100% trên production: bạn điều tra từng bước thế nào (thread dump, async-profiler, JFR)?"
+    subtopic: "JVM & GC"
+    level: expert
+    frequent: true
+    tags: [troubleshooting, cpu, thread-dump, async-profiler, jfr]
+    estimatedSeconds: 300
+    article: art-jvm-production-diagnostics
+    short: |
+      Giảm ảnh hưởng (scale thêm, rút pod khỏi traffic) nhưng **không restart ngay**. Dùng `top -H` tìm thread tốn CPU, đổi id sang hệ 16 và tìm `nid` tương ứng trong 2–3 thread dump cách nhau vài giây. Nếu là thread GC thì chuyển sang hướng bộ nhớ. Xác nhận bằng async-profiler hoặc JFR để có flame graph, tìm hàm chiếm nhiều thời gian nhất, rồi sửa nguyên nhân gốc và thêm test, metric.
+    detail: |
+      **Bước 1: khoanh vùng.** Một pod hay mọi pod? Ngay sau deploy thì rollback trước. Trace có cho thấy thời gian nằm trong service không?
+
+      **Bước 2: thread nóng.** `top -H -p <pid>` liệt kê thread theo CPU; `printf '%x'` đổi id; `jcmd <pid> Thread.print` và tìm `nid=0x...`. Lấy 2–3 dump cách nhau 5 giây: thread vẫn `RUNNABLE` ở cùng vùng code là nghi phạm. Thread tên `GC Thread#`, `G1 Conc`, `ZWorker` nghĩa là GC chạy liên tục do heap gần đầy.
+
+      **Bước 3: profiler.** `asprof -d 30 -e cpu -f cpu.html <pid>` (async-profiler, không bị safepoint bias) hoặc `jcmd <pid> JFR.start settings=profile duration=60s filename=cpu.jfr`. Đọc flame graph: đỉnh rộng nhất là nơi tiêu CPU.
+
+      **Nguyên nhân hay gặp:**
+      - Regex catastrophic backtracking (`Pattern$Loop` trong flame graph).
+      - Vòng lặp vô hạn, retry không backoff.
+      - GC thrashing do heap gần đầy hoặc leak.
+      - Serialize object khổng lồ, log quá nhiều ở hot path.
+      - Spin/CAS tranh chấp cao.
+
+      **Bước 4: sửa và phòng ngừa.** Sửa code, giới hạn input, thêm test tái hiện, cảnh báo CPU và GC. Ghi post-mortem: dữ liệu nào đã giúp, dữ liệu nào còn thiếu. Chuẩn bị trước: image có `jcmd` hoặc dùng `kubectl debug`, JFR bật liên tục.
+    code:
+      language: bash
+      text: |
+        top -H -b -n 1 -p <pid> | head -20
+        printf '%x\n' 48213                    # -> bc55
+        jcmd <pid> Thread.print > dump1.txt    # lặp lại 2-3 lần cách nhau 5 s
+        grep -A 30 'nid=0xbc55' dump1.txt
+        asprof -d 30 -e cpu -f /tmp/cpu.html <pid>
+    followups:
+      - "Safepoint bias của profiler là gì?"
+      - "Nếu image không có `jcmd` thì làm sao?"
+      - "Thread nóng là thread GC thì bước tiếp theo là gì?"
+    pitfalls:
+      - "Restart ngay rồi mới điều tra, mất toàn bộ bằng chứng."
+      - "Kết luận từ một thread dump duy nhất."
+      - "Đề xuất tăng CPU/scale mà không tìm nguyên nhân."
+
+  - id: q-java-24
+    title: "Độ trễ p99 tăng đột biến theo chu kỳ: chứng minh có phải do GC/safepoint không và xử lý ra sao?"
+    subtopic: "JVM & GC"
+    level: expert
+    frequent: false
+    tags: [latency, safepoint, gc-log, cpu-throttling, jfr]
+    estimatedSeconds: 300
+    article: art-jvm-production-diagnostics
+    short: |
+      Gai có chu kỳ nghĩa là có thứ chạy định kỳ. Đặt thời điểm gai cạnh **GC log và safepoint log**: nếu trùng pause dài thì xử lý GC; nếu GC ngắn nhưng `Reaching safepoint` dài thì có thread chạy lâu không tới safepoint. Nếu JVM không dừng gì, kiểm tra **CPU throttling** của container, job `@Scheduled`, cache hết hạn đồng loạt, connection pool thay connection. Mỗi giả thuyết phải được xác nhận bằng dữ liệu cùng mốc thời gian.
+    detail: |
+      **1. GC:** `-Xlog:gc*` cho độ dài từng pause. Pause trùng gai thì tuning G1 (heap, humongous, evacuation failure) hoặc cân nhắc ZGC.
+
+      **2. Safepoint:** `-Xlog:safepoint` cho mỗi lần dừng: `Reaching safepoint` (time-to-safepoint) và `At safepoint` (thời gian làm việc). GC log chỉ báo phần thứ hai. TTSP dài nghĩa là có thread chạy đoạn code dài không có điểm kiểm tra; JFR (`jdk.SafepointBegin` + method sampling) giúp tìm thread đó. Thread dump, heap dump, deoptimization cũng gây safepoint.
+
+      **3. CPU throttling:** limit CPU thực thi bằng CFS quota theo chu kỳ 100 ms. Một job định kỳ chạy nhiều thread (GC song song, `parallelStream`) dùng hết quota sớm, kernel dừng mọi thread tới hết chu kỳ. JVM không thấy gì; kiểm tra tỉ lệ `container_cpu_cfs_throttled_periods_total / container_cpu_cfs_periods_total`.
+
+      **4. Nghi phạm định kỳ khác:** `@Scheduled`/cron trong service, TTL cache giống nhau gây hết hạn đồng loạt (thêm jitter), HikariCP `maxLifetime` thay connection, log rotation, health check nặng.
+
+      **Xử lý:** tách job nặng khỏi service phục vụ request hoặc chạy trên executor nhỏ, đặt `requests`/`limits` CPU hợp lý, thêm jitter cho TTL. Bật sẵn GC + safepoint log và JFR liên tục để có dữ liệu ngay khi sự cố xảy ra.
+    code:
+      language: text
+      text: |
+        [3605.112s][info][safepoint] Safepoint "G1CollectForAllocation",
+          Reaching safepoint: 412345678 ns, At safepoint: 14123456 ns, Total: 426469134 ns
+        -> GC làm việc 14 ms nhưng ứng dụng dừng 426 ms vì chờ thread tới safepoint
+
+        rate(container_cpu_cfs_throttled_periods_total[1m])
+          / rate(container_cpu_cfs_periods_total[1m])
+    followups:
+      - "Time-to-safepoint là gì, vì sao GC log không thấy?"
+      - "Vì sao JVM không biết mình bị CPU throttling?"
+      - "Làm sao chống cache hết hạn đồng loạt?"
+    pitfalls:
+      - "Khẳng định là GC mà không đối chiếu thời điểm với GC log."
+      - "Chỉ nhìn số liệu bên trong JVM, bỏ qua metric container."
+
+  - id: q-java-25
+    title: "Gọi song song 10.000 API bên ngoài mỗi phút: chọn virtual thread, thread pool hay reactive? Giới hạn tải và timeout thế nào?"
+    subtopic: "Java 17/21"
+    level: expert
+    frequent: false
+    tags: [virtual-threads, concurrency, semaphore, timeout, structured-concurrency]
+    estimatedSeconds: 300
+    article: art-java-virtual-threads
+    short: |
+      Bài toán I/O-bound: trên Java 21+, virtual thread cho code tuần tự đơn giản và không lo số thread; thread pool platform cần cỡ hàng trăm thread; reactive cho throughput tương đương nhưng code phức tạp hơn. Dù chọn gì, nút thắt thật là **phía bên kia**: giới hạn số lời gọi đồng thời bằng `Semaphore` hoặc rate limiter theo quota của đối tác, đặt timeout ở client HTTP, retry có backoff và jitter, và đo kết quả.
+    detail: |
+      **Ước lượng:** 10.000 lời gọi/phút ≈ 167 lời gọi/giây. Mỗi lời gọi 300 ms thì theo Little's Law cần khoảng 50 lời gọi đồng thời ở trạng thái ổn định; đỉnh tải hoặc API chậm lại 2 giây thì cần hơn 300.
+
+      **So sánh:**
+      - **Thread pool platform:** chạy được với vài trăm thread, nhưng phải chọn kích thước, mỗi thread ~1 MB stack, và khi đối tác chậm thì pool cạn.
+      - **Virtual thread (Java 21+):** `newVirtualThreadPerTaskExecutor()`, mỗi lời gọi một thread, code blocking bình thường. Không pool virtual thread. Trên JDK 21–23 tránh block trong `synchronized` (pinning).
+      - **Reactive (WebClient/Reactor):** throughput tốt, có backpressure sẵn, nhưng cả đội phải quen mô hình và stack trace khó đọc.
+
+      **Phần quan trọng hơn lựa chọn mô hình:**
+      - **Giới hạn đồng thời** (`Semaphore`, bulkhead) và **tốc độ** (rate limiter) theo quota của API đối tác.
+      - **Timeout** connect/read ở client HTTP; `orTimeout` không huỷ lời gọi.
+      - **Retry** chỉ với lỗi tạm thời và thao tác idempotent, có backoff + jitter; circuit breaker khi đối tác lỗi hàng loạt.
+      - **Structured concurrency** (`StructuredTaskScope`, preview ở Java 21) để huỷ các lời gọi con khi một nhánh lỗi.
+      - Metric: số lời gọi đang chạy, latency, tỉ lệ lỗi, số lần chạm giới hạn.
+
+      Nếu công việc cần bền vững (không mất khi restart), đưa từng lời gọi thành message trong queue và để consumer xử lý.
+    code:
+      language: java
+      text: |
+        private final Semaphore permits = new Semaphore(200);    // tối đa 200 lời gọi đồng thời
+        private final HttpClient http = HttpClient.newBuilder()
+                .connectTimeout(Duration.ofSeconds(2)).build();
+
+        void notifyAll(List<Notification> batch) {
+            try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+                for (var n : batch) {
+                    executor.submit(() -> {
+                        permits.acquire();
+                        try {
+                            var req = HttpRequest.newBuilder(n.uri()).timeout(Duration.ofSeconds(3))
+                                    .POST(HttpRequest.BodyPublishers.ofString(n.json())).build();
+                            return http.send(req, HttpResponse.BodyHandlers.discarding()).statusCode();
+                        } finally { permits.release(); }
+                    });
+                }
+            }   // close() chờ mọi task xong
+        }
+    followups:
+      - "Vì sao không nên pool virtual thread?"
+      - "Pinning là gì và ảnh hưởng tới bài toán này thế nào?"
+      - "Khi đối tác trả 429, bạn xử lý ra sao?"
+    pitfalls:
+      - "Nghĩ virtual thread tự giải quyết việc quá tải đối tác."
+      - "Không đặt timeout ở client HTTP, chỉ dựa vào `orTimeout`."
+      - "Retry ngay lập tức không backoff, làm đối tác sập nặng hơn."
+
+  - id: q-java-26
+    title: "JDK, JRE và JVM khác nhau thế nào? Vì sao Java \"viết một lần, chạy mọi nơi\"?"
+    subtopic: "Java Core"
+    level: basic
+    frequent: true
+    tags: [jdk, jre, jvm, bytecode, jit]
+    estimatedSeconds: 120
+    article: art-java-platform-basics
+    short: |
+      **JVM** chạy bytecode; **JRE** = JVM + thư viện chuẩn, đủ để chạy ứng dụng; **JDK** = JRE + công cụ phát triển (`javac`, `jar`, `jcmd`), đủ để build. `javac` biên dịch `.java` thành **bytecode** trung lập với nền tảng; mỗi hệ điều hành/CPU có bản JVM riêng chạy bytecode đó. Vì vậy một file `.jar` chạy được ở mọi nơi có JVM phù hợp.
+    detail: |
+      **Hành trình của code:**
+      1. `javac` kiểm tra cú pháp, kiểu và sinh file `.class` (bytecode).
+      2. JVM nạp class bằng class loader, kiểm tra bytecode (verifier).
+      3. Interpreter chạy bytecode ngay; method gọi nhiều được **JIT** (C1 rồi C2) biên dịch sang mã máy tối ưu. Vì vậy service Java chậm hơn vài phút đầu sau khởi động (warm-up).
+      4. GC tự thu hồi bộ nhớ.
+
+      **Phiên bản:** class file có major version (Java 17 = 61, Java 21 = 65). JVM chỉ chạy class có version nhỏ hơn hoặc bằng của nó; ngược lại báo `UnsupportedClassVersionError`. Cố định bằng `maven.compiler.release`.
+
+      **Thực tế triển khai:** CI build bằng JDK, image production chạy bằng JRE (hoặc runtime tạo bằng `jlink`) để nhỏ gọn; từ Java 11 Oracle không phát hành JRE riêng nhưng các bản như Temurin vẫn có. Image chỉ có JRE thì không có `jcmd` để chẩn đoán.
+
+      **So sánh:** C/Go biên dịch thẳng ra mã máy cho từng nền tảng; GraalVM Native Image biên dịch Java trước ra mã máy để khởi động nhanh, đổi lại build lâu và hạn chế reflection.
+    code:
+      language: bash
+      text: |
+        javac -d out src/OrderService.java     # .java -> bytecode
+        java -cp out OrderService              # JVM chạy bytecode
+        javap -v out/OrderService.class | grep major   # major version: 65 -> cần Java 21+
+    followups:
+      - "JIT là gì? Vì sao service Java chậm lúc mới khởi động?"
+      - "Class biên dịch bằng JDK 21 chạy trên JVM 17 được không?"
+      - "Khi nào nên cân nhắc GraalVM Native Image?"
+    pitfalls:
+      - "Nói Java là ngôn ngữ thông dịch thuần tuý."
+      - "Nói JVM là thư viện, hoặc đảo ngược quan hệ JDK chứa JRE chứa JVM."
+
+  - id: q-java-27
+    title: "Kiểu nguyên thuỷ khác wrapper thế nào? Autoboxing có những bẫy gì?"
+    subtopic: "Java Core"
+    level: basic
+    frequent: true
+    tags: [primitive, wrapper, autoboxing, integer-cache, npe]
+    estimatedSeconds: 120
+    article: art-java-types-and-values
+    short: |
+      Kiểu nguyên thuỷ (`int`, `long`...) chứa trực tiếp giá trị, không thể `null`; wrapper (`Integer`, `Long`...) là object, có thể `null`, bắt buộc khi dùng với collection và generics. **Autoboxing** là compiler tự gọi `Integer.valueOf()`, **unboxing** tự gọi `intValue()`. Bẫy chính: unboxing `null` ném NPE, so sánh wrapper bằng `==` sai ngoài khoảng cache -128..127, `Long` và `Integer` không bao giờ `equals`, boxing trong vòng lặp tạo nhiều rác.
+    detail: |
+      **Khác biệt:**
+      - Bộ nhớ: `int` 4 byte; `Integer` khoảng 16 byte (header object + giá trị) cộng tham chiếu.
+      - `null`: chỉ wrapper có. Dùng wrapper khi `null` có nghĩa (cột DB cho phép NULL, tham số tuỳ chọn).
+      - So sánh: `==` trên nguyên thuỷ so giá trị; trên wrapper so tham chiếu.
+
+      **Bẫy autoboxing:**
+      - `int d = promo.getDiscountPercent();` với giá trị `null` ném `NullPointerException` vì thực chất là `.intValue()` trên `null`.
+      - `Integer.valueOf` cache -128..127: `Integer a = 127, b = 127; a == b` là `true`, với 128 là `false`. Test với số nhỏ "tình cờ" đúng.
+      - `Map<Long, Order>` tra bằng `map.get(5)`: `5` bị box thành `Integer`, `Long.valueOf(5).equals(5)` là `false`, kết quả `null`.
+      - `Long sum = 0L; for (...) sum += x;` tạo một `Long` mới mỗi vòng.
+      - Toán tử ba ngôi trộn `Integer` và `int` có thể unboxing ngầm và ném NPE.
+
+      **Liên quan:** không dùng `double` cho tiền (sai số nhị phân); dùng `long` theo đơn vị nhỏ nhất hoặc `BigDecimal` tạo từ `String`.
+    code:
+      language: java
+      text: |
+        Integer a = 127, b = 127;
+        Integer c = 128, d = 128;
+        System.out.println(a == b);        // true  (cache)
+        System.out.println(c == d);        // false (object khác nhau)
+        System.out.println(c.equals(d));   // true
+
+        Integer discount = null;
+        int x = discount;                  // NullPointerException khi unboxing
+        int safe = Objects.requireNonNullElse(discount, 0);
+    followups:
+      - "Vì sao không dùng `double` để lưu tiền?"
+      - "`new BigDecimal(0.1)` khác `BigDecimal.valueOf(0.1)` thế nào?"
+      - "Java là pass-by-value hay pass-by-reference?"
+    pitfalls:
+      - "So sánh `Integer` bằng `==` vì test với số nhỏ thấy đúng."
+      - "Không biết dòng gán `int x = wrapper;` có thể ném NPE."
+
+  - id: q-java-28
+    title: "Overloading khác overriding thế nào? `static` và `final` ảnh hưởng gì tới kế thừa và đa hình?"
+    subtopic: "Java Core"
+    level: basic
+    frequent: true
+    tags: [oop, overloading, overriding, polymorphism, static, final]
+    estimatedSeconds: 120
+    article: art-java-oop-fundamentals
+    short: |
+      **Overloading**: nhiều method cùng tên khác danh sách tham số trong một class; **compiler chọn lúc biên dịch** theo kiểu khai báo của đối số. **Overriding**: class con định nghĩa lại method của cha với cùng chữ ký; **JVM chọn lúc chạy** theo kiểu thật của object (dynamic dispatch), đây là đa hình. Method `static` chỉ bị che (hide) chứ không override; method `private` và `final` không override được; class `final` không kế thừa được; field không có đa hình.
+    detail: |
+      **Overloading:**
+      - Khác số lượng hoặc kiểu tham số; chỉ khác kiểu trả về là lỗi biên dịch.
+      - Thứ tự chọn: khớp chính xác hoặc nới rộng kiểu nguyên thuỷ, rồi autoboxing, cuối cùng varargs.
+      - Lựa chọn được ghi cứng vào bytecode.
+
+      **Overriding:**
+      - Cùng tên và tham số; kiểu trả về giống hoặc là kiểu con (covariant).
+      - Không được thu hẹp phạm vi truy cập, không được ném thêm checked exception rộng hơn.
+      - JVM tra bảng method (vtable) của class thật để chọn bản gần nhất.
+      - Luôn đặt `@Override` để compiler bắt lỗi sai chữ ký (ví dụ viết `equals(Money)` là overload, không phải override `equals(Object)`).
+
+      **`static`:** gọi theo kiểu khai báo lúc biên dịch; class con khai báo method static cùng chữ ký chỉ che method của cha.
+
+      **`final`:** biến không gán lại được, method không override được, class không kế thừa được (`String`, các class bất biến). Đánh dấu `final` cho class không thiết kế để kế thừa giúp tránh lỗi do class con phá bất biến.
+
+      **Bẫy hay gặp:** constructor gọi method có thể bị override; lúc đó field của class con chưa được khởi tạo.
+    code:
+      language: java
+      text: |
+        class PaymentService {
+            PaymentResult charge(Order o) { return charge(o, null); }          // overload
+            PaymentResult charge(Order o, String voucher) { /* ... */ return null; }
+        }
+
+        PaymentGateway g = new WalletGateway();   // kiểu khai báo: PaymentGateway
+        g.charge(order);                           // chạy WalletGateway.charge (override, chọn lúc chạy)
+    followups:
+      - "Có override được method `static` hay `private` không?"
+      - "Vì sao nên đặt `@Override`?"
+      - "Field có tính đa hình không? Cho ví dụ."
+    pitfalls:
+      - "Nói overloading là đa hình lúc chạy."
+      - "Nói method `static` được override."
+
+  - id: q-java-29
+    title: "Thiết kế exception cho một service Spring: custom exception, `@ControllerAdvice`, khi nào bọc lại và ném tiếp?"
+    subtopic: "Java Core"
+    level: intermediate
+    frequent: false
+    tags: [exception, spring, controlleradvice, problemdetail, transactional]
+    estimatedSeconds: 180
+    article: art-java-exception-handling
+    short: |
+      Dùng một cây **exception nghiệp vụ unchecked** có mã lỗi (`BusinessException` → `OutOfStockException`...), để Spring tự rollback và code không phải khai báo `throws`. Lỗi hạ tầng được **bọc** thành exception có ý nghĩa và **luôn giữ cause**. Tầng service chỉ ném; **`@RestControllerAdvice`** chuyển exception thành `ProblemDetail` với mã HTTP phù hợp, không lộ stack trace, và **log đúng một lần** cho lỗi không mong đợi.
+    detail: |
+      **1. Cây exception:** class gốc `BusinessException extends RuntimeException` có `errorCode`; mỗi lỗi nghiệp vụ một class con. Unchecked vì Spring `@Transactional` mặc định chỉ rollback với `RuntimeException` và `Error`.
+
+      **2. Bọc lỗi hạ tầng:** `catch (IOException e) { throw new PaymentGatewayException("...", e); }`. Tham số thứ hai giữ stack trace gốc (`Caused by:`).
+
+      **3. Xử lý tập trung:** `@RestControllerAdvice` với `@ExceptionHandler`:
+      - `BusinessException` → 409/422 kèm `errorCode`, không log mức error.
+      - Validation → 400.
+      - `Exception` còn lại → 500, log error **một lần** với đầy đủ stack trace, body chỉ có thông báo chung.
+      - Spring 6 / Boot 3 có sẵn `ProblemDetail` (RFC 9457).
+
+      **4. Khi nào bắt ở tầng service:** chỉ khi có cách xử lý khác thật sự (retry, fallback, chuyển sang trạng thái chờ). Bắt rồi không ném lại trong method `@Transactional` khiến transaction commit.
+
+      **Tránh:** log rồi ném lại ở mọi tầng (log trùng), nuốt exception, mất cause, dùng exception cho luồng thông thường (tạo exception phải chụp stack trace, tốn chi phí), checked exception cho lỗi nghiệp vụ mà quên `rollbackFor`.
+    code:
+      language: java
+      text: |
+        @RestControllerAdvice
+        class ApiExceptionHandler {
+            @ExceptionHandler(BusinessException.class)
+            ProblemDetail business(BusinessException e) {
+                var pd = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, e.getMessage());
+                pd.setProperty("errorCode", e.errorCode());
+                return pd;
+            }
+
+            @ExceptionHandler(Exception.class)
+            ProblemDetail unexpected(Exception e) {
+                log.error("Lỗi không mong đợi", e);              // log một lần
+                return ProblemDetail.forStatusAndDetail(HttpStatus.INTERNAL_SERVER_ERROR,
+                        "Có lỗi xảy ra, vui lòng thử lại sau");
+            }
+        }
+    followups:
+      - "Bắt exception bên trong method `@Transactional` rồi không ném lại thì chuyện gì xảy ra?"
+      - "Làm sao trả lỗi validation (`@Valid`) theo cùng định dạng?"
+      - "Tạo exception tốn chi phí gì? Có nên dùng exception để điều khiển luồng?"
+    pitfalls:
+      - "Mỗi tầng đều log rồi ném lại, một lỗi xuất hiện nhiều lần trong log."
+      - "Trả stack trace trong response cho client."
+      - "Bọc exception mà không truyền cause."
+
+  - id: q-java-30
+    title: "Generics: type erasure là gì? `List<Object>`, `List<?>`, `List<? extends T>` khác nhau thế nào (PECS)?"
+    subtopic: "Java Core"
+    level: intermediate
+    frequent: true
+    tags: [generics, type-erasure, wildcard, pecs]
+    estimatedSeconds: 180
+    article: art-java-generics
+    short: |
+      **Type erasure**: compiler kiểm tra kiểu generic rồi xoá tham số kiểu (thay bằng `Object` hoặc bound) và chèn phép ép kiểu, để tương thích với code trước Java 5; lúc chạy `List<Order>` chỉ còn là `List`. Generics **bất biến**: `List<String>` không phải `List<Object>`. `List<?>` là list kiểu bất kỳ, chỉ đọc ra `Object`; `List<? extends T>` đọc ra `T` nhưng không thêm được; `List<? super T>` thêm được `T`. Quy tắc **PECS**: Producer `extends`, Consumer `super`.
+    detail: |
+      **Hệ quả của erasure:** không `new T()`, không tạo mảng generic, không `instanceof List<String>`, hai overload `f(List<String>)` và `f(List<Integer>)` trùng chữ ký, không có field `static T`. Jackson đọc `List<OrderDto>` cần `TypeReference<List<OrderDto>>` vì lúc chạy không còn biết kiểu phần tử; `TypeReference` hoạt động nhờ thông tin generic trong khai báo class con vẫn còn trong bytecode.
+
+      **Vì sao bất biến:** nếu `List<DiscountedProduct>` gán được cho `List<Product>`, ta có thể thêm `GiftCard` vào và làm hỏng list gốc. Mảng thì hiệp biến nên lỗi này chỉ lộ ra lúc chạy (`ArrayStoreException`).
+
+      **Bốn dạng:**
+      - `List<Object>`: đúng một kiểu, thêm được mọi thứ, chỉ nhận đúng `List<Object>`.
+      - `List<?>`: nhận list bất kỳ, đọc ra `Object`, không thêm được (trừ `null`).
+      - `List<? extends Product>`: nhận list của `Product` hoặc con; đọc ra `Product`; không thêm được.
+      - `List<? super Product>`: nhận list của `Product` hoặc cha; thêm được `Product`; đọc ra `Object`.
+
+      **PECS:** tham số cung cấp dữ liệu cho method thì `? extends`, tham số nhận dữ liệu thì `? super`, vừa đọc vừa ghi thì dùng `T`. Ví dụ JDK: `Collections.copy(List<? super T> dest, List<? extends T> src)`.
+
+      **Raw type** (`List` không tham số) tắt kiểm tra kiểu; tránh dùng.
+    code:
+      language: java
+      text: |
+        long sumPrices(List<? extends Product> products) {   // producer: chỉ đọc
+            long s = 0;
+            for (Product p : products) s += p.priceVnd();
+            return s;
+        }
+
+        void addGift(List<? super GiftItem> cart) {          // consumer: chỉ ghi
+            cart.add(new GiftItem("SKU-GIFT-01"));
+        }
+
+        List<OrderDto> orders = mapper.readValue(json, new TypeReference<List<OrderDto>>() {});
+    followups:
+      - "Vì sao không thể `new T()`? Có cách nào thay thế?"
+      - "Vì sao mảng hiệp biến còn generics thì không?"
+      - "Bridge method là gì?"
+    pitfalls:
+      - "Nói `List<Object>` là kiểu cha của `List<String>`."
+      - "Không giải thích được vì sao không thêm được phần tử vào `List<? extends T>`."
+
+  - id: q-java-31
+    title: "Tạo thread có những cách nào? `start()` khác `run()` thế nào? Một thread có những trạng thái nào?"
+    subtopic: "Concurrency/JMM"
+    level: basic
+    frequent: true
+    tags: [thread, runnable, callable, thread-state]
+    estimatedSeconds: 120
+    article: art-java-thread-basics
+    short: |
+      Tạo thread bằng cách truyền một `Runnable` (thường là lambda) vào `new Thread(...)`, kế thừa `Thread` (ít dùng), hoặc tốt hơn là giao việc cho `ExecutorService` (`Runnable`/`Callable`); Java 21 có thêm `Thread.ofPlatform()`/`Thread.ofVirtual()`. `start()` tạo thread mới rồi chạy `run()` trên đó; gọi `run()` trực tiếp chỉ là gọi method trên thread hiện tại. Sáu trạng thái: NEW, RUNNABLE, BLOCKED, WAITING, TIMED_WAITING, TERMINATED.
+    detail: |
+      **`start()` và `run()`:** `start()` yêu cầu JVM tạo thread hệ điều hành mới, thread gọi đi tiếp ngay. Gọi `start()` hai lần trên cùng object ném `IllegalThreadStateException`. `run()` gọi trực tiếp không tạo thread nào: lỗi kinh điển khiến "việc nền" vẫn chặn request.
+
+      **`Runnable` và `Callable`:** `Runnable.run()` không trả kết quả, không ném checked exception; `Callable.call()` trả kết quả và ném được exception, dùng với `ExecutorService.submit` để nhận `Future`.
+
+      **Trạng thái (thấy trong thread dump):**
+      - `NEW`: đã tạo, chưa `start()`.
+      - `RUNNABLE`: đang chạy hoặc sẵn sàng; thread đang chờ I/O ở tầng hệ điều hành vẫn hiện `RUNNABLE`.
+      - `BLOCKED`: chờ vào khối `synchronized` đang bị thread khác giữ.
+      - `WAITING`: chờ vô hạn (`wait()`, `join()`, `LockSupport.park()`).
+      - `TIMED_WAITING`: chờ có hạn (`sleep(ms)`, `wait(ms)`, `join(ms)`).
+      - `TERMINATED`: `run()` đã kết thúc.
+
+      **Thực tế:** trong service không tạo `new Thread()` cho mỗi việc (đắt, không giới hạn); dùng thread pool hoặc virtual thread. Đặt tên thread để thread dump dễ đọc. Daemon thread không giữ JVM sống, việc dở có thể bị cắt khi tắt ứng dụng.
+    code:
+      language: java
+      text: |
+        Thread t = new Thread(() -> emailService.send(order), "email-" + order.id());
+        t.start();          // chạy trên thread mới
+        // t.run();         // SAI: chạy trên thread hiện tại
+
+        ExecutorService pool = Executors.newFixedThreadPool(4);
+        Future<Price> f = pool.submit(() -> pricing.quote(cart));   // Callable
+    followups:
+      - "Thread chờ đọc socket hiện trạng thái gì trong thread dump?"
+      - "Daemon thread là gì? Khi nào dùng?"
+      - "Vì sao không nên tạo thread mới cho mỗi request?"
+    pitfalls:
+      - "Gọi `run()` và tưởng việc đã chạy nền."
+      - "Nhầm BLOCKED với WAITING."
+
+  - id: q-java-32
+    title: "`sleep()`, `wait()`, `join()` khác nhau thế nào? Dừng một thread đúng cách bằng `interrupt` ra sao?"
+    subtopic: "Concurrency/JMM"
+    level: intermediate
+    frequent: false
+    tags: [thread, sleep, wait-notify, join, interrupt]
+    estimatedSeconds: 180
+    article: art-java-thread-basics
+    short: |
+      `Thread.sleep(ms)` tạm dừng thread hiện tại và **không nhả** monitor đang giữ. `obj.wait()` phải gọi trong `synchronized (obj)`, **nhả** monitor và chờ tới khi có `notify`/`notifyAll`, luôn đặt trong vòng `while`. `t.join()` chờ thread `t` kết thúc. Java dừng thread bằng **interrupt** (hợp tác): `interrupt()` đặt cờ; method blocking ném `InterruptedException` và xoá cờ; code phải kiểm tra cờ, dọn dẹp và thoát, khôi phục cờ nếu không ném tiếp.
+    detail: |
+      **So sánh:**
+      - `sleep`: method static của `Thread`, gọi ở đâu cũng được, trạng thái `TIMED_WAITING`.
+      - `wait`: method của `Object`, ngoài `synchronized` ném `IllegalMonitorStateException`; có thể thức dậy giả (spurious wakeup) nên phải `while (!condition) wait();`.
+      - `notify` đánh thức một thread, `notifyAll` đánh thức tất cả; thread được đánh thức phải giành lại monitor mới chạy tiếp.
+      - `join`: chờ thread khác xong; mọi thay đổi của thread đó thấy được sau khi `join` trả về.
+
+      **Interrupt:**
+      1. `worker.interrupt()` đặt cờ interrupt.
+      2. Nếu `worker` đang trong `sleep`/`wait`/`join` hoặc method blocking của `java.util.concurrent`, method đó ném `InterruptedException` và xoá cờ.
+      3. Nếu đang chạy code thường, `worker` phải tự kiểm tra `Thread.currentThread().isInterrupted()`.
+      4. Bắt `InterruptedException` mà không ném tiếp thì gọi `Thread.currentThread().interrupt()` để khôi phục cờ cho tầng trên.
+
+      `Thread.stop()` không được dùng (để dữ liệu ở trạng thái hỏng; từ JDK 20 luôn ném `UnsupportedOperationException`). `ExecutorService.shutdownNow()` dừng các task bằng chính cơ chế interrupt.
+
+      **Thực tế:** thay `wait`/`notify` tự viết bằng `BlockingQueue`, `CountDownLatch`, `CompletableFuture`; thay vòng `sleep` polling bằng cơ chế chặn đúng lúc có việc.
+    code:
+      language: java
+      text: |
+        public void run() {
+            while (!Thread.currentThread().isInterrupted()) {
+                syncInventory();
+                try {
+                    Thread.sleep(5_000);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();   // khôi phục cờ
+                    break;                                // thoát
+                }
+            }
+        }
+        // Khi shutdown: worker.interrupt(); worker.join(10_000);
+    followups:
+      - "Vì sao `wait()` phải nằm trong vòng `while`?"
+      - "`shutdown()` khác `shutdownNow()` của `ExecutorService` thế nào?"
+      - "Thread đang chặn trên I/O socket cũ (`java.io`) có phản ứng với interrupt không?"
+    pitfalls:
+      - "Nuốt `InterruptedException` bằng `catch` rỗng."
+      - "Nói `sleep` nhả khoá đang giữ."
+      - "Gọi `wait()` trong `if` thay vì `while`."
+
+  - id: q-java-33
+    title: "GC xác định object \"chết\" thế nào? GC root, Young/Old generation, minor/major/full GC là gì?"
+    subtopic: "JVM & GC"
+    level: intermediate
+    frequent: true
+    tags: [gc, gc-root, generational, minor-gc, full-gc, stop-the-world]
+    estimatedSeconds: 180
+    article: art-jvm-gc-fundamentals
+    short: |
+      GC lần theo tham chiếu từ các **GC root** (biến cục bộ trên stack của thread đang chạy, field `static`, thread đang sống, tham chiếu JNI) và đánh dấu mọi object đi tới được là sống; phần còn lại là rác, kể cả vòng tham chiếu. Vì đa số object chết trẻ, heap chia **Young** (Eden + 2 Survivor, thu gom thường xuyên bằng copying) và **Old** (object sống lâu). **Minor GC** thu gom Young; **major/full GC** thu gom Old hoặc cả heap, tốn hơn; các pha **stop-the-world** dừng mọi thread ứng dụng.
+    detail: |
+      **Reachability, không đếm tham chiếu:** nhờ đó vòng tham chiếu vẫn được thu hồi. Ngược lại, object không còn dùng nhưng vẫn đi tới được từ root (cache `static` không giới hạn, listener chưa huỷ, `ThreadLocal` trong pool) không bao giờ bị thu hồi: đó là memory leak trong Java.
+
+      **Chi phí:** GC tìm object **sống**, nên chi phí tỉ lệ với lượng dữ liệu còn sống, không phải lượng rác.
+
+      **Vòng đời object:**
+      1. Cấp phát trong Eden qua TLAB (vùng riêng mỗi thread, chỉ tăng con trỏ, rất nhanh).
+      2. Eden đầy: minor GC chép object sống sang Survivor, tăng tuổi; object chết không tốn công.
+      3. Đủ tuổi (tối đa 15, `MaxTenuringThreshold`) hoặc Survivor đầy: promote lên Old.
+      4. Old đầy dần: major/full GC; G1/ZGC làm phần lớn việc này song song với ứng dụng.
+
+      **Ba thuật toán:** mark-sweep (phân mảnh), mark-compact (dồn lại, tốn di chuyển), copying (nhanh khi ít object sống, cần vùng trống). Young dùng copying, Old dùng mark-compact/sweep.
+
+      **Bộ thu gom:** Serial, Parallel, G1 (mặc định từ JDK 9), ZGC, Shenandoah.
+
+      **Hiểu lầm:** `System.gc()` gây Full GC, không nên gọi; gán `null` cho biến cục bộ vô ích; heap đã cấp không giảm sau tải không phải leak, hãy nhìn heap sau GC.
+    code:
+      language: text
+      text: |
+        GC(12) Pause Young (Normal) (G1 Evacuation Pause) 412M->96M(1024M) 8.731ms
+        -> minor GC, heap 412 MB còn 96 MB (≈ dữ liệu sống), ứng dụng dừng 8,7 ms
+    followups:
+      - "Vì sao Java không dùng đếm tham chiếu?"
+      - "Object Old trỏ tới object Young thì minor GC xử lý thế nào (card table)?"
+      - "Làm sao phân biệt heap dùng nhiều bình thường với memory leak?"
+    pitfalls:
+      - "Nói object hết tham chiếu là bị xoá ngay lập tức."
+      - "Khuyên gọi `System.gc()` hoặc gán `null` khắp nơi để giải phóng bộ nhớ."

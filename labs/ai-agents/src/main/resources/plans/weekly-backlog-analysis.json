@@ -1,0 +1,29 @@
+{
+  "goal": "Phân tích lô ticket tồn đọng: tình trạng đơn, quyền lợi theo chính sách, hành động đề xuất cho từng ticket",
+  "tasks": [
+    {
+      "id": "t1",
+      "title": "Tra tình trạng mọi đơn trong lô",
+      "role": "ORDER_ANALYST",
+      "instructions": "Với mỗi ticket trong <inputs>, tra đơn và vận chuyển của mã đơn được nêu. Ngày hôm nay có trong <inputs>. Trả mỗi đơn một dòng: mã ticket | mã đơn | trạng thái | ngày hẹn | ngày giao thực tế (nếu có) | số ngày trễ so với hôm nay.",
+      "dependsOn": [],
+      "acceptanceCriteria": "Mỗi ticket trong inputs có đúng một dòng với mã đơn, trạng thái và số ngày trễ"
+    },
+    {
+      "id": "t2",
+      "title": "Xác định chính sách áp dụng cho từng ticket",
+      "role": "POLICY_EXPERT",
+      "instructions": "Với mỗi ticket trong <inputs>, tìm các mục chính sách liên quan tới điều khách yêu cầu (giao trễ, đã giao chưa nhận, đổi trả, hoàn tiền). Trả mỗi ticket: mã ticket | mã mục chính sách | điều kiện chính của mục đó.",
+      "dependsOn": [],
+      "acceptanceCriteria": "Mỗi ticket trong inputs có ít nhất một mã mục chính sách và điều kiện"
+    },
+    {
+      "id": "t3",
+      "title": "Kết luận hành động cho từng ticket",
+      "role": "POLICY_EXPERT",
+      "instructions": "Dựa trên kết quả t1 (tình trạng đơn) và t2 (chính sách), kết luận cho mỗi ticket đúng một hành động: HOAN_TIEN (chỉ khi chính sách cho phép; nêu số tiền không vượt giá trị đơn), CHI_TRA_LOI (giải thích, hướng dẫn), hoặc CHUYEN_NGUOI (ngoài chính sách, thiếu thông tin). Nêu căn cứ bằng mã mục chính sách.",
+      "dependsOn": ["t1", "t2"],
+      "acceptanceCriteria": "Mỗi ticket trong inputs có đúng một hành động trong ba loại và có căn cứ là mã mục chính sách"
+    }
+  ]
+}

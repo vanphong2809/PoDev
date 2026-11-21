@@ -1,0 +1,91 @@
+# Blueprint deploy InterviewVault (PoDev) lên PoRender. Hướng dẫn từng bước: docs/DEPLOY_PORENDER.md
+#
+# 3 tài nguyên, giống docker-compose.yml:
+#   interviewvault-db  Postgres 16 riêng, dữ liệu bền vững
+#   api                Spring Boot (backend/Dockerfile), Private Service: không có URL công khai
+#   web                nginx phục vụ SPA và chuyển /api/ sang api (web/Dockerfile), Web Service công khai
+#
+# Lưu ý PoRender: tên DNS nội bộ của api có dạng pr-svc-<service-id>:10000 và chỉ biết sau khi tạo,
+# nên API_UPSTREAM của web phải nhập tay (sync: false). Lần apply đầu nhập tạm http://pending:10000,
+# rồi thay bằng Internal address của api (xem docs/DEPLOY_PORENDER.md, bước 5).
+# Giá trị bí mật (JWT, khoá Gemini, email quản trị) KHÔNG ghi ở đây: sinh tự động hoặc nhập trên PoRender.
+
+services:
+  - type: private
+    name: api
+    runtime: docker
+    # Build context là gốc repo vì Dockerfile chép cả backend/ và content/
+    rootDir: ""
+    dockerfilePath: backend/Dockerfile
+    healthCheckPath: /actuator/health
+    autoDeploy: true
+    x-porender:
+      port: 10000
+      memoryMiB: 1024
+      cpu: 1
+      # Khởi động Spring + Flyway + nạp content/ lần đầu
+      healthTimeoutSeconds: 240
+    envVars:
+      - key: DB_HOST
+        fromDatabase:
+          name: interviewvault-db
+          property: host
+      - key: DB_PORT
+        fromDatabase:
+          name: interviewvault-db
+          property: port
+      - key: DB_NAME
+        fromDatabase:
+          name: interviewvault-db
+          property: database
+      - key: DB_USER
+        fromDatabase:
+          name: interviewvault-db
+          property: user
+      - key: DB_PASSWORD
+        fromDatabase:
+          name: interviewvault-db
+          property: password
+      # 64 ký tự hex ngẫu nhiên, sinh một lần khi apply
+      - key: JWT_SECRET
+        generateValue: true
+      # Email nhận vai trò Super Admin khi đăng ký/khởi động
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: TUTOR_AI_PROVIDERS
+        value: "gemini"
+      - key: GEMINI_MODEL
+        value: "gemini-3.5-flash"
+      - key: TUTOR_DAILY_LIMIT
+        value: "100"
+      # Gateway PoRender mặc định là HTTP. Đổi "true" khi web chạy sau HTTPS.
+      - key: REFRESH_COOKIE_SECURE
+        value: "false"
+      - key: JAVA_OPTS
+        value: "-XX:MaxRAMPercentage=75"
+
+  - type: web
+    name: web
+    runtime: docker
+    rootDir: web
+    dockerfilePath: Dockerfile
+    healthCheckPath: /
+    autoDeploy: true
+    x-porender:
+      port: 10000
+      memoryMiB: 128
+      cpu: 0.25
+      healthTimeoutSeconds: 60
+    envVars:
+      # Internal address của service api, dạng http://pr-svc-<service-id>:10000
+      - key: API_UPSTREAM
+        sync: false
+
+databases:
+  - name: interviewvault-db
+    postgresMajorVersion: "16"
+    databaseName: interviewvault
+    user: interviewvault
+    diskSizeGB: 2

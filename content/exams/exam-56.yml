@@ -1,0 +1,654 @@
+id: exam-56
+title: "Đề thi tổng hợp số 56"
+description: "50 câu trắc nghiệm trộn nhiều chủ đề, gồm 5 câu chọn nhiều đáp án và 5 câu kiến thức nền tảng bắt buộc."
+questions:
+  - id: ex56-01
+    topic: kafka
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao nên dùng \"exactly_once_v2\" thay vì tự commit offset thủ công trong Kafka Streams?"
+    options:
+      - "Để nhanh hơn mọi trường hợp"
+      - "Không khác"
+      - "Framework tự gắn commit offset với ghi kết quả trong giao dịch"
+      - "Vì tự commit không được phép"
+    answer: [C]
+    explanation: "Giảm lỗi tự cài đặt."
+  - id: ex56-02
+    topic: kafka
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên đặt `retention.bytes` ngoài `retention.ms` cho topic lưu lượng thất thường?"
+    options:
+      - "Không cần"
+      - "Để tăng partition"
+      - "Để nén"
+      - "Tránh đầy đĩa khi lưu lượng tăng đột biến trước khi hết thời gian"
+    answer: [D]
+    explanation: "Retention áp dụng theo partition."
+  - id: ex56-03
+    topic: security
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao cần xác thực lại (re-authentication) trước khi đổi email hoặc mật khẩu?"
+    options:
+      - "Ngăn người chiếm phiên tạm thời chiếm hẳn tài khoản"
+      - "Để làm khó người dùng"
+      - "Vì luật"
+      - "Không cần"
+    answer: [A]
+    explanation: "Áp dụng cho thao tác nhạy cảm."
+  - id: ex56-04
+    topic: redis
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên tách khoá cache theo phiên bản API (`v1:product:42`)?"
+    options:
+      - "Vì Redis bắt buộc"
+      - "Đổi cấu trúc dữ liệu cache không làm phiên bản cũ đọc nhầm"
+      - "Để tiết kiệm bộ nhớ"
+      - "Không cần"
+    answer: [B]
+    explanation: "Khoá cũ hết hạn tự nhiên."
+  - id: ex56-05
+    topic: devops
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên dùng \"Horizontal Pod Autoscaler\" với chỉ số phù hợp tải thực?"
+    options:
+      - "Tự thêm bớt pod theo nhu cầu, tiết kiệm và đáp ứng đỉnh tải"
+      - "Để cố định số pod"
+      - "Vì Kubernetes bắt buộc"
+      - "Không cần"
+    answer: [A]
+    explanation: "Cần `requests` CPU để tính tỉ lệ sử dụng."
+  - id: ex56-06
+    topic: system-design
+    level: basic
+    type: single
+    must_know: false
+    question: "Vì sao nên tách môi trường test khỏi production?"
+    options:
+      - "Để tốn chi phí"
+      - "Không cần"
+      - "Vì luật"
+      - "Thử nghiệm không ảnh hưởng người dùng và dữ liệu thật"
+    answer: [D]
+    explanation: "Dữ liệu test nên giả lập hoặc ẩn danh."
+  - id: ex56-07
+    topic: aws
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên dùng ALB health check path riêng (`/actuator/health`)?"
+    options:
+      - "Kiểm tra ứng dụng thật sự sẵn sàng thay vì chỉ cổng mở"
+      - "Vì ALB bắt buộc tên này"
+      - "Không cần"
+      - "Để tăng tốc"
+    answer: [A]
+    explanation: "Health check nên nhẹ và nhanh."
+  - id: ex56-08
+    topic: spring
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao nên khai báo `@EnableMethodSecurity` khi dùng `@PreAuthorize`?"
+    options:
+      - "Vì Spring bắt buộc với mọi ứng dụng"
+      - "Không cần"
+      - "Bật interceptor bảo mật cấp phương thức, nếu không annotation bị bỏ qua"
+      - "Để tăng tốc"
+    answer: [C]
+    explanation: "Thay thế `@EnableGlobalMethodSecurity` cũ."
+  - id: ex56-09
+    topic: database
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các phát biểu đúng về `TRUNCATE`."
+    options:
+      - "Cho phép điều kiện `WHERE`"
+      - "Thường đặt lại bộ đếm identity khi dùng `RESTART IDENTITY`"
+      - "Xoá mọi dòng nhanh hơn `DELETE` không điều kiện"
+      - "Kích hoạt trigger `ON DELETE` từng dòng"
+    answer: [B, C]
+    explanation: "Cần quyền riêng và có khoá mạnh."
+  - id: ex56-10
+    topic: java
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`str.substring(1, 3)` với `str = \"hello\"` trả về gì?"
+    options:
+      - "`\"ell\"`"
+      - "`\"he\"`"
+      - "`\"el\"`"
+      - "`\"hel\"`"
+    answer: [C]
+    explanation: "Chỉ số bắt đầu bao gồm, chỉ số kết thúc không bao gồm."
+  - id: ex56-11
+    topic: ai
+    level: basic
+    type: single
+    must_know: true
+    question: "Vì sao nên viết prompt rõ ràng, cụ thể?"
+    options:
+      - "Không ảnh hưởng"
+      - "Để tốn token"
+      - "Mô hình không đọc prompt"
+      - "Mô hình hiểu đúng yêu cầu, kết quả ổn định hơn"
+    answer: [D]
+    explanation: "Nêu mục tiêu, ngữ cảnh, định dạng mong muốn."
+  - id: ex56-12
+    topic: elasticsearch
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các trường hợp nên dùng `keyword` thay `text`."
+    options:
+      - "Nội dung bài viết"
+      - "Trạng thái đơn hàng"
+      - "Mô tả sản phẩm dài cần tìm toàn văn"
+      - "Mã SKU"
+    answer: [B, D]
+    explanation: "Keyword cho lọc, sắp xếp, tổng hợp chính xác."
+  - id: ex56-13
+    topic: design-pattern
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao \"Bulkhead\" thường cài bằng thread pool hoặc semaphore riêng cho mỗi phụ thuộc?"
+    options:
+      - "Không có tác dụng"
+      - "Để tăng số luồng vô hạn"
+      - "Để giảm bảo mật"
+      - "Phụ thuộc chậm chỉ chiếm tài nguyên riêng, không làm cạn tài nguyên chung"
+    answer: [D]
+    explanation: "Resilience4j cung cấp bulkhead."
+  - id: ex56-14
+    topic: database
+    level: basic
+    type: single
+    must_know: false
+    question: "`AVG(score)` bỏ qua giá trị nào?"
+    options:
+      - "0"
+      - "Số âm"
+      - "NULL"
+      - "Số lớn nhất"
+    answer: [C]
+    explanation: "Muốn tính NULL như 0 dùng `AVG(COALESCE(score, 0))`."
+  - id: ex56-15
+    topic: system-design
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao \"geo-replication\" cho database toàn cầu thường chọn bất đồng bộ?"
+    options:
+      - "Đồng bộ qua châu lục làm mỗi lần ghi chậm hàng trăm ms"
+      - "Bất đồng bộ không mất dữ liệu"
+      - "Vì đồng bộ không tồn tại"
+      - "Không lý do"
+    answer: [A]
+    explanation: "Chấp nhận RPO khác 0 khi mất cả vùng."
+  - id: ex56-16
+    topic: security
+    level: basic
+    type: single
+    must_know: true
+    question: "Vì sao nên dùng mật khẩu dài hơn là phức tạp nhưng ngắn?"
+    options:
+      - "Không khác"
+      - "Vì dễ gõ sai"
+      - "Độ dài tăng số khả năng nhiều hơn, khó brute force hơn"
+      - "Mật khẩu ngắn an toàn hơn"
+    answer: [C]
+    explanation: "Cụm mật khẩu dài dễ nhớ và mạnh."
+  - id: ex56-17
+    topic: design-pattern
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Lớp `PaymentGatewayAdapter` chuyển interface SDK của nhà cung cấp sang interface `PaymentGateway` của hệ thống. Lợi ích chính?"
+    options:
+      - "Không lợi ích"
+      - "Bảo mật tuyệt đối"
+      - "Đổi nhà cung cấp chỉ cần viết adapter mới, nghiệp vụ không đổi"
+      - "Tăng tốc thanh toán"
+    answer: [C]
+    explanation: "Adapter cũng là nơi chuyển đổi lỗi và dữ liệu."
+  - id: ex56-18
+    topic: redis
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao `HINCRBY` hữu ích cho thống kê theo trường (ví dụ lượt xem theo trang)?"
+    options:
+      - "Để xoá trường"
+      - "Để đặt TTL từng trường"
+      - "Không hữu ích"
+      - "Tăng nguyên tử từng trường trong một hash, gọn hơn nhiều khoá"
+    answer: [D]
+    explanation: "Đọc toàn bộ bằng `HGETALL` khi hash nhỏ."
+  - id: ex56-19
+    topic: devops
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên định nghĩa \"blast radius\" khi triển khai thay đổi hạ tầng?"
+    options:
+      - "Vì bắt buộc"
+      - "Giới hạn phạm vi ảnh hưởng nếu thay đổi gây lỗi (theo vùng, cell, nhóm khách)"
+      - "Để triển khai rộng nhất"
+      - "Không cần"
+    answer: [B]
+    explanation: "Triển khai dần từng phạm vi nhỏ."
+  - id: ex56-20
+    topic: security
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao \"JWT trong URL query\" là thực hành xấu?"
+    options:
+      - "Vì JWT không hợp lệ trong URL"
+      - "Không vấn đề"
+      - "URL bị ghi log, lưu lịch sử và lộ qua Referer"
+      - "Để token ngắn"
+    answer: [C]
+    explanation: "Dùng header `Authorization`."
+  - id: ex56-21
+    topic: system-design
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao \"idempotent consumer\" quan trọng khi broker giao at-least-once?"
+    options:
+      - "Không cần"
+      - "Message có thể đến nhiều lần; xử lý idempotent tránh tác dụng phụ trùng"
+      - "Vì broker không giao lại"
+      - "Để xử lý nhanh"
+    answer: [B]
+    explanation: "Lưu id message đã xử lý."
+  - id: ex56-22
+    topic: elasticsearch
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao \"shard allocation awareness\" theo zone quan trọng?"
+    options:
+      - "Để tăng điểm"
+      - "Đặt primary và replica ở zone khác nhau để mất một zone không mất dữ liệu"
+      - "Để giảm shard"
+      - "Không cần"
+    answer: [B]
+    explanation: "Cấu hình `cluster.routing.allocation.awareness.attributes`."
+  - id: ex56-23
+    topic: devops
+    level: basic
+    type: single
+    must_know: false
+    question: "`git fetch` khác `git pull` thế nào?"
+    options:
+      - "`pull` chỉ tải không hợp nhất"
+      - "`fetch` chỉ tải thay đổi từ remote; `pull` tải và hợp nhất vào nhánh hiện tại"
+      - "`fetch` đẩy lên remote"
+      - "Hai lệnh giống nhau"
+    answer: [B]
+    explanation: "`fetch` an toàn để xem trước."
+  - id: ex56-24
+    topic: ai
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên dùng mô hình embedding có hỗ trợ tiếng Việt tốt cho tài liệu tiếng Việt?"
+    options:
+      - "Mọi mô hình như nhau"
+      - "Không ảnh hưởng"
+      - "Biểu diễn ngữ nghĩa chính xác hơn, truy hồi tốt hơn"
+      - "Để giảm chiều"
+    answer: [C]
+    explanation: "Đánh giá trên tập câu hỏi tiếng Việt thực tế."
+  - id: ex56-25
+    topic: spring
+    level: basic
+    type: single
+    must_know: false
+    question: "`@SpringBootApplication` thường đặt ở đâu?"
+    options:
+      - "Lớp test"
+      - "Mọi lớp entity"
+      - "Lớp cấu hình bảo mật"
+      - "Lớp main ở package gốc của ứng dụng"
+    answer: [D]
+    explanation: "Đặt ở gốc để quét toàn bộ package con."
+  - id: ex56-26
+    topic: spring
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên dùng `@MockitoBean` (Boot 3.4+) thay `@MockBean` cũ?"
+    options:
+      - "Để test chậm hơn"
+      - "`@MockBean` bị đánh dấu deprecated; annotation mới thuộc Spring Framework test"
+      - "Vì Mockito bị xoá"
+      - "Không khác"
+    answer: [B]
+    explanation: "Hành vi tương tự: thay bean trong context bằng mock."
+  - id: ex56-27
+    topic: solid-clean
+    level: basic
+    type: single
+    must_know: false
+    question: "Vì sao nên tránh hàm dài hàng trăm dòng?"
+    options:
+      - "Java giới hạn độ dài"
+      - "Không vấn đề"
+      - "Khó đọc, khó test và dễ chứa nhiều trách nhiệm"
+      - "Chạy chậm"
+    answer: [C]
+    explanation: "Tách thành hàm nhỏ có tên rõ."
+  - id: ex56-28
+    topic: elasticsearch
+    level: basic
+    type: single
+    must_know: false
+    question: "Vì sao Elasticsearch phù hợp phân tích log?"
+    options:
+      - "Lưu giao dịch ACID"
+      - "Không phù hợp"
+      - "Thay thế Kafka"
+      - "Tìm kiếm nhanh và tổng hợp theo thời gian trên dữ liệu lớn"
+    answer: [D]
+    explanation: "Kibana hiển thị dashboard log."
+  - id: ex56-29
+    topic: solid-clean
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên dùng ngoại lệ có ý nghĩa nghiệp vụ (`InsufficientBalanceException`) thay vì `RuntimeException` chung?"
+    options:
+      - "Không khác"
+      - "Vì Java bắt buộc"
+      - "Nơi xử lý phân biệt được lỗi và phản hồi phù hợp"
+      - "Ngoại lệ chung nhanh hơn"
+    answer: [C]
+    explanation: "Ánh xạ sang mã HTTP ở tầng adapter."
+  - id: ex56-30
+    topic: aws
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên bật \"termination protection\" cho stack CloudFormation production?"
+    options:
+      - "Tránh xoá nhầm toàn bộ tài nguyên của stack"
+      - "Để deploy nhanh"
+      - "Để giảm chi phí"
+      - "Không cần"
+    answer: [A]
+    explanation: "Kết hợp DeletionPolicy Retain cho tài nguyên dữ liệu."
+  - id: ex56-31
+    topic: database
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên tránh lưu nhiều giá trị trong một cột dạng `\"1,2,3\"`?"
+    options:
+      - "Khó truy vấn, không đảm bảo toàn vẹn tham chiếu, khó đánh chỉ mục"
+      - "Không vấn đề"
+      - "Database không cho phép"
+      - "Tiết kiệm nên tốt"
+    answer: [A]
+    explanation: "Tách bảng quan hệ hoặc dùng mảng có chỉ mục GIN."
+  - id: ex56-32
+    topic: spring
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao endpoint dài hạn (long polling) trong Spring MVC nên dùng `DeferredResult` hoặc async?"
+    options:
+      - "Để trả nhanh hơn"
+      - "Vì bắt buộc"
+      - "Giải phóng luồng servlet trong lúc chờ, tránh cạn thread pool"
+      - "Không khác"
+    answer: [C]
+    explanation: "Hoặc chuyển sang WebFlux/SSE."
+  - id: ex56-33
+    topic: java
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao virtual thread không phù hợp làm tác vụ CPU nặng dài?"
+    options:
+      - "Chúng vẫn chạy trên số carrier thread hữu hạn, không tăng sức tính toán"
+      - "Vì bị GC"
+      - "Virtual thread không chạy CPU"
+      - "Phù hợp hơn platform thread"
+    answer: [A]
+    explanation: "Lợi ích chính là I/O chặn với số lượng lớn."
+  - id: ex56-34
+    topic: solid-clean
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao \"anemic model\" khó bảo vệ bất biến nghiệp vụ?"
+    options:
+      - "Không khó"
+      - "Vì không có trường"
+      - "Vì có quá nhiều phương thức"
+      - "Mọi nơi có thể set trạng thái tuỳ ý, quy tắc rải rác ở nhiều service"
+    answer: [D]
+    explanation: "Đưa hành vi vào domain object."
+  - id: ex56-35
+    topic: java
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các phát biểu đúng về `static` method."
+    options:
+      - "Bị ghi đè đa hình như phương thức thường"
+      - "Không truy cập trực tiếp trường thể hiện"
+      - "Gọi được qua tên lớp không cần đối tượng"
+      - "Có thể dùng `this` bên trong"
+    answer: [B, C]
+    explanation: "Static method thuộc về lớp."
+  - id: ex56-36
+    topic: database
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao truy vấn trên view phức tạp có thể chậm bất ngờ?"
+    options:
+      - "View mở rộng thành truy vấn gốc phức tạp, có thể join thừa không cần thiết"
+      - "View cache kết quả"
+      - "Không ảnh hưởng"
+      - "View luôn nhanh"
+    answer: [A]
+    explanation: "Kiểm tra `EXPLAIN` truy vấn trên view."
+  - id: ex56-37
+    topic: system-design
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các chiến lược xử lý dữ liệu khi cache Redis hết bộ nhớ."
+    options:
+      - "Tắt cache hoàn toàn"
+      - "Chính sách eviction phù hợp (LRU/LFU)"
+      - "Đặt TTL hợp lý cho khoá"
+      - "Lưu thêm dữ liệu lớn"
+    answer: [B, C]
+    explanation: "Tăng bộ nhớ hoặc phân mảnh khi cần."
+  - id: ex56-38
+    topic: kafka
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao consumer group nên có số consumer bằng hoặc ít hơn số partition?"
+    options:
+      - "Không ảnh hưởng"
+      - "Để tăng thông lượng"
+      - "Vì Kafka cấm nhiều consumer"
+      - "Consumer thừa không được giao partition nên ngồi không"
+    answer: [D]
+    explanation: "Muốn thêm song song phải tăng partition."
+  - id: ex56-39
+    topic: java
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao nên dùng `JFR` (Java Flight Recorder) trên production?"
+    options:
+      - "Để biên dịch lại"
+      - "Chỉ dùng được khi dev"
+      - "Để tắt GC"
+      - "Thu thập dữ liệu hiệu năng chi tiết với chi phí thấp để chẩn đoán"
+    answer: [D]
+    explanation: "Phân tích bằng JDK Mission Control."
+  - id: ex56-40
+    topic: redis
+    level: basic
+    type: single
+    must_know: true
+    question: "Redis List thêm phần tử vào đầu bằng lệnh nào?"
+    options:
+      - "`ZADD`"
+      - "`LPUSH`"
+      - "`RPUSH`"
+      - "`SADD`"
+    answer: [B]
+    explanation: "`RPUSH` thêm vào cuối."
+  - id: ex56-41
+    topic: spring
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các phát biểu đúng về `@Transactional` rollback."
+    options:
+      - "Mặc định rollback với mọi checked exception"
+      - "Bắt và nuốt ngoại lệ vẫn rollback tự động"
+      - "Dùng `rollbackFor` để rollback cả checked exception"
+      - "Mặc định rollback với `RuntimeException`"
+    answer: [C, D]
+    explanation: "`noRollbackFor` loại trừ ngoại lệ cụ thể."
+  - id: ex56-42
+    topic: database
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao chỉ mục covering (`INCLUDE`) trong PostgreSQL 11+ hữu ích?"
+    options:
+      - "Thêm cột không thuộc khoá tìm kiếm vào chỉ mục để index-only scan mà không ảnh hưởng thứ tự"
+      - "Để mã hoá"
+      - "Không có tác dụng"
+      - "Để tăng unique"
+    answer: [A]
+    explanation: "Ví dụ `CREATE INDEX ON orders (user_id) INCLUDE (total)`."
+  - id: ex56-43
+    topic: redis
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao \"client-side caching\" Redis cần xử lý mất kết nối?"
+    options:
+      - "Vì cache không có TTL"
+      - "Không ảnh hưởng"
+      - "Redis tự đồng bộ"
+      - "Mất kết nối có thể bỏ lỡ thông báo vô hiệu hoá; phải xoá cache cục bộ khi kết nối lại"
+    answer: [D]
+    explanation: "Tránh dữ liệu cũ vô thời hạn."
+  - id: ex56-44
+    topic: ai
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao \"tool output injection\" là rủi ro khi agent đọc kết quả API bên thứ ba?"
+    options:
+      - "Vì JSON không chứa chữ"
+      - "Không rủi ro"
+      - "API luôn an toàn"
+      - "Dữ liệu trả về có thể chứa chỉ dẫn độc hại mà mô hình làm theo"
+    answer: [D]
+    explanation: "Đánh dấu rõ dữ liệu không tin cậy và giới hạn hành động."
+  - id: ex56-45
+    topic: kafka
+    level: basic
+    type: single
+    must_know: true
+    question: "Topic trong Kafka được chia thành gì để song song hoá?"
+    options:
+      - "Bảng"
+      - "Bucket"
+      - "Partition"
+      - "Collection"
+    answer: [C]
+    explanation: "Mỗi partition là một log có thứ tự."
+  - id: ex56-46
+    topic: ai
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao agent coding cần quyền đọc mã rộng nhưng quyền ghi hạn chế?"
+    options:
+      - "Vì Git cấm ghi"
+      - "Để agent chậm"
+      - "Cần hiểu ngữ cảnh nhưng thay đổi phải được kiểm soát và review"
+      - "Không cần"
+    answer: [C]
+    explanation: "Ví dụ chỉ ghi trên nhánh làm việc."
+  - id: ex56-47
+    topic: design-pattern
+    level: basic
+    type: single
+    must_know: false
+    question: "Lợi ích chính của mẫu Factory Method là gì?"
+    options:
+      - "Duyệt tập hợp"
+      - "Tách việc tạo đối tượng cụ thể khỏi mã sử dụng"
+      - "Hoàn tác thao tác"
+      - "Bảo đảm một thể hiện"
+    answer: [B]
+    explanation: "Thêm sản phẩm mới qua lớp con mới."
+  - id: ex56-48
+    topic: security
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao nên có \"security.txt\" và quy trình tiếp nhận báo cáo lỗ hổng?"
+    options:
+      - "Nhà nghiên cứu biết cách báo lỗi có trách nhiệm, giúp vá trước khi bị khai thác"
+      - "Vì bắt buộc"
+      - "Không cần"
+      - "Để tăng SEO"
+    answer: [A]
+    explanation: "Có thể kết hợp chương trình bug bounty."
+  - id: ex56-49
+    topic: java
+    level: basic
+    type: single
+    must_know: false
+    question: "`Math.abs(-8)` trả về gì?"
+    options:
+      - "8"
+      - "Lỗi"
+      - "0"
+      - "-8"
+    answer: [A]
+    explanation: "`Math.abs(Integer.MIN_VALUE)` vẫn âm do tràn số."
+  - id: ex56-50
+    topic: aws
+    level: basic
+    type: single
+    must_know: true
+    question: "Amazon VPC subnet \"private\" nghĩa là gì?"
+    options:
+      - "Subnet không có IP"
+      - "Subnet được mã hoá"
+      - "Subnet không có route trực tiếp tới Internet Gateway"
+      - "Subnet chỉ một máy"
+    answer: [C]
+    explanation: "Truy cập ra Internet qua NAT nếu cần."

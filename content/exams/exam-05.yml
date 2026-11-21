@@ -1,0 +1,657 @@
+id: exam-05
+title: "Đề thi tổng hợp số 5"
+description: "50 câu trắc nghiệm trộn nhiều chủ đề, gồm 5 câu chọn nhiều đáp án và 5 câu kiến thức nền tảng bắt buộc."
+questions:
+  - id: ex05-01
+    topic: database
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Khoá ngoại (foreign key) bảo đảm điều gì?"
+    options:
+      - "Tính duy nhất toàn cục"
+      - "Tính toàn vẹn tham chiếu giữa hai bảng"
+      - "Tốc độ"
+      - "Mã hoá"
+    answer: [B]
+    explanation: "Giá trị phải tồn tại ở bảng cha."
+  - id: ex05-02
+    topic: redis
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các cách tránh khoá nóng (hot key) trong Redis."
+    options:
+      - "Dồn mọi khoá vào một slot"
+      - "Nhân bản khoá với hậu tố ngẫu nhiên"
+      - "Dùng cache cục bộ phía ứng dụng"
+      - "Tăng TTL vô hạn"
+    answer: [B, C]
+    explanation: "Phân tán tải đọc ra nhiều bản."
+  - id: ex05-03
+    topic: spring
+    level: advanced
+    type: single
+    must_know: false
+    question: "Spring WebFlux khác MVC ở điểm nào?"
+    options:
+      - "Không dùng được với HTTP"
+      - "Mô hình phản ứng không chặn"
+      - "Giống hệt MVC"
+      - "Chỉ dùng cho tệp"
+    answer: [B]
+    explanation: "Dựa trên Reactor, ít luồng hơn cho I/O."
+  - id: ex05-04
+    topic: elasticsearch
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`bool` query kết hợp các mệnh đề nào?"
+    options:
+      - "get, put"
+      - "must, should, must_not, filter"
+      - "select, from"
+      - "and, or"
+    answer: [B]
+    explanation: "Cho phép tổ hợp điều kiện."
+  - id: ex05-05
+    topic: system-design
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Write-through cache làm gì?"
+    options:
+      - "Xoá cache"
+      - "Chỉ ghi cache"
+      - "Ghi đồng thời vào cache và nguồn dữ liệu"
+      - "Chỉ đọc"
+    answer: [C]
+    explanation: "Giữ cache nhất quán nhưng ghi chậm hơn."
+  - id: ex05-06
+    topic: security
+    level: advanced
+    type: single
+    must_know: false
+    question: "mTLS khác TLS thường thế nào?"
+    options:
+      - "Cả hai phía đều xác thực bằng chứng chỉ"
+      - "Chỉ client mã hoá"
+      - "Chỉ server xác thực"
+      - "Không mã hoá"
+    answer: [A]
+    explanation: "Dùng nhiều trong giao tiếp dịch vụ."
+  - id: ex05-07
+    topic: devops
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Helm dùng để làm gì?"
+    options:
+      - "Build image"
+      - "Giám sát"
+      - "Quản lý gói ứng dụng Kubernetes"
+      - "Mã hoá"
+    answer: [C]
+    explanation: "Template hoá manifest."
+  - id: ex05-08
+    topic: aws
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các lợi ích của kiến trúc đa AZ."
+    options:
+      - "Giảm thời gian ngừng dịch vụ"
+      - "Chịu được sự cố một AZ"
+      - "Loại bỏ hoàn toàn độ trễ mạng"
+      - "Miễn phí truyền dữ liệu giữa AZ"
+    answer: [A, B]
+    explanation: "Tăng tính sẵn sàng; truyền giữa AZ vẫn tốn phí nhỏ."
+  - id: ex05-09
+    topic: elasticsearch
+    level: basic
+    type: single
+    must_know: true
+    source_quiz: qz-elasticsearch-04
+    question: "Có nên dùng Elasticsearch làm nơi lưu dữ liệu chính (nguồn sự thật) duy nhất không?"
+    options:
+      - "Có, luôn luôn"
+      - "Thường không: nó không có giao dịch ACID đa tài liệu và là nhất quán gần thời gian thực; nên giữ nguồn sự thật ở database và coi Elasticsearch là chỉ mục dựng lại được"
+      - "Có, vì nó nhanh nhất"
+      - "Không, vì nó không lưu được dữ liệu"
+    answer: [B]
+    explanation: "Elasticsearch tối ưu cho tìm kiếm, không phải cho tính toàn vẹn giao dịch: thao tác ghi chỉ nguyên tử trên từng document, có độ trễ trước khi tìm thấy, và việc đổi mapping thường cần reindex. Mẫu thông dụng: database là nguồn sự thật, đồng bộ sang Elasticsearch qua outbox/CDC, và có thể dựng lại index từ nguồn khi cần."
+  - id: ex05-10
+    topic: elasticsearch
+    level: advanced
+    type: single
+    must_know: false
+    question: "Scroll hoặc `search_after` dùng cho gì?"
+    options:
+      - "Xoá"
+      - "Sao lưu"
+      - "Tạo index"
+      - "Duyệt kết quả lớn hiệu quả"
+    answer: [D]
+    explanation: "Tránh deep pagination bằng `from`."
+  - id: ex05-11
+    topic: kafka
+    level: advanced
+    type: single
+    must_know: false
+    question: "Khi nào có thể chấp nhận `acks=1` thay vì `acks=all`?"
+    options:
+      - "Khi tắt replication"
+      - "Khi chịu được rủi ro mất ít message để giảm độ trễ"
+      - "Khi cần độ bền cao nhất"
+      - "Khi cần exactly-once"
+    answer: [B]
+    explanation: "Chỉ leader xác nhận nên nhanh hơn nhưng có thể mất nếu leader chết."
+  - id: ex05-12
+    topic: ai
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các biện pháp bảo vệ agent trước prompt injection."
+    options:
+      - "Tách dữ liệu không tin cậy khỏi chỉ dẫn hệ thống"
+      - "Cho phép agent chạy mọi lệnh shell"
+      - "Giới hạn quyền công cụ và yêu cầu xác nhận hành động nhạy cảm"
+      - "Tin mọi nội dung web"
+    answer: [A, C]
+    explanation: "Giảm bề mặt tấn công và thiệt hại."
+  - id: ex05-13
+    topic: java
+    level: basic
+    type: single
+    must_know: true
+    source_quiz: qz-java-03
+    question: "Đoạn code sau in ra gì (giả sử cấu hình JVM mặc định)?"
+    options:
+      - "true true"
+      - "false false"
+      - "false true"
+      - "true false"
+    answer: [D]
+    explanation: "Autoboxing gọi `Integer.valueOf`, hàm này dùng **cache** cho giá trị từ -128 đến 127, nên `a` và `b` là cùng một object. `128` nằm ngoài cache nên `c` và `d` là hai object khác nhau, `==` cho `false`. So sánh wrapper phải dùng `equals()`; so sánh bằng `==` chỉ đúng tình cờ với số nhỏ."
+  - id: ex05-14
+    topic: design-pattern
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Mẫu Command đóng gói điều gì?"
+    options:
+      - "Một họ thuật toán"
+      - "Một cấu trúc cây"
+      - "Một instance"
+      - "Một yêu cầu thành đối tượng"
+    answer: [D]
+    explanation: "Hỗ trợ hàng đợi và hoàn tác."
+  - id: ex05-15
+    topic: system-design
+    level: basic
+    type: single
+    must_know: false
+    question: "Độ trễ (latency) đo điều gì?"
+    options:
+      - "Số máy"
+      - "Thời gian một yêu cầu được xử lý"
+      - "Dung lượng"
+      - "Số yêu cầu mỗi giây"
+    answer: [B]
+    explanation: "Khác thông lượng (throughput)."
+  - id: ex05-16
+    topic: solid-clean
+    level: advanced
+    type: single
+    must_know: false
+    question: "Bounded context trong DDD là gì?"
+    options:
+      - "Một lớp"
+      - "Một bảng"
+      - "Một máy chủ"
+      - "Ranh giới trong đó một mô hình có nghĩa nhất quán"
+    answer: [D]
+    explanation: "Tránh mô hình khổng lồ chung."
+  - id: ex05-17
+    topic: redis
+    level: advanced
+    type: single
+    must_know: false
+    question: "Sentinel dùng để làm gì?"
+    options:
+      - "Giám sát và tự động failover cho Redis chính phụ"
+      - "Chia slot"
+      - "Mã hoá"
+      - "Sao lưu"
+    answer: [A]
+    explanation: "Bầu master mới khi master lỗi."
+  - id: ex05-18
+    topic: kafka
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`auto.offset.reset=earliest` có nghĩa gì?"
+    options:
+      - "Xoá message"
+      - "Bắt đầu từ message cũ nhất khi chưa có offset"
+      - "Bắt đầu từ mới nhất"
+      - "Không đọc"
+    answer: [B]
+    explanation: "Áp dụng khi group mới hoặc offset hết hạn."
+  - id: ex05-19
+    topic: database
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao `OFFSET` lớn làm phân trang chậm?"
+    options:
+      - "Do khoá ngoại"
+      - "DB vẫn phải quét và bỏ qua các dòng đầu"
+      - "Do cache"
+      - "Do index nhỏ"
+    answer: [B]
+    explanation: "Keyset pagination tránh vấn đề này."
+  - id: ex05-20
+    topic: kafka
+    level: basic
+    type: single
+    must_know: false
+    question: "Broker trong Kafka là gì?"
+    options:
+      - "Ứng dụng gửi"
+      - "Công cụ giám sát"
+      - "Máy chủ lưu và phục vụ message"
+      - "Tệp cấu hình"
+    answer: [C]
+    explanation: "Cụm gồm nhiều broker."
+  - id: ex05-21
+    topic: java
+    level: advanced
+    type: single
+    must_know: false
+    question: "Virtual threads (Java 21) hữu ích nhất cho tác vụ nào?"
+    options:
+      - "I/O chặn với số lượng đồng thời rất lớn"
+      - "Tính toán CPU nặng"
+      - "Biên dịch"
+      - "Quản lý bộ nhớ"
+    answer: [A]
+    explanation: "Chi phí luồng rất nhỏ khi chờ I/O."
+  - id: ex05-22
+    topic: java
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`List.of(...)` trả về danh sách thế nào?"
+    options:
+      - "Bất biến"
+      - "Chỉ đọc nhưng cho phép null"
+      - "Luôn rỗng"
+      - "Khả biến"
+    answer: [A]
+    explanation: "Thêm phần tử sẽ ném `UnsupportedOperationException`."
+  - id: ex05-23
+    topic: security
+    level: advanced
+    type: single
+    must_know: false
+    question: "SSRF là gì?"
+    options:
+      - "Giả mạo email"
+      - "Lỗi tràn số"
+      - "Tấn công trình duyệt"
+      - "Khiến server gửi request tới địa chỉ do kẻ tấn công chọn"
+    answer: [D]
+    explanation: "Có thể truy cập dịch vụ nội bộ."
+  - id: ex05-24
+    topic: database
+    level: advanced
+    type: single
+    must_know: false
+    question: "Write-ahead log (WAL) phục vụ mục đích gì?"
+    options:
+      - "Tăng dung lượng"
+      - "Chỉ phục vụ index"
+      - "Bền và khôi phục khi sập bằng cách ghi nhật ký trước"
+      - "Nén"
+    answer: [C]
+    explanation: "Ghi log trước khi áp thay đổi lên trang dữ liệu."
+  - id: ex05-25
+    topic: devops
+    level: advanced
+    type: single
+    must_know: false
+    question: "GitOps nghĩa là gì?"
+    options:
+      - "Git là nguồn sự thật cho trạng thái hạ tầng và ứng dụng"
+      - "Triển khai thủ công"
+      - "Không dùng CI"
+      - "Chỉ lưu mã"
+    answer: [A]
+    explanation: "Controller đồng bộ cụm theo repo."
+  - id: ex05-26
+    topic: java
+    level: advanced
+    type: single
+    must_know: false
+    question: "Class loading theo mô hình uỷ quyền cha có nghĩa là gì?"
+    options:
+      - "Loader con nạp trước"
+      - "Mọi lớp nạp hai lần"
+      - "Loader hỏi loader cha trước khi tự nạp lớp"
+      - "Không nạp lớp"
+    answer: [C]
+    explanation: "Bảo vệ các lớp lõi khỏi bị thay thế."
+  - id: ex05-27
+    topic: spring
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`ResponseEntity` cho phép làm gì?"
+    options:
+      - "Tạo bean"
+      - "Chỉ trả chuỗi"
+      - "Gọi DB"
+      - "Điều khiển mã trạng thái, header và body"
+    answer: [D]
+    explanation: "Linh hoạt hơn trả đối tượng thuần."
+  - id: ex05-28
+    topic: database
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vấn đề lost update xảy ra khi nào?"
+    options:
+      - "Index hỏng"
+      - "Mạng mất"
+      - "Bảng bị xoá"
+      - "Hai giao dịch đọc cùng giá trị rồi ghi đè lẫn nhau"
+    answer: [D]
+    explanation: "Cập nhật của một giao dịch bị mất."
+  - id: ex05-29
+    topic: design-pattern
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Mẫu Iterator cung cấp gì?"
+    options:
+      - "Cách duyệt tập hợp mà không lộ cấu trúc bên trong"
+      - "Tạo đối tượng"
+      - "Sao chép"
+      - "Bọc"
+    answer: [A]
+    explanation: "Duyệt tuần tự phần tử."
+  - id: ex05-30
+    topic: elasticsearch
+    level: basic
+    type: single
+    must_know: false
+    question: "Index trong Elasticsearch tương đương khái niệm gì?"
+    options:
+      - "Một khoá"
+      - "Một cột"
+      - "Tập hợp các document cùng loại"
+      - "Một dòng"
+    answer: [C]
+    explanation: "Gần với bảng trong CSDL quan hệ."
+  - id: ex05-31
+    topic: spring
+    level: basic
+    type: single
+    must_know: true
+    question: "Annotation nào đánh dấu lớp cấu hình khai báo bean bằng phương thức `@Bean`?"
+    options:
+      - "`@RequestBody`"
+      - "`@Configuration`"
+      - "`@Repository`"
+      - "`@PathVariable`"
+    answer: [B]
+    explanation: "Lớp `@Configuration` chứa các phương thức tạo bean."
+  - id: ex05-32
+    topic: solid-clean
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Dependency Injection giúp gì?"
+    options:
+      - "Mã hoá"
+      - "Giảm ghép nối và dễ kiểm thử"
+      - "Nén mã"
+      - "Tăng tốc độ"
+    answer: [B]
+    explanation: "Phụ thuộc được cung cấp từ ngoài."
+  - id: ex05-33
+    topic: java
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các phát biểu đúng về `Comparable` và `Comparator`."
+    options:
+      - "`Comparator` cho phép nhiều cách sắp xếp bên ngoài"
+      - "Hai interface giống hệt nhau"
+      - "`Comparable` định nghĩa thứ tự tự nhiên trong chính lớp"
+      - "`Comparator` chỉ dùng cho số"
+    answer: [A, C]
+    explanation: "Một bên nằm trong lớp, một bên tách rời."
+  - id: ex05-34
+    topic: security
+    level: intermediate
+    type: single
+    must_know: false
+    question: "MFA bổ sung điều gì?"
+    options:
+      - "Tường lửa"
+      - "Yếu tố xác thực thứ hai ngoài mật khẩu"
+      - "Mã hoá đĩa"
+      - "Cache"
+    answer: [B]
+    explanation: "Giảm rủi ro khi lộ mật khẩu."
+  - id: ex05-35
+    topic: aws
+    level: intermediate
+    type: single
+    must_know: false
+    question: "SNS khác SQS thế nào?"
+    options:
+      - "SQS là DNS"
+      - "SNS là hàng đợi"
+      - "Giống nhau"
+      - "SNS là phát tán pub/sub, SQS là hàng đợi"
+    answer: [D]
+    explanation: "SNS đẩy tới nhiều đích."
+  - id: ex05-36
+    topic: system-design
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các kỹ thuật xử lý tải đột biến."
+    options:
+      - "Tắt giám sát"
+      - "Hàng đợi làm đệm"
+      - "Tăng timeout vô hạn"
+      - "Giới hạn tốc độ"
+    answer: [B, D]
+    explanation: "Làm mượt và bảo vệ hệ thống."
+  - id: ex05-37
+    topic: security
+    level: basic
+    type: single
+    must_know: false
+    question: "Mật khẩu mạnh nên có đặc điểm nào?"
+    options:
+      - "Dài, ngẫu nhiên và không tái sử dụng"
+      - "Là ngày sinh"
+      - "Ngắn dễ nhớ"
+      - "Giống tên đăng nhập"
+    answer: [A]
+    explanation: "Độ dài và tính ngẫu nhiên quan trọng nhất."
+  - id: ex05-38
+    topic: spring
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Bean lifecycle callback `@PostConstruct` chạy khi nào?"
+    options:
+      - "Sau khi tiêm phụ thuộc xong"
+      - "Khi tắt"
+      - "Trước khi tạo"
+      - "Mỗi request"
+    answer: [A]
+    explanation: "Dùng để khởi tạo sau injection."
+  - id: ex05-39
+    topic: spring
+    level: advanced
+    type: single
+    must_know: false
+    question: "Circular dependency giữa hai bean constructor-injected xảy ra gì?"
+    options:
+      - "Bean thứ ba được tạo"
+      - "Ứng dụng không khởi động được"
+      - "Chạy bình thường"
+      - "Spring tự bỏ qua"
+    answer: [B]
+    explanation: "Nên tách trách nhiệm hoặc dùng `@Lazy`."
+  - id: ex05-40
+    topic: java
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Record trong Java phù hợp để làm gì?"
+    options:
+      - "Tạo luồng"
+      - "Kết nối DB"
+      - "Thay thế mọi lớp"
+      - "Mang dữ liệu bất biến ngắn gọn"
+    answer: [D]
+    explanation: "Tự sinh constructor, getter, equals, hashCode."
+  - id: ex05-41
+    topic: redis
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`SCAN` khác `KEYS *` ở điểm nào?"
+    options:
+      - "Giống hệt"
+      - "`SCAN` duyệt theo con trỏ không chặn lâu"
+      - "`KEYS` nhanh hơn"
+      - "`SCAN` chỉ đếm"
+    answer: [B]
+    explanation: "`KEYS` có thể chặn server với nhiều khoá."
+  - id: ex05-42
+    topic: system-design
+    level: advanced
+    type: single
+    must_know: false
+    question: "Leader election dùng để làm gì?"
+    options:
+      - "Sao lưu"
+      - "Nén"
+      - "Mã hoá"
+      - "Chọn một nút điều phối trong cụm"
+    answer: [D]
+    explanation: "Thường dựa trên ZooKeeper hoặc Raft."
+  - id: ex05-43
+    topic: database
+    level: basic
+    type: single
+    must_know: true
+    question: "Lệnh nào thêm dòng mới vào bảng?"
+    options:
+      - "`DROP`"
+      - "`UPDATE`"
+      - "`INSERT`"
+      - "`SELECT`"
+    answer: [C]
+    explanation: "`INSERT INTO` thêm bản ghi."
+  - id: ex05-44
+    topic: design-pattern
+    level: advanced
+    type: single
+    must_know: false
+    question: "Mẫu State phù hợp khi nào?"
+    options:
+      - "Cần duyệt"
+      - "Cần sao chép"
+      - "Cần một instance"
+      - "Hành vi đối tượng thay đổi theo trạng thái"
+    answer: [D]
+    explanation: "Mỗi trạng thái là một lớp."
+  - id: ex05-45
+    topic: aws
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao dùng `Application Load Balancer` thay Classic?"
+    options:
+      - "Định tuyến lớp 7 theo đường dẫn hoặc host"
+      - "Rẻ nhất luôn"
+      - "Chỉ lớp 4"
+      - "Không hỗ trợ HTTPS"
+    answer: [A]
+    explanation: "ALB hiểu HTTP."
+  - id: ex05-46
+    topic: ai
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Fine-tuning khác prompting thế nào?"
+    options:
+      - "Fine-tuning không cần dữ liệu"
+      - "Cập nhật trọng số mô hình, còn prompting chỉ đổi đầu vào"
+      - "Giống nhau"
+      - "Prompting đổi trọng số"
+    answer: [B]
+    explanation: "Tốn chi phí huấn luyện hơn."
+  - id: ex05-47
+    topic: kafka
+    level: advanced
+    type: single
+    must_know: false
+    question: "ISR là gì?"
+    options:
+      - "Loại schema"
+      - "Tên topic"
+      - "Tập consumer"
+      - "Tập replica đang theo kịp leader"
+    answer: [D]
+    explanation: "Chỉ replica trong ISR đủ điều kiện bầu leader."
+  - id: ex05-48
+    topic: devops
+    level: basic
+    type: single
+    must_know: true
+    source_quiz: qz-devops-04
+    question: "Theo 12-factor app, cấu hình khác nhau giữa các môi trường (URL database, mật khẩu) nên lưu ở đâu?"
+    options:
+      - "Trong code hoặc trong image"
+      - "Trong môi trường chạy (biến môi trường hoặc file gắn vào), tách khỏi code để cùng một image chạy ở mọi môi trường"
+      - "Trong file `.java` mỗi môi trường một bản"
+      - "Trong tên của container"
+    answer: [B]
+    explanation: "Cấu hình nằm ngoài artifact giúp build một lần, chạy nhiều nơi và không đưa bí mật vào Git hay image. Trên Kubernetes: ConfigMap và Secret (hoặc secret manager). Các nguyên tắc liên quan: process không trạng thái, log ra stdout, khởi động nhanh và dừng sạch."
+  - id: ex05-49
+    topic: redis
+    level: advanced
+    type: single
+    must_know: false
+    question: "Lệnh `MULTI`/`EXEC` đảm bảo điều gì?"
+    options:
+      - "Các lệnh trong khối chạy tuần tự không bị xen kẽ"
+      - "Rollback tự động"
+      - "Mã hoá"
+      - "Phân tán"
+    answer: [A]
+    explanation: "Không có rollback như SQL."
+  - id: ex05-50
+    topic: aws
+    level: basic
+    type: single
+    must_know: false
+    question: "EC2 là dịch vụ gì?"
+    options:
+      - "Máy chủ ảo"
+      - "DNS"
+      - "Lưu trữ đối tượng"
+      - "Hàng đợi"
+    answer: [A]
+    explanation: "Cung cấp tính toán có thể mở rộng."

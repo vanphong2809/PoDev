@@ -1,0 +1,47 @@
+java|basic|s|1|Phương thức `main` của ứng dụng Java có chữ ký chuẩn nào?|`public static void main(String[] args)`|`public void main()`|`static int main(String args)`|`private static main()`|JVM tìm phương thức public static void main nhận mảng `String`.
+security|basic|s|1|Xác thực (authentication) trả lời câu hỏi nào?|Bạn là ai|Bạn được làm gì|Bạn ở đâu|Bạn dùng thiết bị nào|Xác thực định danh; phân quyền quyết định hành động được phép.
+java|intermediate|s|0|`StringBuilder` khác `String` ở điểm nào?|Có thể thay đổi nội dung mà không tạo đối tượng mới mỗi lần|Bất biến|An toàn luồng tuyệt đối|Chỉ dùng cho số|`String` bất biến; `StringBuilder` khả biến.
+java|intermediate|s|0|Interface hàm (functional interface) có đặc điểm gì?|Chỉ có một phương thức trừu tượng|Không có phương thức|Luôn có hai phương thức|Phải là lớp|Dùng được với lambda, ví dụ `Runnable`.
+java|advanced|s|0|Tại sao `ThreadLocal` có thể gây rò rỉ bộ nhớ trong thread pool?|Giá trị tồn tại cùng luồng tái sử dụng nếu không `remove()`|Nó tạo luồng mới liên tục|Nó khoá heap|Nó tắt GC|Luồng pool sống lâu nên giữ tham chiếu.
+java|advanced|m2|0|Chọn các điều kiện cần cho deadlock.|Giữ khoá này trong khi chờ khoá khác|Chờ vòng tròn giữa các luồng|Mọi khoá đều được nhả ngay|Chỉ có một luồng|Giữ và chờ cùng chờ vòng tròn là điều kiện Coffman.
+spring|intermediate|s|0|Actuator của Spring Boot cung cấp gì?|Endpoint giám sát như health và metrics|Giao diện người dùng|Trình biên dịch|Cơ sở dữ liệu|Cho phép kiểm tra tình trạng ứng dụng.
+spring|intermediate|s|0|`@Scheduled(cron = "...")` dùng để làm gì?|Chạy tác vụ theo lịch|Chạy tác vụ khi lỗi|Gọi REST|Tạo bean|Cần `@EnableScheduling`.
+spring|advanced|s|0|Spring Security chain xử lý request thế nào?|Qua chuỗi filter theo thứ tự trước khi vào controller|Sau controller|Chỉ ở tầng DB|Không dùng filter|SecurityFilterChain áp dụng xác thực và phân quyền.
+spring|advanced|s|0|Kiểu tải mặc định của `@OneToMany` là gì?|`LAZY`|`EAGER`|`NONE`|`IMMEDIATE`|Quan hệ tập hợp mặc định lazy; `@ManyToOne` mặc định eager.
+database|intermediate|s|0|Giao dịch ACID gồm tính chất "I" là gì?|Isolation (cô lập)|Integration|Indexing|Inheritance|Các giao dịch đồng thời không thấy trạng thái dở dang của nhau.
+database|advanced|s|0|Optimistic locking dựa trên gì?|Cột phiên bản kiểm tra xung đột khi cập nhật|Khoá bảng|Khoá dòng ngay khi đọc|Tắt giao dịch|Cập nhật thất bại nếu version đã đổi.
+database|advanced|s|0|`EXPLAIN` dùng để làm gì?|Xem kế hoạch thực thi của truy vấn|Xoá dữ liệu|Sao lưu|Tạo index|Giúp phát hiện quét toàn bảng.
+redis|basic|s|0|Redis chủ yếu lưu dữ liệu ở đâu?|Bộ nhớ RAM|Ổ cứng quay|Đám mây công cộng|Trình duyệt|Lưu in-memory, có thể bền hoá ra đĩa.
+redis|intermediate|s|0|`HINCRBY` thực hiện điều gì?|Tăng nguyên tử một trường số trong hash|Xoá hash|Sao chép hash|Đổi tên hash|Thao tác đơn lệnh nên an toàn đồng thời.
+redis|advanced|s|0|Redis Streams khác Pub/Sub ở điểm nào?|Lưu bền message và hỗ trợ consumer group|Không lưu|Không có thứ tự|Chỉ một subscriber|Stream giữ lịch sử và theo dõi tiến độ đọc.
+redis|advanced|m2|0|Chọn các lý do Redis single-thread vẫn nhanh.|Thao tác trong bộ nhớ|Không tốn chi phí chuyển ngữ cảnh khoá|Dùng đĩa tuần tự cho mọi lệnh|Chạy mỗi lệnh trên một luồng riêng|Không khoá và dữ liệu ở RAM.
+kafka|intermediate|s|0|Consumer lag là gì?|Chênh lệch giữa offset mới nhất và offset đã xử lý|Thời gian khởi động|Dung lượng đĩa|Số topic|Lag cao nghĩa là consumer xử lý chậm.
+kafka|advanced|s|0|Exactly-once trong Kafka cần gì?|Idempotent producer và transaction|Chỉ tăng partition|Tắt replica|Dùng nhiều topic|EOS trong phạm vi Kafka dùng transaction.
+kafka|advanced|s|0|Vì sao tăng số partition có thể phá thứ tự?|Khoá băm tới partition khác khi số partition đổi|Offset bị xoá|Consumer bị tắt|Broker đổi tên|Ánh xạ khoá đến partition thay đổi.
+security|intermediate|s|0|CORS giải quyết vấn đề gì?|Cho phép trình duyệt gọi API khác nguồn có kiểm soát|Mã hoá dữ liệu|Chống SQL injection|Tăng tốc|Same-origin policy chặn mặc định.
+security|advanced|s|0|Vì sao nên đặt `SameSite=Lax` hoặc `Strict` cho cookie phiên?|Giảm việc gửi cookie trong yêu cầu chéo trang, hạn chế CSRF|Tăng tốc tải trang|Mã hoá nội dung cookie|Kéo dài thời hạn phiên|Trình duyệt không đính kèm cookie ở nhiều yêu cầu chéo site.
+security|advanced|m2|0|Chọn các lỗ hổng thuộc nhóm OWASP Top 10.|Broken Access Control|Injection|Màu giao diện|Đặt tên biến sai|Hai nhóm đầu thuộc danh sách phổ biến.
+system-design|intermediate|s|0|Read replica giúp gì?|Phân tải đọc khỏi primary|Tăng tốc ghi|Mã hoá|Sao lưu offline|Replica lag có thể gây đọc dữ liệu cũ.
+system-design|advanced|s|0|Consistent hashing mang lại lợi ích gì?|Khi thêm bớt nút chỉ di chuyển một phần nhỏ khoá|Mọi khoá đổi chỗ|Không cần băm|Mã hoá khoá|Giảm xáo trộn khi mở rộng cluster.
+system-design|advanced|s|0|Outbox pattern giải quyết vấn đề gì?|Ghi DB và phát sự kiện nhất quán không cần transaction phân tán|Nén sự kiện|Cân bằng tải|Mã hoá|Lưu sự kiện trong cùng transaction rồi gửi sau.
+system-design|expert|s|0|Backpressure là gì?|Cơ chế báo bên gửi chậm lại khi bên nhận quá tải|Tăng tốc gửi|Xoá hàng đợi|Mã hoá|Tránh tràn bộ đệm và sập hệ thống.
+design-pattern|basic|s|0|Mẫu Prototype tạo đối tượng bằng cách nào?|Sao chép một đối tượng mẫu|Dùng từ khoá `new` mới|Dùng interface|Dùng enum|Clone đối tượng có sẵn.
+design-pattern|intermediate|s|0|Mẫu Facade làm gì?|Cung cấp giao diện đơn giản cho hệ thống con phức tạp|Hoán đổi thuật toán|Sao chép|Thông báo|Che giấu chi tiết bên dưới.
+design-pattern|advanced|s|0|Mẫu Chain of Responsibility phù hợp với tình huống nào?|Request đi qua chuỗi handler, mỗi handler quyết định xử lý hoặc chuyển tiếp|Một instance duy nhất|Sao chép sâu|Tạo họ đối tượng|Ví dụ chuỗi filter servlet.
+solid-clean|basic|s|0|DRY viết tắt của gì?|Don't Repeat Yourself|Do Run Yearly|Data Rarely Yields|Direct Resource Yield|Tránh lặp lại tri thức trong mã.
+solid-clean|intermediate|s|0|Hexagonal Architecture đặt nghiệp vụ ở đâu?|Ở lõi, giao tiếp ngoài qua port và adapter|Ở lớp giao diện|Trong DB|Trong framework|Lõi độc lập hạ tầng.
+solid-clean|advanced|s|0|Anemic Domain Model là gì?|Mô hình miền chỉ có dữ liệu, logic nằm ở service|Mô hình có nhiều hành vi|Mô hình không có lớp|Mô hình bất biến|Thường bị xem là phản mẫu khi logic rải ngoài đối tượng.
+elasticsearch|intermediate|s|0|Inverted index lưu gì?|Ánh xạ từ thuật ngữ tới các tài liệu chứa nó|Ánh xạ tài liệu tới thứ tự|Ảnh chụp đĩa|Khoá ngoại|Nền tảng tìm kiếm toàn văn.
+elasticsearch|advanced|s|0|Aggregation dùng để làm gì?|Tính thống kê và nhóm dữ liệu|Xoá dữ liệu|Sao lưu|Tạo mapping|Ví dụ đếm theo danh mục.
+elasticsearch|advanced|m2|0|Chọn các cách giảm độ trễ tìm kiếm.|Dùng filter thay vì query khi không cần điểm|Chọn số shard phù hợp kích thước dữ liệu|Tăng `refresh_interval` về 0|Lưu mọi trường là `text`|Filter cache và shard hợp lý giúp nhanh.
+aws|intermediate|s|0|Lambda tính phí theo điều gì?|Số lần gọi và thời gian chạy|Số instance|Dung lượng đĩa|Số người dùng|Mô hình trả theo mức sử dụng.
+aws|advanced|s|0|CloudFront khác Route 53 thế nào?|CloudFront là CDN, Route 53 là DNS|Giống nhau|CloudFront là DNS|Route 53 là CDN|Hai dịch vụ bổ trợ nhau.
+aws|advanced|s|0|DynamoDB phân vùng dữ liệu dựa trên gì?|Partition key|Tên bảng|Thời gian|Kích thước item|Phân bố khoá ảnh hưởng nút nóng.
+devops|basic|s|0|Git branch dùng để làm gì?|Phát triển song song tách biệt|Xoá lịch sử|Nén mã|Triển khai|Mỗi nhánh là dòng phát triển độc lập.
+devops|intermediate|s|0|Dockerfile `COPY` khác `ADD` thế nào?|`ADD` có thêm giải nén và URL, `COPY` đơn giản|Giống nhau|`COPY` giải nén tar|`ADD` chỉ cho thư mục|Nên ưu tiên COPY cho rõ ràng.
+devops|advanced|s|0|Horizontal Pod Autoscaler dựa vào gì?|Chỉ số như CPU để đổi số Pod|Số node|Dung lượng đĩa|Tên namespace|Tự co giãn số bản sao theo tải.
+ai|intermediate|s|0|Chunking trong RAG là gì?|Chia tài liệu thành đoạn nhỏ để lập chỉ mục|Nén mô hình|Mã hoá|Dịch|Kích thước đoạn ảnh hưởng chất lượng truy xuất.
+ai|advanced|s|0|Prompt injection là gì?|Nội dung đầu vào cố ghi đè chỉ dẫn của hệ thống|Lỗi cú pháp|Tăng tốc|Nén prompt|Rủi ro bảo mật với agent đọc dữ liệu không tin cậy.
+ai|advanced|s|0|Vector database tối ưu cho thao tác nào?|Tìm kiếm láng giềng gần nhất theo độ tương đồng|Join bảng|Giao dịch ACID|Sắp xếp chuỗi|Lập chỉ mục như HNSW.
+spring|advanced|m2|0|Chọn các nguyên nhân có thể khiến `@Transactional` không rollback khi có lỗi.|Ngoại lệ checked không cấu hình `rollbackFor`|Lỗi bị bắt và nuốt trong phương thức|Ngoại lệ là `RuntimeException` ném ra ngoài|Phương thức public được gọi qua proxy|Mặc định chỉ rollback với unchecked; nuốt lỗi cũng làm Spring không thấy.
+database|intermediate|s|0|`TRUNCATE` khác `DELETE` thế nào?|`TRUNCATE` xoá nhanh toàn bộ bảng, ít ghi log hơn|`DELETE` nhanh hơn luôn|Giống hệt|`TRUNCATE` chỉ xoá một dòng|`DELETE` có thể kèm điều kiện WHERE.

@@ -1,0 +1,654 @@
+id: exam-45
+title: "Đề thi tổng hợp số 45"
+description: "50 câu trắc nghiệm trộn nhiều chủ đề, gồm 5 câu chọn nhiều đáp án và 5 câu kiến thức nền tảng bắt buộc."
+questions:
+  - id: ex45-01
+    topic: ai
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên chia system prompt dài thành các mục có tiêu đề rõ ràng?"
+    options:
+      - "Không ảnh hưởng"
+      - "Vì API yêu cầu"
+      - "Để tốn token"
+      - "Mô hình dễ tuân thủ, người bảo trì dễ đọc và sửa"
+    answer: [D]
+    explanation: "Ví dụ mục vai trò, quy tắc, định dạng đầu ra."
+  - id: ex45-02
+    topic: aws
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên đặt \"deletion protection\" cho RDS production?"
+    options:
+      - "Để giảm chi phí"
+      - "Ngăn xoá nhầm database qua console hoặc API"
+      - "Để mã hoá"
+      - "Để tăng tốc"
+    answer: [B]
+    explanation: "Kết hợp snapshot cuối khi xoá."
+  - id: ex45-03
+    topic: database
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao nên giám sát \"replication slot\" trong PostgreSQL logical replication?"
+    options:
+      - "Không cần giám sát"
+      - "Slot tăng tốc truy vấn"
+      - "Slot tự xoá"
+      - "Slot không được tiêu thụ giữ WAL lại mãi, có thể làm đầy đĩa primary"
+    answer: [D]
+    explanation: "Xoá slot bỏ hoang và đặt `max_slot_wal_keep_size`."
+  - id: ex45-04
+    topic: java
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao `synchronized` trên phương thức thể hiện và trên phương thức `static` của cùng lớp không loại trừ nhau?"
+    options:
+      - "Static không khoá được"
+      - "Chúng khoá hai đối tượng khác nhau: thể hiện `this` và đối tượng `Class`"
+      - "Chúng dùng chung khoá"
+      - "Thể hiện không khoá được"
+    answer: [B]
+    explanation: "Hai luồng có thể chạy đồng thời hai phương thức này."
+  - id: ex45-05
+    topic: system-design
+    level: basic
+    type: single
+    must_know: true
+    question: "Hệ thống \"scale up\" (mở rộng dọc) nghĩa là gì?"
+    options:
+      - "Tăng tài nguyên (CPU, RAM) cho một máy"
+      - "Giảm số người dùng"
+      - "Thêm nhiều máy"
+      - "Chia nhỏ database"
+    answer: [A]
+    explanation: "Đơn giản nhưng có giới hạn phần cứng."
+  - id: ex45-06
+    topic: elasticsearch
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên theo dõi \"JVM heap pressure\" của node Elasticsearch?"
+    options:
+      - "Heap cao kéo dài gây GC dài, node chậm hoặc bị loại khỏi cluster"
+      - "Để giảm replica"
+      - "Để tăng shard"
+      - "Heap không ảnh hưởng"
+    answer: [A]
+    explanation: "Circuit breaker từ chối request khi heap quá cao."
+  - id: ex45-07
+    topic: elasticsearch
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các thành phần của query DSL `bool`."
+    options:
+      - "`commit`"
+      - "`filter`"
+      - "`join_table`"
+      - "`must`"
+    answer: [B, D]
+    explanation: "Còn có `should` và `must_not`."
+  - id: ex45-08
+    topic: spring
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao nên bật `spring.jpa.properties.hibernate.generate_statistics` khi tối ưu?"
+    options:
+      - "Để tăng tốc"
+      - "Để tạo bảng"
+      - "Để tắt cache"
+      - "Thống kê số truy vấn, cache hit giúp phát hiện N+1 và truy vấn thừa"
+    answer: [D]
+    explanation: "Chỉ bật khi chẩn đoán vì có chi phí."
+  - id: ex45-09
+    topic: solid-clean
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các dấu hiệu lớp vi phạm Single Responsibility."
+    options:
+      - "Thay đổi vì nhiều lý do khác nhau (UI, database, nghiệp vụ)"
+      - "Lớp có test rõ ràng"
+      - "Tên lớp có chữ \"And\" hoặc \"Manager\" chung chung"
+      - "Lớp nhỏ, một mục đích"
+    answer: [A, C]
+    explanation: "Tách theo trách nhiệm."
+  - id: ex45-10
+    topic: solid-clean
+    level: basic
+    type: single
+    must_know: false
+    question: "Vì sao hằng số nên đặt tên thay vì viết số trực tiếp?"
+    options:
+      - "Để tốn bộ nhớ"
+      - "Vì Java bắt buộc"
+      - "Làm rõ ý nghĩa và sửa một chỗ khi giá trị thay đổi"
+      - "Chạy nhanh hơn"
+    answer: [C]
+    explanation: "Ví dụ `MAX_RETRY = 3`."
+  - id: ex45-11
+    topic: kafka
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên dùng Avro/Protobuf thay JSON cho topic lưu lượng lớn?"
+    options:
+      - "Không khác"
+      - "JSON không gửi được"
+      - "Nhị phân gọn hơn, có schema và kiểm tra tương thích"
+      - "Vì Kafka cấm JSON"
+    answer: [C]
+    explanation: "JSON dễ đọc nhưng tốn băng thông."
+  - id: ex45-12
+    topic: database
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao `OFFSET 100000 LIMIT 20` chậm?"
+    options:
+      - "Vì thiếu khoá ngoại"
+      - "Vì LIMIT nhỏ"
+      - "Không chậm"
+      - "Database phải đọc rồi bỏ qua 100.000 dòng trước khi trả 20 dòng"
+    answer: [D]
+    explanation: "Dùng keyset pagination."
+  - id: ex45-13
+    topic: database
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Thao tác nào thuộc DDL?"
+    options:
+      - "`CREATE TABLE`"
+      - "`UPDATE`"
+      - "`SELECT`"
+      - "`INSERT`"
+    answer: [A]
+    explanation: "DDL định nghĩa cấu trúc; DML thao tác dữ liệu."
+  - id: ex45-14
+    topic: devops
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên định kỳ diễn tập khôi phục từ backup?"
+    options:
+      - "Backup chưa được thử khôi phục có thể hỏng hoặc thiếu mà không ai biết"
+      - "Vì luật yêu cầu"
+      - "Không cần"
+      - "Để tốn thời gian"
+    answer: [A]
+    explanation: "Đo cả thời gian khôi phục thực tế so với RTO."
+  - id: ex45-15
+    topic: design-pattern
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao \"Retry\" mà không có \"Idempotency\" có thể nguy hiểm?"
+    options:
+      - "Không nguy hiểm"
+      - "Thao tác có tác dụng phụ có thể bị thực hiện nhiều lần"
+      - "Vì chậm"
+      - "Retry không chạy"
+    answer: [B]
+    explanation: "Ví dụ trừ tiền hai lần."
+  - id: ex45-16
+    topic: database
+    level: basic
+    type: single
+    must_know: true
+    question: "Mục đích của khoá chính (primary key) là gì?"
+    options:
+      - "Mã hoá dữ liệu"
+      - "Liên kết tới bảng khác bắt buộc"
+      - "Định danh duy nhất mỗi dòng trong bảng"
+      - "Sắp xếp bảng"
+    answer: [C]
+    explanation: "Không được trùng và không NULL."
+  - id: ex45-17
+    topic: devops
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên tách cấu hình theo môi trường bằng Helm values hoặc Kustomize overlay?"
+    options:
+      - "Không cần"
+      - "Để có nhiều file trùng lặp"
+      - "Vì Kubernetes yêu cầu"
+      - "Một bộ manifest gốc dùng cho nhiều môi trường với khác biệt nhỏ"
+    answer: [D]
+    explanation: "Giảm sai lệch giữa môi trường."
+  - id: ex45-18
+    topic: aws
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các phát biểu đúng về S3 consistency hiện nay."
+    options:
+      - "Liệt kê (LIST) phản ánh ngay object vừa ghi"
+      - "S3 chỉ nhất quán cuối cùng cho mọi thao tác"
+      - "Đọc sau ghi (read-after-write) nhất quán mạnh cho object mới"
+      - "Ghi đè có thể trả dữ liệu cũ vĩnh viễn"
+    answer: [A, C]
+    explanation: "Từ 12/2020 S3 nhất quán mạnh cho GET, PUT, LIST."
+  - id: ex45-19
+    topic: design-pattern
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Lớp `PaymentFactory.create(type)` trả về `CardPayment` hoặc `WalletPayment`. Lợi ích?"
+    options:
+      - "Để có nhiều if hơn"
+      - "Tăng tốc mạng"
+      - "Nơi gọi không phụ thuộc lớp cụ thể và logic chọn nằm một chỗ"
+      - "Tạo nhiều singleton"
+    answer: [C]
+    explanation: "Kết hợp DI để đăng ký các cài đặt."
+  - id: ex45-20
+    topic: security
+    level: basic
+    type: single
+    must_know: true
+    question: "Vì sao cần cài bản vá bảo mật cho máy chủ kịp thời?"
+    options:
+      - "Để có tính năng mới"
+      - "Không cần"
+      - "Để máy chạy nhanh"
+      - "Lỗ hổng đã công bố bị kẻ tấn công khai thác nhanh chóng"
+    answer: [D]
+    explanation: "Ưu tiên vá lỗ hổng nghiêm trọng có thể khai thác từ xa."
+  - id: ex45-21
+    topic: security
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao không nên dùng `Random` của Java để sinh mã OTP?"
+    options:
+      - "`Random` quá chậm"
+      - "`Random` có thể đoán được từ một số giá trị; cần `SecureRandom`"
+      - "`Random` không sinh số"
+      - "Không vấn đề"
+    answer: [B]
+    explanation: "Giá trị bảo mật phải dùng bộ sinh mật mã."
+  - id: ex45-22
+    topic: aws
+    level: basic
+    type: single
+    must_know: false
+    question: "AWS Lambda phù hợp với loại tác vụ nào?"
+    options:
+      - "Lưu trữ file lớn"
+      - "Máy chủ chạy liên tục nhiều giờ bắt buộc"
+      - "Database chính"
+      - "Tác vụ ngắn, theo sự kiện, tải không đều"
+    answer: [D]
+    explanation: "Giới hạn 15 phút mỗi lần chạy."
+  - id: ex45-23
+    topic: ai
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao \"rerank\" bằng cross-encoder đắt hơn bi-encoder?"
+    options:
+      - "Cross-encoder chấm từng cặp (câu hỏi, tài liệu) qua mô hình, không tính sẵn được"
+      - "Vì cần GPU riêng luôn"
+      - "Vì nhiều chiều hơn"
+      - "Không đắt hơn"
+    answer: [A]
+    explanation: "Vì vậy chỉ rerank top vài chục kết quả."
+  - id: ex45-24
+    topic: database
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao \"phân vùng theo hash\" khác \"phân vùng theo range\"?"
+    options:
+      - "Hash phân bố đều nhưng khó truy vấn theo khoảng; range thuận khoảng và xoá dữ liệu cũ"
+      - "Hash luôn tốt hơn"
+      - "Hai cách giống nhau"
+      - "Range không phân vùng được"
+    answer: [A]
+    explanation: "Chọn theo mẫu truy vấn."
+  - id: ex45-25
+    topic: kafka
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao nên đặt `transaction.timeout.ms` hợp lý cho producer giao dịch?"
+    options:
+      - "Không ảnh hưởng"
+      - "Giao dịch treo quá lâu chặn consumer `read_committed` đọc tiếp (LSO không tiến)"
+      - "Để nén"
+      - "Để tăng partition"
+    answer: [B]
+    explanation: "Broker huỷ giao dịch quá thời hạn."
+  - id: ex45-26
+    topic: redis
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các phát biểu đúng về persistence RDB + AOF cùng bật."
+    options:
+      - "AOF không ghi lệnh ghi"
+      - "Bật cả hai làm Redis mất dữ liệu nhiều hơn"
+      - "Kết hợp cho sao lưu snapshot và giảm mất dữ liệu"
+      - "Khởi động lại ưu tiên nạp từ AOF vì đầy đủ hơn"
+    answer: [C, D]
+    explanation: "Redis 7 có AOF nhiều phần với base RDB."
+  - id: ex45-27
+    topic: spring
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên tránh logic nghiệp vụ trong controller?"
+    options:
+      - "Controller chỉ nên xử lý HTTP; logic ở service dễ test và tái sử dụng"
+      - "Để có nhiều lớp"
+      - "Vì Spring cấm"
+      - "Controller không chạy logic được"
+    answer: [A]
+    explanation: "Giữ controller mỏng."
+  - id: ex45-28
+    topic: ai
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên kiểm tra kết quả tool trả về có lỗi trước khi đưa cho mô hình tiếp tục?"
+    options:
+      - "Tool không bao giờ lỗi"
+      - "Mô hình có thể diễn giải sai lỗi thành kết quả và tiếp tục với dữ liệu sai"
+      - "Để tiết kiệm token"
+      - "Không cần"
+    answer: [B]
+    explanation: "Trả lỗi có cấu trúc kèm hướng xử lý."
+  - id: ex45-29
+    topic: redis
+    level: basic
+    type: single
+    must_know: false
+    question: "`HKEYS user:1` trả về gì?"
+    options:
+      - "Danh sách giá trị"
+      - "Danh sách tên trường của hash"
+      - "Số trường"
+      - "TTL"
+    answer: [B]
+    explanation: "`HVALS` trả các giá trị."
+  - id: ex45-30
+    topic: security
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao cookie phiên không nên chứa trực tiếp vai trò người dùng ở dạng rõ không ký?"
+    options:
+      - "Cookie không lưu chuỗi"
+      - "Người dùng có thể sửa cookie để tự nâng quyền"
+      - "Để cookie nhỏ"
+      - "Không vấn đề"
+    answer: [B]
+    explanation: "Lưu phiên phía server hoặc ký/mã hoá dữ liệu."
+  - id: ex45-31
+    topic: redis
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên dùng Lua script thay vì `GET` + `SET` từ ứng dụng cho \"chỉ cập nhật nếu giá trị lớn hơn\"?"
+    options:
+      - "Lua nhanh hơn Java"
+      - "Script chạy nguyên tử trên server, tránh race giữa đọc và ghi"
+      - "Vì SET không chạy"
+      - "Không khác"
+    answer: [B]
+    explanation: "Hoặc dùng sorted set với `ZADD GT`."
+  - id: ex45-32
+    topic: solid-clean
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao \"hexagonal architecture\" giúp thay database dễ hơn?"
+    options:
+      - "Không giúp gì"
+      - "Logic nghiệp vụ chỉ phụ thuộc port; thay adapter database không sửa lõi"
+      - "Vì database tự đổi"
+      - "Vì không dùng database"
+    answer: [B]
+    explanation: "Test lõi bằng adapter giả trong bộ nhớ."
+  - id: ex45-33
+    topic: spring
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao cần cẩn thận với `@Transactional` mặc định khi gọi `save()` rồi gửi message Kafka trong cùng phương thức?"
+    options:
+      - "`save()` không chạy trong giao dịch"
+      - "Không có rủi ro"
+      - "Message có thể gửi đi trước khi giao dịch commit, hoặc giao dịch rollback sau khi đã gửi"
+      - "Kafka tự rollback"
+    answer: [C]
+    explanation: "Dùng outbox hoặc `@TransactionalEventListener(AFTER_COMMIT)`."
+  - id: ex45-34
+    topic: design-pattern
+    level: basic
+    type: single
+    must_know: false
+    question: "Mẫu Composite hữu ích khi xây giao diện người dùng vì sao?"
+    options:
+      - "Để kết nối mạng"
+      - "Để tạo singleton"
+      - "Để hoàn tác"
+      - "Panel chứa nút, panel con... được xử lý chung như một thành phần"
+    answer: [D]
+    explanation: "Gọi `render()` trên container tự render các con."
+  - id: ex45-35
+    topic: java
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`Thread` daemon khác luồng thường thế nào?"
+    options:
+      - "JVM thoát mà không chờ luồng daemon kết thúc"
+      - "Daemon luôn có ưu tiên cao"
+      - "Daemon chạy nhanh hơn"
+      - "Daemon không chạy được"
+    answer: [A]
+    explanation: "Luồng nền như GC là daemon."
+  - id: ex45-36
+    topic: devops
+    level: basic
+    type: single
+    must_know: false
+    question: "`git checkout -b feature-x` làm gì?"
+    options:
+      - "Xoá nhánh"
+      - "Tạo nhánh mới `feature-x` và chuyển sang nhánh đó"
+      - "Gộp nhánh"
+      - "Đẩy nhánh"
+    answer: [B]
+    explanation: "Git mới có `git switch -c feature-x`."
+  - id: ex45-37
+    topic: elasticsearch
+    level: basic
+    type: single
+    must_know: false
+    question: "Vì sao Elasticsearch không nên làm nguồn dữ liệu chính cho giao dịch tài chính?"
+    options:
+      - "Không có giao dịch ACID nhiều document và near real-time"
+      - "Không lưu số"
+      - "Không có API"
+      - "Vì chậm khi đọc"
+    answer: [A]
+    explanation: "Dữ liệu gốc lưu ở database giao dịch."
+  - id: ex45-38
+    topic: system-design
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao \"request hedging\" giảm tail latency?"
+    options:
+      - "Gửi ít request hơn"
+      - "Gửi thêm request dự phòng tới bản sao khác khi request đầu chậm, lấy kết quả về trước"
+      - "Tăng timeout"
+      - "Bỏ cache"
+    answer: [B]
+    explanation: "Đổi lại tăng tải; chỉ hedge sau ngưỡng p95."
+  - id: ex45-39
+    topic: spring
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`@RequestBody` với `record` DTO có hoạt động trong Spring Boot 3 không?"
+    options:
+      - "Chỉ với XML"
+      - "Không, phải dùng lớp có setter"
+      - "Có, Jackson hỗ trợ record"
+      - "Chỉ trong WebFlux"
+    answer: [C]
+    explanation: "Record gọn cho DTO bất biến."
+  - id: ex45-40
+    topic: java
+    level: basic
+    type: single
+    must_know: false
+    question: "`Math.max(3, 7)` trả về gì?"
+    options:
+      - "10"
+      - "3"
+      - "Lỗi"
+      - "7"
+    answer: [D]
+    explanation: "`Math.min` trả giá trị nhỏ hơn."
+  - id: ex45-41
+    topic: security
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao nên xác thực `redirect_uri` chính xác (exact match) trong OAuth2?"
+    options:
+      - "Để đăng nhập nhanh"
+      - "Không quan trọng"
+      - "So khớp lỏng (prefix, wildcard) cho phép chuyển code/token tới URL do kẻ tấn công kiểm soát"
+      - "Vì URL dài"
+    answer: [C]
+    explanation: "Đăng ký chính xác các URI chuyển hướng."
+  - id: ex45-42
+    topic: java
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao \"false sharing\" làm chậm chương trình đa luồng?"
+    options:
+      - "Do thiếu bộ nhớ"
+      - "Các biến của luồng khác nhau nằm chung cache line, CPU phải đồng bộ cache liên tục"
+      - "Do GC"
+      - "Do lỗi JIT"
+    answer: [B]
+    explanation: "`@Contended` hoặc padding tách biến nóng ra cache line riêng."
+  - id: ex45-43
+    topic: java
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các cách tạo `Stream` trong Java."
+    options:
+      - "`Stream.create()`"
+      - "`new Stream()`"
+      - "`Stream.of(1, 2, 3)`"
+      - "`list.stream()`"
+    answer: [C, D]
+    explanation: "Còn có `Arrays.stream`, `IntStream.range`, `Files.lines`."
+  - id: ex45-44
+    topic: kafka
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao Kafka có thể giữ thứ tự khi producer retry với idempotence bật?"
+    options:
+      - "Không giữ được"
+      - "Broker dùng sequence number theo producer và partition để loại trùng và giữ thứ tự"
+      - "Consumer sắp xếp lại"
+      - "Producer gửi tuần tự từng message"
+    answer: [B]
+    explanation: "Hoạt động với tối đa 5 request in-flight."
+  - id: ex45-45
+    topic: kafka
+    level: basic
+    type: single
+    must_know: true
+    question: "Consumer group giúp Kafka mở rộng xử lý thế nào?"
+    options:
+      - "Thêm broker tự động"
+      - "Thêm consumer vào nhóm để chia partition và xử lý song song"
+      - "Tăng retention"
+      - "Nén message"
+    answer: [B]
+    explanation: "Số consumer hữu ích tối đa bằng số partition."
+  - id: ex45-46
+    topic: spring
+    level: basic
+    type: single
+    must_know: true
+    question: "Spring Boot Actuator dùng để làm gì?"
+    options:
+      - "Quản lý Git"
+      - "Cung cấp endpoint giám sát và quản lý ứng dụng như health, metrics"
+      - "Biên dịch mã"
+      - "Tạo giao diện người dùng"
+    answer: [B]
+    explanation: "Cần bảo vệ endpoint nhạy cảm."
+  - id: ex45-47
+    topic: system-design
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Thiết kế API nhận dữ liệu cảm biến từ hàng triệu thiết bị. Thành phần đầu vào phù hợp?"
+    options:
+      - "Ghi thẳng vào database quan hệ đơn lẻ"
+      - "Lưu file trên máy chủ web"
+      - "Gửi email"
+      - "Hàng đợi/stream (Kafka, Kinesis) đệm và mở rộng ghi"
+    answer: [D]
+    explanation: "Tách nhận và xử lý giúp chịu tải đột biến."
+  - id: ex45-48
+    topic: ai
+    level: basic
+    type: single
+    must_know: false
+    question: "\"Temperature = 0\" thường cho đầu ra thế nào?"
+    options:
+      - "Ổn định và gần như xác định"
+      - "Không trả lời"
+      - "Ngẫu nhiên hoàn toàn"
+      - "Rất sáng tạo"
+    answer: [A]
+    explanation: "Một số mô hình vẫn có khác biệt nhỏ."
+  - id: ex45-49
+    topic: redis
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao Redis Cluster không hỗ trợ `SELECT` database khác 0?"
+    options:
+      - "Vì bảo mật"
+      - "Cluster chỉ có một keyspace (database 0) chia theo hash slot"
+      - "Có hỗ trợ"
+      - "Vì thiếu bộ nhớ"
+    answer: [B]
+    explanation: "Tách dữ liệu bằng tiền tố khoá."
+  - id: ex45-50
+    topic: system-design
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao các ID công khai nên khác khoá chính nội bộ trong một số hệ thống?"
+    options:
+      - "Tránh lộ số lượng bản ghi, dễ đổi cách lưu trữ mà không đổi URL"
+      - "Không lý do"
+      - "Để tốn chỗ"
+      - "Vì database cấm"
+    answer: [A]
+    explanation: "Ví dụ dùng slug hoặc UUID công khai."

@@ -1,0 +1,657 @@
+id: exam-09
+title: "Đề thi tổng hợp số 9"
+description: "50 câu trắc nghiệm trộn nhiều chủ đề, gồm 5 câu chọn nhiều đáp án và 5 câu kiến thức nền tảng bắt buộc."
+questions:
+  - id: ex09-01
+    topic: ai
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các tiêu chí đánh giá một hệ thống RAG."
+    options:
+      - "Màu giao diện"
+      - "Mức bám sát nguồn của câu trả lời"
+      - "Độ chính xác của truy xuất"
+      - "Số dòng mã"
+    answer: [B, C]
+    explanation: "Đo cả truy xuất và sinh."
+  - id: ex09-02
+    topic: elasticsearch
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Fuzzy query dùng để làm gì?"
+    options:
+      - "Khớp chính xác"
+      - "Lọc số"
+      - "Tìm khớp gần đúng cho lỗi chính tả"
+      - "Sắp xếp"
+    answer: [C]
+    explanation: "Dựa trên khoảng cách chỉnh sửa."
+  - id: ex09-03
+    topic: security
+    level: advanced
+    type: single
+    must_know: false
+    question: "JWT `alg: none` là rủi ro gì?"
+    options:
+      - "Mã hoá yếu"
+      - "Bỏ qua kiểm tra chữ ký nếu server chấp nhận"
+      - "Hết hạn"
+      - "Quá dài"
+    answer: [B]
+    explanation: "Server phải chỉ định thuật toán."
+  - id: ex09-04
+    topic: database
+    level: advanced
+    type: single
+    must_know: false
+    question: "Tác dụng của `SELECT ... FOR UPDATE`?"
+    options:
+      - "Tăng tốc đọc"
+      - "Xoá dòng"
+      - "Tạo index"
+      - "Khoá các dòng được chọn đến hết giao dịch"
+    answer: [D]
+    explanation: "Ngăn giao dịch khác sửa."
+  - id: ex09-05
+    topic: devops
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên giới hạn tài nguyên (resource limits) cho Pod?"
+    options:
+      - "Tăng tốc"
+      - "Tránh một Pod chiếm hết tài nguyên node"
+      - "Giảm image"
+      - "Mã hoá"
+    answer: [B]
+    explanation: "Dùng requests và limits."
+  - id: ex09-06
+    topic: security
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao cần giới hạn số lần đăng nhập sai?"
+    options:
+      - "Tăng tốc"
+      - "Giảm RAM"
+      - "Mã hoá"
+      - "Chống dò mật khẩu vét cạn"
+    answer: [D]
+    explanation: "Rate limit và khoá tạm thời."
+  - id: ex09-07
+    topic: kafka
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Key `null` khiến producer chọn partition thế nào?"
+    options:
+      - "Bỏ message"
+      - "Luôn partition 0"
+      - "Lỗi"
+      - "Phân phối luân phiên hoặc theo chiến lược sticky"
+    answer: [D]
+    explanation: "Không giữ thứ tự theo khoá."
+  - id: ex09-08
+    topic: kafka
+    level: advanced
+    type: single
+    must_know: false
+    question: "Khi nào dùng transaction trong Kafka?"
+    options:
+      - "Tăng tốc"
+      - "Ghi nguyên tử nhiều partition hoặc topic, đọc-xử-lý-ghi"
+      - "Giảm đĩa"
+      - "Mã hoá"
+    answer: [B]
+    explanation: "Cần `isolation.level=read_committed`."
+  - id: ex09-09
+    topic: design-pattern
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Mẫu Bridge tách điều gì?"
+    options:
+      - "Hai đối tượng"
+      - "Cây"
+      - "Trừu tượng khỏi cài đặt để thay đổi độc lập"
+      - "Trạng thái"
+    answer: [C]
+    explanation: "Hai hệ phân cấp độc lập."
+  - id: ex09-10
+    topic: kafka
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên đặt thời gian retention phù hợp?"
+    options:
+      - "Giảm consumer"
+      - "Tăng tốc"
+      - "Cân bằng dung lượng đĩa và khả năng phát lại"
+      - "Mã hoá"
+    answer: [C]
+    explanation: "Quá ngắn mất dữ liệu phát lại."
+  - id: ex09-11
+    topic: design-pattern
+    level: advanced
+    type: single
+    must_know: false
+    question: "Mẫu Repository trừu tượng hoá điều gì?"
+    options:
+      - "Cache"
+      - "Mạng"
+      - "Giao diện"
+      - "Truy cập tập hợp dữ liệu như bộ sưu tập"
+    answer: [D]
+    explanation: "Tách logic nghiệp vụ khỏi chi tiết lưu trữ."
+  - id: ex09-12
+    topic: redis
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`SETNX` hiện được thay bằng gì?"
+    options:
+      - "`GETSET`"
+      - "`SET ... NX`"
+      - "`DEL`"
+      - "`APPEND`"
+    answer: [B]
+    explanation: "Cho phép đặt cùng TTL trong một lệnh."
+  - id: ex09-13
+    topic: ai
+    level: advanced
+    type: single
+    must_know: false
+    question: "Guardrails trong ứng dụng LLM là gì?"
+    options:
+      - "Một GPU"
+      - "Một mô hình"
+      - "Một CSDL"
+      - "Lớp kiểm soát đầu vào và đầu ra theo chính sách"
+    answer: [D]
+    explanation: "Chặn nội dung không phù hợp."
+  - id: ex09-14
+    topic: solid-clean
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các nguyên tắc của Clean Architecture."
+    options:
+      - "Giao diện quyết định mô hình miền"
+      - "Nghiệp vụ phụ thuộc vào framework web"
+      - "Phụ thuộc hướng vào lõi nghiệp vụ"
+      - "Framework và DB là chi tiết bên ngoài"
+    answer: [C, D]
+    explanation: "Lõi độc lập hạ tầng để dễ thay thế."
+  - id: ex09-15
+    topic: aws
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao dùng DLQ với SQS?"
+    options:
+      - "Tăng tốc"
+      - "Giữ message xử lý lỗi nhiều lần để điều tra"
+      - "Giảm chi phí"
+      - "Mã hoá"
+    answer: [B]
+    explanation: "Dead letter queue."
+  - id: ex09-16
+    topic: java
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các phát biểu đúng về `Optional`."
+    options:
+      - "Thay thế mọi tham số"
+      - "Có `orElseGet` trì hoãn tính giá trị mặc định"
+      - "Không nên dùng làm trường entity"
+      - "Nên dùng `get()` không kiểm tra"
+    answer: [B, C]
+    explanation: "Dùng cho giá trị trả về."
+  - id: ex09-17
+    topic: spring
+    level: advanced
+    type: single
+    must_know: false
+    question: "`@EnableJpaRepositories` làm gì?"
+    options:
+      - "Mã hoá"
+      - "Tạo bảng"
+      - "Kích hoạt quét repository Spring Data"
+      - "Bật cache"
+    answer: [C]
+    explanation: "Boot thường tự cấu hình."
+  - id: ex09-18
+    topic: elasticsearch
+    level: basic
+    type: single
+    must_know: true
+    source_quiz: qz-elasticsearch-02
+    question: "Shard trong Elasticsearch là gì?"
+    options:
+      - "Một loại truy vấn"
+      - "Một bản sao lưu ra đĩa ngoài"
+      - "Một phần của index, thực chất là một instance Lucene độc lập; chia index thành nhiều shard để phân tán dữ liệu và xử lý song song"
+      - "Một cấu hình bảo mật"
+    answer: [C]
+    explanation: "Index được chia thành các **primary shard**; mỗi shard là một index Lucene hoàn chỉnh nằm trên một node. Truy vấn chạy song song trên các shard rồi hợp nhất. Số primary shard được chọn khi tạo index và rất khó đổi sau đó, nên cần ước lượng từ đầu."
+  - id: ex09-19
+    topic: database
+    level: advanced
+    type: single
+    must_know: false
+    question: "Phản chuẩn hoá (denormalization) đánh đổi gì?"
+    options:
+      - "Không đổi gì"
+      - "Đọc nhanh hơn nhưng dư thừa và khó giữ nhất quán"
+      - "Giảm dung lượng"
+      - "Ghi nhanh hơn luôn"
+    answer: [B]
+    explanation: "Dùng có chủ đích cho báo cáo."
+  - id: ex09-20
+    topic: solid-clean
+    level: advanced
+    type: single
+    must_know: false
+    question: "Ubiquitous language trong DDD là gì?"
+    options:
+      - "Ngôn ngữ chung giữa nhà phát triển và chuyên gia nghiệp vụ"
+      - "Một framework"
+      - "Một thư viện"
+      - "Một DB"
+    answer: [A]
+    explanation: "Thể hiện trong mã."
+  - id: ex09-21
+    topic: redis
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các cấu trúc Redis dùng được cho hàng đợi."
+    options:
+      - "Bitmap"
+      - "HyperLogLog"
+      - "Stream"
+      - "List"
+    answer: [C, D]
+    explanation: "List và Stream hỗ trợ tiêu thụ tuần tự."
+  - id: ex09-22
+    topic: redis
+    level: advanced
+    type: single
+    must_know: false
+    question: "Replication Redis mặc định là đồng bộ hay bất đồng bộ?"
+    options:
+      - "Không có"
+      - "Hai chiều"
+      - "Bất đồng bộ"
+      - "Đồng bộ"
+    answer: [C]
+    explanation: "Có thể mất ghi khi failover."
+  - id: ex09-23
+    topic: java
+    level: advanced
+    type: single
+    must_know: false
+    question: "Pattern nào tránh `ConcurrentModificationException` khi xoá khi duyệt?"
+    options:
+      - "Dùng `volatile`"
+      - "Dùng `Iterator.remove()` hoặc `removeIf`"
+      - "Xoá trực tiếp trong for-each"
+      - "Dùng `synchronized`"
+    answer: [B]
+    explanation: "Sửa tập hợp qua iterator hợp lệ."
+  - id: ex09-24
+    topic: java
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`Stream.map` khác `flatMap` thế nào?"
+    options:
+      - "`flatMap` làm phẳng các luồng con"
+      - "Giống nhau"
+      - "`flatMap` lọc"
+      - "`map` làm phẳng"
+    answer: [A]
+    explanation: "Biến mỗi phần tử thành nhiều."
+  - id: ex09-25
+    topic: java
+    level: basic
+    type: single
+    must_know: true
+    question: "Lớp nào là lớp cha của mọi lớp trong Java?"
+    options:
+      - "`Class`"
+      - "`Main`"
+      - "`System`"
+      - "`Object`"
+    answer: [D]
+    explanation: "Mọi lớp kế thừa trực tiếp hoặc gián tiếp từ `Object`."
+  - id: ex09-26
+    topic: spring
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`@Component` khác `@Bean` thế nào?"
+    options:
+      - "`@Component` trên phương thức"
+      - "`@Bean` trên lớp"
+      - "Giống nhau"
+      - "`@Component` dùng trên lớp, `@Bean` trên phương thức cấu hình"
+    answer: [D]
+    explanation: "Bean cho thư viện bên ngoài."
+  - id: ex09-27
+    topic: system-design
+    level: basic
+    type: single
+    must_know: false
+    question: "Sao lưu (backup) và dự phòng (replication) khác nhau thế nào?"
+    options:
+      - "Replication chỉ cho ảnh"
+      - "Backup là bản sao cố định thời điểm, replication cập nhật liên tục"
+      - "Giống nhau"
+      - "Backup tức thì"
+    answer: [B]
+    explanation: "Replication không bảo vệ khỏi xoá nhầm."
+  - id: ex09-28
+    topic: elasticsearch
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao tránh wildcard bắt đầu bằng `*`?"
+    options:
+      - "Bị cấm"
+      - "Mã hoá"
+      - "Quá nhanh"
+      - "Phải quét nhiều thuật ngữ nên chậm"
+    answer: [D]
+    explanation: "Không tận dụng chỉ mục thuật ngữ."
+  - id: ex09-29
+    topic: database
+    level: advanced
+    type: single
+    must_know: false
+    question: "Isolation level mặc định của PostgreSQL?"
+    options:
+      - "`REPEATABLE READ`"
+      - "`READ UNCOMMITTED`"
+      - "`SERIALIZABLE`"
+      - "`READ COMMITTED`"
+    answer: [D]
+    explanation: "Mỗi câu lệnh thấy dữ liệu đã commit."
+  - id: ex09-30
+    topic: devops
+    level: basic
+    type: single
+    must_know: true
+    source_quiz: qz-devops-09
+    question: "Vì sao ứng dụng Java trong container không dừng sạch khi Dockerfile dùng `ENTRYPOINT java -jar app.jar` (shell form)?"
+    options:
+      - "Vì Java không xử lý được tín hiệu"
+      - "Shell trở thành PID 1 và không chuyển tiếp SIGTERM cho JVM; dùng exec form `[\"java\", \"-jar\", ...]` để JVM là PID 1"
+      - "Vì Docker không hỗ trợ Java"
+      - "Vì container luôn bị lỗi bộ nhớ"
+    answer: [B]
+    explanation: "Shell form chạy qua `/bin/sh -c`, shell là PID 1 và JVM là tiến trình con. SIGTERM tới shell không được chuyển cho JVM nên shutdown hook không chạy, và container bị SIGKILL sau grace period. Exec form (hoặc `exec java ...` trong script, hoặc `tini`) khiến JVM nhận trực tiếp tín hiệu."
+  - id: ex09-31
+    topic: system-design
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các đặc điểm của hệ thống có khả năng mở rộng ngang tốt."
+    options:
+      - "Session lưu trong bộ nhớ từng máy"
+      - "Dữ liệu được phân mảnh"
+      - "Dịch vụ không trạng thái"
+      - "Phụ thuộc một máy duy nhất"
+    answer: [B, C]
+    explanation: "Stateless và sharding hỗ trợ scale-out."
+  - id: ex09-32
+    topic: system-design
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Hàng đợi ưu tiên phù hợp khi nào?"
+    options:
+      - "Tác vụ có mức khẩn cấp khác nhau"
+      - "Chỉ lưu"
+      - "Không cần thứ tự"
+      - "Mọi tác vụ như nhau"
+    answer: [A]
+    explanation: "Xử lý theo độ ưu tiên."
+  - id: ex09-33
+    topic: spring
+    level: advanced
+    type: single
+    must_know: false
+    question: "Nguyên nhân phổ biến của `LazyInitializationException`?"
+    options:
+      - "Thiếu bean"
+      - "Lỗi cú pháp"
+      - "Hết RAM"
+      - "Truy cập quan hệ lazy ngoài phiên Hibernate"
+    answer: [D]
+    explanation: "Dùng fetch join hoặc DTO."
+  - id: ex09-34
+    topic: security
+    level: intermediate
+    type: single
+    must_know: false
+    question: "HttpOnly cookie ngăn điều gì?"
+    options:
+      - "Gửi cookie"
+      - "Mã hoá"
+      - "JavaScript đọc cookie"
+      - "Hết hạn"
+    answer: [C]
+    explanation: "Giảm rủi ro đánh cắp qua XSS."
+  - id: ex09-35
+    topic: java
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Từ khoá `default` trong interface Java 8 cho phép gì?"
+    options:
+      - "Chặn kế thừa"
+      - "Tạo lớp"
+      - "Cung cấp cài đặt mặc định cho phương thức"
+      - "Tạo biến"
+    answer: [C]
+    explanation: "Giúp mở rộng interface không phá vỡ lớp cũ."
+  - id: ex09-36
+    topic: elasticsearch
+    level: basic
+    type: single
+    must_know: false
+    question: "Elasticsearch xây dựng trên thư viện nào?"
+    options:
+      - "Netty"
+      - "Spring"
+      - "Hibernate"
+      - "Apache Lucene"
+    answer: [D]
+    explanation: "Lucene cung cấp lập chỉ mục và tìm kiếm."
+  - id: ex09-37
+    topic: devops
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Liveness và readiness probe khác nhau thế nào?"
+    options:
+      - "Liveness nhận lưu lượng"
+      - "Readiness báo sẵn sàng nhận lưu lượng, liveness báo còn sống"
+      - "Giống nhau"
+      - "Readiness khởi động lại"
+    answer: [B]
+    explanation: "Hai mục đích khác nhau."
+  - id: ex09-38
+    topic: java
+    level: advanced
+    type: single
+    must_know: false
+    question: "GC pause lớn thường giải quyết bằng cách nào?"
+    options:
+      - "Giảm RAM"
+      - "Chọn collector và điều chỉnh heap phù hợp, ví dụ ZGC"
+      - "Tăng luồng"
+      - "Tắt GC"
+    answer: [B]
+    explanation: "Phân tích log GC trước."
+  - id: ex09-39
+    topic: aws
+    level: basic
+    type: single
+    must_know: false
+    question: "IAM dùng để làm gì?"
+    options:
+      - "Quản lý danh tính và quyền truy cập"
+      - "Lưu trữ"
+      - "Mạng"
+      - "Tính toán"
+    answer: [A]
+    explanation: "Kiểm soát ai làm được gì."
+  - id: ex09-40
+    topic: java
+    level: basic
+    type: single
+    must_know: true
+    source_quiz: qz-java-14
+    question: "Một thành viên của lớp khai báo **không có** access modifier (package-private) truy cập được từ đâu?"
+    options:
+      - "Mọi lớp ở mọi package"
+      - "Chỉ trong chính lớp đó"
+      - "Mọi lớp trong cùng package"
+      - "Cùng package và cả lớp con ở package khác"
+    answer: [C]
+    explanation: "Mặc định (package-private) cho phép truy cập từ mọi lớp cùng package, không phụ thuộc quan hệ kế thừa. `protected` mới mở thêm cho lớp con ở package khác (đáp án D mô tả `protected`). `private` giới hạn trong chính lớp, `public` mở cho tất cả."
+  - id: ex09-41
+    topic: design-pattern
+    level: advanced
+    type: single
+    must_know: false
+    question: "Mẫu Null Object dùng để làm gì?"
+    options:
+      - "Sao chép"
+      - "Bọc"
+      - "Thay `null` bằng đối tượng có hành vi mặc định"
+      - "Tạo null"
+    answer: [C]
+    explanation: "Tránh kiểm tra null rải rác."
+  - id: ex09-42
+    topic: kafka
+    level: advanced
+    type: single
+    must_know: false
+    question: "Kafka Streams là gì?"
+    options:
+      - "Công cụ giám sát"
+      - "Một broker"
+      - "Hệ quản trị DB"
+      - "Thư viện xử lý luồng chạy trong ứng dụng"
+    answer: [D]
+    explanation: "Không cần cụm xử lý riêng."
+  - id: ex09-43
+    topic: database
+    level: basic
+    type: single
+    must_know: true
+    question: "Lệnh nào xoá dòng khỏi bảng theo điều kiện?"
+    options:
+      - "`SELECT`"
+      - "`DROP TABLE`"
+      - "`DELETE ... WHERE`"
+      - "`CREATE`"
+    answer: [C]
+    explanation: "`DELETE` xoá dòng; `DROP` xoá cả bảng."
+  - id: ex09-44
+    topic: ai
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao cần chia nhỏ tác vụ cho agent?"
+    options:
+      - "Giảm lỗi và dễ kiểm soát từng bước"
+      - "Không cần"
+      - "Giảm bảo mật"
+      - "Tăng token"
+    answer: [A]
+    explanation: "Phân rã mục tiêu lớn."
+  - id: ex09-45
+    topic: database
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`DISTINCT` làm gì?"
+    options:
+      - "Nối bảng"
+      - "Loại các dòng kết quả trùng"
+      - "Sắp xếp"
+      - "Đếm"
+    answer: [B]
+    explanation: "Áp dụng lên toàn bộ dòng chọn."
+  - id: ex09-46
+    topic: spring
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Cách đọc biến môi trường vào bean?"
+    options:
+      - "`@Entity`"
+      - "`@Table`"
+      - "`System.exit`"
+      - "`@Value(\"${...}\")` hoặc `@ConfigurationProperties`"
+    answer: [D]
+    explanation: "Spring Boot ánh xạ thuộc tính."
+  - id: ex09-47
+    topic: redis
+    level: advanced
+    type: single
+    must_know: false
+    question: "Tại sao nên đặt `maxmemory`?"
+    options:
+      - "Giảm CPU"
+      - "Tránh dùng hết RAM máy chủ"
+      - "Mã hoá"
+      - "Tăng tốc"
+    answer: [B]
+    explanation: "Kết hợp chính sách eviction."
+  - id: ex09-48
+    topic: security
+    level: basic
+    type: single
+    must_know: false
+    question: "Tường lửa dùng để làm gì?"
+    options:
+      - "Tăng tốc"
+      - "Biên dịch"
+      - "Lọc lưu lượng mạng theo quy tắc"
+      - "Lưu mật khẩu"
+    answer: [C]
+    explanation: "Chặn lưu lượng không mong muốn."
+  - id: ex09-49
+    topic: aws
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Elastic Beanstalk là gì?"
+    options:
+      - "DNS"
+      - "Hàng đợi"
+      - "Nền tảng triển khai ứng dụng được quản lý"
+      - "Cơ sở dữ liệu"
+    answer: [C]
+    explanation: "Tự động hoá hạ tầng."
+  - id: ex09-50
+    topic: system-design
+    level: advanced
+    type: single
+    must_know: false
+    question: "Gossip protocol dùng để làm gì?"
+    options:
+      - "Lan truyền thông tin trạng thái giữa các nút"
+      - "Mã hoá"
+      - "Nén"
+      - "Sao lưu"
+    answer: [A]
+    explanation: "Dùng trong Cassandra."

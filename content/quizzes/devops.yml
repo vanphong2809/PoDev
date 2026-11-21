@@ -1,0 +1,855 @@
+topic: devops
+quizzes:
+  # ============================================================ CƠ BẢN (14)
+  - id: qz-devops-01
+    type: single
+    subtopic: "Nền tảng"
+    level: basic
+    tags: [devops, culture, delivery]
+    question: |
+      DevOps là gì?
+    options:
+      - "Văn hoá và tập thực hành giúp đội phát triển và vận hành cùng chịu trách nhiệm đưa thay đổi lên production nhanh và an toàn (CI, CD, hạ tầng bằng code, observability, học từ sự cố)"
+      - "Một chức danh dành riêng cho nhóm vận hành"
+      - "Một công cụ duy nhất cài vào server"
+      - "Một ngôn ngữ lập trình"
+    answer: [A]
+    explanation: |
+      DevOps thay mô hình "dev viết xong ném qua tường cho ops" bằng đội sở hữu service từ code tới production. Nó gồm tự động hoá (CI/CD, IaC), phản hồi nhanh (monitoring, cảnh báo) và học liên tục (postmortem không đổ lỗi). Đổi tên đội vận hành thành "đội DevOps" mà quy trình không đổi thì chưa phải DevOps.
+    article: art-devops-fundamentals
+
+  - id: qz-devops-02
+    type: single
+    subtopic: "Nền tảng"
+    level: basic
+    tags: [dora, metrics, delivery-performance]
+    question: |
+      Chỉ số nào sau đây **không** thuộc bốn chỉ số DORA?
+    options:
+      - "Thời gian từ commit tới production (lead time for changes)"
+      - "Tần suất deploy (deployment frequency)"
+      - "Số dòng code lập trình viên viết mỗi ngày"
+      - "Tỉ lệ thay đổi gây lỗi (change failure rate) và thời gian khôi phục (time to restore)"
+    answer: [C]
+    explanation: |
+      Bốn chỉ số DORA đo hiệu quả giao phần mềm: tần suất deploy, lead time, change failure rate và time to restore. Hai chỉ số đầu thuộc nhóm tốc độ, hai chỉ số sau thuộc nhóm ổn định. Số dòng code là chỉ số hoạt động dễ bị bóp méo, không phản ánh giá trị hay chất lượng.
+    article: art-devops-fundamentals
+
+  - id: qz-devops-03
+    type: single
+    subtopic: "Nền tảng"
+    level: basic
+    tags: [continuous-delivery, continuous-deployment, ci]
+    question: |
+      Continuous delivery khác continuous deployment ở điểm nào?
+    options:
+      - "Continuous delivery không cần test tự động"
+      - "Hai khái niệm giống hệt nhau"
+      - "Continuous deployment cần người bấm nút còn delivery thì tự động"
+      - "Continuous delivery: mọi thay đổi qua CI đều sẵn sàng deploy, bước lên production do người quyết định; continuous deployment: bước đó cũng tự động"
+    answer: [D]
+    explanation: |
+      Cả hai đều có pipeline tự động tới staging. Delivery giữ một cổng thủ công (thời điểm phát hành là quyết định kinh doanh); deployment bỏ cổng đó và đòi hỏi test, canary, rollback tự động rất tốt. Nhiều tổ chức dùng delivery cho service quan trọng và deployment cho service ít rủi ro.
+    article: art-devops-fundamentals
+
+  - id: qz-devops-04
+    type: single
+    subtopic: "Nền tảng"
+    level: basic
+    tags: [twelve-factor, configuration, environment]
+    question: |
+      Theo 12-factor app, cấu hình khác nhau giữa các môi trường (URL database, mật khẩu) nên lưu ở đâu?
+    options:
+      - "Trong code hoặc trong image"
+      - "Trong môi trường chạy (biến môi trường hoặc file gắn vào), tách khỏi code để cùng một image chạy ở mọi môi trường"
+      - "Trong file `.java` mỗi môi trường một bản"
+      - "Trong tên của container"
+    answer: [B]
+    explanation: |
+      Cấu hình nằm ngoài artifact giúp build một lần, chạy nhiều nơi và không đưa bí mật vào Git hay image. Trên Kubernetes: ConfigMap và Secret (hoặc secret manager). Các nguyên tắc liên quan: process không trạng thái, log ra stdout, khởi động nhanh và dừng sạch.
+    article: art-devops-fundamentals
+
+  - id: qz-devops-05
+    type: single
+    subtopic: "Docker"
+    level: basic
+    tags: [container, namespace, cgroup]
+    question: |
+      Container khác máy ảo ở điểm cốt lõi nào?
+    options:
+      - "Container là tiến trình dùng chung kernel của host, được cô lập bằng namespace và giới hạn tài nguyên bằng cgroup; máy ảo có kernel riêng trên phần cứng ảo hoá"
+      - "Container có kernel riêng mỗi cái"
+      - "Container luôn chậm hơn máy ảo"
+      - "Container cần hypervisor để chạy"
+    answer: [A]
+    explanation: |
+      Namespace quyết định tiến trình **thấy gì** (PID, mạng, filesystem riêng), cgroup quyết định **dùng được bao nhiêu** (CPU, bộ nhớ). Vì dùng chung kernel nên container nhẹ và khởi động trong giây, nhưng cô lập yếu hơn VM; code không tin cậy cần sandbox mạnh hơn (gVisor, Kata, VM).
+    article: art-docker-fundamentals
+
+  - id: qz-devops-06
+    type: single
+    subtopic: "Docker"
+    level: basic
+    tags: [dockerfile, build-cache, layer]
+    question: |
+      Để tận dụng cache khi build image, nên sắp xếp lệnh trong Dockerfile thế nào?
+    options:
+      - "Đặt mã nguồn (hay đổi) lên đầu, cài phụ thuộc ở cuối"
+      - "Thứ tự không ảnh hưởng gì"
+      - "Đặt lệnh ít thay đổi (cài phụ thuộc) lên trước, mã nguồn hay đổi ở sau"
+      - "Mỗi lệnh phải tách thành một file riêng"
+    answer: [C]
+    explanation: |
+      Docker cache từng layer: lệnh và đầu vào không đổi thì dùng lại; một lệnh trượt cache thì mọi lệnh sau đều build lại. Vì vậy copy `pom.xml` và tải phụ thuộc trước, copy mã nguồn sau: đổi code chỉ build lại phần cuối. Thêm `.dockerignore` để context nhỏ và không làm trượt cache.
+    article: art-docker-fundamentals
+
+  - id: qz-devops-07
+    type: multiple
+    subtopic: "Docker"
+    level: basic
+    tags: [image-layers, volume, container-lifecycle]
+    question: |
+      Phát biểu nào sau đây về image, container và volume là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Container có thêm một layer ghi được trên các layer của image"
+      - "Dữ liệu trong layer ghi được của container vẫn còn sau khi container bị xoá"
+      - "Volume bị xoá cùng container khi container dừng"
+      - "Image gồm các layer chỉ đọc xếp chồng"
+    answer: [A, D]
+    explanation: |
+      Dữ liệu ghi trong layer của container biến mất khi container bị xoá nên dữ liệu cần giữ (database dev) phải đặt ở **volume** hoặc bind mount, có vòng đời tách khỏi container. Image bất biến và dùng chung được giữa nhiều container.
+    article: art-docker-fundamentals
+
+  - id: qz-devops-08
+    type: single
+    subtopic: "Linux & mạng"
+    level: basic
+    tags: [sigterm, sigkill, signals]
+    question: |
+      Tín hiệu nào sau đây không thể bị tiến trình bắt hoặc bỏ qua?
+    options:
+      - "SIGKILL"
+      - "SIGINT"
+      - "SIGHUP"
+      - "SIGTERM"
+    answer: [D]
+    explanation: |
+      SIGTERM là yêu cầu dừng lịch sự: tiến trình bắt được để dọn dẹp (đóng kết nối, làm nốt việc). SIGKILL kết thúc ngay và không thể bắt. Docker và Kubernetes gửi SIGTERM, chờ hết thời gian chờ rồi mới gửi SIGKILL (exit code 137).
+    article: art-linux-network-basics
+
+  - id: qz-devops-09
+    type: single
+    subtopic: "Linux & mạng"
+    level: basic
+    tags: [pid-1, exec-form, graceful-shutdown]
+    question: |
+      Vì sao ứng dụng Java trong container không dừng sạch khi Dockerfile dùng `ENTRYPOINT java -jar app.jar` (shell form)?
+    options:
+      - "Vì Java không xử lý được tín hiệu"
+      - "Shell trở thành PID 1 và không chuyển tiếp SIGTERM cho JVM; dùng exec form `[\"java\", \"-jar\", ...]` để JVM là PID 1"
+      - "Vì Docker không hỗ trợ Java"
+      - "Vì container luôn bị lỗi bộ nhớ"
+    answer: [B]
+    explanation: |
+      Shell form chạy qua `/bin/sh -c`, shell là PID 1 và JVM là tiến trình con. SIGTERM tới shell không được chuyển cho JVM nên shutdown hook không chạy, và container bị SIGKILL sau grace period. Exec form (hoặc `exec java ...` trong script, hoặc `tini`) khiến JVM nhận trực tiếp tín hiệu.
+    article: art-linux-network-basics
+
+  - id: qz-devops-10
+    type: single
+    subtopic: "Linux & mạng"
+    level: basic
+    tags: [connection-refused, tcp, troubleshooting]
+    question: |
+      Lỗi "connection refused" khi kết nối tới một dịch vụ cho biết điều gì?
+    options:
+      - "Đã tới được máy đích nhưng không có tiến trình nào lắng nghe cổng đó (hoặc nó lắng nghe sai địa chỉ)"
+      - "Gói tin bị mất giữa đường do firewall"
+      - "DNS không phân giải được tên"
+      - "Chứng chỉ TLS hết hạn"
+    answer: [A]
+    explanation: |
+      `refused` trả về ngay vì máy đích chủ động từ chối. Mất gói do firewall hoặc security group thường biểu hiện là **timeout** (không có phản hồi). Lỗi phân giải tên là `UnknownHost`, lỗi chứng chỉ xuất hiện ở bước TLS sau khi TCP đã thông.
+    article: art-linux-network-basics
+
+  - id: qz-devops-11
+    type: single
+    subtopic: "Linux & mạng"
+    level: basic
+    tags: [file-descriptor, ulimit, leak]
+    question: |
+      Ứng dụng báo "too many open files". Bước xử lý đầu tiên hợp lý nhất?
+    options:
+      - "Kiểm tra descriptor đang mở (`ls /proc/<pid>/fd`, `lsof`, `ss`) để tìm rò rỉ kết nối hoặc file không đóng, rồi mới điều chỉnh giới hạn nếu tải thật cần"
+      - "Khởi động lại máy"
+      - "Nâng `ulimit` lên thật lớn rồi coi như xong"
+      - "Xoá toàn bộ file log"
+    answer: [C]
+    explanation: |
+      Mỗi socket và file mở là một file descriptor. Nhiều `CLOSE_WAIT` trong `ss` cho thấy ứng dụng không đóng kết nối mà phía kia đã đóng (rò rỉ trong code). Nâng giới hạn chỉ che giấu rò rỉ. Theo dõi metric descriptor đang mở so với tối đa để cảnh báo sớm.
+    article: art-linux-network-basics
+
+  - id: qz-devops-12
+    type: multiple
+    subtopic: "Linux & mạng"
+    level: basic
+    tags: [dig, ss, curl, network-tools]
+    question: |
+      Phát biểu nào sau đây về công cụ chẩn đoán mạng là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "`ping` thành công luôn đủ để kết luận cổng ứng dụng đang hoạt động"
+      - "`ss -tlnp` cho biết cổng nào đang lắng nghe và tiến trình nào giữ"
+      - "`dig` giúp kiểm tra việc phân giải DNS"
+      - "`curl` chỉ kiểm tra được ping ICMP, không xem được HTTP hay TLS"
+    answer: [B, C]
+    explanation: |
+      `curl -v` cho thấy chi tiết kết nối, TLS và HTTP. `ping` dùng ICMP, không chứng minh một cổng TCP cụ thể mở hay ứng dụng phản hồi đúng; nên kiểm tra theo từng chặng: DNS, TCP (`nc -vz`), TLS (`openssl s_client`), HTTP (`curl`).
+    article: art-linux-network-basics
+
+  - id: qz-devops-13
+    type: multiple
+    subtopic: "Nền tảng"
+    level: basic
+    tags: [ci, immutable-artifact, trunk-based]
+    question: |
+      Phát biểu nào sau đây về CI/CD là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Continuous deployment không cần test tự động"
+      - "CI nghĩa là tích hợp thay đổi nhỏ thường xuyên vào nhánh chính, mỗi thay đổi được build và test tự động"
+      - "Nhánh tính năng sống nhiều tuần rất phù hợp với CI"
+      - "Build một lần và promote cùng artifact qua các môi trường là thực hành tốt"
+    answer: [B, D]
+    explanation: |
+      Build lại ở mỗi môi trường có thể cho kết quả khác (phụ thuộc trôi, base image đổi) nên thứ chạy production không phải thứ đã test ở staging. Nhánh sống lâu gây xung đột lớn và phản hồi tích hợp muộn, ngược với tinh thần CI; thay vào đó dùng nhánh ngắn và feature flag.
+    article: art-devops-fundamentals
+
+  - id: qz-devops-14
+    type: multiple
+    subtopic: "Nền tảng"
+    level: basic
+    tags: [infrastructure-as-code, postmortem, culture]
+    question: |
+      Phát biểu nào sau đây về thực hành DevOps là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Postmortem không đổ lỗi giúp tìm cách cải tiến hệ thống thay vì tìm người phải chịu trách nhiệm"
+      - "Chỉ số DORA dùng để xếp hạng hiệu suất từng cá nhân"
+      - "DevOps chỉ có nghĩa là đổi tên đội vận hành"
+      - "Hạ tầng bằng code giúp tái tạo môi trường và review thay đổi như review code"
+    answer: [A, D]
+    explanation: |
+      Chỉ số DORA đo hệ thống giao phần mềm của một đội để cải tiến, không dùng chấm điểm cá nhân (sẽ bị bóp méo). DevOps là thay đổi cách làm việc và công cụ, không phải đổi nhãn đội.
+    article: art-devops-fundamentals
+
+  # ====================================================== TRUNG CẤP (16)
+  - id: qz-devops-15
+    type: single
+    subtopic: "Docker"
+    level: intermediate
+    tags: [multi-stage-build, jre, image-size]
+    question: |
+      Lợi ích chính của multi-stage build cho ứng dụng Spring Boot là gì?
+    options:
+      - "Tự động mã hoá image"
+      - "Tăng số lượng layer"
+      - "Cho phép chạy container không cần kernel"
+      - "Giai đoạn build dùng JDK và Maven, giai đoạn chạy chỉ chứa JRE và artifact, nên image nhỏ hơn và ít bề mặt tấn công"
+    answer: [D]
+    explanation: |
+      Công cụ build (Maven, JDK, mã nguồn, cache) không cần ở runtime. Multi-stage `COPY --from=build` chỉ mang artifact cần thiết sang image cuối, giảm kích thước (kéo nhanh hơn) và giảm số gói có thể có lỗ hổng. Kết hợp base JRE hoặc distroless, user không root, ghim phiên bản.
+    article: art-docker-java-images
+
+  - id: qz-devops-16
+    type: single
+    subtopic: "Docker"
+    level: intermediate
+    tags: [layered-jar, spring-boot, build-cache]
+    question: |
+      Layered jar của Spring Boot giúp ích gì khi đóng gói image?
+    options:
+      - "Làm jar nhỏ đi hàng trăm lần"
+      - "Tách jar thành các layer (phụ thuộc, loader, application...) để thay đổi code chỉ phải build và đẩy layer nhỏ chứa code, còn layer phụ thuộc được cache"
+      - "Thay thế hoàn toàn Dockerfile"
+      - "Giúp JVM nhanh gấp đôi"
+    answer: [B]
+    explanation: |
+      Phụ thuộc ít đổi (hàng chục MB) nằm ở layer riêng nên được cache và không phải đẩy lại mỗi lần; layer `application` chỉ vài trăm KB. Tăng tốc build, đẩy và kéo image khi deploy. Buildpacks và Jib cũng tự tách layer.
+    article: art-docker-java-images
+
+  - id: qz-devops-17
+    type: single
+    subtopic: "Docker"
+    level: intermediate
+    tags: [oomkilled, exit-137, jvm-memory]
+    question: |
+      Pod Java bị `OOMKilled` dù heap chỉ dùng khoảng 60% mức tối đa. Nguyên nhân thường gặp?
+    options:
+      - "Tổng bộ nhớ của tiến trình (heap cộng metaspace, thread stack, direct buffer, code cache) vượt limit của container; kernel giết tiến trình (exit 137) mà không có `OutOfMemoryError`"
+      - "JVM ném `OutOfMemoryError` rồi thoát"
+      - "Heap luôn đầy"
+      - "Kubernetes lỗi"
+    answer: [A]
+    explanation: |
+      Limit bộ nhớ áp lên **toàn bộ tiến trình**, không chỉ heap. Cách điều tra: so `container_memory_working_set_bytes` với limit, dùng Native Memory Tracking (`jcmd VM.native_memory`) để đo phần ngoài heap. Cách giảm: hạ `MaxRAMPercentage`, giới hạn số luồng, tăng limit có lý do.
+    article: art-docker-java-images
+
+  - id: qz-devops-18
+    type: single
+    subtopic: "Docker"
+    level: intermediate
+    tags: [maxrampercentage, jvm-container, heap-sizing]
+    question: |
+      Vì sao nên đặt heap bằng `-XX:MaxRAMPercentage` (thường 60 đến 75) thay vì `-Xmx` cố định trong image?
+    options:
+      - "Vì phần trăm làm JVM chạy nhanh hơn"
+      - "Vì `-Xmx` bị cấm"
+      - "`MaxRAMPercentage` tính heap theo giới hạn bộ nhớ của container nên cùng một image chạy với limit khác nhau vẫn hợp lý, và chừa chỗ cho bộ nhớ ngoài heap"
+      - "Vì heap không được vượt 1 GB"
+    answer: [C]
+    explanation: |
+      JVM hiện đại nhận giới hạn cgroup. Mặc định `MaxRAMPercentage` là 25% (thường quá nhỏ); đặt 60 đến 75% theo đo đạc để vẫn còn khoảng trống cho metaspace, luồng, direct buffer. `-Xmx` cứng gắn image với một kích thước limit và dễ vượt limit khi đổi cấu hình.
+    article: art-docker-java-images
+
+  - id: qz-devops-19
+    type: single
+    subtopic: "Kubernetes"
+    level: intermediate
+    tags: [reconcile-loop, desired-state, controller]
+    question: |
+      Vòng reconcile trong Kubernetes là gì?
+    options:
+      - "Một loại Service"
+      - "Một lệnh chạy một lần lúc cài đặt"
+      - "Một công cụ sao lưu"
+      - "Mỗi controller liên tục so sánh trạng thái mong muốn (spec) với trạng thái thực tế và hành động để thu hẹp khoảng cách, nhờ đó hệ thống tự phục hồi"
+    answer: [D]
+    explanation: |
+      Bạn khai báo "cần 3 replica"; ReplicaSet controller thấy chỉ có 2 thì tạo thêm, thấy 4 thì xoá bớt. Pod chết hay node mất thì controller tạo lại. Mọi thành phần chỉ nói chuyện qua API server bằng cơ chế watch, và hành động phải idempotent.
+    article: art-kubernetes-fundamentals
+
+  - id: qz-devops-20
+    type: single
+    subtopic: "Kubernetes"
+    level: intermediate
+    tags: [service, endpointslice, label-selector]
+    question: |
+      Service của Kubernetes chọn Pod nhận traffic bằng cách nào?
+    options:
+      - "Theo tên file YAML"
+      - "Theo label selector; chỉ các Pod khớp và đang Ready mới có trong EndpointSlice, kube-proxy chuyển traffic từ IP của Service tới một trong số đó"
+      - "Ngẫu nhiên trên mọi Pod của cluster, kể cả Pod chưa sẵn sàng"
+      - "Theo thứ tự bảng chữ cái của Pod"
+    answer: [B]
+    explanation: |
+      Liên kết giữa Service và Pod hoàn toàn qua label và selector: gõ sai label thì Service không có endpoint. Pod không Ready (readiness lỗi) bị gỡ khỏi EndpointSlice nên không nhận traffic. kube-proxy cân bằng theo kết nối, nên client giữ kết nối dài (gRPC) có thể dính một Pod.
+    article: art-kubernetes-fundamentals
+
+  - id: qz-devops-21
+    type: multiple
+    subtopic: "Kubernetes"
+    level: intermediate
+    tags: [liveness, readiness, startup-probe]
+    question: |
+      Phát biểu nào sau đây về probe của Kubernetes là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Readiness lỗi thì Pod bị gỡ khỏi Service nhưng không bị khởi động lại"
+      - "Liveness lỗi thì container bị khởi động lại"
+      - "Startup probe hoãn liveness và readiness cho tới khi ứng dụng khởi động xong"
+      - "Liveness nên kiểm tra cả database để phát hiện sự cố sớm"
+    answer: [A, B, C]
+    explanation: |
+      Liveness phụ thuộc database làm mọi Pod restart cùng lúc khi database chậm (khuếch đại sự cố). Liveness chỉ kiểm tra trạng thái nội tại của tiến trình; phụ thuộc bắt buộc đặt ở readiness. Startup probe cho ngân sách khởi động mà không cần `initialDelaySeconds` lớn.
+    article: art-kubernetes-config-probes-resources
+
+  - id: qz-devops-22
+    type: single
+    subtopic: "Kubernetes"
+    level: intermediate
+    tags: [liveness-probe, restart-cascade, spring-actuator]
+    question: |
+      Liveness probe gọi `/actuator/health` có kiểm tra database. Khi database chậm điều gì có thể xảy ra?
+    options:
+      - "Liveness của mọi Pod lỗi cùng lúc nên kubelet restart tất cả, Pod khởi động lại càng dội kết nối vào database: sập dây chuyền; nên dùng `/actuator/health/liveness` chỉ kiểm tra nội tại"
+      - "Chỉ một Pod bị restart"
+      - "Không có gì xảy ra"
+      - "Database tự nhanh hơn"
+    answer: [A]
+    explanation: |
+      Đây là mẫu "khuếch đại do đồng loạt" cộng "vòng phản hồi dương": cấu hình giống nhau ở mọi replica nên chúng hỏng cùng lúc, và cơ chế tự phục hồi làm tệ hơn. Spring Boot có nhóm health `liveness` và `readiness` riêng; readiness mới nên chứa phụ thuộc bắt buộc.
+    article: art-kubernetes-config-probes-resources
+
+  - id: qz-devops-23
+    type: single
+    subtopic: "Kubernetes"
+    level: intermediate
+    tags: [requests, limits, scheduler]
+    question: |
+      Scheduler của Kubernetes dựa vào đâu để xếp Pod lên node?
+    options:
+      - "Tổng requests của các Pod đã có trên node so với allocatable, không dựa vào mức dùng thực tế"
+      - "Tên của Pod"
+      - "Mức dùng CPU thật hiện tại của node"
+      - "Số lượng log"
+    answer: [C]
+    explanation: |
+      Node có tổng requests bằng allocatable là "đầy" dù CPU thật chỉ 20%. Pod không đặt requests được coi như cần 0 nên bị dồn quá nhiều lên một node (BestEffort). Requests CPU còn quyết định tỉ lệ chia CPU khi tranh chấp. Vì vậy requests phải theo đo đạc, không cảm tính.
+    article: art-kubernetes-config-probes-resources
+
+  - id: qz-devops-24
+    type: single
+    subtopic: "Kubernetes"
+    level: intermediate
+    tags: [cpu-throttling, cpu-limit, latency]
+    question: |
+      Service Java đặt `limits.cpu: 500m` có p99 tăng vọt lúc cao điểm dù CPU trung bình chỉ 40%. Nguyên nhân?
+    options:
+      - "Kubernetes tự giảm số replica"
+      - "Mạng bị lỗi"
+      - "Database hỏng"
+      - "Quota CFS tính trên tổng các luồng: JVM nhiều luồng tiêu hết quota sớm trong chu kỳ 100 ms rồi bị dừng (throttle), request bị treo; cần xem tỉ lệ chu kỳ bị throttle"
+    answer: [D]
+    explanation: |
+      CPU trung bình che giấu việc bị throttle từng đợt. Metric: `container_cpu_cfs_throttled_periods_total / container_cpu_cfs_periods_total`. Nhiều đội không đặt CPU limit cho service nhạy độ trễ, chỉ đặt requests theo p95 và theo dõi throttling nếu có limit.
+    article: art-kubernetes-config-probes-resources
+
+  - id: qz-devops-25
+    type: multiple
+    subtopic: "Kubernetes"
+    level: intermediate
+    tags: [configmap, secret, rollout, config-hash]
+    question: |
+      Phát biểu nào sau đây về ConfigMap và Secret là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Biến môi trường lấy từ ConfigMap chỉ được đọc một lần lúc container khởi động"
+      - "Cấu hình đưa vào dạng file qua volume được cập nhật sau một khoảng trễ (không áp dụng với `subPath`)"
+      - "Secret mặc định đã được mã hoá an toàn, ai đọc được namespace cũng không xem được nội dung"
+      - "Sửa ConfigMap luôn tự động khởi động lại các Pod đang dùng nó"
+    answer: [A, B]
+    explanation: |
+      Muốn đổi cấu hình có hiệu lực cần rollout Pod; gắn hash nội dung cấu hình vào template (Helm checksum, Kustomize generator) để thay đổi cấu hình tự kích hoạt rollout có kiểm soát. Secret chỉ là base64 trong etcd: cần mã hoá etcd, RBAC chặt và tốt nhất là đồng bộ từ secret manager.
+    article: art-kubernetes-config-probes-resources
+
+  - id: qz-devops-26
+    type: single
+    subtopic: "CI/CD"
+    level: intermediate
+    tags: [gitops, argocd, pull-based]
+    question: |
+      GitOps với Argo CD khác việc để CI chạy `kubectl apply` thế nào?
+    options:
+      - "CI giữ kubeconfig admin để đẩy vào cluster"
+      - "Trạng thái mong muốn nằm trong Git; Argo CD chạy trong cluster kéo về và đồng bộ, tự sửa drift; CI chỉ cần quyền ghi repo cấu hình chứ không cần quyền vào cluster"
+      - "Argo CD không dùng Git"
+      - "Không có sự khác biệt nào"
+    answer: [B]
+    explanation: |
+      Mô hình pull: lịch sử deploy là lịch sử Git (ai, khi nào, ai duyệt), rollback là `git revert`, thay đổi tay bằng `kubectl edit` bị ghi đè (selfHeal). Quyền production gói gọn ở quyền merge vào nhánh cấu hình, thay vì credential cluster lưu trong CI.
+    article: art-cicd-pipeline
+
+  - id: qz-devops-27
+    type: single
+    subtopic: "CI/CD"
+    level: intermediate
+    tags: [expand-contract, schema-migration, rolling-update]
+    question: |
+      Vì sao đổi tên một cột database trong cùng release với code gây lỗi khi rolling update?
+    options:
+      - "Trong lúc rolling update, phiên bản cũ và mới chạy song song trên cùng database, nên migration phải tương thích với cả hai; đổi tên trong một bước làm Pod cũ lỗi vì cột cũ đã mất"
+      - "Vì database không hỗ trợ đổi tên cột"
+      - "Vì rolling update xoá database"
+      - "Vì Kubernetes chặn migration"
+    answer: [A]
+    explanation: |
+      Cách đúng là expand and contract: thêm cột mới, deploy code ghi cả hai, backfill theo lô, chuyển đọc sang cột mới, ngừng ghi cột cũ, cuối cùng xoá cột cũ ở release sau. Mỗi bước tương thích với bước trước nên rollback một bước luôn an toàn. Chạy migration một lần (Job PreSync) thay vì mỗi Pod tự chạy.
+    article: art-cicd-pipeline
+
+  - id: qz-devops-28
+    type: multiple
+    subtopic: "CI/CD"
+    level: intermediate
+    tags: [pipeline, oidc, cache, flaky-tests]
+    question: |
+      Phát biểu nào sau đây về thiết kế pipeline CI/CD là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Dùng OIDC để lấy credential tạm thời thay cho khoá dài hạn lưu trong CI"
+      - "Với test chập chờn, cứ bấm chạy lại cho tới khi xanh là đủ"
+      - "Dùng pull request nhỏ và nhánh sống ngắn để phản hồi tích hợp nhanh"
+      - "Không cần cache phụ thuộc vì pipeline luôn nhanh"
+    answer: [A, C]
+    explanation: |
+      Cache phụ thuộc Maven/Gradle và layer Docker thường cắt pipeline từ hàng chục phút xuống dưới 10 phút. Test chập chờn nên được cách ly khỏi pipeline chính, có chủ và hạn sửa, vì bấm chạy lại dạy cả đội phớt lờ màu đỏ. OIDC cho phép giới hạn role theo repo, nhánh, môi trường.
+    article: art-cicd-pipeline
+
+  - id: qz-devops-29
+    type: single
+    subtopic: "Deploy"
+    level: intermediate
+    tags: [canary, analysis, auto-rollback]
+    question: |
+      Canary release khác rolling update ở điểm quan trọng nào?
+    options:
+      - "Rolling update luôn tự rollback khi lỗi nghiệp vụ"
+      - "Canary chuyển 100% traffic ngay lập tức"
+      - "Canary đưa một phần nhỏ traffic (5%, 25%...) tới bản mới và phân tích số liệu (lỗi, độ trễ, chỉ số nghiệp vụ) để tăng dần hoặc tự rollback; rolling update chỉ kiểm tra Pod mới Ready"
+      - "Hai kiểu giống nhau"
+    answer: [C]
+    explanation: |
+      Rolling update chỉ bắt lỗi **khởi động** (readiness); lỗi nghiệp vụ (tính sai phí) vẫn lên 100% Pod. Canary thu nhỏ phạm vi lỗi nhờ phân tích tự động. Cần đủ traffic, metric tách theo phiên bản và chỉ số nghiệp vụ; công cụ như Argo Rollouts và Flagger.
+    article: art-deployment-strategies
+
+  - id: qz-devops-30
+    type: multiple
+    subtopic: "Deploy"
+    level: intermediate
+    tags: [rolling-update, feature-flag, blue-green]
+    question: |
+      Phát biểu nào sau đây về chiến lược deploy là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Rolling update chỉ an toàn khi có readiness probe đúng"
+      - "Blue-green cần chạy gấp đôi tài nguyên trong lúc chuyển"
+      - "Rolling update tự động rollback khi bản mới có lỗi nghiệp vụ nhưng Pod vẫn Ready"
+      - "Feature flag tách việc đưa code lên (deploy) khỏi việc cho người dùng thấy tính năng (release)"
+    answer: [A, B, D]
+    explanation: |
+      Rollout kẹt (Pod mới không Ready) không tự rollback mà dừng ở `progressDeadlineSeconds`; lỗi nghiệp vụ không làm Pod chưa sẵn sàng nên rollout đi tới 100%. Rollback an toàn cần hai phiên bản liền kề tương thích về API, schema, sự kiện; nếu không, roll forward kèm tắt flag.
+    article: art-deployment-strategies
+
+  # ========================================================= NÂNG CAO (12)
+  - id: qz-devops-31
+    type: single
+    subtopic: "Zero downtime"
+    level: advanced
+    tags: [prestop, endpoint-removal, sigterm-race]
+    question: |
+      Vì sao deploy vẫn gây vài lỗi 502 dù đã có readiness probe, và cách sửa?
+    options:
+      - "Vì Kubernetes không hỗ trợ deploy"
+      - "Vì readiness probe làm deploy chậm"
+      - "Vì Pod bị xoá trước khi khởi tạo"
+      - "Khi Pod bị dừng, việc gỡ endpoint (lan tới kube-proxy, ingress, load balancer) và SIGTERM chạy song song nên có lúc request vẫn tới Pod đã đóng cổng; thêm `preStop` sleep để trì hoãn SIGTERM cho kịp lan truyền"
+    answer: [D]
+    explanation: |
+      Hai nhánh chạy đồng thời và không có thứ tự: một bên báo "Pod này sắp đi" tới mọi nơi định tuyến (mất vài giây), bên kia gửi SIGTERM. `preStop: sleep 5–10` cho nhánh mạng lợi thế xuất phát. Cùng với graceful shutdown của Spring Boot và grace period đủ lớn.
+    article: art-kubernetes-zero-downtime
+
+  - id: qz-devops-32
+    type: single
+    subtopic: "Zero downtime"
+    level: advanced
+    tags: [termination-grace-period, graceful-shutdown, budget]
+    question: |
+      `preStop` mất 10 giây và Spring Boot cần tối đa 30 giây để dừng êm. `terminationGracePeriodSeconds` nên đặt thế nào?
+    options:
+      - "30 giây là đủ"
+      - "Lớn hơn tổng hai khoảng đó, ví dụ 45 giây, vì grace period là một đồng hồ chung gồm cả preStop"
+      - "10 giây"
+      - "0 giây"
+    answer: [B]
+    explanation: |
+      Grace period tính từ lúc bắt đầu dừng, **bao gồm** thời gian `preStop`. Nếu đặt 30 giây thì sau preStop chỉ còn 20 giây cho ứng dụng, request dài bị SIGKILL cắt (exit 137). Công thức: grace period ≥ preStop + timeout shutdown + dự phòng. Request dài hơn ngân sách nên chuyển thành job bất đồng bộ.
+    article: art-kubernetes-zero-downtime
+
+  - id: qz-devops-33
+    type: single
+    subtopic: "Zero downtime"
+    level: advanced
+    tags: [poddisruptionbudget, eviction-api, drain]
+    question: |
+      PodDisruptionBudget (PDB) áp dụng cho trường hợp nào?
+    options:
+      - "Gián đoạn tự nguyên qua Eviction API (drain node, autoscaler); không áp dụng cho rolling update của Deployment, xoá Pod trực tiếp hay node chết"
+      - "Mọi gián đoạn, kể cả node chết"
+      - "Chỉ áp dụng cho rolling update"
+      - "Chỉ áp dụng cho lỗi mạng"
+    answer: [A]
+    explanation: |
+      Drain gọi Eviction API; nếu việc đuổi Pod làm số Pod sẵn sàng thấp hơn ngân sách, API trả 429 và drain chờ Pod thay thế Ready. Nên dùng `maxUnavailable: 1` hoặc phần trăm, không chặn tuyệt đối (drain treo), kèm topology spread để mất một node không mất hết Pod.
+    article: art-kubernetes-zero-downtime
+
+  - id: qz-devops-34
+    type: single
+    subtopic: "Autoscaling"
+    level: advanced
+    tags: [hpa, desired-replicas, algorithm]
+    question: |
+      HPA có 6 Pod, CPU trung bình 105% requests, mục tiêu 70%. Số replica HPA đề xuất theo công thức `ceil(current × metric / target)` là bao nhiêu?
+    options:
+      - "6"
+      - "7"
+      - "9"
+      - "12"
+    answer: [C]
+    explanation: |
+      6 × 105 / 70 = 9, nên HPA đề xuất 9 replica (nếu không bị `behavior` giới hạn tốc độ). Ngoài ra tolerance mặc định 10% bỏ qua chênh lệch nhỏ, và cửa sổ ổn định scale down mặc định 5 phút. CPU tính theo phần trăm của **requests** nên requests sai thì mọi con số sai theo.
+    article: art-kubernetes-autoscaling
+
+  - id: qz-devops-35
+    type: single
+    subtopic: "Autoscaling"
+    level: advanced
+    tags: [keda, kafka-lag, partition-limit]
+    question: |
+      Dùng KEDA scale consumer theo lag Kafka cho topic có 12 partition. Giới hạn quan trọng?
+    options:
+      - "Số consumer hữu ích trong một group không vượt số partition (consumer thứ 13 ngồi không), nên đặt `maxReplicaCount` theo số partition và sức chịu của phía sau"
+      - "Mỗi consumer cần 12 partition"
+      - "Không có giới hạn"
+      - "Có thể scale lên 100 consumer để nhanh hơn"
+    answer: [D]
+    explanation: |
+      Mỗi partition chỉ thuộc một consumer trong group. Mỗi lần thêm bớt Pod còn là một lần rebalance nên cần cooperative assignor và `cooldownPeriod`. Nếu điểm nghẽn là database, thêm consumer làm tệ hơn; trần replica phải tính cả sức chịu của database.
+    article: art-kubernetes-autoscaling
+
+  - id: qz-devops-36
+    type: multiple
+    subtopic: "Autoscaling"
+    level: advanced
+    tags: [jvm-warmup, hpa, overprovisioning]
+    question: |
+      Phát biểu nào sau đây về autoscaling cho ứng dụng JVM là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Bộ nhớ JVM là metric tốt để scale down vì heap giảm ngay khi tải giảm"
+      - "CPU tốn khi khởi động và JIT của Pod mới có thể làm HPA dao động"
+      - "Scale theo request mỗi giây giúp tránh nhiễu do chi phí khởi động"
+      - "Không bao giờ cần dung lượng dự phòng vì scale lên luôn tức thì"
+    answer: [B, C]
+    explanation: |
+      Heap JVM tăng tới mức tối đa và giữ nguyên nên bộ nhớ không giảm theo tải (HPA theo bộ nhớ không scale down). Chuỗi độ trễ (metric, HPA, chờ node, kéo image, khởi động, warm-up) có thể vài phút, nên đợt tăng nhanh cần overprovisioning (Pod ưu tiên thấp giữ chỗ) hoặc scale theo lịch.
+    article: art-kubernetes-autoscaling
+
+  - id: qz-devops-37
+    type: single
+    subtopic: "IaC"
+    level: advanced
+    tags: [terraform-state, remote-backend, state-lock]
+    question: |
+      State của Terraform dùng để làm gì và nên lưu thế nào?
+    options:
+      - "Lưu mật khẩu người dùng ứng dụng"
+      - "Ánh xạ tài nguyên trong code với đối tượng thật; nên lưu ở backend từ xa có mã hoá, versioning và khoá để chỉ một tiến trình ghi tại một thời điểm"
+      - "Lưu trên máy cá nhân của từng kỹ sư"
+      - "Chỉ để ghi log"
+    answer: [B]
+    explanation: |
+      State cho Terraform biết cái gì cần sửa hoặc xoá và chứa cả thuộc tính nhạy cảm, nên phải bảo vệ như bí mật. Hai người cùng apply không khoá có thể làm hỏng state. Chia state theo lớp (mạng, dữ liệu, cluster) và môi trường để plan nhanh và phạm vi lỗi nhỏ.
+    article: art-infrastructure-as-code
+
+  - id: qz-devops-38
+    type: single
+    subtopic: "IaC"
+    level: advanced
+    tags: [terraform-plan, forces-replacement, prevent-destroy]
+    question: |
+      Khi review `terraform plan`, dòng nào nguy hiểm nhất cần dừng lại kiểm tra?
+    options:
+      - "Dòng thay thế (`-/+`, `forces replacement`) trên tài nguyên có dữ liệu như database, vì Terraform sẽ xoá rồi tạo lại; chặn bằng `prevent_destroy` và `deletion_protection`"
+      - "Dòng thêm một tag mới"
+      - "Dòng đổi mô tả"
+      - "Dòng comment"
+    answer: [A]
+    explanation: |
+      Đổi một thuộc tính tưởng vô hại (như `identifier` của database) có thể buộc thay thế. Lưu plan bằng `-out`, review và apply đúng plan đã duyệt; tóm tắt plan nên liệt kê riêng các dòng xoá và thay thế. Dùng `moved` khi đổi địa chỉ trong code để Terraform không coi là tài nguyên mới.
+    article: art-infrastructure-as-code
+
+  - id: qz-devops-39
+    type: multiple
+    subtopic: "IaC"
+    level: advanced
+    tags: [helm, kustomize, manifests]
+    question: |
+      Phát biểu nào sau đây về Helm và Kustomize là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Kustomize có vòng lặp và điều kiện mạnh như template của Helm"
+      - "Helm không bao giờ dùng được cho phần mềm bên thứ ba"
+      - "Kustomize dùng base cộng overlay vá theo môi trường, không có template"
+      - "Helm dùng template với values và có khái niệm release để rollback"
+    answer: [C, D]
+    explanation: |
+      Thực tế hay phối hợp: Kustomize cho ứng dụng nội bộ (YAML thuần, diff dễ đọc), Helm cho phần mềm bên thứ ba và chart dùng chung. Cả hai render qua GitOps; CI nên render mọi môi trường, kiểm tra schema và chính sách rồi đăng diff đã render lên PR.
+    article: art-infrastructure-as-code
+
+  - id: qz-devops-40
+    type: single
+    subtopic: "Bảo mật"
+    level: advanced
+    tags: [workload-identity, serviceaccount, metadata-endpoint]
+    question: |
+      Cách tốt nhất để Pod gọi API của cloud (S3, SQS) mà không có khoá cố định?
+    options:
+      - "Workload identity: ServiceAccount của Pod được ánh xạ tới role riêng, đổi token lấy credential ngắn hạn; đồng thời chặn Pod truy cập metadata endpoint của node"
+      - "Dùng quyền của node cho mọi Pod"
+      - "Lưu access key trong Secret"
+      - "Đặt access key trong image"
+    answer: [C]
+    explanation: |
+      Dùng quyền node nghĩa là mọi Pod trên node chung quyền rộng; Pod bị chiếm gọi metadata endpoint lấy được credential của node. Workload identity (IRSA, EKS Pod Identity, GKE Workload Identity) cấp role riêng cho từng ServiceAccount với trust policy giới hạn đúng namespace và tên ServiceAccount.
+    article: art-kubernetes-security
+
+  - id: qz-devops-41
+    type: multiple
+    subtopic: "Bảo mật"
+    level: advanced
+    tags: [networkpolicy, pod-security, rbac, secret]
+    question: |
+      Phát biểu nào sau đây về bảo mật Kubernetes là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Base64 trong Secret là mã hoá an toàn"
+      - "Pod Security mức restricted yêu cầu chạy không root và cấm leo thang quyền"
+      - "Quyền `create pods` trong namespace tương đương quyền rất rộng vì có thể chạy Pod với bất kỳ ServiceAccount nào"
+      - "NetworkPolicy nên default-deny cả ingress lẫn egress và nhớ cho phép DNS"
+    answer: [B, C, D]
+    explanation: |
+      NetworkPolicy chỉ có tác dụng nếu CNI hỗ trợ (không báo lỗi khi không hỗ trợ). Base64 chỉ là encoding: cần mã hoá etcd bằng KMS, RBAC chặt trên `secrets` và External Secrets đồng bộ từ secret manager. Giả định một Pod đã bị chiếm và cắt từng hướng đi của kẻ tấn công.
+    article: art-kubernetes-security
+
+  - id: qz-devops-42
+    type: single
+    subtopic: "SRE"
+    level: advanced
+    tags: [slo, error-budget, availability]
+    question: |
+      SLO availability 99,9% trong cửa sổ 30 ngày tương ứng error budget khoảng bao nhiêu thời gian không đạt?
+    options:
+      - "Khoảng 43 phút"
+      - "Khoảng 7 giờ"
+      - "Khoảng 3 giờ"
+      - "Khoảng 4 phút"
+    answer: [D]
+    explanation: |
+      Error budget = 1 − SLO = 0,1% của 30 ngày ≈ 43 phút. Còn ngân sách thì deploy và thử nghiệm mạnh tay; hết ngân sách thì dồn sức cho độ tin cậy. Chính sách này phải được cả sản phẩm và kỹ thuật cùng ký để trở thành tiêu chí chung thay cho tranh cãi.
+    article: art-sre-slo-incident
+
+  # ======================================================= CHUYÊN GIA (8)
+  - id: qz-devops-43
+    type: single
+    subtopic: "SRE"
+    level: expert
+    tags: [burn-rate, error-budget, alerting]
+    question: |
+      Burn rate 14,4 duy trì trong 1 giờ với SLO 30 ngày nghĩa là đã tiêu bao nhiêu error budget?
+    options:
+      - "Khoảng 2%"
+      - "Khoảng 0,2%"
+      - "Khoảng 20%"
+      - "Toàn bộ 100%"
+    answer: [B]
+    explanation: |
+      Cửa sổ 30 ngày có 720 giờ; tiêu 14,4 lần tốc độ bình thường trong 1 giờ là 14,4/720 = 2% ngân sách. Giữ nguyên mức này thì hết ngân sách sau khoảng 2 ngày. Vì vậy mẫu cảnh báo nhanh là burn rate 14,4 ở cả cửa sổ 1 giờ và 5 phút.
+    article: art-sre-slo-incident
+
+  - id: qz-devops-44
+    type: multiple
+    subtopic: "SRE"
+    level: expert
+    tags: [burn-rate, multi-window, actionable-alerts]
+    question: |
+      Phát biểu nào sau đây về cảnh báo theo burn rate là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Mỗi cảnh báo page phải là thứ người trực có thể hành động ngay"
+      - "Cảnh báo theo CPU thay thế hoàn toàn được cảnh báo theo SLO"
+      - "Dùng hai cửa sổ: cửa sổ dài đảm bảo mức độ đáng kể, cửa sổ ngắn giúp cảnh báo tự tắt khi sự cố đã hết"
+      - "Ngưỡng tỉ lệ lỗi cố định luôn tốt hơn burn rate trong mọi trường hợp"
+    answer: [A, C]
+    explanation: |
+      Ngưỡng cố định "lỗi hơn 1% trong 5 phút" kêu với đợt lỗi ngắn vô hại và bỏ sót lỗi âm ỉ kéo dài. Burn rate gắn cảnh báo với hệ quả cho người dùng. Cảnh báo nguyên nhân (CPU, bộ nhớ) chuyển thành dashboard hoặc ticket, trừ khi nó dự báo một sự cố chắc chắn.
+    article: art-sre-slo-incident
+
+  - id: qz-devops-45
+    type: single
+    subtopic: "Sự cố"
+    level: expert
+    tags: [crashloopbackoff, last-state, previous-logs]
+    question: |
+      `CrashLoopBackOff` là gì và điều tra nguyên nhân bằng đâu?
+    options:
+      - "Trạng thái chờ giữa các lần container khởi động lại (thời gian chờ tăng dần); nguyên nhân nằm ở `lastState` của container (lý do, exit code) và `kubectl logs --previous`"
+      - "Một lỗi của ứng dụng cho biết cổng bị chiếm"
+      - "Một loại Service"
+      - "Pod đang được nâng cấp"
+    answer: [A]
+    explanation: |
+      Đây là hệ quả chứ không phải nguyên nhân. Exit 137 có thể do OOM hoặc hết grace period, exit 1 là lỗi ứng dụng. Giữ lại ít nhất một Pod lỗi (gỡ nhãn khỏi selector) thay vì xoá ngay để không mất bằng chứng, và điều tra theo tầng: ứng dụng, container, Pod và node, cluster.
+    article: art-kubernetes-production-incidents
+
+  - id: qz-devops-46
+    type: single
+    subtopic: "Sự cố"
+    level: expert
+    tags: [ndots, dns, coredns]
+    question: |
+      Vì sao mặc định `ndots: 5` của Pod có thể gây chậm khi gọi một API bên ngoài như `api.partner.com`?
+    options:
+      - "Vì `ndots` mã hoá tên miền"
+      - "Vì DNS không hỗ trợ tên miền ngoài"
+      - "Mỗi lần gọi bắt đầu bằng việc thử ghép với từng search domain của cluster trước, khiến một lần phân giải sinh khoảng 8 đến 10 truy vấn DNS (A và AAAA), và tranh chấp conntrack có thể làm mất gói gây timeout"
+      - "Vì Kubernetes chặn mọi tên miền ngoài"
+    answer: [C]
+    explanation: |
+      Tên có ít hơn 5 dấu chấm được coi là "tên tương đối" nên thử các search domain (`.svc.cluster.local`...) trước. Giảm bằng dấu chấm cuối tên miền, `dnsConfig` với `ndots` thấp cho service gọi ra ngoài, và NodeLocal DNSCache. Theo dõi độ trễ DNS và lỗi của CoreDNS.
+    article: art-kubernetes-production-incidents
+
+  - id: qz-devops-47
+    type: multiple
+    subtopic: "Sự cố"
+    level: expert
+    tags: [troubleshooting, ephemeral-container, layered-investigation]
+    question: |
+      Phát biểu nào sau đây về điều tra sự cố Kubernetes là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Nên giữ lại một Pod lỗi để điều tra thay vì xoá ngay, ví dụ gỡ nhãn khỏi selector"
+      - "Tăng limit bộ nhớ luôn là bản sửa cuối cùng cho OOMKilled"
+      - "`kubectl debug` với ephemeral container giúp điều tra Pod dùng image distroless không có shell"
+      - "Điều tra theo tầng: ứng dụng, container, Pod và node, cluster; luôn hỏi cái gì đã thay đổi"
+    answer: [A, C, D]
+    explanation: |
+      Tăng limit chỉ nên là biện pháp tạm; cần tìm nguyên nhân (rò rỉ, phần ngoài heap) bằng NMT hoặc heap dump. Dashboard chuẩn nên có restart theo lý do, bộ nhớ so với limit, throttling, DNS và kết nối database. Event mặc định chỉ giữ khoảng một giờ nên cần đẩy vào log tập trung.
+    article: art-kubernetes-production-incidents
+
+  - id: qz-devops-48
+    type: single
+    subtopic: "Sự cố"
+    level: expert
+    tags: [connection-budget, max-surge, database-connections]
+    question: |
+      Mỗi lần deploy service có 20 Pod, pool 20 kết nối mỗi Pod, `maxSurge: 50%`, database có `max_connections` 500 (các service khác dùng 150): xuất hiện lỗi `too many connections`. Nguyên nhân?
+    options:
+      - "Database bị hỏng"
+      - "Số kết nối tối đa lúc deploy là (20 + 10) × 20 = 600, cộng 150 của service khác vượt 500; cần tính ngân sách kết nối gồm cả surge, giảm pool, dùng proxy kết nối"
+      - "Kubernetes giới hạn 100 kết nối"
+      - "Do mạng chậm"
+    answer: [B]
+    explanation: |
+      `(replicas + maxSurge) × pool` phải nhỏ hơn giới hạn của database trừ phần dùng chung. Pod mới còn mở đủ pool ngay khi khởi động. Giải pháp: pool nhỏ hơn (10 thường đủ), `maxSurge` nhỏ, PgBouncer hoặc proxy kết nối, và cảnh báo kết nối trên 80%.
+    article: art-kubernetes-production-incidents
+
+  - id: qz-devops-49
+    type: multiple
+    subtopic: "Nền tảng triển khai"
+    level: expert
+    tags: [golden-path, applicationset, platform-engineering]
+    question: |
+      Phát biểu nào sau đây về platform engineering là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Golden path là con đường mặc định được hỗ trợ đầy đủ để làm việc thường gặp (tạo service, deploy, quan sát)"
+      - "Nền tảng nên bắt buộc mọi đội dùng ngay từ ngày đầu, kể cả khi chưa đáp ứng nhu cầu của họ"
+      - "ApplicationSet của Argo CD sinh nhiều Application từ một khuôn (theo service và cluster)"
+      - "Mọi thứ portal tạo ra nên là code trong Git, portal chỉ là giao diện"
+    answer: [A, C, D]
+    explanation: |
+      Nền tảng là sản phẩm cạnh tranh với việc tự làm: tự nguyện trước, chỉ chính sách an toàn tối thiểu (image đã ký, Pod Security) là bắt buộc, kèm lối thoát có kiểm soát. Đo bằng thời gian tới production, tỉ lệ dùng golden path, DORA và khảo sát hài lòng của lập trình viên.
+    article: art-platform-engineering
+
+  - id: qz-devops-50
+    type: multiple
+    subtopic: "Nền tảng triển khai"
+    level: expert
+    tags: [cluster-dr, velero, finops, spot]
+    question: |
+      Phát biểu nào sau đây về khôi phục thảm hoạ và chi phí Kubernetes là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Cắt hết dư địa và chuyển toàn bộ sang spot luôn an toàn cho độ tin cậy"
+      - "Coi cluster là gia súc: dựng lại từ Terraform, Git và secret manager, với dữ liệu quan trọng đặt ngoài cluster"
+      - "Snapshot etcd thay thế hoàn toàn GitOps nên không cần giữ manifest trong Git"
+      - "Giảm chi phí bằng định cỡ requests theo p95 dùng thực và bin packing tốt hơn"
+    answer: [B, D]
+    explanation: |
+      Diễn tập DR đo RTO thật và thường lộ ra: thứ tự đồng bộ CRD, bí mật tạo tay, quota vùng dự phòng, IP egress mới chưa được đối tác cho phép. Mọi thay đổi giảm chi phí cần gắn với SLO và kiểm chứng bằng tải; spot chỉ hợp workload chịu được gián đoạn, kèm shutdown sạch và PDB đúng.
+    article: art-platform-engineering

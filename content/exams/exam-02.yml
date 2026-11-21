@@ -1,0 +1,657 @@
+id: exam-02
+title: "Đề thi tổng hợp số 2"
+description: "50 câu trắc nghiệm trộn nhiều chủ đề, gồm 5 câu chọn nhiều đáp án và 5 câu kiến thức nền tảng bắt buộc."
+questions:
+  - id: ex02-01
+    topic: system-design
+    level: intermediate
+    type: single
+    must_know: false
+    question: "CDN giúp gì?"
+    options:
+      - "Phân phối nội dung tĩnh gần người dùng giảm độ trễ"
+      - "Lưu giao dịch"
+      - "Biên dịch mã"
+      - "Mã hoá khoá"
+    answer: [A]
+    explanation: "Cache ở các điểm biên toàn cầu."
+  - id: ex02-02
+    topic: solid-clean
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vi phạm Liskov Substitution là khi nào?"
+    options:
+      - "Dùng generics"
+      - "Lớp con không thể thay thế lớp cha mà vẫn đúng hành vi"
+      - "Lớp con thêm phương thức"
+      - "Lớp cha là interface"
+    answer: [B]
+    explanation: "Hợp đồng của lớp cha bị phá vỡ ở lớp con."
+  - id: ex02-03
+    topic: security
+    level: basic
+    type: single
+    must_know: true
+    source_quiz: qz-security-01
+    question: "Bộ ba CIA trong bảo mật thông tin gồm những gì?"
+    options:
+      - "Certificate, Interface, Authentication"
+      - "Cryptography, Identity, Access"
+      - "Confidentiality (bí mật), Integrity (toàn vẹn), Availability (sẵn sàng)"
+      - "Control, Inspection, Audit"
+    answer: [C]
+    explanation: "**Confidentiality**: chỉ người được phép mới xem được dữ liệu. **Integrity**: dữ liệu không bị sửa đổi trái phép. **Availability**: hệ thống và dữ liệu dùng được khi cần. Mọi biện pháp bảo mật đều nhằm bảo vệ một hoặc nhiều tính chất này, và thường có đánh đổi giữa chúng (mã hoá mạnh làm ảnh hưởng hiệu năng, kiểm soát chặt làm giảm tiện dụng)."
+  - id: ex02-04
+    topic: elasticsearch
+    level: advanced
+    type: single
+    must_know: false
+    question: "Truy vấn nào nên đặt trong `filter` thay vì `must`?"
+    options:
+      - "Điều kiện đúng sai không cần tính điểm"
+      - "Tìm toàn văn có xếp hạng"
+      - "Mọi truy vấn"
+      - "Chỉ aggregation"
+    answer: [A]
+    explanation: "Filter được cache và không tính score."
+  - id: ex02-05
+    topic: spring
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Cách tiêm phụ thuộc nào được khuyến nghị?"
+    options:
+      - "Constructor injection"
+      - "Tiêm bằng reflection thủ công"
+      - "Biến static"
+      - "Field injection"
+    answer: [A]
+    explanation: "Constructor giúp bất biến và dễ kiểm thử."
+  - id: ex02-06
+    topic: redis
+    level: advanced
+    type: single
+    must_know: false
+    question: "Khác biệt chính giữa RDB và AOF?"
+    options:
+      - "RDB chụp snapshot định kỳ, AOF ghi lại từng lệnh"
+      - "RDB ghi từng lệnh, AOF chụp snapshot"
+      - "Cả hai giống nhau"
+      - "RDB chỉ dùng cho cluster"
+    answer: [A]
+    explanation: "AOF cho độ bền cao hơn; RDB nhỏ gọn khôi phục nhanh."
+  - id: ex02-07
+    topic: java
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các phát biểu đúng về `ConcurrentHashMap`."
+    options:
+      - "Cho phép nhiều luồng đọc ghi đồng thời an toàn"
+      - "Luôn khoá toàn bộ map khi ghi"
+      - "Không cho phép khoá hoặc giá trị `null`"
+      - "Có thứ tự chèn"
+    answer: [A, C]
+    explanation: "Nó phân đoạn khoá nên song song tốt và cấm null."
+  - id: ex02-08
+    topic: security
+    level: advanced
+    type: single
+    must_know: false
+    question: "Biện pháp chính chống SQL injection là gì?"
+    options:
+      - "Mã hoá bảng"
+      - "Câu lệnh tham số hoá (prepared statement)"
+      - "Cắt bớt đầu vào"
+      - "Tắt log"
+    answer: [B]
+    explanation: "Tách dữ liệu khỏi mã SQL."
+  - id: ex02-09
+    topic: spring
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên dùng `@ConfigurationProperties` thay `@Value` rải rác?"
+    options:
+      - "Nhanh hơn gấp nhiều lần"
+      - "Gom cấu hình có kiểu, xác thực được và dễ tái sử dụng"
+      - "Không cần tệp cấu hình"
+      - "Bắt buộc với Spring Boot"
+    answer: [B]
+    explanation: "Binding có kiểu theo nhóm thuộc tính."
+  - id: ex02-10
+    topic: design-pattern
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Mẫu Factory Method để làm gì?"
+    options:
+      - "Giao việc tạo đối tượng cho lớp con hoặc phương thức riêng"
+      - "Ẩn hệ thống con"
+      - "Sao chép đối tượng"
+      - "Bọc đối tượng"
+    answer: [A]
+    explanation: "Tách việc khởi tạo khỏi nơi sử dụng."
+  - id: ex02-11
+    topic: elasticsearch
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Analyzer gồm các thành phần nào?"
+    options:
+      - "Character filter, tokenizer, token filter"
+      - "Chỉ tokenizer"
+      - "Mapping và alias"
+      - "Shard và replica"
+    answer: [A]
+    explanation: "Chuỗi xử lý văn bản trước khi lập chỉ mục."
+  - id: ex02-12
+    topic: security
+    level: intermediate
+    type: single
+    must_know: false
+    question: "XSS lưu trữ (stored XSS) là gì?"
+    options:
+      - "Tấn công từ chối dịch vụ"
+      - "Mã độc được lưu trên server và chạy ở trình duyệt người xem"
+      - "Lỗi tràn bộ đệm"
+      - "Đánh cắp mật khẩu qua mạng"
+    answer: [B]
+    explanation: "Mã script bị lưu rồi phát lại cho người dùng khác."
+  - id: ex02-13
+    topic: kafka
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Key của message ảnh hưởng gì?"
+    options:
+      - "Quyết định partition qua hàm băm, giữ thứ tự theo khoá"
+      - "Quyết định kích thước message"
+      - "Quyết định consumer group"
+      - "Không ảnh hưởng gì"
+    answer: [A]
+    explanation: "Cùng key vào cùng partition nên giữ thứ tự."
+  - id: ex02-14
+    topic: aws
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các cách giảm chi phí EC2 hợp lý."
+    options:
+      - "Luôn chọn kích thước lớn nhất"
+      - "Giữ máy chạy 24/7 cho tải thử nghiệm"
+      - "Dùng Spot cho tải chịu gián đoạn"
+      - "Dùng Savings Plans cho tải ổn định"
+    answer: [C, D]
+    explanation: "Cam kết dài hạn và spot đúng loại tải; thừa tài nguyên tốn kém."
+  - id: ex02-15
+    topic: system-design
+    level: advanced
+    type: single
+    must_know: false
+    question: "Idempotent API quan trọng vì sao khi có retry?"
+    options:
+      - "Tắt xác thực"
+      - "Gọi lặp lại cho cùng kết quả, không gây tác dụng phụ thêm"
+      - "Giảm dung lượng"
+      - "Tăng tốc độ"
+    answer: [B]
+    explanation: "Retry là phổ biến nên thao tác cần an toàn khi lặp."
+  - id: ex02-16
+    topic: kafka
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các cấu hình giúp producer không mất message khi retry mà không trùng."
+    options:
+      - "`acks=all`"
+      - "`retries=0`"
+      - "`acks=0`"
+      - "`enable.idempotence=true`"
+    answer: [A, D]
+    explanation: "Idempotent producer với acks=all tránh mất và trùng do retry."
+  - id: ex02-17
+    topic: spring
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`@RestControllerAdvice` dùng để làm gì?"
+    options:
+      - "Cấu hình cơ sở dữ liệu"
+      - "Xử lý ngoại lệ tập trung cho các controller"
+      - "Tạo bean singleton"
+      - "Lập lịch tác vụ"
+    answer: [B]
+    explanation: "Gom `@ExceptionHandler` để trả lỗi nhất quán."
+  - id: ex02-18
+    topic: devops
+    level: advanced
+    type: single
+    must_know: false
+    question: "SLO là gì?"
+    options:
+      - "Hợp đồng pháp lý"
+      - "Một loại log"
+      - "Công cụ giám sát"
+      - "Mục tiêu mức dịch vụ đo bằng chỉ số cụ thể"
+    answer: [D]
+    explanation: "Ví dụ 99,9% request thành công trong 30 ngày."
+  - id: ex02-19
+    topic: kafka
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Header của message Kafka thường dùng để làm gì?"
+    options:
+      - "Chọn partition"
+      - "Đặt thời gian lưu giữ"
+      - "Mang siêu dữ liệu như trace ID mà không đổi payload"
+      - "Mã hoá toàn bộ message"
+    answer: [C]
+    explanation: "Ví dụ truyền correlation ID giữa các dịch vụ."
+  - id: ex02-20
+    topic: kafka
+    level: basic
+    type: single
+    must_know: true
+    source_quiz: qz-kafka-13
+    question: "Muốn đọc lại message cũ bằng cách reset offset của một consumer group bằng công cụ dòng lệnh, điều kiện cần là gì?"
+    options:
+      - "Group phải đang không có consumer hoạt động (tạm dừng các instance), sau đó chạy `kafka-consumer-groups --reset-offsets`"
+      - "Phải xoá topic"
+      - "Phải khởi động lại toàn bộ cluster"
+      - "Không thể reset offset"
+    answer: [A]
+    explanation: "Reset offset khi group đang chạy bị từ chối (hoặc bị ghi đè bởi consumer đang commit). Quy trình an toàn: dừng consumer, xem trước bằng `--dry-run`, reset theo `--to-earliest`, `--to-datetime` hoặc `--shift-by`, chạy lại. Lưu ý consumer phải idempotent vì message sẽ được xử lý lại."
+  - id: ex02-21
+    topic: design-pattern
+    level: advanced
+    type: single
+    must_know: false
+    question: "Mẫu Adapter làm gì?"
+    options:
+      - "Giữ một instance"
+      - "Duyệt tập hợp"
+      - "Thêm hành vi lúc chạy"
+      - "Chuyển interface này thành interface khác mà client mong đợi"
+    answer: [D]
+    explanation: "Giúp lớp không tương thích làm việc cùng nhau."
+  - id: ex02-22
+    topic: devops
+    level: basic
+    type: single
+    must_know: false
+    question: "CI trong CI/CD là gì?"
+    options:
+      - "Giám sát"
+      - "Sao lưu"
+      - "Triển khai thủ công"
+      - "Tích hợp và kiểm thử mã liên tục"
+    answer: [D]
+    explanation: "CI tự build và test mỗi lần thay đổi."
+  - id: ex02-23
+    topic: database
+    level: advanced
+    type: single
+    must_know: false
+    question: "Deadlock trong database xảy ra khi nào?"
+    options:
+      - "Index quá lớn"
+      - "Bảng không có khoá chính"
+      - "Hai giao dịch chờ khoá của nhau theo vòng"
+      - "Một giao dịch chạy quá nhanh"
+    answer: [C]
+    explanation: "Chờ vòng tròn; DB phát hiện và huỷ một giao dịch."
+  - id: ex02-24
+    topic: elasticsearch
+    level: advanced
+    type: single
+    must_know: false
+    question: "`refresh_interval` ảnh hưởng gì?"
+    options:
+      - "Số shard"
+      - "Dung lượng đĩa"
+      - "Số replica"
+      - "Độ trễ để dữ liệu mới có thể tìm thấy"
+    answer: [D]
+    explanation: "Mặc định 1 giây: near-real-time."
+  - id: ex02-25
+    topic: redis
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Chính sách `allkeys-lru` làm gì khi đầy bộ nhớ?"
+    options:
+      - "Từ chối mọi lệnh"
+      - "Xoá toàn bộ dữ liệu"
+      - "Chỉ xoá khoá có TTL"
+      - "Loại khoá ít dùng gần đây nhất trong mọi khoá"
+    answer: [D]
+    explanation: "LRU trên toàn bộ không gian khoá."
+  - id: ex02-26
+    topic: database
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`INNER JOIN` trả về dòng nào?"
+    options:
+      - "Tích Descartes"
+      - "Chỉ các dòng khớp điều kiện ở cả hai bảng"
+      - "Mọi dòng bảng trái"
+      - "Mọi dòng bảng phải"
+    answer: [B]
+    explanation: "Chỉ giữ các cặp thoả điều kiện nối."
+  - id: ex02-27
+    topic: java
+    level: basic
+    type: single
+    must_know: true
+    question: "Kiểu dữ liệu nào lưu số nguyên 64 bit trong Java?"
+    options:
+      - "`byte`"
+      - "`long`"
+      - "`short`"
+      - "`int`"
+    answer: [B]
+    explanation: "`long` có kích thước 64 bit; `int` là 32 bit."
+  - id: ex02-28
+    topic: java
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`equals()` và `hashCode()` cần tuân thủ quy tắc nào?"
+    options:
+      - "`hashCode` luôn là 0"
+      - "`equals` không được đối xứng"
+      - "Hai đối tượng cùng `hashCode` phải bằng nhau"
+      - "Hai đối tượng bằng nhau phải có cùng `hashCode`"
+    answer: [D]
+    explanation: "Hợp đồng: equals đúng thì hashCode phải trùng; ngược lại không bắt buộc."
+  - id: ex02-29
+    topic: solid-clean
+    level: basic
+    type: single
+    must_know: false
+    question: "Chữ S trong SOLID là gì?"
+    options:
+      - "Secure Socket"
+      - "Static Scope"
+      - "Single Responsibility"
+      - "Simple Syntax"
+    answer: [C]
+    explanation: "Mỗi lớp chỉ một trách nhiệm."
+  - id: ex02-30
+    topic: spring
+    level: advanced
+    type: single
+    must_know: false
+    question: "Propagation `REQUIRES_NEW` làm gì?"
+    options:
+      - "Chạy không transaction"
+      - "Ném lỗi nếu có transaction"
+      - "Dùng chung transaction hiện tại"
+      - "Tạm treo transaction hiện tại và mở transaction mới"
+    answer: [D]
+    explanation: "Giao dịch mới độc lập, commit hoặc rollback riêng."
+  - id: ex02-31
+    topic: ai
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Embedding dùng để làm gì?"
+    options:
+      - "Biểu diễn văn bản thành vector để so sánh ngữ nghĩa"
+      - "Sinh số ngẫu nhiên"
+      - "Nén ảnh"
+      - "Mã hoá mật khẩu"
+    answer: [A]
+    explanation: "Vector gần nhau tương ứng ý nghĩa gần nhau."
+  - id: ex02-32
+    topic: design-pattern
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Mẫu Observer dùng khi nào?"
+    options:
+      - "Cần sao chép"
+      - "Cần tạo họ đối tượng"
+      - "Cần một instance"
+      - "Một đối tượng thay đổi cần thông báo nhiều đối tượng khác"
+    answer: [D]
+    explanation: "Publish-subscribe giữa subject và observer."
+  - id: ex02-33
+    topic: ai
+    level: advanced
+    type: single
+    must_know: false
+    question: "Tool calling cho agent nghĩa là gì?"
+    options:
+      - "Mô hình biên dịch mã"
+      - "Mô hình xoá dữ liệu"
+      - "Mô hình tự huấn luyện"
+      - "Mô hình yêu cầu gọi hàm bên ngoài và nhận kết quả để tiếp tục"
+    answer: [D]
+    explanation: "Agent kết hợp suy luận với hành động qua công cụ."
+  - id: ex02-34
+    topic: solid-clean
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Nguyên lý Open/Closed nói gì?"
+    options:
+      - "Luôn dùng lớp final"
+      - "Mở để mở rộng, đóng để sửa đổi"
+      - "Không dùng interface"
+      - "Mở để sửa, đóng để dùng"
+    answer: [B]
+    explanation: "Thêm hành vi mới mà không sửa mã đang chạy."
+  - id: ex02-35
+    topic: system-design
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Sharding là gì?"
+    options:
+      - "Xoá dữ liệu cũ"
+      - "Sao chép dữ liệu y hệt"
+      - "Nén dữ liệu"
+      - "Chia dữ liệu theo khoá ra nhiều nút lưu trữ"
+    answer: [D]
+    explanation: "Phân mảnh ngang để mở rộng dung lượng và tải."
+  - id: ex02-36
+    topic: system-design
+    level: expert
+    type: single
+    must_know: false
+    question: "Mẫu Saga giải quyết vấn đề gì?"
+    options:
+      - "Cân bằng tải"
+      - "Mã hoá giao tiếp"
+      - "Nén log"
+      - "Nhất quán dữ liệu giữa nhiều dịch vụ bằng chuỗi bước và bù trừ"
+    answer: [D]
+    explanation: "Thay transaction phân tán bằng các giao dịch cục bộ kèm hành động bù."
+  - id: ex02-37
+    topic: ai
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Context window của LLM là gì?"
+    options:
+      - "Số token tối đa mô hình xử lý trong một lần"
+      - "Số lớp mạng"
+      - "Kích thước ổ đĩa"
+      - "Số người dùng đồng thời"
+    answer: [A]
+    explanation: "Đầu vào cộng đầu ra bị giới hạn bởi cửa sổ ngữ cảnh."
+  - id: ex02-38
+    topic: aws
+    level: intermediate
+    type: single
+    must_know: false
+    question: "S3 versioning giúp ích gì?"
+    options:
+      - "Giữ nhiều phiên bản đối tượng để khôi phục khi xoá hoặc ghi đè nhầm"
+      - "Giảm chi phí lưu trữ"
+      - "Tăng tốc tải lên"
+      - "Mã hoá tự động"
+    answer: [A]
+    explanation: "Bảo vệ trước thao tác nhầm."
+  - id: ex02-39
+    topic: java
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Collection nào giữ thứ tự chèn và không cho phần tử trùng?"
+    options:
+      - "`LinkedHashSet`"
+      - "`TreeMap`"
+      - "`PriorityQueue`"
+      - "`HashSet`"
+    answer: [A]
+    explanation: "`LinkedHashSet` duy trì thứ tự chèn và loại bỏ trùng."
+  - id: ex02-40
+    topic: devops
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Blue/green deployment là gì?"
+    options:
+      - "Chạy hai môi trường song song và chuyển lưu lượng giữa chúng"
+      - "Triển khai từng máy"
+      - "Chỉ cập nhật cơ sở dữ liệu"
+      - "Ngừng dịch vụ để cập nhật"
+    answer: [A]
+    explanation: "Chuyển đổi tức thì và quay lại dễ dàng."
+  - id: ex02-41
+    topic: database
+    level: advanced
+    type: single
+    must_know: false
+    question: "Chuẩn hoá 3NF giúp loại bỏ điều gì?"
+    options:
+      - "Mọi khoá ngoại"
+      - "Dữ liệu NULL"
+      - "Mọi index"
+      - "Phụ thuộc bắc cầu giữa cột không khoá"
+    answer: [D]
+    explanation: "3NF: thuộc tính không khoá chỉ phụ thuộc vào khoá."
+  - id: ex02-42
+    topic: aws
+    level: advanced
+    type: single
+    must_know: false
+    question: "SQS Standard bảo đảm gì?"
+    options:
+      - "Không bao giờ trùng"
+      - "Thứ tự nghiêm ngặt"
+      - "Đúng một lần có thứ tự"
+      - "Giao ít nhất một lần, thứ tự không đảm bảo"
+    answer: [D]
+    explanation: "FIFO queue mới bảo đảm thứ tự và loại trùng."
+  - id: ex02-43
+    topic: redis
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các tình huống phù hợp để dùng Redis."
+    options:
+      - "Lưu trữ vĩnh viễn mọi dữ liệu thanh toán không sao lưu"
+      - "Lưu trữ quan hệ phức tạp có join"
+      - "Cache dữ liệu đọc nhiều"
+      - "Giới hạn tốc độ request"
+    answer: [C, D]
+    explanation: "Redis mạnh ở cache và bộ đếm; không thay DB quan hệ."
+  - id: ex02-44
+    topic: kafka
+    level: advanced
+    type: single
+    must_know: false
+    question: "Rebalance trong consumer group xảy ra khi nào?"
+    options:
+      - "Chỉ khi broker khởi động"
+      - "Khi message lớn"
+      - "Mỗi giây một lần"
+      - "Khi consumer tham gia hoặc rời nhóm, hoặc số partition đổi"
+    answer: [D]
+    explanation: "Gán lại partition khi thành viên thay đổi."
+  - id: ex02-45
+    topic: devops
+    level: advanced
+    type: single
+    must_know: false
+    question: "Infrastructure as Code mang lại lợi ích gì?"
+    options:
+      - "Không cần máy chủ"
+      - "Loại bỏ bảo mật"
+      - "Tăng dung lượng"
+      - "Hạ tầng tái lập, có phiên bản và kiểm duyệt như mã"
+    answer: [D]
+    explanation: "Mô tả hạ tầng bằng tệp quản lý bởi VCS."
+  - id: ex02-46
+    topic: database
+    level: basic
+    type: single
+    must_know: false
+    question: "Lệnh SQL nào dùng để lấy dữ liệu từ bảng?"
+    options:
+      - "`DELETE`"
+      - "`INSERT`"
+      - "`SELECT`"
+      - "`ALTER`"
+    answer: [C]
+    explanation: "`SELECT` truy vấn dữ liệu."
+  - id: ex02-47
+    topic: security
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các header giúp tăng bảo mật cho ứng dụng web."
+    options:
+      - "`Strict-Transport-Security`"
+      - "`Server: full-version`"
+      - "`X-Debug-Mode: true`"
+      - "`Content-Security-Policy`"
+    answer: [A, D]
+    explanation: "CSP và HSTS giảm rủi ro; lộ chi tiết server không giúp ích."
+  - id: ex02-48
+    topic: redis
+    level: basic
+    type: single
+    must_know: true
+    source_quiz: qz-redis-05
+    question: "Key đã hết hạn (TTL) được Redis xoá vào lúc nào?"
+    options:
+      - "Ngay đúng giây hết hạn, luôn luôn"
+      - "Không bao giờ bị xoá"
+      - "Chỉ khi Redis khởi động lại"
+      - "Khi có lệnh truy cập key đó (xoá thụ động) và bởi tiến trình quét nền định kỳ (xoá chủ động), nên key hết hạn có thể còn chiếm bộ nhớ một lúc"
+    answer: [D]
+    explanation: "Redis kết hợp hai cơ chế: **lazy** (kiểm tra khi truy cập) và **active** (mỗi vài chục mili giây lấy mẫu ngẫu nhiên một số key có TTL để xoá cái đã hết hạn). Vì vậy bộ nhớ không giải phóng chính xác tức thì, nhưng client không bao giờ đọc được giá trị đã hết hạn."
+  - id: ex02-49
+    topic: spring
+    level: basic
+    type: single
+    must_know: true
+    question: "Annotation nào ánh xạ một phương thức xử lý request HTTP GET trong Spring MVC?"
+    options:
+      - "`@GetMapping`"
+      - "`@Value`"
+      - "`@Autowired`"
+      - "`@Bean`"
+    answer: [A]
+    explanation: "`@GetMapping` là viết tắt của `@RequestMapping(method = GET)`."
+  - id: ex02-50
+    topic: java
+    level: advanced
+    type: single
+    must_know: false
+    question: "Từ khoá `synchronized` trên phương thức `static` khoá đối tượng nào?"
+    options:
+      - "Đối tượng `this`"
+      - "Đối tượng `Class` của lớp"
+      - "Luồng gọi"
+      - "Không khoá gì"
+    answer: [B]
+    explanation: "Phương thức static khoá monitor của `Class`."

@@ -1,0 +1,77 @@
+spring:
+  application:
+    name: interviewvault
+  datasource:
+    # DB_URL (docker compose) hoặc ghép từ DB_HOST/DB_PORT/DB_NAME (PoRender cấp từng phần, xem render.yaml)
+    url: ${DB_URL:jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:interviewvault}}
+    username: ${DB_USER:interviewvault}
+    password: ${DB_PASSWORD:interviewvault}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+  flyway:
+    enabled: true
+  jackson:
+    serialization:
+      write-dates-as-timestamps: false
+
+server:
+  port: ${PORT:8080}
+  error:
+    include-message: never
+    include-stacktrace: never
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+app:
+  jwt:
+    # BẮT BUỘC đổi ở production: tối thiểu 32 ký tự ngẫu nhiên (đặt qua biến môi trường JWT_SECRET)
+    secret: ${JWT_SECRET:dev-only-secret-change-me-please-0123456789}
+    issuer: interviewvault
+    access-ttl: PT15M
+    refresh-ttl: P30D
+  cors:
+    allowed-origins: ${CORS_ORIGINS:http://localhost:5173,http://localhost:8081,http://localhost:19006}
+  content:
+    path: ${CONTENT_PATH:../content}
+    import-on-startup: ${CONTENT_IMPORT_ON_STARTUP:true}
+    prune: true
+  auth:
+    refresh-cookie-secure: ${REFRESH_COOKIE_SECURE:false}
+    # Email này khi đăng ký sẽ nhận role ADMIN (để gọi /api/admin/content/reload). Để trống = tắt.
+    bootstrap-admin-email: ${ADMIN_EMAIL:}
+  # Ôn tập với AI (docs/AI_TUTOR_PLAN.md). Khoá API đặt trong .env: GEMINI_API_KEY (và OPENAI_API_KEY nếu dùng OpenAI).
+  tutor:
+    # Thứ tự nhà cung cấp: phần tử đầu là model chính, phần tử thứ hai (nếu có) là dự phòng. Ví dụ: gemini | openai,gemini
+    providers: ${TUTOR_AI_PROVIDERS:gemini}
+    openai:
+      api-key: ${OPENAI_API_KEY:}
+      model: ${OPENAI_MODEL:gpt-6.2-sol}
+      reasoning-effort: ${OPENAI_REASONING_EFFORT:medium}
+      base-url: ${OPENAI_BASE_URL:https://api.openai.com/v1}
+      timeout: ${OPENAI_TIMEOUT:PT90S}
+      max-output-tokens: 16000
+    gemini:
+      api-key: ${GEMINI_API_KEY:}
+      model: ${GEMINI_MODEL:gemini-3.8-flash}
+      base-url: ${GEMINI_BASE_URL:https://generativelanguage.googleapis.com/v1beta}
+      timeout: ${GEMINI_TIMEOUT:PT60S}
+      max-output-tokens: 16000
+    daily-limit: ${TUTOR_DAILY_LIMIT:100}
+    pass-score: ${TUTOR_PASS_SCORE:70}
+    breaker-threshold: 3
+    breaker-open: PT5M
+    stub: ${TUTOR_AI_STUB:false}

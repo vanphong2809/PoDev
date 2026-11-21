@@ -1,0 +1,654 @@
+id: exam-16
+title: "Đề thi tổng hợp số 16"
+description: "50 câu trắc nghiệm trộn nhiều chủ đề, gồm 5 câu chọn nhiều đáp án và 5 câu kiến thức nền tảng bắt buộc."
+questions:
+  - id: ex16-01
+    topic: database
+    level: basic
+    type: single
+    must_know: true
+    question: "Hàm nào đếm số dòng?"
+    options:
+      - "`NUMBER()`"
+      - "`SUM()`"
+      - "`TOTAL()`"
+      - "`COUNT()`"
+    answer: [D]
+    explanation: "`COUNT(*)` đếm mọi dòng; `COUNT(cot)` bỏ dòng có cột NULL."
+  - id: ex16-02
+    topic: java
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên đặt tên luồng (thread name) trong thread pool?"
+    options:
+      - "Bắt buộc để luồng khởi động"
+      - "Giúp đọc thread dump và log dễ xác định luồng thuộc pool nào"
+      - "Để luồng không bị GC"
+      - "Tăng tốc độ chạy"
+    answer: [B]
+    explanation: "Dùng `ThreadFactory` tuỳ chỉnh hoặc `Thread.ofPlatform().name(\"worker-\", 0)`."
+  - id: ex16-03
+    topic: elasticsearch
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các phát biểu đúng về `filter` context."
+    options:
+      - "Không tính điểm `_score`"
+      - "Chỉ dùng được với trường `text`"
+      - "Kết quả có thể được cache"
+      - "Làm tăng điểm cho document khớp"
+    answer: [A, C]
+    explanation: "Lọc nhị phân có/không, nhanh và cache được."
+  - id: ex16-04
+    topic: solid-clean
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao entity nghiệp vụ không nên chứa annotation framework trong Clean Architecture thuần?"
+    options:
+      - "Vì Java cấm"
+      - "Để lõi nghiệp vụ không phụ thuộc framework và dễ thay hạ tầng"
+      - "Vì annotation làm chậm"
+      - "Vì test không chạy"
+    answer: [B]
+    explanation: "Nhiều nhóm chấp nhận đánh đổi này bằng cách dùng JPA entity làm domain để giảm mapping."
+  - id: ex16-05
+    topic: security
+    level: basic
+    type: single
+    must_know: false
+    question: "Tấn công DDoS nhằm mục đích gì?"
+    options:
+      - "Làm dịch vụ quá tải để người dùng hợp lệ không truy cập được"
+      - "Giả mạo email"
+      - "Sửa dữ liệu trong database"
+      - "Đánh cắp mật khẩu"
+    answer: [A]
+    explanation: "Giảm thiểu bằng CDN, WAF, rate limit, dịch vụ chống DDoS."
+  - id: ex16-06
+    topic: elasticsearch
+    level: advanced
+    type: single
+    must_know: false
+    question: "Split brain trong cluster Elasticsearch là gì?"
+    options:
+      - "Truy vấn trả kết quả trùng"
+      - "Một node có hai ổ đĩa"
+      - "Một shard bị chia đôi"
+      - "Hai phần cluster cùng bầu master riêng và nhận ghi độc lập"
+    answer: [D]
+    explanation: "Elasticsearch 7+ dùng cơ chế bầu chọn quorum tự động để tránh."
+  - id: ex16-07
+    topic: redis
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các lệnh nguyên tử trong Redis."
+    options:
+      - "Chuỗi `GET` rồi `SET` từ ứng dụng"
+      - "Hai lệnh gửi riêng qua pipeline không có `MULTI`"
+      - "`GETSET`/`SET ... GET`"
+      - "`INCRBY`"
+    answer: [C, D]
+    explanation: "Mỗi lệnh đơn là nguyên tử; chuỗi lệnh riêng lẻ cần `MULTI` hoặc Lua."
+  - id: ex16-08
+    topic: java
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`Collectors.groupingBy` trả về gì?"
+    options:
+      - "Một `List` đã sắp xếp"
+      - "Một `Map` từ khoá phân nhóm tới danh sách phần tử"
+      - "Một `Set` không trùng"
+      - "Một chuỗi nối"
+    answer: [B]
+    explanation: "Có thể truyền collector phụ như `counting()` hay `summingInt()`."
+  - id: ex16-09
+    topic: database
+    level: advanced
+    type: single
+    must_know: false
+    question: "`pg_stat_statements` dùng để làm gì?"
+    options:
+      - "Sao lưu database"
+      - "Thống kê thời gian và số lần chạy theo từng câu truy vấn để tìm truy vấn tốn kém"
+      - "Phân quyền người dùng"
+      - "Tạo chỉ mục tự động"
+    answer: [B]
+    explanation: "Sắp theo `total_exec_time` để ưu tiên tối ưu."
+  - id: ex16-10
+    topic: system-design
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao cần chiến lược \"graceful degradation\"?"
+    options:
+      - "Để triển khai nhanh hơn"
+      - "Khi thành phần phụ lỗi, hệ thống vẫn phục vụ chức năng chính với chất lượng giảm"
+      - "Để tăng độ phức tạp"
+      - "Để tắt hệ thống an toàn"
+    answer: [B]
+    explanation: "Ví dụ dịch vụ gợi ý lỗi thì trang sản phẩm vẫn hiển thị danh sách mặc định."
+  - id: ex16-11
+    topic: spring
+    level: basic
+    type: single
+    must_know: true
+    question: "File cấu hình mặc định của Spring Boot là gì?"
+    options:
+      - "`spring.conf`"
+      - "`application.properties` hoặc `application.yml`"
+      - "`web.xml`"
+      - "`pom.xml`"
+    answer: [B]
+    explanation: "Có thể có file theo profile như `application-prod.yml`."
+  - id: ex16-12
+    topic: ai
+    level: basic
+    type: single
+    must_know: false
+    question: "Mô hình đa phương thức (multimodal) là gì?"
+    options:
+      - "Mô hình nhiều ngôn ngữ lập trình"
+      - "Mô hình chạy trên nhiều máy"
+      - "Mô hình có nhiều phiên bản"
+      - "Mô hình xử lý được nhiều loại dữ liệu như văn bản và hình ảnh"
+    answer: [D]
+    explanation: "Ví dụ mô hình đọc ảnh chụp màn hình rồi trả lời bằng văn bản."
+  - id: ex16-13
+    topic: database
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Isolation `REPEATABLE READ` trong PostgreSQL dựa trên gì?"
+    options:
+      - "Khoá toàn bảng"
+      - "Snapshot chụp ở đầu giao dịch cho mọi câu lệnh"
+      - "Khoá đọc trên mọi dòng"
+      - "Đọc dữ liệu chưa commit"
+    answer: [B]
+    explanation: "Mọi câu `SELECT` trong giao dịch thấy cùng snapshot; xung đột ghi gây lỗi serialization."
+  - id: ex16-14
+    topic: spring
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`@JsonIgnore` trên trường DTO có tác dụng gì?"
+    options:
+      - "Trường được mã hoá"
+      - "Trường không xuất hiện khi Jackson tuần tự hoá và bị bỏ qua khi đọc"
+      - "Trường bắt buộc phải có"
+      - "Trường bị xoá khỏi database"
+    answer: [B]
+    explanation: "Annotation của Jackson, không liên quan tới JPA."
+  - id: ex16-15
+    topic: solid-clean
+    level: basic
+    type: single
+    must_know: true
+    question: "Chữ O trong SOLID là gì?"
+    options:
+      - "Object Oriented Principle"
+      - "Optional Dependency Principle"
+      - "Observer Principle"
+      - "Open/Closed Principle"
+    answer: [D]
+    explanation: "Mở để mở rộng, đóng để sửa đổi."
+  - id: ex16-16
+    topic: database
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`CROSS JOIN` trả về gì?"
+    options:
+      - "Dòng của bảng trái"
+      - "Dòng không khớp"
+      - "Tích Descartes: mọi tổ hợp dòng của hai bảng"
+      - "Chỉ dòng khớp điều kiện"
+    answer: [C]
+    explanation: "10 dòng × 20 dòng = 200 dòng; dễ vô tình gây bùng nổ kết quả."
+  - id: ex16-17
+    topic: aws
+    level: intermediate
+    type: single
+    must_know: false
+    question: "ECS Fargate khác ECS trên EC2 thế nào?"
+    options:
+      - "Fargate chỉ chạy Lambda"
+      - "Fargate rẻ hơn trong mọi trường hợp"
+      - "Fargate không hỗ trợ Docker image"
+      - "Fargate chạy container không cần quản lý máy chủ EC2 bên dưới"
+    answer: [D]
+    explanation: "Trả tiền theo vCPU/bộ nhớ của task; EC2 cho kiểm soát và tối ưu chi phí ở quy mô lớn."
+  - id: ex16-18
+    topic: security
+    level: advanced
+    type: single
+    must_know: false
+    question: "HSTS (`Strict-Transport-Security`) làm gì?"
+    options:
+      - "Ẩn phiên bản máy chủ"
+      - "Chặn script lạ"
+      - "Buộc trình duyệt chỉ truy cập trang qua HTTPS trong thời gian quy định"
+      - "Mã hoá cookie"
+    answer: [C]
+    explanation: "Chống tấn công hạ cấp xuống HTTP (SSL stripping)."
+  - id: ex16-19
+    topic: ai
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các chỉ số thường dùng để đánh giá bước truy hồi trong RAG."
+    options:
+      - "Số tham số của mô hình"
+      - "BLEU của câu trả lời"
+      - "Recall@k"
+      - "MRR (mean reciprocal rank)"
+    answer: [C, D]
+    explanation: "Recall@k, precision@k, MRR, nDCG đo chất lượng truy hồi; BLEU đo văn bản sinh."
+  - id: ex16-20
+    topic: kafka
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao dùng `transactional.id` cố định cho mỗi instance producer?"
+    options:
+      - "Để nén tốt hơn"
+      - "Để broker rào (fence) producer cũ \"zombie\" khi instance mới khởi động cùng id"
+      - "Để consumer biết partition"
+      - "Để tăng thông lượng"
+    answer: [B]
+    explanation: "Epoch tăng mỗi lần khởi tạo; producer epoch cũ bị từ chối."
+  - id: ex16-21
+    topic: elasticsearch
+    level: basic
+    type: single
+    must_know: false
+    question: "Elasticsearch thường được dùng cho mục đích nào?"
+    options:
+      - "Lưu giao dịch tài chính chuẩn ACID"
+      - "Hàng đợi tin nhắn"
+      - "Lưu file nhị phân lớn"
+      - "Tìm kiếm toàn văn và phân tích log"
+    answer: [D]
+    explanation: "Thường đi cùng Kibana và Logstash/Beats (ELK)."
+  - id: ex16-22
+    topic: design-pattern
+    level: basic
+    type: single
+    must_know: false
+    question: "Mẫu Facade mang lại lợi ích gì?"
+    options:
+      - "Cung cấp giao diện đơn giản cho một hệ thống con phức tạp"
+      - "Bảo đảm một thể hiện duy nhất"
+      - "Tạo đối tượng từ bản mẫu"
+      - "Thêm hành vi lúc chạy"
+    answer: [A]
+    explanation: "Client chỉ gọi facade thay vì nhiều lớp bên trong."
+  - id: ex16-23
+    topic: kafka
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`retries` cùng `delivery.timeout.ms` ở producer quy định gì?"
+    options:
+      - "Thời gian giữ message"
+      - "Số lần consumer đọc lại"
+      - "Số consumer tối đa"
+      - "Producer thử lại gửi lỗi tạm thời cho tới khi hết thời gian giao tổng"
+    answer: [D]
+    explanation: "Từ Kafka 2.1, `delivery.timeout.ms` là giới hạn tổng; `retries` mặc định rất lớn."
+  - id: ex16-24
+    topic: ai
+    level: expert
+    type: single
+    must_know: false
+    question: "Context engineering cho agent dài hạn tập trung vào điều gì?"
+    options:
+      - "Chọn lọc, nén và sắp xếp thông tin đưa vào context để mô hình có đúng thứ cần ở mỗi bước"
+      - "Tăng temperature"
+      - "Viết prompt dài nhất có thể"
+      - "Huấn luyện lại mô hình hằng ngày"
+    answer: [A]
+    explanation: "Kỹ thuật gồm tóm tắt, bộ nhớ ngoài, truy hồi theo nhu cầu, cắt bớt kết quả tool."
+  - id: ex16-25
+    topic: design-pattern
+    level: advanced
+    type: single
+    must_know: false
+    question: "Circuit breaker có các trạng thái nào?"
+    options:
+      - "Start, Stop, Pause"
+      - "Active, Passive, Standby"
+      - "Red, Yellow, Green"
+      - "Closed, Open, Half-open"
+    answer: [D]
+    explanation: "Half-open cho vài request thử để quyết định đóng lại hay mở tiếp."
+  - id: ex16-26
+    topic: java
+    level: expert
+    type: single
+    must_know: false
+    question: "Safepoint trong JVM là gì?"
+    options:
+      - "Điểm mà mọi luồng ứng dụng dừng để JVM làm việc như GC hoặc deoptimize"
+      - "Khối `try` bảo vệ ngoại lệ"
+      - "Điểm khôi phục khi JVM sập"
+      - "Vùng nhớ an toàn không bị GC"
+    answer: [A]
+    explanation: "Vòng lặp đếm dài không có safepoint poll có thể làm kéo dài thời gian dừng."
+  - id: ex16-27
+    topic: aws
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các cách cho EC2 trong private subnet truy cập S3 qua mạng riêng của AWS, không đi ra Internet."
+    options:
+      - "Interface VPC endpoint (PrivateLink) cho S3"
+      - "Gán Elastic IP cho từng instance"
+      - "Gateway VPC endpoint cho S3"
+      - "Gắn Internet Gateway vào private subnet"
+    answer: [A, C]
+    explanation: "Cả hai loại endpoint giữ lưu lượng trong mạng AWS; gateway endpoint miễn phí, interface endpoint dùng được từ on-premise."
+  - id: ex16-28
+    topic: spring
+    level: advanced
+    type: single
+    must_know: false
+    question: "`OncePerRequestFilter` bảo đảm điều gì?"
+    options:
+      - "Filter chỉ chạy cho request đầu tiên của người dùng"
+      - "Filter chạy trên luồng riêng"
+      - "Filter chạy một lần trong vòng đời ứng dụng"
+      - "Filter chỉ chạy một lần cho mỗi request, kể cả khi request được forward nội bộ"
+    answer: [D]
+    explanation: "Hay dùng làm filter xác thực JWT."
+  - id: ex16-29
+    topic: ai
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Chain-of-thought prompting là gì?"
+    options:
+      - "Lưu lịch sử hội thoại"
+      - "Nối nhiều mô hình liên tiếp"
+      - "Yêu cầu mô hình trình bày các bước suy luận trước khi kết luận"
+      - "Gửi prompt theo chuỗi ký tự ngẫu nhiên"
+    answer: [C]
+    explanation: "Giúp bài toán nhiều bước chính xác hơn, đổi lại tốn token."
+  - id: ex16-30
+    topic: spring
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các annotation Bean Validation hợp lệ."
+    options:
+      - "`@Transactional`"
+      - "`@Size(max = 255)`"
+      - "`@NotBlank`"
+      - "`@Cacheable`"
+    answer: [B, C]
+    explanation: "`@NotBlank`, `@Email`, `@Size`, `@Min` thuộc Jakarta Validation; kích hoạt bằng `@Valid`."
+  - id: ex16-31
+    topic: redis
+    level: advanced
+    type: single
+    must_know: false
+    question: "`SET` với tuỳ chọn `XX` làm gì?"
+    options:
+      - "Đặt giá trị trên mọi replica"
+      - "Đặt và xoá TTL"
+      - "Chỉ đặt giá trị nếu khoá đã tồn tại"
+      - "Chỉ đặt nếu khoá chưa tồn tại"
+    answer: [C]
+    explanation: "`NX` ngược lại với `XX`."
+  - id: ex16-32
+    topic: java
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Autoboxing là gì?"
+    options:
+      - "Tự động tạo getter/setter"
+      - "Tự động chuyển giữa kiểu nguyên thuỷ và lớp bọc như `int` ↔ `Integer`"
+      - "Tự động đóng gói ứng dụng thành JAR"
+      - "Tự động giải phóng bộ nhớ"
+    answer: [B]
+    explanation: "Unboxing một `Integer` null sẽ ném `NullPointerException`."
+  - id: ex16-33
+    topic: aws
+    level: basic
+    type: single
+    must_know: false
+    question: "AWS Region là gì?"
+    options:
+      - "Một tài khoản AWS"
+      - "Một trung tâm dữ liệu đơn lẻ"
+      - "Khu vực địa lý chứa nhiều Availability Zone"
+      - "Một VPC"
+    answer: [C]
+    explanation: "Chọn region gần người dùng và đáp ứng yêu cầu lưu trữ dữ liệu."
+  - id: ex16-34
+    topic: spring
+    level: expert
+    type: single
+    must_know: false
+    question: "Virtual threads trong Spring Boot 3.2+ bật bằng cách nào?"
+    options:
+      - "Đổi sang WebFlux"
+      - "Thêm annotation `@VirtualThread` vào controller"
+      - "`spring.threads.virtual.enabled=true`"
+      - "Đặt `server.tomcat.threads.max=0`"
+    answer: [C]
+    explanation: "Tomcat và `@Async` sẽ dùng virtual thread; cần Java 21+."
+  - id: ex16-35
+    topic: kafka
+    level: advanced
+    type: single
+    must_know: false
+    question: "Outbox + CDC (Debezium) giải quyết vấn đề gì khi phát sự kiện Kafka?"
+    options:
+      - "Ghi dữ liệu và sự kiện trong cùng giao dịch database, rồi đọc log đẩy sang Kafka đáng tin cậy"
+      - "Mã hoá message"
+      - "Thay thế Schema Registry"
+      - "Tăng số partition"
+    answer: [A]
+    explanation: "Tránh dual-write: ghi database thành công nhưng gửi Kafka thất bại."
+  - id: ex16-36
+    topic: kafka
+    level: basic
+    type: single
+    must_know: false
+    question: "Producer gửi message tới đâu?"
+    options:
+      - "Mọi broker cùng lúc"
+      - "ZooKeeper"
+      - "Trực tiếp tới consumer"
+      - "Leader của partition trong topic đích"
+    answer: [D]
+    explanation: "Follower sao chép dữ liệu từ leader."
+  - id: ex16-37
+    topic: devops
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao chạy container với user không phải root?"
+    options:
+      - "Để container nhanh hơn"
+      - "Để giảm kích thước image"
+      - "Giảm thiệt hại nếu ứng dụng bị chiếm quyền"
+      - "Vì Docker không cho chạy root"
+    answer: [C]
+    explanation: "Đặt `USER` trong Dockerfile và `runAsNonRoot` trong securityContext."
+  - id: ex16-38
+    topic: design-pattern
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`Runnable` truyền vào `ExecutorService` thể hiện mẫu nào?"
+    options:
+      - "Command"
+      - "Composite"
+      - "Prototype"
+      - "Bridge"
+    answer: [A]
+    explanation: "Yêu cầu được đóng gói thành đối tượng để xếp hàng và thực thi sau."
+  - id: ex16-39
+    topic: devops
+    level: basic
+    type: single
+    must_know: false
+    question: "Pipeline của nhóm tự build, test và đưa bản build lên staging; lên production cần trưởng nhóm bấm duyệt. Đây là mô hình nào?"
+    options:
+      - "Continuous Delivery"
+      - "Waterfall"
+      - "Chỉ Continuous Integration"
+      - "Continuous Deployment"
+    answer: [A]
+    explanation: "Deployment sẽ tự động đẩy thẳng lên production khi mọi bước kiểm tra qua."
+  - id: ex16-40
+    topic: system-design
+    level: basic
+    type: single
+    must_know: true
+    question: "Cache hit ratio là gì?"
+    options:
+      - "Tỉ lệ yêu cầu được phục vụ từ cache trên tổng số yêu cầu"
+      - "Số máy chủ cache"
+      - "Thời gian sống của khoá"
+      - "Dung lượng cache đã dùng"
+    answer: [A]
+    explanation: "Hit ratio cao giảm tải cho nguồn dữ liệu gốc."
+  - id: ex16-41
+    topic: system-design
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Dead letter queue dùng để làm gì?"
+    options:
+      - "Lưu message đã xử lý xong"
+      - "Chứa message xử lý thất bại nhiều lần để xem xét riêng"
+      - "Chứa message mã hoá"
+      - "Chứa message ưu tiên cao"
+    answer: [B]
+    explanation: "Tránh một message lỗi chặn mãi hàng đợi chính."
+  - id: ex16-42
+    topic: devops
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`kubectl rollout undo deployment/app` làm gì?"
+    options:
+      - "Khởi động lại node"
+      - "Xoá Deployment"
+      - "Tăng số replica"
+      - "Quay lại phiên bản ReplicaSet trước của Deployment"
+    answer: [D]
+    explanation: "Kubernetes giữ lịch sử revision theo `revisionHistoryLimit`."
+  - id: ex16-43
+    topic: java
+    level: basic
+    type: single
+    must_know: true
+    question: "Phạm vi truy cập `private` cho phép truy cập từ đâu?"
+    options:
+      - "Lớp con ở package khác"
+      - "Mọi nơi"
+      - "Mọi lớp trong cùng package"
+      - "Chỉ bên trong chính lớp khai báo"
+    answer: [D]
+    explanation: "Thứ tự rộng dần: `private` → mặc định (package) → `protected` → `public`."
+  - id: ex16-44
+    topic: security
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao cần kiểm tra quyền ở backend dù giao diện đã ẩn nút?"
+    options:
+      - "Vì giao diện có thể bị lỗi CSS"
+      - "Kẻ tấn công có thể gọi API trực tiếp, bỏ qua giao diện"
+      - "Vì trình duyệt cũ không ẩn được nút"
+      - "Không cần thiết"
+    answer: [B]
+    explanation: "Kiểm soát truy cập phải ở server; giao diện chỉ để trải nghiệm."
+  - id: ex16-45
+    topic: database
+    level: expert
+    type: single
+    must_know: false
+    question: "BRIN index phù hợp với dữ liệu nào?"
+    options:
+      - "Cột có nhiều giá trị ngẫu nhiên"
+      - "Bảng rất lớn có cột tương quan với thứ tự vật lý như thời gian chèn"
+      - "Cột JSON lồng nhau"
+      - "Tìm kiếm toàn văn"
+    answer: [B]
+    explanation: "BRIN lưu min/max theo khối trang nên rất nhỏ nhưng chỉ hiệu quả khi dữ liệu có thứ tự tự nhiên."
+  - id: ex16-46
+    topic: redis
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao fork khi chạy `BGSAVE` có thể gây trễ trên máy nhiều bộ nhớ?"
+    options:
+      - "Fork làm mất AOF"
+      - "Fork xoá dữ liệu cũ"
+      - "Fork chặn mạng"
+      - "Fork phải sao chép bảng trang bộ nhớ, và copy-on-write tăng bộ nhớ khi ghi nhiều"
+    answer: [D]
+    explanation: "Tắt transparent huge pages và để dư RAM giúp giảm ảnh hưởng."
+  - id: ex16-47
+    topic: system-design
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao Raft cần đa số (majority) để commit log?"
+    options:
+      - "Hai đa số bất kỳ luôn giao nhau nên không có hai leader commit giá trị mâu thuẫn"
+      - "Để giảm số node cần thiết"
+      - "Để tăng tốc ghi"
+      - "Vì mạng chỉ cho phép đa số kết nối"
+    answer: [A]
+    explanation: "Cụm 5 node chịu được 2 node lỗi mà vẫn hoạt động."
+  - id: ex16-48
+    topic: solid-clean
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Refactoring là gì?"
+    options:
+      - "Viết lại toàn bộ ứng dụng"
+      - "Thêm tính năng mới"
+      - "Sửa lỗi bảo mật"
+      - "Thay đổi cấu trúc bên trong mã mà không đổi hành vi bên ngoài"
+    answer: [D]
+    explanation: "Cần bộ test tốt để bảo đảm hành vi không đổi."
+  - id: ex16-49
+    topic: security
+    level: expert
+    type: single
+    must_know: false
+    question: "Envelope encryption là gì?"
+    options:
+      - "Mã hoá dữ liệu hai lần cùng một khoá"
+      - "Gửi khoá qua email riêng"
+      - "Mã hoá dữ liệu bằng khoá dữ liệu, rồi mã hoá khoá dữ liệu đó bằng khoá chủ trong KMS"
+      - "Mã hoá chỉ phần tiêu đề"
+    answer: [C]
+    explanation: "Khoá chủ không rời KMS; xoay khoá chủ không cần mã hoá lại toàn bộ dữ liệu."
+  - id: ex16-50
+    topic: redis
+    level: basic
+    type: single
+    must_know: false
+    question: "Lệnh nào trả về TTL còn lại của khoá tính bằng giây?"
+    options:
+      - "`PERSIST`"
+      - "`EXPIRE`"
+      - "`TIME`"
+      - "`TTL`"
+    answer: [D]
+    explanation: "`PTTL` trả về mili giây; -1 nghĩa là không có hạn, -2 là khoá không tồn tại."

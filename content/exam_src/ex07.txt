@@ -1,0 +1,47 @@
+java|basic|s|1|Vòng lặp nào luôn thực thi thân ít nhất một lần?|`do-while`|`while`|`for`|`for-each`|`do-while` kiểm tra điều kiện sau thân vòng lặp.
+system-design|basic|s|1|Cache dùng để làm gì trong hệ thống?|Giảm độ trễ và tải bằng cách lưu dữ liệu truy cập thường xuyên|Mã hoá dữ liệu|Sao lưu vĩnh viễn|Biên dịch mã|Cache lưu bản sao gần nơi dùng.
+java|intermediate|s|0|`Set` trong Java khác `List` ở điểm nào?|Không cho phần tử trùng|Luôn có thứ tự chèn|Truy cập theo chỉ số|Chỉ chứa số|`List` cho phép trùng và truy cập theo vị trí.
+java|intermediate|s|0|`Integer` caching nghĩa là gì?|Giá trị nhỏ được dùng lại cùng đối tượng nên `==` có thể đúng|Mọi `Integer` đều khác nhau|Không có cache|Chỉ với `long`|Phạm vi -128 đến 127; luôn dùng `equals`.
+java|advanced|s|0|`CompletableFuture.thenApply` khác `thenCompose` thế nào?|`thenCompose` làm phẳng một future lồng nhau|Giống nhau|`thenApply` làm phẳng|`thenCompose` chạy đồng bộ|Giống `map` và `flatMap`.
+java|advanced|s|0|Tại sao `finalize()` không nên dùng?|Không đảm bảo thời điểm chạy và gây chi phí GC|Quá nhanh|Bắt buộc|Chỉ cho static|Đã bị khuyến cáo loại bỏ; dùng `Cleaner` hoặc try-with-resources.
+java|advanced|m2|0|Chọn các cách tạo luồng an toàn hơn so với tạo `new Thread` thủ công.|Dùng `ExecutorService`|Dùng virtual threads cho tác vụ I/O|Tạo luồng mới cho mỗi request không giới hạn|Dùng `Thread.stop()`|Pool và luồng ảo quản lý tài nguyên tốt hơn.
+spring|intermediate|s|0|Bean `prototype` khác `singleton` thế nào?|Tạo thể hiện mới mỗi lần yêu cầu|Một thể hiện duy nhất|Tồn tại theo phiên|Không tạo|Scope mặc định là singleton.
+spring|intermediate|s|0|`application.yml` thường chứa gì?|Cấu hình ứng dụng Spring Boot|Mã Java|Dữ liệu người dùng|Ảnh|Có thể tách theo profile.
+spring|advanced|s|0|Thứ tự xử lý của `HandlerInterceptor.preHandle` là khi nào?|Trước khi controller chạy|Sau view|Khi tắt|Khi khởi động|Có thể chặn request.
+spring|advanced|s|0|Vì sao nên tránh đặt `@Transactional` ở tầng controller?|Giữ giao dịch mở suốt xử lý web và tăng ghép nối|Chạy quá nhanh|Spring không hỗ trợ|Làm mã hoá dữ liệu|Nên đặt ranh giới giao dịch ở tầng service.
+database|intermediate|s|0|Sự khác nhau giữa `UNION` và `UNION ALL`?|`UNION` loại trùng, `UNION ALL` giữ tất cả|Giống nhau|`UNION ALL` loại trùng|`UNION` nhanh hơn luôn|Loại trùng cần thêm chi phí.
+database|advanced|s|0|Tại sao không nên đặt chỉ mục cho mọi cột?|Làm chậm ghi và tốn dung lượng|Làm chậm đọc|Không có tác dụng|DB cấm|Mỗi index phải cập nhật khi ghi.
+database|advanced|s|0|Phân vùng (partitioning) bảng giúp gì?|Chia bảng lớn để truy vấn và bảo trì hiệu quả|Mã hoá|Giảm số cột|Tắt giao dịch|Loại bỏ phân vùng không liên quan khi truy vấn.
+database|advanced|s|0|Write skew xảy ra khi nào?|Hai giao dịch đọc cùng tập và ghi các dòng khác nhau vi phạm ràng buộc|Đọc dữ liệu cũ|Mất kết nối|Deadlock|Cần `SERIALIZABLE` hoặc khoá tường minh.
+redis|intermediate|s|0|TTL âm khi gọi `TTL key` nghĩa gì?|`-1` không có hạn, `-2` không tồn tại|Luôn lỗi|Hết hạn|Mã hoá|Giá trị đặc biệt do Redis định nghĩa.
+redis|advanced|s|0|Redlock bị tranh luận vì lý do gì?|Phụ thuộc giả định về đồng hồ và độ trễ|Quá chậm|Không dùng TTL|Mã hoá yếu|Không có fencing token tự nhiên.
+redis|advanced|s|0|HyperLogLog dùng để làm gì?|Ước lượng số phần tử duy nhất với bộ nhớ nhỏ|Sắp xếp|Lưu chuỗi|Mã hoá|Sai số khoảng 0,81%.
+redis|advanced|m2|0|Chọn các chiến lược xử lý dữ liệu cache không tồn tại (cache penetration).|Cache giá trị rỗng với TTL ngắn|Dùng Bloom filter chặn khoá chắc chắn không có|Tắt cache|Tăng TTL vô hạn cho mọi khoá|Ngăn request lặp vào DB với khoá không tồn tại.
+kafka|intermediate|s|0|Compaction và retention khác nhau thế nào?|Compaction giữ bản mới nhất theo khoá, retention xoá theo thời gian hoặc dung lượng|Giống nhau|Retention giữ theo khoá|Compaction xoá theo thời gian|Hai chính sách dọn dẹp log.
+kafka|advanced|s|0|Vì sao consumer nên commit offset sau khi xử lý?|Tránh mất message nếu sập giữa chừng|Tăng tốc|Giảm dung lượng|Mã hoá|Đảm bảo at-least-once.
+kafka|advanced|s|0|Partition assignor `CooperativeSticky` mang lại gì?|Rebalance từng phần, ít gián đoạn|Xoá partition|Tăng replica|Mã hoá|Tránh dừng toàn bộ nhóm.
+kafka|advanced|s|0|Kafka Connect dùng để làm gì?|Tích hợp dữ liệu với hệ thống ngoài bằng connector|Lưu message|Cân bằng tải|Mã hoá|Source và sink connector.
+security|basic|s|0|Phishing là gì?|Lừa người dùng tiết lộ thông tin bằng trang hoặc thư giả mạo|Lỗi phần cứng|Virus mạng|Tấn công vật lý|Dạng tấn công kỹ thuật xã hội.
+security|intermediate|s|0|Content Security Policy giúp gì?|Hạn chế nguồn script chạy trên trang, giảm XSS|Nén ảnh|Tăng tốc|Mã hoá DB|Khai báo nguồn tài nguyên được tin cậy.
+security|advanced|s|0|PKCE bảo vệ trước tấn công nào?|Đánh cắp authorization code|SQL injection|CSRF cho form|DDoS|Gắn code_verifier với yêu cầu ban đầu.
+security|advanced|s|0|Timing attack khi so sánh token khắc phục bằng gì?|So sánh thời gian hằng số|Tăng độ dài|Mã hoá thêm|Tắt log|Tránh rò rỉ thông tin qua thời gian phản hồi.
+system-design|intermediate|s|0|CQRS tách biệt điều gì?|Mô hình ghi và mô hình đọc|Mã và dữ liệu|Client và server|Mạng và đĩa|Cho phép tối ưu riêng từng phía.
+system-design|advanced|s|0|Event sourcing lưu gì?|Chuỗi sự kiện thay đổi thay vì chỉ trạng thái hiện tại|Chỉ ảnh chụp|Chỉ log lỗi|Mã nguồn|Trạng thái được dựng lại bằng phát lại sự kiện.
+system-design|advanced|s|0|Thundering herd là gì?|Nhiều client đồng loạt thử lại hoặc nạp cache cùng lúc|Mất mạng|Lỗi đĩa|Hết RAM|Giảm bằng jitter và backoff.
+system-design|advanced|m2|0|Chọn các kỹ thuật tăng độ tin cậy khi gọi dịch vụ từ xa.|Timeout hợp lý|Retry có backoff và jitter|Retry vô hạn không trễ|Bỏ qua mọi lỗi|Giới hạn và làm mượt thử lại tránh gây quá tải.
+design-pattern|intermediate|s|0|Mẫu Abstract Factory khác Factory Method thế nào?|Tạo họ đối tượng liên quan|Tạo một đối tượng|Sao chép|Duyệt|Cung cấp interface tạo nhiều sản phẩm đi cùng nhau.
+design-pattern|advanced|s|0|Mẫu Mediator giảm điều gì?|Ghép nối trực tiếp giữa nhiều đối tượng|Số lớp|Bộ nhớ|Tốc độ|Các đối tượng giao tiếp qua trung gian.
+design-pattern|advanced|s|0|Mẫu Flyweight tiết kiệm gì?|Bộ nhớ bằng cách chia sẻ trạng thái chung|Thời gian mạng|Dung lượng đĩa|Số luồng|Dùng cho số lượng lớn đối tượng giống nhau.
+solid-clean|intermediate|s|0|Composition over inheritance nghĩa là gì?|Ưu tiên ghép đối tượng hơn kế thừa|Luôn kế thừa|Cấm interface|Không dùng lớp|Linh hoạt và ít ghép nối hơn.
+solid-clean|advanced|s|0|Anti-corruption layer dùng để làm gì?|Bảo vệ mô hình miền khỏi mô hình hệ thống ngoài|Mã hoá|Cân bằng tải|Nén|Dịch giữa hai ngữ cảnh.
+elasticsearch|intermediate|s|0|`_score` thể hiện điều gì?|Mức độ liên quan của tài liệu với truy vấn|Kích thước|Thời gian|Số shard|Tính theo BM25.
+elasticsearch|advanced|s|0|Vì sao ghi dữ liệu hàng loạt nên dùng Bulk API?|Giảm chi phí mạng và tăng thông lượng|Giảm shard|Mã hoá|Xoá index|Gộp nhiều thao tác một request.
+elasticsearch|advanced|s|0|Ingest pipeline dùng để làm gì?|Biến đổi document trước khi lập chỉ mục|Sao lưu|Chia shard|Mã hoá|Ví dụ thêm trường, parse ngày.
+aws|intermediate|s|0|Elastic Load Balancer phân phối lưu lượng tới đâu?|Nhiều target như EC2 hoặc container|Một máy duy nhất|Chỉ S3|Chỉ DB|Hỗ trợ kiểm tra sức khoẻ.
+aws|advanced|s|0|Vì sao thiết kế stateless giúp Auto Scaling?|Instance nào cũng xử lý được request, dễ thêm bớt|Tốn RAM|Chậm hơn|Không cần LB|Trạng thái lưu ngoài như Redis hoặc DB.
+aws|advanced|s|0|AWS KMS dùng để làm gì?|Quản lý khoá mã hoá|Lưu ảnh|DNS|Hàng đợi|Tích hợp với S3, EBS, RDS.
+devops|intermediate|s|0|Namespace Kubernetes dùng để làm gì?|Cô lập logic các tài nguyên|Lưu dữ liệu|Mã hoá|Build image|Phân chia môi trường hoặc nhóm.
+devops|advanced|s|0|Trunk-based development ưu tiên gì?|Nhánh chính ngắn hạn và tích hợp thường xuyên|Nhánh dài hạn|Không merge|Triển khai thủ công|Giảm xung đột merge.
+ai|intermediate|s|0|Hallucination là gì?|Mô hình sinh nội dung nghe hợp lý nhưng sai sự thật|Lỗi biên dịch|Mất kết nối|Hết token|Cần nguồn xác thực để giảm.
+ai|advanced|m2|0|Chọn các cách giảm chi phí gọi LLM trong sản phẩm.|Rút gọn ngữ cảnh gửi lên|Cache kết quả cho truy vấn lặp|Luôn dùng mô hình lớn nhất cho mọi tác vụ|Tăng độ dài đầu ra tối đa vô hạn|Giảm token và chọn mô hình phù hợp từng tác vụ.
+devops|advanced|m2|0|Chọn các thực hành tốt cho pipeline CI/CD.|Chạy kiểm thử tự động trước khi triển khai|Quét lỗ hổng phụ thuộc|Triển khai thẳng lên production không kiểm thử|Lưu bí mật trong mã nguồn|Tự động kiểm tra chất lượng và bảo mật sớm.

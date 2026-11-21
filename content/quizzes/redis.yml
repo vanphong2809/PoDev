@@ -1,0 +1,855 @@
+topic: redis
+quizzes:
+  # ============================================================ CƠ BẢN (14)
+  - id: qz-redis-01
+    type: single
+    subtopic: "Nền tảng"
+    level: basic
+    tags: [redis, in-memory, performance]
+    question: |
+      Vì sao Redis thường nhanh hơn nhiều so với database quan hệ cho các thao tác đọc ghi đơn giản?
+    options:
+      - "Vì Redis bỏ qua mọi kiểm tra lỗi"
+      - "Vì Redis nén toàn bộ dữ liệu thành một file duy nhất"
+      - "Vì Redis không bao giờ dùng mạng"
+      - "Dữ liệu nằm trong RAM, cấu trúc dữ liệu được tối ưu cho từng thao tác và lệnh được xử lý bằng một luồng nên không tốn chi phí khoá"
+    answer: [D]
+    explanation: |
+      Redis giữ dữ liệu trong bộ nhớ, dùng cấu trúc dữ liệu chuyên biệt (hash, sorted set, list...) và xử lý lệnh tuần tự bằng một luồng nên không cần khoá để đảm bảo nguyên tử cho từng lệnh. Độ trễ thường ở mức dưới mili giây. Đổi lại dung lượng bị giới hạn bởi RAM và truy vấn phức tạp (join, thống kê) không phải thế mạnh.
+    article: art-redis-fundamentals
+
+  - id: qz-redis-02
+    type: single
+    subtopic: "Cấu trúc dữ liệu"
+    level: basic
+    tags: [hash, data-structure, object-storage]
+    question: |
+      Cần lưu thông tin một người dùng (tên, email, tuổi) và thường xuyên cập nhật từng trường riêng lẻ mà không phải đọc và ghi lại cả đối tượng. Cấu trúc Redis phù hợp nhất?
+    options:
+      - "Hash (`HSET`/`HGET`)"
+      - "List"
+      - "Sorted set"
+      - "Bitmap"
+    answer: [A]
+    explanation: |
+      Hash lưu nhiều cặp field-value dưới một key: `HSET user:42 name An email an@x.vn`, `HGET`/`HINCRBY` thao tác từng trường nguyên tử. Lưu cả object thành một chuỗi JSON buộc đọc, sửa, ghi lại toàn bộ và dễ gây ghi đè nhau khi nhiều tiến trình cùng cập nhật.
+    article: art-redis-data-structures
+
+  - id: qz-redis-03
+    type: single
+    subtopic: "Cấu trúc dữ liệu"
+    level: basic
+    tags: [sorted-set, leaderboard, zadd]
+    question: |
+      Cấu trúc dữ liệu nào của Redis hợp nhất để làm bảng xếp hạng điểm số theo thời gian thực?
+    options:
+      - "List"
+      - "Sorted set (`ZADD`, `ZREVRANGE`, `ZRANK`)"
+      - "String"
+      - "Set"
+    answer: [B]
+    explanation: |
+      Sorted set giữ các phần tử duy nhất kèm điểm số và luôn được sắp theo điểm; thêm hoặc cập nhật điểm là O(log n), lấy top N và thứ hạng của một người chơi rất nhanh. Đây là lựa chọn chuẩn cho leaderboard, hàng đợi ưu tiên và hẹn giờ.
+    article: art-redis-data-structures
+
+  - id: qz-redis-04
+    type: single
+    subtopic: "Cấu trúc dữ liệu"
+    level: basic
+    tags: [incr, counter, atomic]
+    question: |
+      Đếm lượt xem một bài viết từ nhiều instance ứng dụng cùng lúc, cách đơn giản và đúng nhất bằng Redis?
+    options:
+      - "Đọc giá trị bằng `GET`, cộng 1 ở ứng dụng rồi `SET` lại"
+      - "Dùng `INCR` (nguyên tử trên server)"
+      - "Dùng một biến `static` trong từng instance"
+      - "Lưu mỗi lượt xem thành một key riêng"
+    answer: [C]
+    explanation: |
+      `GET` rồi `SET` từ nhiều tiến trình gây race condition (mất lượt đếm). `INCR`/`INCRBY` là lệnh nguyên tử thực hiện trọn vẹn trong Redis. Biến `static` chỉ có trong từng JVM nên không tổng hợp được. Với lượng rất lớn có thể cộng dồn cục bộ rồi đẩy định kỳ.
+    article: art-redis-data-structures
+
+  - id: qz-redis-05
+    type: single
+    subtopic: "Nền tảng"
+    level: basic
+    tags: [ttl, expiration, lazy-expiry]
+    question: |
+      Key đã hết hạn (TTL) được Redis xoá vào lúc nào?
+    options:
+      - "Ngay đúng giây hết hạn, luôn luôn"
+      - "Không bao giờ bị xoá"
+      - "Chỉ khi Redis khởi động lại"
+      - "Khi có lệnh truy cập key đó (xoá thụ động) và bởi tiến trình quét nền định kỳ (xoá chủ động), nên key hết hạn có thể còn chiếm bộ nhớ một lúc"
+    answer: [D]
+    explanation: |
+      Redis kết hợp hai cơ chế: **lazy** (kiểm tra khi truy cập) và **active** (mỗi vài chục mili giây lấy mẫu ngẫu nhiên một số key có TTL để xoá cái đã hết hạn). Vì vậy bộ nhớ không giải phóng chính xác tức thì, nhưng client không bao giờ đọc được giá trị đã hết hạn.
+    article: art-redis-fundamentals
+
+  - id: qz-redis-06
+    type: single
+    subtopic: "Nền tảng"
+    level: basic
+    tags: [keys-command, scan, blocking]
+    question: |
+      Vì sao không nên chạy `KEYS *` trên Redis production và dùng gì thay thế?
+    options:
+      - "`KEYS` duyệt toàn bộ keyspace trong một lệnh O(N) làm chặn Redis đơn luồng và mọi client; dùng `SCAN` để duyệt từng phần theo con trỏ"
+      - "`KEYS` quá chậm vì dùng ổ đĩa, thay bằng `FLUSHALL`"
+      - "`KEYS` xoá toàn bộ dữ liệu"
+      - "`KEYS` chỉ chạy được trên Windows"
+    answer: [A]
+    explanation: |
+      Redis xử lý lệnh tuần tự trong một luồng, nên một lệnh quét hàng triệu key giữ luồng đó hàng trăm mili giây đến vài giây, mọi request khác phải chờ (timeout dây chuyền). `SCAN`, `SSCAN`, `HSCAN`, `ZSCAN` trả từng lô nhỏ và cho phép xen kẽ các lệnh khác, đổi lại có thể thấy phần tử trùng hoặc bỏ sót khi dữ liệu thay đổi.
+    article: art-redis-fundamentals
+
+  - id: qz-redis-07
+    type: multiple
+    subtopic: "Cấu trúc dữ liệu"
+    level: basic
+    tags: [list, set, sorted-set, hash]
+    question: |
+      Phát biểu nào sau đây về cấu trúc dữ liệu của Redis là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Sorted set không có thứ tự các phần tử"
+      - "List phù hợp làm hàng đợi đơn giản (`LPUSH` kết hợp `RPOP`/`BRPOP`)"
+      - "Hash lưu nhiều cặp field-value dưới một key"
+      - "Set không chứa phần tử trùng nhau"
+    answer: [B, C, D]
+    explanation: |
+      Sorted set sắp xếp theo **score**, đó là đặc điểm chính. Set dùng cho tập duy nhất (người đã like, tag); List cho chuỗi có thứ tự theo chèn; Hash cho đối tượng nhiều trường. Chọn đúng cấu trúc cho bài toán thường quan trọng hơn mọi tinh chỉnh khác.
+    article: art-redis-data-structures
+
+  - id: qz-redis-08
+    type: single
+    subtopic: "Nền tảng"
+    level: basic
+    tags: [set-nx, atomic, ttl]
+    question: |
+      Lệnh Redis nào đặt giá trị cho key chỉ khi key chưa tồn tại, kèm thời gian hết hạn, trong một thao tác nguyên tử?
+    options:
+      - "`GET` rồi `SET` hai lệnh riêng"
+      - "`SET key value NX EX 30`"
+      - "`INCR key`"
+      - "`EXPIRE key 30` rồi `SET key value`"
+    answer: [B]
+    explanation: |
+      `SET ... NX EX` (hoặc `PX`) gộp kiểm tra tồn tại, ghi và đặt TTL trong một lệnh nguyên tử; nền tảng của khoá phân tán đơn giản, idempotency key và chống gửi trùng. Tách thành `SETNX` rồi `EXPIRE` có thể để lại key không bao giờ hết hạn nếu tiến trình chết giữa hai lệnh.
+    article: art-redis-fundamentals
+
+  - id: qz-redis-09
+    type: single
+    subtopic: "Spring Data Redis"
+    level: basic
+    tags: [redistemplate, serializer, jdk-serialization]
+    question: |
+      Vì sao khi xem key trong `redis-cli`, key do `RedisTemplate` mặc định tạo ra hiện ký tự lạ (`\xac\xed\x00\x05t...`)?
+    options:
+      - "Redis mã hoá key bằng AES"
+      - "`RedisTemplate` mặc định dùng JDK serialization; nên đặt `StringRedisSerializer` cho key (hoặc dùng `StringRedisTemplate`) để key đọc được"
+      - "Redis lưu key ở dạng nén ZIP"
+      - "Đây là lỗi của `redis-cli`"
+    answer: [C]
+    explanation: |
+      JDK serialization thêm header nhị phân vào key và value, khiến khó đọc, khó chia sẻ giữa ngôn ngữ và nhạy cảm với thay đổi class. Cấu hình serializer rõ ràng: `StringRedisSerializer` cho key, JSON (Jackson) hoặc chuỗi cho value. `StringRedisTemplate` đã dùng chuỗi cho cả hai.
+    article: art-spring-data-redis-basics
+
+  - id: qz-redis-10
+    type: single
+    subtopic: "Spring Data Redis"
+    level: basic
+    tags: [cacheable, ttl, spring-cache]
+    question: |
+      Với Spring Cache dùng Redis, mặc định entry cache có hết hạn (TTL) không?
+    options:
+      - "Có, mặc định 1 giờ"
+      - "Có, mặc định 10 phút"
+      - "Có, mặc định 24 giờ"
+      - "Không, mặc định không hết hạn; cần cấu hình `entryTtl` trong `RedisCacheConfiguration`"
+    answer: [D]
+    explanation: |
+      Nếu không đặt TTL, dữ liệu cache sống mãi (đến khi bị xoá tường minh hay bị evict), làm bộ nhớ phình và dữ liệu cũ tồn tại lâu. Hãy đặt TTL phù hợp cho từng cache (ví dụ theo `RedisCacheManager.withCacheConfiguration`) và đặt tiền tố key để dễ quản lý.
+    article: art-spring-data-redis-basics
+
+  - id: qz-redis-11
+    type: single
+    subtopic: "Spring Data Redis"
+    level: basic
+    tags: [lettuce, jedis, thread-safety]
+    question: |
+      Lettuce và Jedis khác nhau thế nào về mô hình kết nối?
+    options:
+      - "Lettuce dựa trên Netty, một kết nối dùng chung an toàn giữa nhiều thread; Jedis không thread-safe nên thường cần pool kết nối"
+      - "Hai thư viện giống hệt nhau"
+      - "Jedis dùng Netty còn Lettuce thì không"
+      - "Lettuce chỉ chạy được trên Android"
+    answer: [A]
+    explanation: |
+      Lettuce là mặc định của Spring Data Redis: client bất đồng bộ dựa trên Netty, một kết nối thread-safe nên ít tốn tài nguyên. Jedis đơn giản, đồng bộ, mỗi instance gắn với một kết nối và không an toàn đa luồng nên dùng kèm `JedisPool`. Dù dùng loại nào cũng phải đặt timeout kết nối và đọc.
+    article: art-spring-data-redis-basics
+
+  - id: qz-redis-12
+    type: multiple
+    subtopic: "Nền tảng"
+    level: basic
+    tags: [use-cases, cache, session, rate-limit]
+    question: |
+      Redis phù hợp với những bài toán nào sau đây? (Chọn tất cả đáp án đúng)
+    options:
+      - "Lưu session và giới hạn tần suất truy cập (rate limiting)"
+      - "Thay thế hoàn toàn database quan hệ cho các truy vấn có nhiều phép join"
+      - "Cache dữ liệu đọc nhiều để giảm tải cho database"
+      - "Kho lưu dữ liệu tài chính duy nhất, không có bản sao hay sao lưu nào"
+    answer: [A, C]
+    explanation: |
+      Redis mạnh ở dữ liệu cần truy cập cực nhanh, có thể tái tạo hoặc chấp nhận mất ở mức độ nào đó (cache, session, bộ đếm, hàng đợi nhẹ). Nó không có truy vấn quan hệ, và dù có persistence, không nên là nguồn sự thật duy nhất cho dữ liệu cần độ bền tuyệt đối mà không có chiến lược sao lưu.
+    article: art-redis-fundamentals
+
+  - id: qz-redis-13
+    type: single
+    subtopic: "Nền tảng"
+    level: basic
+    tags: [ttl-command, expiration, key-lifetime]
+    question: |
+      Lệnh `TTL mykey` trả về `-1`. Điều đó nghĩa là gì?
+    options:
+      - "Key đã hết hạn"
+      - "Key tồn tại nhưng không được đặt thời gian hết hạn"
+      - "Key không tồn tại"
+      - "Redis đang lỗi"
+    answer: [B]
+    explanation: |
+      `TTL` trả số giây còn lại; `-1` nghĩa là key tồn tại **không có TTL** (sống vĩnh viễn), `-2` nghĩa là key không tồn tại. Một key cache vô tình `-1` là dấu hiệu quên đặt TTL, nguyên nhân phổ biến khiến bộ nhớ Redis tăng mãi.
+    article: art-redis-fundamentals
+
+  - id: qz-redis-14
+    type: multiple
+    subtopic: "Spring Data Redis"
+    level: basic
+    tags: [timeout, redistemplate, serialization-compat]
+    question: |
+      Phát biểu nào sau đây về dùng Spring Data Redis là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Cần cấu hình timeout cho client để tránh luồng ứng dụng bị treo khi Redis chậm hoặc mất kết nối"
+      - "Mặc định mọi object đều được lưu ở dạng JSON dễ đọc, không cần cấu hình serializer"
+      - "Một bean `RedisTemplate` có thể dùng chung và an toàn giữa nhiều thread"
+      - "Đổi cấu trúc class sau khi đã cache bằng JDK serialization có thể gây lỗi khi giải mã dữ liệu cũ"
+    answer: [A, C, D]
+    explanation: |
+      Serializer mặc định là JDK nên dữ liệu nhị phân gắn với class cụ thể (`serialVersionUID`, tên trường): đổi class có thể khiến dữ liệu cũ không đọc được (`InvalidClassException`). Dùng JSON hoặc chuỗi và đặt TTL để dữ liệu cũ tự biến mất. Timeout (`spring.data.redis.timeout`) là bắt buộc ở production.
+    article: art-spring-data-redis-basics
+
+  # ====================================================== TRUNG CẤP (16)
+  - id: qz-redis-15
+    type: single
+    subtopic: "Caching"
+    level: intermediate
+    tags: [cache-aside, invalidation, consistency]
+    question: |
+      Khi cập nhật dữ liệu có cache ở Redis theo mô hình cache-aside, thứ tự thao tác thường được khuyến nghị là gì?
+    options:
+      - "Xoá cache trước, rồi mới cập nhật database"
+      - "Cập nhật cả cache và database cùng lúc, không cần thứ tự"
+      - "Cập nhật database trước, rồi xoá (invalidate) cache"
+      - "Chỉ cập nhật cache, database tự đồng bộ"
+    answer: [C]
+    explanation: |
+      Xoá cache trước rồi ghi DB mở một khe: một request đọc xen vào nạp giá trị **cũ** từ DB vào cache ngay sau khi xoá, và dữ liệu cũ nằm lại đến khi hết TTL. Ghi DB trước rồi xoá cache giảm khe này (vẫn còn trường hợp hiếm). Luôn đặt TTL như lưới an toàn cuối cùng.
+    article: art-redis-caching-patterns
+
+  - id: qz-redis-16
+    type: single
+    subtopic: "Caching"
+    level: intermediate
+    tags: [cache-penetration, null-caching, bloom-filter]
+    question: |
+      Cache penetration là gì và phòng chống thế nào?
+    options:
+      - "Cache bị xoá khi restart"
+      - "Một key nóng hết hạn và nhiều request cùng tải lại"
+      - "Nhiều key hết hạn cùng lúc"
+      - "Nhiều request tìm key không tồn tại ở cả cache lẫn database nên luôn xuyên xuống DB; phòng bằng cache giá trị rỗng với TTL ngắn hoặc Bloom filter"
+    answer: [D]
+    explanation: |
+      Ba hiện tượng dễ nhầm: **penetration** (key không tồn tại, thường do truy vấn ác ý hoặc id sai), **stampede** (một key nóng hết hạn, nhiều request cùng tải lại), **avalanche** (nhiều key hết hạn đồng loạt hoặc cache sập). Với penetration: kiểm tra đầu vào, cache giá trị rỗng, Bloom filter chứa tập id hợp lệ, rate limit.
+    article: art-redis-caching-patterns
+
+  - id: qz-redis-17
+    type: multiple
+    subtopic: "Caching"
+    level: intermediate
+    tags: [avalanche, stampede, penetration, jitter]
+    question: |
+      Phát biểu nào sau đây về các sự cố cache là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Cache giá trị rỗng với TTL ngắn giúp chống penetration"
+      - "Avalanche xảy ra khi nhiều key hết hạn cùng lúc; thêm độ ngẫu nhiên (jitter) vào TTL giúp phòng"
+      - "Stampede trên một key nóng có thể giảm bằng khoá hoặc single-flight để chỉ một request tải lại"
+      - "Penetration được giải quyết chỉ bằng cách tăng TTL lên thật lớn"
+    answer: [A, B, C]
+    explanation: |
+      Tăng TTL không ngăn truy vấn key không tồn tại vì chúng luôn miss. Các biện pháp tương ứng: jitter TTL cho avalanche, mutex hoặc single-flight (và cho phép dùng tạm bản cũ) cho stampede, null caching và Bloom filter cho penetration.
+    article: art-redis-caching-patterns
+
+  - id: qz-redis-18
+    type: single
+    subtopic: "Persistence"
+    level: intermediate
+    tags: [rdb, aof, durability]
+    question: |
+      RDB và AOF khác nhau thế nào?
+    options:
+      - "RDB chụp snapshot toàn bộ dữ liệu theo chu kỳ (khôi phục nhanh nhưng có thể mất dữ liệu từ lần snapshot cuối); AOF ghi lại các lệnh ghi (mất ít dữ liệu hơn nhưng file lớn và khôi phục chậm hơn)"
+      - "RDB ghi từng lệnh, AOF chụp snapshot"
+      - "Hai cơ chế hoàn toàn giống nhau"
+      - "RDB mã hoá dữ liệu còn AOF thì không"
+    answer: [A]
+    explanation: |
+      RDB gọn, tải lại nhanh, hợp cho sao lưu nhưng cửa sổ mất dữ liệu có thể là vài phút. AOF (với `appendfsync everysec`) giảm cửa sổ xuống khoảng một giây nhưng tốn đĩa hơn, cần rewrite định kỳ. Có thể bật cả hai: AOF dùng để khôi phục khi có, RDB làm bản sao lưu.
+    article: art-redis-persistence
+
+  - id: qz-redis-19
+    type: single
+    subtopic: "Persistence"
+    level: intermediate
+    tags: [aof, appendfsync, data-loss]
+    question: |
+      Với AOF cấu hình `appendfsync everysec`, nếu Redis sập đột ngột thì có thể mất tối đa lượng dữ liệu nào?
+    options:
+      - "Không mất gì"
+      - "Khoảng 1 giây dữ liệu ghi gần nhất"
+      - "Toàn bộ dữ liệu"
+      - "Khoảng 1 giờ dữ liệu"
+    answer: [B]
+    explanation: |
+      `always` fsync sau mỗi lệnh (an toàn nhất, chậm nhất), `everysec` fsync mỗi giây (cân bằng, mất tối đa khoảng 1 giây), `no` để hệ điều hành quyết định (có thể mất hàng chục giây). Cấu hình phù hợp phụ thuộc mức chấp nhận mất dữ liệu của bài toán.
+    article: art-redis-persistence
+
+  - id: qz-redis-20
+    type: single
+    subtopic: "Persistence"
+    level: intermediate
+    tags: [fork, bgsave, copy-on-write]
+    question: |
+      Vì sao `BGSAVE` hoặc AOF rewrite có thể gây độ trễ và tăng bộ nhớ trên Redis có dữ liệu lớn?
+    options:
+      - "Redis phải `fork` một tiến trình con; việc fork với dữ liệu lớn có thể chặn ngắn, và copy-on-write khiến bộ nhớ tăng khi dữ liệu bị ghi trong lúc snapshot"
+      - "Redis khoá toàn bộ ổ đĩa của máy"
+      - "Redis tự xoá một nửa dữ liệu"
+      - "Redis chuyển sang chế độ chỉ đọc vĩnh viễn"
+    answer: [C]
+    explanation: |
+      Fork sao chép bảng trang của tiến trình (có thể mất hàng chục đến hàng trăm mili giây với heap hàng chục GB) và sau đó các trang bị ghi được sao chép (CoW), nên cần dư bộ nhớ vật lý. Giảm thiểu: để trống dung lượng RAM (không chạy sát giới hạn), bật `vm.overcommit_memory=1`, chọn thời điểm snapshot, và dùng replica để snapshot.
+    article: art-redis-persistence
+
+  - id: qz-redis-21
+    type: single
+    subtopic: "Hiệu năng"
+    level: intermediate
+    tags: [single-thread, blocking-command, atomicity]
+    question: |
+      Redis xử lý lệnh bằng một luồng. Hệ quả nào sau đây đúng?
+    options:
+      - "Mỗi lệnh chạy nguyên tử, nhưng một lệnh chậm (như `KEYS`, `SMEMBERS` trên tập khổng lồ) làm mọi client khác phải chờ"
+      - "Redis không thể xử lý nhiều client"
+      - "Redis chạy được trên đúng một CPU và không dùng mạng"
+      - "Lệnh nào cũng chạy song song với nhau"
+    answer: [D]
+    explanation: |
+      Một luồng thực thi lệnh nghĩa là không có tranh chấp khoá và mỗi lệnh nguyên tử, nhưng thời gian thực thi của một lệnh trực tiếp thành độ trễ của mọi lệnh sau nó. Từ Redis 6, I/O thread xử lý đọc/ghi socket song song, còn thực thi lệnh vẫn tuần tự. Tránh lệnh O(N) trên cấu trúc lớn.
+    article: art-redis-performance-internals
+
+  - id: qz-redis-22
+    type: multiple
+    subtopic: "Hiệu năng"
+    level: intermediate
+    tags: [pipelining, round-trip, multi-exec]
+    question: |
+      Phát biểu nào sau đây về pipelining là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Pipelining đặc biệt hữu ích khi độ trễ mạng lớn so với thời gian xử lý mỗi lệnh"
+      - "Các lệnh trong một pipeline luôn được thực thi nguyên tử"
+      - "Dùng pipeline thì không cần đặt timeout"
+      - "Pipelining gửi nhiều lệnh trong một lượt mà không chờ phản hồi từng lệnh, giúp giảm số vòng mạng (round trip)"
+    answer: [A, D]
+    explanation: |
+      Pipelining chỉ tối ưu vận chuyển; lệnh của client khác vẫn có thể xen vào giữa. Muốn nguyên tử phải dùng `MULTI`/`EXEC` hoặc Lua. Pipeline quá lớn làm tốn bộ nhớ đệm phía server và client, nên chia lô hợp lý, và vẫn cần timeout.
+    article: art-redis-performance-internals
+
+  - id: qz-redis-23
+    type: multiple
+    subtopic: "Nguyên tử"
+    level: intermediate
+    tags: [multi-exec, watch, transaction]
+    question: |
+      Phát biểu nào sau đây về `MULTI`/`EXEC` và `WATCH` là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "`WATCH` giúp huỷ transaction nếu key được theo dõi bị client khác thay đổi (khoá lạc quan)"
+      - "Các lệnh trong `MULTI`/`EXEC` được thực thi liên tiếp, không bị lệnh của client khác xen vào"
+      - "`MULTI`/`EXEC` tự động rollback toàn bộ khi một lệnh trong đó lỗi lúc thực thi"
+      - "Transaction của Redis đảm bảo đầy đủ ACID như database quan hệ"
+    answer: [A, B]
+    explanation: |
+      Redis transaction chỉ đảm bảo thứ tự và cách ly khi thực thi; **không có rollback**: lệnh lỗi lúc chạy không làm các lệnh khác bị huỷ. `WATCH` thêm kiểm tra check-and-set: nếu key đổi, `EXEC` trả về null để client thử lại. Với logic phức tạp, Lua gọn và nguyên tử hơn.
+    article: art-redis-atomicity-lua
+
+  - id: qz-redis-24
+    type: single
+    subtopic: "Nguyên tử"
+    level: intermediate
+    tags: [lua, eval, blocking]
+    question: |
+      Lua script trong Redis có đặc điểm nào sau đây?
+    options:
+      - "Chạy nguyên tử (không lệnh nào xen vào), nhưng script chạy lâu sẽ chặn toàn bộ server nên phải giữ ngắn"
+      - "Chạy song song với mọi lệnh khác trên nhiều luồng"
+      - "Có thể gọi mạng bên ngoài trong script"
+      - "Không bao giờ chặn server dù chạy bao lâu"
+    answer: [A]
+    explanation: |
+      Script thực thi như một lệnh duy nhất trong luồng chính: tiện cho đọc-kiểm tra-ghi nguyên tử (trừ kho, giải phóng khoá). Vì nguyên tử, script có vòng lặp lớn hoặc thao tác O(N) chặn mọi client; Redis có ngưỡng thời gian (`busy-script`) để báo lỗi `BUSY`. Script không gọi được dịch vụ ngoài.
+    article: art-redis-atomicity-lua
+
+  - id: qz-redis-25
+    type: single
+    subtopic: "Messaging"
+    level: intermediate
+    tags: [pubsub, streams, message-loss]
+    question: |
+      Vì sao thông báo gửi qua Redis Pub/Sub có thể bị mất, và Streams khác ở điểm nào?
+    options:
+      - "Pub/Sub không lưu message: subscriber đang offline hoặc chậm sẽ không nhận; Streams lưu message, có consumer group, ack và đọc lại được"
+      - "Pub/Sub luôn lưu mọi message vĩnh viễn"
+      - "Streams không cho phép nhiều consumer"
+      - "Hai cơ chế hoàn toàn giống nhau"
+    answer: [B]
+    explanation: |
+      Pub/Sub là "bắn và quên": message đẩy tới subscriber đang kết nối rồi biến mất. Phù hợp thông báo tức thời có thể mất (cache invalidation tuỳ trường hợp). **Streams** là log có thứ tự: lưu theo `MAXLEN`, consumer group với `XACK`, pending list, đọc lại từ một ID. Gần với Kafka thu nhỏ.
+    article: art-redis-pubsub-streams
+
+  - id: qz-redis-26
+    type: single
+    subtopic: "Messaging"
+    level: intermediate
+    tags: [streams, xack, pending-entries, xautoclaim]
+    question: |
+      Consumer trong consumer group của Redis Streams đã đọc message nhưng chết trước khi `XACK`. Message đó ở đâu và xử lý thế nào?
+    options:
+      - "Mất hẳn"
+      - "Được tự động giao lại ngay lập tức cho consumer khác"
+      - "Nằm trong pending entries list (PEL); consumer khác dùng `XAUTOCLAIM`/`XCLAIM` sau thời gian rảnh để nhận và xử lý lại"
+      - "Bị xoá khỏi stream"
+    answer: [C]
+    explanation: |
+      Message đã giao nhưng chưa ack nằm trong PEL gắn với consumer đã đọc. Redis không tự động giao lại; ứng dụng cần job định kỳ gọi `XAUTOCLAIM` để lấy các message nằm quá lâu, xử lý và `XACK`. Vì có thể xử lý lặp, consumer phải idempotent; cũng nên giới hạn số lần giao để loại message độc.
+    article: art-redis-pubsub-streams
+
+  - id: qz-redis-27
+    type: multiple
+    subtopic: "Messaging"
+    level: intermediate
+    tags: [redis-queue, kafka, brpop, streams]
+    question: |
+      Phát biểu nào sau đây về hàng đợi bằng Redis và so sánh với Kafka là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Redis Pub/Sub đảm bảo giao ít nhất một lần"
+      - "List với `BRPOP` làm hàng đợi đơn giản nhưng message đã pop mà worker chết trước khi xử lý xong sẽ bị mất"
+      - "Kafka phù hợp hơn khi cần lưu lâu dài và replay cho nhiều consumer group"
+      - "Streams có consumer group, ack và cho phép đọc lại"
+    answer: [B, C, D]
+    explanation: |
+      Pub/Sub không có bền vững hay ack nên không đảm bảo giao. Redis (List/Streams) hợp cho hàng đợi nhẹ, độ trễ thấp, dữ liệu vừa trong RAM; Kafka hợp cho khối lượng lớn, giữ lâu, nhiều nhóm consumer đọc độc lập và hệ sinh thái tích hợp.
+    article: art-redis-pubsub-streams
+
+  - id: qz-redis-28
+    type: multiple
+    subtopic: "Hiệu năng"
+    level: intermediate
+    tags: [slowlog, latency, keys, monitoring]
+    question: |
+      Phát biểu nào sau đây về tìm lệnh gây chậm Redis là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Nên chạy `KEYS *` thường xuyên để phát hiện lệnh chậm"
+      - "`SLOWLOG` ghi lại các lệnh có thời gian thực thi trong Redis vượt ngưỡng cấu hình"
+      - "Thời gian trong `SLOWLOG` đã bao gồm cả độ trễ mạng giữa client và server"
+      - "Các công cụ `LATENCY` giúp theo dõi các sự kiện gây độ trễ như fork hay lệnh chậm"
+    answer: [B, D]
+    explanation: |
+      `SLOWLOG` chỉ đo thời gian thực thi lệnh bên trong Redis, **không** tính mạng hay thời gian chờ trong hàng đợi, nên khi client báo chậm mà slowlog trống, cần xem mạng, kết nối, hay lệnh đang chặn phía trước. `KEYS *` chính là một lệnh chậm gây sự cố.
+    article: art-redis-performance-internals
+
+  - id: qz-redis-29
+    type: single
+    subtopic: "Hiệu năng"
+    level: intermediate
+    tags: [hscan, big-collection, scan]
+    question: |
+      Cần duyệt một hash có hàng triệu field mà không chặn Redis. Lệnh thay thế an toàn cho `HGETALL` là gì?
+    options:
+      - "`HGETALL` nhiều lần liên tiếp"
+      - "`HKEYS` rồi `HGET` từng field"
+      - "`KEYS *`"
+      - "`HSCAN` duyệt từng lô theo con trỏ"
+    answer: [D]
+    explanation: |
+      `HGETALL`, `SMEMBERS`, `LRANGE 0 -1` trên collection khổng lồ là O(N) và chặn luồng chính. `HSCAN`/`SSCAN`/`ZSCAN` trả từng phần nhỏ kèm con trỏ để tiếp tục. Tốt hơn nữa là tránh collection khổng lồ (big key) bằng cách chia nhỏ theo thiết kế.
+    article: art-redis-performance-internals
+
+  - id: qz-redis-30
+    type: multiple
+    subtopic: "Persistence"
+    level: intermediate
+    tags: [rdb, aof, snapshot, rewrite]
+    question: |
+      Phát biểu nào sau đây về persistence của Redis là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "AOF ghi lại các lệnh ghi để phát lại khi khởi động"
+      - "RDB tạo snapshot toàn bộ dữ liệu theo chu kỳ hoặc theo yêu cầu"
+      - "Chỉ được bật một trong hai cơ chế, không thể dùng cả RDB lẫn AOF cùng lúc"
+      - "Bật persistence làm Redis không thể phục vụ request trong khi ghi"
+    answer: [A, B]
+    explanation: |
+      Hai cơ chế bổ sung nhau và có thể bật cùng lúc. Việc ghi snapshot/AOF diễn ra ở tiến trình con hoặc luồng nền nên Redis vẫn phục vụ bình thường (trừ các điểm như fork hay fsync chậm). Nếu chỉ dùng làm cache không cần bền, có thể tắt persistence để đơn giản và nhanh hơn.
+    article: art-redis-persistence
+
+  # ========================================================= NÂNG CAO (12)
+  - id: qz-redis-31
+    type: single
+    subtopic: "High availability"
+    level: advanced
+    tags: [replication, async, failover, data-loss]
+    question: |
+      Vì sao failover của Redis có thể làm mất dữ liệu đã ghi, và cấu hình nào giảm rủi ro?
+    options:
+      - "Replication là bất đồng bộ nên master chết khi chưa kịp sao chép các lệnh ghi gần nhất thì replica lên thay không có chúng; có thể dùng `min-replicas-to-write` để từ chối ghi khi không đủ replica đồng bộ"
+      - "Replication là đồng bộ tuyệt đối nên không bao giờ mất"
+      - "Redis xoá dữ liệu khi failover"
+      - "Failover chỉ xảy ra khi tắt máy theo kế hoạch"
+    answer: [A]
+    explanation: |
+      Master trả lời client trước khi replica nhận lệnh nên có cửa sổ mất dữ liệu khi master chết. `min-replicas-to-write` và `min-replicas-max-lag` làm master ngừng ghi khi không có đủ replica gần kịp, đổi khả dụng lấy độ an toàn. Lệnh `WAIT` cho phép chờ xác nhận sao chép với từng thao tác quan trọng nhưng vẫn không bảo đảm tuyệt đối.
+    article: art-redis-replication-sentinel
+
+  - id: qz-redis-32
+    type: single
+    subtopic: "High availability"
+    level: advanced
+    tags: [sentinel, failover, client-discovery]
+    question: |
+      Ứng dụng nên kết nối thế nào khi Redis chạy với Sentinel?
+    options:
+      - "Cố định địa chỉ IP của master trong cấu hình"
+      - "Cấu hình danh sách Sentinel và tên master để client hỏi Sentinel địa chỉ master hiện tại và tự chuyển khi failover"
+      - "Kết nối vào một replica ngẫu nhiên để ghi dữ liệu"
+      - "Dùng DNS tĩnh không bao giờ đổi"
+    answer: [B]
+    explanation: |
+      Sau failover, master mới có địa chỉ khác. Client có hỗ trợ Sentinel (Lettuce, Jedis, Spring `RedisSentinelConfiguration`) hỏi Sentinel `master name` để lấy địa chỉ và theo dõi thông báo chuyển đổi. Sentinel cần quorum đa số (thường 3 hoặc 5 instance, đặt ở các máy khác nhau) để quyết định failover.
+    article: art-redis-replication-sentinel
+
+  - id: qz-redis-33
+    type: single
+    subtopic: "Cluster"
+    level: advanced
+    tags: [hash-slot, crc16, redis-cluster]
+    question: |
+      Redis Cluster xác định key thuộc node nào như thế nào?
+    options:
+      - "Theo thứ tự chữ cái của key"
+      - "Theo địa chỉ IP của client"
+      - "`CRC16(key) mod 16384` cho ra hash slot, mỗi node phụ trách một tập slot"
+      - "Ngẫu nhiên mỗi lần ghi"
+    answer: [C]
+    explanation: |
+      Không gian khoá chia thành 16.384 hash slot; mỗi master giữ một dải slot. Client (thông minh) tải bảng slot và gửi lệnh thẳng tới đúng node. Thêm hoặc bớt node là di chuyển slot giữa các node (resharding) mà không đổi cách ánh xạ key.
+    article: art-redis-cluster-hash-slots
+
+  - id: qz-redis-34
+    type: single
+    subtopic: "Cluster"
+    level: advanced
+    tags: [moved, ask, slot-migration]
+    question: |
+      `MOVED` và `ASK` trong Redis Cluster khác nhau thế nào?
+    options:
+      - "Hai phản hồi hoàn toàn giống nhau"
+      - "`ASK` nghĩa là slot đã chuyển hẳn, `MOVED` là chuyển hướng tạm"
+      - "`MOVED` báo lỗi mạng"
+      - "`MOVED`: slot đã chuyển hẳn sang node khác, client nên cập nhật bảng slot; `ASK`: slot đang được di chuyển, chỉ chuyển hướng tạm cho lần truy cập này"
+    answer: [D]
+    explanation: |
+      Trong lúc resharding, slot ở trạng thái di chuyển: key chưa chuyển vẫn ở node cũ, key đã chuyển ở node mới. Node cũ trả `ASK` kèm địa chỉ node mới để client hỏi một lần (với lệnh `ASKING`) mà không đổi bảng slot. Sau khi hoàn tất, trả `MOVED` để client cập nhật bảng vĩnh viễn.
+    article: art-redis-cluster-hash-slots
+
+  - id: qz-redis-35
+    type: single
+    subtopic: "Cluster"
+    level: advanced
+    tags: [hash-tag, multi-key, cluster]
+    question: |
+      Làm sao để các lệnh nhiều key (hoặc Lua) làm việc trên Redis Cluster khi các key liên quan?
+    options:
+      - "Đặt các key có chung hash tag `{...}` (ví dụ `{user:1}:cart`, `{user:1}:profile`) để chúng cùng slot"
+      - "Đặt chúng ở các node khác nhau"
+      - "Dùng `KEYS` để tìm"
+      - "Không thể thực hiện"
+    answer: [A]
+    explanation: |
+      Redis Cluster chỉ cho phép lệnh nhiều key khi mọi key cùng slot. Với hash tag, chỉ phần trong `{}` được dùng để tính slot, nên các key chung tag rơi vào cùng slot. Lưu ý quá nhiều key dùng chung một tag tạo hot slot và mất cân bằng.
+    article: art-redis-cluster-hash-slots
+
+  - id: qz-redis-36
+    type: multiple
+    subtopic: "Cluster"
+    level: advanced
+    tags: [cluster-limits, multi-key, database-select]
+    question: |
+      Phát biểu nào sau đây về giới hạn của Redis Cluster là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Có thể chạy một transaction hoặc script Lua đụng tới key ở các node khác nhau trong một lệnh"
+      - "Hash tag giúp ép nhiều key vào cùng một slot"
+      - "Lệnh thao tác nhiều key chỉ chạy được khi mọi key nằm trong cùng một slot"
+      - "Redis Cluster hỗ trợ `SELECT` để dùng nhiều database logic tuỳ ý"
+    answer: [B, C]
+    explanation: |
+      Cluster chỉ có database 0, và transaction/Lua giới hạn trong các key cùng slot (cùng node). Thiết kế key phải tính trước điều này: những dữ liệu cần thao tác nguyên tử cùng nhau phải cùng hash tag, đổi lại phải chú ý phân bố tải.
+    article: art-redis-cluster-hash-slots
+
+  - id: qz-redis-37
+    type: single
+    subtopic: "Bộ nhớ"
+    level: advanced
+    tags: [eviction, allkeys-lru, cache]
+    question: |
+      Redis dùng thuần làm cache và có thể đầy bộ nhớ. Chính sách eviction nào phù hợp?
+    options:
+      - "`noeviction`"
+      - "`allkeys-lru` (hoặc `allkeys-lfu`) để loại bỏ các key ít dùng nhất"
+      - "`volatile-ttl` khi không key nào có TTL"
+      - "Không đặt `maxmemory`"
+    answer: [B]
+    explanation: |
+      Với cache, mất key cũ là chấp nhận được: `allkeys-lru/lfu` giải phóng chỗ cho dữ liệu mới. `volatile-*` chỉ xét các key có TTL nên nếu key không có TTL thì không có gì để loại. Không đặt `maxmemory` thì Redis ăn tới khi OOM của hệ điều hành.
+    article: art-redis-memory-eviction
+
+  - id: qz-redis-38
+    type: single
+    subtopic: "Bộ nhớ"
+    level: advanced
+    tags: [noeviction, oom, maxmemory]
+    question: |
+      Chính sách `noeviction` làm gì khi Redis đạt `maxmemory`?
+    options:
+      - "Xoá ngẫu nhiên key để lấy chỗ"
+      - "Dừng toàn bộ Redis"
+      - "Từ chối các lệnh ghi cần thêm bộ nhớ bằng lỗi OOM, vẫn phục vụ lệnh đọc"
+      - "Tự tăng dung lượng RAM"
+    answer: [C]
+    explanation: |
+      `noeviction` phù hợp dữ liệu không được phép tự mất (hàng đợi, session cần giữ) nhưng ứng dụng phải xử lý lỗi OOM khi ghi và có giám sát bộ nhớ để mở rộng trước khi đầy. Với cache nên chọn chính sách loại bỏ.
+    article: art-redis-memory-eviction
+
+  - id: qz-redis-39
+    type: multiple
+    subtopic: "Bộ nhớ"
+    level: advanced
+    tags: [memory-fragmentation, output-buffer, encoding]
+    question: |
+      Phát biểu nào sau đây về bộ nhớ của Redis là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Phân mảnh bộ nhớ có thể làm RSS lớn hơn lượng dữ liệu thực"
+      - "Các encoding gọn (listpack, intset) giúp tiết kiệm bộ nhớ cho tập dữ liệu nhỏ"
+      - "`maxmemory` luôn tính cả bộ nhớ copy-on-write phát sinh khi fork"
+      - "Output buffer của client chậm (Pub/Sub, replica) có thể chiếm nhiều bộ nhớ"
+    answer: [A, B, D]
+    explanation: |
+      `used_memory` và RSS có thể chênh lệch lớn do phân mảnh (xem `mem_fragmentation_ratio`). Buffer cho client chậm không bị giới hạn mặc định trừ khi cấu hình `client-output-buffer-limit`. Bộ nhớ CoW khi fork nằm ngoài `maxmemory`, nên phải dự phòng RAM.
+    article: art-redis-memory-eviction
+
+  - id: qz-redis-40
+    type: single
+    subtopic: "Bài toán thực tế"
+    level: advanced
+    tags: [rate-limit, incr, expire, lua]
+    question: |
+      Giới hạn số lần đăng nhập sai của một tài khoản trong 15 phút bằng Redis. Cách làm đúng và an toàn?
+    options:
+      - "Dùng `GET`, cộng ở ứng dụng, rồi `SET`"
+      - "Lưu số lần sai trong biến của từng instance"
+      - "Dùng `KEYS` để đếm"
+      - "`INCR` key đếm và đặt `EXPIRE` khi giá trị là 1 (hoặc gom cả hai bằng Lua) để tránh key không có TTL"
+    answer: [D]
+    explanation: |
+      `INCR` nguyên tử cộng dồn; cần đặt TTL để cửa sổ tự kết thúc. Nếu `INCR` và `EXPIRE` là hai lệnh tách rời và tiến trình chết giữa chừng, key tồn tại vĩnh viễn và khoá tài khoản mãi mãi. Dùng Lua (hoặc đặt EXPIRE chỉ khi giá trị trả về là 1) để đảm bảo cả hai.
+    article: art-redis-real-world-problems
+
+  - id: qz-redis-41
+    type: single
+    subtopic: "Bài toán thực tế"
+    level: advanced
+    tags: [delayed-queue, sorted-set, scheduled-job]
+    question: |
+      Cài hàng đợi hẹn giờ (chạy job vào thời điểm đã định) bằng Redis như thế nào?
+    options:
+      - "Dùng sorted set với score là thời điểm chạy; worker lấy các phần tử có score không vượt quá thời điểm hiện tại bằng một thao tác nguyên tử (Lua hoặc `ZPOPMIN` kết hợp kiểm tra)"
+      - "Dùng `Thread.sleep` trong ứng dụng"
+      - "Dùng List và đọc toàn bộ mỗi giây"
+      - "Đặt TTL cho key và chờ key hết hạn để chạy job"
+    answer: [A]
+    explanation: |
+      Score là timestamp nên các job đến hạn luôn ở đầu; worker định kỳ lấy và xoá chúng nguyên tử để tránh hai worker lấy cùng một job. Cần xử lý job chạy lỗi (đưa lại hoặc chuyển vào hàng chờ thử lại). Dựa vào sự kiện hết hạn key không đáng tin vì thông báo keyspace có thể mất.
+    article: art-redis-real-world-problems
+
+  - id: qz-redis-42
+    type: multiple
+    subtopic: "Bài toán thực tế"
+    level: advanced
+    tags: [idempotency-key, otp, atomic-script]
+    question: |
+      Phát biểu nào sau đây về thiết kế OTP, chống gửi trùng và giới hạn tần suất bằng Redis là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Dùng `SET key value NX EX ...` làm khoá tạm chống gửi trùng (idempotency key)"
+      - "`INCR` và `EXPIRE` ở hai lệnh tách rời luôn nguyên tử nên không cần lo lắng"
+      - "OTP nên được lưu không hết hạn để người dùng nhập vào lúc nào cũng được"
+      - "Dùng Lua để gộp `INCR` và `EXPIRE` tránh key không có TTL nếu tiến trình chết giữa hai lệnh"
+    answer: [A, D]
+    explanation: |
+      OTP phải có TTL ngắn và số lần thử bị giới hạn, kèm xoá sau khi dùng thành công. `SET NX EX` nguyên tử cho khoá chống trùng; hai lệnh rời rạc có thể để lại trạng thái dở dang, nên gói trong Lua hoặc `SET` có tham số hết hạn.
+    article: art-redis-real-world-problems
+
+  # ======================================================= CHUYÊN GIA (8)
+  - id: qz-redis-43
+    type: single
+    subtopic: "Lock"
+    level: expert
+    tags: [distributed-lock, set-nx-px, lua-unlock]
+    question: |
+      Cách giải phóng khoá phân tán Redis (`SET lock token NX PX 30000`) đúng và an toàn?
+    options:
+      - "Gọi `DEL lock` bất kể ai đang giữ"
+      - "Dùng Lua: chỉ `DEL` nếu giá trị của khoá vẫn bằng token của chính mình"
+      - "Đợi khoá tự hết hạn, không bao giờ giải phóng"
+      - "Dùng `EXPIRE lock 0` bằng tay"
+    answer: [B]
+    explanation: |
+      Nếu khoá của A đã hết hạn và B đã lấy được, `DEL` vô điều kiện của A xoá nhầm khoá của B. Cần kiểm tra token rồi xoá trong một thao tác nguyên tử (Lua). Token nên ngẫu nhiên và duy nhất cho mỗi lần lấy khoá.
+    article: art-redis-distributed-lock
+
+  - id: qz-redis-44
+    type: single
+    subtopic: "Lock"
+    level: expert
+    tags: [lock-expiry, gc-pause, fencing-token]
+    question: |
+      Client A lấy khoá nhưng bị GC pause dài, khoá hết hạn, client B lấy khoá, rồi A tỉnh dậy và tiếp tục ghi. Biện pháp mạnh nhất để bảo vệ dữ liệu là gì?
+    options:
+      - "Kéo dài TTL lên thật lớn"
+      - "Cho A ghi trước, B ghi sau"
+      - "Fencing token: khoá cấp kèm số tăng dần, tài nguyên được bảo vệ từ chối ghi có token nhỏ hơn token mới nhất đã thấy"
+      - "Tin rằng GC pause không bao giờ xảy ra"
+    answer: [C]
+    explanation: |
+      Khoá có TTL không thể đảm bảo loại trừ tuyệt đối vì tiến trình có thể bị tạm dừng (GC, swap, mạng) lâu hơn TTL. Cách duy nhất chắc chắn là kiểm tra ở **tài nguyên được bảo vệ** (database) bằng fencing token hoặc điều kiện phiên bản (compare-and-set). Khoá Redis là tối ưu hoá hiệu năng, không phải bảo đảm tính đúng đắn.
+    article: art-redis-distributed-lock
+
+  - id: qz-redis-45
+    type: multiple
+    subtopic: "Lock"
+    level: expert
+    tags: [redlock, fencing, ttl, database-constraint]
+    question: |
+      Phát biểu nào sau đây về khoá phân tán bằng Redis là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Redlock đảm bảo an toàn tuyệt đối kể cả khi đồng hồ lệch hoặc tiến trình bị tạm dừng"
+      - "Fencing token tăng dần giúp tài nguyên từ chối ghi từ client giữ khoá đã hết hạn"
+      - "Với yêu cầu đúng đắn nghiêm ngặt nên kết hợp ràng buộc ở database (unique, version) thay vì chỉ dựa vào khoá"
+      - "Khoá phải có TTL để không bị giữ vĩnh viễn khi client chết"
+    answer: [B, C, D]
+    explanation: |
+      Redlock (nhiều master độc lập) vẫn bị phê bình vì phụ thuộc giả định về thời gian (đồng hồ, độ trễ, tạm dừng tiến trình). Dùng khoá để **giảm tranh chấp** (hiệu năng) là hợp lý; dùng để **đảm bảo đúng** thì phải có lớp bảo vệ cuối ở dữ liệu (fencing, optimistic locking, ràng buộc duy nhất).
+    article: art-redis-distributed-lock
+
+  - id: qz-redis-46
+    type: single
+    subtopic: "Hot key & big key"
+    level: expert
+    tags: [hot-key, local-cache, key-replication]
+    question: |
+      Flash sale làm một shard Redis chạy 100% CPU vì một hot key. Hướng xử lý hợp lý?
+    options:
+      - "Tăng RAM cho node"
+      - "Khởi động lại node"
+      - "Thêm cache cục bộ (L1) trong ứng dụng hoặc nhân bản key thành nhiều bản (hậu tố ngẫu nhiên) để phân tán đọc qua nhiều shard"
+      - "Xoá key"
+    answer: [C]
+    explanation: |
+      Một key luôn nằm trên một shard nên thêm shard không giúp. Giải pháp: cache tại tầng ứng dụng với TTL ngắn, nhân bản key (`key#0..n`) rồi đọc ngẫu nhiên, hoặc gộp request. Với ghi nóng (trừ kho) chia tồn kho thành nhiều ô và giới hạn lưu lượng ở biên.
+    article: art-redis-hot-key-big-key
+
+  - id: qz-redis-47
+    type: multiple
+    subtopic: "Hot key & big key"
+    level: expert
+    tags: [big-key, unlink, splitting]
+    question: |
+      Phát biểu nào sau đây về big key là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "`UNLINK` xoá key bất đồng bộ ở luồng nền nên ít chặn hơn `DEL`"
+      - "Chia nhỏ collection lớn thành nhiều key hoặc bucket là cách thiết kế tránh big key"
+      - "Big key (value hoặc collection rất lớn) gây độ trễ khi đọc, xoá hoặc di chuyển giữa các node"
+      - "Xoá big key bằng `DEL` luôn không ảnh hưởng đến Redis"
+    answer: [A, B, C]
+    explanation: |
+      `DEL` giải phóng bộ nhớ đồng bộ trong luồng chính, với key lớn có thể chặn hàng trăm mili giây. `UNLINK` (hoặc `lazyfree-*`) chuyển việc giải phóng sang luồng nền. Phát hiện big key bằng `redis-cli --bigkeys`, `MEMORY USAGE`, và thiết kế dữ liệu theo bucket với giới hạn kích thước.
+    article: art-redis-hot-key-big-key
+
+  - id: qz-redis-48
+    type: multiple
+    subtopic: "Vận hành"
+    level: expert
+    tags: [monitoring, evicted-keys, replication-lag, hit-rate]
+    question: |
+      Phát biểu nào sau đây về giám sát Redis trên production là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Không cần theo dõi replication lag vì replica luôn đồng bộ tức thì"
+      - "Chỉ cần theo dõi CPU là đủ để phát hiện mọi sự cố"
+      - "Theo dõi `used_memory`, `evicted_keys` và tỉ lệ trúng cache (hit rate)"
+      - "Cảnh báo khi số client kết nối hoặc client bị chặn (`blocked_clients`) bất thường"
+    answer: [C, D]
+    explanation: |
+      Bộ chỉ số cơ bản: bộ nhớ và phân mảnh, key bị evict, hit/miss, độ trễ lệnh, số kết nối và client chặn, replication lag và offset, thời gian fork gần nhất, lỗi từ chối kết nối. Replication là bất đồng bộ nên lag có thể lớn và ảnh hưởng tới nguy cơ mất dữ liệu khi failover.
+    article: art-redis-production-operations
+
+  - id: qz-redis-49
+    type: single
+    subtopic: "Sự cố"
+    level: expert
+    tags: [cold-start, cache-warmup, thundering-herd, incident]
+    question: |
+      Redis restart làm mất toàn bộ cache và database sập theo. Nguyên nhân và cách phòng?
+    options:
+      - "Mọi request đồng loạt miss cache và dồn xuống database (cache lạnh); phòng bằng bật persistence hoặc warm-up cache, single-flight, giới hạn lưu lượng xuống DB và thiết kế database chịu được tải khi cache rỗng"
+      - "Redis tự gửi mã độc tới database"
+      - "Database luôn sập khi Redis khởi động"
+      - "Không có nguyên nhân hợp lý"
+    answer: [A]
+    explanation: |
+      Khi cache trống, tải đọc đáng lẽ được cache hấp thụ đổ hết xuống database (thundering herd), vượt năng lực và làm sập, rồi kéo cả hệ thống. Phòng: persistence để khởi động lại có dữ liệu, warm-up khoá nóng trước khi nhận traffic, gộp request cùng khoá, rate limit/circuit breaker ở đường xuống DB, và kiểm thử tải khi cache lạnh.
+    article: art-redis-production-incidents
+
+  - id: qz-redis-50
+    type: single
+    subtopic: "Vận hành"
+    level: expert
+    tags: [redis-security, acl, tls, exposure]
+    question: |
+      Điều nguy hiểm nhất khi để Redis mở ra internet không có xác thực là gì?
+    options:
+      - "Redis chạy chậm hơn một chút"
+      - "Bất kỳ ai cũng thực thi được lệnh: đọc, xoá dữ liệu, và có thể lợi dụng `CONFIG SET` để ghi file và chiếm quyền máy chủ"
+      - "Log bị đầy"
+      - "Không có nguy hiểm vì dữ liệu nằm trong RAM"
+    answer: [B]
+    explanation: |
+      Redis ban đầu được thiết kế cho mạng tin cậy, không bật xác thực mặc định ở nhiều cấu hình. Redis lộ ra internet thường bị quét và khai thác nhanh (xoá dữ liệu, tống tiền, ghi SSH key qua `CONFIG SET dir`). Phòng thủ: bind mạng nội bộ, tường lửa, `requirepass`/ACL theo người dùng, TLS, vô hiệu hoá hoặc đổi tên lệnh nguy hiểm (`CONFIG`, `FLUSHALL`, `DEBUG`).
+    article: art-redis-production-operations

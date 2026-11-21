@@ -1,0 +1,47 @@
+database|basic|s|1|Ràng buộc `UNIQUE` đảm bảo điều gì?|Không có hai dòng trùng giá trị trên cột đó|Cột luôn có giá trị|Cột là số|Cột tự tăng|`UNIQUE` cấm giá trị lặp (cho phép NULL tuỳ DB).
+redis|basic|s|1|Lệnh nào đặt thời gian sống cho một khoá?|`EXPIRE`|`DELETE`|`MOVE`|`RENAME`|`EXPIRE key seconds` đặt TTL.
+java|intermediate|s|0|Từ khoá `try-with-resources` yêu cầu đối tượng triển khai gì?|`AutoCloseable`|`Serializable`|`Comparable`|`Cloneable`|Tài nguyên được đóng tự động ở cuối khối try.
+java|intermediate|s|0|`Optional` trong Java nên dùng chủ yếu để làm gì?|Biểu diễn giá trị trả về có thể vắng mặt|Thay mọi tham số|Lưu trường entity|Thay `List`|Tránh trả `null` ở API công khai.
+java|advanced|s|0|Stream song song (`parallelStream`) phù hợp khi nào?|Tác vụ CPU nặng, độc lập, dữ liệu lớn và không có trạng thái chung|Mọi vòng lặp nhỏ|Truy cập I/O chặn|Cập nhật biến dùng chung|Chi phí tách luồng chỉ đáng với khối lượng đủ lớn.
+java|advanced|m2|0|Chọn các phát biểu đúng về bộ nhớ JVM.|Heap chứa đối tượng được GC quản lý|Mỗi luồng có stack riêng|Stack dùng chung cho mọi luồng|Metaspace chứa các đối tượng ứng dụng|Heap dùng chung; stack riêng từng luồng; Metaspace chứa metadata lớp.
+spring|intermediate|s|0|`@Qualifier` dùng khi nào?|Có nhiều bean cùng kiểu cần chọn đúng bean|Cần tạo bean mới|Cần cấu hình cổng|Cần log|Phân biệt các ứng viên khi tiêm.
+spring|intermediate|s|0|`@Valid` trên tham số controller kích hoạt điều gì?|Kiểm tra ràng buộc Bean Validation|Giao dịch|Cache|Bảo mật|Vi phạm gây `MethodArgumentNotValidException`.
+spring|advanced|s|0|Spring Data JPA `findBy...` được sinh từ đâu?|Tên phương thức theo quy ước|Tệp XML bắt buộc|Mã hoá thủ công|Annotation `@Sql`|Derived query parse tên thành JPQL.
+spring|advanced|s|0|`@Async` yêu cầu điều gì để hoạt động?|Bật `@EnableAsync` và gọi qua proxy|Chỉ cần import|Phương thức phải static|Lớp phải final|Async cũng dựa vào proxy, tránh self-invocation.
+database|intermediate|s|0|`GROUP BY` kết hợp `HAVING` dùng để làm gì?|Lọc nhóm sau khi gom|Lọc dòng trước khi gom|Sắp xếp|Nối bảng|`HAVING` áp lên kết quả tổng hợp.
+database|advanced|s|0|Covering index là gì?|Chỉ mục chứa đủ cột để trả lời truy vấn mà không đọc bảng|Chỉ mục trên mọi cột|Chỉ mục bị hỏng|Chỉ mục tạm|Index-only scan giảm truy cập bảng.
+database|advanced|s|0|MVCC cho phép điều gì?|Đọc không chặn ghi bằng cách giữ nhiều phiên bản dòng|Mọi giao dịch tuần tự|Không cần khoá|Chỉ đọc|Mỗi giao dịch thấy ảnh chụp nhất quán.
+database|expert|m2|0|Chọn các tình huống nên dùng chỉ mục một phần (partial index).|Chỉ truy vấn các dòng `status = 'ACTIVE'`|Giảm kích thước chỉ mục cho tập con thường dùng|Mọi truy vấn trên mọi dòng|Cột không bao giờ được lọc|Index có điều kiện nhỏ hơn và nhanh hơn cho tập hẹp.
+redis|intermediate|s|0|Pub/Sub của Redis có đặc điểm nào?|Tin nhắn không được lưu, subscriber offline sẽ mất|Tin nhắn lưu mãi mãi|Có xác nhận từng tin|Có thứ tự toàn cục giữa kênh|Fire-and-forget; dùng Streams nếu cần bền.
+redis|advanced|s|0|Redis Cluster chia khoá theo cách nào?|16384 hash slot|Theo tên miền|Theo thời gian|Ngẫu nhiên mỗi lần|Khoá băm CRC16 chia 16384.
+redis|advanced|s|0|Cache stampede được giảm bằng cách nào?|Khoá khi nạp lại hoặc TTL ngẫu nhiên và làm mới sớm|Tắt cache|Tăng TTL vô hạn|Xoá toàn bộ cache|Tránh nhiều request cùng nạp một khoá hết hạn.
+kafka|basic|s|0|Producer trong Kafka làm gì?|Gửi message tới topic|Đọc message|Quản lý broker|Lưu offset|Producer ghi vào partition của topic.
+kafka|intermediate|s|0|Retention trong Kafka quyết định điều gì?|Thời gian hoặc dung lượng message được giữ|Số consumer|Số topic|Tốc độ mạng|Message bị xoá khi hết hạn bất kể đã đọc.
+kafka|advanced|s|0|Log compaction giữ lại gì?|Giá trị mới nhất cho mỗi khoá|Mọi message|Message cũ nhất|Chỉ message lỗi|Phù hợp topic dạng changelog.
+kafka|advanced|m3|0|Chọn các yếu tố ảnh hưởng thông lượng consumer.|Số partition|Thời gian xử lý mỗi message|Kích thước batch fetch|Tên topic|Song song hoá, xử lý và batch quyết định thông lượng.
+security|basic|s|0|HTTPS bảo vệ điều gì?|Mã hoá dữ liệu truyền giữa client và server|Mã nguồn|Cơ sở dữ liệu|Tệp log|TLS bảo mật đường truyền.
+security|intermediate|s|0|Nguyên tắc least privilege nghĩa là gì?|Chỉ cấp quyền tối thiểu cần thiết|Cấp toàn quyền cho quản trị|Không cần xác thực|Chia sẻ tài khoản|Giảm thiệt hại khi bị xâm phạm.
+security|advanced|s|0|Vì sao không nên lưu JWT nhạy cảm trong `localStorage`?|Dễ bị đánh cắp qua XSS|Quá nhỏ|Bị xoá mỗi giờ|Không hỗ trợ|Script độc hại đọc được localStorage.
+security|advanced|s|0|Rotating refresh token giúp gì?|Phát hiện và hạn chế việc dùng lại token bị đánh cắp|Tăng tốc đăng nhập|Bỏ xác thực|Nén token|Mỗi lần dùng cấp token mới và vô hiệu token cũ.
+system-design|basic|s|0|Replication lag là gì?|Độ trễ giữa dữ liệu trên primary và bản sao|Thời gian khởi động máy|Dung lượng đĩa|Số kết nối tối đa|Đọc từ replica có thể thấy dữ liệu cũ.
+system-design|intermediate|s|0|Message queue giúp gì cho hệ thống?|Tách rời và làm đệm giữa producer và consumer|Mã hoá|Lưu ảnh|Chạy SQL|Bất đồng bộ giúp chịu tải đột biến.
+system-design|advanced|s|0|Eventual consistency nghĩa là gì?|Các bản sao sẽ hội tụ nếu không còn ghi mới|Luôn nhất quán tức thì|Không bao giờ nhất quán|Dữ liệu bị mất|Cho phép tạm thời lệch để đổi lấy sẵn sàng.
+system-design|advanced|s|0|Circuit breaker bảo vệ khỏi điều gì?|Gọi lặp lại một dịch vụ đang lỗi gây lan truyền sự cố|Tấn công XSS|Mất điện|Lỗi cú pháp|Ngắt tạm thời khi tỉ lệ lỗi cao.
+design-pattern|basic|s|0|Mẫu Builder phù hợp khi nào?|Tạo đối tượng phức tạp với nhiều tham số tuỳ chọn|Chỉ cần một instance|Hoán đổi thuật toán|Duyệt tập hợp|Xây dựng từng bước, mã dễ đọc.
+design-pattern|intermediate|s|0|Mẫu Template Method định nghĩa điều gì?|Khung thuật toán, để lớp con điền các bước|Một instance duy nhất|Họ đối tượng|Bọc đối tượng|Thứ tự bước cố định, chi tiết thay đổi được.
+design-pattern|advanced|s|0|Mẫu Proxy khác Decorator ở mục đích nào?|Proxy kiểm soát truy cập, Decorator thêm hành vi|Hoàn toàn giống nhau|Proxy tạo đối tượng|Decorator chỉ để cache|Cùng cấu trúc, khác ý đồ.
+solid-clean|intermediate|s|0|Interface Segregation khuyên gì?|Nhiều interface nhỏ thay vì một interface lớn|Một interface cho mọi thứ|Không dùng interface|Chỉ dùng lớp trừu tượng|Client không bị buộc phụ thuộc phương thức không dùng.
+solid-clean|advanced|s|0|Trong Clean Architecture, phụ thuộc hướng nào?|Hướng vào trong tới miền nghiệp vụ|Ra ngoài tới framework|Hai chiều|Không có quy tắc|Chi tiết phụ thuộc vào chính sách, không ngược lại.
+elasticsearch|basic|s|0|Document ID trong Elasticsearch có vai trò gì?|Định danh duy nhất trong index và dùng để định tuyến tới shard|Chỉ là số thứ tự hiển thị|Quyết định analyzer|Quyết định số replica|ID được băm để chọn shard chứa document.
+elasticsearch|intermediate|s|0|Truy vấn `match` khác `term` thế nào?|`match` phân tích văn bản, `term` so khớp nguyên văn|Giống nhau|`term` phân tích văn bản|`match` chỉ cho số|Term không qua analyzer.
+elasticsearch|advanced|s|0|Mapping explosion là gì?|Quá nhiều trường động làm phình mapping|Shard bị nổ|Mất dữ liệu|Node tắt|Nên kiểm soát dynamic mapping.
+aws|basic|s|0|Region và Availability Zone liên hệ thế nào?|Mỗi Region gồm nhiều AZ|Mỗi AZ gồm nhiều Region|Không liên quan|Chúng giống nhau|AZ là trung tâm dữ liệu cô lập trong Region.
+aws|intermediate|s|0|Auto Scaling Group làm gì?|Tự điều chỉnh số instance theo nhu cầu|Sao lưu|Mã hoá|Gửi email|Thêm hoặc bớt EC2 theo chính sách.
+aws|advanced|s|0|VPC endpoint (gateway) cho S3 giúp gì?|Truy cập S3 qua mạng riêng không qua internet|Tăng dung lượng S3|Xoá bucket|Tắt IAM|Lưu lượng đi trong mạng AWS.
+devops|intermediate|s|0|Canary release là gì?|Phát hành cho một phần nhỏ người dùng trước|Phát hành toàn bộ ngay|Không phát hành|Chỉ thử nghiệm nội bộ|Giảm rủi ro khi đưa phiên bản mới.
+devops|advanced|s|0|Observability gồm những trụ cột nào?|Log, metric và trace|Chỉ log|Chỉ trace|Chỉ cảnh báo|Ba loại tín hiệu hỗ trợ chẩn đoán.
+ai|intermediate|s|0|Temperature cao khiến đầu ra thế nào?|Đa dạng và ngẫu nhiên hơn|Chính xác hơn|Nhanh hơn|Ngắn hơn|Nhiệt độ cao tăng độ ngẫu nhiên khi lấy mẫu.
+ai|advanced|s|0|Vì sao cần đánh giá (eval) cho ứng dụng LLM?|Đầu ra không tất định nên cần đo chất lượng có hệ thống|Để giảm chi phí GPU|Để mã hoá|Không cần|Eval phát hiện thoái lui khi đổi prompt hoặc mô hình.
+aws|advanced|m2|0|Chọn các thực hành đúng để bảo mật bucket S3.|Bật Block Public Access|Dùng chính sách bucket theo nguyên tắc ít quyền nhất|Cho phép ACL công khai để tiện chia sẻ|Dùng khoá truy cập gốc (root) cho ứng dụng|Chặn truy cập công khai và cấp quyền tối thiểu là cách chuẩn.
+devops|advanced|m2|0|Chọn các lợi ích của container hoá ứng dụng.|Môi trường chạy nhất quán giữa dev và production|Khởi động nhanh hơn máy ảo|Không cần hệ điều hành chủ|Tự động sửa lỗi mã|Container dùng chung nhân hệ điều hành chủ nên nhẹ và nhất quán.
+spring|intermediate|s|0|`@Profile` dùng để làm gì?|Kích hoạt bean theo môi trường như dev hoặc prod|Đo hiệu năng|Mã hoá|Tạo bảng|Chọn cấu hình theo profile đang bật.

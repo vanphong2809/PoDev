@@ -1,0 +1,860 @@
+topic: security
+quizzes:
+  # ============================================================ CƠ BẢN (14)
+  - id: qz-security-01
+    type: single
+    subtopic: "Nền tảng"
+    level: basic
+    tags: [cia, confidentiality, integrity, availability]
+    question: |
+      Bộ ba CIA trong bảo mật thông tin gồm những gì?
+    options:
+      - "Certificate, Interface, Authentication"
+      - "Cryptography, Identity, Access"
+      - "Confidentiality (bí mật), Integrity (toàn vẹn), Availability (sẵn sàng)"
+      - "Control, Inspection, Audit"
+    answer: [C]
+    explanation: |
+      **Confidentiality**: chỉ người được phép mới xem được dữ liệu. **Integrity**: dữ liệu không bị sửa đổi trái phép. **Availability**: hệ thống và dữ liệu dùng được khi cần. Mọi biện pháp bảo mật đều nhằm bảo vệ một hoặc nhiều tính chất này, và thường có đánh đổi giữa chúng (mã hoá mạnh làm ảnh hưởng hiệu năng, kiểm soát chặt làm giảm tiện dụng).
+    article: art-security-fundamentals
+
+  - id: qz-security-02
+    type: single
+    subtopic: "Nền tảng"
+    level: basic
+    tags: [authentication, authorization, access-control]
+    question: |
+      Authentication và authorization khác nhau thế nào?
+    options:
+      - "Authentication xác minh bạn là ai; authorization quyết định bạn được làm gì"
+      - "Authentication quyết định bạn được làm gì; authorization xác minh bạn là ai"
+      - "Hai khái niệm giống hệt nhau"
+      - "Authentication chỉ dùng cho mật khẩu, authorization chỉ dùng cho token"
+    answer: [A]
+    explanation: |
+      Xác thực (authentication, authN) trả lời "bạn là ai" bằng mật khẩu, mã OTP, chứng chỉ, token. Phân quyền (authorization, authZ) trả lời "bạn có được phép thực hiện hành động này trên tài nguyên này không". Trong HTTP, thất bại ở bước đầu là 401, ở bước sau là 403.
+    article: art-security-fundamentals
+
+  - id: qz-security-03
+    type: single
+    subtopic: "Nền tảng"
+    level: basic
+    tags: [least-privilege, database-account, authorization]
+    question: |
+      Service báo cáo chỉ cần đọc bảng `orders`. Nguyên tắc quyền tối thiểu (least privilege) khuyến nghị cấp cho tài khoản database của nó quyền nào?
+    options:
+      - "Dùng chung tài khoản `root` với các service khác"
+      - "Quyền quản trị (DBA) cho toàn bộ database"
+      - "Quyền `ALL PRIVILEGES` để khỏi phải xin lại"
+      - "Chỉ quyền `SELECT` trên bảng `orders`"
+    answer: [D]
+    explanation: |
+      Cấp đúng và chỉ quyền cần thiết thu hẹp thiệt hại nếu tài khoản hoặc service bị chiếm: kẻ tấn công không xoá hay sửa được dữ liệu. Áp dụng tương tự cho IAM role, token scope, quyền hệ thống file. Mỗi service nên có tài khoản riêng để thu hồi và truy vết độc lập.
+    article: art-security-fundamentals
+
+  - id: qz-security-04
+    type: multiple
+    subtopic: "Nền tảng"
+    level: basic
+    tags: [defense-in-depth, deny-by-default, obscurity]
+    question: |
+      Phát biểu nào sau đây về nguyên tắc thiết kế bảo mật là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Chỉ cần một tường lửa ở biên mạng là đủ bảo vệ toàn bộ hệ thống"
+      - "Phòng thủ nhiều lớp: dùng nhiều biện pháp độc lập để một lớp bị vượt qua vẫn còn lớp khác"
+      - "Mặc định từ chối, chỉ cho phép khi có quy tắc rõ ràng (deny by default)"
+      - "Giấu cách hệ thống hoạt động (security through obscurity) là biện pháp bảo vệ chính đủ tin cậy"
+    answer: [B, C]
+    explanation: |
+      Không có biện pháp nào hoàn hảo nên cần nhiều lớp: xác thực, phân quyền, kiểm tra đầu vào, mã hoá, giám sát. Deny by default đảm bảo thứ chưa được cấu hình thì không bị lộ. Che giấu chi tiết có thể là một lớp phụ nhưng không bao giờ thay thế được cơ chế bảo vệ thật sự, vì bí mật về thiết kế sẽ bị lộ.
+    article: art-security-fundamentals
+
+  - id: qz-security-05
+    type: single
+    subtopic: "Mật khẩu"
+    level: basic
+    tags: [password-hashing, bcrypt, argon2]
+    question: |
+      Cách lưu mật khẩu người dùng đúng đắn là gì?
+    options:
+      - "Lưu nguyên văn để hỗ trợ khôi phục mật khẩu"
+      - "Băm bằng thuật toán chậm có salt riêng như bcrypt hoặc Argon2 và chỉ lưu giá trị băm"
+      - "Mã hoá bằng AES với một khoá cố định trong code"
+      - "Băm bằng MD5 một lần không salt"
+    answer: [B]
+    explanation: |
+      Máy chủ không bao giờ cần biết mật khẩu gốc, chỉ cần xác minh nên dùng **băm một chiều**. Thuật toán dành cho mật khẩu (bcrypt, scrypt, Argon2id) cố ý chậm và tốn tài nguyên để việc dò mật khẩu hàng loạt đắt đỏ; salt ngẫu nhiên riêng cho mỗi mật khẩu chặn việc tra bảng băm dựng sẵn. MD5/SHA-1/SHA-256 thuần quá nhanh.
+    article: art-password-storage
+
+  - id: qz-security-06
+    type: single
+    subtopic: "Mật khẩu"
+    level: basic
+    tags: [salt, rainbow-table, hashing]
+    question: |
+      Salt trong băm mật khẩu có tác dụng gì?
+    options:
+      - "Làm thuật toán băm nhanh hơn"
+      - "Mã hoá giá trị băm để có thể giải mã lại"
+      - "Làm cho cùng một mật khẩu cho ra các giá trị băm khác nhau, vô hiệu hoá bảng tra cứu dựng sẵn (rainbow table) và việc dò hàng loạt"
+      - "Thay thế hoàn toàn việc băm"
+    answer: [C]
+    explanation: |
+      Salt là chuỗi ngẫu nhiên dài (không bí mật) gắn vào mật khẩu trước khi băm và lưu cạnh giá trị băm. Hai người đặt cùng mật khẩu sẽ có hai giá trị băm khác nhau, kẻ tấn công phải dò từng tài khoản riêng. bcrypt và Argon2 tự sinh và lưu salt trong chuỗi kết quả.
+    article: art-password-storage
+
+  - id: qz-security-07
+    type: single
+    subtopic: "Mật khẩu"
+    level: basic
+    tags: [base64, encoding, encryption, hashing]
+    question: |
+      Base64 là gì?
+    options:
+      - "Một cách mã hoá dạng ký tự (encoding) để biểu diễn dữ liệu nhị phân thành văn bản, đảo ngược được không cần khoá và không cung cấp bảo mật"
+      - "Một thuật toán mã hoá mạnh"
+      - "Một hàm băm một chiều"
+      - "Một giao thức xác thực"
+    answer: [A]
+    explanation: |
+      Cần phân biệt: **encoding** (Base64, URL encoding) chỉ đổi biểu diễn, ai cũng giải ngược được; **hash** là hàm một chiều (kiểm tra toàn vẹn, lưu mật khẩu); **encryption** biến dữ liệu thành bản mã chỉ giải được khi có khoá. Coi Base64 là "mã hoá" (ví dụ Secret của Kubernetes hay phần payload của JWT) là sai lầm hay gặp.
+    article: art-password-storage
+
+  - id: qz-security-08
+    type: multiple
+    subtopic: "Mật khẩu"
+    level: basic
+    tags: [bcrypt, argon2, sha-256, aes]
+    question: |
+      Phát biểu nào sau đây về băm mật khẩu là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Argon2 có thể tốn nhiều bộ nhớ để làm khó việc dò bằng GPU hay phần cứng chuyên dụng"
+      - "SHA-256 thuần không salt là lựa chọn tốt vì chạy rất nhanh"
+      - "bcrypt, scrypt, Argon2 được thiết kế chậm có chủ đích để dò mật khẩu tốn kém"
+      - "Nên mã hoá mật khẩu bằng AES để có thể khôi phục lại khi người dùng quên"
+    answer: [A, C]
+    explanation: |
+      Nhanh là điểm yếu khi băm mật khẩu: GPU thử hàng tỉ SHA-256 mỗi giây. Hàm băm mật khẩu có hệ số công việc (cost) điều chỉnh được, Argon2 thêm yêu cầu bộ nhớ. Khôi phục mật khẩu gốc là điều **không nên** làm: dùng luồng đặt lại mật khẩu qua liên kết có thời hạn.
+    article: art-password-storage
+
+  - id: qz-security-09
+    type: single
+    subtopic: "Mật khẩu"
+    level: basic
+    tags: [credential-stuffing, brute-force, rate-limiting]
+    question: |
+      Credential stuffing là gì?
+    options:
+      - "Nghe lén gói tin trên mạng"
+      - "Thử mọi tổ hợp ký tự có thể cho một tài khoản"
+      - "Chèn mã độc vào trang web"
+      - "Kẻ tấn công dùng các cặp email và mật khẩu bị lộ từ dịch vụ khác để thử đăng nhập hàng loạt vào dịch vụ của bạn"
+    answer: [D]
+    explanation: |
+      Vì nhiều người dùng chung mật khẩu ở nhiều nơi, danh sách rò rỉ có giá trị cao. Phòng vệ: giới hạn tần suất theo IP và theo tài khoản, phát hiện bất thường, MFA, kiểm tra mật khẩu có nằm trong danh sách đã lộ, CAPTCHA khi nghi vấn. Brute force là thử tổ hợp ngẫu nhiên hoặc theo từ điển trên một tài khoản.
+    article: art-password-storage
+
+  - id: qz-security-10
+    type: single
+    subtopic: "Session"
+    level: basic
+    tags: [httponly, cookie, xss]
+    question: |
+      Cờ `HttpOnly` trên cookie phiên có tác dụng gì?
+    options:
+      - "Cookie chỉ gửi qua HTTP không mã hoá"
+      - "JavaScript trong trang không đọc được cookie, giảm nguy cơ bị đánh cắp phiên qua XSS"
+      - "Cookie tự xoá sau 1 giây"
+      - "Cookie được mã hoá bằng AES"
+    answer: [B]
+    explanation: |
+      Với `HttpOnly`, `document.cookie` không thấy cookie đó, nên kịch bản độc chèn qua XSS không gửi được session id về máy chủ của kẻ tấn công (nhưng vẫn có thể thực hiện hành động thay người dùng). Nên kết hợp `Secure` (chỉ gửi qua HTTPS) và `SameSite`.
+    article: art-session-authentication
+
+  - id: qz-security-11
+    type: single
+    subtopic: "Session"
+    level: basic
+    tags: [samesite, csrf, cookie]
+    question: |
+      Thuộc tính `SameSite=Lax` hoặc `Strict` của cookie giúp ích gì?
+    options:
+      - "Cho phép mọi trang web đọc cookie"
+      - "Mã hoá nội dung cookie"
+      - "Hạn chế trình duyệt gửi cookie kèm các request xuất phát từ trang khác (cross-site), giúp giảm CSRF"
+      - "Làm cookie không bao giờ hết hạn"
+    answer: [C]
+    explanation: |
+      CSRF lợi dụng việc trình duyệt tự gắn cookie vào request tới site đích dù được kích hoạt từ site khác. `SameSite=Strict` không gửi cookie ở mọi request cross-site, `Lax` chỉ gửi với điều hướng an toàn (GET khi bấm liên kết). Trình duyệt hiện đại mặc định coi cookie là Lax, nhưng vẫn nên khai báo rõ và dùng token CSRF cho thao tác thay đổi dữ liệu.
+    article: art-session-authentication
+
+  - id: qz-security-12
+    type: single
+    subtopic: "Session"
+    level: basic
+    tags: [session-fixation, session-id, login]
+    question: |
+      Session fixation là gì và cách chống?
+    options:
+      - "Kẻ tấn công ép nạn nhân dùng một session id đã biết trước, rồi chiếm phiên sau khi nạn nhân đăng nhập; chống bằng cách cấp session id mới ngay sau khi đăng nhập"
+      - "Kẻ tấn công đoán mật khẩu bằng từ điển"
+      - "Kẻ tấn công chèn SQL vào form"
+      - "Phiên tự động hết hạn quá sớm"
+    answer: [A]
+    explanation: |
+      Nếu id phiên trước và sau đăng nhập giống nhau, ai biết id trước đó (qua liên kết có sẵn id, cookie đặt từ subdomain...) sẽ dùng được phiên đã xác thực. Spring Security mặc định đổi session id khi xác thực thành công (`changeSessionId`). Cũng nên huỷ phiên khi đăng xuất và đặt thời hạn hợp lý.
+    article: art-session-authentication
+
+  - id: qz-security-13
+    type: multiple
+    subtopic: "TLS"
+    level: basic
+    tags: [https, tls, certificate, encryption]
+    question: |
+      Phát biểu nào sau đây về HTTPS/TLS là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "TLS mã hoá và bảo vệ toàn vẹn dữ liệu trên đường truyền giữa client và server"
+      - "HTTPS ngăn được tấn công SQL injection vào ứng dụng"
+      - "Chứng chỉ giúp client xác minh đang nói chuyện với đúng máy chủ của domain đó"
+      - "HTTPS khiến dữ liệu lưu trong database tự động được mã hoá"
+    answer: [A, C]
+    explanation: |
+      HTTPS bảo vệ **dữ liệu khi truyền** và xác thực máy chủ, nhưng không sửa lỗi logic ứng dụng (SQL injection, XSS, IDOR) và không mã hoá dữ liệu lưu trữ (cần mã hoá at-rest riêng). Một trang HTTPS vẫn có thể độc hại hoặc dễ tổn thương.
+    article: art-https-tls-basics
+
+  - id: qz-security-14
+    type: multiple
+    subtopic: "TLS"
+    level: basic
+    tags: [hsts, certificate-chain, ca, tls]
+    question: |
+      Phát biểu nào sau đây về chứng chỉ số và HSTS là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Có thể bỏ qua kiểm tra chứng chỉ ở môi trường production để tiện debug"
+      - "HSTS tự cấp chứng chỉ miễn phí cho domain"
+      - "Chứng chỉ được kiểm tra thông qua chuỗi tin cậy tới một CA gốc có trong kho tin cậy của client"
+      - "HSTS yêu cầu trình duyệt chỉ truy cập domain qua HTTPS trong khoảng thời gian chỉ định"
+    answer: [C, D]
+    explanation: |
+      HSTS (`Strict-Transport-Security`) chặn tấn công hạ cấp xuống HTTP và gỡ SSL (SSL stripping) sau lần truy cập đầu. Client kiểm tra chuỗi chứng chỉ (leaf, intermediate, root), thời hạn, tên domain khớp. Tắt kiểm tra chứng chỉ khiến TLS mất tác dụng chống man-in-the-middle, tuyệt đối không làm ở production.
+    article: art-https-tls-basics
+
+  # ====================================================== TRUNG CẤP (16)
+  - id: qz-security-15
+    type: single
+    subtopic: "JWT"
+    level: intermediate
+    tags: [jwt, payload, base64url]
+    question: |
+      Payload của một JWT (JWS thông thường) có được mã hoá không?
+    options:
+      - "Chỉ mã hoá khi dùng HTTPS"
+      - "Có, luôn được mã hoá bằng AES"
+      - "Có, bằng khoá công khai của người nhận"
+      - "Không: payload chỉ được mã hoá dạng Base64URL và ký; ai có token đều đọc được nội dung nên không đặt dữ liệu nhạy cảm vào đó"
+    answer: [D]
+    explanation: |
+      JWT có ba phần `header.payload.signature`; chữ ký bảo vệ **toàn vẹn** (không sửa được mà không bị phát hiện), không bảo vệ **bí mật**. Nếu cần che nội dung phải dùng JWE (mã hoá) hoặc đơn giản là không đưa dữ liệu nhạy cảm vào token và tra cứu phía server khi cần.
+    article: art-jwt-token-auth
+
+  - id: qz-security-16
+    type: single
+    subtopic: "JWT"
+    level: intermediate
+    tags: [hs256, rs256, signing-key]
+    question: |
+      HS256 và RS256 khác nhau thế nào trong ngữ cảnh JWT?
+    options:
+      - "HS256 mã hoá payload còn RS256 thì không"
+      - "HS256 dùng một khoá bí mật chung để ký và xác minh; RS256 dùng cặp khoá, ký bằng khoá riêng và bên nhận chỉ cần khoá công khai để xác minh"
+      - "RS256 dùng một khoá bí mật chung"
+      - "Hai thuật toán hoàn toàn giống nhau"
+    answer: [B]
+    explanation: |
+      Với HS256 (HMAC), mọi bên xác minh đều cần giữ khoá bí mật nên cũng ký giả mạo được. RS256 (RSA) hợp cho nhiều resource server: chỉ Authorization Server giữ khoá riêng, các service khác lấy khoá công khai (qua JWKS) để xác minh, hỗ trợ xoay khoá bằng `kid`.
+    article: art-jwt-token-auth
+
+  - id: qz-security-17
+    type: multiple
+    subtopic: "JWT"
+    level: intermediate
+    tags: [jwt-validation, alg-none, claims]
+    question: |
+      Resource server cần làm những gì khi kiểm tra một JWT? (Chọn tất cả đáp án đúng)
+    options:
+      - "Chấp nhận token có `alg: none` để thuận tiện khi kiểm thử"
+      - "Kiểm tra các claim như `exp`, `iss`, `aud`"
+      - "Chỉ cần giải mã Base64 là đủ, không cần kiểm tra chữ ký"
+      - "Kiểm tra chữ ký bằng thuật toán và khoá mong đợi, không tin trường `alg` do token tự khai"
+    answer: [B, D]
+    explanation: |
+      Nếu tin `alg` trong token, kẻ tấn công đặt `none` (không chữ ký) hoặc đổi RS256 thành HS256 và ký bằng khoá công khai làm "bí mật" (algorithm confusion). Luôn cố định thuật toán và khoá. Sau chữ ký, kiểm tra hết hạn, nơi phát hành, đối tượng nhận (`aud` phải là service của bạn) và scope.
+    article: art-jwt-token-auth
+
+  - id: qz-security-18
+    type: single
+    subtopic: "JWT"
+    level: intermediate
+    tags: [jwt-revocation, stateless, short-lived-token]
+    question: |
+      JWT stateless khó thu hồi sau khi đã phát hành. Cách giảm thiểu hợp lý?
+    options:
+      - "Giữ nguyên token và hy vọng không bị lộ"
+      - "Phát token sống 10 năm để khỏi phải đăng nhập lại"
+      - "Cho access token sống ngắn, dùng refresh token xoay vòng, và nếu cần giữ danh sách thu hồi (denylist theo `jti`) cho trường hợp khẩn cấp"
+      - "Xoá `exp` khỏi token"
+    answer: [C]
+    explanation: |
+      Resource server kiểm tra chữ ký cục bộ nên không biết token đã bị thu hồi cho tới khi hết hạn. Thời hạn ngắn (vài phút) thu hẹp cửa sổ rủi ro; thu hồi thật sự diễn ra ở refresh token (server giữ trạng thái); denylist nhỏ cho các trường hợp đặc biệt (khoá tài khoản, đổi mật khẩu) đánh đổi một phần tính stateless.
+    article: art-jwt-token-auth
+
+  - id: qz-security-19
+    type: multiple
+    subtopic: "JWT"
+    level: intermediate
+    tags: [refresh-token, rotation, reuse-detection]
+    question: |
+      Phát biểu nào sau đây về access token và refresh token là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Lưu refresh token trong `localStorage` của SPA là cách an toàn nhất"
+      - "Refresh token rotation: mỗi lần dùng cấp refresh token mới và vô hiệu token cũ"
+      - "Access token nên sống ngắn; refresh token sống dài hơn và phải được lưu cẩn thận"
+      - "Cần phát hiện việc dùng lại refresh token cũ để thu hồi cả chuỗi token khi nghi bị đánh cắp"
+    answer: [B, C, D]
+    explanation: |
+      Refresh token mạnh hơn access token nên phải bảo vệ kỹ: ưu tiên cookie `HttpOnly` (hoặc BFF), không đặt ở `localStorage` nơi XSS đọc được. Rotation kèm **reuse detection**: nếu token đã dùng bị đưa lại, nghĩa là có hai bên giữ nó (một bên là kẻ tấn công) nên thu hồi toàn bộ chuỗi và buộc đăng nhập lại.
+    article: art-jwt-token-auth
+
+  - id: qz-security-20
+    type: single
+    subtopic: "OAuth2"
+    level: intermediate
+    tags: [pkce, authorization-code, code-interception]
+    question: |
+      PKCE trong OAuth2 Authorization Code flow bảo vệ trước tấn công nào?
+    options:
+      - "Đánh cắp authorization code (code interception): kẻ chặn được code vẫn không đổi được token vì thiếu `code_verifier`"
+      - "SQL injection"
+      - "Brute force mật khẩu"
+      - "Tấn công từ chối dịch vụ"
+    answer: [A]
+    explanation: |
+      Client tạo `code_verifier` ngẫu nhiên, gửi `code_challenge` (băm của nó) khi bắt đầu; khi đổi code lấy token phải gửi lại `code_verifier`. Kẻ chỉ có code bị chặn không có verifier nên không đổi được. PKCE cần cho mọi client công khai (SPA, mobile) và hiện được khuyến nghị cho cả client bí mật.
+    article: art-oauth2-pkce
+
+  - id: qz-security-21
+    type: single
+    subtopic: "OAuth2"
+    level: intermediate
+    tags: [client-credentials, service-to-service, grant-type]
+    question: |
+      Grant type nào của OAuth2 dành cho một service gọi service khác mà không có người dùng tham gia?
+    options:
+      - "Resource owner password credentials"
+      - "Authorization code với PKCE"
+      - "Implicit"
+      - "Client credentials"
+    answer: [D]
+    explanation: |
+      Với **client credentials**, service tự xác thực (client id và secret, hoặc chứng chỉ) tới Authorization Server để nhận access token đại diện cho chính service. Authorization code (có người dùng) dành cho đăng nhập người dùng; implicit và password grant đã bị khuyến nghị loại bỏ.
+    article: art-oauth2-pkce
+
+  - id: qz-security-22
+    type: single
+    subtopic: "OAuth2"
+    level: intermediate
+    tags: [implicit-flow, deprecated, token-leak]
+    question: |
+      Vì sao Implicit flow không còn được khuyến nghị?
+    options:
+      - "Vì nó quá chậm"
+      - "Access token trả thẳng qua URL fragment của trình duyệt dễ bị lộ (lịch sử, referrer, mã độc) và không xác thực được client; thay bằng Authorization Code + PKCE"
+      - "Vì nó không dùng HTTPS"
+      - "Vì nó chỉ chạy trên máy chủ"
+    answer: [B]
+    explanation: |
+      Implicit được thiết kế cho SPA khi trình duyệt chưa hỗ trợ CORS tốt, đổi lại token đi qua phần fragment và không có bước đổi code an toàn. Các khuyến nghị bảo mật hiện hành (và OAuth 2.1) bỏ nó; SPA dùng Authorization Code với PKCE hoặc mẫu BFF để token ở phía server.
+    article: art-oauth2-pkce
+
+  - id: qz-security-23
+    type: single
+    subtopic: "Spring Security"
+    level: intermediate
+    tags: [securitycontext, authentication, spring-security]
+    question: |
+      Trong Spring Security, thông tin người dùng đã xác thực của request hiện tại được giữ ở đâu?
+    options:
+      - "Trong database của ứng dụng"
+      - "Trong biến `static` toàn cục dùng chung mọi người dùng"
+      - "Trong `SecurityContext` do `SecurityContextHolder` quản lý (mặc định gắn với thread xử lý request)"
+      - "Trong header `Host`"
+    answer: [C]
+    explanation: |
+      Filter xác thực tạo đối tượng `Authentication` và đặt vào `SecurityContext`, các lớp sau (controller, `@PreAuthorize`) đọc từ đó. Vì mặc định gắn với thread (`ThreadLocal`), khi chuyển việc sang thread khác (`@Async`, virtual thread) context không tự đi theo và cần cơ chế truyền riêng.
+    article: art-spring-security-architecture
+
+  - id: qz-security-24
+    type: single
+    subtopic: "Spring Security"
+    level: intermediate
+    tags: [http-401, http-403, http-status]
+    question: |
+      Khi nào trả `401 Unauthorized` và khi nào trả `403 Forbidden`?
+    options:
+      - "401: chưa xác thực hoặc thông tin xác thực không hợp lệ; 403: đã xác thực nhưng không đủ quyền với tài nguyên"
+      - "401: đủ quyền nhưng bị từ chối; 403: chưa đăng nhập"
+      - "Cả hai đều dùng khi server lỗi"
+      - "401 cho GET, 403 cho POST"
+    answer: [A]
+    explanation: |
+      Tên 401 gây nhầm (Unauthorized nhưng nghĩa là *unauthenticated*). Trong Spring Security, `AuthenticationEntryPoint` sinh 401 khi người dùng chưa xác thực, `AccessDeniedHandler` sinh 403 khi đã xác thực mà bị chặn. Tuỳ trường hợp có thể trả 404 để không lộ sự tồn tại của tài nguyên.
+    article: art-spring-security-architecture
+
+  - id: qz-security-25
+    type: single
+    subtopic: "Spring Security"
+    level: intermediate
+    tags: [preauthorize, method-security, proxy]
+    question: |
+      Vì sao gọi một method có `@PreAuthorize` từ chính lớp chứa nó (`this.method()`) lại không kiểm tra quyền?
+    options:
+      - "Vì lớp phải là `final`"
+      - "Vì `@PreAuthorize` chỉ dùng với method `static`"
+      - "Vì Spring tắt bảo mật trong cùng lớp"
+      - "Bảo mật method dựa trên proxy AOP; lời gọi nội bộ không đi qua proxy nên advice kiểm tra quyền không chạy"
+    answer: [D]
+    explanation: |
+      Giống `@Transactional`, `@PreAuthorize` được thực thi bởi proxy bọc bean. Gọi `this.adminOnly()` đi vòng qua proxy nên **bỏ qua kiểm tra quyền** (lỗ hổng phân quyền thật sự). Cách chữa: chuyển method sang bean khác, hoặc kiểm tra quyền ở lớp gọi/ở ranh giới HTTP.
+    article: art-spring-security-architecture
+
+  - id: qz-security-26
+    type: multiple
+    subtopic: "Phân quyền"
+    level: intermediate
+    tags: [rbac, abac, rebac, authorization-model]
+    question: |
+      Phát biểu nào sau đây về các mô hình phân quyền là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "RBAC gán quyền theo vai trò (ADMIN, SUPPORT, CUSTOMER)"
+      - "Ba mô hình luôn thay thế được nhau hoàn toàn và không bao giờ cần kết hợp"
+      - "ABAC quyết định dựa trên thuộc tính của người dùng, tài nguyên và ngữ cảnh (giờ, địa điểm)"
+      - "ReBAC dựa trên quan hệ giữa các đối tượng, ví dụ chủ sở hữu, thành viên của một nhóm"
+    answer: [A, C, D]
+    explanation: |
+      RBAC đơn giản nhưng dễ "bùng nổ vai trò" khi quy tắc phức tạp. ABAC linh hoạt (chỉ cho sửa đơn do mình tạo, trong giờ làm việc) nhưng khó quản trị. ReBAC (kiểu Google Zanzibar) mô hình hoá quyền theo quan hệ (như chia sẻ tài liệu). Hệ thống thực tế thường kết hợp: vai trò thô cộng điều kiện chi tiết.
+    article: art-authorization-models
+
+  - id: qz-security-27
+    type: single
+    subtopic: "Phân quyền"
+    level: intermediate
+    tags: [idor, object-level-authorization, access-control]
+    question: |
+      Người dùng đổi `GET /orders/1002` thành `GET /orders/1003` và thấy đơn hàng của người khác. Đây là lỗi gì và cách chống?
+    options:
+      - "Lỗi cú pháp; chỉ cần đổi id sang UUID là đủ"
+      - "IDOR (tham chiếu đối tượng trực tiếp không an toàn): phải kiểm tra quyền sở hữu hoặc truy cập trên từng tài nguyên ở server, không chỉ kiểm tra đã đăng nhập"
+      - "SQL injection"
+      - "CSRF"
+    answer: [B]
+    explanation: |
+      IDOR (Broken Object Level Authorization, lỗi số một của OWASP API Top 10) xảy ra khi server chỉ kiểm tra "đã đăng nhập" mà không kiểm tra "đơn này có thuộc về người này không". Id khó đoán (UUID) chỉ làm khó dò, **không phải** biện pháp kiểm soát truy cập. Cách đúng: lọc theo chủ sở hữu trong truy vấn hoặc kiểm tra quyền trên đối tượng.
+    article: art-authorization-models
+
+  - id: qz-security-28
+    type: multiple
+    subtopic: "Phân quyền"
+    level: intermediate
+    tags: [multi-tenant, tenant-isolation, row-level-security]
+    question: |
+      Về cô lập dữ liệu giữa các tenant, phát biểu nào sau đây là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Mọi truy vấn đều phải ràng buộc theo `tenant_id`"
+      - "Nên lấy tenant từ danh tính đã xác thực (token, session), không lấy từ tham số do người dùng điều khiển"
+      - "Có thể tin `tenant_id` do client gửi lên trong tham số request"
+      - "Row-level security của database có thể ép điều kiện tenant ở tầng database"
+    answer: [A, B, D]
+    explanation: |
+      Một truy vấn thiếu điều kiện tenant là rò rỉ dữ liệu giữa khách hàng. Lớp phòng thủ: bộ lọc tự động (Hibernate filter), row-level security (PostgreSQL RLS), và kiểm thử cô lập. `tenant_id` phải suy ra từ danh tính tin cậy; nếu lấy từ tham số, người dùng chỉ việc đổi giá trị để xem dữ liệu tenant khác.
+    article: art-authorization-models
+
+  - id: qz-security-29
+    type: single
+    subtopic: "Web security"
+    level: intermediate
+    tags: [cors, same-origin-policy, browser-policy]
+    question: |
+      Phát biểu nào sau đây về CORS là đúng?
+    options:
+      - "CORS được server thực thi và chặn mọi client"
+      - "CORS là tường lửa bảo vệ server khỏi mọi request giả mạo"
+      - "CORS do trình duyệt thực thi để nới Same-Origin Policy có kiểm soát; nó không ngăn các client không phải trình duyệt (curl, script) gọi API"
+      - "Cấu hình `Access-Control-Allow-Origin: *` an toàn cho API dùng cookie đăng nhập"
+    answer: [C]
+    explanation: |
+      CORS chỉ quyết định liệu **trình duyệt** có cho JavaScript của trang khác đọc phản hồi hay không. Kẻ tấn công dùng script hoặc công cụ gọi thẳng API mà không bị CORS cản; do đó CORS không thay thế xác thực và phân quyền. Với API dùng cookie, `*` kèm credentials bị trình duyệt từ chối và phản chiếu `Origin` tuỳ tiện là cấu hình nguy hiểm.
+    article: art-web-security-xss-csrf-cors
+
+  - id: qz-security-30
+    type: single
+    subtopic: "Web security"
+    level: intermediate
+    tags: [cors, preflight, options-request]
+    question: |
+      Preflight request trong CORS là gì?
+    options:
+      - "Request `OPTIONS` mà trình duyệt gửi trước khi gửi request cross-origin có phương thức hoặc header tuỳ biến, để hỏi server có cho phép hay không"
+      - "Một request kiểm tra tốc độ mạng"
+      - "Một cuộc tấn công từ chối dịch vụ"
+      - "Một bước xác thực mật khẩu"
+    answer: [A]
+    explanation: |
+      Với request "không đơn giản" (như `PUT`, `DELETE`, hoặc có header `Authorization`, `Content-Type: application/json`), trình duyệt gửi `OPTIONS` kèm `Origin`, `Access-Control-Request-Method` và `Access-Control-Request-Headers`; server trả `Access-Control-Allow-*` tương ứng. Có thể cache kết quả bằng `Access-Control-Max-Age`.
+    article: art-web-security-xss-csrf-cors
+
+  # ========================================================= NÂNG CAO (12)
+  - id: qz-security-31
+    type: single
+    subtopic: "OWASP"
+    level: advanced
+    tags: [sql-injection, jpql, parameterized-query]
+    question: |
+      Đoạn code JPA sau có vấn đề gì và cách sửa?
+    code:
+      language: java
+      text: |
+        String jpql = "select u from User u where u.name = '" + name + "'";
+        List<User> users = em.createQuery(jpql, User.class).getResultList();
+    options:
+      - "Không có vấn đề vì dùng JPA nên an toàn tuyệt đối"
+      - "Nối chuỗi trực tiếp tạo lỗ hổng JPQL injection; sửa bằng tham số ràng buộc (`:name` với `setParameter`)"
+      - "Chỉ cần thêm `trim()` vào `name`"
+      - "Chỉ cần chuyển sang native query"
+    answer: [B]
+    explanation: |
+      JPA/Hibernate chỉ an toàn khi **tham số hoá**. Nối chuỗi đưa dữ liệu người dùng vào cấu trúc truy vấn (`' or '1'='1`), kể cả với JPQL, native query hay `@Query` có SpEL nối chuỗi. Dùng `:name` với `setParameter`, Spring Data derived query, hoặc Criteria API. Với phần không tham số hoá được (tên cột, `ORDER BY`), chỉ chấp nhận từ allowlist.
+    article: art-owasp-injection-ssrf
+
+  - id: qz-security-32
+    type: single
+    subtopic: "OWASP"
+    level: advanced
+    tags: [ssrf, cloud-metadata, imds]
+    question: |
+      Vì sao SSRF đặc biệt nguy hiểm khi ứng dụng chạy trên cloud?
+    options:
+      - "Vì SSRF chỉ chạy được trên cloud"
+      - "Vì cloud không có tường lửa"
+      - "Kẻ tấn công khiến server gọi tới địa chỉ metadata nội bộ (như 169.254.169.254) và lấy được thông tin xác thực tạm thời của vai trò gắn với máy"
+      - "Vì SSRF làm đầy ổ đĩa"
+    answer: [C]
+    explanation: |
+      Tính năng "tải ảnh từ URL", webhook, import... nếu cho người dùng chỉ định URL tuỳ ý, server sẽ gọi bất kỳ địa chỉ nào, gồm dịch vụ nội bộ và endpoint metadata. Từ đó lộ credentials của IAM role. Giảm thiểu: allowlist đích, IMDSv2 (cần token và hop limit), quyền tối thiểu cho role, chặn egress không cần thiết.
+    article: art-owasp-injection-ssrf
+
+  - id: qz-security-33
+    type: multiple
+    subtopic: "OWASP"
+    level: advanced
+    tags: [ssrf-defense, allowlist, dns-rebinding, imdsv2]
+    question: |
+      Biện pháp nào giúp phòng chống SSRF? (Chọn tất cả đáp án đúng)
+    options:
+      - "Dùng IMDSv2 (yêu cầu token cho metadata) để giảm rủi ro lộ credentials"
+      - "Kiểm soát chuyển hướng (redirect) và kiểm tra địa chỉ IP sau khi phân giải DNS để chống DNS rebinding"
+      - "Chỉ cần kiểm tra chuỗi URL có bắt đầu bằng `https://` là đủ"
+      - "Dùng allowlist các host hoặc dải IP được phép, thay vì cố liệt kê mọi địa chỉ cấm"
+    answer: [A, B, D]
+    explanation: |
+      Denylist dễ bị lách (IP dạng số thập phân, IPv6, `localhost` biến thể, DNS trỏ về IP nội bộ). Cần kiểm tra IP **thực tế sau khi phân giải** và không tự động theo redirect sang đích khác. Kiểm tra tiền tố `https://` không ngăn gọi tới `https://internal-service`. IMDSv2 là lớp phòng thủ bổ sung ở phía nền tảng.
+    article: art-owasp-injection-ssrf
+
+  - id: qz-security-34
+    type: multiple
+    subtopic: "OWASP"
+    level: advanced
+    tags: [path-traversal, mass-assignment, deserialization, xxe]
+    question: |
+      Phát biểu nào sau đây về các lỗ hổng OWASP cho backend Java là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Mass assignment xảy ra khi bind thẳng request vào entity, cho phép sửa các trường không định cho phép; chống bằng DTO"
+      - "Deserialize dữ liệu không tin cậy bằng `ObjectInputStream` là an toàn"
+      - "XXE chỉ xảy ra khi xử lý dữ liệu JSON"
+      - "Path traversal dùng `../` để đọc file ngoài thư mục cho phép; chống bằng cách chuẩn hoá đường dẫn rồi kiểm tra nó vẫn nằm trong thư mục gốc"
+    answer: [A, D]
+    explanation: |
+      Deserialization không tin cậy có thể dẫn tới thực thi mã (gadget chain), nên tránh `ObjectInputStream` với dữ liệu ngoài, dùng định dạng dữ liệu (JSON) với kiểu cố định hoặc bộ lọc. XXE liên quan **XML** (external entity): tắt DTD và entity ngoài khi parse. Mass assignment: nhận DTO có đúng các trường cho phép thay vì entity.
+    article: art-owasp-injection-ssrf
+
+  - id: qz-security-35
+    type: single
+    subtopic: "OIDC & SSO"
+    level: advanced
+    tags: [oidc, oauth2, id-token]
+    question: |
+      OpenID Connect (OIDC) bổ sung gì lên trên OAuth2?
+    options:
+      - "Một cách lưu mật khẩu"
+      - "Một thuật toán mã hoá mới"
+      - "Một giao thức thay thế hoàn toàn HTTP"
+      - "Lớp xác thực danh tính: ID token cho client biết ai đã đăng nhập, cùng endpoint userinfo và các scope chuẩn (openid, profile, email)"
+    answer: [D]
+    explanation: |
+      OAuth2 là khung **uỷ quyền** (cho ứng dụng quyền truy cập tài nguyên), không quy định cách xác thực người dùng. OIDC xây trên OAuth2, thêm ID token (JWT chứa `sub`, `iss`, `aud`, `exp`, `nonce`) và cách khám phá cấu hình, nên dùng cho "Đăng nhập bằng Google, Microsoft, Keycloak".
+    article: art-oidc-sso
+
+  - id: qz-security-36
+    type: single
+    subtopic: "OIDC & SSO"
+    level: advanced
+    tags: [id-token, access-token, audience]
+    question: |
+      ID token và access token dùng vào việc gì, và có nên cho API nhận ID token thay access token không?
+    options:
+      - "ID token dành cho client biết ai đã đăng nhập; access token dùng để gọi API (resource server); API không nên chấp nhận ID token làm access token"
+      - "Hai loại giống hệt nhau, dùng thay thế được"
+      - "Access token chỉ để hiển thị tên người dùng"
+      - "ID token dùng để mã hoá database"
+    answer: [A]
+    explanation: |
+      ID token có `aud` là client (ứng dụng đăng nhập), không phải API; dùng nó để gọi API vi phạm giới hạn đối tượng nhận và dễ bị tái sử dụng sai. Access token có `aud` và `scope` của resource server. Mỗi loại có mục đích và người nhận riêng.
+    article: art-oidc-sso
+
+  - id: qz-security-37
+    type: multiple
+    subtopic: "OIDC & SSO"
+    level: advanced
+    tags: [sso, back-channel-logout, discovery, idp]
+    question: |
+      Phát biểu nào sau đây về SSO với OIDC là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Đăng xuất ở một ứng dụng tự động đăng xuất mọi ứng dụng khác mà không cần cơ chế nào"
+      - "Tài liệu discovery ở `/.well-known/openid-configuration` mô tả các endpoint và khoá công khai của IdP"
+      - "Người dùng đăng nhập một lần ở Identity Provider, các ứng dụng tin cậy IdP để xác thực"
+      - "Back-channel logout cho phép IdP thông báo trực tiếp tới máy chủ ứng dụng để huỷ phiên khi người dùng đăng xuất"
+    answer: [B, C, D]
+    explanation: |
+      Mỗi ứng dụng có phiên riêng nên đăng xuất ở một nơi không tự lan sang nơi khác: cần cơ chế như front-channel/back-channel logout hoặc session ngắn hạn. Discovery giúp cấu hình ứng dụng chỉ bằng `issuer-uri`. Back-channel đáng tin hơn front-channel vì không phụ thuộc trình duyệt còn mở.
+    article: art-oidc-sso
+
+  - id: qz-security-38
+    type: single
+    subtopic: "Mật mã & bí mật"
+    level: advanced
+    tags: [aes-gcm, nonce, authenticated-encryption]
+    question: |
+      Điều cần đặc biệt tránh khi dùng AES-GCM là gì?
+    options:
+      - "Dùng khoá dài 256 bit"
+      - "Dùng lại cùng một nonce (IV) với cùng một khoá cho hai lần mã hoá, vì làm lộ khoá xác thực và phá vỡ cả bí mật lẫn toàn vẹn"
+      - "Lưu nonce cùng bản mã"
+      - "Mã hoá dữ liệu dài"
+    answer: [B]
+    explanation: |
+      AES-GCM là mã hoá **có xác thực** (AEAD): vừa bảo vệ bí mật vừa phát hiện sửa đổi. Nó yêu cầu nonce **duy nhất** cho mỗi lần mã hoá với cùng khoá; lặp nonce cho phép kẻ tấn công khôi phục thông tin quan trọng. Nonce không cần bí mật nên lưu kèm bản mã; dùng nonce ngẫu nhiên đủ dài hoặc bộ đếm cẩn thận.
+    article: art-cryptography-secrets
+
+  - id: qz-security-39
+    type: single
+    subtopic: "Mật mã & bí mật"
+    level: advanced
+    tags: [envelope-encryption, kms, dek, kek]
+    question: |
+      Envelope encryption với KMS hoạt động thế nào?
+    options:
+      - "Khoá chủ được lưu cạnh dữ liệu dạng rõ"
+      - "Toàn bộ dữ liệu được gửi tới KMS để mã hoá"
+      - "Dữ liệu được mã hoá bằng khoá dữ liệu (DEK); DEK lại được mã hoá bằng khoá chủ (KEK) nằm trong KMS, và chỉ bản DEK đã mã hoá được lưu cạnh dữ liệu"
+      - "Không dùng khoá nào cả"
+    answer: [C]
+    explanation: |
+      Mã hoá dữ liệu lớn bằng KMS trực tiếp là chậm và tốn kém. Mẫu envelope: sinh DEK cục bộ, mã hoá dữ liệu nhanh, nhờ KMS mã hoá DEK; khi đọc, nhờ KMS giải mã DEK rồi giải mã dữ liệu. KEK không bao giờ rời KMS, mọi lần dùng được kiểm soát quyền và ghi audit.
+    article: art-cryptography-secrets
+
+  - id: qz-security-40
+    type: multiple
+    subtopic: "Mật mã & bí mật"
+    level: advanced
+    tags: [secrets-management, vault, rotation, git]
+    question: |
+      Phát biểu nào sau đây về quản lý bí mật (mật khẩu database, API key) là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Không commit bí mật vào Git; dùng secret manager như Vault hoặc AWS Secrets Manager"
+      - "Nên xoay vòng bí mật định kỳ và ngay khi nghi bị lộ"
+      - "Biến môi trường luôn an toàn tuyệt đối, không cần bảo vệ thêm"
+      - "Để mật khẩu database trong `application.properties` rồi commit lên repo công khai là chấp nhận được"
+    answer: [A, B]
+    explanation: |
+      Biến môi trường tránh được việc nằm trong mã nguồn nhưng vẫn có thể lộ qua dump tiến trình, log, endpoint như `/actuator/env`. Bí mật nên được cấp ngắn hạn, tách theo môi trường, xoay vòng tự động và kiểm soát truy cập, kèm quét bí mật trong CI để bắt lỡ commit.
+    article: art-cryptography-secrets
+
+  - id: qz-security-41
+    type: single
+    subtopic: "Mật mã & bí mật"
+    level: advanced
+    tags: [digital-signature, private-key, public-key]
+    question: |
+      Với chữ ký số, ai giữ khoá nào để ký và để xác minh?
+    options:
+      - "Không cần khoá, chỉ cần băm"
+      - "Người ký dùng khoá công khai để ký, người nhận dùng khoá riêng để xác minh"
+      - "Hai bên cùng dùng một khoá bí mật chung"
+      - "Người ký dùng khoá riêng (private) để ký; bất kỳ ai có khoá công khai (public) đều xác minh được"
+    answer: [D]
+    explanation: |
+      Chữ ký chứng minh **xuất xứ và toàn vẹn**: chỉ người giữ khoá riêng tạo được chữ ký hợp lệ, còn khoá công khai (có thể phân phối rộng) dùng để xác minh. Không nhầm với mã hoá bất đối xứng, nơi dùng khoá công khai để mã hoá và khoá riêng để giải mã. JWT RS256, chứng chỉ TLS, ký image đều dựa trên cơ chế này.
+    article: art-cryptography-secrets
+
+  - id: qz-security-42
+    type: single
+    subtopic: "Mật mã & bí mật"
+    level: advanced
+    tags: [key-rotation, envelope-encryption, kms]
+    question: |
+      Vì sao xoay khoá chủ (KEK) trong mô hình envelope encryption ít tốn kém?
+    options:
+      - "Chỉ cần mã hoá lại các DEK bằng khoá chủ mới, không phải mã hoá lại toàn bộ dữ liệu"
+      - "Vì không bao giờ cần xoay khoá"
+      - "Vì dữ liệu tự biến mất"
+      - "Vì mọi DEK đều giống nhau"
+    answer: [A]
+    explanation: |
+      Dữ liệu được mã hoá bằng DEK nên đổi KEK chỉ buộc "bọc lại" các DEK (rất nhỏ), còn dữ liệu giữ nguyên. Nhiều KMS xoay KEK tự động và giữ các phiên bản cũ để giải mã dữ liệu cũ. Xoay DEK (mã hoá lại dữ liệu) tốn kém hơn và làm khi cần, ví dụ nghi lộ DEK.
+    article: art-cryptography-secrets
+
+  # ======================================================= CHUYÊN GIA (8)
+  - id: qz-security-43
+    type: single
+    subtopic: "Service-to-service"
+    level: expert
+    tags: [zero-trust, network-perimeter, authentication]
+    question: |
+      Zero trust nghĩa là gì trong bảo mật hệ thống nhiều service?
+    options:
+      - "Không dùng bất kỳ mật khẩu nào"
+      - "Không tin mặc định dựa vào vị trí mạng: mọi yêu cầu, kể cả nội bộ, đều phải được xác thực và phân quyền"
+      - "Tin mọi request trong cùng VPC"
+      - "Tắt mọi tường lửa"
+    answer: [B]
+    explanation: |
+      Mô hình "vỏ cứng, ruột mềm" (tin mọi thứ bên trong mạng) thất bại khi một service bị chiếm vì kẻ tấn công đi ngang tự do. Zero trust yêu cầu danh tính cho cả workload (mTLS, SPIFFE), phân quyền chi tiết từng lời gọi, mã hoá đường truyền và giám sát liên tục, giả định mạng nội bộ cũng không an toàn.
+    article: art-service-to-service-security
+
+  - id: qz-security-44
+    type: single
+    subtopic: "Service-to-service"
+    level: expert
+    tags: [mtls, mutual-tls, workload-identity]
+    question: |
+      mTLS khác TLS thông thường ở điểm nào?
+    options:
+      - "Không dùng chứng chỉ"
+      - "Chỉ server xuất trình chứng chỉ, client ẩn danh"
+      - "Cả hai phía đều xuất trình và xác minh chứng chỉ, nên xác thực lẫn nhau và mã hoá kênh truyền"
+      - "Không mã hoá dữ liệu"
+    answer: [C]
+    explanation: |
+      TLS thường chỉ xác thực server với client. **Mutual TLS** thêm chứng chỉ phía client, nên service nhận biết được ai đang gọi (danh tính workload) ngay ở tầng truyền tải. Quản lý chứng chỉ ngắn hạn tự động (SPIFFE/SPIRE, service mesh như Istio) là điều làm mTLS khả thi ở quy mô lớn.
+    article: art-service-to-service-security
+
+  - id: qz-security-45
+    type: single
+    subtopic: "Service-to-service"
+    level: expert
+    tags: [token-exchange, rfc-8693, delegation]
+    question: |
+      Để truyền danh tính người dùng qua chuỗi nhiều service an toàn, cách tiếp cận nào được ưu tiên?
+    options:
+      - "Bỏ qua danh tính người dùng và tin mọi service"
+      - "Chuyển tiếp nguyên token gốc tới mọi service phía sau"
+      - "Gửi mật khẩu người dùng qua từng service"
+      - "Dùng OAuth2 token exchange: đổi token ban đầu lấy token mới có audience và scope hẹp cho từng service, thay vì chuyển tiếp nguyên token gốc"
+    answer: [D]
+    explanation: |
+      Chuyển tiếp nguyên token gốc làm service phía sau nhận được quyền rộng hơn cần thiết và có thể bị lạm dụng khi một service bị chiếm (confused deputy). Token exchange (RFC 8693) cấp token hạn chế theo từng bước, ghi lại chuỗi uỷ quyền (`act` claim), để mỗi service chỉ làm được đúng phần việc của mình.
+    article: art-service-to-service-security
+
+  - id: qz-security-46
+    type: multiple
+    subtopic: "Service-to-service"
+    level: expert
+    tags: [api-gateway, token-validation, audience]
+    question: |
+      Phát biểu nào sau đây về kiểm tra token ở API gateway và ở từng service là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Kiểm tra token tập trung ở gateway có lợi, nhưng service phía sau vẫn nên xác minh thay vì tin mạng nội bộ"
+      - "Mỗi service nên kiểm tra audience và scope có phù hợp với chính nó"
+      - "Chỉ gateway cần kiểm tra, các service nội bộ tin mọi request đến từ gateway là an toàn tuyệt đối"
+      - "Có thể bỏ xác thực giữa các service vì đã cùng một VPC"
+    answer: [A, B]
+    explanation: |
+      Gateway là lớp ngoài cùng nhưng không phải lớp duy nhất: nếu kẻ tấn công vào được mạng nội bộ (service khác bị chiếm, cấu hình sai), service tin tuyệt đối sẽ bị khai thác. Phòng thủ nhiều lớp: gateway kiểm tra thô (chữ ký, hết hạn, rate limit), từng service kiểm tra audience, scope, và phân quyền nghiệp vụ.
+    article: art-service-to-service-security
+
+  - id: qz-security-47
+    type: single
+    subtopic: "Threat modeling"
+    level: expert
+    tags: [stride, repudiation, audit-log]
+    question: |
+      Chữ **R** trong STRIDE là gì và giảm thiểu thế nào?
+    options:
+      - "Repudiation (chối bỏ hành vi): giảm thiểu bằng audit log đầy đủ, chống sửa đổi và định danh người thực hiện"
+      - "Replication: giảm thiểu bằng backup"
+      - "Redundancy: giảm thiểu bằng thêm server"
+      - "Routing: giảm thiểu bằng đổi DNS"
+    answer: [A]
+    explanation: |
+      STRIDE: **S**poofing (giả mạo danh tính), **T**ampering (sửa dữ liệu), **R**epudiation (chối bỏ đã làm), **I**nformation disclosure (lộ thông tin), **D**enial of service, **E**levation of privilege. Với R, hệ thống cần chứng cứ: ai làm gì, lúc nào, từ đâu, ghi vào log chỉ thêm (append-only) và có chữ ký/băm chuỗi.
+    article: art-threat-modeling-secure-sdlc
+
+  - id: qz-security-48
+    type: multiple
+    subtopic: "Threat modeling"
+    level: expert
+    tags: [secret-leak, incident-response, secret-scanning]
+    question: |
+      Khoá API bị lộ trên Git công khai. Những việc nào sau đây là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Kiểm tra log truy cập của khoá để xem đã bị lạm dụng chưa"
+      - "Xoá commit chứa khoá là đủ, không cần thu hồi vì lịch sử đã bị xoá"
+      - "Thêm quét bí mật (secret scanning) vào pre-commit và CI để ngăn tái diễn"
+      - "Thu hồi hoặc xoay khoá ngay lập tức"
+    answer: [A, C, D]
+    explanation: |
+      Bí mật lộ công khai coi như đã bị lấy: bot quét GitHub trong vài phút. Xoá commit hay viết lại lịch sử **không** thu hồi được khoá đã bị sao chép. Thứ tự xử lý: vô hiệu hoá khoá, đánh giá thiệt hại qua log, cấp khoá mới, và khắc phục gốc (secret manager, quét bí mật, quyền tối thiểu cho khoá).
+    article: art-threat-modeling-secure-sdlc
+
+  - id: qz-security-49
+    type: multiple
+    subtopic: "Threat modeling"
+    level: expert
+    tags: [supply-chain, sbom, dependency-scanning, checksum]
+    question: |
+      Biện pháp nào giúp bảo vệ chuỗi cung ứng phần mềm? (Chọn tất cả đáp án đúng)
+    options:
+      - "Quét lỗ hổng dependency (SCA) trong pipeline CI"
+      - "Ghim phiên bản dependency và kiểm tra checksum hoặc chữ ký"
+      - "Tạo SBOM để biết ứng dụng chứa thành phần nào khi có lỗ hổng mới được công bố"
+      - "Tự động cập nhật mọi dependency lên bản mới nhất mà không cần review"
+    answer: [A, B, C]
+    explanation: |
+      Tấn công chuỗi cung ứng (dependency độc hại, typosquatting, tài khoản maintainer bị chiếm) khai thác niềm tin vào thư viện. Phòng vệ: khoá phiên bản, xác minh toàn vẹn, SBOM và quét liên tục, cập nhật có review (Dependabot/Renovate tạo PR), ký artifact và dùng registry nội bộ. Cập nhật tự động không kiểm soát lại là một vector tấn công.
+    article: art-threat-modeling-secure-sdlc
+
+  - id: qz-security-50
+    type: single
+    subtopic: "Threat modeling"
+    level: expert
+    tags: [audit-log, sensitive-data, logging]
+    question: |
+      Điều nào **không** nên ghi vào log ứng dụng hay audit log?
+    options:
+      - "Thời điểm và người thực hiện thao tác"
+      - "Mật khẩu, token truy cập, số thẻ thanh toán và các dữ liệu nhạy cảm dạng rõ"
+      - "Mã đối tượng bị tác động"
+      - "Kết quả thành công hoặc thất bại của thao tác"
+    answer: [B]
+    explanation: |
+      Log thường được sao chép tới nhiều hệ thống và nhiều người đọc được, nên một mật khẩu hay token trong log là một rò rỉ. Audit log tốt ghi **ai, làm gì, lên đối tượng nào, khi nào, từ đâu, kết quả**, nhưng che hoặc loại bỏ dữ liệu nhạy cảm (mask, băm), chống sửa xoá và có thời hạn lưu phù hợp quy định.
+    article: art-threat-modeling-secure-sdlc

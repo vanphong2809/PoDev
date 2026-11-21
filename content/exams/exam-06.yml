@@ -1,0 +1,657 @@
+id: exam-06
+title: "Đề thi tổng hợp số 6"
+description: "50 câu trắc nghiệm trộn nhiều chủ đề, gồm 5 câu chọn nhiều đáp án và 5 câu kiến thức nền tảng bắt buộc."
+questions:
+  - id: ex06-01
+    topic: redis
+    level: basic
+    type: single
+    must_know: true
+    source_quiz: qz-redis-06
+    question: "Vì sao không nên chạy `KEYS *` trên Redis production và dùng gì thay thế?"
+    options:
+      - "`KEYS` duyệt toàn bộ keyspace trong một lệnh O(N) làm chặn Redis đơn luồng và mọi client; dùng `SCAN` để duyệt từng phần theo con trỏ"
+      - "`KEYS` quá chậm vì dùng ổ đĩa, thay bằng `FLUSHALL`"
+      - "`KEYS` xoá toàn bộ dữ liệu"
+      - "`KEYS` chỉ chạy được trên Windows"
+    answer: [A]
+    explanation: "Redis xử lý lệnh tuần tự trong một luồng, nên một lệnh quét hàng triệu key giữ luồng đó hàng trăm mili giây đến vài giây, mọi request khác phải chờ (timeout dây chuyền). `SCAN`, `SSCAN`, `HSCAN`, `ZSCAN` trả từng lô nhỏ và cho phép xen kẽ các lệnh khác, đổi lại có thể thấy phần tử trùng hoặc bỏ sót khi dữ liệu thay đổi."
+  - id: ex06-02
+    topic: design-pattern
+    level: advanced
+    type: single
+    must_know: false
+    question: "Mẫu Visitor giúp gì?"
+    options:
+      - "Duyệt"
+      - "Tạo đối tượng"
+      - "Thêm thao tác mới lên cấu trúc đối tượng mà không sửa lớp"
+      - "Bọc"
+    answer: [C]
+    explanation: "Tách thuật toán khỏi cấu trúc."
+  - id: ex06-03
+    topic: database
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các lợi ích của việc dùng kết nối pool."
+    options:
+      - "Loại bỏ nhu cầu index"
+      - "Tái sử dụng kết nối giảm chi phí mở"
+      - "Giới hạn số kết nối tới DB"
+      - "Làm truy vấn nhanh hơn bản chất"
+    answer: [B, C]
+    explanation: "Pool tiết kiệm tài nguyên và bảo vệ DB."
+  - id: ex06-04
+    topic: solid-clean
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các dấu hiệu của mã có ghép nối chặt (tight coupling)."
+    options:
+      - "Khó thay thế hoặc kiểm thử riêng lớp"
+      - "Mỗi lớp có một trách nhiệm"
+      - "Phụ thuộc vào interface"
+      - "Lớp tự tạo phụ thuộc bằng `new` thay vì nhận từ ngoài"
+    answer: [A, D]
+    explanation: "Tạo phụ thuộc cứng làm khó thay thế và mock."
+  - id: ex06-05
+    topic: devops
+    level: basic
+    type: single
+    must_know: false
+    question: "Registry của Docker dùng để làm gì?"
+    options:
+      - "Mã hoá mạng"
+      - "Chạy container"
+      - "Giám sát cụm"
+      - "Lưu và phân phối image"
+    answer: [D]
+    explanation: "Ví dụ Docker Hub hoặc Amazon ECR."
+  - id: ex06-06
+    topic: redis
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Persistence mặc định phổ biến nào chụp snapshot?"
+    options:
+      - "AOF"
+      - "RDB"
+      - "Binlog"
+      - "WAL"
+    answer: [B]
+    explanation: "RDB lưu ảnh chụp theo chu kỳ."
+  - id: ex06-07
+    topic: ai
+    level: basic
+    type: single
+    must_know: false
+    question: "Token trong LLM là gì?"
+    options:
+      - "Một khoá API"
+      - "Đơn vị văn bản mô hình xử lý"
+      - "Một người dùng"
+      - "Một tệp"
+    answer: [B]
+    explanation: "Chi phí thường tính theo token."
+  - id: ex06-08
+    topic: ai
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Few-shot prompting là gì?"
+    options:
+      - "Nén prompt"
+      - "Đưa vài ví dụ trong prompt để định hướng đầu ra"
+      - "Xoá ngữ cảnh"
+      - "Huấn luyện lại"
+    answer: [B]
+    explanation: "Học theo ngữ cảnh."
+  - id: ex06-09
+    topic: elasticsearch
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên dùng alias cho index?"
+    options:
+      - "Tăng tốc"
+      - "Mã hoá"
+      - "Giảm shard"
+      - "Đổi index phía sau mà không sửa client"
+    answer: [D]
+    explanation: "Hỗ trợ reindex không gián đoạn."
+  - id: ex06-10
+    topic: java
+    level: advanced
+    type: single
+    must_know: false
+    question: "Happens-before của `synchronized` đảm bảo gì?"
+    options:
+      - "Chỉ cho `volatile`"
+      - "Không đảm bảo gì"
+      - "Chỉ thứ tự đọc"
+      - "Thay đổi trước khi nhả khoá hiển thị cho luồng lấy khoá sau"
+    answer: [D]
+    explanation: "Mô hình bộ nhớ Java định nghĩa quan hệ này."
+  - id: ex06-11
+    topic: solid-clean
+    level: basic
+    type: single
+    must_know: false
+    question: "KISS khuyên điều gì?"
+    options:
+      - "Giữ thiết kế đơn giản"
+      - "Dùng nhiều pattern"
+      - "Viết càng phức tạp càng tốt"
+      - "Không viết test"
+    answer: [A]
+    explanation: "Keep It Simple."
+  - id: ex06-12
+    topic: java
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Ngoại lệ `ClassCastException` xảy ra khi nào?"
+    options:
+      - "Truy cập mảng ngoài giới hạn"
+      - "Ép kiểu không tương thích lúc chạy"
+      - "Chia cho 0"
+      - "Mở tệp thất bại"
+    answer: [B]
+    explanation: "Kiểm tra bằng `instanceof` trước khi ép."
+  - id: ex06-13
+    topic: devops
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Rolling update làm gì?"
+    options:
+      - "Dừng toàn bộ"
+      - "Cập nhật cùng lúc"
+      - "Thay dần các instance cũ bằng mới"
+      - "Chỉ đổi cấu hình"
+    answer: [C]
+    explanation: "Giữ dịch vụ liên tục."
+  - id: ex06-14
+    topic: system-design
+    level: advanced
+    type: single
+    must_know: false
+    question: "Bulkhead pattern làm gì?"
+    options:
+      - "Cô lập tài nguyên để lỗi một phần không lan ra"
+      - "Tăng tốc"
+      - "Mã hoá"
+      - "Nén"
+    answer: [A]
+    explanation: "Ví dụ pool luồng riêng cho mỗi dịch vụ."
+  - id: ex06-15
+    topic: spring
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`@RequestParam` lấy dữ liệu từ đâu?"
+    options:
+      - "Header"
+      - "Cookie"
+      - "Thân request"
+      - "Tham số truy vấn của URL"
+    answer: [D]
+    explanation: "`@RequestBody` lấy từ thân."
+  - id: ex06-16
+    topic: system-design
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Health check của load balancer để làm gì?"
+    options:
+      - "Nén"
+      - "Mã hoá"
+      - "Sao lưu"
+      - "Loại instance lỗi khỏi vòng phân phối"
+    answer: [D]
+    explanation: "Chỉ gửi request tới instance khoẻ."
+  - id: ex06-17
+    topic: aws
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao dùng IAM role cho EC2 thay khoá truy cập?"
+    options:
+      - "Không cần"
+      - "Thông tin xác thực tạm thời tự xoay vòng"
+      - "Khoá nhanh hơn"
+      - "Rẻ hơn"
+    answer: [B]
+    explanation: "Tránh lưu khoá dài hạn trong máy."
+  - id: ex06-18
+    topic: database
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`LEFT JOIN` giữ lại dòng nào?"
+    options:
+      - "Mọi dòng bảng trái"
+      - "Mọi dòng bảng phải"
+      - "Chỉ dòng khớp"
+      - "Không dòng nào"
+    answer: [A]
+    explanation: "Không khớp thì cột bảng phải là NULL."
+  - id: ex06-19
+    topic: system-design
+    level: advanced
+    type: single
+    must_know: false
+    question: "Quorum đọc ghi `R + W > N` đảm bảo gì?"
+    options:
+      - "Mọi nút đồng bộ"
+      - "Không lỗi"
+      - "Đọc giao với ít nhất một bản ghi mới nhất"
+      - "Ghi nhanh hơn"
+    answer: [C]
+    explanation: "Cơ sở cho nhất quán có thể điều chỉnh."
+  - id: ex06-20
+    topic: spring
+    level: advanced
+    type: single
+    must_know: false
+    question: "Lợi ích của `@DataJpaTest`?"
+    options:
+      - "Kiểm thử lát cắt tầng persistence nhẹ"
+      - "Kiểm thử mạng"
+      - "Khởi động toàn ứng dụng"
+      - "Kiểm thử UI"
+    answer: [A]
+    explanation: "Chỉ nạp cấu hình JPA."
+  - id: ex06-21
+    topic: database
+    level: advanced
+    type: single
+    must_know: false
+    question: "Phantom read là gì?"
+    options:
+      - "Lỗi mạng"
+      - "Mất dữ liệu"
+      - "Truy vấn lặp thấy thêm hoặc mất dòng do giao dịch khác"
+      - "Đọc dòng bị xoá"
+    answer: [C]
+    explanation: "Tập kết quả thay đổi giữa hai lần đọc."
+  - id: ex06-22
+    topic: ai
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các thành phần thường có trong agent dùng công cụ."
+    options:
+      - "Màn hình tương tác vật lý"
+      - "Máy in"
+      - "Bộ nhớ hoặc ngữ cảnh"
+      - "Vòng lặp suy luận và hành động"
+    answer: [C, D]
+    explanation: "Agent gồm mô hình, công cụ, bộ nhớ và vòng điều khiển."
+  - id: ex06-23
+    topic: security
+    level: advanced
+    type: single
+    must_know: false
+    question: "Clickjacking được giảm bằng gì?"
+    options:
+      - "`X-Frame-Options` hoặc CSP `frame-ancestors`"
+      - "Nén ảnh"
+      - "Đổi cổng"
+      - "Tăng RAM"
+    answer: [A]
+    explanation: "Cấm nhúng trang vào iframe lạ."
+  - id: ex06-24
+    topic: kafka
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao `max.poll.interval.ms` quan trọng?"
+    options:
+      - "Quá hạn sẽ bị coi là chết và gây rebalance"
+      - "Điều chỉnh retention"
+      - "Mã hoá"
+      - "Điều chỉnh kích thước batch"
+    answer: [A]
+    explanation: "Xử lý quá lâu giữa hai lần poll bị đẩy khỏi group."
+  - id: ex06-25
+    topic: kafka
+    level: expert
+    type: single
+    must_know: false
+    question: "Sự khác biệt giữa at-least-once và at-most-once?"
+    options:
+      - "At-least-once có thể trùng, at-most-once có thể mất"
+      - "At-most-once có thể trùng"
+      - "Giống nhau"
+      - "At-least-once có thể mất"
+    answer: [A]
+    explanation: "Phụ thuộc thời điểm commit offset."
+  - id: ex06-26
+    topic: spring
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`@PathVariable` dùng để làm gì?"
+    options:
+      - "Lấy giá trị từ đường dẫn URL"
+      - "Đọc tệp"
+      - "Lập lịch"
+      - "Gọi DB"
+    answer: [A]
+    explanation: "Ví dụ `/users/{id}`."
+  - id: ex06-27
+    topic: aws
+    level: advanced
+    type: single
+    must_know: false
+    question: "Route 53 latency-based routing làm gì?"
+    options:
+      - "Chặn IP"
+      - "Chuyển người dùng tới vùng có độ trễ thấp nhất"
+      - "Chọn ngẫu nhiên"
+      - "Nén"
+    answer: [B]
+    explanation: "Tối ưu trải nghiệm đa vùng."
+  - id: ex06-28
+    topic: security
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các điểm đúng về băm và mã hoá."
+    options:
+      - "Băm là một chiều"
+      - "Băm dùng để lưu mật khẩu có thể đảo ngược"
+      - "Mã hoá có thể giải mã bằng khoá"
+      - "Mã hoá và băm giống hệt"
+    answer: [A, C]
+    explanation: "Băm không thể đảo; mã hoá thì có khoá giải mã."
+  - id: ex06-29
+    topic: security
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Principle \"defense in depth\" nghĩa là gì?"
+    options:
+      - "Nhiều lớp bảo vệ chồng nhau"
+      - "Bỏ qua kiểm tra"
+      - "Một lớp mạnh duy nhất"
+      - "Chỉ dùng tường lửa"
+    answer: [A]
+    explanation: "Một lớp thất bại vẫn còn lớp khác."
+  - id: ex06-30
+    topic: security
+    level: basic
+    type: single
+    must_know: true
+    source_quiz: qz-security-10
+    question: "Cờ `HttpOnly` trên cookie phiên có tác dụng gì?"
+    options:
+      - "Cookie chỉ gửi qua HTTP không mã hoá"
+      - "JavaScript trong trang không đọc được cookie, giảm nguy cơ bị đánh cắp phiên qua XSS"
+      - "Cookie tự xoá sau 1 giây"
+      - "Cookie được mã hoá bằng AES"
+    answer: [B]
+    explanation: "Với `HttpOnly`, `document.cookie` không thấy cookie đó, nên kịch bản độc chèn qua XSS không gửi được session id về máy chủ của kẻ tấn công (nhưng vẫn có thể thực hiện hành động thay người dùng). Nên kết hợp `Secure` (chỉ gửi qua HTTPS) và `SameSite`."
+  - id: ex06-31
+    topic: kafka
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Replication factor 3 nghĩa là gì?"
+    options:
+      - "Mỗi partition có 3 bản sao trên các broker"
+      - "Có 3 producer"
+      - "Có 3 consumer"
+      - "Có 3 topic"
+    answer: [A]
+    explanation: "Tăng độ bền khi mất broker."
+  - id: ex06-32
+    topic: elasticsearch
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`must_not` trong bool query làm gì?"
+    options:
+      - "Loại các tài liệu khớp mệnh đề"
+      - "Sắp xếp"
+      - "Bắt buộc khớp"
+      - "Tính điểm"
+    answer: [A]
+    explanation: "Không đóng góp vào score."
+  - id: ex06-33
+    topic: java
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các nguyên nhân gây `OutOfMemoryError: Java heap space`."
+    options:
+      - "Heap cấu hình quá nhỏ so với tải"
+      - "Rò rỉ tham chiếu tới đối tượng không còn dùng"
+      - "Stack đệ quy sâu"
+      - "Thiếu quyền ghi tệp"
+    answer: [A, B]
+    explanation: "Đối tượng còn được tham chiếu thì GC không thu hồi."
+  - id: ex06-34
+    topic: system-design
+    level: basic
+    type: single
+    must_know: false
+    question: "Thông lượng (throughput) là gì?"
+    options:
+      - "Độ trễ"
+      - "Số yêu cầu xử lý được mỗi đơn vị thời gian"
+      - "Số lỗi"
+      - "Dung lượng đĩa"
+    answer: [B]
+    explanation: "Thường đo bằng request mỗi giây."
+  - id: ex06-35
+    topic: database
+    level: advanced
+    type: single
+    must_know: false
+    question: "Index trên `(a, b)` hỗ trợ tốt truy vấn nào?"
+    options:
+      - "Chỉ lọc theo `b`"
+      - "Không truy vấn nào"
+      - "Lọc theo `a` hoặc `a` và `b`"
+      - "Mọi truy vấn"
+    answer: [C]
+    explanation: "Quy tắc tiền tố trái nhất."
+  - id: ex06-36
+    topic: kafka
+    level: basic
+    type: single
+    must_know: true
+    source_quiz: qz-kafka-04
+    question: "Topic có 4 partition và consumer group có 6 consumer. Điều gì xảy ra?"
+    options:
+      - "Kafka tự tăng số partition lên 6"
+      - "Cả 6 consumer cùng nhận message song song"
+      - "4 consumer mỗi người giữ một partition, 2 consumer còn lại ở trạng thái rảnh"
+      - "Group báo lỗi và dừng"
+    answer: [C]
+    explanation: "Do mỗi partition chỉ thuộc một consumer trong group, consumer thừa không được gán gì (có thể dùng làm dự phòng khi có consumer chết). Muốn tăng song song phải tăng số partition (cân nhắc ảnh hưởng tới key và thứ tự), không chỉ thêm consumer."
+  - id: ex06-37
+    topic: redis
+    level: advanced
+    type: single
+    must_know: false
+    question: "Big key gây vấn đề gì?"
+    options:
+      - "Tăng tốc"
+      - "Mã hoá"
+      - "Giảm RAM"
+      - "Chặn server và nghẽn mạng khi thao tác"
+    answer: [D]
+    explanation: "Nên tách nhỏ hoặc dùng cấu trúc phù hợp."
+  - id: ex06-38
+    topic: redis
+    level: basic
+    type: single
+    must_know: true
+    question: "Cấu trúc nào lưu tập phần tử không trùng, không thứ tự?"
+    options:
+      - "Set"
+      - "Stream"
+      - "List"
+      - "Hash"
+    answer: [A]
+    explanation: "Set không cho phép trùng lặp."
+  - id: ex06-39
+    topic: kafka
+    level: advanced
+    type: single
+    must_know: false
+    question: "Schema Registry giúp gì?"
+    options:
+      - "Lưu message"
+      - "Cân bằng tải"
+      - "Mã hoá"
+      - "Quản lý và kiểm tra tương thích schema message"
+    answer: [D]
+    explanation: "Tránh phá vỡ consumer khi đổi schema."
+  - id: ex06-40
+    topic: security
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao JWT khó thu hồi?"
+    options:
+      - "Quá lớn"
+      - "Là token tự chứa, hợp lệ đến khi hết hạn nếu không có danh sách thu hồi"
+      - "Không hết hạn"
+      - "Mã hoá yếu"
+    answer: [B]
+    explanation: "Dùng thời hạn ngắn và refresh token."
+  - id: ex06-41
+    topic: design-pattern
+    level: basic
+    type: single
+    must_know: false
+    question: "Mẫu nào thuộc nhóm khởi tạo (creational)?"
+    options:
+      - "Abstract Factory"
+      - "Observer"
+      - "Adapter"
+      - "Iterator"
+    answer: [A]
+    explanation: "Các mẫu khởi tạo gồm Singleton, Builder, Factory..."
+  - id: ex06-42
+    topic: aws
+    level: intermediate
+    type: single
+    must_know: false
+    question: "S3 storage class Glacier phù hợp với dữ liệu nào?"
+    options:
+      - "Giao dịch"
+      - "Cache"
+      - "Truy cập liên tục"
+      - "Lưu trữ lâu dài ít truy cập"
+    answer: [D]
+    explanation: "Rẻ nhưng lấy dữ liệu chậm hơn."
+  - id: ex06-43
+    topic: devops
+    level: advanced
+    type: single
+    must_know: false
+    question: "MTTR đo điều gì?"
+    options:
+      - "Chi phí"
+      - "Số lỗi"
+      - "Thời gian giữa hai lỗi"
+      - "Thời gian trung bình để khôi phục sau sự cố"
+    answer: [D]
+    explanation: "Chỉ số độ tin cậy."
+  - id: ex06-44
+    topic: spring
+    level: advanced
+    type: single
+    must_know: false
+    question: "Spring Cache `@Cacheable` hoạt động thế nào?"
+    options:
+      - "Mã hoá"
+      - "Lưu kết quả theo khoá và trả lại ở lần gọi sau"
+      - "Xoá cache"
+      - "Luôn gọi phương thức"
+    answer: [B]
+    explanation: "Cần bật `@EnableCaching` và gọi qua proxy."
+  - id: ex06-45
+    topic: kafka
+    level: basic
+    type: single
+    must_know: true
+    question: "Consumer group dùng để làm gì?"
+    options:
+      - "Mã hoá message"
+      - "Xoá offset"
+      - "Nhiều consumer chia nhau đọc các partition của topic"
+      - "Tạo topic"
+    answer: [C]
+    explanation: "Mỗi message chỉ tới một consumer trong group."
+  - id: ex06-46
+    topic: java
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`static` nested class khác inner class thế nào?"
+    options:
+      - "Luôn giữ tham chiếu ngoài"
+      - "Chỉ dùng trong test"
+      - "Không thể có phương thức"
+      - "Không giữ tham chiếu tới đối tượng bao ngoài"
+    answer: [D]
+    explanation: "Inner class thường giữ `this` ngoài."
+  - id: ex06-47
+    topic: redis
+    level: advanced
+    type: single
+    must_know: false
+    question: "Lua script trong Redis có lợi gì?"
+    options:
+      - "Sao lưu"
+      - "Tăng dung lượng"
+      - "Mã hoá"
+      - "Chạy nhiều bước nguyên tử phía server"
+    answer: [D]
+    explanation: "Không bị xen kẽ lệnh khác."
+  - id: ex06-48
+    topic: design-pattern
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Mẫu Composite biểu diễn điều gì?"
+    options:
+      - "Một instance"
+      - "Cấu trúc cây đối tượng xử lý đồng nhất"
+      - "Sao chép"
+      - "Thông báo"
+    answer: [B]
+    explanation: "Lá và nhánh cùng interface."
+  - id: ex06-49
+    topic: java
+    level: advanced
+    type: single
+    must_know: false
+    question: "Escape analysis của JIT có thể làm gì?"
+    options:
+      - "Tăng heap"
+      - "Tắt GC"
+      - "Xoá mã"
+      - "Cấp phát đối tượng trên stack hoặc loại bỏ khoá khi đối tượng không thoát"
+    answer: [D]
+    explanation: "Tối ưu khi tham chiếu không thoát khỏi phương thức."
+  - id: ex06-50
+    topic: elasticsearch
+    level: advanced
+    type: single
+    must_know: false
+    question: "Tiêu chí chọn kích thước shard hợp lý?"
+    options:
+      - "Hàng trăm TB"
+      - "Một byte"
+      - "Không quan trọng"
+      - "Vài chục GB mỗi shard là mức thường dùng"
+    answer: [D]
+    explanation: "Shard quá nhỏ hoặc quá lớn đều gây vấn đề."

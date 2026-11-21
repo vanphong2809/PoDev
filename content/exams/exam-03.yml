@@ -1,0 +1,657 @@
+id: exam-03
+title: "Đề thi tổng hợp số 3"
+description: "50 câu trắc nghiệm trộn nhiều chủ đề, gồm 5 câu chọn nhiều đáp án và 5 câu kiến thức nền tảng bắt buộc."
+questions:
+  - id: ex03-01
+    topic: system-design
+    level: basic
+    type: single
+    must_know: false
+    question: "Replication lag là gì?"
+    options:
+      - "Dung lượng đĩa"
+      - "Thời gian khởi động máy"
+      - "Số kết nối tối đa"
+      - "Độ trễ giữa dữ liệu trên primary và bản sao"
+    answer: [D]
+    explanation: "Đọc từ replica có thể thấy dữ liệu cũ."
+  - id: ex03-02
+    topic: system-design
+    level: basic
+    type: single
+    must_know: true
+    source_quiz: qz-system-design-06
+    question: "Hệ thống nhận 10 triệu request mỗi ngày. Trung bình mỗi giây xấp xỉ bao nhiêu request?"
+    options:
+      - "Khoảng 116 request/giây"
+      - "Khoảng 12 request/giây"
+      - "Khoảng 1.160 request/giây"
+      - "Khoảng 11.600 request/giây"
+    answer: [B]
+    explanation: "Một ngày có 86.400 giây: 10.000.000 / 86.400 ≈ **116 request/giây** trung bình. Lưu lượng thật không đều nên cần nhân hệ số đỉnh (thường 2 đến 10 lần), tức khoảng vài trăm đến vài nghìn request/giây ở đỉnh. Ước lượng nhanh như vậy giúp biết cần một máy hay cả cụm."
+  - id: ex03-03
+    topic: database
+    level: advanced
+    type: single
+    must_know: false
+    question: "Covering index là gì?"
+    options:
+      - "Chỉ mục chứa đủ cột để trả lời truy vấn mà không đọc bảng"
+      - "Chỉ mục bị hỏng"
+      - "Chỉ mục tạm"
+      - "Chỉ mục trên mọi cột"
+    answer: [A]
+    explanation: "Index-only scan giảm truy cập bảng."
+  - id: ex03-04
+    topic: kafka
+    level: basic
+    type: single
+    must_know: false
+    question: "Producer trong Kafka làm gì?"
+    options:
+      - "Gửi message tới topic"
+      - "Lưu offset"
+      - "Đọc message"
+      - "Quản lý broker"
+    answer: [A]
+    explanation: "Producer ghi vào partition của topic."
+  - id: ex03-05
+    topic: java
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`Optional` trong Java nên dùng chủ yếu để làm gì?"
+    options:
+      - "Biểu diễn giá trị trả về có thể vắng mặt"
+      - "Thay mọi tham số"
+      - "Thay `List`"
+      - "Lưu trường entity"
+    answer: [A]
+    explanation: "Tránh trả `null` ở API công khai."
+  - id: ex03-06
+    topic: security
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Nguyên tắc least privilege nghĩa là gì?"
+    options:
+      - "Không cần xác thực"
+      - "Chỉ cấp quyền tối thiểu cần thiết"
+      - "Chia sẻ tài khoản"
+      - "Cấp toàn quyền cho quản trị"
+    answer: [B]
+    explanation: "Giảm thiệt hại khi bị xâm phạm."
+  - id: ex03-07
+    topic: kafka
+    level: advanced
+    type: single
+    must_know: false
+    question: "Log compaction giữ lại gì?"
+    options:
+      - "Mọi message"
+      - "Giá trị mới nhất cho mỗi khoá"
+      - "Chỉ message lỗi"
+      - "Message cũ nhất"
+    answer: [B]
+    explanation: "Phù hợp topic dạng changelog."
+  - id: ex03-08
+    topic: spring
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`@Profile` dùng để làm gì?"
+    options:
+      - "Đo hiệu năng"
+      - "Kích hoạt bean theo môi trường như dev hoặc prod"
+      - "Tạo bảng"
+      - "Mã hoá"
+    answer: [B]
+    explanation: "Chọn cấu hình theo profile đang bật."
+  - id: ex03-09
+    topic: database
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`GROUP BY` kết hợp `HAVING` dùng để làm gì?"
+    options:
+      - "Lọc nhóm sau khi gom"
+      - "Nối bảng"
+      - "Sắp xếp"
+      - "Lọc dòng trước khi gom"
+    answer: [A]
+    explanation: "`HAVING` áp lên kết quả tổng hợp."
+  - id: ex03-10
+    topic: spring
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`@Qualifier` dùng khi nào?"
+    options:
+      - "Cần tạo bean mới"
+      - "Cần log"
+      - "Có nhiều bean cùng kiểu cần chọn đúng bean"
+      - "Cần cấu hình cổng"
+    answer: [C]
+    explanation: "Phân biệt các ứng viên khi tiêm."
+  - id: ex03-11
+    topic: devops
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các lợi ích của container hoá ứng dụng."
+    options:
+      - "Môi trường chạy nhất quán giữa dev và production"
+      - "Khởi động nhanh hơn máy ảo"
+      - "Không cần hệ điều hành chủ"
+      - "Tự động sửa lỗi mã"
+    answer: [A, B]
+    explanation: "Container dùng chung nhân hệ điều hành chủ nên nhẹ và nhất quán."
+  - id: ex03-12
+    topic: system-design
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Message queue giúp gì cho hệ thống?"
+    options:
+      - "Lưu ảnh"
+      - "Chạy SQL"
+      - "Mã hoá"
+      - "Tách rời và làm đệm giữa producer và consumer"
+    answer: [D]
+    explanation: "Bất đồng bộ giúp chịu tải đột biến."
+  - id: ex03-13
+    topic: security
+    level: advanced
+    type: single
+    must_know: false
+    question: "Rotating refresh token giúp gì?"
+    options:
+      - "Tăng tốc đăng nhập"
+      - "Bỏ xác thực"
+      - "Phát hiện và hạn chế việc dùng lại token bị đánh cắp"
+      - "Nén token"
+    answer: [C]
+    explanation: "Mỗi lần dùng cấp token mới và vô hiệu token cũ."
+  - id: ex03-14
+    topic: solid-clean
+    level: basic
+    type: single
+    must_know: true
+    source_quiz: qz-solid-clean-07
+    question: "Dòng code nào vi phạm Law of Demeter (\"train wreck\") và nên sửa thế nào?"
+    options:
+      - "Nên đổi tất cả sang `static`"
+      - "Dòng code này hoàn toàn tốt, không cần sửa"
+      - "Nên khai báo mọi trường là `public` để gọi ngắn hơn"
+      - "Chuỗi gọi xuyên qua nhiều đối tượng làm lộ cấu trúc nội bộ; nên cho `Order` cung cấp phương thức như `shippingCity()` che chuỗi này"
+    answer: [D]
+    explanation: "Law of Demeter (\"chỉ nói chuyện với bạn bè trực tiếp\") hạn chế việc đi sâu vào cấu trúc của đối tượng khác: caller bị ràng buộc vào `Order → Customer → Address`. Cho `Order` tự trả lời `shippingCity()` thì cấu trúc bên trong đổi mà caller không phải sửa. Lưu ý: chuỗi trên API fluent (builder, stream) không phải vi phạm."
+  - id: ex03-15
+    topic: database
+    level: expert
+    type: multiple
+    must_know: false
+    question: "Chọn các tình huống nên dùng chỉ mục một phần (partial index)."
+    options:
+      - "Chỉ truy vấn các dòng `status = 'ACTIVE'`"
+      - "Cột không bao giờ được lọc"
+      - "Giảm kích thước chỉ mục cho tập con thường dùng"
+      - "Mọi truy vấn trên mọi dòng"
+    answer: [A, C]
+    explanation: "Index có điều kiện nhỏ hơn và nhanh hơn cho tập hẹp."
+  - id: ex03-16
+    topic: security
+    level: basic
+    type: single
+    must_know: false
+    question: "HTTPS bảo vệ điều gì?"
+    options:
+      - "Mã nguồn"
+      - "Cơ sở dữ liệu"
+      - "Tệp log"
+      - "Mã hoá dữ liệu truyền giữa client và server"
+    answer: [D]
+    explanation: "TLS bảo mật đường truyền."
+  - id: ex03-17
+    topic: spring
+    level: advanced
+    type: single
+    must_know: false
+    question: "`@Async` yêu cầu điều gì để hoạt động?"
+    options:
+      - "Bật `@EnableAsync` và gọi qua proxy"
+      - "Chỉ cần import"
+      - "Phương thức phải static"
+      - "Lớp phải final"
+    answer: [A]
+    explanation: "Async cũng dựa vào proxy, tránh self-invocation."
+  - id: ex03-18
+    topic: redis
+    level: basic
+    type: single
+    must_know: true
+    question: "Lệnh nào đặt thời gian sống cho một khoá?"
+    options:
+      - "`DELETE`"
+      - "`EXPIRE`"
+      - "`RENAME`"
+      - "`MOVE`"
+    answer: [B]
+    explanation: "`EXPIRE key seconds` đặt TTL."
+  - id: ex03-19
+    topic: kafka
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Retention trong Kafka quyết định điều gì?"
+    options:
+      - "Số topic"
+      - "Tốc độ mạng"
+      - "Số consumer"
+      - "Thời gian hoặc dung lượng message được giữ"
+    answer: [D]
+    explanation: "Message bị xoá khi hết hạn bất kể đã đọc."
+  - id: ex03-20
+    topic: java
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các phát biểu đúng về bộ nhớ JVM."
+    options:
+      - "Mỗi luồng có stack riêng"
+      - "Stack dùng chung cho mọi luồng"
+      - "Metaspace chứa các đối tượng ứng dụng"
+      - "Heap chứa đối tượng được GC quản lý"
+    answer: [A, D]
+    explanation: "Heap dùng chung; stack riêng từng luồng; Metaspace chứa metadata lớp."
+  - id: ex03-21
+    topic: java
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Từ khoá `try-with-resources` yêu cầu đối tượng triển khai gì?"
+    options:
+      - "`AutoCloseable`"
+      - "`Comparable`"
+      - "`Cloneable`"
+      - "`Serializable`"
+    answer: [A]
+    explanation: "Tài nguyên được đóng tự động ở cuối khối try."
+  - id: ex03-22
+    topic: aws
+    level: advanced
+    type: single
+    must_know: false
+    question: "VPC endpoint (gateway) cho S3 giúp gì?"
+    options:
+      - "Tăng dung lượng S3"
+      - "Tắt IAM"
+      - "Truy cập S3 qua mạng riêng không qua internet"
+      - "Xoá bucket"
+    answer: [C]
+    explanation: "Lưu lượng đi trong mạng AWS."
+  - id: ex03-23
+    topic: design-pattern
+    level: advanced
+    type: single
+    must_know: false
+    question: "Mẫu Proxy khác Decorator ở mục đích nào?"
+    options:
+      - "Proxy kiểm soát truy cập, Decorator thêm hành vi"
+      - "Decorator chỉ để cache"
+      - "Hoàn toàn giống nhau"
+      - "Proxy tạo đối tượng"
+    answer: [A]
+    explanation: "Cùng cấu trúc, khác ý đồ."
+  - id: ex03-24
+    topic: elasticsearch
+    level: advanced
+    type: single
+    must_know: false
+    question: "Mapping explosion là gì?"
+    options:
+      - "Quá nhiều trường động làm phình mapping"
+      - "Mất dữ liệu"
+      - "Node tắt"
+      - "Shard bị nổ"
+    answer: [A]
+    explanation: "Nên kiểm soát dynamic mapping."
+  - id: ex03-25
+    topic: system-design
+    level: advanced
+    type: single
+    must_know: false
+    question: "Circuit breaker bảo vệ khỏi điều gì?"
+    options:
+      - "Gọi lặp lại một dịch vụ đang lỗi gây lan truyền sự cố"
+      - "Tấn công XSS"
+      - "Mất điện"
+      - "Lỗi cú pháp"
+    answer: [A]
+    explanation: "Ngắt tạm thời khi tỉ lệ lỗi cao."
+  - id: ex03-26
+    topic: design-pattern
+    level: basic
+    type: single
+    must_know: false
+    question: "Mẫu Builder phù hợp khi nào?"
+    options:
+      - "Duyệt tập hợp"
+      - "Chỉ cần một instance"
+      - "Hoán đổi thuật toán"
+      - "Tạo đối tượng phức tạp với nhiều tham số tuỳ chọn"
+    answer: [D]
+    explanation: "Xây dựng từng bước, mã dễ đọc."
+  - id: ex03-27
+    topic: spring
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`@Valid` trên tham số controller kích hoạt điều gì?"
+    options:
+      - "Giao dịch"
+      - "Kiểm tra ràng buộc Bean Validation"
+      - "Cache"
+      - "Bảo mật"
+    answer: [B]
+    explanation: "Vi phạm gây `MethodArgumentNotValidException`."
+  - id: ex03-28
+    topic: ai
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Temperature cao khiến đầu ra thế nào?"
+    options:
+      - "Đa dạng và ngẫu nhiên hơn"
+      - "Ngắn hơn"
+      - "Chính xác hơn"
+      - "Nhanh hơn"
+    answer: [A]
+    explanation: "Nhiệt độ cao tăng độ ngẫu nhiên khi lấy mẫu."
+  - id: ex03-29
+    topic: system-design
+    level: advanced
+    type: single
+    must_know: false
+    question: "Eventual consistency nghĩa là gì?"
+    options:
+      - "Các bản sao sẽ hội tụ nếu không còn ghi mới"
+      - "Luôn nhất quán tức thì"
+      - "Dữ liệu bị mất"
+      - "Không bao giờ nhất quán"
+    answer: [A]
+    explanation: "Cho phép tạm thời lệch để đổi lấy sẵn sàng."
+  - id: ex03-30
+    topic: kafka
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các yếu tố ảnh hưởng thông lượng consumer."
+    options:
+      - "Tên topic"
+      - "Kích thước batch fetch"
+      - "Thời gian xử lý mỗi message"
+      - "Số partition"
+    answer: [B, C, D]
+    explanation: "Song song hoá, xử lý và batch quyết định thông lượng."
+  - id: ex03-31
+    topic: solid-clean
+    level: advanced
+    type: single
+    must_know: false
+    question: "Trong Clean Architecture, phụ thuộc hướng nào?"
+    options:
+      - "Hai chiều"
+      - "Không có quy tắc"
+      - "Ra ngoài tới framework"
+      - "Hướng vào trong tới miền nghiệp vụ"
+    answer: [D]
+    explanation: "Chi tiết phụ thuộc vào chính sách, không ngược lại."
+  - id: ex03-32
+    topic: solid-clean
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Interface Segregation khuyên gì?"
+    options:
+      - "Chỉ dùng lớp trừu tượng"
+      - "Một interface cho mọi thứ"
+      - "Không dùng interface"
+      - "Nhiều interface nhỏ thay vì một interface lớn"
+    answer: [D]
+    explanation: "Client không bị buộc phụ thuộc phương thức không dùng."
+  - id: ex03-33
+    topic: devops
+    level: advanced
+    type: single
+    must_know: false
+    question: "Observability gồm những trụ cột nào?"
+    options:
+      - "Log, metric và trace"
+      - "Chỉ trace"
+      - "Chỉ log"
+      - "Chỉ cảnh báo"
+    answer: [A]
+    explanation: "Ba loại tín hiệu hỗ trợ chẩn đoán."
+  - id: ex03-34
+    topic: database
+    level: advanced
+    type: single
+    must_know: false
+    question: "MVCC cho phép điều gì?"
+    options:
+      - "Đọc không chặn ghi bằng cách giữ nhiều phiên bản dòng"
+      - "Mọi giao dịch tuần tự"
+      - "Chỉ đọc"
+      - "Không cần khoá"
+    answer: [A]
+    explanation: "Mỗi giao dịch thấy ảnh chụp nhất quán."
+  - id: ex03-35
+    topic: redis
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Pub/Sub của Redis có đặc điểm nào?"
+    options:
+      - "Tin nhắn lưu mãi mãi"
+      - "Có thứ tự toàn cục giữa kênh"
+      - "Có xác nhận từng tin"
+      - "Tin nhắn không được lưu, subscriber offline sẽ mất"
+    answer: [D]
+    explanation: "Fire-and-forget; dùng Streams nếu cần bền."
+  - id: ex03-36
+    topic: elasticsearch
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Truy vấn `match` khác `term` thế nào?"
+    options:
+      - "`match` chỉ cho số"
+      - "`term` phân tích văn bản"
+      - "Giống nhau"
+      - "`match` phân tích văn bản, `term` so khớp nguyên văn"
+    answer: [D]
+    explanation: "Term không qua analyzer."
+  - id: ex03-37
+    topic: redis
+    level: advanced
+    type: single
+    must_know: false
+    question: "Cache stampede được giảm bằng cách nào?"
+    options:
+      - "Khoá khi nạp lại hoặc TTL ngẫu nhiên và làm mới sớm"
+      - "Tăng TTL vô hạn"
+      - "Tắt cache"
+      - "Xoá toàn bộ cache"
+    answer: [A]
+    explanation: "Tránh nhiều request cùng nạp một khoá hết hạn."
+  - id: ex03-38
+    topic: ai
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao cần đánh giá (eval) cho ứng dụng LLM?"
+    options:
+      - "Để mã hoá"
+      - "Đầu ra không tất định nên cần đo chất lượng có hệ thống"
+      - "Không cần"
+      - "Để giảm chi phí GPU"
+    answer: [B]
+    explanation: "Eval phát hiện thoái lui khi đổi prompt hoặc mô hình."
+  - id: ex03-39
+    topic: database
+    level: basic
+    type: single
+    must_know: true
+    question: "Ràng buộc `UNIQUE` đảm bảo điều gì?"
+    options:
+      - "Không có hai dòng trùng giá trị trên cột đó"
+      - "Cột tự tăng"
+      - "Cột luôn có giá trị"
+      - "Cột là số"
+    answer: [A]
+    explanation: "`UNIQUE` cấm giá trị lặp (cho phép NULL tuỳ DB)."
+  - id: ex03-40
+    topic: aws
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các thực hành đúng để bảo mật bucket S3."
+    options:
+      - "Dùng khoá truy cập gốc (root) cho ứng dụng"
+      - "Bật Block Public Access"
+      - "Dùng chính sách bucket theo nguyên tắc ít quyền nhất"
+      - "Cho phép ACL công khai để tiện chia sẻ"
+    answer: [B, C]
+    explanation: "Chặn truy cập công khai và cấp quyền tối thiểu là cách chuẩn."
+  - id: ex03-41
+    topic: java
+    level: advanced
+    type: single
+    must_know: false
+    question: "Stream song song (`parallelStream`) phù hợp khi nào?"
+    options:
+      - "Mọi vòng lặp nhỏ"
+      - "Cập nhật biến dùng chung"
+      - "Truy cập I/O chặn"
+      - "Tác vụ CPU nặng, độc lập, dữ liệu lớn và không có trạng thái chung"
+    answer: [D]
+    explanation: "Chi phí tách luồng chỉ đáng với khối lượng đủ lớn."
+  - id: ex03-42
+    topic: spring
+    level: basic
+    type: single
+    must_know: true
+    source_quiz: qz-spring-01
+    question: "Vì sao Spring khuyên dùng **constructor injection** thay cho field injection (`@Autowired` trên trường)?"
+    options:
+      - "Constructor injection chạy nhanh hơn rõ rệt lúc xử lý request"
+      - "Dependency có thể khai báo `final`, test tạo đối tượng bằng `new` không cần Spring, và thiếu dependency sẽ báo lỗi ngay lúc khởi động"
+      - "Đó là cách duy nhất Spring hỗ trợ để inject bean"
+      - "Cho phép hai bean phụ thuộc vòng vào nhau mà không gặp lỗi"
+    answer: [B]
+    explanation: "Với constructor injection, đối tượng luôn được tạo ở trạng thái đầy đủ: trường `final` bất biến, không thể có `null` vì quên inject, và unit test chỉ cần `new OrderService(mockRepo)`. Thiếu bean thì container thất bại sớm khi khởi động. Hiệu năng runtime gần như không khác biệt, và phụ thuộc vòng bằng constructor thì bị từ chối chứ không được cho phép."
+  - id: ex03-43
+    topic: devops
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Canary release là gì?"
+    options:
+      - "Phát hành toàn bộ ngay"
+      - "Phát hành cho một phần nhỏ người dùng trước"
+      - "Chỉ thử nghiệm nội bộ"
+      - "Không phát hành"
+    answer: [B]
+    explanation: "Giảm rủi ro khi đưa phiên bản mới."
+  - id: ex03-44
+    topic: design-pattern
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Mẫu Template Method định nghĩa điều gì?"
+    options:
+      - "Bọc đối tượng"
+      - "Một instance duy nhất"
+      - "Khung thuật toán, để lớp con điền các bước"
+      - "Họ đối tượng"
+    answer: [C]
+    explanation: "Thứ tự bước cố định, chi tiết thay đổi được."
+  - id: ex03-45
+    topic: aws
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Auto Scaling Group làm gì?"
+    options:
+      - "Tự điều chỉnh số instance theo nhu cầu"
+      - "Gửi email"
+      - "Mã hoá"
+      - "Sao lưu"
+    answer: [A]
+    explanation: "Thêm hoặc bớt EC2 theo chính sách."
+  - id: ex03-46
+    topic: security
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao không nên lưu JWT nhạy cảm trong `localStorage`?"
+    options:
+      - "Bị xoá mỗi giờ"
+      - "Quá nhỏ"
+      - "Không hỗ trợ"
+      - "Dễ bị đánh cắp qua XSS"
+    answer: [D]
+    explanation: "Script độc hại đọc được localStorage."
+  - id: ex03-47
+    topic: spring
+    level: advanced
+    type: single
+    must_know: false
+    question: "Spring Data JPA `findBy...` được sinh từ đâu?"
+    options:
+      - "Tệp XML bắt buộc"
+      - "Tên phương thức theo quy ước"
+      - "Annotation `@Sql`"
+      - "Mã hoá thủ công"
+    answer: [B]
+    explanation: "Derived query parse tên thành JPQL."
+  - id: ex03-48
+    topic: elasticsearch
+    level: basic
+    type: single
+    must_know: false
+    question: "Document ID trong Elasticsearch có vai trò gì?"
+    options:
+      - "Chỉ là số thứ tự hiển thị"
+      - "Quyết định analyzer"
+      - "Định danh duy nhất trong index và dùng để định tuyến tới shard"
+      - "Quyết định số replica"
+    answer: [C]
+    explanation: "ID được băm để chọn shard chứa document."
+  - id: ex03-49
+    topic: aws
+    level: basic
+    type: single
+    must_know: false
+    question: "Region và Availability Zone liên hệ thế nào?"
+    options:
+      - "Mỗi AZ gồm nhiều Region"
+      - "Mỗi Region gồm nhiều AZ"
+      - "Chúng giống nhau"
+      - "Không liên quan"
+    answer: [B]
+    explanation: "AZ là trung tâm dữ liệu cô lập trong Region."
+  - id: ex03-50
+    topic: redis
+    level: advanced
+    type: single
+    must_know: false
+    question: "Redis Cluster chia khoá theo cách nào?"
+    options:
+      - "Theo thời gian"
+      - "16384 hash slot"
+      - "Theo tên miền"
+      - "Ngẫu nhiên mỗi lần"
+    answer: [B]
+    explanation: "Khoá băm CRC16 chia 16384."

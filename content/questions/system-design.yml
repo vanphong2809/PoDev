@@ -1,0 +1,1297 @@
+topic: system-design
+questions:
+  - id: q-system-design-01
+    title: "Scale dọc và scale ngang khác nhau thế nào? Vì sao service cần stateless?"
+    subtopic: "Scaling"
+    level: basic
+    frequent: true
+    tags: [scalability, stateless, horizontal-scaling, session]
+    estimatedSeconds: 150
+    article: art-system-design-scaling-basics
+    short: |
+      **Scale dọc** là tăng cấu hình một máy (CPU/RAM), đơn giản nhưng có trần và là điểm lỗi duy nhất. **Scale ngang** là thêm nhiều máy sau load balancer, mở rộng gần như tuyến tính nhưng đòi hỏi service **stateless**: trạng thái (session, file, cache) đẩy ra ngoài (Redis, DB, object storage) để bất kỳ instance nào cũng xử lý được mọi request.
+    detail: |
+      | | Scale dọc | Scale ngang |
+      |---|---|---|
+      | Cách làm | Máy mạnh hơn | Thêm máy |
+      | Độ phức tạp | Thấp | Cao hơn (phân tán) |
+      | Trần | Có | Gần như không |
+      | Tính sẵn sàng | Điểm lỗi duy nhất | Chịu lỗi tốt hơn |
+      | Downtime khi nâng | Thường có | Rolling, không downtime |
+
+      **Stateless** nghĩa là instance không giữ trạng thái giữa các request mà request khác cần. Hệ quả:
+      - Session: dùng token (JWT) hoặc session lưu Redis, không lưu trong bộ nhớ instance.
+      - File upload: lên S3, không ghi đĩa cục bộ.
+      - Cache cục bộ chỉ là tối ưu, mất đi vẫn đúng.
+      - Autoscaling và rolling deploy trở nên dễ vì instance thay thế được.
+
+      **Tầng dữ liệu khó scale ngang nhất:** database ghi (single-writer) cần read replica, partitioning/sharding, hoặc CQRS. Nên nêu rõ rằng "stateless app + stateful data" là kiến trúc phổ biến, và sticky session chỉ là giải pháp tạm.
+    code: null
+    followups:
+      - "Sticky session có ưu nhược gì? Khi nào chấp nhận dùng?"
+      - "Làm thế nào scale tầng database khi ghi tăng?"
+      - "Autoscaling dựa trên chỉ số nào (CPU, RPS, queue depth) và vì sao?"
+    pitfalls:
+      - "Chỉ trả lời 'thêm máy' mà bỏ qua trạng thái và tầng dữ liệu."
+      - "Lưu session trong bộ nhớ instance rồi scale ngang."
+      - "Bỏ qua chi phí phối hợp của hệ phân tán (độ trễ mạng, nhất quán)."
+
+  - id: q-system-design-02
+    title: "Load balancer L4 và L7 khác nhau ra sao? Chọn thuật toán và xử lý health check thế nào?"
+    subtopic: "Scaling"
+    level: intermediate
+    frequent: false
+    tags: [load-balancer, l4, l7, sticky-session, health-check]
+    estimatedSeconds: 180
+    article: art-system-design-scaling-basics
+    short: |
+      **L4** (tầng giao vận, ví dụ NLB) chuyển tiếp TCP/UDP theo IP:port, rất nhanh, không đọc nội dung HTTP. **L7** (tầng ứng dụng, ví dụ ALB, Nginx, Envoy) hiểu HTTP nên định tuyến theo path/host/header, chấm dứt TLS, retry, rate limit. Chọn thuật toán theo tải (round-robin, least-connections, consistent hashing) và dùng **health check** để loại instance lỗi.
+    detail: |
+      **L4:** ít tốn tài nguyên, phù hợp TCP thô, gRPC dài hạn, độ trễ cực thấp, giữ IP nguồn. Không định tuyến theo nội dung.
+
+      **L7:** định tuyến theo `/api/orders` → service Orders, header, cookie; hỗ trợ canary/blue-green, WAF, nén, retry. Tốn tài nguyên hơn vì giải mã HTTP.
+
+      **Thuật toán:**
+      - *Round-robin / weighted*: đơn giản khi request đồng đều.
+      - *Least connections / least request*: tốt khi thời gian xử lý chênh lệch.
+      - *Consistent hashing*: cùng key vào cùng backend (cache cục bộ, shard).
+      - *Power of two choices*: chọn ngẫu nhiên 2 rồi lấy cái ít tải hơn, tránh herd.
+
+      **Sticky session:** gắn người dùng vào một instance bằng cookie; làm mất cân bằng và gây khó khi scale in/ra. Ưu tiên stateless.
+
+      **Health check:** *active* (LB chủ động gọi `/health`) và *passive* (theo dõi lỗi thực). Tách **liveness** và **readiness**; endpoint health nên nhẹ, không kiểm tra phụ thuộc sâu kẻo một sự cố ở DB làm LB loại hết instance.
+
+      LB bản thân cũng cần dự phòng (nhiều AZ, DNS/anycast).
+    code: null
+    followups:
+      - "Gọi gRPC qua L4 và L7 khác gì (HTTP/2 multiplexing và cân bằng theo request)?"
+      - "Health check quá nhạy hoặc quá chậm gây vấn đề gì?"
+      - "Làm sao canary release 5% traffic ở tầng LB?"
+    pitfalls:
+      - "Nói L7 'luôn tốt hơn' mà bỏ qua chi phí và độ trễ."
+      - "Health check phụ thuộc DB làm cả cụm bị loại khi DB chậm."
+      - "Dùng sticky session để che giấu service chưa stateless."
+
+  - id: q-system-design-03
+    title: "Thiết kế idempotency cho API thanh toán: tránh trừ tiền hai lần khi client retry."
+    subtopic: "Idempotency"
+    level: intermediate
+    frequent: true
+    tags: [idempotency, payment, retry, unique-constraint]
+    estimatedSeconds: 240
+    article: art-system-design-idempotency
+    short: |
+      Client gửi header **`Idempotency-Key`** (UUID sinh phía client, mỗi *ý định* một key). Server lưu `key + hash request + trạng thái + response` trong bảng có **unique constraint** trên key; retry cùng key trả lại **kết quả đã lưu** thay vì thực hiện lại. Phải xử lý đúng trường hợp request đang chạy (in-flight) và key bị dùng với payload khác.
+    detail: |
+      **Vì sao cần:** timeout/mất mạng làm client không biết yêu cầu đã thành công chưa, nên retry; nếu không idempotent sẽ trừ tiền nhiều lần. Mạng không bao giờ cho "exactly-once" nên ta làm cho **tác dụng** chỉ xảy ra một lần.
+
+      **Luồng:**
+      1. Nhận request, tính `request_hash`.
+      2. `INSERT` bản ghi `(key, hash, status='IN_PROGRESS')`. Vi phạm unique → bản ghi đã tồn tại.
+      3. Đã tồn tại và `COMPLETED` → trả response đã lưu (cùng status code và body).
+      4. Đã tồn tại và `IN_PROGRESS` → trả `409`/`425` hoặc chờ (tuỳ thiết kế).
+      5. Khác hash với cùng key → `422` (dùng sai key).
+      6. Xử lý nghiệp vụ, cập nhật `COMPLETED` + response **cùng transaction** với tác dụng nghiệp vụ nếu có thể.
+
+      **Chi tiết cấp Senior:**
+      - Dịch vụ ngoài (cổng thanh toán) cũng nhận idempotency key do ta truyền xuống.
+      - Có **TTL** (ví dụ 24 giờ) để dọn dẹp.
+      - Phạm vi key theo tài khoản/merchant.
+      - Lỗi 5xx chưa rõ kết quả: không xoá key; trạng thái chưa xác định cần đối soát.
+      - Không dùng cache Redis đơn thuần cho phần cốt lõi nếu mất cache gây trừ tiền lại; dùng DB bền cho nguồn sự thật.
+    code:
+      language: sql
+      text: |
+        CREATE TABLE idempotency_keys (
+          merchant_id   BIGINT       NOT NULL,
+          idem_key      VARCHAR(64)  NOT NULL,
+          request_hash  CHAR(64)     NOT NULL,
+          status        VARCHAR(16)  NOT NULL,      -- IN_PROGRESS | COMPLETED
+          response_code INT,
+          response_body JSONB,
+          created_at    TIMESTAMPTZ  NOT NULL DEFAULT now(),
+          PRIMARY KEY (merchant_id, idem_key)
+        );
+
+        INSERT INTO idempotency_keys (merchant_id, idem_key, request_hash, status)
+        VALUES (:m, :k, :h, 'IN_PROGRESS')
+        ON CONFLICT DO NOTHING;     -- 0 dòng => key đã tồn tại
+    followups:
+      - "Request đang chạy dở thì có retry đến, xử lý ra sao?"
+      - "Key giống nhau nhưng body khác nhau: trả gì?"
+      - "Khác nhau giữa idempotent theo bản chất (PUT) và idempotency key?"
+      - "Idempotency ở phía consumer message queue làm thế nào?"
+    pitfalls:
+      - "Sinh idempotency key ở server (không giúp gì khi client retry)."
+      - "Kiểm tra tồn tại rồi mới ghi (race condition) thay vì dựa vào unique constraint."
+      - "Quên lưu và trả lại đúng response gốc."
+
+  - id: q-system-design-04
+    title: "Saga pattern: choreography và orchestration khác nhau thế nào? Xử lý compensation ra sao?"
+    subtopic: "Giao dịch phân tán"
+    level: advanced
+    frequent: true
+    tags: [saga, choreography, orchestration, compensation, outbox]
+    estimatedSeconds: 270
+    article: art-system-design-saga-outbox
+    short: |
+      Saga chia giao dịch phân tán thành chuỗi **giao dịch cục bộ**, mỗi bước có **hành động bù** (compensation) khi bước sau thất bại. **Choreography**: các service phản ứng với sự kiện của nhau, không có điều phối viên. **Orchestration**: một orchestrator ra lệnh từng bước và theo dõi trạng thái. Saga chỉ đảm bảo nhất quán **cuối cùng** và **không cô lập** (thiếu chữ I).
+    detail: |
+      **Ví dụ:** đặt hàng → giữ tồn kho → thanh toán → tạo vận đơn. Nếu thanh toán lỗi thì bù: nhả tồn kho, huỷ đơn.
+
+      | | Choreography | Orchestration |
+      |---|---|---|
+      | Điều phối | Phân tán qua event | Tập trung ở orchestrator |
+      | Độ gắn kết | Lỏng, nhưng luồng khó thấy | Luồng rõ ràng, dễ giám sát |
+      | Phù hợp | Ít bước (2–4) | Luồng dài, nhiều nhánh |
+      | Rủi ro | Phụ thuộc vòng, khó debug | Orchestrator thành điểm tập trung logic |
+
+      **Yêu cầu bắt buộc:**
+      - Mỗi bước và mỗi hành động bù phải **idempotent** (có thể được gọi lại).
+      - Gửi sự kiện/lệnh **đáng tin cậy**: Transactional Outbox, vì "ghi DB rồi publish" là dual write.
+      - Hành động bù là nghiệp vụ, **không phải rollback**: hoàn tiền, không "xoá khỏi quá khứ". Một số bước không bù được (gửi email), nên đặt ở cuối.
+      - **Thiếu cô lập:** người dùng có thể thấy trạng thái trung gian; dùng *semantic lock* (trạng thái `PENDING`), kiểm tra phiên bản, hoặc thứ tự bước hợp lý.
+      - Timeout, retry, trạng thái saga lưu bền, dead-letter và theo dõi quan sát (correlation id).
+    code:
+      language: java
+      text: |
+        // Orchestrator rút gọn (pseudo)
+        class PlaceOrderSaga {
+            void run(OrderId id) {
+                try {
+                    inventory.reserve(id);        // bước 1
+                    payment.charge(id);           // bước 2
+                    shipping.create(id);          // bước 3
+                    orders.markConfirmed(id);
+                } catch (PaymentFailed e) {
+                    inventory.release(id);        // bù bước 1
+                    orders.markCancelled(id);
+                }
+            }
+        }
+    followups:
+      - "Bước bù cũng thất bại thì sao?"
+      - "Khác biệt giữa Saga và 2PC; vì sao tránh 2PC trong microservice?"
+      - "Làm sao tránh người dùng thấy trạng thái trung gian (lack of isolation)?"
+      - "Outbox pattern giải quyết vấn đề gì trong Saga?"
+    pitfalls:
+      - "Coi compensation như rollback hoàn hảo."
+      - "Không làm bước idempotent nên retry gây nhân đôi tác dụng."
+      - "Chọn choreography cho luồng dài rồi không ai nắm được luồng tổng."
+
+  - id: q-system-design-05
+    title: "Giải thích CAP và PACELC. Cho ví dụ hệ CP và AP."
+    subtopic: "Nhất quán"
+    level: advanced
+    frequent: true
+    tags: [cap, pacelc, consistency, availability, partition]
+    estimatedSeconds: 240
+    article: art-system-design-consistency-cap
+    short: |
+      CAP: khi xảy ra **phân vùng mạng (P)** thì phải chọn **nhất quán (C)** hoặc **sẵn sàng (A)**; bỏ P không thực tế trong hệ phân tán. Vì vậy là lựa chọn CP hay AP *trong lúc phân vùng*. **PACELC** mở rộng: nếu **P** thì chọn A hay C; **Else** (bình thường) chọn **Latency** hay **Consistency**. Cái giá của nhất quán mạnh luôn là độ trễ.
+    detail: |
+      **Định nghĩa chính xác:**
+      - *C* trong CAP là **linearizability** (mỗi đọc thấy ghi mới nhất), không phải "C" của ACID.
+      - *A*: mọi node còn sống đều phản hồi hợp lệ.
+      - *P*: hệ vẫn chạy khi mạng chia cắt.
+
+      **CP:** từ chối hoặc chặn một phần yêu cầu khi mất quorum để giữ nhất quán. Ví dụ: etcd/ZooKeeper (đồng thuận), HBase, MongoDB với `majority` write/read concern, Spanner.
+
+      **AP:** vẫn phục vụ ở cả hai phía, chấp nhận dữ liệu lệch rồi **hội tụ** sau (anti-entropy, last-write-wins, CRDT). Ví dụ: Cassandra/DynamoDB (cấu hình mặc định), Riak.
+
+      **PACELC làm rõ thực tế:** ngay cả khi không có phân vùng, replicate đồng bộ tăng độ trễ. Ví dụ: Cassandra là PA/EL, Spanner là PC/EC, DynamoDB cho chọn giữa đọc nhất quán mạnh và đọc cuối cùng.
+
+      **Cách áp dụng khi thiết kế:** chọn **theo từng thao tác**, không theo cả hệ. Số dư tài khoản cần CP; giỏ hàng/like có thể AP. Nêu rõ mô hình nhất quán cần có: strong, read-your-writes, monotonic, eventual.
+    code: null
+    followups:
+      - "Quorum `R + W > N` bảo đảm điều gì và không bảo đảm điều gì?"
+      - "Nhất quán cuối cùng xử lý xung đột ghi thế nào (LWW, vector clock, CRDT)?"
+      - "Một hệ không phân vùng có còn bị ràng buộc bởi CAP không?"
+    pitfalls:
+      - "Nói 'chọn 2 trong 3' như thể chọn được bỏ P."
+      - "Nhầm C của CAP với C của ACID."
+      - "Gắn nhãn một sản phẩm là CP hoặc AP tuyệt đối thay vì theo cấu hình và thao tác."
+
+  - id: q-system-design-06
+    title: "Thiết kế distributed rate limiter cho API gateway nhiều node."
+    subtopic: "Rate limiting"
+    level: expert
+    frequent: true
+    tags: [rate-limiter, redis, token-bucket, lua, distributed]
+    estimatedSeconds: 300
+    article: art-distributed-rate-limiter
+    short: |
+      Dùng **token bucket** với trạng thái chung trong **Redis**, kiểm tra và trừ token bằng **Lua script** để nguyên tử (một round trip). Cần quyết định: key theo user/IP/API key, hành vi khi Redis lỗi (**fail-open hay fail-closed**), xử lý **hot key**, và trả `429` kèm header `Retry-After`. Với tải rất lớn, dùng **token leasing** cục bộ để giảm gọi Redis.
+    detail: |
+      **Yêu cầu cần làm rõ:** giới hạn theo gì (user, IP, API key, endpoint), độ chính xác chấp nhận được, độ trễ thêm tối đa, số node gateway, đa vùng hay không.
+
+      **Thuật toán:** token bucket (cho phép burst, phổ biến nhất), sliding window counter (chính xác hơn, tốn bộ nhớ hơn), fixed window (đơn giản nhưng có burst ở biên cửa sổ).
+
+      **Triển khai Redis:** key `rl:{userId}` lưu `tokens` và `ts`; script Lua đọc thời gian bằng `TIME` của Redis (tránh lệch đồng hồ giữa node), nạp lại token theo thời gian trôi, trừ nếu đủ, trả `(allowed, remaining, retryAfter)`. Một script = nguyên tử, không cần khóa.
+
+      **Mở rộng:**
+      - *Hot key* (một khách hàng chiếm lượng lớn): chia key theo shard con hoặc dùng token leasing (node xin trước một lô token).
+      - *Redis Cluster*: các key cùng một lần kiểm tra phải cùng slot (hash tag).
+      - *Lỗi Redis*: thường **fail-open** (không chặn người dùng) kèm giới hạn cục bộ tạm; với API đắt đỏ hoặc nhạy cảm chọn fail-closed.
+      - *Đa vùng*: giới hạn theo vùng + ngân sách chia sẻ, chấp nhận sai lệch.
+      - Trả header `X-RateLimit-*`, `Retry-After`; ghi metrics và cảnh báo.
+    code:
+      language: lua
+      text: |
+        -- KEYS[1]=bucket, ARGV: capacity, refill_per_sec, cost
+        local t = redis.call('TIME'); local now = t[1] + t[2] / 1e6
+        local data = redis.call('HMGET', KEYS[1], 'tokens', 'ts')
+        local tokens = tonumber(data[1]) or tonumber(ARGV[1])
+        local ts = tonumber(data[2]) or now
+        tokens = math.min(tonumber(ARGV[1]), tokens + (now - ts) * tonumber(ARGV[2]))
+        local allowed = tokens >= tonumber(ARGV[3])
+        if allowed then tokens = tokens - tonumber(ARGV[3]) end
+        redis.call('HSET', KEYS[1], 'tokens', tokens, 'ts', now)
+        redis.call('EXPIRE', KEYS[1], 120)
+        return allowed and 1 or 0
+    followups:
+      - "Fail-open hay fail-closed: bạn chọn gì và vì sao?"
+      - "Làm sao giảm số lần gọi Redis khi tải hàng trăm nghìn RPS?"
+      - "Fixed window có vấn đề gì ở biên cửa sổ?"
+      - "Giới hạn theo nhiều tầng (global, theo user, theo endpoint) thiết kế thế nào?"
+    pitfalls:
+      - "Đếm bằng `GET` rồi `SET` (không nguyên tử) gây vượt giới hạn."
+      - "Dùng đồng hồ của từng gateway node để tính refill."
+      - "Không tính đến Redis là điểm lỗi duy nhất và là nút cổ chai."
+
+  - id: q-system-design-07
+    title: "Một request từ trình duyệt tới database đi qua những thành phần nào?"
+    subtopic: "Nền tảng"
+    level: basic
+    frequent: false
+    tags: [request-flow, dns, cdn, load-balancer, cache]
+    estimatedSeconds: 150
+    article: art-system-design-fundamentals
+    short: |
+      Trình duyệt phân giải tên miền qua **DNS**, tài nguyên tĩnh lấy từ **CDN** gần người dùng; request động tới **load balancer**, được chuyển tới một **instance của service**. Service đọc **cache** trước, trượt thì truy vấn **database**, rồi trả kết quả ngược lại. Mỗi chặng thêm độ trễ và là một điểm có thể lỗi.
+    detail: |
+      **Các chặng của request "xem sản phẩm":**
+
+      1. **DNS**: đổi `shopnow.vn` thành địa chỉ IP; kết quả được cache theo TTL ở trình duyệt, hệ điều hành, resolver.
+      2. **CDN**: ảnh, CSS, JS, thậm chí trang HTML tĩnh được phục vụ từ máy chủ biên gần người dùng; không tới server gốc.
+      3. **TLS** được thiết lập (thường kết thúc ở CDN hoặc load balancer).
+      4. **Load balancer** chọn một instance khoẻ (theo health check) và chuyển request.
+      5. **Service** xác thực, kiểm tra quyền, chạy logic nghiệp vụ.
+      6. **Cache** (Redis): trúng thì trả ngay, khoảng 1 ms.
+      7. **Database**: trượt cache thì truy vấn, vài mili-giây tới hàng chục mili-giây; ghi lại vào cache.
+      8. Phản hồi đi ngược lại; nén, header cache được đặt để lần sau trình duyệt hoặc CDN dùng lại.
+
+      **Ý nghĩa khi thiết kế:** mỗi lớp cache (trình duyệt, CDN, Redis) giảm tải cho lớp sau; mỗi chặng mạng thêm độ trễ; mỗi thành phần cần dự phòng (nhiều instance, nhiều vùng sẵn sàng). Trả lời tốt là kể theo luồng và nói được vai trò của từng chặng, không chỉ liệt kê tên.
+    code: null
+    followups:
+      - "DNS TTL ngắn hay dài có ảnh hưởng gì khi chuyển đổi sự cố?"
+      - "Thành phần nào trong luồng này là điểm lỗi đơn lẻ và xử lý thế nào?"
+      - "TLS nên kết thúc ở đâu và vì sao?"
+    pitfalls:
+      - "Bỏ qua DNS và CDN, chỉ nói từ service tới database."
+      - "Liệt kê tên thành phần mà không nói vai trò và độ trễ của từng chặng."
+
+  - id: q-system-design-08
+    title: "Latency, throughput, availability khác nhau thế nào? 99,9% availability cho phép bao lâu ngừng hoạt động mỗi tháng?"
+    subtopic: "Nền tảng"
+    level: basic
+    frequent: false
+    tags: [latency, throughput, availability, percentile, sla]
+    estimatedSeconds: 150
+    article: art-system-design-fundamentals
+    short: |
+      **Latency** là thời gian xử lý một request (đo bằng percentile p50, p99, không bằng trung bình); **throughput** là số request xử lý được mỗi giây; **availability** là tỉ lệ thời gian (hoặc request) hệ thống phục vụ được. 99,9% mỗi tháng 30 ngày cho phép khoảng **43 phút** ngừng hoạt động; 99,99% khoảng 4,3 phút.
+    detail: |
+      **Latency:** đo theo phân bố. Trung bình che mất đuôi chậm: p50 100 ms nhưng p99 2 giây nghĩa là 1% request rất chậm, và một trang gọi 20 API sẽ gặp đuôi chậm thường xuyên. Đặt mục tiêu theo p95 hoặc p99.
+
+      **Throughput:** số request mỗi giây hệ thống chịu được với độ trễ còn chấp nhận được. Khi tiến gần giới hạn, hàng đợi hình thành và latency tăng vọt; throughput và latency liên quan với nhau qua định luật Little (`số request đang xử lý = throughput × latency`).
+
+      **Availability:** tính theo thời gian hoặc theo tỉ lệ request thành công.
+
+      | Mức | Ngừng mỗi tháng (30 ngày) | Mỗi năm |
+      |---|---|---|
+      | 99% | khoảng 7,2 giờ | khoảng 3,65 ngày |
+      | 99,9% | khoảng 43 phút | khoảng 8,8 giờ |
+      | 99,99% | khoảng 4,3 phút | khoảng 53 phút |
+
+      **Sẵn sàng nối tiếp nhân với nhau:** ba thành phần mỗi cái 99,9% nối tiếp cho khoảng 99,7%. Muốn sẵn sàng cao hơn từng thành phần thì cần dự phòng song song và giảm phụ thuộc đồng bộ.
+    code: null
+    followups:
+      - "Vì sao dùng p99 thay vì trung bình khi đặt mục tiêu độ trễ?"
+      - "Ba dịch vụ 99,9% gọi nối tiếp thì sẵn sàng của cả luồng là bao nhiêu?"
+      - "SLA, SLO, SLI khác nhau thế nào?"
+    pitfalls:
+      - "Dùng độ trễ trung bình để đánh giá trải nghiệm người dùng."
+      - "Nghĩ rằng thêm thành phần nối tiếp không ảnh hưởng tới sẵn sàng tổng."
+
+  - id: q-system-design-09
+    title: "Ước lượng nhanh: 10 triệu người dùng mỗi ngày cần bao nhiêu request/giây và bao nhiêu dung lượng lưu trữ?"
+    subtopic: "Nền tảng"
+    level: basic
+    frequent: false
+    tags: [estimation, back-of-the-envelope, qps, capacity]
+    estimatedSeconds: 180
+    article: art-system-design-fundamentals
+    short: |
+      Nêu giả định rồi tính bằng số tròn: 10 triệu người dùng hoạt động mỗi ngày, mỗi người 20 request, tức 200 triệu request/ngày; một ngày khoảng `10^5` giây, nên trung bình khoảng **2.000 request/giây**, đỉnh gấp 2–5 lần. Dung lượng = số bản ghi mới mỗi ngày × kích thước × số ngày giữ. Cuối cùng nói con số dẫn tới quyết định gì.
+    detail: |
+      **Các bước:**
+
+      1. **Giả định rõ ràng**: 10 triệu DAU, mỗi người 20 request đọc và 1 thao tác ghi (đặt đơn, bình luận) mỗi ngày.
+      2. **QPS**: `10^7 × 20 / 10^5 = 2.000` đọc/giây trung bình; đỉnh giờ cao điểm khoảng 3 lần, tức 6.000. Ghi: `10^7 / 10^5 = 100`/giây.
+      3. **Dung lượng**: mỗi bản ghi 1 KB, 10 triệu bản ghi mỗi ngày là 10 GB/ngày, khoảng 3,6 TB/năm, chưa tính index và bản sao (nhân 2–3).
+      4. **Băng thông**: 6.000 request/giây × 50 KB phản hồi = 300 MB/s ở đỉnh; phần lớn nên do CDN gánh nếu là nội dung tĩnh.
+      5. **Kết luận**: tỉ lệ đọc ghi 20:1, nên cache là trọng tâm; 100 ghi/giây một database quan hệ chịu được; 3,6 TB/năm cần kế hoạch phân mảnh hoặc lưu trữ lạnh sau 1–2 năm.
+
+      **Con số cần nhớ:** một ngày 86.400 giây (làm tròn `10^5`); 1 triệu request/ngày khoảng 12 request/giây; đọc RAM vài trăm nano-giây, round trip trong cùng trung tâm dữ liệu khoảng 0,5 ms, đọc SSD ngẫu nhiên khoảng 0,1 ms.
+
+      Người phỏng vấn không chấm độ chính xác mà chấm giả định hợp lý, phép tính rõ ràng và kết luận rút ra.
+    code: null
+    followups:
+      - "Lưu lượng đỉnh thường gấp bao nhiêu lần trung bình và vì sao?"
+      - "Ước lượng bộ nhớ cache cần cho 20% dữ liệu nóng thế nào?"
+      - "Con số nào trong phép ước lượng thay đổi quyết định kiến trúc?"
+    pitfalls:
+      - "Tính ra con số rồi không rút ra kết luận thiết kế."
+      - "Quên lưu lượng đỉnh, chỉ định cỡ theo trung bình."
+      - "Không nêu giả định trước khi tính."
+
+  - id: q-system-design-10
+    title: "Cache-aside hoạt động thế nào? Khi nào nên và không nên dùng cache?"
+    subtopic: "Caching"
+    level: basic
+    frequent: true
+    tags: [cache, cache-aside, redis, ttl]
+    estimatedSeconds: 180
+    article: art-system-design-caching
+    short: |
+      **Cache-aside**: ứng dụng đọc cache trước; trúng thì trả, trượt thì đọc database, ghi kết quả vào cache với **TTL** rồi trả. Khi dữ liệu thay đổi, ứng dụng cập nhật database rồi **xoá** khoá cache. Nên dùng cho dữ liệu đọc nhiều, thay đổi ít, chấp nhận cũ trong thời gian ngắn; không nên dùng khi dữ liệu phải luôn mới tuyệt đối hoặc tỉ lệ trúng thấp.
+    detail: |
+      **Luồng đọc:** `GET product:42` → trúng: trả → trượt: `SELECT` → `SET product:42 <json> EX 600` → trả.
+
+      **Luồng ghi:** `UPDATE products` → `DEL product:42`. Lần đọc sau nạp lại giá trị mới.
+
+      **Ưu điểm:** đơn giản, cache chết thì hệ thống vẫn đúng (chỉ chậm hơn); chỉ dữ liệu được đọc mới nằm trong cache.
+
+      **Nên dùng khi:**
+      - Tỉ lệ đọc so với ghi cao, dữ liệu có phần nóng rõ rệt (trang sản phẩm, cấu hình, hồ sơ).
+      - Truy vấn gốc đắt (join phức tạp, gọi service khác).
+      - Chấp nhận dữ liệu cũ vài giây tới vài phút.
+
+      **Không nên dùng khi:**
+      - Dữ liệu phải chính xác tuyệt đối tại mọi thời điểm (số dư tài khoản khi trừ tiền, tồn kho khi chốt đơn): đọc thẳng nguồn sự thật.
+      - Tỉ lệ trúng thấp (mỗi khoá chỉ đọc một lần), cache chỉ thêm chi phí.
+      - Database đã đủ nhanh cho tải hiện tại: cache thêm một nguồn sai lệch và vận hành.
+
+      **Chi tiết hay bị hỏi:** TTL là lưới an toàn khi quên xoá; thêm ngẫu nhiên vào TTL để tránh nhiều khoá hết hạn cùng lúc; đo tỉ lệ trúng.
+    code:
+      language: java
+      text: |
+        public Product find(long id) {
+            String key = "product:" + id;
+            String cached = redis.opsForValue().get(key);
+            if (cached != null) return json.read(cached, Product.class);
+            Product p = repo.findById(id).orElseThrow();
+            Duration ttl = Duration.ofSeconds(600 + ThreadLocalRandom.current().nextInt(60));
+            redis.opsForValue().set(key, json.write(p), ttl);
+            return p;
+        }
+    followups:
+      - "Vì sao xoá cache thay vì cập nhật cache khi ghi?"
+      - "Read-through, write-through, write-behind khác cache-aside thế nào?"
+      - "Cache chết thì database có chịu nổi không, chuẩn bị gì?"
+    pitfalls:
+      - "Cache dữ liệu cần chính xác tuyệt đối như số dư khi trừ tiền."
+      - "Không đặt TTL nên dữ liệu sai nằm trong cache mãi."
+      - "Không đo tỉ lệ trúng cache."
+
+  - id: q-system-design-11
+    title: "Làm mất hiệu lực cache khi dữ liệu thay đổi thế nào? Vì sao thứ tự \"cập nhật database, xoá cache\" quan trọng?"
+    subtopic: "Caching"
+    level: basic
+    frequent: false
+    tags: [cache-invalidation, consistency, race-condition, ttl]
+    estimatedSeconds: 180
+    article: art-system-design-caching
+    short: |
+      Cách phổ biến: **cập nhật database trước, xoá khoá cache sau**, kèm TTL làm lưới an toàn. Xoá cache trước rồi mới ghi database tạo khe hở: một request đọc chen vào, nạp giá trị **cũ** từ database vào cache và giá trị cũ nằm đó tới hết TTL. Cập nhật cache thay vì xoá dễ bị hai lần ghi đè nhau sai thứ tự.
+    detail: |
+      **Vì sao xoá cache trước là sai:**
+
+      1. Request ghi xoá `product:42`.
+      2. Request đọc trượt cache, đọc database (giá cũ), ghi giá cũ vào cache.
+      3. Request ghi cập nhật database (giá mới).
+      4. Cache giữ giá cũ tới hết TTL.
+
+      **Cập nhật database rồi xoá cache** thu hẹp khe hở rất nhiều; vẫn còn một trường hợp hiếm (request đọc trượt cache, đọc giá cũ, bị chậm, ghi vào cache sau khi request ghi đã xoá), nên vẫn cần TTL.
+
+      **Vì sao xoá thay vì cập nhật cache:** hai request ghi đồng thời có thể cập nhật database theo thứ tự A rồi B nhưng cập nhật cache theo thứ tự B rồi A, cache giữ giá trị sai. Xoá thì lần đọc sau luôn nạp giá trị mới nhất.
+
+      **Khi xoá cache thất bại:** thử lại; hoặc xoá dựa trên sự kiện thay đổi dữ liệu (CDC từ log của database), đảm bảo mọi thay đổi đều dẫn tới xoá, kể cả thay đổi không đi qua ứng dụng.
+
+      **Các biện pháp bổ sung:** xoá hai lần (xoá lại sau vài trăm mili-giây), phiên bản trong giá trị cache, TTL ngắn cho dữ liệu nhạy cảm.
+    code: null
+    followups:
+      - "Xoá cache thất bại sau khi đã commit database thì xử lý ra sao?"
+      - "Dùng CDC để xoá cache có ưu điểm gì?"
+      - "Khi có nhiều bản sao database, đọc từ replica để nạp cache có rủi ro gì?"
+    pitfalls:
+      - "Xoá cache trước khi ghi database."
+      - "Cập nhật giá trị cache thay vì xoá khi có ghi đồng thời."
+      - "Không có TTL làm lưới an toàn."
+
+  - id: q-system-design-12
+    title: "CDN là gì, nên cache gì ở CDN và cache gì ở phía server?"
+    subtopic: "Caching"
+    level: basic
+    frequent: false
+    tags: [cdn, http-cache, cache-control, edge]
+    estimatedSeconds: 150
+    article: art-system-design-caching
+    short: |
+      **CDN** là mạng máy chủ biên đặt gần người dùng, lưu bản sao nội dung để phục vụ mà không cần về server gốc. Cache ở CDN: tài nguyên tĩnh (ảnh, JS, CSS, video), trang công khai giống nhau cho mọi người. Cache ở server (Redis): dữ liệu động, theo người dùng, hoặc cần xoá chủ động chính xác.
+    detail: |
+      **CDN điều khiển bằng header HTTP:**
+      - `Cache-Control: public, max-age=31536000, immutable` cho tài nguyên có tên kèm mã băm (`app.3f9a.js`): đổi nội dung thì đổi tên, không cần xoá.
+      - `Cache-Control: public, s-maxage=60` cho trang danh mục công khai: CDN giữ 60 giây.
+      - `Cache-Control: private` hoặc `no-store` cho nội dung theo người dùng (giỏ hàng, đơn hàng): CDN không được lưu.
+
+      **Nên cache ở CDN:** nội dung tĩnh, nội dung công khai giống nhau cho mọi người, nội dung đọc rất nhiều (trang sale trước giờ mở bán).
+
+      **Nên cache ở server:** kết quả truy vấn dùng chung giữa nhiều trang, dữ liệu theo người dùng, dữ liệu cần xoá ngay khi thay đổi (giá, tồn kho hiển thị).
+
+      **Chú ý:**
+      - Xoá cache CDN (purge) mất từ vài giây tới vài phút trên toàn mạng; dữ liệu cần cập nhật tức thì nên có TTL ngắn hoặc không cache ở CDN.
+      - Khoá cache của CDN gồm URL và các header trong `Vary`; `Vary` quá rộng làm tỉ lệ trúng thấp.
+      - Không để CDN cache phản hồi có cookie phiên hoặc dữ liệu riêng tư.
+    code: null
+    followups:
+      - "Vì sao đặt tên file tĩnh kèm mã băm nội dung?"
+      - "Header `Vary` ảnh hưởng tới cache của CDN thế nào?"
+      - "Làm sao cập nhật giá trên trang đã cache ở CDN?"
+    pitfalls:
+      - "Để CDN cache trang có dữ liệu riêng của người dùng."
+      - "Dựa vào purge CDN cho dữ liệu cần cập nhật tức thì."
+
+  - id: q-system-design-13
+    title: "Gọi đồng bộ và giao tiếp bất đồng bộ qua hàng đợi khác nhau thế nào? Khi nào dùng cách nào?"
+    subtopic: "Giao tiếp"
+    level: basic
+    frequent: true
+    tags: [sync, async, rest, grpc, message-queue]
+    estimatedSeconds: 180
+    article: art-system-design-communication
+    short: |
+      **Đồng bộ** (REST, gRPC): bên gọi chờ kết quả; đơn giản, có câu trả lời ngay, nhưng hai bên phụ thuộc thời gian chạy và độ trễ, lỗi cộng dồn theo chuỗi gọi. **Bất đồng bộ** (hàng đợi, event): bên gửi đặt message rồi đi tiếp; tách rời về thời gian, hấp thụ đỉnh tải, nhưng nhất quán cuối cùng và khó theo dõi hơn. Dùng đồng bộ khi cần kết quả để trả lời người dùng; bất đồng bộ cho việc làm sau được.
+    detail: |
+      | | Đồng bộ | Bất đồng bộ |
+      |---|---|---|
+      | Bên gọi | Chờ kết quả | Gửi rồi đi tiếp |
+      | Phụ thuộc | Bên nhận phải sống và nhanh | Bên nhận có thể chậm, tạm chết |
+      | Độ trễ | Cộng dồn theo chuỗi | Không chặn luồng chính |
+      | Nhất quán | Ngay lập tức | Cuối cùng |
+      | Theo dõi lỗi | Dễ | Cần DLQ, trace, giám sát lag |
+
+      **Ví dụ ShopNow:** đặt hàng cần biết ngay thanh toán được chấp nhận chưa: gọi đồng bộ, có timeout. Gửi email xác nhận, cộng điểm thưởng, cập nhật thống kê: phát event `OrderPlaced`, các service tự xử lý sau.
+
+      **Dấu hiệu nên chuyển sang bất đồng bộ:**
+      - Chuỗi gọi đồng bộ dài (4–5 service), một service chậm làm cả luồng chậm.
+      - Bên nhận có đỉnh tải khác bên gửi.
+      - Nhiều bên cần phản ứng với cùng một sự kiện.
+
+      **Cái giá của bất đồng bộ:** message trùng (cần idempotent consumer), thứ tự, gửi message cùng transaction database (outbox), giám sát hàng đợi tồn đọng.
+    code: null
+    followups:
+      - "Gửi message sau khi commit database có thể mất message không? Outbox giải quyết thế nào?"
+      - "Làm sao trả kết quả cho người dùng khi xử lý là bất đồng bộ?"
+      - "gRPC khác REST thế nào khi gọi giữa các service?"
+    pitfalls:
+      - "Chuyển mọi thứ sang bất đồng bộ dù người dùng cần kết quả ngay."
+      - "Gọi đồng bộ chuỗi dài mà không có timeout."
+      - "Bỏ qua message trùng và thứ tự khi dùng hàng đợi."
+
+  - id: q-system-design-14
+    title: "Vì sao mọi lời gọi qua mạng phải có timeout? Chọn giá trị timeout thế nào?"
+    subtopic: "Giao tiếp"
+    level: basic
+    frequent: false
+    tags: [timeout, latency, thread-pool, resilience]
+    estimatedSeconds: 150
+    article: art-system-design-communication
+    short: |
+      Không có timeout, một bên gọi chậm hoặc treo làm **thread và connection của bên gọi bị giữ mãi**; pool cạn và bên gọi chết theo, lỗi lan dần theo chuỗi. Chọn timeout dựa trên **p99 độ trễ của bên được gọi** cộng biên an toàn, và tổng timeout của các chặng không vượt quá thời gian người dùng chờ được. Tách **connect timeout** (ngắn) và **read timeout**.
+    detail: |
+      **Vì sao cần:** mặc định của nhiều client HTTP là chờ vô hạn hoặc rất lâu. Khi service thanh toán treo, mỗi request đặt hàng giữ một thread; 200 thread của Tomcat cạn trong vài giây, trang sản phẩm (không liên quan thanh toán) cũng không phục vụ được.
+
+      **Chọn giá trị:**
+      - **Connect timeout** ngắn (vài trăm mili-giây): thiết lập kết nối trong cùng trung tâm dữ liệu chỉ mất vài mili-giây; lâu hơn nghĩa là máy đích có vấn đề.
+      - **Read timeout** theo p99 hoặc p99.9 của bên được gọi lúc bình thường, cộng biên: p99 300 ms thì đặt khoảng 1 giây.
+      - **Ngân sách thời gian cho cả chuỗi**: người dùng chờ tối đa 3 giây thì tổng các chặng (kể cả retry) phải nằm trong đó; truyền hạn chót (deadline) xuống các chặng sau để chặng sau không làm việc vô ích.
+
+      **Sau timeout:** kết quả **không rõ** (bên kia có thể đã xử lý xong). Retry chỉ an toàn với thao tác idempotent hoặc có idempotency key.
+
+      **Đặt ở đâu:** client HTTP, driver database (statement timeout), Redis client, producer và consumer của message broker, và cả lời gọi DNS.
+    code:
+      language: java
+      text: |
+        RestClient payment = RestClient.builder()
+            .baseUrl(baseUrl)
+            .requestFactory(ClientHttpRequestFactoryBuilder.jdk().build(
+                ClientHttpRequestFactorySettings.defaults()
+                    .withConnectTimeout(Duration.ofMillis(300))
+                    .withReadTimeout(Duration.ofSeconds(1))))
+            .build();
+    followups:
+      - "Timeout xảy ra thì kết quả của thao tác là gì? Có nên retry không?"
+      - "Truyền deadline qua nhiều chặng gọi thế nào?"
+      - "Timeout quá ngắn gây hậu quả gì?"
+    pitfalls:
+      - "Dùng giá trị mặc định của client HTTP (thường là vô hạn hoặc rất dài)."
+      - "Coi timeout là thất bại chắc chắn rồi retry thao tác không idempotent."
+      - "Đặt timeout từng chặng mà tổng vượt quá thời gian người dùng chờ."
+
+  - id: q-system-design-15
+    title: "Consumer nhận cùng một message hai lần: làm sao xử lý đúng một lần về mặt nghiệp vụ?"
+    subtopic: "Idempotency"
+    level: intermediate
+    frequent: false
+    tags: [idempotent-consumer, at-least-once, deduplication, message-queue]
+    estimatedSeconds: 180
+    article: art-system-design-idempotency
+    short: |
+      Broker giao **ít nhất một lần**, nên consumer phải **idempotent**: ghi nhận id message (hoặc khoá nghiệp vụ) đã xử lý trong **cùng transaction** với thay đổi nghiệp vụ, dựa vào ràng buộc unique để chặn lần thứ hai. Hoặc thiết kế thao tác tự nhiên idempotent (đặt trạng thái thay vì cộng dồn, cập nhật có điều kiện theo phiên bản).
+    detail: |
+      **Vì sao message bị trùng:** consumer xử lý xong nhưng chết trước khi ack hoặc commit offset; producer gửi lại khi không nhận được ack; rebalance của consumer group.
+
+      **Cách 1: bảng message đã xử lý.**
+      1. Mở transaction.
+      2. `INSERT INTO processed_messages(consumer, message_id) ... ON CONFLICT DO NOTHING`.
+      3. 0 dòng: đã xử lý, bỏ qua. 1 dòng: thực hiện thay đổi nghiệp vụ.
+      4. Commit cả hai cùng lúc, rồi ack.
+
+      Nếu thay đổi nghiệp vụ và bản ghi trùng không cùng transaction (ví dụ gọi API ngoài), cần idempotency key truyền xuống bên ngoài.
+
+      **Cách 2: thao tác tự nhiên idempotent.**
+      - `UPDATE orders SET status = 'SHIPPED' WHERE id = ? AND status = 'PAID'` thay vì chuyển trạng thái không điều kiện.
+      - Ghi theo khoá nghiệp vụ (`INSERT ... ON CONFLICT (order_id) DO NOTHING`).
+      - Cộng điểm thưởng theo `order_id` duy nhất thay vì `points = points + 10`.
+
+      **Chú ý:** chọn id đúng: id do producer gán cho sự kiện nghiệp vụ (ổn định qua các lần gửi lại), không phải offset (khác nhau nếu sự kiện được gửi hai lần). Dọn bảng message cũ theo thời hạn lớn hơn khoảng thời gian có thể giao lại.
+    code:
+      language: java
+      text: |
+        @KafkaListener(topics = "order-paid")
+        @Transactional
+        public void on(OrderPaid e) {
+            int fresh = jdbc.update("""
+                INSERT INTO processed_messages(consumer, message_id) VALUES ('loyalty', ?)
+                ON CONFLICT DO NOTHING""", e.eventId());
+            if (fresh == 0) return;                 // đã xử lý
+            loyalty.addPoints(e.customerId(), e.orderId(), e.amount());
+        }
+    followups:
+      - "Kafka exactly-once semantics có giúp được khi consumer ghi vào database ngoài không?"
+      - "Bảng processed_messages lớn dần thì xử lý thế nào?"
+      - "Consumer gọi API bên ngoài thì làm idempotent ra sao?"
+    pitfalls:
+      - "Kiểm tra đã xử lý rồi mới ghi ở hai bước tách rời (race condition)."
+      - "Dùng offset làm khoá chống trùng."
+      - "Ghi bản ghi chống trùng ngoài transaction của thay đổi nghiệp vụ."
+
+  - id: q-system-design-16
+    title: "At-most-once, at-least-once, exactly-once khác nhau thế nào? \"Exactly-once\" thực tế đạt được ra sao?"
+    subtopic: "Message queue"
+    level: intermediate
+    frequent: false
+    tags: [delivery-semantics, exactly-once, at-least-once, kafka]
+    estimatedSeconds: 210
+    article: art-system-design-message-queues
+    short: |
+      **At-most-once**: ack trước khi xử lý, lỗi thì mất message. **At-least-once**: ack sau khi xử lý xong, lỗi thì giao lại nên có thể trùng. **Exactly-once** về giao nhận qua mạng không đạt được tổng quát; thực tế đạt **exactly-once về hiệu ứng** bằng at-least-once cộng consumer idempotent, hoặc transaction của broker khi đọc và ghi đều trong cùng hệ thống (Kafka).
+    detail: |
+      **At-most-once:** commit offset hoặc ack ngay khi nhận; consumer chết giữa chừng thì message đã bị coi là xong. Dùng cho dữ liệu mất được (metric lấy mẫu, log không quan trọng).
+
+      **At-least-once:** xử lý xong mới ack. Chết sau khi xử lý nhưng trước khi ack thì message được giao lại. Là mặc định hợp lý cho nghiệp vụ.
+
+      **Exactly-once:**
+      - **Kafka transactions**: producer idempotent (chống trùng do gửi lại) và transaction gom "ghi kết quả ra topic khác + commit offset" thành một đơn vị; consumer đọc với `isolation.level=read_committed`. Chỉ đúng khi đầu vào và đầu ra **đều là Kafka** (đọc, xử lý, ghi).
+      - Khi hiệu ứng nằm ngoài broker (database, gọi API, gửi email), broker không thể bảo đảm. Cách đúng: **at-least-once + idempotent consumer**, hoặc lưu offset cùng transaction với dữ liệu trong database.
+
+      **Câu trả lời tốt:** nói rõ "exactly-once" là về **hiệu ứng nghiệp vụ**, chỉ ra ranh giới nơi broker còn bảo đảm, và cách làm idempotent ở ngoài ranh giới đó.
+    code: null
+    followups:
+      - "Producer idempotent của Kafka chống trùng loại nào?"
+      - "Lưu offset trong database cùng transaction với dữ liệu hoạt động thế nào?"
+      - "Gửi email là hiệu ứng không idempotent: làm sao tránh gửi hai lần?"
+    pitfalls:
+      - "Nói Kafka bảo đảm exactly-once cho mọi hiệu ứng, kể cả ghi database ngoài."
+      - "Ack trước khi xử lý rồi cho rằng không mất message."
+
+  - id: q-system-design-17
+    title: "Queue và pub/sub khác nhau thế nào? Ack, giao lại và dead letter queue hoạt động ra sao?"
+    subtopic: "Message queue"
+    level: intermediate
+    frequent: false
+    tags: [queue, pub-sub, ack, redelivery, dead-letter-queue]
+    estimatedSeconds: 210
+    article: art-system-design-message-queues
+    short: |
+      **Queue** (point-to-point): mỗi message được **một** consumer trong nhóm xử lý, dùng để chia việc. **Pub/sub**: mỗi message tới **mọi** nhóm đăng ký, dùng để nhiều hệ thống phản ứng với cùng sự kiện. **Ack** báo đã xử lý xong; không ack (chết, timeout) thì broker **giao lại**. Message lỗi lặp lại quá số lần cho phép được chuyển sang **dead letter queue** để không chặn hàng đợi.
+    detail: |
+      **Queue:** worker pool cùng đọc một hàng đợi; thêm worker là tăng tốc xử lý. RabbitMQ queue, SQS.
+
+      **Pub/sub:** sự kiện `OrderPlaced` tới cả email, loyalty, analytics; mỗi bên có hàng đợi hoặc consumer group riêng. Kafka kết hợp cả hai: mỗi consumer group nhận mọi message (pub/sub), trong một group mỗi partition chỉ một consumer đọc (chia việc).
+
+      **Ack và giao lại:**
+      - RabbitMQ: consumer gửi ack; kênh đóng khi chưa ack thì message được đưa lại hàng đợi. `nack` có thể kèm requeue.
+      - SQS: message ẩn trong visibility timeout; không xoá kịp thì hiện lại.
+      - Kafka: không ack từng message mà **commit offset**; khởi động lại thì đọc từ offset đã commit.
+
+      **Dead letter queue:**
+      - Message lỗi "độc" (dữ liệu sai, lỗi logic) sẽ lỗi mãi; giao lại liên tục chặn các message sau và đốt tài nguyên.
+      - Sau N lần thử (có backoff), chuyển sang DLQ kèm thông tin lỗi; cảnh báo khi DLQ có message; có công cụ xem, sửa, phát lại.
+      - Phân biệt lỗi tạm thời (thử lại) và lỗi vĩnh viễn (vào DLQ ngay).
+    code: null
+    followups:
+      - "Kafka không có DLQ sẵn: làm DLQ với Spring Kafka thế nào?"
+      - "Phát lại message từ DLQ cần chú ý gì?"
+      - "Visibility timeout của SQS ngắn hơn thời gian xử lý thì chuyện gì xảy ra?"
+    pitfalls:
+      - "Requeue vô hạn message lỗi vĩnh viễn, chặn cả hàng đợi."
+      - "Có DLQ nhưng không giám sát và không có quy trình xử lý."
+
+  - id: q-system-design-18
+    title: "Làm sao giữ thứ tự xử lý message của cùng một đơn hàng khi có nhiều consumer?"
+    subtopic: "Message queue"
+    level: intermediate
+    frequent: false
+    tags: [ordering, partition-key, kafka, consumer-group]
+    estimatedSeconds: 180
+    article: art-system-design-message-queues
+    short: |
+      Chỉ cần thứ tự **theo từng đơn hàng**, không cần toàn cục. Gửi mọi message của một đơn với **cùng khoá** (`orderId`) để chúng vào **cùng partition** (Kafka) hoặc cùng message group (SQS FIFO); mỗi partition chỉ một consumer trong group đọc và xử lý tuần tự. Song song hoá giữa các đơn khác nhau qua nhiều partition.
+    detail: |
+      **Cơ chế Kafka:** partition = `hash(key) mod số_partition`; thứ tự được bảo đảm trong một partition. Consumer group gán mỗi partition cho đúng một consumer.
+
+      **Những chỗ làm vỡ thứ tự:**
+      - **Producer retry** khi có nhiều request đang bay: bật producer idempotent (mặc định từ Kafka 3.0) để giữ thứ tự khi gửi lại.
+      - **Consumer xử lý song song bên trong** (đẩy message vào thread pool): mất thứ tự; nếu cần song song trong consumer, chia theo khoá (cùng khoá cùng luồng).
+      - **Retry bằng topic riêng** (retry topic): message lỗi được xử lý sau, các message sau của cùng đơn đã đi trước. Với luồng cần thứ tự chặt, retry tại chỗ (chặn partition) hoặc tạm giữ các message sau của cùng khoá.
+      - **Tăng số partition**: ánh xạ khoá sang partition thay đổi; message mới và cũ của cùng đơn có thể ở hai partition khác nhau trong giai đoạn chuyển.
+
+      **Phòng thủ ở consumer:** kèm số phiên bản hoặc trạng thái trong message, consumer bỏ qua message cũ hơn trạng thái hiện tại (`UPDATE ... WHERE version < ?`). Cách này chịu được cả mất thứ tự lẫn trùng lặp.
+    code: null
+    followups:
+      - "Một khoá quá nóng làm một partition quá tải thì xử lý thế nào?"
+      - "Retry topic ảnh hưởng tới thứ tự ra sao?"
+      - "RabbitMQ giữ thứ tự thế nào khi có nhiều consumer?"
+    pitfalls:
+      - "Đòi thứ tự toàn cục, dẫn tới chỉ dùng được một partition."
+      - "Xử lý song song trong consumer mà không chia theo khoá."
+      - "Tăng số partition mà không tính tới thay đổi ánh xạ khoá."
+
+  - id: q-system-design-19
+    title: "Retry với exponential backoff và jitter: vì sao retry có thể làm sập hệ thống đang hồi phục?"
+    subtopic: "Resilience"
+    level: intermediate
+    frequent: true
+    tags: [retry, exponential-backoff, jitter, retry-storm]
+    estimatedSeconds: 180
+    article: art-system-design-resilience
+    short: |
+      Khi một service chậm hoặc lỗi, mọi client cùng retry ngay làm tải **nhân lên** đúng lúc service yếu nhất (**retry storm**); nhiều tầng cùng retry còn nhân tải theo cấp số. **Exponential backoff** giãn khoảng chờ (100 ms, 200, 400...), **jitter** thêm ngẫu nhiên để client không retry đồng loạt. Giới hạn số lần, chỉ retry lỗi tạm thời và thao tác idempotent, dùng retry budget.
+    detail: |
+      **Cơ chế khuếch đại:** 3 tầng gọi nối tiếp, mỗi tầng retry 3 lần: một request ở đầu chuỗi thành tới `4 × 4 × 4 = 64` request ở tầng cuối khi tầng cuối lỗi.
+
+      **Backoff:** `delay = min(cap, base × 2^attempt)`.
+
+      **Jitter:** không có jitter, mọi client lỗi cùng lúc sẽ retry cùng lúc theo từng đợt. "Full jitter": `delay = random(0, min(cap, base × 2^attempt))`, trải đều tải theo thời gian.
+
+      **Quy tắc retry an toàn:**
+      - Chỉ retry lỗi **tạm thời**: timeout, 503, 429 (theo `Retry-After`), mất kết nối. Không retry 400, 401, 404, lỗi nghiệp vụ.
+      - Chỉ retry thao tác **idempotent** hoặc có idempotency key.
+      - Retry ở **một tầng** (thường là tầng gần lỗi nhất hoặc tầng ngoài cùng), không ở mọi tầng.
+      - **Retry budget**: tỉ lệ retry không vượt 10–20% lưu lượng; vượt thì ngừng retry.
+      - Kết hợp **circuit breaker**: dịch vụ lỗi liên tục thì ngừng gọi hẳn.
+      - Tổng thời gian retry nằm trong ngân sách thời gian của request.
+    code:
+      language: java
+      text: |
+        RetryConfig config = RetryConfig.custom()
+            .maxAttempts(3)                                    // 1 lần gốc + 2 lần thử lại
+            .intervalFunction(IntervalFunction.ofExponentialRandomBackoff(
+                Duration.ofMillis(200), 2.0, 0.5))             // 200 ms, 400 ms... ±50% ngẫu nhiên
+            .retryExceptions(ResourceAccessException.class)    // timeout, mất kết nối
+            .ignoreExceptions(CallNotPermittedException.class) // mạch đang mở: không thử lại
+            .build();
+        Retry retry = Retry.of("payment", config);
+    followups:
+      - "Retry ở tầng nào trong chuỗi gọi nhiều tầng?"
+      - "Retry budget hoạt động thế nào?"
+      - "Retry kết hợp circuit breaker theo thứ tự nào?"
+    pitfalls:
+      - "Retry mọi lỗi, kể cả lỗi 4xx và lỗi nghiệp vụ."
+      - "Retry ngay không backoff, không jitter."
+      - "Retry ở mọi tầng của chuỗi gọi."
+
+  - id: q-system-design-20
+    title: "Circuit breaker hoạt động thế nào? Ba trạng thái và cách chọn ngưỡng?"
+    subtopic: "Resilience"
+    level: intermediate
+    frequent: false
+    tags: [circuit-breaker, resilience4j, fail-fast, half-open]
+    estimatedSeconds: 180
+    article: art-system-design-resilience
+    short: |
+      Circuit breaker theo dõi tỉ lệ lỗi và chậm của lời gọi tới một dịch vụ. **Closed**: gọi bình thường. Tỉ lệ lỗi vượt ngưỡng thì **open**: từ chối ngay không gọi (fail fast), cho dịch vụ thời gian hồi phục. Sau thời gian chờ thì **half-open**: cho vài lời gọi thử; thành công thì đóng lại, lỗi thì mở tiếp.
+    detail: |
+      **Vì sao cần:** dịch vụ đang lỗi mà vẫn bị gọi thì bên gọi tốn thread chờ timeout, bên bị gọi bị dồn tải không hồi phục được. Mở mạch giúp cả hai.
+
+      **Tham số chính (Resilience4j):**
+      - `sliding-window-type` và `sliding-window-size`: đo trên N lời gọi gần nhất hoặc N giây gần nhất.
+      - `minimum-number-of-calls`: không đánh giá khi quá ít mẫu (3 lỗi trên 4 lời gọi lúc đêm không nên mở mạch).
+      - `failure-rate-threshold`: ví dụ 50%.
+      - `slow-call-duration-threshold` và `slow-call-rate-threshold`: lời gọi chậm cũng tính là xấu; dịch vụ "chậm mà không lỗi" thường nguy hiểm hơn.
+      - `wait-duration-in-open-state`: 10–60 giây.
+      - `permitted-number-of-calls-in-half-open-state`: vài lời gọi thử.
+
+      **Chọn ngưỡng:** dựa trên tỉ lệ lỗi và độ trễ bình thường đo được; ngưỡng quá thấp làm mạch mở vì nhiễu, quá cao thì mở quá muộn. Mỗi phụ thuộc một breaker riêng (không dùng chung cho mọi dịch vụ).
+
+      **Khi mạch mở:** trả fallback hợp lý (dữ liệu cache, giá trị mặc định, "tính năng tạm không khả dụng") hoặc lỗi rõ ràng; giám sát và cảnh báo khi mạch mở.
+    code: null
+    followups:
+      - "Circuit breaker và retry đặt theo thứ tự nào?"
+      - "Lời gọi chậm có nên tính là lỗi không?"
+      - "Khi mạch mở nên trả gì cho người dùng?"
+    pitfalls:
+      - "Dùng một breaker chung cho mọi phụ thuộc."
+      - "Không đặt số lời gọi tối thiểu, mạch mở vì vài lỗi lẻ."
+
+  - id: q-system-design-21
+    title: "Bulkhead và fallback là gì? Khi nào trả kết quả dự phòng, khi nào phải báo lỗi?"
+    subtopic: "Resilience"
+    level: intermediate
+    frequent: false
+    tags: [bulkhead, fallback, isolation, graceful-degradation]
+    estimatedSeconds: 180
+    article: art-system-design-resilience
+    short: |
+      **Bulkhead** chia tài nguyên (thread pool, connection, semaphore) theo từng phụ thuộc để một phụ thuộc chậm chỉ dùng hết phần của nó, không kéo sập toàn bộ service. **Fallback** là phản hồi dự phòng khi phụ thuộc lỗi: dữ liệu cache, giá trị mặc định, tắt bớt tính năng. Chỉ fallback khi kết quả dự phòng **không làm sai nghiệp vụ**; với tiền, tồn kho, quyền truy cập thì phải báo lỗi.
+    detail: |
+      **Bulkhead:**
+      - **Semaphore**: giới hạn số lời gọi đồng thời tới một phụ thuộc (ví dụ tối đa 20 lời gọi tới service gợi ý); vượt thì từ chối ngay.
+      - **Thread pool riêng**: phụ thuộc chạy trên pool riêng, có hàng đợi giới hạn.
+      - Ở tầng cao hơn: connection pool riêng, instance riêng cho luồng quan trọng (đặt hàng tách khỏi báo cáo).
+
+      **Fallback hợp lý:**
+      - Gợi ý sản phẩm lỗi: hiển thị danh sách bán chạy đã cache.
+      - Đánh giá sản phẩm lỗi: ẩn mục đánh giá, trang vẫn hiển thị.
+      - Phí vận chuyển ước tính lỗi: hiển thị "tính ở bước thanh toán".
+
+      **Phải báo lỗi:**
+      - Kiểm tra số dư, thanh toán: không được giả định thành công.
+      - Kiểm tra quyền: không được mặc định cho phép.
+      - Tồn kho khi chốt đơn: không được giả định còn hàng.
+
+      **Nguyên tắc:** fallback phải được thiết kế và kiểm thử như một luồng chính thức; ghi metric mỗi lần dùng fallback để biết hệ thống đang chạy ở chế độ suy giảm.
+    code: null
+    followups:
+      - "Semaphore bulkhead khác thread pool bulkhead thế nào?"
+      - "Fallback trả dữ liệu cache cũ thì cần báo cho người dùng không?"
+      - "Làm sao kiểm thử fallback?"
+    pitfalls:
+      - "Fallback giả định thành công cho thao tác liên quan đến tiền hoặc quyền."
+      - "Mọi phụ thuộc dùng chung một thread pool."
+      - "Fallback không được giám sát nên không biết hệ thống đang suy giảm."
+
+  - id: q-system-design-22
+    title: "Consistent hashing giải quyết vấn đề gì của `hash mod N`? Virtual node để làm gì?"
+    subtopic: "Phân phối dữ liệu"
+    level: intermediate
+    frequent: false
+    tags: [consistent-hashing, virtual-node, sharding, cache-cluster]
+    estimatedSeconds: 210
+    article: art-system-design-consistent-hashing
+    short: |
+      Với `hash(key) mod N`, thêm hoặc bớt một node làm **gần như mọi khoá** đổi node, cache trượt hàng loạt hoặc dữ liệu phải di chuyển gần hết. **Consistent hashing** đặt node và khoá trên một vòng hash; khoá thuộc node đầu tiên theo chiều kim đồng hồ, nên thêm node chỉ di chuyển khoảng **1/N** khoá. **Virtual node** (mỗi node nhiều điểm trên vòng) giúp phân bố đều và chia tải đều khi node rời đi.
+    detail: |
+      **Vấn đề của mod N:** từ 4 lên 5 node, khoá giữ nguyên node chỉ khi `h mod 4 == h mod 5`, khoảng 20%; 80% khoá đổi node. Với cụm cache, đó là 80% trượt cache cùng lúc, database nhận tải dồn.
+
+      **Vòng hash:**
+      1. Không gian hash 0 đến `2^32 − 1` cuộn thành vòng.
+      2. Mỗi node băm thành một vị trí trên vòng.
+      3. Khoá băm thành một vị trí, thuộc node đầu tiên gặp khi đi theo chiều kim đồng hồ.
+      4. Thêm node X: chỉ khoá nằm giữa X và node liền trước chuyển sang X.
+
+      **Virtual node:** với ít node, vị trí ngẫu nhiên tạo các cung dài ngắn khác nhau, một node có thể gánh gấp đôi node khác. Mỗi node có 100–200 điểm ảo, phân bố gần đều; node mạnh hơn được nhiều điểm hơn. Khi một node rời đi, khoá của nó chia đều cho nhiều node thay vì dồn vào một node kế bên.
+
+      **Bản sao:** khoá lưu ở node chủ và R − 1 node vật lý kế tiếp trên vòng (bỏ qua điểm ảo cùng node vật lý).
+
+      **Ứng dụng:** client cache phân tán, Cassandra, DynamoDB, load balancer theo khoá. Redis Cluster dùng biến thể khác: 16.384 hash slot cố định gán cho node.
+    code: null
+    followups:
+      - "Redis Cluster dùng hash slot thay vì vòng hash: khác nhau thế nào?"
+      - "Rendezvous hashing là gì và khi nào dùng?"
+      - "Khoá nóng có được consistent hashing giải quyết không?"
+    pitfalls:
+      - "Nghĩ consistent hashing tự giải quyết khoá nóng."
+      - "Không dùng virtual node nên phân bố lệch với ít node."
+
+  - id: q-system-design-23
+    title: "Cache stampede và hot key là gì? Phòng tránh thế nào?"
+    subtopic: "Caching"
+    level: intermediate
+    frequent: false
+    tags: [cache-stampede, hot-key, thundering-herd, single-flight]
+    estimatedSeconds: 210
+    article: art-system-design-caching
+    short: |
+      **Cache stampede**: một khoá nóng hết hạn, hàng nghìn request trượt cache cùng lúc và cùng truy vấn database. **Hot key**: một khoá nhận lưu lượng lớn tới mức node cache chứa nó quá tải. Chống stampede: **chỉ cho một request nạp lại** (khoá phân tán hoặc single-flight trong tiến trình), làm mới sớm trước khi hết hạn, TTL ngẫu nhiên. Chống hot key: cache cục bộ trong instance, nhân bản khoá ra nhiều bản.
+    detail: |
+      **Cache stampede (thundering herd):**
+      - Trang chủ được 20.000 request/giây; khoá `home:v1` hết hạn; trong 200 ms nạp lại, 4.000 request cùng chạy truy vấn nặng.
+      - **Single-flight**: trong mỗi instance chỉ một luồng nạp, các luồng khác chờ kết quả (Caffeine `get(key, loader)` làm sẵn việc này).
+      - **Khoá nạp phân tán**: `SET lock:home NX PX 5000`; ai giữ khoá thì nạp, người khác trả giá trị cũ (nếu còn) hoặc chờ ngắn.
+      - **Làm mới sớm**: lưu kèm thời điểm hết hạn mềm; request thấy gần hết hạn thì nạp lại ở nền trong khi vẫn trả giá trị cũ (stale-while-revalidate), hoặc làm mới theo xác suất tăng dần khi gần hết hạn.
+      - **TTL ngẫu nhiên** để nhiều khoá không hết hạn cùng lúc.
+
+      **Hot key:**
+      - Một node Redis chịu khoảng 100.000 thao tác/giây; một sản phẩm flash sale có thể vượt.
+      - **Cache cục bộ** (Caffeine) với TTL ngắn vài giây trong mỗi instance: phần lớn đọc không tới Redis.
+      - **Nhân bản khoá**: `product:42#0` đến `product:42#9`, đọc ngẫu nhiên một bản, ghi cập nhật tất cả.
+      - Phát hiện: `redis-cli --hotkeys` (cần chính sách LFU), thống kê phía client.
+    code: null
+    followups:
+      - "Stale-while-revalidate hoạt động thế nào?"
+      - "Cache cục bộ làm dữ liệu giữa các instance lệch nhau bao lâu?"
+      - "Phát hiện hot key trong Redis thế nào?"
+    pitfalls:
+      - "Để mọi request trượt cache cùng nạp lại từ database."
+      - "Đặt cùng TTL cố định cho hàng loạt khoá nạp cùng lúc."
+
+  - id: q-system-design-24
+    title: "Strong consistency, read-your-writes, eventual consistency khác nhau thế nào? Chức năng nào của một sàn thương mại điện tử cần mức nào?"
+    subtopic: "Nhất quán"
+    level: advanced
+    frequent: false
+    tags: [consistency-models, linearizability, read-your-writes, eventual-consistency]
+    estimatedSeconds: 240
+    article: art-system-design-consistency-cap
+    short: |
+      **Strong (linearizable)**: mọi lần đọc thấy lần ghi mới nhất, như chỉ có một bản dữ liệu. **Read-your-writes**: người vừa ghi luôn thấy dữ liệu của chính mình, người khác có thể thấy trễ. **Eventual**: các bản sao hội tụ nếu ngừng ghi, trong lúc đó có thể đọc dữ liệu cũ. Chọn theo **từng chức năng**: số dư và tồn kho khi chốt đơn cần strong; hồ sơ, giỏ hàng cần read-your-writes; lượt xem, đánh giá, gợi ý chấp nhận eventual.
+    detail: |
+      **Các mô hình từ mạnh tới yếu:**
+      - **Linearizable**: thao tác có vẻ xảy ra tức thời tại một điểm giữa lúc gửi và lúc nhận phản hồi. Cần đồng thuận hoặc một bản chính duy nhất; trả giá bằng độ trễ và sẵn sàng khi phân vùng mạng.
+      - **Causal**: thao tác có quan hệ nhân quả được mọi người thấy đúng thứ tự (câu trả lời không xuất hiện trước câu hỏi).
+      - **Read-your-writes, monotonic reads**: bảo đảm theo phiên của một người dùng.
+      - **Eventual**: chỉ bảo đảm hội tụ.
+
+      **Áp dụng cho ShopNow:**
+
+      | Chức năng | Mức cần | Cách làm |
+      |---|---|---|
+      | Trừ tồn kho khi chốt đơn, trừ tiền ví | Strong | Ghi và đọc ở bản chính, cập nhật có điều kiện |
+      | Người dùng sửa địa chỉ rồi xem lại | Read-your-writes | Đọc bản chính trong vài giây sau khi ghi, hoặc ghim phiên vào bản chính |
+      | Đơn hàng của tôi sau khi đặt | Read-your-writes | Trả dữ liệu từ kết quả ghi, đọc bản chính |
+      | Số lượt xem, số đánh giá, gợi ý | Eventual | Đọc replica, cache, tổng hợp bất đồng bộ |
+
+      **Cài đặt read-your-writes với replica:** lưu thời điểm hoặc vị trí log (LSN) của lần ghi cuối trong phiên; đọc replica chỉ khi replica đã bắt kịp vị trí đó, nếu chưa thì đọc bản chính.
+    code: null
+    followups:
+      - "Cài đặt read-your-writes khi đọc từ read replica thế nào?"
+      - "Causal consistency khác eventual consistency ở điểm nào?"
+      - "Vì sao không chọn strong consistency cho mọi thứ?"
+    pitfalls:
+      - "Chọn một mức nhất quán cho cả hệ thống thay vì theo chức năng."
+      - "Đọc replica ngay sau khi ghi rồi ngạc nhiên vì dữ liệu cũ."
+
+  - id: q-system-design-25
+    title: "Quorum `R + W > N` đảm bảo điều gì và không đảm bảo điều gì?"
+    subtopic: "Nhất quán"
+    level: advanced
+    frequent: false
+    tags: [quorum, replication, leaderless, consistency]
+    estimatedSeconds: 240
+    article: art-system-design-consistency-cap
+    short: |
+      Với N bản sao, ghi chờ W bản xác nhận, đọc hỏi R bản; nếu `R + W > N` thì tập đọc và tập ghi **giao nhau ít nhất một bản**, nên lần đọc **có thể** thấy giá trị mới nhất (chọn theo phiên bản). Nó **không** tự bảo đảm linearizability: ghi đồng thời, ghi thất bại một phần, sloppy quorum, và đồng hồ lệch khi dùng last-write-wins đều có thể cho kết quả cũ hoặc mất ghi.
+    detail: |
+      **Ví dụ N = 3, W = 2, R = 2:** ghi thành công khi 2 bản xác nhận; đọc lấy 2 bản và chọn bản có phiên bản mới nhất. Chịu được 1 bản chết cho cả đọc lẫn ghi.
+
+      **Điều được bảo đảm:** sau khi một lần ghi **thành công** hoàn tất, mọi lần đọc bắt đầu sau đó chạm ít nhất một bản có giá trị đó.
+
+      **Điều không được bảo đảm:**
+      - **Ghi đồng thời**: hai client ghi cùng khoá, các bản nhận theo thứ tự khác nhau; cần phiên bản (vector clock) hoặc quy tắc giải quyết xung đột. Last-write-wins theo đồng hồ có thể làm mất ghi khi đồng hồ lệch.
+      - **Ghi thất bại một phần**: ghi được 1 bản rồi báo lỗi (chưa đủ W); bản đó không bị rollback, lần đọc sau có thể thấy hoặc không thấy giá trị này.
+      - **Đọc trong lúc ghi đang diễn ra**: hai lần đọc liên tiếp có thể thấy mới rồi cũ, trừ khi có read repair đồng bộ trước khi trả kết quả.
+      - **Sloppy quorum và hinted handoff**: khi node chính chết, ghi vào node khác ngoài tập N; tập đọc và ghi không còn chắc chắn giao nhau.
+
+      **Chọn tham số:** W = N, R = 1 cho đọc nhanh ghi chậm; W = 1, R = N ngược lại; `W = R = majority` là cân bằng. Cassandra dùng `QUORUM` cho cả hai để đạt mức gần strong.
+    code: null
+    followups:
+      - "Read repair và anti-entropy hoạt động thế nào?"
+      - "Vì sao last-write-wins có thể làm mất dữ liệu?"
+      - "Quorum khác đồng thuận Raft ở đâu?"
+    pitfalls:
+      - "Cho rằng R + W > N là linearizable."
+      - "Quên trường hợp ghi thất bại một phần không được rollback."
+
+  - id: q-system-design-26
+    title: "Vì sao 2PC ít được dùng giữa các microservice? Transactional outbox và CDC thay thế thế nào?"
+    subtopic: "Giao dịch phân tán"
+    level: advanced
+    frequent: false
+    tags: [2pc, outbox, cdc, debezium, dual-write]
+    estimatedSeconds: 240
+    article: art-system-design-saga-outbox
+    short: |
+      **2PC** cần mọi bên tham gia giữ khoá trong lúc chờ coordinator, coordinator chết thì các bên bị **kẹt**, độ trễ và sẵn sàng bị kéo theo bên yếu nhất, và nhiều hệ (Kafka, REST API, NoSQL) không hỗ trợ. Thay vào đó: mỗi service một transaction cục bộ, ghi **sự kiện vào bảng outbox cùng transaction**, rồi một relay hoặc **CDC** (Debezium đọc WAL) đẩy sự kiện ra broker; kết hợp saga cho bước bù.
+    detail: |
+      **Vấn đề dual write:** `save(order)` rồi `kafka.send(OrderPlaced)`: commit xong mà gửi thất bại thì mất sự kiện; gửi trước rồi commit thất bại thì sự kiện về một đơn không tồn tại.
+
+      **Vì sao không 2PC:**
+      - Giai đoạn chuẩn bị giữ khoá tới khi có quyết định; coordinator chết giữa chừng thì bên tham gia không tự quyết được (blocking).
+      - Sẵn sàng của giao dịch bằng tích sẵn sàng của mọi bên.
+      - Nhiều thành phần hiện đại không có giao thức XA.
+
+      **Transactional outbox:**
+      1. Trong cùng transaction: `INSERT INTO orders ...` và `INSERT INTO outbox(id, aggregatetype, aggregateid, type, payload)`.
+      2. Relay đẩy bản ghi outbox ra broker:
+         - **Polling**: định kỳ đọc bản ghi chưa gửi, gửi, đánh dấu; đơn giản, thêm tải cho database và độ trễ.
+         - **CDC**: Debezium đọc WAL của PostgreSQL, phát mỗi bản ghi outbox thành một message (EventRouter); độ trễ thấp, không truy vấn bảng.
+      3. Consumer **idempotent** vì relay có thể gửi trùng (at-least-once).
+
+      **Kết quả:** sự kiện được phát **khi và chỉ khi** transaction commit; các service đạt nhất quán cuối cùng, bước thất bại được xử lý bằng saga và hành động bù.
+    code:
+      language: sql
+      text: |
+        BEGIN;
+        INSERT INTO orders(id, customer_id, status, total) VALUES (5001, 42, 'PLACED', 1250000);
+        INSERT INTO outbox(id, aggregatetype, aggregateid, type, payload)
+        VALUES (gen_random_uuid(), 'order', '5001', 'OrderPlaced',
+                '{"orderId":5001,"customerId":42,"total":1250000}');
+        COMMIT;
+    followups:
+      - "Polling outbox và CDC khác nhau về độ trễ và vận hành thế nào?"
+      - "Bảng outbox lớn dần thì dọn ra sao?"
+      - "Thứ tự sự kiện của cùng một đơn được giữ thế nào qua outbox?"
+    pitfalls:
+      - "Ghi database rồi gửi message trong hai bước tách rời."
+      - "Coi outbox là exactly-once mà không làm consumer idempotent."
+      - "Dùng 2PC giữa các service gọi qua HTTP."
+
+  - id: q-system-design-27
+    title: "Log, metric, trace khác nhau và bổ sung cho nhau thế nào? Trace context được truyền qua các service ra sao?"
+    subtopic: "Observability"
+    level: advanced
+    frequent: false
+    tags: [observability, logging, metrics, tracing, opentelemetry]
+    estimatedSeconds: 240
+    article: art-system-design-observability
+    short: |
+      **Metric** là số đo tổng hợp, rẻ, cho biết **có vấn đề và mức độ** (RED cho service, USE cho tài nguyên). **Trace** cho đường đi của **một** request qua nhiều service, chậm ở **đâu**. **Log** cho chi tiết **vì sao**. Nối ba thứ bằng **trace id** trong mọi dòng log. Trace context đi theo header `traceparent` (W3C) qua HTTP, gRPC và header của message Kafka.
+    detail: |
+      **Vai trò:**
+
+      | Tín hiệu | Trả lời | Chi phí |
+      |---|---|---|
+      | Metric | Có chuyện không, từ khi nào, bao nhiêu | Rẻ nếu nhãn có cardinality thấp |
+      | Trace | Request đi đâu, chậm ở chặng nào | Trung bình, thường lấy mẫu |
+      | Log | Chi tiết sự kiện, lỗi | Đắt khi lưu nhiều |
+
+      **Truyền trace context:**
+      1. Request vào không có `traceparent`: tạo trace id mới, quyết định lấy mẫu.
+      2. Mỗi service **trích xuất** context từ header, tạo span cho công việc của mình, đặt vào ngữ cảnh luồng và MDC (để log có trace id).
+      3. Mọi lời gọi ra ngoài **tiêm** `traceparent: 00-<trace id>-<span id hiện tại>-<cờ lấy mẫu>`.
+      4. Span gửi theo lô tới OpenTelemetry Collector, backend ghép cây theo trace id.
+
+      **Chỗ hay đứt context:** chuyển sang thread khác (`@Async`, thread pool tự tạo) không mang ngữ cảnh; client HTTP tạo bằng `new` thay vì builder có instrumentation; message gửi không kèm header.
+
+      **Điểm Senior:** nhãn metric không chứa id người dùng, mã đơn (cardinality); head sampling quyết định sớm và rẻ, tail sampling ở collector giữ được mọi trace lỗi và chậm; exemplar nối điểm p99 trên biểu đồ với một trace cụ thể.
+    code: null
+    followups:
+      - "Head sampling và tail sampling khác nhau thế nào?"
+      - "Vì sao không đưa userId vào nhãn metric?"
+      - "Trace qua Kafka nên dùng quan hệ cha con hay span link?"
+    pitfalls:
+      - "Đưa id người dùng hoặc mã đơn vào nhãn metric."
+      - "Log không có trace id nên không nối được với trace."
+      - "Dùng thread pool tự tạo làm đứt trace context."
+
+  - id: q-system-design-28
+    title: "SLI, SLO, error budget là gì? Đặt cảnh báo theo burn rate thế nào?"
+    subtopic: "Observability"
+    level: advanced
+    frequent: false
+    tags: [sli, slo, error-budget, burn-rate, alerting]
+    estimatedSeconds: 240
+    article: art-system-design-observability
+    short: |
+      **SLI** là tỉ lệ sự kiện tốt theo góc nhìn người dùng (request đặt hàng thành công và dưới 1 giây). **SLO** là mục tiêu cho SLI trong một cửa sổ (99,5% trong 30 ngày). **Error budget** là phần được phép xấu (0,5%). **Burn rate** là tỉ lệ xấu hiện tại chia cho tỉ lệ cho phép; cảnh báo gọi người khi burn rate cao trên **cả cửa sổ dài và ngắn** (ví dụ 14,4 trong 1 giờ và 5 phút).
+    detail: |
+      **SLI tốt** đo trải nghiệm thật: tỉ lệ request không 5xx và nhanh hơn ngưỡng, đo ở load balancer hoặc service; không phải CPU hay bộ nhớ.
+
+      **Error budget dùng để quyết định:** còn ngân sách thì deploy tính năng tự tin; ngân sách sắp cạn thì ưu tiên ổn định, tạm dừng thay đổi rủi ro.
+
+      **Burn rate:** SLO 99,5% cho phép 0,5% xấu. Đang xấu 5% là burn rate 10: hết ngân sách 30 ngày trong 3 ngày.
+
+      **Cảnh báo đa cửa sổ (theo SRE Workbook):**
+
+      | Mức | Burn rate | Cửa sổ dài / ngắn | Tiêu ngân sách | Hành động |
+      |---|---|---|---|---|
+      | Khẩn | 14,4 | 1 giờ / 5 phút | 2% | Gọi người trực |
+      | Khẩn | 6 | 6 giờ / 30 phút | 5% | Gọi người trực |
+      | Thường | 1 | 3 ngày / 6 giờ | 10% | Tạo phiếu |
+
+      Cửa sổ dài bảo đảm đây là sự cố thật, không phải nhiễu; cửa sổ ngắn bảo đảm sự cố **vẫn đang diễn ra**, nên cảnh báo tự tắt nhanh sau khi xử lý xong.
+
+      **Lợi ích:** cảnh báo theo triệu chứng người dùng thấy thay vì theo nguyên nhân (CPU cao), giảm mạnh cảnh báo vô ích ban đêm. Mỗi cảnh báo kèm runbook.
+    code:
+      language: yaml
+      text: |
+        - alert: OrderApiErrorBudgetFastBurn
+          expr: |
+            sli:order_bad_ratio:rate1h > (14.4 * 0.005)
+            and
+            sli:order_bad_ratio:rate5m > (14.4 * 0.005)
+          labels: { severity: page }
+    followups:
+      - "Vì sao con số 14,4 tương ứng với 2% ngân sách trong 1 giờ?"
+      - "SLO đặt quá cao hoặc quá thấp gây hậu quả gì?"
+      - "SLO cho luồng bất đồng bộ (gửi email sau khi đặt hàng) đo thế nào?"
+    pitfalls:
+      - "Cảnh báo gọi người theo CPU, bộ nhớ thay vì theo trải nghiệm người dùng."
+      - "Đặt SLO 100%, không còn ngân sách cho bất kỳ thay đổi nào."
+      - "Cảnh báo chỉ một cửa sổ nên hoặc nhiễu hoặc chậm."
+
+  - id: q-system-design-29
+    title: "Thiết kế dịch vụ rút gọn URL."
+    subtopic: "Bài thiết kế"
+    level: advanced
+    frequent: true
+    tags: [url-shortener, base62, id-generation, caching, system-design-interview]
+    estimatedSeconds: 300
+    article: art-system-design-interview-approach
+    short: |
+      Chốt yêu cầu (tạo link, chuyển hướng, alias, hết hạn, thống kê trễ được; 100 triệu link mỗi tháng, đọc ghi 100:1), ước lượng (40 ghi và 4.000 đọc mỗi giây, 3 TB sau 5 năm, mã 7 ký tự base62). Sinh mã **ngẫu nhiên + ràng buộc khoá chính** và thử lại; chuyển hướng qua **cache**, trả **302** để đếm lượt; sự kiện click qua Kafka, tổng hợp theo lô. Mở rộng bằng replica, phân mảnh theo `hash(code)`, cache cục bộ, nhiều vùng cho luồng đọc.
+    detail: |
+      **API:** `POST /api/links` (kèm Idempotency-Key) → `201 {code}`; `GET /{code}` → `302 Location`; `GET /api/links/{code}/stats`.
+
+      **Dữ liệu:** `links(code PK, long_url, owner_id, created_at, expires_at)`; mẫu truy cập chính là tra theo khoá chính.
+
+      **Sinh mã, ba phương án:**
+      - Băm link dài, lấy 7 ký tự: có thể trùng, cùng link cho cùng mã (không mong muốn khi nhiều người dùng).
+      - Bộ đếm + base62: không trùng nhưng đoán được thứ tự; cần cấp theo dải và xáo trộn bằng hoán vị khả nghịch.
+      - Ngẫu nhiên bằng `SecureRandom` + `INSERT ... ON CONFLICT DO NOTHING`, trùng thì thử lại: xác suất trùng khi đầy 6 tỉ trên `62^7 ≈ 3,5 × 10^12` khoảng 0,17%.
+
+      **Chuyển hướng:** Redis cache `code → url` (link mới được ghi sẵn vào cache), trượt thì đọc replica; mã không tồn tại cache rỗng ngắn hạn để chặn dò. 301 trình duyệt tự lưu, nhẹ tải nhưng mất thống kê; 302 mọi lượt qua server.
+
+      **Thống kê:** không `UPDATE clicks = clicks + 1` từng lượt (dòng nóng); gửi sự kiện không chặn tới Kafka, job cộng dồn theo phút rồi upsert bảng thống kê.
+
+      **Vận hành:** chống link độc hại, rate limit tạo link, dọn link hết hạn, theo dõi tỉ lệ thử lại khi sinh mã.
+    code: null
+    followups:
+      - "Làm sao để mã không đoán được nếu dùng bộ đếm?"
+      - "301 hay 302, chọn theo yêu cầu nào?"
+      - "Khi cache chết, 12.000 lượt đọc mỗi giây dồn xuống database thì sao?"
+      - "Mở rộng lên nhiều vùng thế nào?"
+    pitfalls:
+      - "Không ước lượng nên không biết đây là bài toán đọc nhiều."
+      - "Cập nhật bộ đếm lượt truy cập trên cùng một dòng ở mỗi lượt chuyển hướng."
+      - "Dùng bộ đếm tuần tự lộ thứ tự link."
+
+  - id: q-system-design-30
+    title: "Trong 45 phút phỏng vấn system design, bạn đi qua những bước nào?"
+    subtopic: "Bài thiết kế"
+    level: advanced
+    frequent: false
+    tags: [system-design-interview, requirements, estimation, deep-dive]
+    estimatedSeconds: 180
+    article: art-system-design-interview-approach
+    short: |
+      Sáu bước: **làm rõ yêu cầu** chức năng, phi chức năng, phạm vi (5 phút); **ước lượng** QPS, dung lượng và rút ra kết luận (5 phút); **API và mô hình dữ liệu** theo mẫu truy cập (5 phút); **thiết kế tổng thể** đơn giản nhất chạy được, đi qua từng luồng (10 phút); **đi sâu** 2–3 chỗ khó với phương án và trade-off (15 phút); **điểm nghẽn, lỗi, mở rộng, vận hành** (5 phút).
+    detail: |
+      **Người phỏng vấn chấm:** làm rõ vấn đề, tư duy định lượng, thiết kế chạy được trước khi tối ưu, chiều sâu cơ chế, trade-off, giao tiếp.
+
+      **Chi tiết từng bước:**
+      1. **Yêu cầu**: hỏi những câu làm thay đổi thiết kế (quy mô, độ trễ, nhất quán, thời gian giữ dữ liệu); nói rõ phần ngoài phạm vi; ghi lên bảng.
+      2. **Ước lượng**: số tròn, đỉnh gấp 2–5 lần trung bình; sau mỗi con số nói kết luận ("đọc nhiều, cache là trọng tâm").
+      3. **API và dữ liệu**: mỗi chức năng một endpoint; thực thể, khoá, mẫu truy cập quyết định kho lưu.
+      4. **Tổng thể**: client, load balancer, service, cache, database, hàng đợi; kể lại từng luồng chính trên sơ đồ.
+      5. **Đi sâu**: vấn đề cụ thể, 2–3 phương án, chọn một kèm lý do gắn với yêu cầu, cơ chế chi tiết. Phút thứ 20 phải bắt đầu bước này.
+      6. **Điểm nghẽn**: điểm lỗi đơn lẻ, tải gấp 10 lần, giám sát và SLO, bảo mật và lạm dụng.
+
+      **Giao tiếp:** nói to suy nghĩ, kiểm tra hướng đi với người phỏng vấn, coi câu hỏi gợi ý là tín hiệu họ muốn đi sâu chỗ đó, thừa nhận khi không biết rồi suy luận từ nguyên lý.
+    code: null
+    followups:
+      - "Người phỏng vấn nói 'bạn tự giả định' thì làm gì?"
+      - "Chọn chỗ đi sâu thế nào?"
+      - "Kỳ vọng ở cấp Middle và Senior khác nhau ra sao?"
+    pitfalls:
+      - "Vẽ giải pháp đầy công nghệ trước khi hỏi yêu cầu."
+      - "Dành quá nhiều thời gian cho yêu cầu và tổng thể, không còn thời gian đi sâu."
+      - "Nêu tên công nghệ mà không giải thích cơ chế và cái giá."
+
+  - id: q-system-design-31
+    title: "So sánh fixed window, sliding window, token bucket, leaky bucket: chọn thuật toán nào cho API công khai?"
+    subtopic: "Rate limiting"
+    level: expert
+    frequent: false
+    tags: [rate-limiting, token-bucket, sliding-window, leaky-bucket, gcra]
+    estimatedSeconds: 240
+    article: art-distributed-rate-limiter
+    short: |
+      **Fixed window** rẻ (một bộ đếm) nhưng cho lọt tới **gấp đôi** hạn mức ở biên cửa sổ. **Sliding window log** chính xác tuyệt đối nhưng bộ nhớ tỉ lệ số request. **Sliding window counter** xấp xỉ tốt với hai số. **Token bucket** cho burst có kiểm soát (tối đa `B + r × T` trong T giây). **Leaky bucket** làm mượt đầu ra nhưng thêm độ trễ. Cho API công khai chọn **token bucket** (hoặc GCRA).
+    detail: |
+      | Thuật toán | Bộ nhớ mỗi khoá | Chính xác | Burst |
+      |---|---|---|---|
+      | Fixed window | 1 số | Kém ở biên | Không kiểm soát |
+      | Sliding window log | O(số request) | Tuyệt đối | Không |
+      | Sliding window counter | 2 số | Xấp xỉ | Không |
+      | Token bucket | 2 số | Tốt | Có, tới B |
+      | Leaky bucket (hàng đợi) | Hàng đợi | Tốt | Không, đầu ra đều |
+      | GCRA | 1 số | Tốt | Có, theo dung sai |
+
+      **Fixed window ở biên:** 100 request lúc 00:59,5 và 100 lúc 01:00,1 đều hợp lệ, phía sau nhận 200 request trong 0,6 giây.
+
+      **Sliding window counter:** `ước lượng = đếm_trước × (1 − phần_đã_trôi) + đếm_hiện_tại`; giả định request của cửa sổ trước phân bố đều.
+
+      **Token bucket:** nạp lười `tokens = min(B, tokens + Δt × r)`; client thật gửi theo đợt (mở app bắn 20 request), burst có giới hạn là hành vi mong muốn. Hai tham số tách biệt: B quyết định burst, r quyết định tốc độ dài hạn.
+
+      **Khi chọn khác:** OTP, đăng nhập (hạn mức rất nhỏ, cần chính xác): sliding window log. Phía sau không chịu được burst (nhà cung cấp SMS giới hạn cứng): leaky bucket dạng hàng đợi. Hạn mức cần dễ giải thích "N request mỗi phút": sliding window counter.
+
+      Mô tả hành vi của từng thuật toán trên cùng một chuỗi request là cách nhanh nhất chứng tỏ hiểu khác biệt.
+    code: null
+    followups:
+      - "GCRA lưu một giá trị mà vẫn tương đương token bucket thế nào?"
+      - "Chọn B và r cho gói miễn phí và gói doanh nghiệp ra sao?"
+      - "Giới hạn theo chi phí thao tác (cost) cài đặt thế nào với token bucket?"
+    pitfalls:
+      - "Chọn fixed window cho API công khai mà không biết vấn đề ở biên."
+      - "Dùng sliding window log cho hạn mức lớn và hàng triệu khoá."
+
+  - id: q-system-design-32
+    title: "Thiết kế hệ thống flash sale bán 1.000 sản phẩm cho 1 triệu người mà không bán vượt."
+    subtopic: "Bài thiết kế"
+    level: expert
+    frequent: true
+    tags: [flash-sale, overselling, redis, lua, kafka, reservation]
+    estimatedSeconds: 300
+    article: art-system-design-flash-sale
+    short: |
+      Thiết kế như một **phễu**: trang tĩnh trên CDN, rate limiter theo người dùng (và phòng chờ nếu cần), cờ "hết hàng" cục bộ, **cổng tồn kho trên Redis** bằng script Lua nguyên tử (khách chưa mua, còn suất, trừ và ghi nhận), **hàng đợi tạo đơn** theo khoá sản phẩm, consumer idempotent với **cập nhật có điều kiện `reserved < total`** trong database làm bảo đảm cuối cùng. Giữ chỗ có hạn, giải phóng khi quá hạn, đối soát.
+    detail: |
+      **Đặc điểm tải:** dồn vào một thời điểm, dồn vào một khoá, 99,9% request sẽ bị từ chối. Mục tiêu là từ chối sớm và rẻ.
+
+      **Các lớp:**
+      1. **CDN**: trang sale tĩnh, đồng hồ đếm ngược theo giờ server, nút mua bật đúng giờ.
+      2. **Gateway**: chỉ người dùng đã đăng nhập; rate limiter vài request mỗi giây mỗi người; phòng chờ cho deal rất nóng.
+      3. **Cờ hết hàng cục bộ** (TTL 2 giây): sau khi hết, request bị từ chối trong bộ nhớ.
+      4. **Redis Lua**: `SISMEMBER buyers`, `GET stock`, `DECR`, `SADD` trong một script; hai khoá cùng hash tag.
+      5. **Kafka**: chỉ request đã giữ suất được gửi (chờ ack; gửi lỗi thì trả suất về Redis); khoá message là `sale_id` để xử lý tuần tự theo sale.
+      6. **Database**: `INSERT reservation ON CONFLICT DO NOTHING` (idempotent), `UPDATE flash_sale_items SET reserved = reserved + 1 WHERE reserved < total`, tạo đơn chờ thanh toán, outbox, cùng một transaction.
+
+      **Phản hồi cho khách:** `202 Đang giữ chỗ` tới khi database xác nhận; Redis có thể lạc quan (mất lệnh ghi khi failover), database mới quyết định.
+
+      **Sau đó:** hạn thanh toán 10 phút, job quét giải phóng suất ở cả database và Redis; đối soát Redis với database định kỳ; tăng sẵn instance trước giờ mở bán, kiểm thử tải đúng hình dạng.
+    code:
+      language: lua
+      text: |
+        -- KEYS[1] = fs:{sale42}:stock   KEYS[2] = fs:{sale42}:buyers   ARGV[1] = userId
+        if redis.call('SISMEMBER', KEYS[2], ARGV[1]) == 1 then return -1 end
+        local left = tonumber(redis.call('GET', KEYS[1]) or '0')
+        if left <= 0 then return 0 end
+        redis.call('DECR', KEYS[1])
+        redis.call('SADD', KEYS[2], ARGV[1])
+        return left
+    followups:
+      - "Redis failover mất vài lệnh DECR thì có bán vượt không?"
+      - "Vì sao không trả 'mua thành công' ngay khi Redis cho qua?"
+      - "Phòng chờ hoạt động thế nào và khi nào cần?"
+    pitfalls:
+      - "Dùng database làm cổng tồn kho cho mọi request."
+      - "Đọc rồi ghi tồn kho ở tầng ứng dụng."
+      - "Coi Redis là nguồn sự thật cuối cùng."
+
+  - id: q-system-design-33
+    title: "Hàng chục nghìn request mỗi giây vào cùng một sản phẩm (khoá nóng): xử lý thế nào ở cache và database?"
+    subtopic: "Khoá nóng"
+    level: expert
+    frequent: false
+    tags: [hot-key, redis, local-cache, sharding, contention]
+    estimatedSeconds: 240
+    article: art-system-design-flash-sale
+    short: |
+      Ở **cache**: cache cục bộ trong mỗi instance với TTL ngắn (cho đọc) và cờ "hết hàng" cục bộ (cho mua) để phần lớn request không tới Redis; **chia khoá** thành nhiều khoá con ở các shard khác nhau; hoặc **cấp trước** một phần hạn mức cho từng node. Ở **database**: không để request của khách chạm tới dòng nóng; chỉ đưa thao tác đã lọc qua **hàng đợi theo khoá sản phẩm**, xử lý tuần tự bằng transaction ngắn.
+    detail: |
+      **Vì sao khoá nóng nguy hiểm:** mọi request của khoá rơi vào **một** shard Redis (khoảng 100.000 thao tác/giây) và **một** dòng database (các transaction xếp hàng chờ khoá dòng). Thêm node không giúp gì vì khoá không chia được.
+
+      **Đọc nóng (trang sản phẩm):**
+      - Cache cục bộ (Caffeine) TTL 1–5 giây: 50 instance, mỗi instance chỉ hỏi Redis vài lần mỗi giây.
+      - Nhân bản khoá: `product:42#0..9`, đọc ngẫu nhiên một bản.
+      - Trang tĩnh trên CDN cho phần không đổi.
+
+      **Ghi nóng (trừ tồn kho):**
+      - **Cờ hết hàng cục bộ**: sau khi hết, gần như toàn bộ lưu lượng bị chặn trong bộ nhớ.
+      - **Chia tồn kho**: 1.000 suất thành 10 khoá con × 100 suất ở các shard khác nhau; khách ánh xạ theo `hash(userId)`, khoá con hết thì thử khoá khác. Cái giá: báo hết sai khi các khoá con hết không đều.
+      - **Cấp trước theo node**: mỗi node giữ một phần suất trong bộ nhớ; node chết thì phải đối soát trả lại.
+
+      **Database:**
+      - Message có khoá `sale_id` vào cùng partition, một consumer xử lý tuần tự; transaction ngắn (vài mili-giây), không tranh khoá dòng.
+      - Cập nhật có điều kiện `reserved < total` thay vì đọc rồi ghi.
+      - Nếu vẫn quá tải, chia dòng tồn kho thành nhiều dòng con (`slot_group`), mỗi dòng một phần số lượng.
+    code: null
+    followups:
+      - "Chia tồn kho thành nhiều khoá con gây sai lệch gì và xử lý ra sao?"
+      - "Cache cục bộ làm dữ liệu giữa các instance lệch nhau bao lâu là chấp nhận được?"
+      - "Phát hiện khoá nóng trong Redis thế nào?"
+    pitfalls:
+      - "Thêm node Redis để giải quyết khoá nóng (khoá vẫn nằm một shard)."
+      - "Để request của khách trực tiếp cập nhật dòng nóng trong database."
+
+  - id: q-system-design-34
+    title: "Giữ chỗ tồn kho có thời hạn khi khách chưa thanh toán: thiết kế thế nào để không giữ mãi và không bán vượt?"
+    subtopic: "Giữ chỗ tồn kho"
+    level: expert
+    frequent: false
+    tags: [reservation, expiry, state-machine, skip-locked, compensation]
+    estimatedSeconds: 240
+    article: art-system-design-flash-sale
+    short: |
+      Giữ chỗ là bản ghi có **`expires_at`** và **máy trạng thái** PENDING_PAYMENT → PAID hoặc EXPIRED; mọi chuyển trạng thái là **cập nhật có điều kiện** `WHERE status = 'PENDING_PAYMENT'` nên chỉ một bên thắng. **Job quét** dùng `FOR UPDATE SKIP LOCKED` chuyển giữ chỗ quá hạn sang EXPIRED, giảm `reserved`, rồi trả suất về Redis bằng script **idempotent**. Thanh toán tới sau khi hết hạn thì **hoàn tiền tự động**.
+    detail: |
+      **Không bán vượt:** tồn kho được giữ (`reserved + 1`) bằng cập nhật có điều kiện `reserved < total` lúc tạo giữ chỗ; thanh toán không trừ thêm, chỉ chuyển trạng thái.
+
+      **Không giữ mãi:**
+      1. Job quét chạy mỗi 10 giây trên mọi instance, mỗi lần tối đa 200 bản ghi quá hạn, `FOR UPDATE SKIP LOCKED` để các instance chia việc không chặn nhau.
+      2. Cùng transaction: chuyển sang EXPIRED, giảm `reserved`, huỷ đơn.
+      3. Sau commit: trả suất về Redis bằng script `SREM buyers user` rồi chỉ `INCR stock` nếu SREM xoá được, nên chạy lại nhiều lần không cộng thừa.
+      4. Đối soát định kỳ đặt lại Redis theo database nếu bước 3 thất bại.
+
+      **Tranh chấp thanh toán và hết hạn:**
+      - Callback thanh toán: `UPDATE ... SET status = 'PAID' WHERE id = ? AND status = 'PENDING_PAYMENT'`; 0 dòng nghĩa là đã hết hạn, kích hoạt hoàn tiền idempotent theo mã giao dịch.
+      - Yêu cầu thanh toán hết hạn sớm hơn giữ chỗ (9 phút so với 10) để giảm chồng lấn.
+      - Trạng thái trung gian PAYING khi khách đang thanh toán, job quét bỏ qua trong thời gian giới hạn.
+
+      **Thay cho job quét:** message trì hoãn (delay queue) hoặc khoá Redis có TTL kèm thông báo hết hạn; nhưng thông báo hết hạn của Redis không bảo đảm giao, nên vẫn cần job quét làm lưới an toàn.
+    code:
+      language: sql
+      text: |
+        WITH expired AS (
+            SELECT id FROM flash_reservations
+            WHERE status = 'PENDING_PAYMENT' AND expires_at < now()
+            ORDER BY expires_at
+            LIMIT 200
+            FOR UPDATE SKIP LOCKED
+        )
+        UPDATE flash_reservations r SET status = 'EXPIRED'
+        FROM expired WHERE r.id = expired.id
+        RETURNING r.id, r.sale_id, r.user_id;
+    followups:
+      - "Vì sao không chỉ dựa vào keyspace notification của Redis để biết hết hạn?"
+      - "Chọn thời hạn giữ chỗ dài hay ngắn dựa trên gì?"
+      - "SKIP LOCKED giúp gì khi nhiều instance cùng chạy job quét?"
+    pitfalls:
+      - "Giữ chỗ không có hạn nên hàng bị khoá tới hết sự kiện."
+      - "Chuyển trạng thái không điều kiện, thanh toán và hết hạn cùng thắng."
+      - "Giải phóng trong database mà quên trả suất về Redis."

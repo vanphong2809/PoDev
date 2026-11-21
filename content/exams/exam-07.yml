@@ -1,0 +1,657 @@
+id: exam-07
+title: "Đề thi tổng hợp số 7"
+description: "50 câu trắc nghiệm trộn nhiều chủ đề, gồm 5 câu chọn nhiều đáp án và 5 câu kiến thức nền tảng bắt buộc."
+questions:
+  - id: ex07-01
+    topic: security
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Content Security Policy giúp gì?"
+    options:
+      - "Nén ảnh"
+      - "Mã hoá DB"
+      - "Hạn chế nguồn script chạy trên trang, giảm XSS"
+      - "Tăng tốc"
+    answer: [C]
+    explanation: "Khai báo nguồn tài nguyên được tin cậy."
+  - id: ex07-02
+    topic: solid-clean
+    level: advanced
+    type: single
+    must_know: false
+    question: "Anti-corruption layer dùng để làm gì?"
+    options:
+      - "Mã hoá"
+      - "Nén"
+      - "Cân bằng tải"
+      - "Bảo vệ mô hình miền khỏi mô hình hệ thống ngoài"
+    answer: [D]
+    explanation: "Dịch giữa hai ngữ cảnh."
+  - id: ex07-03
+    topic: database
+    level: advanced
+    type: single
+    must_know: false
+    question: "Write skew xảy ra khi nào?"
+    options:
+      - "Hai giao dịch đọc cùng tập và ghi các dòng khác nhau vi phạm ràng buộc"
+      - "Đọc dữ liệu cũ"
+      - "Mất kết nối"
+      - "Deadlock"
+    answer: [A]
+    explanation: "Cần `SERIALIZABLE` hoặc khoá tường minh."
+  - id: ex07-04
+    topic: design-pattern
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Mẫu Abstract Factory khác Factory Method thế nào?"
+    options:
+      - "Tạo họ đối tượng liên quan"
+      - "Duyệt"
+      - "Tạo một đối tượng"
+      - "Sao chép"
+    answer: [A]
+    explanation: "Cung cấp interface tạo nhiều sản phẩm đi cùng nhau."
+  - id: ex07-05
+    topic: spring
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên tránh đặt `@Transactional` ở tầng controller?"
+    options:
+      - "Làm mã hoá dữ liệu"
+      - "Giữ giao dịch mở suốt xử lý web và tăng ghép nối"
+      - "Chạy quá nhanh"
+      - "Spring không hỗ trợ"
+    answer: [B]
+    explanation: "Nên đặt ranh giới giao dịch ở tầng service."
+  - id: ex07-06
+    topic: spring
+    level: basic
+    type: single
+    must_know: true
+    source_quiz: qz-spring-02
+    question: "Ngoài việc đăng ký lớp thành bean, `@Repository` còn có tác dụng đặc biệt nào so với `@Component`?"
+    options:
+      - "Tự động mở và đóng transaction cho mọi method"
+      - "Biến bean thành prototype"
+      - "Tự sinh câu truy vấn SQL từ tên method"
+      - "Cho phép dịch exception của tầng lưu trữ (JDBC, JPA) thành hệ thống `DataAccessException` của Spring"
+    answer: [D]
+    explanation: "`@Repository` kích hoạt **exception translation**: lỗi riêng của công nghệ lưu trữ (như `SQLException`, `PersistenceException`) được dịch sang hệ phân cấp `DataAccessException` không phụ thuộc công nghệ. Transaction cần `@Transactional`, scope mặc định vẫn là singleton, còn sinh truy vấn từ tên method là việc của Spring Data."
+  - id: ex07-07
+    topic: database
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Sự khác nhau giữa `UNION` và `UNION ALL`?"
+    options:
+      - "`UNION` nhanh hơn luôn"
+      - "`UNION` loại trùng, `UNION ALL` giữ tất cả"
+      - "`UNION ALL` loại trùng"
+      - "Giống nhau"
+    answer: [B]
+    explanation: "Loại trùng cần thêm chi phí."
+  - id: ex07-08
+    topic: redis
+    level: advanced
+    type: single
+    must_know: false
+    question: "Redlock bị tranh luận vì lý do gì?"
+    options:
+      - "Mã hoá yếu"
+      - "Quá chậm"
+      - "Không dùng TTL"
+      - "Phụ thuộc giả định về đồng hồ và độ trễ"
+    answer: [D]
+    explanation: "Không có fencing token tự nhiên."
+  - id: ex07-09
+    topic: system-design
+    level: advanced
+    type: single
+    must_know: false
+    question: "Event sourcing lưu gì?"
+    options:
+      - "Chuỗi sự kiện thay đổi thay vì chỉ trạng thái hiện tại"
+      - "Chỉ log lỗi"
+      - "Chỉ ảnh chụp"
+      - "Mã nguồn"
+    answer: [A]
+    explanation: "Trạng thái được dựng lại bằng phát lại sự kiện."
+  - id: ex07-10
+    topic: system-design
+    level: advanced
+    type: single
+    must_know: false
+    question: "Thundering herd là gì?"
+    options:
+      - "Mất mạng"
+      - "Nhiều client đồng loạt thử lại hoặc nạp cache cùng lúc"
+      - "Hết RAM"
+      - "Lỗi đĩa"
+    answer: [B]
+    explanation: "Giảm bằng jitter và backoff."
+  - id: ex07-11
+    topic: devops
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Namespace Kubernetes dùng để làm gì?"
+    options:
+      - "Build image"
+      - "Lưu dữ liệu"
+      - "Mã hoá"
+      - "Cô lập logic các tài nguyên"
+    answer: [D]
+    explanation: "Phân chia môi trường hoặc nhóm."
+  - id: ex07-12
+    topic: elasticsearch
+    level: advanced
+    type: single
+    must_know: false
+    question: "Ingest pipeline dùng để làm gì?"
+    options:
+      - "Chia shard"
+      - "Biến đổi document trước khi lập chỉ mục"
+      - "Mã hoá"
+      - "Sao lưu"
+    answer: [B]
+    explanation: "Ví dụ thêm trường, parse ngày."
+  - id: ex07-13
+    topic: system-design
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các kỹ thuật tăng độ tin cậy khi gọi dịch vụ từ xa."
+    options:
+      - "Retry vô hạn không trễ"
+      - "Timeout hợp lý"
+      - "Retry có backoff và jitter"
+      - "Bỏ qua mọi lỗi"
+    answer: [B, C]
+    explanation: "Giới hạn và làm mượt thử lại tránh gây quá tải."
+  - id: ex07-14
+    topic: spring
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`application.yml` thường chứa gì?"
+    options:
+      - "Ảnh"
+      - "Mã Java"
+      - "Dữ liệu người dùng"
+      - "Cấu hình ứng dụng Spring Boot"
+    answer: [D]
+    explanation: "Có thể tách theo profile."
+  - id: ex07-15
+    topic: java
+    level: basic
+    type: single
+    must_know: true
+    question: "Vòng lặp nào luôn thực thi thân ít nhất một lần?"
+    options:
+      - "`do-while`"
+      - "`while`"
+      - "`for-each`"
+      - "`for`"
+    answer: [A]
+    explanation: "`do-while` kiểm tra điều kiện sau thân vòng lặp."
+  - id: ex07-16
+    topic: devops
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các thực hành tốt cho pipeline CI/CD."
+    options:
+      - "Chạy kiểm thử tự động trước khi triển khai"
+      - "Quét lỗ hổng phụ thuộc"
+      - "Triển khai thẳng lên production không kiểm thử"
+      - "Lưu bí mật trong mã nguồn"
+    answer: [A, B]
+    explanation: "Tự động kiểm tra chất lượng và bảo mật sớm."
+  - id: ex07-17
+    topic: kafka
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Compaction và retention khác nhau thế nào?"
+    options:
+      - "Retention giữ theo khoá"
+      - "Giống nhau"
+      - "Compaction xoá theo thời gian"
+      - "Compaction giữ bản mới nhất theo khoá, retention xoá theo thời gian hoặc dung lượng"
+    answer: [D]
+    explanation: "Hai chính sách dọn dẹp log."
+  - id: ex07-18
+    topic: database
+    level: advanced
+    type: single
+    must_know: false
+    question: "Tại sao không nên đặt chỉ mục cho mọi cột?"
+    options:
+      - "Làm chậm đọc"
+      - "Làm chậm ghi và tốn dung lượng"
+      - "Không có tác dụng"
+      - "DB cấm"
+    answer: [B]
+    explanation: "Mỗi index phải cập nhật khi ghi."
+  - id: ex07-19
+    topic: kafka
+    level: advanced
+    type: single
+    must_know: false
+    question: "Partition assignor `CooperativeSticky` mang lại gì?"
+    options:
+      - "Mã hoá"
+      - "Xoá partition"
+      - "Tăng replica"
+      - "Rebalance từng phần, ít gián đoạn"
+    answer: [D]
+    explanation: "Tránh dừng toàn bộ nhóm."
+  - id: ex07-20
+    topic: devops
+    level: advanced
+    type: single
+    must_know: false
+    question: "Trunk-based development ưu tiên gì?"
+    options:
+      - "Nhánh chính ngắn hạn và tích hợp thường xuyên"
+      - "Không merge"
+      - "Nhánh dài hạn"
+      - "Triển khai thủ công"
+    answer: [A]
+    explanation: "Giảm xung đột merge."
+  - id: ex07-21
+    topic: solid-clean
+    level: basic
+    type: single
+    must_know: true
+    source_quiz: qz-solid-clean-10
+    question: "Method `findOrdersByCustomer(id)` không tìm thấy đơn nào. Nên trả về gì để tránh `NullPointerException` cho caller?"
+    options:
+      - "Ném `RuntimeException` ngay cả khi đây là trường hợp bình thường"
+      - "`null`"
+      - "Một danh sách rỗng"
+      - "Trả về `Object` rỗng"
+    answer: [C]
+    explanation: "Trả `null` cho tập hợp buộc mọi caller phải nhớ kiểm tra `null`, quên một chỗ là NPE. Trả **tập hợp rỗng** (`List.of()`) cho \"không có kết quả\", `Optional` cho một giá trị có thể vắng, và exception cho tình huống thực sự bất thường."
+  - id: ex07-22
+    topic: kafka
+    level: advanced
+    type: single
+    must_know: false
+    question: "Kafka Connect dùng để làm gì?"
+    options:
+      - "Mã hoá"
+      - "Lưu message"
+      - "Tích hợp dữ liệu với hệ thống ngoài bằng connector"
+      - "Cân bằng tải"
+    answer: [C]
+    explanation: "Source và sink connector."
+  - id: ex07-23
+    topic: system-design
+    level: basic
+    type: single
+    must_know: true
+    source_quiz: qz-system-design-02
+    question: "Vì sao service nên **stateless** để scale ngang dễ dàng?"
+    options:
+      - "Vì stateless không cần load balancer"
+      - "Vì stateless nghĩa là không dùng database"
+      - "Vì stateless làm request nhanh hơn gấp đôi"
+      - "Vì bất kỳ instance nào cũng xử lý được bất kỳ request nào, nên thêm hoặc bớt instance tự do; trạng thái được lưu ngoài (database, Redis)"
+    answer: [D]
+    explanation: "Nếu instance giữ trạng thái người dùng trong bộ nhớ (session), request tiếp theo phải về đúng instance đó (sticky session) và mất dữ liệu khi instance chết hay bị thay. Đưa trạng thái ra kho dùng chung hoặc vào token giúp mọi instance ngang hàng nhau, nên autoscaling và deploy cuốn chiếu dễ dàng."
+  - id: ex07-24
+    topic: spring
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Bean `prototype` khác `singleton` thế nào?"
+    options:
+      - "Một thể hiện duy nhất"
+      - "Không tạo"
+      - "Tạo thể hiện mới mỗi lần yêu cầu"
+      - "Tồn tại theo phiên"
+    answer: [C]
+    explanation: "Scope mặc định là singleton."
+  - id: ex07-25
+    topic: aws
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Elastic Load Balancer phân phối lưu lượng tới đâu?"
+    options:
+      - "Một máy duy nhất"
+      - "Chỉ S3"
+      - "Nhiều target như EC2 hoặc container"
+      - "Chỉ DB"
+    answer: [C]
+    explanation: "Hỗ trợ kiểm tra sức khoẻ."
+  - id: ex07-26
+    topic: redis
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các chiến lược xử lý dữ liệu cache không tồn tại (cache penetration)."
+    options:
+      - "Dùng Bloom filter chặn khoá chắc chắn không có"
+      - "Tăng TTL vô hạn cho mọi khoá"
+      - "Cache giá trị rỗng với TTL ngắn"
+      - "Tắt cache"
+    answer: [A, C]
+    explanation: "Ngăn request lặp vào DB với khoá không tồn tại."
+  - id: ex07-27
+    topic: design-pattern
+    level: advanced
+    type: single
+    must_know: false
+    question: "Mẫu Flyweight tiết kiệm gì?"
+    options:
+      - "Bộ nhớ bằng cách chia sẻ trạng thái chung"
+      - "Dung lượng đĩa"
+      - "Thời gian mạng"
+      - "Số luồng"
+    answer: [A]
+    explanation: "Dùng cho số lượng lớn đối tượng giống nhau."
+  - id: ex07-28
+    topic: system-design
+    level: basic
+    type: single
+    must_know: true
+    question: "Cache dùng để làm gì trong hệ thống?"
+    options:
+      - "Sao lưu vĩnh viễn"
+      - "Mã hoá dữ liệu"
+      - "Biên dịch mã"
+      - "Giảm độ trễ và tải bằng cách lưu dữ liệu truy cập thường xuyên"
+    answer: [D]
+    explanation: "Cache lưu bản sao gần nơi dùng."
+  - id: ex07-29
+    topic: aws
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao thiết kế stateless giúp Auto Scaling?"
+    options:
+      - "Instance nào cũng xử lý được request, dễ thêm bớt"
+      - "Tốn RAM"
+      - "Chậm hơn"
+      - "Không cần LB"
+    answer: [A]
+    explanation: "Trạng thái lưu ngoài như Redis hoặc DB."
+  - id: ex07-30
+    topic: redis
+    level: advanced
+    type: single
+    must_know: false
+    question: "HyperLogLog dùng để làm gì?"
+    options:
+      - "Ước lượng số phần tử duy nhất với bộ nhớ nhỏ"
+      - "Lưu chuỗi"
+      - "Mã hoá"
+      - "Sắp xếp"
+    answer: [A]
+    explanation: "Sai số khoảng 0,81%."
+  - id: ex07-31
+    topic: elasticsearch
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`_score` thể hiện điều gì?"
+    options:
+      - "Mức độ liên quan của tài liệu với truy vấn"
+      - "Thời gian"
+      - "Kích thước"
+      - "Số shard"
+    answer: [A]
+    explanation: "Tính theo BM25."
+  - id: ex07-32
+    topic: redis
+    level: intermediate
+    type: single
+    must_know: false
+    question: "TTL âm khi gọi `TTL key` nghĩa gì?"
+    options:
+      - "Mã hoá"
+      - "Hết hạn"
+      - "`-1` không có hạn, `-2` không tồn tại"
+      - "Luôn lỗi"
+    answer: [C]
+    explanation: "Giá trị đặc biệt do Redis định nghĩa."
+  - id: ex07-33
+    topic: ai
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Hallucination là gì?"
+    options:
+      - "Hết token"
+      - "Mất kết nối"
+      - "Mô hình sinh nội dung nghe hợp lý nhưng sai sự thật"
+      - "Lỗi biên dịch"
+    answer: [C]
+    explanation: "Cần nguồn xác thực để giảm."
+  - id: ex07-34
+    topic: security
+    level: advanced
+    type: single
+    must_know: false
+    question: "Timing attack khi so sánh token khắc phục bằng gì?"
+    options:
+      - "Mã hoá thêm"
+      - "Tắt log"
+      - "So sánh thời gian hằng số"
+      - "Tăng độ dài"
+    answer: [C]
+    explanation: "Tránh rò rỉ thông tin qua thời gian phản hồi."
+  - id: ex07-35
+    topic: system-design
+    level: intermediate
+    type: single
+    must_know: false
+    question: "CQRS tách biệt điều gì?"
+    options:
+      - "Mô hình ghi và mô hình đọc"
+      - "Client và server"
+      - "Mạng và đĩa"
+      - "Mã và dữ liệu"
+    answer: [A]
+    explanation: "Cho phép tối ưu riêng từng phía."
+  - id: ex07-36
+    topic: java
+    level: advanced
+    type: single
+    must_know: false
+    question: "Tại sao `finalize()` không nên dùng?"
+    options:
+      - "Bắt buộc"
+      - "Quá nhanh"
+      - "Chỉ cho static"
+      - "Không đảm bảo thời điểm chạy và gây chi phí GC"
+    answer: [D]
+    explanation: "Đã bị khuyến cáo loại bỏ; dùng `Cleaner` hoặc try-with-resources."
+  - id: ex07-37
+    topic: java
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`Set` trong Java khác `List` ở điểm nào?"
+    options:
+      - "Không cho phần tử trùng"
+      - "Luôn có thứ tự chèn"
+      - "Chỉ chứa số"
+      - "Truy cập theo chỉ số"
+    answer: [A]
+    explanation: "`List` cho phép trùng và truy cập theo vị trí."
+  - id: ex07-38
+    topic: database
+    level: advanced
+    type: single
+    must_know: false
+    question: "Phân vùng (partitioning) bảng giúp gì?"
+    options:
+      - "Tắt giao dịch"
+      - "Chia bảng lớn để truy vấn và bảo trì hiệu quả"
+      - "Giảm số cột"
+      - "Mã hoá"
+    answer: [B]
+    explanation: "Loại bỏ phân vùng không liên quan khi truy vấn."
+  - id: ex07-39
+    topic: design-pattern
+    level: advanced
+    type: single
+    must_know: false
+    question: "Mẫu Mediator giảm điều gì?"
+    options:
+      - "Ghép nối trực tiếp giữa nhiều đối tượng"
+      - "Số lớp"
+      - "Bộ nhớ"
+      - "Tốc độ"
+    answer: [A]
+    explanation: "Các đối tượng giao tiếp qua trung gian."
+  - id: ex07-40
+    topic: ai
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các cách giảm chi phí gọi LLM trong sản phẩm."
+    options:
+      - "Rút gọn ngữ cảnh gửi lên"
+      - "Luôn dùng mô hình lớn nhất cho mọi tác vụ"
+      - "Cache kết quả cho truy vấn lặp"
+      - "Tăng độ dài đầu ra tối đa vô hạn"
+    answer: [A, C]
+    explanation: "Giảm token và chọn mô hình phù hợp từng tác vụ."
+  - id: ex07-41
+    topic: elasticsearch
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao ghi dữ liệu hàng loạt nên dùng Bulk API?"
+    options:
+      - "Xoá index"
+      - "Mã hoá"
+      - "Giảm shard"
+      - "Giảm chi phí mạng và tăng thông lượng"
+    answer: [D]
+    explanation: "Gộp nhiều thao tác một request."
+  - id: ex07-42
+    topic: security
+    level: basic
+    type: single
+    must_know: false
+    question: "Phishing là gì?"
+    options:
+      - "Lỗi phần cứng"
+      - "Virus mạng"
+      - "Tấn công vật lý"
+      - "Lừa người dùng tiết lộ thông tin bằng trang hoặc thư giả mạo"
+    answer: [D]
+    explanation: "Dạng tấn công kỹ thuật xã hội."
+  - id: ex07-43
+    topic: java
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các cách tạo luồng an toàn hơn so với tạo `new Thread` thủ công."
+    options:
+      - "Tạo luồng mới cho mỗi request không giới hạn"
+      - "Dùng `ExecutorService`"
+      - "Dùng `Thread.stop()`"
+      - "Dùng virtual threads cho tác vụ I/O"
+    answer: [B, D]
+    explanation: "Pool và luồng ảo quản lý tài nguyên tốt hơn."
+  - id: ex07-44
+    topic: solid-clean
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Composition over inheritance nghĩa là gì?"
+    options:
+      - "Cấm interface"
+      - "Không dùng lớp"
+      - "Luôn kế thừa"
+      - "Ưu tiên ghép đối tượng hơn kế thừa"
+    answer: [D]
+    explanation: "Linh hoạt và ít ghép nối hơn."
+  - id: ex07-45
+    topic: java
+    level: advanced
+    type: single
+    must_know: false
+    question: "`CompletableFuture.thenApply` khác `thenCompose` thế nào?"
+    options:
+      - "Giống nhau"
+      - "`thenApply` làm phẳng"
+      - "`thenCompose` chạy đồng bộ"
+      - "`thenCompose` làm phẳng một future lồng nhau"
+    answer: [D]
+    explanation: "Giống `map` và `flatMap`."
+  - id: ex07-46
+    topic: java
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`Integer` caching nghĩa là gì?"
+    options:
+      - "Không có cache"
+      - "Chỉ với `long`"
+      - "Mọi `Integer` đều khác nhau"
+      - "Giá trị nhỏ được dùng lại cùng đối tượng nên `==` có thể đúng"
+    answer: [D]
+    explanation: "Phạm vi -128 đến 127; luôn dùng `equals`."
+  - id: ex07-47
+    topic: aws
+    level: advanced
+    type: single
+    must_know: false
+    question: "AWS KMS dùng để làm gì?"
+    options:
+      - "DNS"
+      - "Lưu ảnh"
+      - "Hàng đợi"
+      - "Quản lý khoá mã hoá"
+    answer: [D]
+    explanation: "Tích hợp với S3, EBS, RDS."
+  - id: ex07-48
+    topic: security
+    level: advanced
+    type: single
+    must_know: false
+    question: "PKCE bảo vệ trước tấn công nào?"
+    options:
+      - "Đánh cắp authorization code"
+      - "DDoS"
+      - "CSRF cho form"
+      - "SQL injection"
+    answer: [A]
+    explanation: "Gắn code_verifier với yêu cầu ban đầu."
+  - id: ex07-49
+    topic: spring
+    level: advanced
+    type: single
+    must_know: false
+    question: "Thứ tự xử lý của `HandlerInterceptor.preHandle` là khi nào?"
+    options:
+      - "Trước khi controller chạy"
+      - "Sau view"
+      - "Khi khởi động"
+      - "Khi tắt"
+    answer: [A]
+    explanation: "Có thể chặn request."
+  - id: ex07-50
+    topic: kafka
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao consumer nên commit offset sau khi xử lý?"
+    options:
+      - "Tăng tốc"
+      - "Giảm dung lượng"
+      - "Tránh mất message nếu sập giữa chừng"
+      - "Mã hoá"
+    answer: [C]
+    explanation: "Đảm bảo at-least-once."

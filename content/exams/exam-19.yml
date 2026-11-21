@@ -1,0 +1,654 @@
+id: exam-19
+title: "Đề thi tổng hợp số 19"
+description: "50 câu trắc nghiệm trộn nhiều chủ đề, gồm 5 câu chọn nhiều đáp án và 5 câu kiến thức nền tảng bắt buộc."
+questions:
+  - id: ex19-01
+    topic: spring
+    level: basic
+    type: single
+    must_know: true
+    question: "Lớp đánh dấu `@RestController` khác `@Controller` ở điểm nào?"
+    options:
+      - "Không cần ánh xạ URL"
+      - "Mọi phương thức mặc định ghi giá trị trả về vào body (như có `@ResponseBody`)"
+      - "Chỉ dùng được với WebFlux"
+      - "Chỉ nhận request POST"
+    answer: [B]
+    explanation: "`@Controller` thường trả tên view để render template."
+  - id: ex19-02
+    topic: aws
+    level: basic
+    type: single
+    must_know: false
+    question: "Cần lưu ảnh đại diện người dùng với chi phí thấp, độ bền cao. Dịch vụ phù hợp?"
+    options:
+      - "Amazon SQS"
+      - "Amazon Route 53"
+      - "Amazon S3"
+      - "Amazon EBS gắn vào một EC2"
+    answer: [C]
+    explanation: "S3 rẻ, bền 11 số 9 và phục vụ trực tiếp qua CloudFront."
+  - id: ex19-03
+    topic: database
+    level: advanced
+    type: single
+    must_know: false
+    question: "Migration thêm cột `NOT NULL` có giá trị mặc định cho bảng rất lớn. Rủi ro ở các phiên bản cũ của nhiều DBMS là gì?"
+    options:
+      - "Không có rủi ro"
+      - "Cột mới không lưu được"
+      - "Mất dữ liệu cũ"
+      - "Phải ghi lại toàn bộ bảng, khoá lâu"
+    answer: [D]
+    explanation: "PostgreSQL 11+ lưu mặc định hằng số trong metadata; với biểu thức hoặc DBMS khác nên thêm cột rồi backfill theo lô."
+  - id: ex19-04
+    topic: system-design
+    level: basic
+    type: single
+    must_know: true
+    question: "Người dùng ở châu Âu truy cập ảnh lưu ở máy chủ tại Việt Nam rất chậm. Giải pháp đơn giản nhất?"
+    options:
+      - "Nén mã nguồn backend"
+      - "Đổi sang database khác"
+      - "Tăng RAM máy chủ"
+      - "Đưa ảnh qua CDN để phục vụ từ điểm gần người dùng"
+    answer: [D]
+    explanation: "CDN cache nội dung tĩnh ở edge gần người dùng."
+  - id: ex19-05
+    topic: security
+    level: expert
+    type: single
+    must_know: false
+    question: "Kẻ tấn công lấy được access token sống 15 phút nhưng refresh token nằm trong cookie HttpOnly. Biện pháp giới hạn thiệt hại hợp lý?"
+    options:
+      - "Tắt HTTPS"
+      - "Kéo dài access token lên 1 năm"
+      - "Lưu refresh token trong localStorage"
+      - "Token ngắn hạn, thu hồi refresh token khi phát hiện bất thường và ràng buộc token với client"
+    answer: [D]
+    explanation: "Thời hạn ngắn giới hạn cửa sổ lạm dụng; DPoP/mTLS ràng buộc token với khoá của client."
+  - id: ex19-06
+    topic: database
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Bảng `orders` có 10 triệu dòng, truy vấn `WHERE customer_id = ? ORDER BY created_at DESC LIMIT 20` chậm. Chỉ mục nào phù hợp nhất?"
+    options:
+      - "`(customer_id, created_at)`"
+      - "`(customer_id)` và `(created_at)` riêng"
+      - "`(created_at)` riêng"
+      - "Không cần chỉ mục"
+    answer: [A]
+    explanation: "Chỉ mục ghép cho phép lọc và đọc sẵn thứ tự, dừng sau 20 dòng."
+  - id: ex19-07
+    topic: spring
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các tình huống khiến `@Cacheable` không có tác dụng."
+    options:
+      - "Có cấu hình `CacheManager`"
+      - "Phương thức là `public` trên bean Spring"
+      - "Gọi phương thức từ chính lớp đó qua `this`"
+      - "Chưa bật `@EnableCaching`"
+    answer: [C, D]
+    explanation: "Cache dựa trên proxy nên gọi nội bộ bỏ qua; cần bật caching."
+  - id: ex19-08
+    topic: java
+    level: expert
+    type: single
+    must_know: false
+    question: "Một dịch vụ Java có nhiều luồng `BLOCKED` trên cùng một monitor trong thread dump. Kết luận hợp lý nhất?"
+    options:
+      - "Thiếu bộ nhớ heap"
+      - "GC đang chạy"
+      - "Mạng bị mất"
+      - "Có tranh chấp khoá: một luồng giữ khoá lâu khiến các luồng khác chờ"
+    answer: [D]
+    explanation: "Tìm luồng đang giữ khoá (`locked <0x...>`) để xem nó làm gì trong vùng găng."
+  - id: ex19-09
+    topic: devops
+    level: advanced
+    type: single
+    must_know: false
+    question: "Deployment mới có tỉ lệ lỗi tăng vọt sau 5 phút. Chiến lược nào giới hạn ảnh hưởng nhất?"
+    options:
+      - "Tắt giám sát"
+      - "Canary với tự động rollback dựa trên chỉ số lỗi"
+      - "Big-bang thay toàn bộ cùng lúc"
+      - "Deploy lúc nửa đêm không theo dõi"
+    answer: [B]
+    explanation: "Chỉ một phần nhỏ người dùng gặp lỗi trước khi bị rollback."
+  - id: ex19-10
+    topic: security
+    level: advanced
+    type: single
+    must_know: false
+    question: "Ứng dụng nối chuỗi đầu vào vào lệnh shell `ping <host>`. Lỗ hổng gì?"
+    options:
+      - "Session fixation"
+      - "Clickjacking"
+      - "Command injection"
+      - "Open redirect"
+    answer: [C]
+    explanation: "Tránh gọi shell; dùng API thư viện hoặc truyền tham số dạng mảng và kiểm tra allowlist."
+  - id: ex19-11
+    topic: solid-clean
+    level: advanced
+    type: single
+    must_know: false
+    question: "Service nghiệp vụ gọi trực tiếp `new MySqlOrderDao()`. Cách sửa theo Dependency Inversion?"
+    options:
+      - "Định nghĩa interface `OrderRepository` ở tầng nghiệp vụ và tiêm cài đặt từ bên ngoài"
+      - "Gộp DAO vào service"
+      - "Đổi sang `new PostgresOrderDao()`"
+      - "Biến DAO thành static"
+    answer: [A]
+    explanation: "Tầng cao phụ thuộc trừu tượng; dễ thay hạ tầng và mock khi test."
+  - id: ex19-12
+    topic: security
+    level: basic
+    type: single
+    must_know: true
+    question: "Người dùng nhận email \"ngân hàng\" yêu cầu bấm link và nhập mật khẩu. Đây nhiều khả năng là gì?"
+    options:
+      - "Cập nhật bảo mật thường lệ"
+      - "Tấn công phishing"
+      - "Lỗi máy chủ email"
+      - "Tấn công DDoS"
+    answer: [B]
+    explanation: "Kiểm tra tên miền người gửi và không nhập mật khẩu qua link trong email."
+  - id: ex19-13
+    topic: java
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`List<Integer> list` chứa `[10, 20, 1]`. Sau `list.remove(1)` danh sách còn gì?"
+    options:
+      - "`[10, 1]`"
+      - "`[20, 1]`"
+      - "`[10, 20]`"
+      - "Lỗi biên dịch"
+    answer: [A]
+    explanation: "`remove(int)` xoá theo chỉ số; xoá theo giá trị phải gọi `remove(Integer.valueOf(1))`."
+  - id: ex19-14
+    topic: ai
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao nên chạy eval hồi quy (regression eval) mỗi khi sửa prompt?"
+    options:
+      - "Để tăng tốc mô hình"
+      - "Một thay đổi nhỏ có thể cải thiện ca này nhưng làm hỏng ca khác"
+      - "Để giảm kích thước prompt"
+      - "Vì nhà cung cấp yêu cầu"
+    answer: [B]
+    explanation: "Bộ ca kiểm thử cố định giúp so sánh trước và sau như unit test."
+  - id: ex19-15
+    topic: kafka
+    level: advanced
+    type: single
+    must_know: false
+    question: "Một topic `orders` cần giữ trạng thái mới nhất của mỗi đơn mãi mãi, không cần lịch sử. Cấu hình nào phù hợp?"
+    options:
+      - "`acks=0`"
+      - "`retention.ms=60000`"
+      - "Tăng số partition lên 1000"
+      - "`cleanup.policy=compact` với key là mã đơn"
+    answer: [D]
+    explanation: "Compaction giữ bản ghi mới nhất cho mỗi key; tombstone (giá trị null) để xoá."
+  - id: ex19-16
+    topic: design-pattern
+    level: basic
+    type: single
+    must_know: false
+    question: "Ứng dụng cần dùng thư viện cũ có interface khác hoàn toàn interface hiện tại. Mẫu nào giúp?"
+    options:
+      - "Observer"
+      - "Singleton"
+      - "Adapter"
+      - "Builder"
+    answer: [C]
+    explanation: "Adapter bọc lớp cũ và trình bày interface mới."
+  - id: ex19-17
+    topic: design-pattern
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Cần thêm ghi log, đo thời gian quanh một service mà không sửa lớp gốc. Mẫu nào phù hợp?"
+    options:
+      - "Visitor"
+      - "Memento"
+      - "Abstract Factory"
+      - "Decorator (hoặc proxy/AOP)"
+    answer: [D]
+    explanation: "Lớp bọc cùng interface thêm hành vi trước và sau khi gọi."
+  - id: ex19-18
+    topic: devops
+    level: basic
+    type: single
+    must_know: false
+    question: "Bạn sửa nhầm file và muốn bỏ thay đổi chưa commit của file đó trong Git. Lệnh nào?"
+    options:
+      - "`git branch -D`"
+      - "`git push --force`"
+      - "`git merge`"
+      - "`git restore <file>`"
+    answer: [D]
+    explanation: "Trước đây dùng `git checkout -- <file>`."
+  - id: ex19-19
+    topic: database
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao nên tạo chỉ mục trên production bằng `CREATE INDEX CONCURRENTLY` trong PostgreSQL?"
+    options:
+      - "Tạo nhanh gấp đôi"
+      - "Có thể chạy trong giao dịch"
+      - "Tránh khoá ghi trên bảng trong suốt quá trình tạo"
+      - "Chỉ mục nhỏ hơn"
+    answer: [C]
+    explanation: "Đổi lại chậm hơn, không chạy trong khối giao dịch và có thể để lại chỉ mục `INVALID` nếu lỗi."
+  - id: ex19-20
+    topic: devops
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Pod liên tục ở trạng thái `CrashLoopBackOff`. Bước điều tra đầu tiên hợp lý?"
+    options:
+      - "Tăng replica lên 10"
+      - "Đổi tên namespace"
+      - "Xem `kubectl logs --previous` và `kubectl describe pod`"
+      - "Xoá cluster"
+    answer: [C]
+    explanation: "Log lần chạy trước và sự kiện cho biết lỗi khởi động, OOMKilled hay probe sai."
+  - id: ex19-21
+    topic: java
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các cách an toàn để chia sẻ `SimpleDateFormat` giữa nhiều luồng."
+    options:
+      - "Đánh dấu biến là `volatile`"
+      - "Thay bằng `DateTimeFormatter` bất biến"
+      - "Bọc trong `ThreadLocal` mỗi luồng một bản"
+      - "Dùng chung một thể hiện `static` không đồng bộ"
+    answer: [B, C]
+    explanation: "`SimpleDateFormat` không an toàn luồng; `volatile` không giải quyết được trạng thái bên trong."
+  - id: ex19-22
+    topic: redis
+    level: basic
+    type: single
+    must_know: false
+    question: "Lệnh `SADD tags java spring java` để lại tập có bao nhiêu phần tử?"
+    options:
+      - "2"
+      - "0"
+      - "1"
+      - "3"
+    answer: [A]
+    explanation: "Set không chứa phần tử trùng."
+  - id: ex19-23
+    topic: solid-clean
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Lớp `Square extends Rectangle` mà `setWidth` đổi luôn chiều cao làm hỏng mã dùng `Rectangle`. Vi phạm nguyên lý nào?"
+    options:
+      - "Dependency Inversion"
+      - "DRY"
+      - "Open/Closed"
+      - "Liskov Substitution"
+    answer: [D]
+    explanation: "Lớp con không giữ được hành vi mà lớp cha hứa hẹn."
+  - id: ex19-24
+    topic: ai
+    level: basic
+    type: single
+    must_know: false
+    question: "Trong chatbot, \"lịch sử hội thoại\" được gửi cho mô hình như thế nào?"
+    options:
+      - "Không cần gửi"
+      - "Lưu trong cookie của mô hình"
+      - "Mô hình tự lưu trong trọng số"
+      - "Gửi lại các lượt trước trong mỗi lời gọi vì mô hình không tự nhớ"
+    answer: [D]
+    explanation: "API LLM thường không lưu trạng thái; ứng dụng tự quản lý lịch sử."
+  - id: ex19-25
+    topic: kafka
+    level: basic
+    type: single
+    must_know: true
+    question: "Producer gửi message có key `user-7` nhiều lần. Các message đó đi vào đâu?"
+    options:
+      - "Một topic mới"
+      - "Mỗi lần một partition ngẫu nhiên"
+      - "Tất cả partition"
+      - "Cùng một partition, nếu số partition không đổi"
+    answer: [D]
+    explanation: "Partition = hash(key) mod số partition."
+  - id: ex19-26
+    topic: elasticsearch
+    level: advanced
+    type: single
+    must_know: false
+    question: "Ghi log 50.000 document/giây làm cluster quá tải do refresh. Điều chỉnh hợp lý?"
+    options:
+      - "Gọi `_refresh` sau mỗi document"
+      - "Đặt `refresh_interval=1ms`"
+      - "Tăng `refresh_interval` (ví dụ 30s) và ghi bằng Bulk API"
+      - "Tăng replica lên 10"
+    answer: [C]
+    explanation: "Refresh ít hơn tạo ít segment nhỏ; khi nạp lớn có thể tạm đặt replica 0."
+  - id: ex19-27
+    topic: java
+    level: basic
+    type: single
+    must_know: false
+    question: "Đoạn `int x = 7 / 2;` cho `x` bằng bao nhiêu?"
+    options:
+      - "3.5"
+      - "Lỗi biên dịch"
+      - "3"
+      - "4"
+    answer: [C]
+    explanation: "Chia hai số nguyên cho kết quả nguyên, phần thập phân bị bỏ."
+  - id: ex19-28
+    topic: elasticsearch
+    level: basic
+    type: single
+    must_know: false
+    question: "Người dùng gõ \"Iphone\" nhưng dữ liệu là \"iPhone\". Thành phần nào giúp vẫn tìm thấy?"
+    options:
+      - "Shard replica"
+      - "Lowercase filter trong analyzer"
+      - "Snapshot"
+      - "Index alias"
+    answer: [B]
+    explanation: "Analyzer chuẩn hoá chữ hoa thường ở cả lúc index và lúc tìm."
+  - id: ex19-29
+    topic: security
+    level: intermediate
+    type: single
+    must_know: false
+    question: "API trả đơn hàng theo `/orders/{id}` mà không kiểm tra đơn có thuộc người gọi. Lỗ hổng gì?"
+    options:
+      - "CSRF"
+      - "XSS"
+      - "SQL injection"
+      - "IDOR / Broken Object Level Authorization"
+    answer: [D]
+    explanation: "Đứng đầu OWASP API Top 10; luôn kiểm tra quyền sở hữu tài nguyên."
+  - id: ex19-30
+    topic: database
+    level: basic
+    type: single
+    must_know: true
+    question: "Truy vấn `SELECT name FROM users WHERE age > 18` trả về gì?"
+    options:
+      - "Mọi cột của mọi người dùng"
+      - "Cột `name` của các người dùng có tuổi lớn hơn 18"
+      - "Số người dùng trên 18 tuổi"
+      - "Xoá người dùng dưới 18 tuổi"
+    answer: [B]
+    explanation: "`WHERE` lọc dòng, danh sách sau `SELECT` chọn cột."
+  - id: ex19-31
+    topic: redis
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Cần đếm số người dùng duy nhất truy cập trang mỗi ngày với sai số nhỏ, bộ nhớ cố định. Dùng gì?"
+    options:
+      - "HyperLogLog (`PFADD`, `PFCOUNT`)"
+      - "List lưu mọi ID"
+      - "Pub/Sub"
+      - "String nối ID"
+    answer: [A]
+    explanation: "HyperLogLog dùng khoảng 12 KB mỗi khoá, sai số khoảng 0,81%."
+  - id: ex19-32
+    topic: aws
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Ứng dụng web cần tự tăng số máy khi lưu lượng tăng vào giờ cao điểm. Kết hợp nào hợp lý?"
+    options:
+      - "Auto Scaling Group sau Application Load Balancer"
+      - "Một EC2 lớn duy nhất"
+      - "S3 static website cho backend Java"
+      - "Lambda ghi vào EBS"
+    answer: [A]
+    explanation: "ALB phân tải, ASG thêm bớt instance theo chỉ số."
+  - id: ex19-33
+    topic: system-design
+    level: advanced
+    type: single
+    must_know: false
+    question: "Thiết kế bảng xếp hạng trò chơi cho hàng triệu người, cập nhật liên tục. Lựa chọn lưu trữ hợp lý nhất?"
+    options:
+      - "File CSV"
+      - "Redis sorted set theo điểm"
+      - "Bảng SQL và `ORDER BY score` mỗi lần đọc"
+      - "Gửi email tổng hợp mỗi ngày"
+    answer: [B]
+    explanation: "`ZADD`/`ZREVRANGE`/`ZREVRANK` đều O(log n), phù hợp truy vấn thứ hạng."
+  - id: ex19-34
+    topic: kafka
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Consumer xử lý xong message rồi mới commit offset, nhưng chết ngay trước khi commit. Điều gì xảy ra?"
+    options:
+      - "Topic bị khoá"
+      - "Kafka tự commit hộ"
+      - "Message đó được xử lý lại sau khi khởi động (at-least-once)"
+      - "Message bị mất"
+    answer: [C]
+    explanation: "Xử lý cần idempotent để chịu được việc nhận lại."
+  - id: ex19-35
+    topic: redis
+    level: expert
+    type: multiple
+    must_know: false
+    question: "Chọn các nguyên nhân khiến độ trễ Redis tăng đột ngột."
+    options:
+      - "Fork khi tạo RDB hoặc rewrite AOF"
+      - "Dùng khoá có tiền tố namespace"
+      - "Lệnh O(N) trên tập lớn như `HGETALL` khoá khổng lồ"
+      - "Đặt TTL cho khoá"
+    answer: [A, C]
+    explanation: "Dùng `SLOWLOG` và `LATENCY DOCTOR` để chẩn đoán."
+  - id: ex19-36
+    topic: elasticsearch
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Cần đếm số sản phẩm theo từng thương hiệu để hiển thị bộ lọc. Dùng gì?"
+    options:
+      - "`terms` aggregation trên trường `brand.keyword`"
+      - "`match` query"
+      - "`refresh`"
+      - "`_bulk` API"
+    answer: [A]
+    explanation: "Facet thường dùng aggregation trên trường keyword."
+  - id: ex19-37
+    topic: spring
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Controller nhận `@Valid @RequestBody UserDto dto` và dữ liệu không hợp lệ. Mặc định Spring làm gì?"
+    options:
+      - "Ném `MethodArgumentNotValidException`, trả 400"
+      - "Bỏ qua lỗi và gọi phương thức"
+      - "Trả 500"
+      - "Ghi log rồi trả 200"
+    answer: [A]
+    explanation: "Có thể xử lý trong `@RestControllerAdvice` để trả danh sách lỗi theo trường."
+  - id: ex19-38
+    topic: system-design
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Dịch vụ A gọi B, B gọi C. C chậm khiến A cũng treo. Mẫu nào giúp A tự bảo vệ?"
+    options:
+      - "Gọi đồng bộ nhiều lần hơn"
+      - "Circuit breaker kèm timeout ở lời gọi sang B"
+      - "Singleton"
+      - "Tăng log"
+    answer: [B]
+    explanation: "Ngắt mạch khi lỗi vượt ngưỡng và trả fallback nhanh."
+  - id: ex19-39
+    topic: spring
+    level: expert
+    type: single
+    must_know: false
+    question: "Request chậm 30 giây làm cạn thread pool Tomcat trong ứng dụng Spring MVC. Biện pháp đúng hướng nhất?"
+    options:
+      - "Tắt timeout"
+      - "Đặt timeout cho lời gọi phía sau và cách ly bằng bulkhead/circuit breaker"
+      - "Tăng `server.tomcat.threads.max` lên 10.000"
+      - "Chuyển hết sang `@Async` không giới hạn"
+    answer: [B]
+    explanation: "Tăng luồng chỉ trì hoãn sự cố; cần giới hạn thời gian và cô lập phụ thuộc chậm."
+  - id: ex19-40
+    topic: aws
+    level: advanced
+    type: single
+    must_know: false
+    question: "Lambda xử lý message SQS lỗi liên tục với một message xấu. Cách tránh chặn hàng đợi?"
+    options:
+      - "Xoá hàng đợi"
+      - "Cấu hình redrive policy chuyển sang DLQ sau số lần nhận tối đa"
+      - "Tăng timeout Lambda lên 15 phút"
+      - "Tắt Lambda"
+    answer: [B]
+    explanation: "Với batch, bật `ReportBatchItemFailures` để chỉ thử lại message lỗi."
+  - id: ex19-41
+    topic: system-design
+    level: expert
+    type: multiple
+    must_know: false
+    question: "Chọn các thách thức khi tách monolith thành microservice."
+    options:
+      - "Mọi dịch vụ phải viết cùng ngôn ngữ"
+      - "Gỡ lỗi và theo dõi request qua nhiều dịch vụ"
+      - "Giao dịch trải nhiều dịch vụ cần saga hoặc nhất quán cuối cùng"
+      - "Không thể dùng HTTP"
+    answer: [B, C]
+    explanation: "Thêm độ trễ mạng, vận hành phức tạp, cần tracing và quản lý hợp đồng API."
+  - id: ex19-42
+    topic: solid-clean
+    level: basic
+    type: single
+    must_know: false
+    question: "Lớp `ReportService` vừa truy vấn database, vừa tính toán, vừa tạo PDF và gửi email. Vi phạm nguyên lý nào rõ nhất?"
+    options:
+      - "Single Responsibility"
+      - "Interface Segregation"
+      - "Liskov Substitution"
+      - "YAGNI"
+    answer: [A]
+    explanation: "Mỗi trách nhiệm nên tách thành thành phần riêng."
+  - id: ex19-43
+    topic: kafka
+    level: expert
+    type: single
+    must_know: false
+    question: "Sau khi tăng partition từ 6 lên 12, đơn hàng của cùng khách bị xử lý sai thứ tự. Vì sao?"
+    options:
+      - "Broker đổi thuật toán nén"
+      - "Kafka xoá offset cũ"
+      - "Hàm băm key cho ra partition mới cho một số key nên message cũ và mới nằm khác partition"
+      - "Consumer group bị xoá"
+    answer: [C]
+    explanation: "Nên dự trù đủ partition từ đầu hoặc chuyển dữ liệu sang topic mới có kế hoạch."
+  - id: ex19-44
+    topic: redis
+    level: advanced
+    type: single
+    must_know: false
+    question: "Khoá phân tán Redis được xoá bằng `DEL` mà không kiểm tra chủ sở hữu. Rủi ro gì?"
+    options:
+      - "Dữ liệu bị mã hoá"
+      - "Tiến trình chậm có thể xoá khoá mà tiến trình khác đã lấy sau khi khoá cũ hết hạn"
+      - "Redis sập"
+      - "Khoá không bao giờ được xoá"
+    answer: [B]
+    explanation: "Lưu token ngẫu nhiên làm giá trị và xoá bằng Lua chỉ khi giá trị khớp."
+  - id: ex19-45
+    topic: database
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Hai giao dịch cùng đọc số dư 100, mỗi bên trừ 30 rồi ghi lại. Kết quả cuối có thể là 70. Đây là hiện tượng gì?"
+    options:
+      - "Phantom read"
+      - "Lost update"
+      - "Deadlock"
+      - "Dirty read"
+    answer: [B]
+    explanation: "Khắc phục bằng `UPDATE ... SET balance = balance - 30`, khoá dòng hoặc optimistic locking."
+  - id: ex19-46
+    topic: ai
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Câu trả lời RAG sai vì tài liệu đúng không nằm trong top-k truy hồi. Nên cải thiện bước nào trước?"
+    options:
+      - "Đổi font giao diện"
+      - "Rút ngắn câu hỏi người dùng"
+      - "Truy hồi: chunking, embedding, hybrid search, tăng k rồi re-rank"
+      - "Tăng temperature"
+    answer: [C]
+    explanation: "Mô hình không thể trả lời đúng điều không có trong ngữ cảnh."
+  - id: ex19-47
+    topic: spring
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Hai bean cùng kiểu `PaymentGateway` và nơi tiêm không chỉ rõ. Khởi động sẽ thế nào?"
+    options:
+      - "Spring chọn ngẫu nhiên một bean"
+      - "Spring tiêm cả hai vào một biến"
+      - "Spring tiêm bean tạo sau"
+      - "Lỗi `NoUniqueBeanDefinitionException` trừ khi có `@Primary` hoặc `@Qualifier`"
+    answer: [D]
+    explanation: "Cũng có thể tiêm `List<PaymentGateway>` để nhận tất cả."
+  - id: ex19-48
+    topic: ai
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các dấu hiệu agent đang rơi vào vòng lặp không hiệu quả."
+    options:
+      - "Trả lời kèm trích dẫn nguồn"
+      - "Số bước tăng mà không có thông tin mới"
+      - "Kết thúc sau một lời gọi tool thành công"
+      - "Gọi cùng một tool với cùng tham số nhiều lần"
+    answer: [B, D]
+    explanation: "Cần phát hiện lặp, giới hạn bước và cho agent cách thoát hoặc hỏi người dùng."
+  - id: ex19-49
+    topic: java
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Một lớp ghi đè `equals` nhưng quên `hashCode`, rồi dùng làm khoá `HashMap`. Hiện tượng gì xảy ra?"
+    options:
+      - "Ném lỗi biên dịch"
+      - "Chạy chậm nhưng kết quả luôn đúng"
+      - "`HashMap` tự sinh `hashCode` đúng"
+      - "Hai đối tượng bằng nhau có thể nằm ở bucket khác nhau nên `get` không tìm thấy"
+    answer: [D]
+    explanation: "Vi phạm hợp đồng: bằng nhau thì `hashCode` phải bằng nhau."
+  - id: ex19-50
+    topic: design-pattern
+    level: advanced
+    type: single
+    must_know: false
+    question: "Trình soạn thảo cần chức năng Undo nhiều bước. Kết hợp mẫu nào phổ biến?"
+    options:
+      - "Singleton và Facade"
+      - "Flyweight và Proxy"
+      - "Command lưu thao tác và Memento lưu trạng thái để khôi phục"
+      - "Adapter và Bridge"
+    answer: [C]
+    explanation: "Mỗi lệnh có `undo`, hoặc chụp trạng thái trước khi thực hiện."

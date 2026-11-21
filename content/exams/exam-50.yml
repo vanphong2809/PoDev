@@ -1,0 +1,654 @@
+id: exam-50
+title: "Đề thi tổng hợp số 50"
+description: "50 câu trắc nghiệm trộn nhiều chủ đề, gồm 5 câu chọn nhiều đáp án và 5 câu kiến thức nền tảng bắt buộc."
+questions:
+  - id: ex50-01
+    topic: ai
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các yếu tố ảnh hưởng chi phí gọi LLM."
+    options:
+      - "Màu giao diện ứng dụng"
+      - "Tên miền website"
+      - "Số token đầu ra"
+      - "Số token đầu vào"
+    answer: [C, D]
+    explanation: "Mô hình lớn hơn thường đắt hơn mỗi token."
+  - id: ex50-02
+    topic: system-design
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Thiết kế API thanh toán: client gửi lại request do timeout. Server cần gì?"
+    options:
+      - "Từ chối mọi request lặp"
+      - "Idempotency key để trả lại kết quả cũ thay vì trừ tiền lần hai"
+      - "Xử lý lại như request mới"
+      - "Trả lỗi 500"
+    answer: [B]
+    explanation: "Lưu khoá kèm kết quả trong thời hạn nhất định."
+  - id: ex50-03
+    topic: database
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên dùng giao dịch khi chèn đơn hàng và các dòng hàng?"
+    options:
+      - "Tránh đơn hàng tồn tại mà thiếu dòng hàng khi lỗi giữa chừng"
+      - "Để chèn nhanh hơn"
+      - "Vì SQL bắt buộc"
+      - "Không cần"
+    answer: [A]
+    explanation: "Atomicity bảo đảm toàn vẹn."
+  - id: ex50-04
+    topic: system-design
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao \"sticky routing\" theo user id hữu ích cho hệ thống có cache cục bộ?"
+    options:
+      - "Để bỏ load balancer"
+      - "Không có tác dụng"
+      - "Để mã hoá"
+      - "Request cùng người dùng tới cùng instance, tăng tỉ lệ trúng cache cục bộ"
+    answer: [D]
+    explanation: "Đổi lại phân tải kém đều hơn khi instance thay đổi."
+  - id: ex50-05
+    topic: aws
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên dùng \"least privilege\" cho IAM role của Lambda?"
+    options:
+      - "Vì bắt buộc"
+      - "Không cần"
+      - "Lambda chạy nhanh hơn"
+      - "Hàm bị khai thác chỉ làm được đúng việc cần thiết"
+    answer: [D]
+    explanation: "Mỗi hàm một role riêng với quyền tối thiểu."
+  - id: ex50-06
+    topic: spring
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao `@Async` với executor có hàng đợi không giới hạn có thể gây hết bộ nhớ?"
+    options:
+      - "Vì @Async đồng bộ"
+      - "Tác vụ tích tụ vô hạn khi xử lý chậm hơn tốc độ gửi"
+      - "Executor không tạo luồng"
+      - "Không vấn đề"
+    answer: [B]
+    explanation: "Đặt `queueCapacity` và chính sách từ chối."
+  - id: ex50-07
+    topic: elasticsearch
+    level: basic
+    type: single
+    must_know: false
+    question: "Elasticsearch thuộc loại cơ sở dữ liệu nào?"
+    options:
+      - "Cache key-value"
+      - "Công cụ tìm kiếm và phân tích phân tán dạng document"
+      - "Hàng đợi"
+      - "Cơ sở dữ liệu quan hệ"
+    answer: [B]
+    explanation: "Xây trên Apache Lucene."
+  - id: ex50-08
+    topic: solid-clean
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên tách lớp cấu hình (config) khỏi lớp nghiệp vụ?"
+    options:
+      - "Nghiệp vụ không phụ thuộc cách đọc cấu hình, dễ test với giá trị khác"
+      - "Vì Spring bắt buộc"
+      - "Không cần"
+      - "Để có nhiều file"
+    answer: [A]
+    explanation: "Tiêm giá trị đã đọc vào nghiệp vụ."
+  - id: ex50-09
+    topic: devops
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên giới hạn quyền ghi trực tiếp lên cluster production?"
+    options:
+      - "Vì Kubernetes bắt buộc"
+      - "Mọi thay đổi đi qua pipeline có review và audit, giảm sai sót"
+      - "Không cần"
+      - "Để không ai triển khai được"
+    answer: [B]
+    explanation: "GitOps hoặc pipeline là đường thay đổi chính."
+  - id: ex50-10
+    topic: java
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao dùng `ConcurrentHashMap.get` rồi `put` để cập nhật bộ đếm vẫn có race condition?"
+    options:
+      - "`get` không an toàn luồng"
+      - "`put` không chạy"
+      - "Không có race"
+      - "Hai thao tác riêng không nguyên tử; luồng khác có thể chen giữa"
+    answer: [D]
+    explanation: "Dùng `merge`, `compute` hoặc `LongAdder`."
+  - id: ex50-11
+    topic: java
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`List<String> a = List.of(\"x\"); a.add(\"y\");` dẫn tới gì?"
+    options:
+      - "Ném `UnsupportedOperationException`"
+      - "Thêm thành công"
+      - "Trả false"
+      - "Lỗi biên dịch"
+    answer: [A]
+    explanation: "`List.of` tạo danh sách bất biến."
+  - id: ex50-12
+    topic: security
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao cần giới hạn quyền của service account Kubernetes?"
+    options:
+      - "Pod bị chiếm có thể dùng token service account để thao tác cluster"
+      - "Để pod nhanh"
+      - "Vì bắt buộc"
+      - "Không cần"
+    answer: [A]
+    explanation: "Tắt automount khi không dùng và RBAC tối thiểu."
+  - id: ex50-13
+    topic: database
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Bảng `products` cần lọc theo `category_id` thường xuyên. Việc nên làm?"
+    options:
+      - "Đổi kiểu sang TEXT"
+      - "Tạo chỉ mục trên `category_id`"
+      - "Xoá khoá chính"
+      - "Tách thành 100 bảng"
+    answer: [B]
+    explanation: "Đo bằng `EXPLAIN` trước và sau."
+  - id: ex50-14
+    topic: java
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao `Thread.onSpinWait()` hữu ích trong vòng lặp chờ bận ngắn?"
+    options:
+      - "Nhả khoá"
+      - "Dừng luồng vĩnh viễn"
+      - "Gợi ý CPU đang spin (lệnh PAUSE), giảm tiêu thụ năng lượng và tranh chấp"
+      - "Gọi GC"
+    answer: [C]
+    explanation: "Chỉ dùng cho chờ rất ngắn."
+  - id: ex50-15
+    topic: aws
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các cách giảm chi phí lưu trữ S3."
+    options:
+      - "Xoá phiên bản cũ không cần thiết"
+      - "Bật replication sang mọi region"
+      - "Lưu nhiều bản trùng trong cùng bucket"
+      - "Lifecycle chuyển sang lớp rẻ hơn (IA, Glacier)"
+    answer: [A, D]
+    explanation: "S3 Intelligent-Tiering tự chuyển lớp theo truy cập."
+  - id: ex50-16
+    topic: design-pattern
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao \"Sidecar\" phù hợp để thêm mTLS cho dịch vụ viết bằng nhiều ngôn ngữ?"
+    options:
+      - "Để viết lại mọi dịch vụ"
+      - "Tách tính năng mạng khỏi mã ứng dụng, dùng chung một cài đặt cho mọi ngôn ngữ"
+      - "Vì nhanh hơn trong mọi trường hợp"
+      - "Không phù hợp"
+    answer: [B]
+    explanation: "Service mesh triển khai sidecar proxy."
+  - id: ex50-17
+    topic: java
+    level: basic
+    type: single
+    must_know: true
+    question: "Garbage Collector trong Java làm gì?"
+    options:
+      - "Tự động thu hồi bộ nhớ của đối tượng không còn được tham chiếu"
+      - "Dọn log"
+      - "Xoá file rác trên đĩa"
+      - "Biên dịch mã"
+    answer: [A]
+    explanation: "Lập trình viên không giải phóng bộ nhớ thủ công."
+  - id: ex50-18
+    topic: solid-clean
+    level: basic
+    type: single
+    must_know: false
+    question: "Vì sao nên giữ hàm không có tác dụng phụ khi có thể?"
+    options:
+      - "Vì Java bắt buộc"
+      - "Chạy nhanh hơn"
+      - "Dễ hiểu, dễ test và an toàn khi gọi lại"
+      - "Không quan trọng"
+    answer: [C]
+    explanation: "Hàm thuần cùng đầu vào luôn cho cùng đầu ra."
+  - id: ex50-19
+    topic: redis
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao \"Redis on Flash\"/tiering không thay đổi bản chất mô hình đơn luồng thực thi lệnh?"
+    options:
+      - "Không tồn tại"
+      - "Chỉ thay đổi nơi lưu giá trị lạnh; lệnh vẫn xử lý tuần tự nên lệnh chậm vẫn chặn"
+      - "Redis thành đa luồng hoàn toàn"
+      - "Vì Flash đa luồng"
+    answer: [B]
+    explanation: "Thiết kế lệnh nhanh vẫn quan trọng."
+  - id: ex50-20
+    topic: redis
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao Redis thích hợp lưu giỏ hàng tạm thời của khách chưa đăng nhập?"
+    options:
+      - "Lưu vĩnh viễn rẻ"
+      - "Không phù hợp"
+      - "Vì hỗ trợ SQL"
+      - "Truy cập nhanh theo session id, có TTL tự dọn giỏ bỏ dở"
+    answer: [D]
+    explanation: "Gộp vào tài khoản khi khách đăng nhập."
+  - id: ex50-21
+    topic: design-pattern
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các ví dụ mẫu Factory trong Java chuẩn."
+    options:
+      - "`Calendar.getInstance()`"
+      - "`StringBuilder.append`"
+      - "`Thread.sleep`"
+      - "`List.of(...)`"
+    answer: [A, D]
+    explanation: "Static factory method thay constructor có tên rõ ràng."
+  - id: ex50-22
+    topic: security
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao không nên đặt dữ liệu nhạy cảm vào `localStorage` của trình duyệt?"
+    options:
+      - "localStorage bị xoá mỗi giây"
+      - "localStorage không lưu chuỗi"
+      - "Không vấn đề"
+      - "Mọi script trên trang (kể cả do XSS) đều đọc được"
+    answer: [D]
+    explanation: "Token phiên nên ở cookie HttpOnly."
+  - id: ex50-23
+    topic: solid-clean
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao \"bounded context\" thường là ranh giới tốt để tách microservice?"
+    options:
+      - "Mô hình và ngôn ngữ nhất quán bên trong, giao tiếp rõ ràng qua ranh giới"
+      - "Vì mỗi bảng một dịch vụ"
+      - "Không liên quan"
+      - "Để có nhiều dịch vụ nhất"
+    answer: [A]
+    explanation: "Tách theo bảng dẫn tới dịch vụ phụ thuộc chặt."
+  - id: ex50-24
+    topic: database
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao \"cascade delete\" trên bảng lớn có thể gây sự cố hiệu năng?"
+    options:
+      - "Không xoá được"
+      - "Vì cascade chậm khi đọc"
+      - "Không ảnh hưởng"
+      - "Xoá một dòng cha có thể xoá dây chuyền hàng triệu dòng con trong một giao dịch"
+    answer: [D]
+    explanation: "Cân nhắc xoá theo lô hoặc xoá mềm."
+  - id: ex50-25
+    topic: redis
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao kết hợp Redis và database cho bộ đếm cần cơ chế đồng bộ định kỳ?"
+    options:
+      - "Redis có thể mất dữ liệu khi sập; database là nơi lưu bền vững"
+      - "Không cần"
+      - "Database đếm nhanh hơn"
+      - "Redis không đếm được"
+    answer: [A]
+    explanation: "Chấp nhận mất ít hoặc dùng persistence của Redis."
+  - id: ex50-26
+    topic: kafka
+    level: basic
+    type: single
+    must_know: false
+    question: "Topic Kafka có thể có nhiều consumer group cùng đọc không?"
+    options:
+      - "Chỉ hai nhóm"
+      - "Không, chỉ một nhóm"
+      - "Chỉ khi một partition"
+      - "Có, mỗi nhóm đọc độc lập toàn bộ dữ liệu"
+    answer: [D]
+    explanation: "Nhiều dịch vụ cùng xử lý một luồng sự kiện."
+  - id: ex50-27
+    topic: database
+    level: basic
+    type: single
+    must_know: true
+    question: "`SELECT COUNT(*) FROM orders WHERE status = 'PAID'` trả về gì?"
+    options:
+      - "Số đơn hàng có trạng thái PAID"
+      - "Tổng tiền đơn PAID"
+      - "Danh sách đơn PAID"
+      - "Đơn PAID mới nhất"
+    answer: [A]
+    explanation: "`COUNT(*)` đếm dòng thoả điều kiện."
+  - id: ex50-28
+    topic: security
+    level: basic
+    type: single
+    must_know: true
+    question: "Vì sao nên kiểm tra và làm sạch dữ liệu người dùng nhập?"
+    options:
+      - "Không cần"
+      - "Để tăng tốc"
+      - "Ngăn tấn công chèn mã (SQL injection, XSS) và dữ liệu sai"
+      - "Để giao diện đẹp"
+    answer: [C]
+    explanation: "Kiểm tra ở server, không chỉ ở client."
+  - id: ex50-29
+    topic: java
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`Objects.hash(a, b, c)` thường dùng để làm gì?"
+    options:
+      - "Cài `hashCode` gọn dựa trên nhiều trường"
+      - "Mã hoá mật khẩu"
+      - "Sắp xếp danh sách"
+      - "So sánh đối tượng"
+    answer: [A]
+    explanation: "Đồng bộ với các trường dùng trong `equals`."
+  - id: ex50-30
+    topic: ai
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên tách prompt thành mẫu (template) có biến thay vì ghép chuỗi tự do rải rác?"
+    options:
+      - "Vì API bắt buộc"
+      - "Quản lý, kiểm thử và thay đổi prompt tập trung, giảm lỗi chèn dữ liệu sai chỗ"
+      - "Để tốn token"
+      - "Không khác"
+    answer: [B]
+    explanation: "Lưu template kèm phiên bản."
+  - id: ex50-31
+    topic: spring
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`@JsonProperty(\"full_name\")` trên trường DTO có tác dụng gì?"
+    options:
+      - "Đổi tên trường JSON khi tuần tự hoá và đọc"
+      - "Ẩn trường"
+      - "Bắt buộc trường"
+      - "Đổi tên cột database"
+    answer: [A]
+    explanation: "Hoặc cấu hình naming strategy toàn cục snake_case."
+  - id: ex50-32
+    topic: elasticsearch
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các thao tác nên làm khi cluster ở trạng thái yellow trên môi trường một node."
+    options:
+      - "Đặt `number_of_replicas: 0` cho môi trường dev một node"
+      - "Tắt mọi shard"
+      - "Hiểu rằng replica không thể phân bổ trên cùng node với primary"
+      - "Xoá toàn bộ index"
+    answer: [A, C]
+    explanation: "Production nên có nhiều node để replica phân bổ được."
+  - id: ex50-33
+    topic: devops
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên có \"SLO dashboard\" công khai trong nhóm?"
+    options:
+      - "Mọi người thấy tình trạng độ tin cậy và ưu tiên công việc dựa trên dữ liệu"
+      - "Không cần"
+      - "Để tốn tài nguyên"
+      - "Vì bắt buộc"
+    answer: [A]
+    explanation: "Gắn với error budget policy."
+  - id: ex50-34
+    topic: spring
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên đặt `@Transactional` ở tầng service thay vì repository từng phương thức?"
+    options:
+      - "Repository không hỗ trợ giao dịch"
+      - "Để chậm hơn"
+      - "Không khác"
+      - "Một use case gồm nhiều thao tác cần cùng giao dịch"
+    answer: [D]
+    explanation: "Repository Spring Data đã có giao dịch mặc định cho từng phương thức."
+  - id: ex50-35
+    topic: kafka
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao việc \"đọc từ follower\" có thể trả dữ liệu cũ hơn leader một chút?"
+    options:
+      - "Vì nén"
+      - "Follower có dữ liệu riêng"
+      - "Không bao giờ cũ hơn"
+      - "Follower sao chép bất đồng bộ và chỉ phục vụ tới high watermark nó biết"
+    answer: [D]
+    explanation: "Đánh đổi lấy giảm chi phí mạng giữa AZ."
+  - id: ex50-36
+    topic: spring
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao test `@DataJpaTest` mặc định thay database bằng database nhúng có thể gây sai lệch?"
+    options:
+      - "Cú pháp và hành vi khác database thật; nên `@AutoConfigureTestDatabase(replace = NONE)` với Testcontainers"
+      - "Test nhanh hơn nên tốt"
+      - "Test không chạy"
+      - "Không sai lệch"
+    answer: [A]
+    explanation: "Đặc biệt với kiểu jsonb, hàm riêng PostgreSQL."
+  - id: ex50-37
+    topic: design-pattern
+    level: basic
+    type: single
+    must_know: false
+    question: "Vì sao mẫu Observer phổ biến trong giao diện người dùng?"
+    options:
+      - "Để tạo đối tượng"
+      - "Thành phần giao diện tự cập nhật khi dữ liệu thay đổi"
+      - "Để sao chép"
+      - "Để kết nối database"
+    answer: [B]
+    explanation: "Nền tảng của data binding, reactive UI."
+  - id: ex50-38
+    topic: aws
+    level: basic
+    type: single
+    must_know: false
+    question: "AWS CloudTrail ghi lại gì?"
+    options:
+      - "Log ứng dụng của bạn"
+      - "Hoá đơn"
+      - "Lời gọi API và hoạt động trên tài khoản AWS"
+      - "Lưu lượng mạng"
+    answer: [C]
+    explanation: "Phục vụ kiểm toán bảo mật."
+  - id: ex50-39
+    topic: database
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao planner có thể chọn kế hoạch tệ với truy vấn có tham số (generic plan) trong prepared statement?"
+    options:
+      - "Vì thiếu bộ nhớ"
+      - "Kế hoạch chung không tính phân bố giá trị cụ thể, tệ với giá trị lệch"
+      - "Không bao giờ xảy ra"
+      - "Prepared statement không có kế hoạch"
+    answer: [B]
+    explanation: "PostgreSQL có `plan_cache_mode` để điều chỉnh."
+  - id: ex50-40
+    topic: kafka
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các cấu hình liên quan tới độ bền dữ liệu ghi."
+    options:
+      - "`max.poll.records`"
+      - "`min.insync.replicas`"
+      - "`fetch.min.bytes`"
+      - "`acks`"
+    answer: [B, D]
+    explanation: "`replication.factor` cũng quyết định độ bền."
+  - id: ex50-41
+    topic: ai
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao MCP giúp giảm công tích hợp khi có nhiều ứng dụng AI và nhiều công cụ?"
+    options:
+      - "Không giảm"
+      - "Vì MCP là database"
+      - "Chuẩn hoá giao thức: mỗi công cụ viết một server, mỗi ứng dụng một client, thay vì tích hợp từng cặp"
+      - "Vì MCP huấn luyện mô hình"
+    answer: [C]
+    explanation: "Biến bài toán N×M thành N+M."
+  - id: ex50-42
+    topic: spring
+    level: basic
+    type: single
+    must_know: true
+    question: "Spring Data JPA giúp gì?"
+    options:
+      - "Tự sinh cài đặt repository từ interface, giảm mã truy cập dữ liệu lặp lại"
+      - "Thay thế database"
+      - "Quản lý Git"
+      - "Tạo giao diện web"
+    answer: [A]
+    explanation: "Dựa trên JPA/Hibernate bên dưới."
+  - id: ex50-43
+    topic: kafka
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao sự kiện nên chứa id duy nhất (event id)?"
+    options:
+      - "Không cần"
+      - "Để tăng partition"
+      - "Kafka bắt buộc"
+      - "Cho phép consumer khử trùng khi nhận lại và truy vết"
+    answer: [D]
+    explanation: "Kết hợp bảng \"đã xử lý\" hoặc ràng buộc unique."
+  - id: ex50-44
+    topic: security
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao nên phân tích \"attack surface\" khi thêm tính năng mới?"
+    options:
+      - "Vì luật bắt buộc"
+      - "Để chậm phát hành"
+      - "Không cần"
+      - "Mỗi endpoint, tham số, tích hợp mới là đường tấn công tiềm năng cần đánh giá"
+    answer: [D]
+    explanation: "Threat modeling (STRIDE) giúp hệ thống hoá."
+  - id: ex50-45
+    topic: devops
+    level: basic
+    type: single
+    must_know: false
+    question: "Vì sao nên chạy test tự động trước khi merge?"
+    options:
+      - "Phát hiện lỗi trước khi vào nhánh chính"
+      - "Vì Git bắt buộc"
+      - "Không cần"
+      - "Để merge chậm hơn"
+    answer: [A]
+    explanation: "CI chạy test trên mỗi pull request."
+  - id: ex50-46
+    topic: system-design
+    level: basic
+    type: single
+    must_know: true
+    question: "Vì sao hệ thống nên ghi log tập trung thay vì log riêng trên từng máy?"
+    options:
+      - "Không cần"
+      - "Để log nhỏ hơn"
+      - "Vì máy không lưu log được"
+      - "Dễ tìm kiếm và liên kết sự kiện khi có nhiều máy và máy bị thay thế"
+    answer: [D]
+    explanation: "Ví dụ ELK, Loki, CloudWatch Logs."
+  - id: ex50-47
+    topic: elasticsearch
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên dùng `search_after` kèm trường sắp xếp duy nhất (tiebreaker)?"
+    options:
+      - "Để tăng điểm"
+      - "Vì bắt buộc"
+      - "Tránh bỏ sót hoặc lặp document có cùng giá trị sắp xếp giữa các trang"
+      - "Không cần"
+    answer: [C]
+    explanation: "Thường thêm `_shard_doc` hoặc id làm tiebreaker."
+  - id: ex50-48
+    topic: redis
+    level: basic
+    type: single
+    must_know: false
+    question: "`DEL a b c` trả về gì?"
+    options:
+      - "Giá trị các khoá"
+      - "Số khoá thực sự bị xoá"
+      - "OK"
+      - "Luôn trả 3"
+    answer: [B]
+    explanation: "Khoá không tồn tại không được tính."
+  - id: ex50-49
+    topic: system-design
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao cần \"dead letter queue\" trong hệ thống xử lý bất đồng bộ?"
+    options:
+      - "Để lưu message thành công"
+      - "Để tăng tốc"
+      - "Không cần"
+      - "Cô lập message lỗi lặp lại để không chặn hàng đợi và cho phép điều tra"
+    answer: [D]
+    explanation: "Giám sát kích thước DLQ để phát hiện lỗi."
+  - id: ex50-50
+    topic: ai
+    level: basic
+    type: single
+    must_know: false
+    question: "Ứng dụng nào sau đây là ví dụ của RAG?"
+    options:
+      - "Chatbot trả lời câu hỏi chính sách công ty dựa trên tài liệu nội bộ được truy hồi"
+      - "Trình soạn văn bản không có AI"
+      - "Máy tính cầm tay"
+      - "Bộ đếm lượt truy cập"
+    answer: [A]
+    explanation: "RAG gắn câu trả lời với tài liệu."

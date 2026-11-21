@@ -1,0 +1,855 @@
+topic: system-design
+quizzes:
+  # ============================================================ CƠ BẢN (14)
+  - id: qz-system-design-01
+    type: single
+    subtopic: "Scaling"
+    level: basic
+    tags: [horizontal-scaling, vertical-scaling, scalability]
+    question: |
+      Scale ngang (horizontal scaling) nghĩa là gì?
+    options:
+      - "Nâng cấp một máy lên CPU và RAM lớn hơn"
+      - "Thêm nhiều máy hoặc instance chạy song song, thường đặt sau load balancer, để chia tải"
+      - "Giảm số lượng request bằng cách chặn bớt người dùng"
+      - "Chuyển toàn bộ code sang một ngôn ngữ nhanh hơn"
+    answer: [B]
+    explanation: |
+      **Scale dọc** (vertical) làm một máy mạnh hơn: đơn giản nhưng có trần phần cứng và là điểm lỗi đơn. **Scale ngang** thêm nhiều instance: gần như không có trần, chịu lỗi tốt hơn, nhưng đòi hỏi service **stateless** (hoặc dữ liệu được chia sẻ ngoài instance) và load balancer phân phối traffic.
+    article: art-system-design-scaling-basics
+
+  - id: qz-system-design-02
+    type: single
+    subtopic: "Scaling"
+    level: basic
+    tags: [stateless, session, scalability]
+    question: |
+      Vì sao service nên **stateless** để scale ngang dễ dàng?
+    options:
+      - "Vì stateless không cần load balancer"
+      - "Vì stateless nghĩa là không dùng database"
+      - "Vì stateless làm request nhanh hơn gấp đôi"
+      - "Vì bất kỳ instance nào cũng xử lý được bất kỳ request nào, nên thêm hoặc bớt instance tự do; trạng thái được lưu ngoài (database, Redis)"
+    answer: [D]
+    explanation: |
+      Nếu instance giữ trạng thái người dùng trong bộ nhớ (session), request tiếp theo phải về đúng instance đó (sticky session) và mất dữ liệu khi instance chết hay bị thay. Đưa trạng thái ra kho dùng chung hoặc vào token giúp mọi instance ngang hàng nhau, nên autoscaling và deploy cuốn chiếu dễ dàng.
+    article: art-system-design-scaling-basics
+
+  - id: qz-system-design-03
+    type: multiple
+    subtopic: "Scaling"
+    level: basic
+    tags: [load-balancer, l4, l7, health-check]
+    question: |
+      Phát biểu nào sau đây về load balancer là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Health check chỉ chạy một lần lúc khởi động, sau đó không cần kiểm tra nữa"
+      - "L4 chuyển tiếp traffic theo địa chỉ IP và cổng, không đọc nội dung HTTP"
+      - "L4 có thể định tuyến theo đường dẫn URL của request HTTP"
+      - "L7 có thể định tuyến theo đường dẫn URL, header hoặc cookie"
+    answer: [B, D]
+    explanation: |
+      L4 hoạt động ở tầng giao vận (nhanh, đơn giản), L7 hiểu giao thức ứng dụng nên định tuyến theo nội dung, kết thúc TLS, cache, ghi log chi tiết. Health check phải chạy **liên tục** để loại instance lỗi khỏi pool và đưa trở lại khi đã khoẻ.
+    article: art-system-design-scaling-basics
+
+  - id: qz-system-design-04
+    type: single
+    subtopic: "Nguyên lý nền"
+    level: basic
+    tags: [availability, sla, downtime]
+    question: |
+      Một dịch vụ cam kết availability 99,9% thì tổng thời gian ngừng hoạt động cho phép trong một năm xấp xỉ bao nhiêu?
+    options:
+      - "Khoảng 8 giờ 46 phút"
+      - "Khoảng 52 phút"
+      - "Khoảng 3,65 ngày"
+      - "Khoảng 5 phút"
+    answer: [A]
+    explanation: |
+      Một năm có khoảng 8.760 giờ; 0,1% là **khoảng 8,76 giờ** (xấp xỉ 43 phút mỗi tháng). Mỗi thêm một số 9 giảm thời gian cho phép khoảng 10 lần: 99,99% còn khoảng 52 phút mỗi năm, 99,999% khoảng 5 phút, và chi phí đạt được tăng rất nhanh.
+    article: art-system-design-fundamentals
+
+  - id: qz-system-design-05
+    type: single
+    subtopic: "Nguyên lý nền"
+    level: basic
+    tags: [latency, throughput, performance]
+    question: |
+      Latency và throughput khác nhau thế nào?
+    options:
+      - "Hai khái niệm hoàn toàn giống nhau"
+      - "Latency là số request mỗi giây; throughput là thời gian xử lý một request"
+      - "Latency là thời gian để xử lý một request; throughput là số request xử lý được trong một đơn vị thời gian"
+      - "Latency chỉ đo ở database còn throughput chỉ đo ở mạng"
+    answer: [C]
+    explanation: |
+      Hệ thống có thể throughput cao nhưng latency cao (xử lý lô lớn) hoặc ngược lại. Khi đo latency nên dùng phân vị (p95, p99) thay vì trung bình vì độ trễ đuôi (tail latency) mới ảnh hưởng người dùng và bị khuếch đại khi một request gọi nhiều dịch vụ.
+    article: art-system-design-fundamentals
+
+  - id: qz-system-design-06
+    type: single
+    subtopic: "Nguyên lý nền"
+    level: basic
+    tags: [capacity-estimation, qps, back-of-envelope]
+    question: |
+      Hệ thống nhận 10 triệu request mỗi ngày. Trung bình mỗi giây xấp xỉ bao nhiêu request?
+    options:
+      - "Khoảng 116 request/giây"
+      - "Khoảng 12 request/giây"
+      - "Khoảng 1.160 request/giây"
+      - "Khoảng 11.600 request/giây"
+    answer: [B]
+    explanation: |
+      Một ngày có 86.400 giây: 10.000.000 / 86.400 ≈ **116 request/giây** trung bình. Lưu lượng thật không đều nên cần nhân hệ số đỉnh (thường 2 đến 10 lần), tức khoảng vài trăm đến vài nghìn request/giây ở đỉnh. Ước lượng nhanh như vậy giúp biết cần một máy hay cả cụm.
+    article: art-system-design-fundamentals
+
+  - id: qz-system-design-07
+    type: single
+    subtopic: "Caching"
+    level: basic
+    tags: [cache-aside, lazy-loading, cache]
+    question: |
+      Cache-aside (lazy loading) hoạt động thế nào?
+    options:
+      - "Cache luôn được nạp đầy toàn bộ dữ liệu từ lúc khởi động"
+      - "Cache tự đọc và ghi database thay ứng dụng ở mọi thao tác"
+      - "Ứng dụng ghi vào cache rồi bỏ database"
+      - "Ứng dụng đọc cache trước; nếu miss thì đọc database, ghi kết quả vào cache rồi trả về"
+    answer: [D]
+    explanation: |
+      Với cache-aside, **ứng dụng** điều khiển cache: hit thì trả ngay, miss thì tải từ nguồn rồi nạp cache. Ưu điểm: chỉ cache dữ liệu thực sự được đọc, cache hỏng thì hệ thống vẫn chạy (chậm hơn). Nhược điểm: lần đọc đầu chậm, và cần xử lý hết hiệu lực khi dữ liệu đổi.
+    article: art-system-design-caching
+
+  - id: qz-system-design-08
+    type: multiple
+    subtopic: "Caching"
+    level: basic
+    tags: [cache-invalidation, ttl, consistency]
+    question: |
+      Phát biểu nào sau đây về làm mất hiệu lực cache (invalidation) là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Cache hiệu quả nhất với dữ liệu thay đổi từng giây và hiếm khi được đọc"
+      - "Khi ghi dữ liệu, thường cập nhật database trước rồi mới xoá cache"
+      - "TTL giới hạn khoảng thời gian dữ liệu cũ có thể tồn tại trong cache"
+      - "Xoá cache trước rồi mới ghi database luôn an toàn tuyệt đối"
+    answer: [B, C]
+    explanation: |
+      Cập nhật DB trước, xoá cache sau giảm cửa sổ để dữ liệu cũ bị nạp lại; xoá trước thì một request đọc xen vào có thể nạp bản cũ vào cache ngay sau đó. Cache chỉ có lợi khi dữ liệu được **đọc nhiều so với ghi**; dữ liệu đổi liên tục và ít đọc chỉ tạo thêm độ phức tạp.
+    article: art-system-design-caching
+
+  - id: qz-system-design-09
+    type: single
+    subtopic: "Caching"
+    level: basic
+    tags: [cdn, static-content, edge]
+    question: |
+      CDN phù hợp nhất để phân phối loại nội dung nào?
+    options:
+      - "Nội dung tĩnh hoặc ít thay đổi như ảnh, JS/CSS, video từ máy chủ gần người dùng (edge)"
+      - "Giao dịch chuyển tiền thời gian thực"
+      - "Dữ liệu cá nhân riêng tư của từng người dùng thay đổi liên tục"
+      - "Kết quả truy vấn database cần nhất quán mạnh"
+    answer: [A]
+    explanation: |
+      CDN lưu bản sao tại các điểm hiện diện gần người dùng nên giảm độ trễ và giảm tải cho server gốc. Nội dung cá nhân hoá hoặc cần chính xác tức thời không hợp cache công khai; nếu cần, dùng `Cache-Control: private/no-store`. Có thể cache API công khai ngắn hạn (danh mục sản phẩm) ở CDN.
+    article: art-system-design-caching
+
+  - id: qz-system-design-10
+    type: single
+    subtopic: "Giao tiếp"
+    level: basic
+    tags: [timeout, network-call, resource-exhaustion]
+    question: |
+      Vì sao mọi lời gọi qua mạng phải có timeout?
+    options:
+      - "Vì mạng không bao giờ lỗi nên timeout chỉ để trang trí"
+      - "Vì timeout làm lời gọi nhanh hơn"
+      - "Không có timeout thì khi đối tác chậm hoặc treo, thread và connection của bạn bị giữ vô hạn, tài nguyên cạn dần và lỗi lan sang cả hệ thống"
+      - "Vì timeout thay thế được retry và circuit breaker"
+    answer: [C]
+    explanation: |
+      Mạng có thể mất gói, đối tác có thể treo; không có timeout, thread chờ vô hạn và cuối cùng cạn thread pool hoặc connection pool (lỗi dây chuyền). Đặt timeout kết nối và timeout đọc riêng, chọn theo phân vị p99 của đối tác cộng biên, và đảm bảo timeout phía gọi nhỏ hơn timeout của người gọi mình (deadline lan truyền).
+    article: art-system-design-communication
+
+  - id: qz-system-design-11
+    type: single
+    subtopic: "Giao tiếp"
+    level: basic
+    tags: [async, queue, decoupling]
+    question: |
+      Khi nào nên chọn giao tiếp bất đồng bộ qua hàng đợi thay vì gọi đồng bộ?
+    options:
+      - "Khi cần trả kết quả cho người dùng trong cùng request"
+      - "Khi tác vụ không cần kết quả ngay (gửi email, xuất báo cáo), cần chịu tải đột biến hoặc muốn tách rời các dịch vụ"
+      - "Khi muốn giảm số lượng dịch vụ xuống còn một"
+      - "Khi không có mạng"
+    answer: [B]
+    explanation: |
+      Hàng đợi **tách thời gian và độ khả dụng**: producer không cần consumer đang chạy, tải đột biến được hấp thụ trong hàng đợi. Đổi lại: độ trễ kết quả, độ phức tạp (thứ tự, giao trùng, theo dõi) và nhất quán cuối cùng. Cần kết quả tức thì cho người dùng thì vẫn gọi đồng bộ.
+    article: art-system-design-communication
+
+  - id: qz-system-design-12
+    type: multiple
+    subtopic: "Scaling"
+    level: basic
+    tags: [session, sticky-session, jwt, stateless]
+    question: |
+      Phát biểu nào sau đây về quản lý phiên (session) khi scale ngang là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Lưu session trong bộ nhớ riêng của từng instance cản trở việc scale ngang"
+      - "Dùng biến `static` để chia sẻ session giữa các instance chạy ở các máy khác nhau"
+      - "Lưu session ở kho dùng chung (Redis, database) giúp các instance ngang hàng nhau"
+      - "Sticky session loại bỏ hoàn toàn vấn đề mất phiên khi instance chết"
+    answer: [A, C]
+    explanation: |
+      Biến `static` chỉ chia sẻ trong một tiến trình, không qua được máy khác. Sticky session ghim người dùng vào một instance nên khi instance đó chết hoặc bị thay, phiên mất. Giải pháp đúng: kho session dùng chung hoặc token tự mang thông tin (JWT) để không cần giữ session ở server.
+    article: art-system-design-scaling-basics
+
+  - id: qz-system-design-13
+    type: single
+    subtopic: "Nguyên lý nền"
+    level: basic
+    tags: [spof, redundancy, availability]
+    question: |
+      Single point of failure (SPOF) là gì?
+    options:
+      - "Một đoạn code không có test"
+      - "Một lỗi chỉ xảy ra đúng một lần"
+      - "Một server có hiệu năng cao nhất"
+      - "Một thành phần mà khi hỏng sẽ làm cả hệ thống ngừng hoạt động; giải quyết bằng dư thừa (nhiều bản sao)"
+    answer: [D]
+    explanation: |
+      Ví dụ database đơn lẻ, một load balancer duy nhất, một vùng sẵn sàng (AZ). Cách loại bỏ: nhân bản có failover tự động (replica, nhiều instance, nhiều AZ). Cũng cần kiểm tra các SPOF "ẩn" như DNS, chứng chỉ, một tài khoản cloud, hoặc một người nắm thông tin duy nhất.
+    article: art-system-design-fundamentals
+
+  - id: qz-system-design-14
+    type: multiple
+    subtopic: "Caching"
+    level: basic
+    tags: [cache-layers, browser-cache, consistency]
+    question: |
+      Phát biểu nào sau đây về cache là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Cache giúp giảm tải cho database và giảm độ trễ"
+      - "Dữ liệu trong cache luôn khớp 100% với database tại mọi thời điểm"
+      - "Cache có thể đặt ở nhiều tầng: trình duyệt, CDN, ứng dụng, database"
+      - "Càng nhiều tầng cache thì càng dễ giữ dữ liệu nhất quán"
+    answer: [A, C]
+    explanation: |
+      Mỗi tầng cache thêm một nơi có thể chứa dữ liệu cũ, nên **càng nhiều tầng càng khó nhất quán** (cần chính sách TTL và invalidation cho từng tầng). Cache luôn là bản sao có thể lỗi thời trong một khoảng; thiết kế phải chấp nhận hoặc kiểm soát độ cũ đó.
+    article: art-system-design-caching
+
+  # ====================================================== TRUNG CẤP (16)
+  - id: qz-system-design-15
+    type: single
+    subtopic: "Idempotency"
+    level: intermediate
+    tags: [idempotency-key, payment, retry]
+    question: |
+      Client gọi `POST /payments` bị timeout và retry. Cách nào tránh trừ tiền hai lần?
+    options:
+      - "Client gửi kèm idempotency key; server lưu kết quả theo key và trả lại kết quả cũ cho lần gọi lặp"
+      - "Server từ chối mọi lần gọi lặp bằng lỗi 500"
+      - "Không cho client retry"
+      - "Tăng timeout lên rất lớn"
+    answer: [A]
+    explanation: |
+      Idempotency key là định danh duy nhất của **ý định** thanh toán. Lần đầu server xử lý và lưu kết quả (cùng key); lần lặp trả đúng kết quả đã lưu thay vì xử lý lại. Nhờ vậy retry an toàn dù client không biết yêu cầu trước đã thành công hay chưa. Key cần có thời hạn lưu hợp lý.
+    article: art-system-design-idempotency
+
+  - id: qz-system-design-16
+    type: single
+    subtopic: "Idempotency"
+    level: intermediate
+    tags: [idempotency, unique-constraint, concurrency]
+    question: |
+      Hai request đồng thời mang cùng idempotency key tới hai instance khác nhau. Cách nào bảo đảm chỉ một request thực sự xử lý?
+    options:
+      - "Cho cả hai chạy rồi chọn kết quả sau"
+      - "Kiểm tra key bằng biến trong bộ nhớ của từng instance"
+      - "Chèn bản ghi key với ràng buộc duy nhất (unique constraint) trước khi xử lý; request thua cuộc nhận lỗi trùng và chờ hoặc trả kết quả của request thắng"
+      - "Dùng `Thread.sleep` ngẫu nhiên"
+    answer: [C]
+    explanation: |
+      Kiểm tra trong bộ nhớ từng instance không thấy nhau. Cần một điểm **tuần tự hoá dùng chung**: ràng buộc duy nhất trong database (hoặc khoá phân tán). Trạng thái của key nên có `IN_PROGRESS` / `DONE` để request đến sau biết nên chờ hay trả kết quả đã lưu.
+    article: art-system-design-idempotency
+
+  - id: qz-system-design-17
+    type: single
+    subtopic: "Message queue"
+    level: intermediate
+    tags: [at-least-once, duplicate-delivery, idempotent-consumer]
+    question: |
+      Hàng đợi giao tin nhắn theo cam kết at-least-once. Điều này đòi hỏi gì ở consumer?
+    options:
+      - "Consumer không cần quan tâm gì"
+      - "Consumer phải chịu được việc nhận trùng (idempotent), vì cùng một message có thể được giao nhiều lần"
+      - "Consumer phải xoá message trước khi xử lý"
+      - "Consumer chỉ được chạy một instance"
+    answer: [B]
+    explanation: |
+      At-least-once nghĩa là không mất message nhưng có thể **trùng** (consumer chết trước khi ack, ack bị mất, rebalance). Consumer phải xử lý lặp mà vẫn đúng: dùng khoá idempotency, bản ghi đã xử lý (message id), hoặc phép cập nhật có tính idempotent.
+    article: art-system-design-message-queues
+
+  - id: qz-system-design-18
+    type: single
+    subtopic: "Message queue"
+    level: intermediate
+    tags: [exactly-once, delivery-semantics, idempotency]
+    question: |
+      "Exactly-once" end-to-end trong thực tế thường đạt được bằng cách nào?
+    options:
+      - "Dùng UDP"
+      - "Tắt retry hoàn toàn"
+      - "Gửi mỗi message hai lần để chắc chắn"
+      - "Giao ít nhất một lần cộng với xử lý idempotent (hoặc giao dịch trong phạm vi hẹp như Kafka transaction), chứ không phải mạng tự không trùng"
+    answer: [D]
+    explanation: |
+      Trên mạng không đáng tin, không thể vừa tránh mất vừa tránh trùng chỉ bằng giao thức. "Exactly-once" là **hiệu ứng**: giao ít nhất một lần + loại trùng ở phía nhận. Kafka có exactly-once trong phạm vi đọc-xử lý-ghi giữa các topic Kafka; với hệ ngoài (database, HTTP), vẫn cần idempotency.
+    article: art-system-design-message-queues
+
+  - id: qz-system-design-19
+    type: single
+    subtopic: "Message queue"
+    level: intermediate
+    tags: [queue, pub-sub, competing-consumers]
+    question: |
+      Queue (point-to-point) khác pub/sub ở điểm nào?
+    options:
+      - "Queue: mỗi message chỉ do một consumer trong nhóm xử lý (chia việc); pub/sub: mỗi subscriber đều nhận một bản sao của message"
+      - "Queue gửi message cho mọi consumer; pub/sub chỉ cho một consumer"
+      - "Hai mô hình giống nhau hoàn toàn"
+      - "Pub/sub không cho phép nhiều subscriber"
+    answer: [A]
+    explanation: |
+      **Queue** dùng để phân phối công việc cho nhóm worker (competing consumers). **Pub/sub** dùng để phát một sự kiện tới nhiều bên quan tâm độc lập. Kafka kết hợp cả hai: mỗi consumer group nhận toàn bộ message (pub/sub giữa các group), trong group thì chia partition (queue).
+    article: art-system-design-message-queues
+
+  - id: qz-system-design-20
+    type: multiple
+    subtopic: "Message queue"
+    level: intermediate
+    tags: [ack, redelivery, dead-letter-queue, poison-message]
+    question: |
+      Phát biểu nào sau đây về ack, giao lại và dead letter queue là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Message độc (poison message) có thể chặn hàng đợi nếu retry vô hạn không có giới hạn"
+      - "Ack trước khi xử lý xong là cách an toàn nhất vì không bao giờ mất message"
+      - "Dead letter queue tự động xử lý lại message lỗi vô hạn lần cho tới khi thành công"
+      - "Message bị giao lại nếu consumer không ack trong thời hạn quy định"
+    answer: [A, D]
+    explanation: |
+      Ack **sau khi** xử lý xong để không mất việc nếu consumer chết. DLQ giữ các message lỗi vượt số lần thử để con người hoặc công cụ xử lý sau, không retry vô hạn. Một message luôn lỗi mà cứ retry sẽ chặn hàng đợi (nhất là khi cần giữ thứ tự), nên cần giới hạn số lần và đưa vào DLQ.
+    article: art-system-design-message-queues
+
+  - id: qz-system-design-21
+    type: single
+    subtopic: "Message queue"
+    level: intermediate
+    tags: [ordering, partition-key, kafka]
+    question: |
+      Cần xử lý các message của cùng một đơn hàng theo đúng thứ tự dù có nhiều consumer. Cách thiết kế phù hợp?
+    options:
+      - "Dùng đúng một partition cho toàn hệ thống mãi mãi"
+      - "Gửi mọi message vào các partition ngẫu nhiên"
+      - "Dùng id đơn hàng làm khoá phân vùng (partition key) để mọi message của đơn đó vào cùng một partition và do một consumer xử lý tuần tự"
+      - "Tắt ack"
+    answer: [C]
+    explanation: |
+      Thứ tự chỉ được đảm bảo **trong một partition**. Đặt cùng khoá (orderId) thì cùng partition, nên các sự kiện của một đơn giữ thứ tự mà các đơn khác nhau vẫn xử lý song song. Dùng một partition duy nhất giữ thứ tự toàn cục nhưng triệt tiêu khả năng scale.
+    article: art-system-design-message-queues
+
+  - id: qz-system-design-22
+    type: single
+    subtopic: "Resilience"
+    level: intermediate
+    tags: [retry-storm, backoff, jitter]
+    question: |
+      Vì sao retry không có backoff và jitter có thể làm sập một dịch vụ đang yếu?
+    options:
+      - "Vì retry làm tăng chất lượng mạng"
+      - "Mọi client cùng retry ngay hoặc đồng loạt tạo ra đợt tải gấp bội (retry storm) vào dịch vụ vốn đã quá tải, khiến nó không hồi phục được"
+      - "Vì retry luôn thành công"
+      - "Vì jitter làm mất message"
+    answer: [B]
+    explanation: |
+      Dịch vụ chậm khiến request thất bại, client retry khiến tải tăng thêm, vòng lặp tự khuếch đại. **Exponential backoff** giãn dần thời gian giữa các lần thử, **jitter** (ngẫu nhiên hoá) tránh việc hàng nghìn client retry cùng lúc. Kết hợp giới hạn số lần thử và retry budget.
+    article: art-system-design-resilience
+
+  - id: qz-system-design-23
+    type: single
+    subtopic: "Resilience"
+    level: intermediate
+    tags: [circuit-breaker, half-open, fail-fast]
+    question: |
+      Khi circuit breaker ở trạng thái **open**, điều gì xảy ra?
+    options:
+      - "Circuit breaker tự xoá"
+      - "Mọi lời gọi vẫn được chuyển tiếp bình thường"
+      - "Dịch vụ phụ thuộc bị tắt vĩnh viễn"
+      - "Lời gọi bị từ chối ngay (fail fast) mà không gọi dịch vụ phụ thuộc; sau một khoảng thời gian chuyển sang half-open để thử vài request"
+    answer: [D]
+    explanation: |
+      Ba trạng thái: **closed** (bình thường, đếm lỗi), **open** (vượt ngưỡng lỗi, từ chối ngay để bảo vệ cả hai phía và tiết kiệm tài nguyên), **half-open** (cho vài request thử; thành công thì đóng lại, thất bại thì mở lại). Nên kết hợp fallback để trả kết quả hợp lý khi mạch mở.
+    article: art-system-design-resilience
+
+  - id: qz-system-design-24
+    type: multiple
+    subtopic: "Resilience"
+    level: intermediate
+    tags: [bulkhead, fallback, retry, idempotent]
+    question: |
+      Phát biểu nào sau đây về các mẫu resilience là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Retry chỉ nên áp dụng cho thao tác idempotent hoặc có idempotency key"
+      - "Fallback có thể trả dữ liệu từ cache hoặc giá trị mặc định khi dịch vụ phụ thuộc lỗi"
+      - "Với thanh toán, fallback nên luôn trả về 'thành công' để người dùng không thấy lỗi"
+      - "Bulkhead cô lập tài nguyên (thread pool, connection) theo từng dịch vụ để lỗi ở một phần không lan ra toàn hệ thống"
+    answer: [A, B, D]
+    explanation: |
+      Fallback phải **trung thực** với nghiệp vụ: trả gợi ý mặc định cho khuyến nghị sản phẩm là chấp nhận được, còn giả vờ thanh toán thành công thì gây mất tiền. Retry lên một thao tác không idempotent (ví dụ tạo đơn) có thể tạo trùng nên cần key. Bulkhead giữ cho một dependency chậm không chiếm hết thread của cả ứng dụng.
+    article: art-system-design-resilience
+
+  - id: qz-system-design-25
+    type: single
+    subtopic: "Consistent hashing"
+    level: intermediate
+    tags: [consistent-hashing, hash-mod-n, rebalancing]
+    question: |
+      Vì sao consistent hashing tốt hơn `hash(key) mod N` khi thêm hoặc bớt node trong cụm cache?
+    options:
+      - "Chỉ khoảng 1/N số khoá phải di chuyển, thay vì gần như toàn bộ khoá bị ánh xạ lại"
+      - "Vì nó không dùng hàm băm"
+      - "Vì nó tránh được mọi cache miss"
+      - "Vì nó luôn dùng đúng một node"
+    answer: [A]
+    explanation: |
+      Với `mod N`, đổi N làm hầu hết khoá đổi vị trí, gây cache miss hàng loạt và dồn tải xuống database. Với **vòng băm** (hash ring), mỗi khoá thuộc về node kế tiếp theo chiều kim đồng hồ; thêm hoặc bớt node chỉ ảnh hưởng một đoạn vòng, tức khoảng 1/N khoá.
+    article: art-system-design-consistent-hashing
+
+  - id: qz-system-design-26
+    type: single
+    subtopic: "Consistent hashing"
+    level: intermediate
+    tags: [virtual-nodes, load-balancing, consistent-hashing]
+    question: |
+      Virtual node (vnode) trong consistent hashing để làm gì?
+    options:
+      - "Mã hoá dữ liệu"
+      - "Tạo thêm máy ảo trên cloud"
+      - "Mỗi node vật lý chiếm nhiều điểm trên vòng băm để phân phối khoá và tải đều hơn, và chia tải đều khi một node rời cụm"
+      - "Giảm số lượng khoá"
+    answer: [C]
+    explanation: |
+      Nếu mỗi node chỉ có một điểm trên vòng, các khoảng có thể rất lệch nhau và một node rời đi dồn toàn bộ phần của nó cho một node kế. Gán mỗi node nhiều vnode rải rác giúp phân phối đều, và khi node rời đi phần của nó chia cho nhiều node khác. Cũng cho phép cân theo dung lượng (node mạnh hơn có nhiều vnode hơn).
+    article: art-system-design-consistent-hashing
+
+  - id: qz-system-design-27
+    type: single
+    subtopic: "Caching"
+    level: intermediate
+    tags: [cache-stampede, hot-key, thundering-herd]
+    question: |
+      Cache stampede (thundering herd) là hiện tượng gì?
+    options:
+      - "Cache bị đầy bộ nhớ"
+      - "Một khoá nóng hết hạn, rất nhiều request đồng thời cùng bị miss và cùng dồn xuống database để tải lại"
+      - "Cache bị xoá vì mất điện"
+      - "Database tự động nhân đôi"
+    answer: [B]
+    explanation: |
+      Khoá được đọc cực nhiều hết hạn đúng lúc, hàng nghìn request cùng nhận thấy miss và cùng truy vấn nặng, làm quá tải database. Cách phòng: chỉ một request tải lại (khoá/single-flight), TTL ngẫu nhiên, làm mới trước khi hết hạn, hoặc cho phép dùng tạm dữ liệu hơi cũ (stale-while-revalidate).
+    article: art-system-design-caching
+
+  - id: qz-system-design-28
+    type: multiple
+    subtopic: "Caching"
+    level: intermediate
+    tags: [stampede-prevention, ttl-jitter, single-flight]
+    question: |
+      Biện pháp nào giúp phòng cache stampede? (Chọn tất cả đáp án đúng)
+    options:
+      - "Thêm độ ngẫu nhiên (jitter) vào TTL để các khoá không hết hạn đồng loạt"
+      - "Chỉ cho một request tải lại giá trị (khoá hoặc single-flight), các request khác chờ hoặc dùng bản cũ"
+      - "Đặt TTL vô hạn cho mọi khoá để không bao giờ hết hạn"
+      - "Đặt cùng một TTL cho mọi khoá để dễ quản lý"
+    answer: [A, B]
+    explanation: |
+      TTL giống nhau khiến nhiều khoá hết hạn cùng lúc (cache avalanche). TTL vô hạn tránh được stampede nhưng dữ liệu sẽ cũ vô thời hạn nếu không có cơ chế invalidation chủ động. Mẫu phổ biến: single-flight, jitter, refresh-ahead và cache thêm "bản dự phòng" dài hạn.
+    article: art-system-design-caching
+
+  - id: qz-system-design-29
+    type: single
+    subtopic: "Caching"
+    level: intermediate
+    tags: [write-behind, write-back, data-loss]
+    question: |
+      Rủi ro đặc trưng của chiến lược write-behind (write-back) cache là gì?
+    options:
+      - "Database bị khoá vĩnh viễn"
+      - "Mọi lần ghi đều chậm hơn"
+      - "Không thể đọc dữ liệu"
+      - "Dữ liệu đã ghi vào cache nhưng chưa kịp ghi xuống database có thể bị mất nếu cache hỏng"
+    answer: [D]
+    explanation: |
+      Write-behind ghi vào cache trước rồi ghi xuống database bất đồng bộ theo lô: tăng tốc độ ghi, nhưng cửa sổ giữa hai lần ghi có thể **mất dữ liệu** khi cache chết. Chỉ dùng cho dữ liệu chấp nhận mất một phần (bộ đếm lượt xem), không dùng cho giao dịch tiền; với dữ liệu quan trọng dùng write-through hoặc cache-aside.
+    article: art-system-design-caching
+
+  - id: qz-system-design-30
+    type: multiple
+    subtopic: "Message queue"
+    level: intermediate
+    tags: [backpressure, bounded-queue, overload]
+    question: |
+      Phát biểu nào sau đây về backpressure (áp lực ngược) là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Để hàng đợi tăng vô hạn là luôn tốt vì không bao giờ mất message"
+      - "Producer nên bỏ qua việc consumer chậm và cứ gửi tiếp"
+      - "Giới hạn độ dài hàng đợi là một cách áp dụng backpressure"
+      - "Backpressure báo cho producer chậm lại hoặc bị từ chối khi consumer không theo kịp"
+    answer: [C, D]
+    explanation: |
+      Hàng đợi vô hạn chỉ che giấu quá tải: bộ nhớ hoặc đĩa cạn, độ trễ xử lý tăng không giới hạn (message cũ mất giá trị). Cần giới hạn hàng đợi, từ chối sớm (HTTP 429/503), làm chậm producer, hoặc tăng consumer; cũng theo dõi độ trễ hàng đợi (tuổi message cũ nhất).
+    article: art-system-design-message-queues
+
+  # ========================================================= NÂNG CAO (12)
+  - id: qz-system-design-31
+    type: single
+    subtopic: "Consistency"
+    level: advanced
+    tags: [cap, partition-tolerance, consistency-availability]
+    question: |
+      Trong CAP, có thể "bỏ" Partition tolerance không?
+    options:
+      - "Có, nếu dùng đủ nhiều server"
+      - "Có, hệ phân tán nào cũng bỏ được P"
+      - "Không: mạng luôn có thể bị phân mảnh, nên khi có partition thực chất phải chọn giữa Consistency và Availability"
+      - "Có, nếu dùng Java"
+    answer: [C]
+    explanation: |
+      Trong hệ phân tán, partition (mất liên lạc giữa các nút) **sẽ xảy ra**, nên P là điều kiện bắt buộc; câu hỏi thực sự là khi partition xảy ra, hệ thống ưu tiên **C** (từ chối hoặc chặn thao tác không đảm bảo nhất quán, như CP) hay **A** (vẫn phục vụ, có thể dữ liệu chưa nhất quán, như AP). Khi không có partition, cả C và A đều đạt được.
+    article: art-system-design-consistency-cap
+
+  - id: qz-system-design-32
+    type: single
+    subtopic: "Consistency"
+    level: advanced
+    tags: [pacelc, latency, consistency]
+    question: |
+      PACELC bổ sung điều gì so với CAP?
+    options:
+      - "Ngay cả khi không có partition (Else), hệ thống vẫn phải đánh đổi giữa độ trễ (Latency) và tính nhất quán (Consistency)"
+      - "Thêm một chữ cái mới cho bảo mật"
+      - "Chỉ áp dụng cho cơ sở dữ liệu quan hệ"
+      - "Cho phép đạt cả ba tính chất trong mọi trường hợp"
+    answer: [A]
+    explanation: |
+      PACELC: nếu có **P**artition thì chọn **A**vailability hoặc **C**onsistency; **E**lse (bình thường) thì chọn **L**atency hoặc **C**onsistency. Ví dụ đọc/ghi đồng bộ tới nhiều replica đảm bảo nhất quán mạnh nhưng chậm hơn so với trả lời sau khi một replica nhận. CAP bỏ qua đánh đổi hằng ngày này.
+    article: art-system-design-consistency-cap
+
+  - id: qz-system-design-33
+    type: single
+    subtopic: "Consistency"
+    level: advanced
+    tags: [read-your-writes, replica-lag, session-consistency]
+    question: |
+      Người dùng đổi ảnh đại diện nhưng tải lại trang vẫn thấy ảnh cũ vì đọc từ replica đang trễ. Bảo đảm nhất quán nào giải quyết vấn đề này?
+    options:
+      - "Tắt cache của trình duyệt"
+      - "Eventual consistency thuần tuý"
+      - "Tăng số lượng replica lên gấp đôi"
+      - "Read-your-writes: người dùng luôn thấy các thay đổi do chính mình vừa ghi (ví dụ đọc từ primary hoặc replica đã bắt kịp trong khoảng thời gian sau khi ghi)"
+    answer: [D]
+    explanation: |
+      Replica sao chép bất đồng bộ nên có độ trễ (replica lag). Read-your-writes (một dạng session consistency) đảm bảo người ghi không thấy dữ liệu cũ của mình: định tuyến đọc của người đó về primary trong vài giây sau khi ghi, hoặc theo dõi vị trí log (LSN/version) đã ghi và chỉ đọc từ replica đã đạt vị trí đó.
+    article: art-system-design-consistency-cap
+
+  - id: qz-system-design-34
+    type: single
+    subtopic: "Consistency"
+    level: advanced
+    tags: [quorum, replication, tunable-consistency]
+    question: |
+      Với N bản sao, quorum đọc R và quorum ghi W thoả `R + W > N` thì đảm bảo điều gì?
+    options:
+      - "Mọi lần đọc luôn trả đúng giá trị mới nhất trong mọi hoàn cảnh, kể cả khi ghi thất bại giữa chừng"
+      - "Tập replica được đọc luôn giao với tập replica được ghi gần nhất, nên có ít nhất một bản chứa giá trị mới; nhưng không tự đảm bảo nhất quán mạnh khi có ghi dở dang hoặc sloppy quorum"
+      - "Hệ thống không bao giờ mất dữ liệu"
+      - "Không cần đồng bộ đồng hồ và không có xung đột nào"
+    answer: [B]
+    explanation: |
+      `R + W > N` bảo đảm giao nhau giữa quorum đọc và ghi nên đọc có cơ hội gặp bản mới (và dùng version/timestamp chọn bản mới nhất). Nhưng các tình huống như ghi thất bại một phần, sloppy quorum với hinted handoff, đồng hồ lệch hoặc ghi đồng thời vẫn có thể cho kết quả cũ hoặc xung đột, nên cần thêm cơ chế như read repair, vector clock hoặc linearizable consensus nếu cần.
+    article: art-system-design-consistency-cap
+
+  - id: qz-system-design-35
+    type: multiple
+    subtopic: "Saga & outbox"
+    level: advanced
+    tags: [saga, two-phase-commit, compensation, orchestration]
+    question: |
+      Phát biểu nào sau đây về giao dịch giữa nhiều microservice là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Saga chia giao dịch thành chuỗi giao dịch cục bộ kèm compensating transaction để bù khi một bước thất bại"
+      - "Compensating transaction luôn khôi phục chính xác tuyệt đối trạng thái ban đầu như chưa từng xảy ra"
+      - "Saga kiểu orchestration không có thành phần điều phối trung tâm nào"
+      - "Two-phase commit (2PC) khoá tài nguyên và phụ thuộc coordinator nên ít hợp với microservice"
+    answer: [A, D]
+    explanation: |
+      2PC chặn tài nguyên trong lúc chờ coordinator, kém chịu lỗi và độ trễ cao. Saga dùng nhất quán cuối cùng: mỗi bước commit cục bộ; lỗi thì chạy bước bù (hoàn tiền, huỷ giữ chỗ) vốn là **hoàn tác ngữ nghĩa** (có thể để lại dấu vết như email đã gửi). Orchestration có điều phối viên trung tâm quyết định bước kế tiếp; choreography thì các service phản ứng với sự kiện của nhau.
+    article: art-system-design-saga-outbox
+
+  - id: qz-system-design-36
+    type: single
+    subtopic: "Saga & outbox"
+    level: advanced
+    tags: [transactional-outbox, dual-write, cdc]
+    question: |
+      Transactional outbox giải quyết vấn đề "dual write" (ghi database rồi gửi message) như thế nào?
+    options:
+      - "Bỏ qua database"
+      - "Gửi message trước rồi mới commit database"
+      - "Ghi sự kiện vào bảng outbox cùng transaction với thay đổi nghiệp vụ, rồi một tiến trình relay hoặc CDC đọc bảng này và phát sự kiện đi"
+      - "Dùng hai transaction độc lập không liên quan"
+    answer: [C]
+    explanation: |
+      Ghi DB và gửi message là hai hệ thống nên không thể atomic: commit xong mà chết trước khi gửi thì mất sự kiện; gửi trước rồi rollback thì sự kiện ma. Outbox biến việc gửi thành **một bản ghi cùng transaction**; relay phát ít nhất một lần nên consumer cần idempotent.
+    article: art-system-design-saga-outbox
+
+  - id: qz-system-design-37
+    type: multiple
+    subtopic: "Observability"
+    level: advanced
+    tags: [observability, logs, metrics, traces]
+    question: |
+      Phát biểu nào sau đây về observability là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Gắn nhãn metric theo user id (cardinality cao) luôn an toàn và rẻ"
+      - "Log ghi sự kiện rời rạc chi tiết, metric là số liệu tổng hợp theo thời gian, trace cho thấy đường đi của một request qua nhiều dịch vụ"
+      - "Trace context (ví dụ header `traceparent`) cần được truyền qua mọi lời gọi giữa các dịch vụ"
+      - "Cảnh báo theo burn rate gắn với SLO giúp báo đúng khi người dùng bị ảnh hưởng"
+    answer: [B, C, D]
+    explanation: |
+      Nhãn có cardinality cao (user id, request id) làm số chuỗi thời gian bùng nổ, tốn bộ nhớ và chi phí; chi tiết theo từng người dùng nên nằm ở log hoặc trace. Trace chỉ nối được các span nếu **context được truyền** qua HTTP, message và các lời gọi bất đồng bộ.
+    article: art-system-design-observability
+
+  - id: qz-system-design-38
+    type: single
+    subtopic: "Observability"
+    level: advanced
+    tags: [slo, error-budget, reliability]
+    question: |
+      SLO availability 99,9% trong 30 ngày tương ứng error budget là bao nhiêu?
+    options:
+      - "0,1% thời gian (khoảng 43 phút) có thể không đạt, dùng cho rủi ro triển khai và thử nghiệm"
+      - "99,9% thời gian"
+      - "Không có error budget"
+      - "10% thời gian"
+    answer: [A]
+    explanation: |
+      Error budget = 1 − SLO = 0,1%, khoảng 43 phút trong 30 ngày. Còn ngân sách thì được phép deploy và thử nghiệm mạnh tay; hết ngân sách thì ưu tiên độ ổn định. Nó biến mục tiêu độ tin cậy thành công cụ ra quyết định chung giữa sản phẩm và kỹ thuật.
+    article: art-system-design-observability
+
+  - id: qz-system-design-39
+    type: single
+    subtopic: "Phỏng vấn"
+    level: advanced
+    tags: [interview, requirements, estimation]
+    question: |
+      Bước đầu tiên nên làm khi nhận một bài system design trong phỏng vấn là gì?
+    options:
+      - "Nói về chi tiết mã nguồn"
+      - "Vẽ ngay sơ đồ microservice chi tiết"
+      - "Chọn công nghệ yêu thích"
+      - "Làm rõ yêu cầu chức năng và phi chức năng (quy mô, độ trễ, độ khả dụng) và ước lượng tải trước khi vẽ kiến trúc"
+    answer: [D]
+    explanation: |
+      Thiết kế phụ thuộc vào yêu cầu: 100 người dùng và 100 triệu người dùng cần hai kiến trúc khác nhau. Quy trình hợp lý: làm rõ yêu cầu và phạm vi, ước lượng (QPS, lưu trữ), thiết kế mức cao, đi sâu vào thành phần then chốt, rồi bàn đánh đổi, điểm nghẽn và cách mở rộng.
+    article: art-system-design-interview-approach
+
+  - id: qz-system-design-40
+    type: single
+    subtopic: "Phỏng vấn"
+    level: advanced
+    tags: [url-shortener, id-generation, base62]
+    question: |
+      Trong dịch vụ rút gọn URL, cách nào sinh mã ngắn (short code) tránh va chạm hiệu quả nhất?
+    options:
+      - "Băm URL rồi cắt lấy 7 ký tự đầu mà không kiểm tra trùng"
+      - "Sinh id duy nhất bằng bộ đếm hoặc bộ sinh id phân tán, rồi mã hoá base62"
+      - "Dùng số ngẫu nhiên và không bao giờ kiểm tra trùng"
+      - "Dùng tên miền của URL làm mã"
+    answer: [B]
+    explanation: |
+      Id tăng dần (hoặc snowflake) mã hoá base62 cho mã ngắn, **không trùng** theo cấu trúc. Hash cắt ngắn có thể va chạm nên phải kiểm tra và thử lại. Cần chú ý id tuần tự dễ đoán (có thể thêm xáo trộn) và việc phân phối bộ đếm ở nhiều node (cấp theo lô).
+    article: art-system-design-interview-approach
+
+  - id: qz-system-design-41
+    type: multiple
+    subtopic: "Phỏng vấn"
+    level: advanced
+    tags: [url-shortener, redirect, cache, custom-alias]
+    question: |
+      Phát biểu nào sau đây về thiết kế dịch vụ rút gọn URL là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Nên dùng mã 301 vì mọi lượt click vẫn đếm được ở server dù trình duyệt cache"
+      - "Lượng đọc (redirect) lớn hơn rất nhiều lượng ghi nên cache và CDN là điểm tối ưu chính"
+      - "Một node database duy nhất luôn đủ cho mọi quy mô"
+      - "Alias tuỳ chỉnh cần ràng buộc duy nhất để tránh hai người đặt cùng một alias"
+    answer: [B, D]
+    explanation: |
+      Redirect 301 là chuyển hướng vĩnh viễn, trình duyệt cache nên các lần click sau không tới server (không thống kê được); dùng 302 nếu cần đếm click. Với tải đọc lớn dùng cache (Redis) và CDN, database nhân bản/chia khoá khi cần. Ràng buộc duy nhất ở database là cách đúng để xử lý tranh chấp alias.
+    article: art-system-design-interview-approach
+
+  - id: qz-system-design-42
+    type: single
+    subtopic: "Consistency"
+    level: advanced
+    tags: [eventual-consistency, convergence, replication]
+    question: |
+      Eventual consistency (nhất quán cuối cùng) có nghĩa là gì?
+    options:
+      - "Dữ liệu không bao giờ nhất quán"
+      - "Mọi replica luôn giống nhau tại mọi thời điểm"
+      - "Nếu không có ghi mới, mọi replica cuối cùng sẽ hội tụ về cùng một giá trị, nhưng trong lúc đó có thể đọc thấy dữ liệu cũ"
+      - "Dữ liệu bị xoá sau một khoảng thời gian"
+    answer: [C]
+    explanation: |
+      Đây là mô hình yếu nhưng cho độ khả dụng và độ trễ tốt (DynamoDB, Cassandra ở cấu hình mặc định, nhiều cache). Thiết kế ứng dụng cần chịu được dữ liệu cũ tạm thời và xung đột (last-write-wins, CRDT, hợp nhất nghiệp vụ). Không phù hợp cho thao tác đòi hỏi đúng tuyệt đối như số dư tài khoản nếu không bổ sung cơ chế khác.
+    article: art-system-design-consistency-cap
+
+  # ======================================================= CHUYÊN GIA (8)
+  - id: qz-system-design-43
+    type: single
+    subtopic: "Rate limiting"
+    level: expert
+    tags: [token-bucket, burst, rate-limiter]
+    question: |
+      Thuật toán rate limiting nào cho phép burst ngắn nhưng vẫn giữ tốc độ trung bình dài hạn?
+    options:
+      - "Token bucket: bucket có dung lượng tối đa, token nạp đều đặn, mỗi request tiêu một token"
+      - "Fixed window không có gì khác"
+      - "Một bộ đếm tăng mãi không reset"
+      - "Chặn mọi request"
+    answer: [A]
+    explanation: |
+      Token bucket cho phép gửi nhanh tối đa bằng dung lượng bucket (burst) rồi bị giới hạn theo tốc độ nạp token. Leaky bucket thì ép đầu ra đều đặn (làm mượt). Chọn token bucket khi chấp nhận burst hợp lý (người dùng bấm nhiều lần liên tiếp) và leaky bucket khi cần bảo vệ hệ thống phía sau bằng tốc độ ổn định.
+    article: art-distributed-rate-limiter
+
+  - id: qz-system-design-44
+    type: multiple
+    subtopic: "Rate limiting"
+    level: expert
+    tags: [fixed-window, sliding-window, leaky-bucket, boundary-burst]
+    question: |
+      Phát biểu nào sau đây về các thuật toán rate limiting là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Fixed window có thể cho phép gần gấp đôi hạn mức quanh ranh giới giữa hai cửa sổ"
+      - "Token bucket không thể cho phép burst"
+      - "Leaky bucket làm mượt tốc độ xử lý đầu ra"
+      - "Sliding window làm mịn vấn đề đột biến ở ranh giới cửa sổ"
+    answer: [A, C, D]
+    explanation: |
+      Ví dụ hạn mức 100 request mỗi phút: 100 request ở giây cuối của phút 1 và 100 ở giây đầu của phút 2 đều hợp lệ, tức 200 trong vài giây. Sliding window (log hoặc counter) tính theo khoảng trượt nên tránh được. Token bucket **chính là** cơ chế cho burst có kiểm soát.
+    article: art-distributed-rate-limiter
+
+  - id: qz-system-design-45
+    type: multiple
+    subtopic: "Rate limiting"
+    level: expert
+    tags: [redis, lua, fail-open, distributed-limiter]
+    question: |
+      Khi cài distributed rate limiter bằng Redis cho nhiều node, phát biểu nào sau đây là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Cần quyết định rõ hành vi khi Redis không khả dụng: cho qua (fail-open) hay chặn (fail-closed)"
+      - "Dùng Lua script để thực hiện đọc, tính và ghi nguyên tử trong một lần gọi"
+      - "Có thể thêm bộ giới hạn cục bộ trong từng node làm lớp đệm để giảm số lần gọi Redis"
+      - "Đọc bằng `GET` rồi `SET` riêng lẻ từ nhiều node vẫn an toàn nhờ Redis chạy nhanh"
+    answer: [A, B, C]
+    explanation: |
+      Đọc rồi ghi từ nhiều node tạo race condition (hai node cùng thấy còn quota và cùng cho qua); Lua script chạy nguyên tử trong Redis đơn luồng. Redis là phụ thuộc mới: fail-open giữ dịch vụ sống nhưng mất bảo vệ, fail-closed an toàn nhưng chặn người dùng, chọn theo mức rủi ro của từng API. Giới hạn cục bộ giảm độ trễ và tải Redis.
+    article: art-distributed-rate-limiter
+
+  - id: qz-system-design-46
+    type: single
+    subtopic: "Flash sale"
+    level: expert
+    tags: [flash-sale, overselling, atomic-decrement]
+    question: |
+      Làm thế nào để tránh bán vượt số lượng tồn khi hàng nghìn request đồng thời mua cùng một sản phẩm?
+    options:
+      - "Cho phép bán vượt rồi xin lỗi khách"
+      - "Đọc tồn kho, kiểm tra ở ứng dụng rồi ghi lại, không khoá"
+      - "Trừ tồn kho một cách nguyên tử (Redis `DECR`/Lua hoặc `UPDATE ... SET stock = stock - 1 WHERE stock > 0`) và chỉ tạo đơn khi việc trừ thành công"
+      - "Tắt kiểm tra tồn kho"
+    answer: [C]
+    explanation: |
+      Mẫu "đọc - kiểm tra - ghi" không nguyên tử gây race condition: nhiều request cùng thấy `stock = 1`. Phép trừ có điều kiện nguyên tử đảm bảo chỉ đúng số request đầu tiên thành công. Với tải cực lớn, trừ ở Redis trước (nhanh) rồi đồng bộ về database qua hàng đợi, kèm cơ chế hoàn kho khi đơn thất bại.
+    article: art-system-design-flash-sale
+
+  - id: qz-system-design-47
+    type: single
+    subtopic: "Flash sale"
+    level: expert
+    tags: [hot-key, sharded-stock, contention]
+    question: |
+      Hàng chục nghìn request mỗi giây dồn vào tồn kho của đúng một sản phẩm (khoá nóng). Hướng xử lý hợp lý?
+    options:
+      - "Giữ đúng một khoá duy nhất và tăng CPU của nó"
+      - "Chia tồn kho thành nhiều ô (shard) trên các khoá hoặc node khác nhau và phân request vào các ô, kết hợp xếp hàng và giới hạn lưu lượng ở biên"
+      - "Khoá toàn bộ bảng sản phẩm"
+      - "Tắt cache"
+    answer: [B]
+    explanation: |
+      Một khoá duy nhất bị tuần tự hoá ở một node nên là nút cổ chai. Chia tồn kho 1.000 thành 10 ô × 100 trên các khoá/phân vùng khác nhau cho phép trừ song song; khi một ô hết thì thử ô khác. Kèm lọc sớm ở biên (rate limit, hàng chờ ảo) để chỉ lượng vừa đủ vào được bên trong.
+    article: art-system-design-flash-sale
+
+  - id: qz-system-design-48
+    type: multiple
+    subtopic: "Flash sale"
+    level: expert
+    tags: [inventory-reservation, ttl, idempotent-release]
+    question: |
+      Khi giữ chỗ tồn kho có thời hạn cho khách chưa thanh toán, phát biểu nào sau đây là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Giữ chỗ nên có TTL và tự hoàn lại tồn kho khi hết hạn mà chưa thanh toán"
+      - "Việc hoàn kho khi hết hạn cần idempotent và xử lý chạy đua với thanh toán đến muộn"
+      - "Chỉ trừ tồn kho sau khi thanh toán xong và không giữ chỗ gì là đủ an toàn"
+      - "Giữ chỗ vĩnh viễn cho đến khi khách thanh toán là cách đơn giản và tốt nhất"
+    answer: [A, B]
+    explanation: |
+      Giữ vĩnh viễn cho phép người bỏ dở "chiếm" hàng; không giữ chỗ thì nhiều người cùng thanh toán thành công cho số hàng ít hơn (bán vượt). Cần TTL và job/sự kiện hết hạn hoàn kho, nhưng phải xử lý: hoàn hai lần, hoặc thanh toán thành công đúng lúc hết hạn (kiểm tra trạng thái trong cùng transaction hoặc dùng so sánh-và-đổi).
+    article: art-system-design-flash-sale
+
+  - id: qz-system-design-49
+    type: single
+    subtopic: "Flash sale"
+    level: expert
+    tags: [queue-based-load-leveling, peak-load, async]
+    question: |
+      Vai trò của hàng đợi trong hệ thống flash sale là gì?
+    options:
+      - "Làm phẳng đỉnh tải: nhận yêu cầu rất nhanh rồi xử lý theo tốc độ hệ thống chịu được, trả trạng thái 'đang xử lý' cho người dùng"
+      - "Làm cho mỗi request nhanh gấp 100 lần"
+      - "Thay thế hoàn toàn database"
+      - "Chỉ dùng để ghi log"
+    answer: [A]
+    explanation: |
+      Đây là mẫu queue-based load leveling: đỉnh vài chục nghìn request/giây được hấp thụ bằng hàng đợi, worker xử lý với tốc độ ổn định, người dùng nhận kết quả bất đồng bộ (thông báo, polling, WebSocket). Cần giới hạn độ dài hàng đợi và hạn xử lý để không xử lý yêu cầu đã quá hạn.
+    article: art-system-design-flash-sale
+
+  - id: qz-system-design-50
+    type: multiple
+    subtopic: "Flash sale"
+    level: expert
+    tags: [flash-sale, edge-filtering, cdn, async-result]
+    question: |
+      Phát biểu nào sau đây về thiết kế chịu tải flash sale là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Mọi request nên ghi trực tiếp vào bảng đơn hàng trong database chính để đơn giản"
+      - "Kết quả mua nên được thông báo bất đồng bộ thay vì giữ kết nối chờ"
+      - "Trang chi tiết sản phẩm nên phục vụ từ cache hoặc CDN, không chạm database"
+      - "Lọc sớm ở biên: rate limit, CAPTCHA và hàng chờ ảo để chặn bớt lưu lượng không cần thiết"
+    answer: [B, C, D]
+    explanation: |
+      Hầu hết lượng truy cập flash sale chỉ để **xem** hoặc tranh nhau số ít hàng, nên các tầng ngoài (CDN, cache, rate limit, hàng chờ) phải hấp thụ phần lớn tải, chỉ đủ lượng cần thiết đi vào lõi (trừ kho, tạo đơn). Ghi trực tiếp mọi request vào database chính làm database thành nút thắt và dễ sập.
+    article: art-system-design-flash-sale

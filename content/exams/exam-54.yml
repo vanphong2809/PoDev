@@ -1,0 +1,654 @@
+id: exam-54
+title: "Đề thi tổng hợp số 54"
+description: "50 câu trắc nghiệm trộn nhiều chủ đề, gồm 5 câu chọn nhiều đáp án và 5 câu kiến thức nền tảng bắt buộc."
+questions:
+  - id: ex54-01
+    topic: ai
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao nên lưu \"provenance\" (nguồn gốc) cho dữ liệu dùng trong RAG?"
+    options:
+      - "Để tăng chiều vector"
+      - "Vì bắt buộc"
+      - "Biết đoạn nào từ tài liệu nào, phiên bản nào để cập nhật, xoá và trích dẫn đúng"
+      - "Không cần"
+    answer: [C]
+    explanation: "Hỗ trợ xoá theo yêu cầu và kiểm toán."
+  - id: ex54-02
+    topic: ai
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên dùng \"reranker\" sau bước truy hồi vector top-50?"
+    options:
+      - "Không tác dụng"
+      - "Để truy hồi nhiều hơn"
+      - "Vì vector store yêu cầu"
+      - "Chấm lại chính xác hơn để chọn vài đoạn tốt nhất đưa vào prompt"
+    answer: [D]
+    explanation: "Cân bằng chi phí và chất lượng."
+  - id: ex54-03
+    topic: redis
+    level: basic
+    type: single
+    must_know: false
+    question: "`ZCARD key` trả về gì?"
+    options:
+      - "Số phần tử trong sorted set"
+      - "Thứ hạng"
+      - "TTL"
+      - "Điểm cao nhất"
+    answer: [A]
+    explanation: "`SCARD` cho set thường."
+  - id: ex54-04
+    topic: redis
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao \"Redis Cluster resharding\" có thể ảnh hưởng độ trễ?"
+    options:
+      - "Di chuyển khoá giữa node chiếm tài nguyên và client gặp chuyển hướng ASK/MOVED"
+      - "Redis tắt khi reshard"
+      - "Không ảnh hưởng"
+      - "Mất dữ liệu"
+    answer: [A]
+    explanation: "Thực hiện ngoài giờ cao điểm."
+  - id: ex54-05
+    topic: spring
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên đặt tên rõ ràng cho cache trong `@Cacheable(\"products\")`?"
+    options:
+      - "Spring bắt buộc tên ngắn"
+      - "Quản lý TTL, vô hiệu hoá và giám sát theo từng loại dữ liệu"
+      - "Không quan trọng"
+      - "Để cache nhanh hơn"
+    answer: [B]
+    explanation: "Cấu hình TTL riêng theo cache name."
+  - id: ex54-06
+    topic: database
+    level: basic
+    type: single
+    must_know: false
+    question: "`LIMIT 5 OFFSET 10` trả về những dòng nào?"
+    options:
+      - "Bỏ 10 dòng đầu, lấy 5 dòng tiếp theo"
+      - "Lấy dòng 5 tới 10"
+      - "Lấy 10 dòng"
+      - "Lấy 15 dòng"
+    answer: [A]
+    explanation: "Cần `ORDER BY` để kết quả xác định."
+  - id: ex54-07
+    topic: devops
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên có \"on-call handbook\" cho người trực?"
+    options:
+      - "Hướng dẫn xử lý cảnh báo, liên hệ và quy trình leo thang rõ ràng"
+      - "Vì luật"
+      - "Không cần"
+      - "Để tăng cảnh báo"
+    answer: [A]
+    explanation: "Giảm căng thẳng và thời gian xử lý sự cố."
+  - id: ex54-08
+    topic: spring
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`spring.jackson.default-property-inclusion=non_null` có tác dụng gì?"
+    options:
+      - "Bắt buộc mọi trường khác null"
+      - "Đổi null thành chuỗi rỗng"
+      - "Bỏ các trường null khỏi JSON trả về"
+      - "Ném lỗi khi có null"
+    answer: [C]
+    explanation: "Giảm kích thước phản hồi."
+  - id: ex54-09
+    topic: security
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên giới hạn kích thước file upload ở cả reverse proxy lẫn ứng dụng?"
+    options:
+      - "Vì bắt buộc"
+      - "Để upload nhanh"
+      - "Chặn sớm request quá lớn trước khi tốn tài nguyên ứng dụng"
+      - "Không cần"
+    answer: [C]
+    explanation: "Defense in depth."
+  - id: ex54-10
+    topic: java
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`Integer.MAX_VALUE + 1` cho kết quả gì?"
+    options:
+      - "`Integer.MIN_VALUE` do tràn số"
+      - "`Integer.MAX_VALUE`"
+      - "Lỗi biên dịch"
+      - "Ném `ArithmeticException`"
+    answer: [A]
+    explanation: "Dùng `Math.addExact` để phát hiện tràn."
+  - id: ex54-11
+    topic: ai
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao agent nên báo rõ khi không hoàn thành được tác vụ thay vì giả vờ thành công?"
+    options:
+      - "Người dùng cần biết trạng thái thật để xử lý tiếp"
+      - "Không quan trọng"
+      - "Để tiết kiệm token"
+      - "Vì mô hình yêu cầu"
+    answer: [A]
+    explanation: "Đánh giá agent cần phạt việc báo thành công sai."
+  - id: ex54-12
+    topic: system-design
+    level: basic
+    type: single
+    must_know: false
+    question: "Vì sao nên lưu file người dùng tải lên ở object storage thay vì ổ đĩa máy chủ ứng dụng?"
+    options:
+      - "Object storage chậm hơn nên tốt"
+      - "Ổ đĩa không lưu được file"
+      - "Không khác"
+      - "Máy chủ có thể bị thay thế/scale; object storage bền và dùng chung"
+    answer: [D]
+    explanation: "Giữ máy chủ ứng dụng stateless."
+  - id: ex54-13
+    topic: elasticsearch
+    level: basic
+    type: single
+    must_know: true
+    question: "Replica shard giúp gì?"
+    options:
+      - "Tăng sẵn sàng khi node lỗi và tăng thông lượng đọc"
+      - "Tăng tốc ghi gấp đôi"
+      - "Giảm dung lượng lưu trữ"
+      - "Lưu mapping"
+    answer: [A]
+    explanation: "Replica không nằm cùng node với primary của nó."
+  - id: ex54-14
+    topic: devops
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên ghim base image theo phiên bản cụ thể (ví dụ `eclipse-temurin:21-jre`)?"
+    options:
+      - "Vì Docker bắt buộc"
+      - "Để image to hơn"
+      - "Build ổn định, tránh thay đổi bất ngờ khi image mới phát hành"
+      - "Không cần"
+    answer: [C]
+    explanation: "Cập nhật base image có kế hoạch để nhận bản vá."
+  - id: ex54-15
+    topic: redis
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao cache khoá rỗng (negative caching) với TTL ngắn giúp chống cache penetration?"
+    options:
+      - "Truy vấn liên tục cho dữ liệu không tồn tại không dồn vào database"
+      - "Không tác dụng"
+      - "Để xoá dữ liệu"
+      - "Để tăng bộ nhớ"
+    answer: [A]
+    explanation: "TTL ngắn để dữ liệu mới tạo sớm hiển thị."
+  - id: ex54-16
+    topic: database
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các phát biểu đúng về chỉ mục ghép `(a, b, c)`."
+    options:
+      - "Hỗ trợ truy vấn lọc theo `a` và `b`"
+      - "Hỗ trợ truy vấn lọc theo `a`"
+      - "Luôn hỗ trợ tốt truy vấn chỉ lọc theo `c`"
+      - "Thứ tự cột không quan trọng"
+    answer: [A, B]
+    explanation: "Quy tắc tiền tố trái."
+  - id: ex54-17
+    topic: java
+    level: basic
+    type: single
+    must_know: false
+    question: "`int x = 5; x++;` sau lệnh x bằng bao nhiêu?"
+    options:
+      - "6"
+      - "Lỗi"
+      - "4"
+      - "5"
+    answer: [A]
+    explanation: "`x++` tăng x thêm 1."
+  - id: ex54-18
+    topic: elasticsearch
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên đặt `refresh_interval: -1` tạm thời khi nạp dữ liệu lớn ban đầu?"
+    options:
+      - "Để xoá dữ liệu"
+      - "Tắt refresh để tăng tốc đánh chỉ mục, bật lại khi xong"
+      - "Để dữ liệu hiển thị ngay"
+      - "Không ảnh hưởng"
+    answer: [B]
+    explanation: "Nhớ khôi phục giá trị sau khi nạp."
+  - id: ex54-19
+    topic: java
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các phát biểu đúng về `switch` expression (Java 14+)."
+    options:
+      - "Có thể trả về giá trị"
+      - "Bắt buộc có `break` sau mỗi nhánh"
+      - "Dùng `->` không bị fall-through"
+      - "Không dùng được với chuỗi"
+    answer: [A, C]
+    explanation: "`yield` trả giá trị trong khối nhánh."
+  - id: ex54-20
+    topic: system-design
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao thiết kế \"inventory\" cho flash sale thường trừ tồn kho trong Redis rồi đồng bộ database?"
+    options:
+      - "Xử lý hàng chục nghìn request/giây nguyên tử trong bộ nhớ, tránh dòng nóng ở database"
+      - "Không lý do"
+      - "Để không cần database"
+      - "Database không lưu số"
+    answer: [A]
+    explanation: "Cần đối soát và xử lý khi Redis lỗi."
+  - id: ex54-21
+    topic: design-pattern
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Lớp `ShapeRenderer` có thể vẽ hình tròn, vuông trên nhiều nền tảng (OpenGL, Canvas) mà không tạo lớp cho mọi tổ hợp. Mẫu nào?"
+    options:
+      - "Iterator"
+      - "Singleton"
+      - "Bridge"
+      - "Memento"
+    answer: [C]
+    explanation: "Tách \"hình\" và \"cách vẽ\" thành hai cây độc lập."
+  - id: ex54-22
+    topic: kafka
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao consumer xử lý theo thứ tự trong partition nhưng vẫn có thể thấy sự kiện \"cũ\" sau sự kiện \"mới\" của cùng thực thể?"
+    options:
+      - "Kafka đảo thứ tự trong partition"
+      - "Do nén"
+      - "Không thể xảy ra"
+      - "Producer gửi chúng vào partition khác nhau (key khác hoặc partition thay đổi)"
+    answer: [D]
+    explanation: "Giữ key ổn định theo thực thể."
+  - id: ex54-23
+    topic: security
+    level: basic
+    type: single
+    must_know: false
+    question: "Vì sao cần xác minh địa chỉ email khi đăng ký?"
+    options:
+      - "Không cần"
+      - "Vì luật"
+      - "Đảm bảo người dùng sở hữu email, chống tạo tài khoản bằng email người khác"
+      - "Để email đẹp"
+    answer: [C]
+    explanation: "Link xác minh dùng một lần, có hạn."
+  - id: ex54-24
+    topic: kafka
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các phát biểu đúng về `auto.offset.reset`."
+    options:
+      - "`earliest` đọc từ đầu dữ liệu còn lưu"
+      - "`latest` đọc lại toàn bộ lịch sử"
+      - "Chỉ áp dụng khi nhóm chưa có offset hoặc offset không hợp lệ"
+      - "Áp dụng mỗi lần consumer khởi động lại"
+    answer: [A, C]
+    explanation: "`none` ném ngoại lệ khi không có offset."
+  - id: ex54-25
+    topic: solid-clean
+    level: basic
+    type: single
+    must_know: false
+    question: "Vì sao nên viết test cho lỗi trước khi sửa (regression test)?"
+    options:
+      - "Đảm bảo lỗi đã sửa và không quay lại sau này"
+      - "Không cần"
+      - "Vì bắt buộc"
+      - "Để chậm"
+    answer: [A]
+    explanation: "Test tái hiện lỗi thất bại trước, sau khi sửa thì qua."
+  - id: ex54-26
+    topic: java
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao \"Generational ZGC\" (Java 21) cải thiện hiệu năng so với ZGC không thế hệ?"
+    options:
+      - "Không có khác biệt"
+      - "Thu gom đối tượng trẻ thường xuyên hơn, giảm chi phí vì đa số đối tượng chết sớm"
+      - "Tắt pause hoàn toàn"
+      - "Giảm heap tối đa"
+    answer: [B]
+    explanation: "Bật bằng `-XX:+ZGenerational` (Java 21)."
+  - id: ex54-27
+    topic: system-design
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao \"server-sent events\" (SSE) phù hợp cho thông báo tiến độ một chiều?"
+    options:
+      - "Đơn giản, dùng HTTP thường, tự kết nối lại; không cần hai chiều như WebSocket"
+      - "SSE không chạy trên trình duyệt"
+      - "Không phù hợp"
+      - "SSE hai chiều"
+    answer: [A]
+    explanation: "Ví dụ hiển thị tiến độ xuất báo cáo."
+  - id: ex54-28
+    topic: solid-clean
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên phân biệt \"entity\" và \"value object\" trong mô hình miền?"
+    options:
+      - "Không cần phân biệt"
+      - "Để có nhiều bảng"
+      - "Vì JPA bắt buộc"
+      - "Entity có định danh và vòng đời; value object so sánh theo giá trị và bất biến, giúp mô hình rõ ràng"
+    answer: [D]
+    explanation: "Ví dụ `Customer` là entity, `Address` là value object."
+  - id: ex54-29
+    topic: aws
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên dùng \"AWS Backup\" cho nhiều dịch vụ?"
+    options:
+      - "Để chạy container"
+      - "Để tăng hiệu năng"
+      - "Không cần"
+      - "Quản lý chính sách sao lưu tập trung, có báo cáo tuân thủ"
+    answer: [D]
+    explanation: "Hỗ trợ RDS, EBS, DynamoDB, EFS..."
+  - id: ex54-30
+    topic: spring
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao Spring Security `SessionCreationPolicy.STATELESS` phù hợp API dùng JWT?"
+    options:
+      - "Không tạo session phía server, mỗi request tự xác thực bằng token"
+      - "Không có tác dụng"
+      - "Để tắt bảo mật"
+      - "Để lưu JWT trong session"
+    answer: [A]
+    explanation: "Ứng dụng web dùng session cookie thì không nên đặt stateless."
+  - id: ex54-31
+    topic: system-design
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các chỉ số cần theo dõi cho hàng đợi xử lý."
+    options:
+      - "Độ dài hàng đợi"
+      - "Số dòng mã worker"
+      - "Tuổi message cũ nhất"
+      - "Màu biểu tượng"
+    answer: [A, C]
+    explanation: "Cảnh báo khi hàng đợi tăng liên tục."
+  - id: ex54-32
+    topic: elasticsearch
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên dùng `keyword` với `ignore_above` cho chuỗi dài?"
+    options:
+      - "Để tăng điểm"
+      - "Để tìm toàn văn"
+      - "Không tác dụng"
+      - "Bỏ qua đánh chỉ mục giá trị quá dài, tránh tốn bộ nhớ vô ích"
+    answer: [D]
+    explanation: "Mặc định dynamic mapping đặt 256."
+  - id: ex54-33
+    topic: spring
+    level: basic
+    type: single
+    must_know: false
+    question: "`@Service` thường đặt trên lớp nào?"
+    options:
+      - "Lớp cấu hình"
+      - "Lớp chứa logic nghiệp vụ"
+      - "Lớp entity"
+      - "Lớp test"
+    answer: [B]
+    explanation: "Là một stereotype của `@Component`."
+  - id: ex54-34
+    topic: design-pattern
+    level: basic
+    type: single
+    must_know: true
+    question: "Mẫu Observer thuộc nhóm nào?"
+    options:
+      - "Cấu trúc"
+      - "Kiến trúc"
+      - "Hành vi (behavioral)"
+      - "Khởi tạo"
+    answer: [C]
+    explanation: "Định nghĩa phụ thuộc một-nhiều để thông báo thay đổi."
+  - id: ex54-35
+    topic: devops
+    level: basic
+    type: single
+    must_know: true
+    question: "Dockerfile là gì?"
+    options:
+      - "File log của Docker"
+      - "File chứa chỉ dẫn để build image container"
+      - "Cấu hình mạng"
+      - "Danh sách container"
+    answer: [B]
+    explanation: "Mỗi chỉ dẫn tạo một layer."
+  - id: ex54-36
+    topic: java
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao `HashMap` đa luồng không đồng bộ có thể mất dữ liệu khi resize?"
+    options:
+      - "Resize không bao giờ xảy ra"
+      - "Hai luồng cùng sửa cấu trúc bảng băm có thể ghi đè hoặc làm hỏng bucket"
+      - "HashMap tự đồng bộ"
+      - "Không mất dữ liệu"
+    answer: [B]
+    explanation: "Dùng `ConcurrentHashMap`."
+  - id: ex54-37
+    topic: database
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên dùng `uuid` hoặc id không đoán được cho token công khai thay vì id tự tăng?"
+    options:
+      - "Tránh bị dò tuần tự các tài nguyên"
+      - "UUID nhanh hơn"
+      - "Không khác"
+      - "Id tự tăng không lưu được"
+    answer: [A]
+    explanation: "Vẫn cần kiểm tra quyền."
+  - id: ex54-38
+    topic: database
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao chạy `ANALYZE` sau khi nạp lượng lớn dữ liệu?"
+    options:
+      - "Để xoá dữ liệu"
+      - "Không cần"
+      - "Để tạo chỉ mục"
+      - "Cập nhật thống kê để planner chọn kế hoạch đúng"
+    answer: [D]
+    explanation: "Autovacuum có thể chưa kịp chạy ngay sau nạp."
+  - id: ex54-39
+    topic: design-pattern
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao \"Claim Check\" pattern giúp hệ thống message?"
+    options:
+      - "Để tăng thứ tự"
+      - "Để mã hoá"
+      - "Lưu payload lớn ở kho ngoài, message chỉ mang tham chiếu nhỏ"
+      - "Không tác dụng"
+    answer: [C]
+    explanation: "Giảm tải cho broker."
+  - id: ex54-40
+    topic: aws
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên chụp snapshot EBS định kỳ?"
+    options:
+      - "Sao lưu dữ liệu ổ đĩa để khôi phục khi lỗi hoặc xoá nhầm"
+      - "Để giảm chi phí"
+      - "Không cần"
+      - "Để tăng tốc ổ đĩa"
+    answer: [A]
+    explanation: "Dùng Data Lifecycle Manager hoặc AWS Backup."
+  - id: ex54-41
+    topic: kafka
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên tách topic có SLA khác nhau (thanh toán vs analytics)?"
+    options:
+      - "Kafka cấm trộn"
+      - "Để tăng partition"
+      - "Không cần"
+      - "Cấu hình độ bền, retention, quyền và giám sát phù hợp từng loại"
+    answer: [D]
+    explanation: "Tránh dữ liệu ít quan trọng ảnh hưởng dữ liệu quan trọng."
+  - id: ex54-42
+    topic: solid-clean
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên tránh \"boolean trap\" như `createUser(true, false)`?"
+    options:
+      - "Người đọc không biết các giá trị nghĩa là gì; dùng enum hoặc tham số có tên"
+      - "Java cấm"
+      - "Không vấn đề"
+      - "Boolean chạy chậm"
+    answer: [A]
+    explanation: "Builder hoặc đối tượng tham số cũng giúp."
+  - id: ex54-43
+    topic: database
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao \"SERIALIZABLE\" của PostgreSQL có thể báo lỗi cho cả giao dịch chỉ đọc?"
+    options:
+      - "Giao dịch đọc không bao giờ lỗi"
+      - "Vì thiếu chỉ mục"
+      - "Vì khoá bảng"
+      - "Giao dịch đọc có thể nằm trong chu trình phụ thuộc gây bất thường tuần tự hoá"
+    answer: [D]
+    explanation: "`READ ONLY DEFERRABLE` tránh được bằng cách chờ snapshot an toàn."
+  - id: ex54-44
+    topic: redis
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên đặt `timeout` cho kết nối client Redis?"
+    options:
+      - "Không cần"
+      - "Để Redis nhanh hơn"
+      - "Phát hiện kết nối hỏng thay vì treo mãi"
+      - "Vì bắt buộc"
+    answer: [C]
+    explanation: "Kết hợp retry có backoff."
+  - id: ex54-45
+    topic: ai
+    level: basic
+    type: single
+    must_know: true
+    question: "Vì sao nên kiểm tra lại mã do AI sinh ra trước khi dùng?"
+    options:
+      - "AI luôn đúng"
+      - "Mã có thể sai, kém an toàn hoặc không phù hợp ngữ cảnh dự án"
+      - "Không cần"
+      - "Để mã ngắn hơn"
+    answer: [B]
+    explanation: "Chạy test và review như mã người viết."
+  - id: ex54-46
+    topic: security
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao cần \"egress filtering\" cho máy chủ ứng dụng?"
+    options:
+      - "Để tăng băng thông"
+      - "Vì DNS yêu cầu"
+      - "Giới hạn kết nối ra ngoài, cản mã độc gửi dữ liệu hoặc kết nối máy chủ điều khiển"
+      - "Không cần"
+    answer: [C]
+    explanation: "Chỉ cho phép đích cần thiết."
+  - id: ex54-47
+    topic: kafka
+    level: basic
+    type: single
+    must_know: false
+    question: "Kafka hỗ trợ nhiều consumer đọc cùng một partition trong cùng nhóm không?"
+    options:
+      - "Có, tối đa hai"
+      - "Không, trong một nhóm mỗi partition chỉ giao cho một consumer"
+      - "Tuỳ broker"
+      - "Có, không giới hạn"
+    answer: [B]
+    explanation: "Khác nhóm thì đọc được."
+  - id: ex54-48
+    topic: aws
+    level: basic
+    type: single
+    must_know: true
+    question: "Amazon EBS khác Amazon S3 ở điểm nào?"
+    options:
+      - "EBS là ổ đĩa khối gắn vào EC2; S3 là lưu trữ đối tượng truy cập qua API"
+      - "EBS truy cập qua HTTP công khai"
+      - "Hai dịch vụ giống nhau"
+      - "S3 gắn vào EC2 như ổ đĩa"
+    answer: [A]
+    explanation: "Chọn theo kiểu truy cập dữ liệu."
+  - id: ex54-49
+    topic: security
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các thực hành tốt cho trang quên mật khẩu."
+    options:
+      - "Cho đặt lại không cần xác minh"
+      - "Token ngẫu nhiên, dùng một lần, có hạn ngắn"
+      - "Gửi mật khẩu cũ qua email"
+      - "Thông báo chung dù email có tồn tại hay không"
+    answer: [B, D]
+    explanation: "Vô hiệu các phiên cũ sau khi đổi."
+  - id: ex54-50
+    topic: spring
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên trả `Slice` thay `Page` khi không cần tổng số bản ghi?"
+    options:
+      - "Bỏ câu `COUNT` tốn kém trên bảng lớn"
+      - "Page không phân trang"
+      - "Không khác"
+      - "Slice nhanh vì cache"
+    answer: [A]
+    explanation: "Slice chỉ biết có trang tiếp hay không."

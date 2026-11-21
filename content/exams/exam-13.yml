@@ -1,0 +1,654 @@
+id: exam-13
+title: "Đề thi tổng hợp số 13"
+description: "50 câu trắc nghiệm trộn nhiều chủ đề, gồm 5 câu chọn nhiều đáp án và 5 câu kiến thức nền tảng bắt buộc."
+questions:
+  - id: ex13-01
+    topic: ai
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Cosine similarity đo điều gì giữa hai vector?"
+    options:
+      - "Số chiều của vector"
+      - "Góc giữa hai vector, phản ánh mức độ cùng hướng"
+      - "Khoảng cách Hamming"
+      - "Tổng các phần tử"
+    answer: [B]
+    explanation: "Giá trị gần 1 nghĩa là hai embedding rất giống nhau về ngữ nghĩa."
+  - id: ex13-02
+    topic: redis
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Theo mẫu cache-aside, khi cập nhật dữ liệu trong database, ứng dụng thường làm gì với cache?"
+    options:
+      - "Xoá khoá cache tương ứng để lần đọc sau nạp lại"
+      - "Khởi động lại Redis"
+      - "Xoá toàn bộ cache"
+      - "Không làm gì, chờ cache tự cập nhật"
+    answer: [A]
+    explanation: "Xoá thay vì ghi đè giảm rủi ro ghi giá trị cũ khi hai luồng tranh chấp."
+  - id: ex13-03
+    topic: database
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các phát biểu đúng về chỉ mục GIN trong PostgreSQL."
+    options:
+      - "Phù hợp cho `jsonb`, mảng và tìm kiếm toàn văn"
+      - "Thay thế hoàn toàn khoá chính"
+      - "Ghi chậm hơn B-Tree vì phải cập nhật nhiều mục"
+      - "Tốt nhất cho truy vấn khoảng `BETWEEN` trên số"
+    answer: [A, C]
+    explanation: "GIN là chỉ mục đảo ngược, tốt cho toán tử chứa (`@>`); B-Tree vẫn tốt cho khoảng."
+  - id: ex13-04
+    topic: devops
+    level: basic
+    type: single
+    must_know: true
+    question: "Pod trong Kubernetes là gì?"
+    options:
+      - "Đơn vị triển khai nhỏ nhất, gồm một hoặc nhiều container dùng chung mạng và volume"
+      - "Một máy chủ vật lý"
+      - "Một image Docker"
+      - "Một cluster con"
+    answer: [A]
+    explanation: "Container trong cùng pod chia sẻ IP và có thể giao tiếp qua localhost."
+  - id: ex13-05
+    topic: system-design
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao thiết kế hệ thống đếm lượt xem thường ghi gộp (batch) thay vì cập nhật database mỗi lượt?"
+    options:
+      - "Vì database không hỗ trợ `UPDATE`"
+      - "Để đếm chính xác tuyệt đối theo thời gian thực"
+      - "Giảm số lần ghi và tranh khoá trên một dòng nóng"
+      - "Để không cần cache"
+    answer: [C]
+    explanation: "Gom ở Redis hoặc stream rồi flush định kỳ; chấp nhận độ trễ nhỏ."
+  - id: ex13-06
+    topic: java
+    level: advanced
+    type: single
+    must_know: false
+    question: "`Semaphore(3)` dùng để làm gì?"
+    options:
+      - "Tạo 3 khoá độc lập"
+      - "Cho tối đa 3 luồng cùng truy cập một tài nguyên"
+      - "Đợi 3 giây trước khi chạy"
+      - "Chạy đúng 3 luồng rồi dừng chương trình"
+    answer: [B]
+    explanation: "Luồng gọi `acquire()` lấy permit và `release()` trả lại."
+  - id: ex13-07
+    topic: security
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao không nên ghi log token, mật khẩu hay số thẻ?"
+    options:
+      - "Log thường được nhiều người và hệ thống đọc, lộ dữ liệu nhạy cảm"
+      - "Vì vi phạm giới hạn kích thước log"
+      - "Log không lưu được ký tự đặc biệt"
+      - "Log chạy chậm khi chứa số"
+    answer: [A]
+    explanation: "Cần che (mask) dữ liệu nhạy cảm trước khi ghi log."
+  - id: ex13-08
+    topic: kafka
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các nguyên nhân thường gặp gây rebalance liên tục."
+    options:
+      - "Topic có replication factor bằng 3"
+      - "Producer bật nén `lz4`"
+      - "Xử lý một lô quá lâu vượt `max.poll.interval.ms`"
+      - "Consumer không gửi heartbeat kịp trong `session.timeout.ms`"
+    answer: [C, D]
+    explanation: "Rebalance khi consumer bị coi là chết; giảm `max.poll.records` hoặc tăng timeout."
+  - id: ex13-09
+    topic: aws
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các phát biểu đúng về SQS FIFO."
+    options:
+      - "Thông lượng không giới hạn như Standard"
+      - "Giữ thứ tự trong cùng message group"
+      - "Hỗ trợ khử trùng (deduplication) trong khoảng thời gian 5 phút"
+      - "Có thể gửi message tới nhiều subscriber như SNS"
+    answer: [B, C]
+    explanation: "FIFO đảm bảo thứ tự và chống trùng nhưng giới hạn thông lượng hơn Standard."
+  - id: ex13-10
+    topic: ai
+    level: advanced
+    type: single
+    must_know: false
+    question: "ReAct trong agent là gì?"
+    options:
+      - "Thư viện React cho giao diện agent"
+      - "Cách huấn luyện lại mô hình"
+      - "Mô hình xen kẽ suy luận (reason) và hành động (act) gọi công cụ, quan sát rồi suy luận tiếp"
+      - "Bộ đánh giá đầu ra"
+    answer: [C]
+    explanation: "Vòng thought → action → observation lặp tới khi có câu trả lời."
+  - id: ex13-11
+    topic: solid-clean
+    level: advanced
+    type: single
+    must_know: false
+    question: "Domain event trong DDD là gì?"
+    options:
+      - "Sự kiện mô tả điều quan trọng đã xảy ra trong miền nghiệp vụ, đặt tên ở thì quá khứ"
+      - "Request HTTP từ người dùng"
+      - "Bảng log trong database"
+      - "Lỗi xảy ra trong tầng hạ tầng"
+    answer: [A]
+    explanation: "Ví dụ `OrderPlaced`; dùng để tách các phản ứng phụ khỏi aggregate."
+  - id: ex13-12
+    topic: kafka
+    level: expert
+    type: single
+    must_know: false
+    question: "KRaft thay thế thành phần nào của Kafka?"
+    options:
+      - "Consumer group coordinator"
+      - "Schema Registry"
+      - "ZooKeeper trong việc lưu metadata và bầu controller"
+      - "Kafka Connect"
+    answer: [C]
+    explanation: "Từ Kafka 3.x có KRaft; Kafka 4.0 bỏ hẳn ZooKeeper."
+  - id: ex13-13
+    topic: spring
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`@RequestBody` làm gì?"
+    options:
+      - "Ghi đối tượng ra response"
+      - "Chuyển thân request (thường JSON) thành đối tượng Java"
+      - "Lấy tham số từ query string"
+      - "Đọc header"
+    answer: [B]
+    explanation: "Spring dùng `HttpMessageConverter` (Jackson) để đọc body."
+  - id: ex13-14
+    topic: spring
+    level: basic
+    type: single
+    must_know: true
+    question: "Annotation nào dùng để tiêm phụ thuộc tự động trong Spring?"
+    options:
+      - "`@Wire`"
+      - "`@Autowired`"
+      - "`@Provide`"
+      - "`@Bind`"
+    answer: [B]
+    explanation: "`@Autowired` (hoặc constructor duy nhất) để Spring tìm bean phù hợp và tiêm vào."
+  - id: ex13-15
+    topic: database
+    level: basic
+    type: single
+    must_know: false
+    question: "Hàm tổng hợp nào tính trung bình?"
+    options:
+      - "`AVG()`"
+      - "`MID()`"
+      - "`MEAN()`"
+      - "`SUM()`"
+    answer: [A]
+    explanation: "`AVG` bỏ qua giá trị NULL khi tính."
+  - id: ex13-16
+    topic: security
+    level: advanced
+    type: single
+    must_know: false
+    question: "Path traversal là gì?"
+    options:
+      - "Đổi đường dẫn API"
+      - "Dùng chuỗi như `../` trong tham số để đọc file ngoài thư mục cho phép"
+      - "Dò quét cổng mạng"
+      - "Duyệt hết các trang của website"
+    answer: [B]
+    explanation: "Chuẩn hoá đường dẫn và kiểm tra nằm trong thư mục gốc cho phép."
+  - id: ex13-17
+    topic: system-design
+    level: basic
+    type: single
+    must_know: false
+    question: "Hệ thống có đúng một máy chủ database không có bản dự phòng. Rủi ro lớn nhất là gì?"
+    options:
+      - "Không thể sao lưu"
+      - "Không thể đánh chỉ mục"
+      - "Truy vấn trả sai kết quả"
+      - "Máy chủ đó hỏng thì toàn hệ thống ngừng"
+    answer: [D]
+    explanation: "Đây là điểm lỗi duy nhất; khắc phục bằng replica và failover tự động."
+  - id: ex13-18
+    topic: spring
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên dùng `Pageable` trong Spring Data thay vì tải toàn bộ danh sách?"
+    options:
+      - "Để bỏ qua giao dịch"
+      - "Giới hạn số dòng đọc mỗi lần, giảm bộ nhớ và thời gian phản hồi"
+      - "Để cache kết quả mãi mãi"
+      - "Để tự động tạo chỉ mục"
+    answer: [B]
+    explanation: "Repository nhận `Pageable` sinh `LIMIT/OFFSET` và câu đếm tổng."
+  - id: ex13-19
+    topic: elasticsearch
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`terms` aggregation trả về gì?"
+    options:
+      - "Danh sách shard"
+      - "Các giá trị phổ biến nhất của một trường kèm số document"
+      - "Trung bình của trường số"
+      - "Tổng của trường số"
+    answer: [B]
+    explanation: "Dùng trên trường `keyword` để làm facet; mặc định trả 10 bucket."
+  - id: ex13-20
+    topic: redis
+    level: basic
+    type: single
+    must_know: false
+    question: "`EXISTS key` trả về gì?"
+    options:
+      - "Kiểu dữ liệu của khoá"
+      - "TTL của khoá"
+      - "Số khoá tồn tại trong danh sách khoá truyền vào (1 hoặc 0 với một khoá)"
+      - "Giá trị của khoá"
+    answer: [C]
+    explanation: "Kiểu dữ liệu xem bằng `TYPE key`."
+  - id: ex13-21
+    topic: redis
+    level: advanced
+    type: single
+    must_know: false
+    question: "Bloom filter trước cache giúp gì?"
+    options:
+      - "Đảm bảo không có dương tính giả"
+      - "Chặn nhanh truy vấn cho khoá chắc chắn không tồn tại, giảm cache penetration"
+      - "Lưu giá trị thay cache"
+      - "Sắp xếp khoá"
+    answer: [B]
+    explanation: "Bloom filter có thể báo nhầm \"có\" nhưng không báo nhầm \"không\"."
+  - id: ex13-22
+    topic: aws
+    level: basic
+    type: single
+    must_know: false
+    question: "Amazon EBS là gì?"
+    options:
+      - "Hàng đợi tin nhắn"
+      - "Ổ đĩa khối gắn vào EC2"
+      - "Lưu trữ đối tượng"
+      - "CDN"
+    answer: [B]
+    explanation: "EBS volume gắn vào một instance trong cùng AZ; snapshot lưu sang S3."
+  - id: ex13-23
+    topic: elasticsearch
+    level: advanced
+    type: single
+    must_know: false
+    question: "Synonym filter dùng để làm gì?"
+    options:
+      - "Loại bỏ từ dừng"
+      - "Sửa lỗi chính tả"
+      - "Chuyển chữ hoa thành thường"
+      - "Coi các từ đồng nghĩa là tương đương khi phân tích, ví dụ \"laptop\" và \"máy tính xách tay\""
+    answer: [D]
+    explanation: "Synonym thường đặt ở search analyzer để cập nhật mà không cần reindex."
+  - id: ex13-24
+    topic: security
+    level: expert
+    type: multiple
+    must_know: false
+    question: "Chọn các thực hành đúng khi xác thực JWT ở resource server."
+    options:
+      - "Chỉ giải mã base64 payload là đủ"
+      - "Tin vào trường `alg` trong header để chọn thuật toán"
+      - "Kiểm tra `exp`, `iss` và `aud`"
+      - "Kiểm tra chữ ký bằng khoá đúng và cố định thuật toán chấp nhận"
+    answer: [C, D]
+    explanation: "Phải kiểm tra chữ ký, thời hạn, nhà phát hành, đối tượng; không để token tự chọn thuật toán."
+  - id: ex13-25
+    topic: java
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`TreeMap` sắp xếp khoá theo cách nào?"
+    options:
+      - "Theo thứ tự chèn"
+      - "Theo thứ tự tự nhiên của khoá hoặc theo `Comparator` truyền vào"
+      - "Theo thứ tự truy cập gần nhất"
+      - "Ngẫu nhiên theo hash"
+    answer: [B]
+    explanation: "`TreeMap` là cây đỏ-đen, thao tác O(log n)."
+  - id: ex13-26
+    topic: aws
+    level: advanced
+    type: single
+    must_know: false
+    question: "IAM policy có `Deny` tường minh và `Allow` cùng áp dụng thì kết quả là gì?"
+    options:
+      - "Bị từ chối vì `Deny` tường minh luôn thắng"
+      - "Được phép vì có `Allow`"
+      - "Tuỳ policy nào tạo sau"
+      - "Tuỳ region"
+    answer: [A]
+    explanation: "Mặc định là deny ngầm; `Allow` mở; `Deny` tường minh ghi đè mọi `Allow`."
+  - id: ex13-27
+    topic: ai
+    level: basic
+    type: single
+    must_know: false
+    question: "Embedding biểu diễn văn bản dưới dạng gì?"
+    options:
+      - "Cây cú pháp"
+      - "Ảnh bitmap"
+      - "Bảng tra từ điển"
+      - "Vector số trong không gian nhiều chiều"
+    answer: [D]
+    explanation: "Văn bản gần nghĩa có vector gần nhau, đo bằng cosine similarity."
+  - id: ex13-28
+    topic: java
+    level: basic
+    type: single
+    must_know: true
+    question: "Từ khoá nào dùng để kế thừa một lớp trong Java?"
+    options:
+      - "`super`"
+      - "`implements`"
+      - "`extends`"
+      - "`inherits`"
+    answer: [C]
+    explanation: "Lớp dùng `extends` để kế thừa lớp cha; `implements` dùng cho interface."
+  - id: ex13-29
+    topic: kafka
+    level: basic
+    type: single
+    must_know: false
+    question: "Kafka lưu message trong bao lâu?"
+    options:
+      - "Xoá ngay khi một consumer đọc xong"
+      - "Giữ mãi mãi không thể cấu hình"
+      - "Theo cấu hình retention (thời gian hoặc dung lượng), không phụ thuộc đã được đọc hay chưa"
+      - "Chỉ giữ trong RAM"
+    answer: [C]
+    explanation: "Khác queue truyền thống, nhiều consumer group có thể đọc lại cùng dữ liệu."
+  - id: ex13-30
+    topic: kafka
+    level: advanced
+    type: single
+    must_know: false
+    question: "`compression.type` ở producer giúp gì?"
+    options:
+      - "Đảm bảo thứ tự message"
+      - "Mã hoá message"
+      - "Giảm dung lượng mạng và đĩa, tăng thông lượng với chi phí CPU"
+      - "Giảm số partition"
+    answer: [C]
+    explanation: "Nén theo lô (gzip, snappy, lz4, zstd); lô càng lớn nén càng hiệu quả."
+  - id: ex13-31
+    topic: redis
+    level: expert
+    type: single
+    must_know: false
+    question: "`WAIT numreplicas timeout` dùng để làm gì?"
+    options:
+      - "Đợi Sentinel bầu master mới"
+      - "Chặn tới khi lệnh ghi trước đó được ít nhất N replica xác nhận"
+      - "Đợi khoá hết hạn"
+      - "Tạm dừng Redis"
+    answer: [B]
+    explanation: "Giảm rủi ro mất dữ liệu khi failover nhưng không biến Redis thành hệ nhất quán mạnh."
+  - id: ex13-32
+    topic: elasticsearch
+    level: basic
+    type: single
+    must_know: false
+    question: "Mapping trong Elasticsearch là gì?"
+    options:
+      - "Quy tắc định tuyến request"
+      - "Định nghĩa kiểu và cách phân tích các trường của document"
+      - "Bản đồ các node trong cluster"
+      - "Danh sách người dùng"
+    answer: [B]
+    explanation: "Mapping tương tự schema; dynamic mapping tự đoán kiểu nếu không khai báo."
+  - id: ex13-33
+    topic: security
+    level: basic
+    type: single
+    must_know: false
+    question: "Khoá công khai (public key) trong mã hoá bất đối xứng dùng để làm gì?"
+    options:
+      - "Không có công dụng"
+      - "Mã hoá dữ liệu gửi cho chủ khoá hoặc kiểm tra chữ ký"
+      - "Giải mã dữ liệu bí mật"
+      - "Ký tài liệu thay chủ khoá"
+    answer: [B]
+    explanation: "Chỉ khoá bí mật mới giải mã hoặc tạo chữ ký."
+  - id: ex13-34
+    topic: java
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Lớp trừu tượng (abstract class) khác interface ở điểm nào?"
+    options:
+      - "Một lớp kế thừa được nhiều lớp trừu tượng"
+      - "Interface có thể có constructor"
+      - "Lớp trừu tượng có thể có trạng thái (trường thể hiện) và constructor; một lớp chỉ kế thừa được một lớp"
+      - "Lớp trừu tượng có thể được khởi tạo bằng `new`"
+    answer: [C]
+    explanation: "Interface không có trường thể hiện; lớp có thể implements nhiều interface."
+  - id: ex13-35
+    topic: solid-clean
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Law of Demeter khuyên điều gì?"
+    options:
+      - "Mỗi lớp chỉ có một phương thức"
+      - "Không bao giờ dùng getter"
+      - "Chỉ nói chuyện với \"bạn gần\": tránh chuỗi gọi như `a.getB().getC().doX()`"
+      - "Luôn dùng kế thừa"
+    answer: [C]
+    explanation: "Giảm ghép nối vào cấu trúc bên trong của đối tượng khác."
+  - id: ex13-36
+    topic: database
+    level: advanced
+    type: single
+    must_know: false
+    question: "Connection pool quá lớn có thể gây hại gì?"
+    options:
+      - "Ứng dụng không mở được kết nối"
+      - "Không có hại gì"
+      - "Database bị quá tải do nhiều kết nối đồng thời tranh CPU và khoá, làm chậm tất cả"
+      - "Mất dữ liệu đã commit"
+    answer: [C]
+    explanation: "Kích thước pool hợp lý thường nhỏ (gần số lõi × 2); nhiều kết nối không có nghĩa nhanh hơn."
+  - id: ex13-37
+    topic: ai
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao cần phân quyền theo nguyên tắc tối thiểu cho tool của agent?"
+    options:
+      - "Để giảm số token"
+      - "Agent có thể bị prompt injection điều khiển, nên tool chỉ nên có quyền đúng mức cần thiết"
+      - "Để agent chạy nhanh hơn"
+      - "Vì LLM không gọi được tool có nhiều quyền"
+    answer: [B]
+    explanation: "Giới hạn quyền, yêu cầu xác nhận với thao tác nguy hiểm, cô lập môi trường chạy."
+  - id: ex13-38
+    topic: java
+    level: expert
+    type: multiple
+    must_know: false
+    question: "Chọn các phát biểu đúng về sealed class (Java 17)."
+    options:
+      - "Kết hợp với `switch` pattern matching để trình biên dịch kiểm tra đủ trường hợp"
+      - "Lớp con bất kỳ ở package khác đều kế thừa được"
+      - "Sealed class không thể có phương thức trừu tượng"
+      - "Giới hạn những lớp nào được phép kế thừa bằng `permits`"
+    answer: [A, D]
+    explanation: "Lớp con phải là `final`, `sealed` hoặc `non-sealed`; giúp mô hình hoá kiểu tổng (sum type)."
+  - id: ex13-39
+    topic: spring
+    level: advanced
+    type: single
+    must_know: false
+    question: "Isolation `@Transactional(isolation = SERIALIZABLE)` có đánh đổi gì?"
+    options:
+      - "Chỉ áp dụng cho câu `SELECT`"
+      - "Không có chi phí nào"
+      - "An toàn nhất nhưng giảm đồng thời và có thể làm giao dịch thất bại phải retry"
+      - "Tắt khoá ở database"
+    answer: [C]
+    explanation: "PostgreSQL SSI có thể huỷ giao dịch với lỗi serialization failure; ứng dụng phải retry."
+  - id: ex13-40
+    topic: devops
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Service kiểu `ClusterIP` trong Kubernetes là gì?"
+    options:
+      - "Địa chỉ ảo ổn định chỉ truy cập được trong cluster, cân bằng tới các pod"
+      - "Mở cổng ra Internet trên mọi node"
+      - "Tạo load balancer của nhà cung cấp cloud"
+      - "Gán IP công khai cho pod"
+    answer: [A]
+    explanation: "`NodePort` và `LoadBalancer` mới mở ra ngoài; Ingress dùng cho HTTP."
+  - id: ex13-41
+    topic: devops
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao tag image `latest` không nên dùng trong production?"
+    options:
+      - "`latest` không kéo được từ registry"
+      - "Docker cấm dùng tag `latest`"
+      - "Không xác định được phiên bản đang chạy, khó rollback và tái lập"
+      - "Image `latest` luôn lớn hơn"
+    answer: [C]
+    explanation: "Dùng tag theo phiên bản hoặc commit SHA, tốt nhất ghim bằng digest."
+  - id: ex13-42
+    topic: spring
+    level: expert
+    type: single
+    must_know: false
+    question: "Trong Spring Security, `SecurityContextHolder` mặc định lưu ngữ cảnh ở đâu?"
+    options:
+      - "Trong session HTTP luôn luôn"
+      - "Trong database"
+      - "`ThreadLocal` của luồng đang xử lý request"
+      - "Trong cookie của trình duyệt"
+    answer: [C]
+    explanation: "Vì dùng ThreadLocal, chuyển sang luồng khác (`@Async`) cần truyền ngữ cảnh (`DelegatingSecurityContextExecutor`)."
+  - id: ex13-43
+    topic: design-pattern
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Mẫu Strategy giúp loại bỏ điều gì trong mã?"
+    options:
+      - "Mọi lớp con"
+      - "Mọi interface"
+      - "Nhu cầu kiểm thử"
+      - "Chuỗi `if/else` hoặc `switch` dài chọn thuật toán"
+    answer: [D]
+    explanation: "Mỗi thuật toán thành một lớp riêng, chọn lúc chạy."
+  - id: ex13-44
+    topic: database
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao `NOT IN (subquery)` có thể cho kết quả bất ngờ?"
+    options:
+      - "`NOT IN` luôn bỏ qua chỉ mục"
+      - "`NOT IN` sắp xếp lại kết quả"
+      - "Nếu subquery trả về `NULL`, điều kiện thành không xác định và không dòng nào được chọn"
+      - "`NOT IN` không dùng được với subquery"
+    answer: [C]
+    explanation: "Nên dùng `NOT EXISTS`, vốn xử lý NULL đúng và thường được tối ưu tốt hơn."
+  - id: ex13-45
+    topic: design-pattern
+    level: basic
+    type: single
+    must_know: true
+    question: "Mẫu nào bảo đảm một lớp chỉ có đúng một thể hiện và cung cấp điểm truy cập chung?"
+    options:
+      - "Singleton"
+      - "Prototype"
+      - "Observer"
+      - "Adapter"
+    answer: [A]
+    explanation: "Trong Java nên cài bằng `enum` hoặc holder class; trong Spring bean mặc định đã là singleton."
+  - id: ex13-46
+    topic: database
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`CHECK` constraint dùng để làm gì?"
+    options:
+      - "Kiểm tra cú pháp SQL"
+      - "Kiểm tra quyền người dùng"
+      - "Bảo đảm giá trị cột thoả một điều kiện, ví dụ `price >= 0`"
+      - "Kiểm tra kết nối mạng"
+    answer: [C]
+    explanation: "Ràng buộc ở database chặn dữ liệu sai kể cả khi ứng dụng quên kiểm tra."
+  - id: ex13-47
+    topic: solid-clean
+    level: basic
+    type: single
+    must_know: true
+    question: "Chữ L trong SOLID là gì?"
+    options:
+      - "Layered Architecture"
+      - "Law of Demeter"
+      - "Liskov Substitution Principle"
+      - "Loose Coupling Principle"
+    answer: [C]
+    explanation: "Đối tượng lớp con phải thay được lớp cha mà không làm sai chương trình."
+  - id: ex13-48
+    topic: design-pattern
+    level: advanced
+    type: single
+    must_know: false
+    question: "Mẫu Saga dạng orchestration khác choreography ở điểm nào?"
+    options:
+      - "Có một điều phối viên trung tâm ra lệnh từng bước; choreography để các dịch vụ phản ứng với sự kiện của nhau"
+      - "Choreography luôn đồng bộ"
+      - "Orchestration không cần bù trừ"
+      - "Hai dạng giống nhau"
+    answer: [A]
+    explanation: "Orchestration dễ theo dõi luồng; choreography ít ghép nối hơn nhưng khó nhìn toàn cảnh."
+  - id: ex13-49
+    topic: system-design
+    level: expert
+    type: single
+    must_know: false
+    question: "Hinted handoff trong hệ thống kiểu Dynamo là gì?"
+    options:
+      - "Chuyển client sang region khác"
+      - "Gợi ý chỉ mục cho truy vấn"
+      - "Chuyển leader sang node mạnh nhất"
+      - "Node khác tạm giữ bản ghi cho node đang chết rồi chuyển lại khi node đó sống lại"
+    answer: [D]
+    explanation: "Giữ khả năng ghi khi một replica tạm thời không truy cập được (sloppy quorum)."
+  - id: ex13-50
+    topic: system-design
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Polling khác WebSocket thế nào cho cập nhật thời gian thực?"
+    options:
+      - "WebSocket chỉ gửi được từ client"
+      - "Hai cách giống nhau"
+      - "WebSocket giữ kết nối hai chiều để máy chủ đẩy dữ liệu; polling phải hỏi lặp lại"
+      - "Polling nhanh hơn WebSocket trong mọi trường hợp"
+    answer: [C]
+    explanation: "Server-Sent Events là lựa chọn một chiều đơn giản hơn WebSocket."

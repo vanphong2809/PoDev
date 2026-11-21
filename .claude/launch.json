@@ -1,0 +1,12 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "web-test",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "web", "run", "dev"],
+      "env": { "VITE_PROXY_TARGET": "http://localhost:8091" },
+      "port": 5173
+    }
+  ]
+}

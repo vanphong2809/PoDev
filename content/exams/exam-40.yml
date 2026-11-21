@@ -1,0 +1,654 @@
+id: exam-40
+title: "Đề thi tổng hợp số 40"
+description: "50 câu trắc nghiệm trộn nhiều chủ đề, gồm 5 câu chọn nhiều đáp án và 5 câu kiến thức nền tảng bắt buộc."
+questions:
+  - id: ex40-01
+    topic: spring
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các thành phần của Spring Security khi xác thực bằng JWT."
+    options:
+      - "Lưu mật khẩu dạng rõ trong token"
+      - "Filter đọc header `Authorization` và kiểm tra token"
+      - "`SecurityFilterChain` cấu hình quy tắc truy cập"
+      - "Tắt hoàn toàn kiểm tra quyền"
+    answer: [B, C]
+    explanation: "Spring có sẵn resource server hỗ trợ JWT."
+  - id: ex40-02
+    topic: java
+    level: basic
+    type: single
+    must_know: false
+    question: "Từ khoá `return` trong phương thức `void` dùng để làm gì?"
+    options:
+      - "Lặp lại phương thức"
+      - "Kết thúc phương thức sớm mà không trả giá trị"
+      - "Ném ngoại lệ"
+      - "Trả về null"
+    answer: [B]
+    explanation: "Phương thức có kiểu trả về phải `return` một giá trị."
+  - id: ex40-03
+    topic: spring
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`@Transactional` đặt trên phương thức private trong Spring (proxy mặc định) có tác dụng gì?"
+    options:
+      - "Ném lỗi khởi động"
+      - "Mở giao dịch bình thường"
+      - "Mở giao dịch chỉ đọc"
+      - "Không có tác dụng vì proxy không chặn được phương thức private"
+    answer: [D]
+    explanation: "Đặt trên phương thức public được gọi từ bean khác."
+  - id: ex40-04
+    topic: redis
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao `WATCH` + `MULTI/EXEC` được gọi là optimistic locking?"
+    options:
+      - "Vì khoá khoá trước"
+      - "Vì dùng mutex"
+      - "Không khoá trước; EXEC thất bại nếu khoá bị thay đổi sau WATCH, ứng dụng thử lại"
+      - "Vì chặn client khác"
+    answer: [C]
+    explanation: "Tranh chấp cao thì Lua script hiệu quả hơn."
+  - id: ex40-05
+    topic: database
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao \"optimistic locking\" phù hợp với xung đột hiếm, còn \"pessimistic locking\" phù hợp xung đột thường xuyên?"
+    options:
+      - "Optimistic không khoá nhưng phải retry khi xung đột; xung đột nhiều thì retry tốn hơn chờ khoá"
+      - "Pessimistic không khoá"
+      - "Optimistic chặn mọi ghi"
+      - "Hai cách luôn như nhau"
+    answer: [A]
+    explanation: "Chọn theo mức tranh chấp thực tế."
+  - id: ex40-06
+    topic: redis
+    level: basic
+    type: single
+    must_know: true
+    question: "Lệnh `SET` trong Redis làm gì?"
+    options:
+      - "Đặt TTL"
+      - "Xoá khoá"
+      - "Tạo set mới"
+      - "Gán giá trị chuỗi cho một khoá"
+    answer: [D]
+    explanation: "Có thể kèm `EX`, `NX`, `XX`."
+  - id: ex40-07
+    topic: elasticsearch
+    level: basic
+    type: single
+    must_know: false
+    question: "Elasticsearch trả về trường `hits.total` cho biết gì?"
+    options:
+      - "Thời gian truy vấn"
+      - "Tổng số document khớp truy vấn (có thể là giới hạn dưới)"
+      - "Số shard"
+      - "Số node"
+    answer: [B]
+    explanation: "Mặc định đếm chính xác tới 10.000 (`track_total_hits`)."
+  - id: ex40-08
+    topic: spring
+    level: expert
+    type: single
+    must_know: false
+    question: "Spring Boot 3 tích hợp quan sát (tracing) theo chuẩn nào để thay Spring Cloud Sleuth?"
+    options:
+      - "Log4j"
+      - "JMX"
+      - "Không còn hỗ trợ tracing"
+      - "Micrometer Tracing (bridge sang OpenTelemetry hoặc Brave)"
+    answer: [D]
+    explanation: "Trace id tự động đưa vào MDC log."
+  - id: ex40-09
+    topic: devops
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`terraform plan` làm gì?"
+    options:
+      - "Xoá toàn bộ hạ tầng"
+      - "Áp dụng thay đổi ngay"
+      - "Hiển thị thay đổi hạ tầng sẽ thực hiện mà chưa áp dụng"
+      - "Tải provider"
+    answer: [C]
+    explanation: "Review plan trước `apply` để tránh thay đổi bất ngờ."
+  - id: ex40-10
+    topic: kafka
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên tránh dùng Kafka như cơ sở dữ liệu truy vấn ngẫu nhiên?"
+    options:
+      - "Vì Kafka xoá dữ liệu ngay"
+      - "Kafka không lưu dữ liệu"
+      - "Kafka không cho đọc lại"
+      - "Kafka tối ưu đọc tuần tự theo offset, không có chỉ mục theo trường"
+    answer: [D]
+    explanation: "Dựng view truy vấn ở hệ thống phù hợp."
+  - id: ex40-11
+    topic: devops
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên có \"runbook automation\" cho sự cố lặp lại?"
+    options:
+      - "Vì bắt buộc"
+      - "Giảm thời gian và lỗi thao tác tay khi xử lý sự cố đã biết"
+      - "Để không cần người trực"
+      - "Để bỏ giám sát"
+    answer: [B]
+    explanation: "Tự động hoá dần các bước thường làm."
+  - id: ex40-12
+    topic: devops
+    level: basic
+    type: single
+    must_know: false
+    question: "Vì sao nên viết commit message rõ ràng?"
+    options:
+      - "Vì Git bắt buộc độ dài"
+      - "Giúp người khác (và chính bạn) hiểu lý do thay đổi khi đọc lịch sử"
+      - "Để commit nhanh hơn"
+      - "Để giảm dung lượng repo"
+    answer: [B]
+    explanation: "Dòng đầu tóm tắt, thân giải thích \"vì sao\"."
+  - id: ex40-13
+    topic: solid-clean
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Lớp `Invoice` có phương thức `printToPdf()`, `saveToDb()`, `calculateTotal()`. Nên tách thế nào?"
+    options:
+      - "Xoá `calculateTotal`"
+      - "Giữ `calculateTotal` trong `Invoice`, tách in và lưu sang lớp riêng"
+      - "Đổi tên lớp thành `InvoiceManager`"
+      - "Gộp thêm `sendEmail` vào"
+    answer: [B]
+    explanation: "Logic nghiệp vụ ở domain; in và lưu là hạ tầng."
+  - id: ex40-14
+    topic: ai
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các kỹ thuật giúp LLM trả lời đúng định dạng mong muốn."
+    options:
+      - "Tăng temperature lên tối đa"
+      - "Bỏ hết chỉ dẫn"
+      - "Đưa ví dụ đầu ra mẫu (few-shot)"
+      - "Dùng structured output/JSON schema"
+    answer: [C, D]
+    explanation: "Kết hợp kiểm tra và yêu cầu sửa khi sai định dạng."
+  - id: ex40-15
+    topic: database
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Bảng `user_roles(user_id, role_id)` biểu diễn quan hệ gì?"
+    options:
+      - "Một-một"
+      - "Nhiều-nhiều giữa người dùng và vai trò"
+      - "Không có quan hệ"
+      - "Một-nhiều từ vai trò sang người dùng duy nhất"
+    answer: [B]
+    explanation: "Bảng nối thường có khoá chính ghép hai cột."
+  - id: ex40-16
+    topic: elasticsearch
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các loại aggregation trong Elasticsearch."
+    options:
+      - "Mapping aggregation"
+      - "Bucket (như `terms`, `date_histogram`)"
+      - "Shard aggregation"
+      - "Metric (như `avg`, `sum`)"
+    answer: [B, D]
+    explanation: "Còn có pipeline aggregation tính trên kết quả aggregation khác."
+  - id: ex40-17
+    topic: ai
+    level: basic
+    type: single
+    must_know: false
+    question: "Vì sao không nên dán mật khẩu hay khoá API vào chatbot công cộng?"
+    options:
+      - "Để chatbot nhanh hơn"
+      - "Khoá sẽ tự hết hạn"
+      - "Dữ liệu có thể được lưu, ghi log hoặc xem lại bởi bên khác"
+      - "Chatbot không hiểu khoá"
+    answer: [C]
+    explanation: "Xoay vòng khoá nếu đã lỡ dán."
+  - id: ex40-18
+    topic: design-pattern
+    level: basic
+    type: single
+    must_know: false
+    question: "Mẫu Singleton trong Java cài đặt an toàn luồng gọn nhất thường bằng cách nào?"
+    options:
+      - "Dùng `clone()`"
+      - "Tạo đối tượng mới mỗi lần gọi"
+      - "Dùng `enum` với một phần tử"
+      - "Biến static không đồng bộ khởi tạo lười"
+    answer: [C]
+    explanation: "Enum chống cả tấn công reflection và serialization."
+  - id: ex40-19
+    topic: redis
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao Redis thường được đặt TTL ngắn cho cache dữ liệu giá sản phẩm?"
+    options:
+      - "Giá thay đổi; TTL ngắn giới hạn thời gian hiển thị giá cũ"
+      - "Để Redis chạy nhanh"
+      - "Vì giá không quan trọng"
+      - "Redis không lưu số"
+    answer: [A]
+    explanation: "Kết hợp xoá khoá khi giá cập nhật."
+  - id: ex40-20
+    topic: kafka
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`acks=all` có làm producer chậm hơn `acks=1` không?"
+    options:
+      - "Có, phải chờ mọi replica trong ISR xác nhận"
+      - "Nhanh hơn"
+      - "Không bao giờ"
+      - "Không liên quan"
+    answer: [A]
+    explanation: "Đổi lại độ bền cao hơn."
+  - id: ex40-21
+    topic: system-design
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Thiết kế hệ thống \"đã xem gần đây\" cho mỗi người dùng (tối đa 50 sản phẩm). Cấu trúc phù hợp?"
+    options:
+      - "Cookie chứa toàn bộ sản phẩm"
+      - "File log"
+      - "Redis list hoặc sorted set theo thời gian, cắt giữ 50 phần tử"
+      - "Bảng SQL không giới hạn"
+    answer: [C]
+    explanation: "Dữ liệu nhỏ, đọc nhanh, có thể mất mà không nghiêm trọng."
+  - id: ex40-22
+    topic: java
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao đọc trường không `volatile` trong vòng lặp bận (busy-wait) có thể không bao giờ thấy thay đổi?"
+    options:
+      - "CPU không đọc RAM"
+      - "Do GC"
+      - "Không thể xảy ra"
+      - "JIT có thể đưa việc đọc ra ngoài vòng lặp (hoisting) vì không có ràng buộc hiển thị"
+    answer: [D]
+    explanation: "Cần `volatile`, khoá hoặc biến atomic để tạo happens-before."
+  - id: ex40-23
+    topic: security
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao \"secure by default\" quan trọng khi thiết kế API nội bộ?"
+    options:
+      - "Để mở mọi endpoint"
+      - "Để API nhanh hơn"
+      - "Endpoint mới tự động yêu cầu xác thực/quyền, giảm lỗi quên cấu hình"
+      - "Để bỏ kiểm thử"
+    answer: [C]
+    explanation: "Ví dụ `anyRequest().authenticated()` làm mặc định."
+  - id: ex40-24
+    topic: ai
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao agent nên trả về \"kế hoạch\" cho người dùng duyệt trước khi thực hiện tác vụ lớn?"
+    options:
+      - "Phát hiện hiểu sai yêu cầu sớm, tránh làm việc lớn theo hướng sai"
+      - "Để tốn token"
+      - "Để chậm lại"
+      - "Vì mô hình không thể tự làm"
+    answer: [A]
+    explanation: "Đặc biệt quan trọng khi thao tác khó hoàn tác."
+  - id: ex40-25
+    topic: aws
+    level: basic
+    type: single
+    must_know: false
+    question: "Amazon Glacier (S3 Glacier) phù hợp lưu dữ liệu nào?"
+    options:
+      - "Dữ liệu truy cập mỗi giây"
+      - "Dữ liệu lưu trữ lâu dài, hiếm khi truy cập"
+      - "Hàng đợi tin nhắn"
+      - "Phiên đăng nhập"
+    answer: [B]
+    explanation: "Chi phí lưu rẻ, lấy lại mất thời gian và có phí."
+  - id: ex40-26
+    topic: database
+    level: basic
+    type: single
+    must_know: true
+    question: "Lệnh `SELECT DISTINCT country FROM users` trả về gì?"
+    options:
+      - "Danh sách quốc gia không trùng lặp"
+      - "Số quốc gia"
+      - "Quốc gia đầu tiên"
+      - "Mọi dòng người dùng"
+    answer: [A]
+    explanation: "`DISTINCT` loại dòng trùng trong kết quả."
+  - id: ex40-27
+    topic: kafka
+    level: basic
+    type: single
+    must_know: true
+    question: "Partition trong Kafka giúp gì cho khả năng mở rộng?"
+    options:
+      - "Mã hoá dữ liệu"
+      - "Chia dữ liệu topic để nhiều broker lưu và nhiều consumer đọc song song"
+      - "Giảm số broker"
+      - "Nén dữ liệu"
+    answer: [B]
+    explanation: "Song song tối đa bằng số partition."
+  - id: ex40-28
+    topic: redis
+    level: advanced
+    type: single
+    must_know: false
+    question: "Ứng dụng thấy độ trễ Redis tăng mỗi giờ đúng một lần. Nguyên nhân thường gặp?"
+    options:
+      - "Do TTL"
+      - "Tác vụ định kỳ như BGSAVE/AOF rewrite hoặc job ứng dụng chạy lệnh nặng"
+      - "Do đồng hồ"
+      - "Redis tự khởi động lại"
+    answer: [B]
+    explanation: "Đối chiếu `INFO persistence` và `SLOWLOG` theo thời điểm."
+  - id: ex40-29
+    topic: spring
+    level: basic
+    type: single
+    must_know: false
+    question: "`@Repository` interface kế thừa `JpaRepository<User, Long>` có sẵn phương thức nào?"
+    options:
+      - "Chỉ phương thức tự viết"
+      - "`save`, `findById`, `findAll`, `deleteById`..."
+      - "Chỉ `toString`"
+      - "Không có phương thức nào"
+    answer: [B]
+    explanation: "Spring Data sinh cài đặt lúc chạy."
+  - id: ex40-30
+    topic: aws
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên dùng Auto Scaling theo lịch (scheduled scaling) cho tải có quy luật?"
+    options:
+      - "Để tiết kiệm bằng cách tắt hết"
+      - "Để giảm bảo mật"
+      - "Vì scale theo chỉ số không tồn tại"
+      - "Tăng instance trước giờ cao điểm đã biết, tránh chậm trễ khi scale theo chỉ số"
+    answer: [D]
+    explanation: "Kết hợp target tracking cho biến động bất ngờ."
+  - id: ex40-31
+    topic: security
+    level: basic
+    type: single
+    must_know: true
+    question: "Vì sao nên bật xác thực đa yếu tố (MFA) cho email công việc?"
+    options:
+      - "Để tăng dung lượng hộp thư"
+      - "Để email đến nhanh hơn"
+      - "Ngăn kẻ có mật khẩu bị lộ đăng nhập được"
+      - "Để chặn spam"
+    answer: [C]
+    explanation: "Email thường là chìa khoá đặt lại mật khẩu nhiều dịch vụ khác."
+  - id: ex40-32
+    topic: solid-clean
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao \"dependency rule\" trong Clean Architecture cấm vòng tròn trong tầng lõi phụ thuộc ra ngoài?"
+    options:
+      - "Để có nhiều tầng hơn"
+      - "Vì Java yêu cầu"
+      - "Để tăng tốc biên dịch"
+      - "Lõi nghiệp vụ ổn định nhất, không bị kéo theo khi framework hoặc database thay đổi"
+    answer: [D]
+    explanation: "Phụ thuộc mã nguồn chỉ hướng vào trong."
+  - id: ex40-33
+    topic: database
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên dùng giao dịch khi chuyển tiền giữa hai tài khoản?"
+    options:
+      - "Vì SQL bắt buộc mọi câu"
+      - "Để nhanh hơn"
+      - "Để không cần khoá"
+      - "Bảo đảm trừ và cộng cùng thành công hoặc cùng huỷ"
+    answer: [D]
+    explanation: "Tính nguyên tử (Atomicity) của ACID."
+  - id: ex40-34
+    topic: java
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên dùng `ExecutorService` thay vì tạo `new Thread()` cho mỗi tác vụ ngắn?"
+    options:
+      - "Tái sử dụng luồng, giới hạn số luồng và quản lý vòng đời tác vụ"
+      - "Để code dài hơn"
+      - "Vì `new Thread` bị cấm"
+      - "Thread không chạy được tác vụ ngắn"
+    answer: [A]
+    explanation: "Với Java 21, `Executors.newVirtualThreadPerTaskExecutor()` hợp tác vụ I/O."
+  - id: ex40-35
+    topic: design-pattern
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao \"Event Sourcing\" cần snapshot?"
+    options:
+      - "Để xoá sự kiện"
+      - "Để mã hoá"
+      - "Dựng lại trạng thái từ hàng triệu sự kiện rất chậm; snapshot cho điểm bắt đầu gần"
+      - "Không cần thiết"
+    answer: [C]
+    explanation: "Snapshot định kỳ rồi áp dụng các sự kiện sau đó."
+  - id: ex40-36
+    topic: solid-clean
+    level: basic
+    type: single
+    must_know: false
+    question: "Vì sao nên viết hàm nhỏ?"
+    options:
+      - "Bắt buộc theo Java"
+      - "Chạy nhanh hơn"
+      - "Dễ đọc, dễ đặt tên, dễ test và tái sử dụng"
+      - "Ít bộ nhớ hơn"
+    answer: [C]
+    explanation: "Mỗi hàm làm một việc."
+  - id: ex40-37
+    topic: java
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các phát biểu đúng về `abstract` method."
+    options:
+      - "Có thể khai báo `private`"
+      - "Lớp chứa nó phải là lớp `abstract` (hoặc interface)"
+      - "Có thể khai báo `final`"
+      - "Không có thân phương thức"
+    answer: [B, D]
+    explanation: "Lớp con cụ thể phải cài đặt phương thức trừu tượng."
+  - id: ex40-38
+    topic: security
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Lỗ hổng \"Broken Authentication\" thường gồm những gì?"
+    options:
+      - "Cho phép mật khẩu yếu, không giới hạn đăng nhập sai, quản lý phiên kém"
+      - "Trang tải chậm"
+      - "Thiếu CSS"
+      - "Thiếu ảnh đại diện"
+    answer: [A]
+    explanation: "Dùng framework xác thực đã kiểm chứng."
+  - id: ex40-39
+    topic: system-design
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao \"synchronous call chain\" dài giữa nhiều microservice làm giảm độ sẵn sàng?"
+    options:
+      - "Độ sẵn sàng tổng là tích độ sẵn sàng từng dịch vụ"
+      - "Vì cần nhiều database"
+      - "Không ảnh hưởng"
+      - "Vì HTTP chậm"
+    answer: [A]
+    explanation: "5 dịch vụ 99,9% nối tiếp còn khoảng 99,5%."
+  - id: ex40-40
+    topic: kafka
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao producer nên dùng \"sticky partitioner\" khi key null (Kafka 2.4+)?"
+    options:
+      - "Gom message vào cùng partition tới khi lô đầy, tạo lô lớn hơn và giảm độ trễ"
+      - "Để giữ thứ tự toàn cục"
+      - "Để giảm replication"
+      - "Để mã hoá"
+    answer: [A]
+    explanation: "Round-robin từng message tạo nhiều lô nhỏ."
+  - id: ex40-41
+    topic: spring
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao `CascadeType.REMOVE` trên `@ManyToOne` nguy hiểm?"
+    options:
+      - "Không xoá được gì"
+      - "Làm chậm truy vấn đọc"
+      - "Xoá con có thể xoá luôn cha mà nhiều con khác đang tham chiếu"
+      - "Spring cấm"
+    answer: [C]
+    explanation: "Cascade xoá thường chỉ hợp lý từ cha sang con sở hữu."
+  - id: ex40-42
+    topic: database
+    level: advanced
+    type: single
+    must_know: false
+    question: "Chỉ mục trên `lower(email)` được dùng khi truy vấn viết thế nào?"
+    options:
+      - "`WHERE email LIKE ?`"
+      - "`WHERE lower(email) = lower(?)`"
+      - "`WHERE email = ?`"
+      - "`WHERE upper(email) = ?`"
+    answer: [B]
+    explanation: "Biểu thức trong truy vấn phải khớp biểu thức của chỉ mục."
+  - id: ex40-43
+    topic: elasticsearch
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên đặt `index.number_of_shards` dựa trên dung lượng dự kiến thay vì đặt rất lớn \"cho chắc\"?"
+    options:
+      - "Elasticsearch giới hạn 1 shard"
+      - "Quá nhiều shard nhỏ tốn tài nguyên và làm chậm truy vấn tổng hợp"
+      - "Shard nhiều luôn nhanh hơn"
+      - "Không ảnh hưởng"
+    answer: [B]
+    explanation: "Có thể dùng `_split`/`_shrink` hoặc rollover khi cần."
+  - id: ex40-44
+    topic: design-pattern
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các mẫu giúp giảm ghép nối giữa các thành phần."
+    options:
+      - "Biến toàn cục dùng chung"
+      - "Observer"
+      - "God object"
+      - "Mediator"
+    answer: [B, D]
+    explanation: "Thành phần giao tiếp qua trung gian hoặc sự kiện thay vì gọi trực tiếp."
+  - id: ex40-45
+    topic: system-design
+    level: expert
+    type: single
+    must_know: false
+    question: "Thiết kế bộ đếm phân tán chính xác cao với nhiều nút ghi đồng thời không cần khoá trung tâm. Cấu trúc nào?"
+    options:
+      - "Một biến toàn cục"
+      - "Đếm ở client"
+      - "Khoá phân tán cho mỗi lần tăng"
+      - "CRDT G-Counter/PN-Counter: mỗi nút giữ phần đếm riêng, gộp bằng cộng"
+    answer: [D]
+    explanation: "CRDT hội tụ không xung đột."
+  - id: ex40-46
+    topic: system-design
+    level: basic
+    type: single
+    must_know: true
+    question: "Reverse proxy (như Nginx) đặt trước ứng dụng có thể làm gì?"
+    options:
+      - "Biên dịch mã"
+      - "Thay thế ứng dụng"
+      - "Kết thúc TLS, cân bằng tải, cache và nén phản hồi"
+      - "Lưu database"
+    answer: [C]
+    explanation: "Ẩn cấu trúc máy chủ phía sau."
+  - id: ex40-47
+    topic: java
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`Map.of(\"a\", 1, \"a\", 2)` dẫn tới gì?"
+    options:
+      - "Ném `IllegalArgumentException` vì khoá trùng"
+      - "Tạo map hai phần tử"
+      - "Giữ giá trị 2"
+      - "Giữ giá trị 1"
+    answer: [A]
+    explanation: "Factory bất biến từ chối khoá trùng và null."
+  - id: ex40-48
+    topic: ai
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên tách bước \"truy hồi\" và \"sinh\" để đánh giá RAG riêng?"
+    options:
+      - "Để tốn chi phí"
+      - "Vì không thể đánh giá chung"
+      - "Để giảm token"
+      - "Biết lỗi đến từ không tìm đúng tài liệu hay từ mô hình trả lời sai"
+    answer: [D]
+    explanation: "Đánh giá từng thành phần giúp tối ưu đúng chỗ."
+  - id: ex40-49
+    topic: aws
+    level: advanced
+    type: single
+    must_know: false
+    question: "DynamoDB Streams dùng để làm gì?"
+    options:
+      - "Tăng tốc đọc"
+      - "Mã hoá bảng"
+      - "Ghi lại chuỗi thay đổi item để kích hoạt xử lý (Lambda) như đồng bộ hoặc thông báo"
+      - "Sao lưu bảng"
+    answer: [C]
+    explanation: "Giống CDC cho DynamoDB."
+  - id: ex40-50
+    topic: security
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên băm token đặt lại mật khẩu trước khi lưu database?"
+    options:
+      - "Để token dài hơn"
+      - "Vì database không lưu chuỗi"
+      - "Để gửi email nhanh"
+      - "Nếu database bị lộ, kẻ tấn công không dùng được token thô"
+    answer: [D]
+    explanation: "Xử lý token như mật khẩu."

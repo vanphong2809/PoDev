@@ -1,0 +1,654 @@
+id: exam-52
+title: "Đề thi tổng hợp số 52"
+description: "50 câu trắc nghiệm trộn nhiều chủ đề, gồm 5 câu chọn nhiều đáp án và 5 câu kiến thức nền tảng bắt buộc."
+questions:
+  - id: ex52-01
+    topic: ai
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao cần giới hạn \"max iterations\" kết hợp phát hiện lặp khi agent gọi tool liên tục?"
+    options:
+      - "Để agent nhanh"
+      - "Ngăn vòng lặp vô hạn tốn chi phí khi agent không tiến triển"
+      - "Vì tool giới hạn"
+      - "Không cần"
+    answer: [B]
+    explanation: "Cho agent kết thúc với báo cáo tiến độ."
+  - id: ex52-02
+    topic: kafka
+    level: basic
+    type: single
+    must_know: false
+    question: "Producer có thể gửi message tới nhiều topic không?"
+    options:
+      - "Chỉ khi cùng partition"
+      - "Chỉ hai topic"
+      - "Có, mỗi record chỉ định topic riêng"
+      - "Không, một producer một topic"
+    answer: [C]
+    explanation: "Một producer dùng chung cho nhiều topic là phổ biến."
+  - id: ex52-03
+    topic: java
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao `Unsafe` dần bị thay bằng `VarHandle` và Foreign Memory API?"
+    options:
+      - "Vì Unsafe không chạy"
+      - "API chuẩn, an toàn hơn và được hỗ trợ lâu dài thay cho API nội bộ không chính thức"
+      - "Unsafe nhanh hơn nên bị cấm"
+      - "Không có thay đổi"
+    answer: [B]
+    explanation: "Java dần hạn chế truy cập API nội bộ."
+  - id: ex52-04
+    topic: system-design
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao \"Bloom filter\" phù hợp kiểm tra nhanh username đã tồn tại trước khi hỏi database?"
+    options:
+      - "Không phù hợp"
+      - "Trả lời \"chắc chắn chưa có\" rất nhanh, giảm truy vấn; \"có thể có\" thì mới kiểm tra database"
+      - "Để lưu mật khẩu"
+      - "Bloom filter luôn chính xác"
+    answer: [B]
+    explanation: "Dương tính giả chấp nhận được vì có bước kiểm tra lại."
+  - id: ex52-05
+    topic: spring
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao nên cấu hình \"connection validation\" (`keepaliveTime`) trong HikariCP khi đi qua proxy/firewall cắt kết nối rảnh?"
+    options:
+      - "Không cần"
+      - "Để giảm số bảng"
+      - "Tránh lấy phải kết nối đã bị cắt âm thầm gây lỗi request"
+      - "Để tăng pool"
+    answer: [C]
+    explanation: "Đặt `maxLifetime` nhỏ hơn thời gian proxy cắt."
+  - id: ex52-06
+    topic: ai
+    level: basic
+    type: single
+    must_know: false
+    question: "Vì sao nên cung cấp ví dụ đầu ra trong prompt khi cần định dạng đặc biệt?"
+    options:
+      - "Mô hình không đọc ví dụ"
+      - "Mô hình bắt chước định dạng tốt hơn khi có mẫu"
+      - "Không cần"
+      - "Để tốn token"
+    answer: [B]
+    explanation: "Few-shot cải thiện độ nhất quán."
+  - id: ex52-07
+    topic: redis
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên đo \"p99 latency\" của Redis từ phía client chứ không chỉ phía server?"
+    options:
+      - "Server không đo được"
+      - "Để giảm độ trễ"
+      - "Client thấy cả độ trễ mạng, pool kết nối và hàng đợi phía client"
+      - "Không khác"
+    answer: [C]
+    explanation: "Nghẽn thường ở client hoặc mạng."
+  - id: ex52-08
+    topic: database
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao bảng có nhiều chỉ mục làm `UPDATE` chậm kể cả khi cột cập nhật không có chỉ mục (không HOT)?"
+    options:
+      - "Vì WAL tắt"
+      - "Không ảnh hưởng"
+      - "Phiên bản dòng mới ở trang khác buộc thêm mục vào mọi chỉ mục"
+      - "Vì chỉ mục khoá bảng"
+    answer: [C]
+    explanation: "Giảm fillfactor giúp có chỗ cho HOT update."
+  - id: ex52-09
+    topic: kafka
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên dùng \"consumer group per service\" thay vì chia sẻ nhóm giữa hai dịch vụ khác nhau?"
+    options:
+      - "Để tăng tốc"
+      - "Chia sẻ nhóm khiến hai dịch vụ chia nhau message, mỗi bên chỉ nhận một phần"
+      - "Vì Kafka bắt buộc"
+      - "Không khác"
+    answer: [B]
+    explanation: "Mỗi dịch vụ cần toàn bộ sự kiện thì cần nhóm riêng."
+  - id: ex52-10
+    topic: spring
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`@Order` trên các bean `Filter` hoặc `@ControllerAdvice` dùng để làm gì?"
+    options:
+      - "Xác định thứ tự áp dụng giữa nhiều thành phần cùng loại"
+      - "Tạo bean theo thứ tự chữ cái"
+      - "Đặt độ ưu tiên luồng"
+      - "Sắp xếp kết quả truy vấn"
+    answer: [A]
+    explanation: "Giá trị nhỏ chạy trước."
+  - id: ex52-11
+    topic: elasticsearch
+    level: basic
+    type: single
+    must_know: false
+    question: "Lệnh nào tạo/ghi document với id chỉ định?"
+    options:
+      - "`POST /_refresh`"
+      - "`DELETE /index`"
+      - "`PUT /index/_doc/{id}`"
+      - "`GET /index/_search`"
+    answer: [C]
+    explanation: "Ghi lại cùng id sẽ thay thế document."
+  - id: ex52-12
+    topic: system-design
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Thiết kế hệ thống nhắc lịch hẹn gửi trước 1 giờ. Cách tránh gửi trùng khi worker chạy nhiều bản?"
+    options:
+      - "Mọi worker cùng gửi"
+      - "Không cần"
+      - "Gửi từ client"
+      - "Đánh dấu đã gửi nguyên tử (cập nhật có điều kiện) hoặc khoá theo lịch hẹn"
+    answer: [D]
+    explanation: "Idempotent ở bước gửi."
+  - id: ex52-13
+    topic: devops
+    level: basic
+    type: single
+    must_know: true
+    question: "Pipeline CI/CD là gì?"
+    options:
+      - "Một công cụ thiết kế"
+      - "Chuỗi bước tự động build, test và triển khai mã"
+      - "Một loại ống mạng"
+      - "Một database"
+    answer: [B]
+    explanation: "Mỗi thay đổi đi qua cùng quy trình."
+  - id: ex52-14
+    topic: security
+    level: basic
+    type: single
+    must_know: false
+    question: "Vì sao nên kiểm tra kỹ quyền truy cập khi chia sẻ thư mục đám mây?"
+    options:
+      - "Để tải nhanh"
+      - "Không cần"
+      - "Link công khai có thể bị người ngoài truy cập dữ liệu nhạy cảm"
+      - "Vì tốn dung lượng"
+    answer: [C]
+    explanation: "Chia sẻ đích danh và đặt thời hạn."
+  - id: ex52-15
+    topic: elasticsearch
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên dùng \"index template\" có priority rõ ràng khi nhiều template khớp cùng mẫu tên?"
+    options:
+      - "Không ảnh hưởng"
+      - "Vì template bị bỏ qua"
+      - "Template priority cao hơn được áp dụng, tránh mapping ngoài ý muốn"
+      - "Để tạo nhiều index"
+    answer: [C]
+    explanation: "Composable template có `priority`."
+  - id: ex52-16
+    topic: solid-clean
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao \"context map\" quan trọng trong DDD khi nhiều nhóm phát triển?"
+    options:
+      - "Vì bắt buộc"
+      - "Để vẽ sơ đồ đẹp"
+      - "Không cần"
+      - "Mô tả quan hệ giữa các bounded context (upstream/downstream, ACL, shared kernel) để phối hợp"
+    answer: [D]
+    explanation: "Giúp quyết định cách tích hợp và trách nhiệm."
+  - id: ex52-17
+    topic: security
+    level: advanced
+    type: single
+    must_know: false
+    question: "API nhận access token đã hết hạn. Phản hồi phù hợp nhất là gì?"
+    options:
+      - "500 kèm stack trace"
+      - "200 với dữ liệu rỗng"
+      - "401 kèm mã lỗi chuẩn như `invalid_token` để client dùng refresh token"
+      - "403 kèm khoá ký để client tự kiểm tra"
+    answer: [C]
+    explanation: "Không lộ chi tiết nội bộ như khoá hay cấu hình xác minh."
+  - id: ex52-18
+    topic: database
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao \"SELECT ... WHERE id = ?\" trên khoá chính rất nhanh?"
+    options:
+      - "Vì cache luôn có"
+      - "Vì không cần đĩa"
+      - "Khoá chính có chỉ mục duy nhất, tìm trực tiếp một dòng"
+      - "Vì bảng nhỏ"
+    answer: [C]
+    explanation: "Độ phức tạp O(log n) với B-Tree."
+  - id: ex52-19
+    topic: java
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`String.isBlank()` khác `isEmpty()` thế nào?"
+    options:
+      - "Hai phương thức giống nhau"
+      - "`isBlank` ném lỗi với khoảng trắng"
+      - "`isEmpty` bỏ khoảng trắng"
+      - "`isBlank` coi chuỗi chỉ có khoảng trắng là rỗng; `isEmpty` chỉ khi độ dài 0"
+    answer: [D]
+    explanation: "`isBlank` có từ Java 11."
+  - id: ex52-20
+    topic: solid-clean
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên dùng \"early return\" thay vì bọc toàn bộ hàm trong `if` lớn?"
+    options:
+      - "Chạy nhanh hơn"
+      - "Giảm lồng, luồng chính rõ ràng"
+      - "Không khác"
+      - "Vì Java bắt buộc"
+    answer: [B]
+    explanation: "Guard clause xử lý trường hợp đặc biệt trước."
+  - id: ex52-21
+    topic: database
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao \"UPSERT\" (ON CONFLICT) cần chỉ mục unique trên cột xung đột?"
+    options:
+      - "Vì cú pháp"
+      - "Database dùng ràng buộc unique để phát hiện xung đột nguyên tử"
+      - "Để nhanh hơn"
+      - "Không cần chỉ mục"
+    answer: [B]
+    explanation: "Không có unique thì không xác định \"trùng\"."
+  - id: ex52-22
+    topic: aws
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên đặt \"reserved concurrency\" cho Lambda gọi database?"
+    options:
+      - "Để giảm chi phí tuyệt đối"
+      - "Không cần"
+      - "Giới hạn số bản chạy đồng thời để không làm cạn kết nối database"
+      - "Để Lambda nhanh hơn"
+    answer: [C]
+    explanation: "Kết hợp RDS Proxy."
+  - id: ex52-23
+    topic: elasticsearch
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao `terms` aggregation trên trường `text` báo lỗi mặc định?"
+    options:
+      - "Aggregation không hỗ trợ chuỗi"
+      - "Do thiếu replica"
+      - "Không lỗi"
+      - "Trường text không có doc_values; cần dùng `keyword` hoặc bật fielddata (tốn heap)"
+    answer: [D]
+    explanation: "Multi-field `.keyword` là cách thường dùng."
+  - id: ex52-24
+    topic: design-pattern
+    level: basic
+    type: single
+    must_know: true
+    question: "Mẫu Composite thuộc nhóm nào?"
+    options:
+      - "Cấu trúc (structural)"
+      - "Đồng thời"
+      - "Hành vi"
+      - "Khởi tạo"
+    answer: [A]
+    explanation: "Biểu diễn quan hệ phần-tổng thể dạng cây."
+  - id: ex52-25
+    topic: kafka
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các yếu tố ảnh hưởng độ trễ end-to-end của Kafka."
+    options:
+      - "`linger.ms` của producer"
+      - "Tên topic dài"
+      - "Thời gian xử lý của consumer"
+      - "Màu dashboard"
+    answer: [A, C]
+    explanation: "Còn có `acks`, replication và `fetch.min.bytes`."
+  - id: ex52-26
+    topic: devops
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên đặt giới hạn bộ nhớ JVM theo container (`MaxRAMPercentage`)?"
+    options:
+      - "Để tăng CPU"
+      - "Không cần"
+      - "JVM tự tính heap theo giới hạn container, tránh vượt limit bị OOMKilled"
+      - "Vì Docker bắt buộc"
+    answer: [C]
+    explanation: "Chừa bộ nhớ cho metaspace, thread stack."
+  - id: ex52-27
+    topic: system-design
+    level: basic
+    type: single
+    must_know: false
+    question: "Vì sao nên dùng CDN cho file ảnh của website?"
+    options:
+      - "Để mã hoá ảnh"
+      - "Phục vụ từ máy chủ gần người dùng, giảm tải máy chủ gốc"
+      - "Để ảnh đẹp hơn"
+      - "Không cần"
+    answer: [B]
+    explanation: "Đặt cache header phù hợp."
+  - id: ex52-28
+    topic: solid-clean
+    level: basic
+    type: single
+    must_know: true
+    question: "Code smell là gì?"
+    options:
+      - "Lỗi biên dịch"
+      - "Mã có mùi"
+      - "Dấu hiệu trong mã gợi ý vấn đề thiết kế cần xem xét"
+      - "Virus"
+    answer: [C]
+    explanation: "Ví dụ hàm dài, lớp lớn, trùng lặp."
+  - id: ex52-29
+    topic: spring
+    level: basic
+    type: single
+    must_know: true
+    question: "`@Autowired` trên constructor duy nhất của bean có bắt buộc không (Spring 4.3+)?"
+    options:
+      - "Bắt buộc"
+      - "Không bắt buộc; Spring tự dùng constructor duy nhất để tiêm"
+      - "Chỉ bắt buộc với interface"
+      - "Bị cấm"
+    answer: [B]
+    explanation: "Nhiều constructor thì cần đánh dấu một cái."
+  - id: ex52-30
+    topic: ai
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao nên đánh giá agent trên \"kết quả cuối cùng\" lẫn \"quỹ đạo\" (các bước)?"
+    options:
+      - "Kết quả đúng có thể đạt bằng cách nguy hiểm hoặc tốn kém; quỹ đạo cho biết cách làm"
+      - "Không cần"
+      - "Chỉ kết quả quan trọng"
+      - "Chỉ quỹ đạo quan trọng"
+    answer: [A]
+    explanation: "Đánh giá số bước, tool dùng, vi phạm chính sách."
+  - id: ex52-31
+    topic: spring
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên dùng `ResponseEntity.noContent()` cho DELETE thành công?"
+    options:
+      - "Mã 204 thể hiện thành công và không có body"
+      - "204 là lỗi"
+      - "Để trả dữ liệu đã xoá"
+      - "Vì bắt buộc"
+    answer: [A]
+    explanation: "Client không cần đọc body."
+  - id: ex52-32
+    topic: aws
+    level: basic
+    type: single
+    must_know: false
+    question: "AWS Systems Manager Parameter Store dùng để làm gì?"
+    options:
+      - "Cân bằng tải"
+      - "Chạy container"
+      - "Lưu video"
+      - "Lưu cấu hình và bí mật dạng tham số có phân cấp"
+    answer: [D]
+    explanation: "SecureString mã hoá bằng KMS."
+  - id: ex52-33
+    topic: aws
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các thành phần cần cho ứng dụng serverless API cơ bản trên AWS."
+    options:
+      - "Lambda xử lý logic"
+      - "API Gateway hoặc Lambda Function URL"
+      - "Ổ EBS gắn vào Lambda"
+      - "EC2 bắt buộc chạy 24/7"
+    answer: [A, B]
+    explanation: "Thêm DynamoDB hoặc RDS cho lưu trữ."
+  - id: ex52-34
+    topic: redis
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các phát biểu đúng về Redis Sentinel và Cluster."
+    options:
+      - "Cluster phân mảnh dữ liệu trên nhiều master"
+      - "Cluster không có failover"
+      - "Sentinel tự chia dữ liệu ra nhiều shard"
+      - "Sentinel lo failover cho một bộ master-replica"
+    answer: [A, D]
+    explanation: "Cluster có failover tích hợp."
+  - id: ex52-35
+    topic: design-pattern
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Hệ thống cần gửi thông báo qua email, SMS hoặc push tuỳ cài đặt người dùng, có thể gửi nhiều kênh. Thiết kế phù hợp?"
+    options:
+      - "Copy mã cho mỗi kênh"
+      - "Interface `Channel` với nhiều cài đặt, duyệt danh sách kênh người dùng chọn"
+      - "Một lớp với `switch` khổng lồ"
+      - "Dùng biến toàn cục"
+    answer: [B]
+    explanation: "Kết hợp Strategy và Composite/collection."
+  - id: ex52-36
+    topic: java
+    level: basic
+    type: single
+    must_know: true
+    question: "Trong Java, `int` và `Integer` khác nhau thế nào?"
+    options:
+      - "`int` có thể null"
+      - "Hai kiểu giống hệt"
+      - "`Integer` nhanh hơn `int`"
+      - "`int` là kiểu nguyên thuỷ; `Integer` là lớp bọc (đối tượng) có thể null"
+    answer: [D]
+    explanation: "Collection chỉ chứa `Integer`, không chứa `int`."
+  - id: ex52-37
+    topic: security
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Email từ \"Phòng IT\" yêu cầu bấm link trong 30 phút để tránh khoá tài khoản, tên miền gửi là `it-support-c0mpany.com`. Nên làm gì?"
+    options:
+      - "Chuyển tiếp cho cả phòng"
+      - "Trả lời email kèm mật khẩu"
+      - "Bấm link ngay để tránh khoá tài khoản"
+      - "Không bấm link, báo cho bộ phận bảo mật qua kênh chính thức"
+    answer: [D]
+    explanation: "Tên miền giả và thúc ép gấp là dấu hiệu phishing điển hình."
+  - id: ex52-38
+    topic: kafka
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao xử lý \"late event\" trong windowing cần grace period?"
+    options:
+      - "Để tăng partition"
+      - "Không cần"
+      - "Sự kiện đến trễ vẫn được tính vào cửa sổ đúng event time trong thời gian cho phép"
+      - "Để bỏ sự kiện trễ"
+    answer: [C]
+    explanation: "Sau grace period cửa sổ đóng, sự kiện trễ bị bỏ."
+  - id: ex52-39
+    topic: database
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các lợi ích của connection pool."
+    options:
+      - "Thay thế chỉ mục"
+      - "Tự tối ưu truy vấn"
+      - "Tái sử dụng kết nối, tránh chi phí mở mới"
+      - "Giới hạn số kết nối đồng thời tới database"
+    answer: [C, D]
+    explanation: "Pool cấu hình sai vẫn có thể gây nghẽn."
+  - id: ex52-40
+    topic: design-pattern
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao \"Retry storm\" xảy ra khi mọi tầng đều retry?"
+    options:
+      - "Không xảy ra"
+      - "Retry nhân lên theo từng tầng, tạo lượng request khổng lồ dồn vào dịch vụ đang lỗi"
+      - "Retry giảm tải"
+      - "Vì không có timeout"
+    answer: [B]
+    explanation: "Chỉ retry ở một tầng và dùng retry budget."
+  - id: ex52-41
+    topic: database
+    level: basic
+    type: single
+    must_know: false
+    question: "`IS NULL` dùng để làm gì?"
+    options:
+      - "Kiểm tra giá trị có phải NULL"
+      - "Tạo giá trị NULL"
+      - "Kiểm tra số 0"
+      - "So sánh với chuỗi rỗng"
+    answer: [A]
+    explanation: "`= NULL` luôn không cho TRUE."
+  - id: ex52-42
+    topic: spring
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao gọi phương thức `@Cacheable` từ chính bean đó không dùng cache?"
+    options:
+      - "Không xảy ra"
+      - "Vì key sai"
+      - "Lời gọi nội bộ không đi qua proxy"
+      - "Cache bị tắt"
+    answer: [C]
+    explanation: "Tách sang bean khác hoặc tự tiêm proxy."
+  - id: ex52-43
+    topic: java
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`Collections.emptyList().add(\"x\")` dẫn tới gì?"
+    options:
+      - "Lỗi biên dịch"
+      - "Ném `UnsupportedOperationException`"
+      - "Trả false"
+      - "Thêm thành công"
+    answer: [B]
+    explanation: "Danh sách rỗng dùng chung, bất biến."
+  - id: ex52-44
+    topic: redis
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao \"Redis Streams `MAXLEN ~`\" (xấp xỉ) hiệu quả hơn `MAXLEN` chính xác?"
+    options:
+      - "Cắt theo khối nội bộ, tránh cắt từng phần tử tốn kém"
+      - "Không cắt gì"
+      - "Không khác"
+      - "Cắt nhiều hơn"
+    answer: [A]
+    explanation: "Độ dài có thể vượt nhẹ giới hạn."
+  - id: ex52-45
+    topic: redis
+    level: basic
+    type: single
+    must_know: false
+    question: "`MGET a b c` trả về gì?"
+    options:
+      - "TTL các khoá"
+      - "Giá trị của các khoá a, b, c (nil nếu không tồn tại)"
+      - "Số khoá"
+      - "Xoá khoá"
+    answer: [B]
+    explanation: "Giảm round-trip khi đọc nhiều khoá."
+  - id: ex52-46
+    topic: security
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao cần \"rate limit\" cho endpoint đăng ký tài khoản?"
+    options:
+      - "Để đăng ký nhanh"
+      - "Vì luật"
+      - "Ngăn tạo tài khoản rác hàng loạt và lạm dụng tài nguyên (email, khuyến mãi)"
+      - "Không cần"
+    answer: [C]
+    explanation: "Kết hợp CAPTCHA khi phát hiện bất thường."
+  - id: ex52-47
+    topic: ai
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các bước xử lý tài liệu PDF trước khi đưa vào RAG."
+    options:
+      - "Làm sạch header/footer lặp và chia chunk"
+      - "Trích xuất văn bản (và OCR nếu là ảnh scan)"
+      - "Bỏ qua bảng biểu luôn"
+      - "Gửi nguyên file nhị phân vào embedding"
+    answer: [A, B]
+    explanation: "Bảng biểu cần xử lý riêng để giữ cấu trúc."
+  - id: ex52-48
+    topic: devops
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao \"toil\" (công việc vận hành thủ công lặp lại) nên được giảm?"
+    options:
+      - "Không cần"
+      - "Tốn thời gian kỹ sư, dễ lỗi và không tạo giá trị lâu dài"
+      - "Toil giúp học hỏi"
+      - "Vì bắt buộc"
+    answer: [B]
+    explanation: "SRE đặt mục tiêu giới hạn tỉ lệ toil và tự động hoá."
+  - id: ex52-49
+    topic: java
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên dùng `StampedLock` optimistic read cho dữ liệu đọc rất nhiều?"
+    options:
+      - "Không lợi ích"
+      - "Vì `ReentrantLock` bị xoá"
+      - "Đọc không khoá, chỉ kiểm tra stamp sau khi đọc; xung đột hiếm mới khoá lại"
+      - "Để ghi nhanh hơn"
+    answer: [C]
+    explanation: "`StampedLock` không reentrant, cần dùng cẩn thận."
+  - id: ex52-50
+    topic: system-design
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên tách \"đọc nóng\" khỏi \"ghi lạnh\" trong lưu trữ log?"
+    options:
+      - "Không cần"
+      - "Để có nhiều database"
+      - "Vì log không đọc được"
+      - "Dữ liệu gần đây truy vấn nhiều ở kho nhanh; dữ liệu cũ chuyển sang kho rẻ"
+    answer: [D]
+    explanation: "Hot-warm-cold tiering."

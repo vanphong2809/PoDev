@@ -1,0 +1,657 @@
+id: exam-08
+title: "Đề thi tổng hợp số 8"
+description: "50 câu trắc nghiệm trộn nhiều chủ đề, gồm 5 câu chọn nhiều đáp án và 5 câu kiến thức nền tảng bắt buộc."
+questions:
+  - id: ex08-01
+    topic: ai
+    level: intermediate
+    type: single
+    must_know: false
+    question: "System prompt dùng để làm gì?"
+    options:
+      - "Tính phí"
+      - "Đặt vai trò và quy tắc nền cho mô hình"
+      - "Mã hoá"
+      - "Lưu lịch sử"
+    answer: [B]
+    explanation: "Ảnh hưởng toàn bộ hội thoại."
+  - id: ex08-02
+    topic: java
+    level: advanced
+    type: single
+    must_know: false
+    question: "Phân biệt `wait()` và `sleep()`?"
+    options:
+      - "Giống nhau"
+      - "`wait()` không cần khoá"
+      - "`sleep()` nhả monitor"
+      - "`wait()` nhả monitor và chờ thông báo"
+    answer: [D]
+    explanation: "`wait` phải gọi trong khối synchronized."
+  - id: ex08-03
+    topic: spring
+    level: advanced
+    type: single
+    must_know: false
+    question: "Transactional outbox trong Spring giải quyết gì?"
+    options:
+      - "Phát sự kiện nhất quán với thay đổi DB"
+      - "Nén"
+      - "Mã hoá"
+      - "Tăng tốc UI"
+    answer: [A]
+    explanation: "Ghi bảng outbox cùng transaction."
+  - id: ex08-04
+    topic: kafka
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Tăng số partition ảnh hưởng gì tới song song?"
+    options:
+      - "Cho phép nhiều consumer hơn trong group"
+      - "Không ảnh hưởng"
+      - "Giảm song song"
+      - "Xoá dữ liệu"
+    answer: [A]
+    explanation: "Giới hạn song song là số partition."
+  - id: ex08-05
+    topic: aws
+    level: intermediate
+    type: single
+    must_know: false
+    question: "CloudWatch dùng để làm gì?"
+    options:
+      - "Lưu trữ"
+      - "DNS"
+      - "Giám sát metric, log và cảnh báo"
+      - "Tính toán"
+    answer: [C]
+    explanation: "Quan sát tài nguyên AWS."
+  - id: ex08-06
+    topic: redis
+    level: advanced
+    type: single
+    must_know: false
+    question: "Pipeline trong Redis giúp gì?"
+    options:
+      - "Sao lưu"
+      - "Đảm bảo nguyên tử"
+      - "Mã hoá"
+      - "Gộp nhiều lệnh một lần gửi giảm round trip"
+    answer: [D]
+    explanation: "Khác với transaction."
+  - id: ex08-07
+    topic: system-design
+    level: basic
+    type: single
+    must_know: false
+    question: "Failover là gì?"
+    options:
+      - "Tự động chuyển sang thành phần dự phòng khi thành phần chính lỗi"
+      - "Mã hoá dữ liệu"
+      - "Tăng bộ nhớ"
+      - "Nén log"
+    answer: [A]
+    explanation: "Giữ dịch vụ hoạt động khi có sự cố."
+  - id: ex08-08
+    topic: database
+    level: basic
+    type: single
+    must_know: true
+    source_quiz: qz-database-02
+    question: "Khoá ngoại (`FOREIGN KEY`) đảm bảo điều gì?"
+    options:
+      - "Toàn vẹn tham chiếu: không thể có dòng con trỏ tới dòng cha không tồn tại, và không xoá được dòng cha khi còn dòng con (trừ khi cấu hình `ON DELETE`)"
+      - "Dữ liệu được sao chép sang bảng khác"
+      - "Truy vấn luôn nhanh hơn"
+      - "Cột khoá ngoại không bao giờ `NULL`"
+    answer: [A]
+    explanation: "Khoá ngoại để chính database giữ tính nhất quán giữa các bảng thay vì chỉ trông cậy vào code ứng dụng. Cấu hình `ON DELETE CASCADE/SET NULL/RESTRICT` quyết định xử lý khi xoá cha. Lưu ý PostgreSQL **không** tự tạo index cho cột khoá ngoại; nên tạo để JOIN và xoá cha nhanh."
+  - id: ex08-09
+    topic: redis
+    level: advanced
+    type: single
+    must_know: false
+    question: "Eviction `noeviction` làm gì khi đầy?"
+    options:
+      - "Xoá cũ nhất"
+      - "Từ chối lệnh ghi mới"
+      - "Tăng bộ nhớ"
+      - "Xoá ngẫu nhiên"
+    answer: [B]
+    explanation: "Trả lỗi OOM."
+  - id: ex08-10
+    topic: database
+    level: basic
+    type: single
+    must_know: false
+    question: "`NULL` trong SQL nghĩa là gì?"
+    options:
+      - "Giá trị không xác định hoặc vắng mặt"
+      - "Số 0"
+      - "Giá trị false"
+      - "Chuỗi rỗng"
+    answer: [A]
+    explanation: "So sánh với NULL dùng `IS NULL`."
+  - id: ex08-11
+    topic: spring
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên tránh trả entity JPA trực tiếp từ controller?"
+    options:
+      - "Quá nhanh"
+      - "Không thể"
+      - "Bắt buộc"
+      - "Lộ cấu trúc nội bộ, lazy loading và vòng tham chiếu"
+    answer: [D]
+    explanation: "Dùng DTO hoặc projection."
+  - id: ex08-12
+    topic: java
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các phát biểu đúng về JIT compiler."
+    options:
+      - "Có thể inline phương thức nhỏ"
+      - "Loại bỏ nhu cầu GC"
+      - "Biên dịch mã nóng thành mã máy lúc chạy"
+      - "Biên dịch toàn bộ chương trình trước khi chạy"
+    answer: [A, C]
+    explanation: "HotSpot tối ưu theo hồ sơ chạy thực tế."
+  - id: ex08-13
+    topic: design-pattern
+    level: basic
+    type: single
+    must_know: true
+    source_quiz: qz-design-pattern-10
+    question: "Observer giải quyết vấn đề nào?"
+    options:
+      - "Lưu và khôi phục trạng thái cũ của đối tượng"
+      - "Tạo ra duy nhất một instance của lớp"
+      - "Chọn thuật toán phù hợp tại thời điểm chạy"
+      - "Thông báo tự động cho nhiều đối tượng quan tâm khi trạng thái của một đối tượng thay đổi, mà không ghép chặt chúng với nhau"
+    answer: [D]
+    explanation: "Subject giữ danh sách observer và gọi chúng khi có thay đổi; subject chỉ biết observer qua interface. Ví dụ: sự kiện giao diện, `ApplicationEventPublisher` của Spring, listener. Lưu trạng thái cũ là Memento; chọn thuật toán là Strategy."
+  - id: ex08-14
+    topic: kafka
+    level: basic
+    type: single
+    must_know: false
+    question: "Topic là gì?"
+    options:
+      - "Một tệp"
+      - "Kênh logic chứa các message cùng loại"
+      - "Một broker"
+      - "Một consumer"
+    answer: [B]
+    explanation: "Chia thành partition."
+  - id: ex08-15
+    topic: elasticsearch
+    level: advanced
+    type: single
+    must_know: false
+    question: "Reindex API dùng để làm gì?"
+    options:
+      - "Sao lưu"
+      - "Xoá"
+      - "Sao chép dữ liệu sang index mới với mapping khác"
+      - "Nén"
+    answer: [C]
+    explanation: "Dùng khi đổi mapping không tương thích."
+  - id: ex08-16
+    topic: kafka
+    level: advanced
+    type: single
+    must_know: false
+    question: "Idempotent producer chống điều gì?"
+    options:
+      - "Message trùng do retry"
+      - "Rebalance"
+      - "Mất mạng"
+      - "Tràn đĩa"
+    answer: [A]
+    explanation: "Dùng producer ID và số thứ tự."
+  - id: ex08-17
+    topic: java
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Từ khoá `transient` dùng để làm gì?"
+    options:
+      - "Đánh dấu hằng"
+      - "Khoá luồng"
+      - "Loại trường khỏi tuần tự hoá"
+      - "Tạo luồng"
+    answer: [C]
+    explanation: "Trường không được serialize."
+  - id: ex08-18
+    topic: system-design
+    level: advanced
+    type: single
+    must_know: false
+    question: "Tại sao thiết kế API nên có phiên bản?"
+    options:
+      - "Giảm dung lượng"
+      - "Mã hoá"
+      - "Tăng tốc"
+      - "Thay đổi không phá vỡ client cũ"
+    answer: [D]
+    explanation: "Ví dụ `/v1/`."
+  - id: ex08-19
+    topic: solid-clean
+    level: basic
+    type: single
+    must_know: false
+    question: "Tên biến tốt nên có đặc điểm nào?"
+    options:
+      - "Viết tắt khó hiểu"
+      - "Giống tên hàm"
+      - "Mô tả rõ mục đích"
+      - "Ngắn một chữ cái"
+    answer: [C]
+    explanation: "Dễ đọc là nguyên tắc Clean Code."
+  - id: ex08-20
+    topic: aws
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao dùng NAT Gateway?"
+    options:
+      - "Tăng RAM"
+      - "Mã hoá"
+      - "Lưu trữ"
+      - "Cho phép instance subnet riêng ra internet mà không nhận kết nối vào"
+    answer: [D]
+    explanation: "Chỉ kết nối ra."
+  - id: ex08-21
+    topic: redis
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`LPUSH` và `RPOP` kết hợp tạo ra cấu trúc nào?"
+    options:
+      - "Đồ thị"
+      - "Ngăn xếp luôn"
+      - "Hàng đợi"
+      - "Cây"
+    answer: [C]
+    explanation: "Thêm đầu, lấy cuối là FIFO."
+  - id: ex08-22
+    topic: devops
+    level: advanced
+    type: single
+    must_know: false
+    question: "Chaos engineering nhằm mục đích gì?"
+    options:
+      - "Giảm chi phí"
+      - "Tăng tốc"
+      - "Chủ động gây lỗi để kiểm tra khả năng chịu lỗi"
+      - "Phá hệ thống thật"
+    answer: [C]
+    explanation: "Phát hiện điểm yếu trước sự cố thật."
+  - id: ex08-23
+    topic: kafka
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên đặt `unclean.leader.election.enable=false`?"
+    options:
+      - "Tránh bầu replica lạc hậu gây mất dữ liệu"
+      - "Giảm đĩa"
+      - "Tăng tốc"
+      - "Tắt log"
+    answer: [A]
+    explanation: "Đổi tính sẵn sàng lấy độ bền."
+  - id: ex08-24
+    topic: spring
+    level: basic
+    type: single
+    must_know: true
+    question: "Spring Boot giúp điều gì so với Spring thuần?"
+    options:
+      - "Loại bỏ Java"
+      - "Chỉ dành cho web tĩnh"
+      - "Thay thế database"
+      - "Tự cấu hình và khởi chạy nhanh với starter"
+    answer: [D]
+    explanation: "Opinionated defaults và nhúng sẵn server."
+  - id: ex08-25
+    topic: design-pattern
+    level: advanced
+    type: single
+    must_know: false
+    question: "Dependency Injection khác Service Locator ở điểm nào?"
+    options:
+      - "Giống hệt"
+      - "Phụ thuộc được cung cấp từ ngoài thay vì tự tra cứu"
+      - "Locator dễ test hơn"
+      - "DI tra cứu toàn cục"
+    answer: [B]
+    explanation: "Service Locator ẩn phụ thuộc."
+  - id: ex08-26
+    topic: spring
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`@ControllerAdvice` khác `@RestControllerAdvice` thế nào?"
+    options:
+      - "Giống hệt"
+      - "Rest dùng cho tệp"
+      - "ControllerAdvice không xử lý lỗi"
+      - "Phiên bản Rest tự thêm `@ResponseBody`"
+    answer: [D]
+    explanation: "Rest trả JSON trực tiếp."
+  - id: ex08-27
+    topic: devops
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Immutable infrastructure nghĩa là gì?"
+    options:
+      - "Không có phiên bản"
+      - "Sửa trực tiếp"
+      - "Thay thế thay vì sửa tại chỗ máy chủ"
+      - "Không thay đổi gì"
+    answer: [C]
+    explanation: "Giảm lệch cấu hình."
+  - id: ex08-28
+    topic: ai
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao cần xác thực đầu ra có cấu trúc của LLM?"
+    options:
+      - "Không cần"
+      - "Đầu ra có thể sai định dạng nên cần kiểm tra schema"
+      - "Để nén"
+      - "Để tăng tốc"
+    answer: [B]
+    explanation: "Dùng JSON schema và thử lại."
+  - id: ex08-29
+    topic: aws
+    level: advanced
+    type: single
+    must_know: false
+    question: "Kinesis dùng cho trường hợp nào?"
+    options:
+      - "Email"
+      - "DNS"
+      - "Thu thập và xử lý luồng dữ liệu thời gian thực"
+      - "Lưu tệp"
+    answer: [C]
+    explanation: "Tương tự Kafka trên AWS."
+  - id: ex08-30
+    topic: security
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các biện pháp quản lý bí mật (secrets) đúng."
+    options:
+      - "Chia sẻ qua chat công khai"
+      - "Dùng trình quản lý bí mật chuyên dụng"
+      - "Xoay vòng khoá định kỳ"
+      - "Commit khoá vào Git"
+    answer: [B, C]
+    explanation: "Tập trung, xoay vòng và không để trong mã."
+  - id: ex08-31
+    topic: system-design
+    level: intermediate
+    type: single
+    must_know: false
+    question: "API Gateway làm những việc nào?"
+    options:
+      - "Định tuyến, xác thực, giới hạn tốc độ tại một điểm vào"
+      - "Nén ảnh"
+      - "Lưu DB"
+      - "Biên dịch"
+    answer: [A]
+    explanation: "Điểm vào thống nhất cho client."
+  - id: ex08-32
+    topic: ai
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các thành phần của hệ thống RAG chất lượng."
+    options:
+      - "Không dùng nguồn dữ liệu"
+      - "Embedding và chỉ mục vector"
+      - "Chunking hợp lý"
+      - "Bỏ qua việc đánh giá"
+    answer: [B, C]
+    explanation: "Cần đo chất lượng truy xuất và sinh."
+  - id: ex08-33
+    topic: elasticsearch
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`nested` type dùng khi nào?"
+    options:
+      - "Chuỗi"
+      - "Chỉ số"
+      - "Cần truy vấn độc lập từng đối tượng trong mảng"
+      - "Mọi trường"
+    answer: [C]
+    explanation: "Giữ quan hệ giữa các trường của cùng đối tượng."
+  - id: ex08-34
+    topic: aws
+    level: basic
+    type: single
+    must_know: true
+    source_quiz: qz-aws-07
+    question: "Ứng dụng Java chạy trên ECS Fargate dùng AWS SDK v2 lấy credential như thế nào mà không cần access key trong code?"
+    options:
+      - "SDK dùng chuỗi nhà cung cấp credential mặc định, tự lấy credential tạm thời của IAM task role gắn với task"
+      - "Phải nhập mật khẩu root"
+      - "Phải đặt access key vào biến môi trường của repo công khai"
+      - "Phải đặt access key vào `application.yml`"
+    answer: [D]
+    explanation: "`DefaultCredentialsProvider` thử lần lượt: biến môi trường, system properties, profile, web identity (EKS), thông tin container (ECS task role), và instance profile (EC2). Trên ECS chỉ cần gắn **task role** có policy cần thiết; code chỉ `S3Client.create()` mà không chứa bí mật nào."
+  - id: ex08-35
+    topic: elasticsearch
+    level: advanced
+    type: single
+    must_know: false
+    question: "Cluster status `yellow` nghĩa là gì?"
+    options:
+      - "Mọi thứ tốt"
+      - "Node tắt"
+      - "Primary đủ nhưng thiếu replica"
+      - "Mất dữ liệu"
+    answer: [C]
+    explanation: "Red là thiếu primary."
+  - id: ex08-36
+    topic: design-pattern
+    level: basic
+    type: single
+    must_know: false
+    question: "Mẫu nào thuộc nhóm hành vi (behavioral)?"
+    options:
+      - "Builder"
+      - "Observer"
+      - "Singleton"
+      - "Adapter"
+    answer: [B]
+    explanation: "Nhóm hành vi gồm Strategy, Observer, Command..."
+  - id: ex08-37
+    topic: system-design
+    level: advanced
+    type: single
+    must_know: false
+    question: "Two-phase commit có nhược điểm chính gì?"
+    options:
+      - "Quá nhanh"
+      - "Mất dữ liệu luôn"
+      - "Không có"
+      - "Chặn và phụ thuộc điều phối viên"
+    answer: [D]
+    explanation: "Ít dùng trong microservice."
+  - id: ex08-38
+    topic: redis
+    level: basic
+    type: single
+    must_know: true
+    question: "Redis thường được dùng nhiều nhất làm gì?"
+    options:
+      - "Dựng giao diện"
+      - "Cache và lưu trữ dữ liệu tạm tốc độ cao"
+      - "Biên dịch mã"
+      - "Gửi email"
+    answer: [B]
+    explanation: "Trường hợp phổ biến là cache và bộ đếm."
+  - id: ex08-39
+    topic: security
+    level: advanced
+    type: single
+    must_know: false
+    question: "IDOR là gì?"
+    options:
+      - "Lỗi mạng"
+      - "Tấn công DDoS"
+      - "Truy cập đối tượng của người khác bằng đổi định danh trong request"
+      - "Virus"
+    answer: [C]
+    explanation: "Cần kiểm tra quyền sở hữu phía server."
+  - id: ex08-40
+    topic: database
+    level: advanced
+    type: single
+    must_know: false
+    question: "Index hash khác B-Tree thế nào?"
+    options:
+      - "Hỗ trợ khoảng"
+      - "Chỉ phù hợp so sánh bằng, không hỗ trợ khoảng"
+      - "Luôn tốt hơn"
+      - "Không dùng được"
+    answer: [B]
+    explanation: "Hash lookup trực tiếp."
+  - id: ex08-41
+    topic: design-pattern
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Mẫu Memento dùng để làm gì?"
+    options:
+      - "Sao chép lớp"
+      - "Lưu và khôi phục trạng thái đối tượng"
+      - "Duyệt cây"
+      - "Tạo họ"
+    answer: [B]
+    explanation: "Hỗ trợ undo."
+  - id: ex08-42
+    topic: database
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các dấu hiệu truy vấn cần tối ưu."
+    options:
+      - "Quét toàn bảng trên bảng lớn"
+      - "Sắp xếp trên đĩa do thiếu index"
+      - "Dùng khoá chính để tìm một dòng"
+      - "Trả về một dòng"
+    answer: [A, B]
+    explanation: "Các dấu hiệu qua `EXPLAIN`."
+  - id: ex08-43
+    topic: solid-clean
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các lợi ích của việc viết kiểm thử đơn vị tốt."
+    options:
+      - "Làm mã chạy nhanh hơn trên production"
+      - "Phát hiện thoái lui sớm"
+      - "Giúp tái cấu trúc an toàn"
+      - "Thay thế hoàn toàn kiểm thử tích hợp"
+    answer: [B, C]
+    explanation: "Test là lưới an toàn nhưng không thay mọi loại kiểm thử."
+  - id: ex08-44
+    topic: java
+    level: advanced
+    type: single
+    must_know: false
+    question: "Tại sao `HashMap` không an toàn luồng?"
+    options:
+      - "Quá nhanh"
+      - "Dùng static"
+      - "Không dùng mảng"
+      - "Cấu trúc nội bộ có thể hỏng khi ghi đồng thời"
+    answer: [D]
+    explanation: "Dùng `ConcurrentHashMap` thay thế."
+  - id: ex08-45
+    topic: java
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`ArrayList` khác `LinkedList` ở điểm mạnh nào?"
+    options:
+      - "`LinkedList` truy cập chỉ số nhanh"
+      - "Cả hai chèn giữa O(1) luôn"
+      - "`ArrayList` truy cập theo chỉ số nhanh"
+      - "`ArrayList` không resize"
+    answer: [C]
+    explanation: "ArrayList dựa trên mảng nên random access O(1)."
+  - id: ex08-46
+    topic: database
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Thứ tự chạy logic của `WHERE` và `HAVING`?"
+    options:
+      - "Không khác"
+      - "`WHERE` lọc dòng trước khi gom nhóm"
+      - "Cùng lúc"
+      - "`HAVING` chạy trước"
+    answer: [B]
+    explanation: "HAVING lọc sau tổng hợp."
+  - id: ex08-47
+    topic: spring
+    level: intermediate
+    type: single
+    must_know: false
+    question: "DTO dùng để làm gì giữa các tầng?"
+    options:
+      - "Bảo mật"
+      - "Lưu DB"
+      - "Cấu hình"
+      - "Truyền dữ liệu không lộ entity nội bộ"
+    answer: [D]
+    explanation: "Tách mô hình API khỏi mô hình persistence."
+  - id: ex08-48
+    topic: security
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên dùng thuật toán băm có hệ số chi phí (work factor)?"
+    options:
+      - "Tăng tốc đăng nhập"
+      - "Làm tấn công vét cạn tốn kém hơn"
+      - "Giảm RAM"
+      - "Mã hoá"
+    answer: [B]
+    explanation: "Có thể tăng theo thời gian."
+  - id: ex08-49
+    topic: security
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Session fixation là gì?"
+    options:
+      - "Mã hoá phiên"
+      - "Kẻ tấn công ép nạn nhân dùng ID phiên đã biết"
+      - "Hết hạn phiên"
+      - "Mất phiên"
+    answer: [B]
+    explanation: "Phòng bằng cấp ID mới sau đăng nhập."
+  - id: ex08-50
+    topic: database
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao cần vacuum trong PostgreSQL?"
+    options:
+      - "Dọn các phiên bản dòng chết do MVCC"
+      - "Tăng RAM"
+      - "Tạo index"
+      - "Mã hoá"
+    answer: [A]
+    explanation: "Tránh phình bảng."

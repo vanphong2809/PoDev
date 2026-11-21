@@ -1,0 +1,12 @@
+# Bí mật: khoá API, JWT secret... không bao giờ đưa lên Git
+.env
+.env.*
+!.env.example
+
+node_modules/
+dist/
+target/
+.DS_Store
+
+# Build cache của TypeScript
+*.tsbuildinfo

@@ -1,0 +1,654 @@
+id: exam-30
+title: "Đề thi tổng hợp số 30"
+description: "50 câu trắc nghiệm trộn nhiều chủ đề, gồm 5 câu chọn nhiều đáp án và 5 câu kiến thức nền tảng bắt buộc."
+questions:
+  - id: ex30-01
+    topic: devops
+    level: basic
+    type: single
+    must_know: false
+    question: "Môi trường staging dùng để làm gì?"
+    options:
+      - "Chạy production dự phòng"
+      - "Lưu log"
+      - "Kiểm tra bản phát hành trong môi trường giống production trước khi đưa lên"
+      - "Lưu mã nguồn"
+    answer: [C]
+    explanation: "Giảm rủi ro lỗi chỉ xuất hiện khi gần môi trường thật."
+  - id: ex30-02
+    topic: solid-clean
+    level: intermediate
+    type: single
+    must_know: false
+    question: "\"Dead code\" nên xử lý thế nào?"
+    options:
+      - "Giữ nguyên cho chắc"
+      - "Comment lại để dùng sau"
+      - "Đổi tên thành `old_`"
+      - "Xoá đi; lịch sử vẫn còn trong Git nếu cần"
+    answer: [D]
+    explanation: "Mã chết gây nhiễu và hiểu lầm khi đọc."
+  - id: ex30-03
+    topic: security
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao kiểm thử bảo mật nên có cả SAST và DAST?"
+    options:
+      - "Một loại là đủ"
+      - "SAST cần ứng dụng chạy"
+      - "SAST tìm lỗi trong mã nguồn; DAST tấn công ứng dụng đang chạy, bắt lỗi cấu hình và runtime"
+      - "DAST đọc mã nguồn"
+    answer: [C]
+    explanation: "Kết hợp với kiểm tra phụ thuộc (SCA) và pentest."
+  - id: ex30-04
+    topic: kafka
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao consumer nên dùng `commitSync` khi đóng (shutdown) dù bình thường dùng `commitAsync`?"
+    options:
+      - "Bảo đảm offset cuối cùng được ghi trước khi thoát; commitAsync không retry"
+      - "Vì commitAsync bị cấm"
+      - "Vì commitSync nhanh hơn"
+      - "Để xoá topic"
+    answer: [A]
+    explanation: "Mẫu phổ biến: async trong vòng lặp, sync trong `finally`."
+  - id: ex30-05
+    topic: spring
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`@ManyToOne` mặc định có kiểu tải nào?"
+    options:
+      - "EAGER"
+      - "LAZY"
+      - "Không tải"
+      - "Tuỳ database"
+    answer: [A]
+    explanation: "Nên đặt `fetch = LAZY` tường minh để tránh tải thừa."
+  - id: ex30-06
+    topic: database
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao `UPDATE` hàng triệu dòng trong một câu lệnh trên production nguy hiểm?"
+    options:
+      - "Câu lệnh bị giới hạn 1.000 dòng"
+      - "Không nguy hiểm"
+      - "Giao dịch dài, khoá nhiều dòng, sinh WAL lớn và replication lag"
+      - "Database tự rollback"
+    answer: [C]
+    explanation: "Chia lô nhỏ, commit từng lô, theo dõi lag."
+  - id: ex30-07
+    topic: redis
+    level: basic
+    type: single
+    must_know: true
+    question: "Lệnh `KEYS *` có nên dùng trên Redis production không?"
+    options:
+      - "Chỉ dùng trên master"
+      - "Chỉ dùng khi có ít hơn 1 triệu khoá"
+      - "Có, rất an toàn"
+      - "Không, vì quét toàn bộ khoá và chặn server"
+    answer: [D]
+    explanation: "Dùng `SCAN` để duyệt theo từng lô."
+  - id: ex30-08
+    topic: kafka
+    level: advanced
+    type: single
+    must_know: false
+    question: "Bạn đổi schema Avro thêm trường mới có giá trị mặc định. Đây là thay đổi tương thích kiểu nào?"
+    options:
+      - "Backward compatible: consumer mới đọc được dữ liệu cũ"
+      - "Không cần Schema Registry"
+      - "Phá vỡ mọi tương thích"
+      - "Chỉ forward compatible không có mặc định"
+    answer: [A]
+    explanation: "Thêm trường có default là thay đổi an toàn phổ biến."
+  - id: ex30-09
+    topic: solid-clean
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên tách \"domain service\" khỏi \"application service\" trong DDD?"
+    options:
+      - "Hai loại giống nhau"
+      - "Domain service chứa quy tắc nghiệp vụ không thuộc entity nào; application service điều phối use case, giao dịch, gọi hạ tầng"
+      - "Application service chứa mọi quy tắc nghiệp vụ"
+      - "Domain service gọi trực tiếp REST"
+    answer: [B]
+    explanation: "Giữ quy tắc trong domain, điều phối ở application."
+  - id: ex30-10
+    topic: elasticsearch
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên dùng `index.routing` hoặc custom routing cho dữ liệu đa tenant?"
+    options:
+      - "Để tăng replica"
+      - "Để xoá tenant nhanh"
+      - "Gom document của một tenant vào cùng shard, truy vấn theo tenant chỉ chạm một shard"
+      - "Để mã hoá dữ liệu tenant"
+    answer: [C]
+    explanation: "Rủi ro: tenant lớn tạo shard nóng."
+  - id: ex30-11
+    topic: security
+    level: basic
+    type: single
+    must_know: true
+    question: "Vì sao nên bật cập nhật tự động cho trình duyệt?"
+    options:
+      - "Để có giao diện mới"
+      - "Nhận bản vá lỗ hổng bảo mật sớm nhất"
+      - "Để tăng tốc tải trang"
+      - "Để chặn mọi quảng cáo"
+    answer: [B]
+    explanation: "Trình duyệt là bề mặt tấn công lớn."
+  - id: ex30-12
+    topic: ai
+    level: basic
+    type: single
+    must_know: true
+    question: "Vì sao câu trả lời của LLM có thể khác nhau khi hỏi cùng một câu?"
+    options:
+      - "Mô hình lấy mẫu token có yếu tố ngẫu nhiên (temperature)"
+      - "Do mạng chậm"
+      - "Do lỗi máy chủ"
+      - "Mô hình học lại sau mỗi câu"
+    answer: [A]
+    explanation: "Đặt temperature thấp giúp đầu ra ổn định hơn."
+  - id: ex30-13
+    topic: database
+    level: basic
+    type: single
+    must_know: false
+    question: "`ORDER BY price DESC` sắp xếp thế nào?"
+    options:
+      - "Giảm dần theo giá"
+      - "Tăng dần theo giá"
+      - "Ngẫu nhiên"
+      - "Theo thời gian chèn"
+    answer: [A]
+    explanation: "Mặc định `ASC` là tăng dần."
+  - id: ex30-14
+    topic: ai
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên lưu cache kết quả embedding của tài liệu?"
+    options:
+      - "Tránh tính lại tốn chi phí khi tài liệu không đổi"
+      - "Để vector chính xác hơn"
+      - "Vì embedding hết hạn sau 1 giờ"
+      - "Để giảm số chiều vector"
+    answer: [A]
+    explanation: "Chỉ tính lại khi nội dung hoặc mô hình thay đổi."
+  - id: ex30-15
+    topic: spring
+    level: expert
+    type: single
+    must_know: false
+    question: "Sau khi bật `spring.jpa.open-in-view=false`, endpoint bị `LazyInitializationException`. Cách sửa đúng hướng?"
+    options:
+      - "Tải dữ liệu cần thiết trong service (fetch join, entity graph, DTO projection)"
+      - "Bật lại open-in-view"
+      - "Bắt và bỏ qua ngoại lệ"
+      - "Đổi mọi quan hệ sang EAGER"
+    answer: [A]
+    explanation: "Định nghĩa rõ dữ liệu cần trả trong ranh giới giao dịch."
+  - id: ex30-16
+    topic: design-pattern
+    level: advanced
+    type: single
+    must_know: false
+    question: "Mẫu \"Outbox\" kết hợp với \"Polling Publisher\" hoạt động thế nào?"
+    options:
+      - "Gửi email thay sự kiện"
+      - "Ghi sự kiện vào bảng outbox cùng giao dịch; tiến trình định kỳ đọc bảng và phát lên broker"
+      - "Gửi sự kiện trước khi ghi database"
+      - "Lưu sự kiện trong RAM"
+    answer: [B]
+    explanation: "Cách khác là đọc WAL bằng CDC (transaction log tailing)."
+  - id: ex30-17
+    topic: elasticsearch
+    level: basic
+    type: single
+    must_know: false
+    question: "`DELETE /my-index` làm gì?"
+    options:
+      - "Xoá toàn bộ index cùng dữ liệu"
+      - "Xoá mapping nhưng giữ dữ liệu"
+      - "Đóng index tạm thời"
+      - "Xoá một document"
+    answer: [A]
+    explanation: "Nên chặn xoá wildcard bằng `action.destructive_requires_name`."
+  - id: ex30-18
+    topic: spring
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các cách định nghĩa truy vấn trong Spring Data JPA."
+    options:
+      - "`@Query` với JPQL hoặc SQL native"
+      - "Đặt SQL trong annotation `@Entity`"
+      - "Viết SQL trong file `application.yml`"
+      - "Tên phương thức theo quy ước (`findByStatus`)"
+    answer: [A, D]
+    explanation: "Còn có `Specification`, Querydsl và Example API."
+  - id: ex30-19
+    topic: aws
+    level: basic
+    type: single
+    must_know: true
+    question: "Amazon CloudWatch dùng để làm gì?"
+    options:
+      - "Quản lý DNS"
+      - "Chạy container"
+      - "Lưu trữ file"
+      - "Thu thập metrics, log và tạo cảnh báo cho tài nguyên AWS"
+    answer: [D]
+    explanation: "Kết hợp dashboard để theo dõi hệ thống."
+  - id: ex30-20
+    topic: devops
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`git stash` dùng để làm gì?"
+    options:
+      - "Tạo tag"
+      - "Tạm cất thay đổi chưa commit để làm việc khác rồi lấy lại sau"
+      - "Xoá vĩnh viễn thay đổi"
+      - "Đẩy thay đổi lên remote"
+    answer: [B]
+    explanation: "Lấy lại bằng `git stash pop`."
+  - id: ex30-21
+    topic: java
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`Stream.of(1,2,3).map(x -> x * 2)` chưa có thao tác kết thúc. Lambda có chạy không?"
+    options:
+      - "Có, chạy ngay"
+      - "Không, stream lười chỉ chạy khi có thao tác kết thúc"
+      - "Chạy một lần cho phần tử đầu"
+      - "Ném lỗi biên dịch"
+    answer: [B]
+    explanation: "Thêm `.toList()` hoặc `.forEach(...)` mới kích hoạt pipeline."
+  - id: ex30-22
+    topic: system-design
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các thành phần của hệ thống web crawler quy mô lớn."
+    options:
+      - "Hàng đợi URL (frontier) có ưu tiên và tôn trọng giới hạn theo tên miền"
+      - "Bỏ qua `robots.txt`"
+      - "Tải toàn bộ Internet trong một luồng"
+      - "Khử trùng URL và nội dung đã tải"
+    answer: [A, D]
+    explanation: "Cần politeness, phân tán worker và lưu trữ nội dung."
+  - id: ex30-23
+    topic: database
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`LATERAL` join trong PostgreSQL hữu ích khi nào?"
+    options:
+      - "Truy vấn con bên phải cần tham chiếu cột từ bảng bên trái, ví dụ lấy top 3 đơn mỗi khách"
+      - "Xoá dòng trùng"
+      - "Join hai database khác nhau"
+      - "Thay thế mọi chỉ mục"
+    answer: [A]
+    explanation: "Tương tự `CROSS APPLY` trong SQL Server."
+  - id: ex30-24
+    topic: kafka
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`fetch.min.bytes` ở consumer ảnh hưởng gì?"
+    options:
+      - "Số partition được đọc"
+      - "Thời gian retention"
+      - "Broker chờ tới khi đủ lượng dữ liệu tối thiểu (hoặc hết `fetch.max.wait.ms`) mới trả, tăng thông lượng"
+      - "Kích thước tối đa của message"
+    answer: [C]
+    explanation: "Đánh đổi giữa độ trễ và hiệu quả."
+  - id: ex30-25
+    topic: database
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các phát biểu đúng về chuẩn hoá dữ liệu."
+    options:
+      - "Bắt buộc với mọi hệ thống phân tích"
+      - "Có thể cần nhiều join hơn khi đọc"
+      - "Luôn làm truy vấn đọc nhanh hơn"
+      - "Giảm dư thừa và bất thường khi cập nhật"
+    answer: [B, D]
+    explanation: "Hệ thống phân tích thường phản chuẩn hoá (star schema)."
+  - id: ex30-26
+    topic: design-pattern
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các mẫu thuộc nhóm hành vi (behavioral)."
+    options:
+      - "Adapter"
+      - "Mediator"
+      - "Prototype"
+      - "Chain of Responsibility"
+    answer: [B, D]
+    explanation: "Behavioral tập trung vào giao tiếp và phân công trách nhiệm giữa đối tượng."
+  - id: ex30-27
+    topic: kafka
+    level: basic
+    type: single
+    must_know: true
+    question: "Replication factor của topic quy định gì?"
+    options:
+      - "Số consumer tối đa"
+      - "Số topic tối đa"
+      - "Số bản sao của mỗi partition trên các broker khác nhau"
+      - "Thời gian giữ message"
+    answer: [C]
+    explanation: "Replication factor 3 chịu được 2 broker mất (về dữ liệu)."
+  - id: ex30-28
+    topic: security
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao kiểm tra loại file upload chỉ bằng phần mở rộng là chưa đủ?"
+    options:
+      - "Vì trình duyệt tự đổi tên"
+      - "Phần mở rộng không đọc được"
+      - "Kẻ tấn công có thể đổi tên file độc thành `.jpg`"
+      - "Vì máy chủ không thấy phần mở rộng"
+    answer: [C]
+    explanation: "Kiểm tra nội dung (magic bytes), giới hạn kích thước, xử lý lại ảnh."
+  - id: ex30-29
+    topic: redis
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao cần cẩn thận khi failover Redis với replication bất đồng bộ?"
+    options:
+      - "Ghi đã xác nhận trên master cũ có thể chưa tới replica và bị mất"
+      - "Replica không thể thành master"
+      - "Failover làm mất TTL"
+      - "Failover xoá toàn bộ dữ liệu"
+    answer: [A]
+    explanation: "`min-replicas-to-write` giảm rủi ro nhưng không loại bỏ."
+  - id: ex30-30
+    topic: aws
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Elastic Load Balancer kiểm tra sức khoẻ target thế nào?"
+    options:
+      - "Kiểm tra dung lượng đĩa"
+      - "Hỏi người dùng"
+      - "Đọc CPU của target"
+      - "Gửi request health check định kỳ tới đường dẫn cấu hình và đánh dấu target không khoẻ"
+    answer: [D]
+    explanation: "Target không khoẻ bị ngừng nhận traffic."
+  - id: ex30-31
+    topic: aws
+    level: advanced
+    type: single
+    must_know: false
+    question: "Ứng dụng cần lưu file dùng chung giữa nhiều EC2 như một hệ thống tệp. Dịch vụ phù hợp?"
+    options:
+      - "Amazon Glacier"
+      - "Amazon SQS"
+      - "Amazon EBS gắn vào một instance"
+      - "Amazon EFS"
+    answer: [D]
+    explanation: "EFS là NFS được quản lý, gắn được nhiều instance qua nhiều AZ."
+  - id: ex30-32
+    topic: java
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao finalizer và `Cleaner` không nên dùng để giải phóng tài nguyên quan trọng?"
+    options:
+      - "Vì làm GC tắt"
+      - "Vì bị cấm trong Java 21"
+      - "Vì chạy quá nhanh"
+      - "Không biết khi nào GC chạy, tài nguyên có thể bị giữ rất lâu"
+    answer: [D]
+    explanation: "Đóng tài nguyên tường minh bằng try-with-resources."
+  - id: ex30-33
+    topic: devops
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên đặt `maxSurge` và `maxUnavailable` hợp lý trong Deployment?"
+    options:
+      - "Giới hạn CPU pod"
+      - "Kiểm soát số pod mới được tạo thêm và số pod được phép không sẵn sàng trong rolling update"
+      - "Đặt số node tối đa"
+      - "Đặt thời gian sống pod"
+    answer: [B]
+    explanation: "`maxUnavailable: 0` giữ đủ năng lực trong lúc cập nhật."
+  - id: ex30-34
+    topic: system-design
+    level: basic
+    type: single
+    must_know: false
+    question: "Vì sao nên dùng tên miền (DNS) thay vì địa chỉ IP cứng trong cấu hình dịch vụ?"
+    options:
+      - "IP không hỗ trợ HTTPS"
+      - "DNS nhanh hơn IP"
+      - "Vì IP bị cấm"
+      - "IP có thể thay đổi; DNS cho phép chuyển hướng mà không sửa cấu hình"
+    answer: [D]
+    explanation: "Chú ý TTL của bản ghi DNS khi chuyển đổi."
+  - id: ex30-35
+    topic: ai
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên yêu cầu agent \"tự kiểm tra\" kết quả trước khi trả lời (self-verification)?"
+    options:
+      - "Vì mô hình bắt buộc"
+      - "Phát hiện lỗi rõ ràng như thiếu bước, sai định dạng trước khi tới người dùng"
+      - "Để tăng độ dài câu trả lời"
+      - "Để giảm hoàn toàn ảo giác"
+    answer: [B]
+    explanation: "Kiểm tra bằng công cụ khách quan (test, schema) đáng tin hơn tự đánh giá."
+  - id: ex30-36
+    topic: java
+    level: basic
+    type: single
+    must_know: false
+    question: "Toán tử `&&` khác `&` khi dùng với boolean ở điểm nào?"
+    options:
+      - "`&` chỉ dùng cho chuỗi"
+      - "Hai toán tử giống hệt"
+      - "`&&` đánh giá ngắn mạch: vế phải không chạy nếu vế trái sai"
+      - "`&&` luôn đánh giá cả hai vế"
+    answer: [C]
+    explanation: "Ngắn mạch giúp viết `x != null && x.isValid()` an toàn."
+  - id: ex30-37
+    topic: security
+    level: advanced
+    type: single
+    must_know: false
+    question: "Ứng dụng dùng JWT không có `exp`. Rủi ro gì?"
+    options:
+      - "Token quá ngắn"
+      - "Token không giải mã được"
+      - "Không rủi ro"
+      - "Token bị lộ dùng được vĩnh viễn"
+    answer: [D]
+    explanation: "Luôn đặt thời hạn ngắn và có cơ chế làm mới."
+  - id: ex30-38
+    topic: spring
+    level: basic
+    type: single
+    must_know: false
+    question: "`@Entity` trên lớp Java có ý nghĩa gì?"
+    options:
+      - "Lớp là controller REST"
+      - "Lớp là cấu hình Spring"
+      - "Lớp là bean prototype"
+      - "Lớp được ánh xạ tới bảng trong database bởi JPA"
+    answer: [D]
+    explanation: "Cần có `@Id` cho khoá chính."
+  - id: ex30-39
+    topic: spring
+    level: advanced
+    type: single
+    must_know: false
+    question: "Ứng dụng Spring Boot khởi động chậm 60 giây. Cách tìm nguyên nhân?"
+    options:
+      - "Tăng heap"
+      - "Tắt log"
+      - "Bật `ApplicationStartup` (`BufferingApplicationStartup`) hoặc actuator `/startup` để xem bước tốn thời gian"
+      - "Xoá mọi bean"
+    answer: [C]
+    explanation: "Thường do quét classpath lớn, kết nối chậm khi khởi tạo hoặc auto-config thừa."
+  - id: ex30-40
+    topic: redis
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`ZINCRBY leaderboard 10 player1` làm gì?"
+    options:
+      - "Tăng điểm của `player1` trong sorted set thêm 10"
+      - "Đặt điểm bằng 10"
+      - "Lấy thứ hạng"
+      - "Xoá `player1`"
+    answer: [A]
+    explanation: "Cập nhật thứ hạng nguyên tử."
+  - id: ex30-41
+    topic: redis
+    level: advanced
+    type: single
+    must_know: false
+    question: "Cần đảm bảo mỗi đơn hàng chỉ được xử lý một lần dù message đến hai lần. Redis hỗ trợ khử trùng thế nào?"
+    options:
+      - "`SET processed:{orderId} 1 NX EX 86400` trước khi xử lý"
+      - "`PUBLISH` mỗi lần"
+      - "`INCR` không TTL"
+      - "`GET` rồi `SET`"
+    answer: [A]
+    explanation: "Chỉ tiến trình đặt khoá thành công mới xử lý; cần cân nhắc khi xử lý lỗi giữa chừng."
+  - id: ex30-42
+    topic: java
+    level: advanced
+    type: single
+    must_know: false
+    question: "`ConcurrentLinkedQueue` khác `LinkedBlockingQueue` ở điểm nào?"
+    options:
+      - "Hai lớp giống hệt"
+      - "`ConcurrentLinkedQueue` không chặn (lock-free) và không có thao tác chờ; `LinkedBlockingQueue` có `put`/`take` chặn"
+      - "`ConcurrentLinkedQueue` có giới hạn dung lượng bắt buộc"
+      - "Cả hai đều chặn"
+    answer: [B]
+    explanation: "Producer-consumer cần chờ thì dùng BlockingQueue."
+  - id: ex30-43
+    topic: system-design
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao API nên trả `ETag` hoặc `Last-Modified`?"
+    options:
+      - "Vì HTTP bắt buộc"
+      - "Client và cache có thể dùng request có điều kiện, nhận 304 khi dữ liệu không đổi"
+      - "Để tăng kích thước phản hồi"
+      - "Để mã hoá dữ liệu"
+    answer: [B]
+    explanation: "Tiết kiệm băng thông; `If-Match` còn giúp optimistic concurrency."
+  - id: ex30-44
+    topic: database
+    level: advanced
+    type: single
+    must_know: false
+    question: "Truy vấn có `ORDER BY created_at DESC LIMIT 20` nhưng chỉ mục là `created_at ASC`. PostgreSQL có dùng được không?"
+    options:
+      - "Chỉ khi bảng nhỏ"
+      - "Có, B-Tree quét ngược được"
+      - "Chỉ với hash index"
+      - "Không, phải tạo chỉ mục DESC"
+    answer: [B]
+    explanation: "Chỉ mục DESC cần khi trộn chiều sắp xếp nhiều cột, ví dụ `a ASC, b DESC`."
+  - id: ex30-45
+    topic: design-pattern
+    level: basic
+    type: single
+    must_know: false
+    question: "Trò chơi cần tạo hàng loạt quái vật giống nhau chỉ khác vị trí, khởi tạo mỗi con rất tốn. Mẫu nào giúp?"
+    options:
+      - "Facade"
+      - "Prototype: sao chép từ một bản mẫu đã cấu hình sẵn"
+      - "Observer"
+      - "Singleton"
+    answer: [B]
+    explanation: "Sao chép rẻ hơn khởi tạo lại; chú ý sao chép sâu các trường khả biến."
+  - id: ex30-46
+    topic: solid-clean
+    level: basic
+    type: single
+    must_know: false
+    question: "Tại sao không nên dùng biến toàn cục có thể thay đổi?"
+    options:
+      - "Vì Java không có biến toàn cục"
+      - "Vì tốn bộ nhớ"
+      - "Bất kỳ đâu cũng sửa được nên khó theo dõi và gây lỗi khó tái hiện"
+      - "Vì chạy chậm"
+    answer: [C]
+    explanation: "Truyền phụ thuộc tường minh qua tham số hoặc DI."
+  - id: ex30-47
+    topic: java
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các phát biểu đúng về `try-with-resources`."
+    options:
+      - "Chỉ dùng được với `File`"
+      - "Ngoại lệ khi đóng được gắn vào ngoại lệ chính dưới dạng suppressed"
+      - "Tài nguyên tự đóng theo thứ tự ngược với khi mở"
+      - "Không cần tài nguyên cài `AutoCloseable`"
+    answer: [B, C]
+    explanation: "Lấy ngoại lệ phụ bằng `getSuppressed()`."
+  - id: ex30-48
+    topic: elasticsearch
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Tìm kiếm \"điện thoại samsung\" trả về nhiều điện thoại hãng khác. Cách ưu tiên khớp đủ từ?"
+    options:
+      - "Tắt analyzer"
+      - "Đổi sang `term`"
+      - "Tăng số shard"
+      - "Dùng `operator: and` hoặc `minimum_should_match` trong `match`"
+    answer: [D]
+    explanation: "Mặc định `match` dùng OR giữa các từ."
+  - id: ex30-49
+    topic: system-design
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao \"tail latency\" (p99) quan trọng khi một request gọi song song 100 dịch vụ con?"
+    options:
+      - "Vì chỉ đo được p99"
+      - "Vì p50 luôn bằng p99"
+      - "Request phải chờ con chậm nhất; xác suất ít nhất một con chậm rất cao"
+      - "Vì dịch vụ con không có độ trễ"
+    answer: [C]
+    explanation: "Kỹ thuật hedged request, giảm phụ thuộc, timeout hợp lý."
+  - id: ex30-50
+    topic: ai
+    level: expert
+    type: single
+    must_know: false
+    question: "Một agent đọc email và có quyền gọi API thanh toán. Thiết kế an toàn nhất?"
+    options:
+      - "Cho agent toàn quyền để tiện"
+      - "Tách quyền: hành động thanh toán cần xác nhận của người dùng, giới hạn số tiền và người nhận"
+      - "Chỉ dựa vào system prompt để cấm"
+      - "Tin vào nội dung email vì đến từ khách hàng"
+    answer: [B]
+    explanation: "Prompt không phải ranh giới bảo mật; kiểm soát ở tầng công cụ."

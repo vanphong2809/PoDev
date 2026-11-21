@@ -1,0 +1,654 @@
+id: exam-12
+title: "Đề thi tổng hợp số 12"
+description: "50 câu trắc nghiệm trộn nhiều chủ đề, gồm 5 câu chọn nhiều đáp án và 5 câu kiến thức nền tảng bắt buộc."
+questions:
+  - id: ex12-01
+    topic: kafka
+    level: basic
+    type: single
+    must_know: true
+    question: "Consumer đọc message từ đâu trong Kafka?"
+    options:
+      - "Từ Schema Registry"
+      - "Từ ZooKeeper"
+      - "Trực tiếp từ producer"
+      - "Từ các partition của topic"
+    answer: [D]
+    explanation: "Consumer kéo (pull) message từ leader của partition và theo dõi offset."
+  - id: ex12-02
+    topic: java
+    level: advanced
+    type: single
+    must_know: false
+    question: "`CountDownLatch` dùng để làm gì?"
+    options:
+      - "Cho một hoặc nhiều luồng chờ đến khi bộ đếm giảm về 0"
+      - "Lặp lại rào chắn nhiều lần cho nhóm luồng"
+      - "Giới hạn số luồng truy cập tài nguyên cùng lúc"
+      - "Thay thế `synchronized`"
+    answer: [A]
+    explanation: "Latch dùng một lần; `Semaphore` giới hạn số permit; `CyclicBarrier` tái sử dụng được."
+  - id: ex12-03
+    topic: spring
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các cách bật xử lý ngoại lệ trả về dạng chuẩn RFC 7807 trong Spring Boot 3."
+    options:
+      - "Đặt `spring.mvc.problemdetails.enabled=true`"
+      - "Thêm annotation `@EnableProblem`"
+      - "Đặt `server.error.whitelabel.enabled=false`"
+      - "Trả về `ProblemDetail` từ `@ExceptionHandler`"
+    answer: [A, D]
+    explanation: "Spring 6 có `ProblemDetail` và `ErrorResponse`; thuộc tính problemdetails bật xử lý mặc định."
+  - id: ex12-04
+    topic: elasticsearch
+    level: basic
+    type: single
+    must_know: true
+    question: "Lệnh REST nào tìm kiếm trong một index?"
+    options:
+      - "`GET /index/_search`"
+      - "`GET /_cat/nodes`"
+      - "`PUT /index/_close`"
+      - "`POST /index/_delete`"
+    answer: [A]
+    explanation: "`_search` nhận query DSL trong body."
+  - id: ex12-05
+    topic: database
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Composite primary key là gì?"
+    options:
+      - "Khoá chính gồm nhiều cột kết hợp"
+      - "Khoá chính trỏ sang bảng khác"
+      - "Hai khoá chính trên cùng bảng"
+      - "Khoá chính tự tăng"
+    answer: [A]
+    explanation: "Ví dụ bảng nối `(user_id, role_id)` dùng hai cột làm khoá chính."
+  - id: ex12-06
+    topic: devops
+    level: advanced
+    type: single
+    must_know: false
+    question: "Feature flag giúp gì trong triển khai?"
+    options:
+      - "Tăng tốc build"
+      - "Tự động rollback database"
+      - "Tách việc deploy mã khỏi việc bật tính năng cho người dùng"
+      - "Thay thế kiểm thử"
+    answer: [C]
+    explanation: "Có thể bật dần theo nhóm người dùng và tắt nhanh khi lỗi mà không deploy lại."
+  - id: ex12-07
+    topic: java
+    level: expert
+    type: single
+    must_know: false
+    question: "ZGC trong JVM nổi bật với đặc điểm nào?"
+    options:
+      - "Thời gian dừng rất ngắn, gần như không phụ thuộc kích thước heap"
+      - "Không hỗ trợ heap lớn hơn 4 GB"
+      - "Tắt hoàn toàn thu gom rác"
+      - "Chỉ dùng một luồng để thu gom"
+    answer: [A]
+    explanation: "ZGC làm phần lớn việc đồng thời với ứng dụng, pause thường dưới mili giây kể cả heap nhiều TB."
+  - id: ex12-08
+    topic: elasticsearch
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`match_phrase` khác `match` thế nào?"
+    options:
+      - "`match_phrase` so khớp chính xác keyword"
+      - "`match_phrase` yêu cầu các từ xuất hiện liền nhau đúng thứ tự"
+      - "`match_phrase` chỉ dùng cho số"
+      - "`match_phrase` bỏ qua analyzer"
+    answer: [B]
+    explanation: "Có `slop` để cho phép cách nhau vài vị trí."
+  - id: ex12-09
+    topic: redis
+    level: advanced
+    type: single
+    must_know: false
+    question: "Redis Cluster dùng bao nhiêu hash slot?"
+    options:
+      - "Bằng số node"
+      - "65536"
+      - "1024"
+      - "16384"
+    answer: [D]
+    explanation: "Khoá được băm CRC16 rồi lấy mod 16384 để chọn slot; slot được phân cho các master."
+  - id: ex12-10
+    topic: database
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao UUID v4 ngẫu nhiên làm khoá chính có thể làm chậm chèn trên B-Tree?"
+    options:
+      - "UUID không thể đánh chỉ mục"
+      - "Database phải khoá toàn bảng khi chèn UUID"
+      - "UUID chiếm 1 KB mỗi giá trị"
+      - "Giá trị rải rác khiến chèn vào trang ngẫu nhiên, gây tách trang và kém tận dụng cache"
+    answer: [D]
+    explanation: "UUID v7 hoặc ID tăng dần theo thời gian giữ chèn gần cuối chỉ mục."
+  - id: ex12-11
+    topic: kafka
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`batch.size` ở producer ảnh hưởng gì?"
+    options:
+      - "Kích thước tối đa một lô message gửi cho cùng partition, lớn hơn thì thông lượng cao hơn"
+      - "Thời gian giữ message trên broker"
+      - "Số consumer tối đa"
+      - "Số partition của topic"
+    answer: [A]
+    explanation: "Kết hợp `linger.ms` để gom lô; lô lớn nén tốt và giảm số request."
+  - id: ex12-12
+    topic: aws
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Lambda cold start là gì?"
+    options:
+      - "Hàm chạy ở region lạnh"
+      - "Thời gian chờ trong hàng đợi SQS"
+      - "Lỗi khi hàm hết bộ nhớ"
+      - "Độ trễ thêm khi AWS phải khởi tạo môi trường thực thi mới cho hàm"
+    answer: [D]
+    explanation: "Giảm bằng provisioned concurrency, SnapStart (Java) hoặc gói nhỏ hơn."
+  - id: ex12-13
+    topic: system-design
+    level: basic
+    type: single
+    must_know: false
+    question: "Stateless service nghĩa là gì?"
+    options:
+      - "Dịch vụ không có database"
+      - "Dịch vụ chỉ chạy một instance"
+      - "Dịch vụ không trả dữ liệu"
+      - "Mỗi request tự đủ thông tin, máy chủ không giữ trạng thái phiên giữa các request"
+    answer: [D]
+    explanation: "Không lưu phiên trong bộ nhớ instance giúp dễ scale ngang và thay instance."
+  - id: ex12-14
+    topic: devops
+    level: intermediate
+    type: single
+    must_know: false
+    question: "ConfigMap trong Kubernetes dùng để làm gì?"
+    options:
+      - "Định nghĩa số replica"
+      - "Mở cổng ra Internet"
+      - "Lưu cấu hình không bí mật dưới dạng key-value để gắn vào pod"
+      - "Lưu mật khẩu được mã hoá"
+    answer: [C]
+    explanation: "Bí mật dùng Secret; ConfigMap gắn qua biến môi trường hoặc volume."
+  - id: ex12-15
+    topic: devops
+    level: basic
+    type: single
+    must_know: false
+    question: "Lệnh nào liệt kê các container đang chạy?"
+    options:
+      - "`docker pull`"
+      - "`docker build`"
+      - "`docker images`"
+      - "`docker ps`"
+    answer: [D]
+    explanation: "`docker ps -a` hiện cả container đã dừng."
+  - id: ex12-16
+    topic: spring
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`@WebMvcTest` nạp những gì?"
+    options:
+      - "Chỉ repository JPA"
+      - "Chỉ tầng web: controller, advice, converter, không nạp service hay repository"
+      - "Toàn bộ ứng dụng và database thật"
+      - "Chỉ các bean `@Configuration`"
+    answer: [B]
+    explanation: "Đây là test slice cho MVC; phụ thuộc tầng dưới phải mock."
+  - id: ex12-17
+    topic: redis
+    level: expert
+    type: single
+    must_know: false
+    question: "Hash tag `{user:42}` trong tên khoá Cluster dùng để làm gì?"
+    options:
+      - "Mã hoá giá trị khoá"
+      - "Buộc các khoá có cùng phần trong ngoặc nhọn rơi vào cùng slot để dùng lệnh nhiều khoá"
+      - "Đánh dấu khoá không bao giờ hết hạn"
+      - "Ẩn khoá khỏi lệnh `SCAN`"
+    answer: [B]
+    explanation: "Chỉ phần trong `{}` được băm, nên `{user:42}:cart` và `{user:42}:profile` cùng slot."
+  - id: ex12-18
+    topic: ai
+    level: expert
+    type: single
+    must_know: false
+    question: "Hybrid search trong RAG kết hợp gì?"
+    options:
+      - "Tìm kiếm từ khoá (BM25) và tìm kiếm vector ngữ nghĩa"
+      - "Cache và database"
+      - "Hai mô hình LLM khác nhau"
+      - "Dữ liệu ảnh và âm thanh"
+    answer: [A]
+    explanation: "BM25 bắt tốt tên riêng, mã lỗi; vector bắt ý nghĩa; gộp bằng RRF hoặc trọng số."
+  - id: ex12-19
+    topic: ai
+    level: basic
+    type: single
+    must_know: true
+    question: "Prompt là gì?"
+    options:
+      - "Đầu vào văn bản (chỉ dẫn, ngữ cảnh) gửi cho mô hình"
+      - "Trọng số của mô hình"
+      - "Kết quả huấn luyện"
+      - "Bộ dữ liệu kiểm thử"
+    answer: [A]
+    explanation: "Prompt gồm chỉ dẫn, ví dụ và dữ liệu để mô hình sinh câu trả lời."
+  - id: ex12-20
+    topic: database
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Read committed ngăn được hiện tượng nào?"
+    options:
+      - "Phantom read"
+      - "Write skew"
+      - "Dirty read"
+      - "Non-repeatable read"
+    answer: [C]
+    explanation: "Chỉ đọc dữ liệu đã commit; vẫn có thể đọc hai lần ra kết quả khác nhau."
+  - id: ex12-21
+    topic: aws
+    level: advanced
+    type: single
+    must_know: false
+    question: "DynamoDB Global Secondary Index cho phép gì?"
+    options:
+      - "Ghi đồng bộ sang region khác"
+      - "Lưu đối tượng lớn hơn 400 KB"
+      - "Truy vấn theo khoá phân vùng và khoá sắp xếp khác với bảng chính"
+      - "Tạo giao dịch giữa nhiều bảng"
+    answer: [C]
+    explanation: "GSI có khoá riêng, nhất quán cuối cùng và có dung lượng đọc ghi riêng."
+  - id: ex12-22
+    topic: kafka
+    level: advanced
+    type: single
+    must_know: false
+    question: "Một message sai định dạng làm consumer ném lỗi mãi ở cùng offset. Cách xử lý phổ biến?"
+    options:
+      - "Tắt commit offset vĩnh viễn"
+      - "Sau vài lần thử, chuyển message sang topic lỗi riêng kèm lý do rồi đi tiếp"
+      - "Tăng số partition"
+      - "Xoá cả topic"
+    answer: [B]
+    explanation: "Tránh poison"
+  - id: ex12-23
+    topic: system-design
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các thành phần thường có trong hệ thống gửi thông báo (notification) quy mô lớn."
+    options:
+      - "Lưu toàn bộ thông báo trong bộ nhớ một máy"
+      - "Hàng đợi để tách việc nhận yêu cầu và gửi"
+      - "Cơ chế retry và hàng đợi lỗi cho kênh gửi thất bại"
+      - "Gửi đồng bộ trong request HTTP của người dùng"
+    answer: [B, C]
+    explanation: "Queue + worker theo kênh (email, push, SMS), retry/DLQ, chống trùng và giới hạn tốc độ."
+  - id: ex12-24
+    topic: java
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các phát biểu đúng về `Iterator` của `ArrayList`."
+    options:
+      - "Luôn duyệt theo thứ tự ngẫu nhiên"
+      - "Đảm bảo an toàn luồng khi nhiều luồng cùng duyệt và sửa"
+      - "Là fail-fast, ném `ConcurrentModificationException` khi danh sách bị sửa cấu trúc ngoài iterator"
+      - "Có thể xoá an toàn phần tử hiện tại bằng `iterator.remove()`"
+    answer: [C, D]
+    explanation: "Iterator kiểm tra `modCount`; muốn xoá khi duyệt dùng `iterator.remove()` hoặc `removeIf`."
+  - id: ex12-25
+    topic: security
+    level: basic
+    type: single
+    must_know: false
+    question: "Mã hoá đối xứng (symmetric) là gì?"
+    options:
+      - "Ký số tài liệu"
+      - "Dùng cùng một khoá để mã hoá và giải mã"
+      - "Băm dữ liệu một chiều"
+      - "Dùng cặp khoá công khai và bí mật"
+    answer: [B]
+    explanation: "AES là mã hoá đối xứng; RSA là bất đối xứng."
+  - id: ex12-26
+    topic: system-design
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao không nên dùng đồng hồ hệ thống để sắp thứ tự sự kiện giữa nhiều máy?"
+    options:
+      - "Đồng hồ hệ thống không có độ chính xác tới giây"
+      - "Đồng hồ các máy lệch nhau và có thể nhảy lùi khi đồng bộ NTP"
+      - "Vì đọc đồng hồ rất chậm"
+      - "Do múi giờ khác nhau không thể quy đổi"
+    answer: [B]
+    explanation: "Cần đồng hồ logic (Lamport, vector) hoặc sequence từ một nguồn để giữ thứ tự nhân quả."
+  - id: ex12-27
+    topic: java
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Method overloading khác overriding ở điểm nào?"
+    options:
+      - "Hai khái niệm giống nhau"
+      - "Overriding cho phép đổi số lượng tham số"
+      - "Overloading chỉ có ở interface"
+      - "Overloading cùng tên khác tham số trong một lớp; overriding định nghĩa lại phương thức của lớp cha cùng chữ ký"
+    answer: [D]
+    explanation: "Overloading được chọn lúc biên dịch; overriding được chọn lúc chạy theo kiểu thực của đối tượng."
+  - id: ex12-28
+    topic: spring
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`@MockBean` (hoặc `@MockitoBean`) trong test Spring dùng để làm gì?"
+    options:
+      - "Tắt toàn bộ auto-configuration"
+      - "Tạo bean thật thứ hai song song"
+      - "Ghi đè file cấu hình"
+      - "Thay một bean trong ApplicationContext bằng mock"
+    answer: [D]
+    explanation: "Mock được đăng ký vào context thay bean thật, dùng trong `@SpringBootTest` hoặc `@WebMvcTest`."
+  - id: ex12-29
+    topic: ai
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Structured output (JSON schema) giúp gì khi tích hợp LLM?"
+    options:
+      - "Buộc mô hình trả đúng cấu trúc để code phân tích tin cậy"
+      - "Tăng context window"
+      - "Giảm ảo giác về nội dung xuống 0"
+      - "Thay thế việc kiểm tra dữ liệu"
+    answer: [A]
+    explanation: "Có schema giúp parse ổn định; vẫn cần kiểm tra giá trị nghiệp vụ."
+  - id: ex12-30
+    topic: database
+    level: basic
+    type: single
+    must_know: false
+    question: "Mệnh đề nào sắp xếp kết quả truy vấn?"
+    options:
+      - "`ORDER BY`"
+      - "`GROUP BY`"
+      - "`ARRANGE BY`"
+      - "`SORT`"
+    answer: [A]
+    explanation: "`ORDER BY cot ASC` hoặc `DESC` sắp xếp kết quả."
+  - id: ex12-31
+    topic: spring
+    level: basic
+    type: single
+    must_know: false
+    question: "Cổng mặc định của ứng dụng Spring Boot web là bao nhiêu?"
+    options:
+      - "8080"
+      - "8443"
+      - "3000"
+      - "80"
+    answer: [A]
+    explanation: "Đổi bằng `server.port` trong `application.yml`."
+  - id: ex12-32
+    topic: elasticsearch
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên tắt `_source` hoặc `index` cho trường không cần?"
+    options:
+      - "Bảo đảm thứ tự document"
+      - "Bật tìm kiếm mờ"
+      - "Tăng số shard"
+      - "Giảm dung lượng lưu trữ và chi phí đánh chỉ mục"
+    answer: [D]
+    explanation: "Trường chỉ để hiển thị không cần `index`; trường không cần trả về có thể loại khỏi `_source`."
+  - id: ex12-33
+    topic: security
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Chữ ký số (digital signature) bảo đảm điều gì?"
+    options:
+      - "Che giấu nội dung dữ liệu"
+      - "Tính toàn vẹn và nguồn gốc của dữ liệu"
+      - "Nén dữ liệu"
+      - "Tăng tốc truyền tải"
+    answer: [B]
+    explanation: "Ký bằng khoá bí mật, kiểm tra bằng khoá công khai; không mã hoá nội dung."
+  - id: ex12-34
+    topic: design-pattern
+    level: advanced
+    type: single
+    must_know: false
+    question: "Specification pattern dùng để làm gì?"
+    options:
+      - "Đóng gói điều kiện nghiệp vụ thành đối tượng có thể kết hợp `and`/`or`"
+      - "Tạo đối tượng phức tạp từng bước"
+      - "Hoàn tác thao tác"
+      - "Chia sẻ đối tượng nhỏ"
+    answer: [A]
+    explanation: "Spring Data JPA `Specification` cho phép ghép điều kiện truy vấn động."
+  - id: ex12-35
+    topic: design-pattern
+    level: basic
+    type: single
+    must_know: false
+    question: "Mẫu Observer còn được gọi là gì?"
+    options:
+      - "Factory"
+      - "Bridge"
+      - "Visitor"
+      - "Publish-Subscribe (dạng đơn giản)"
+    answer: [D]
+    explanation: "Subject giữ danh sách observer và thông báo khi trạng thái đổi."
+  - id: ex12-36
+    topic: aws
+    level: basic
+    type: single
+    must_know: true
+    question: "AWS Lambda là gì?"
+    options:
+      - "Cơ sở dữ liệu NoSQL"
+      - "Máy ảo cấu hình cố định"
+      - "Dịch vụ DNS"
+      - "Dịch vụ chạy hàm theo sự kiện, không cần quản lý máy chủ"
+    answer: [D]
+    explanation: "Lambda tự scale, tính tiền theo số lần gọi và thời gian chạy."
+  - id: ex12-37
+    topic: database
+    level: expert
+    type: single
+    must_know: false
+    question: "Logical replication khác physical (streaming) replication thế nào?"
+    options:
+      - "Logical nhanh hơn trong mọi trường hợp"
+      - "Physical cho phép ghi trên replica"
+      - "Logical gửi thay đổi ở mức dòng, có thể chọn bảng và khác phiên bản; physical sao chép byte WAL của toàn cụm"
+      - "Hai cách giống nhau"
+    answer: [C]
+    explanation: "Logical replication dùng publication/subscription, phù hợp nâng cấp và đồng bộ một phần."
+  - id: ex12-38
+    topic: security
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các biện pháp chống tấn công brute force vào trang đăng nhập."
+    options:
+      - "Giới hạn tốc độ theo IP và theo tài khoản"
+      - "Trả thông báo khác nhau cho \"sai email\" và \"sai mật khẩu\""
+      - "Lưu mật khẩu bằng MD5 cho nhanh"
+      - "Bật MFA cho tài khoản"
+    answer: [A, D]
+    explanation: "Rate limit, khoá tạm, MFA, thông báo chung chung để không lộ email tồn tại."
+  - id: ex12-39
+    topic: solid-clean
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Value Object trong DDD có đặc điểm gì?"
+    options:
+      - "Chứa logic truy cập database"
+      - "Có ID riêng và vòng đời độc lập"
+      - "Luôn ánh xạ thành một bảng"
+      - "Không có định danh, so sánh theo giá trị và thường bất biến"
+    answer: [D]
+    explanation: "Ví dụ `Money`, `Email`; hai value object cùng giá trị là bằng nhau."
+  - id: ex12-40
+    topic: solid-clean
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên tránh vòng phụ thuộc giữa các package?"
+    options:
+      - "Gây rò rỉ bộ nhớ"
+      - "Java không biên dịch được"
+      - "Làm chương trình chạy chậm hơn"
+      - "Khiến không thể tách, kiểm thử và thay đổi riêng từng module"
+    answer: [D]
+    explanation: "Phụ thuộc vòng phá ranh giới module; dùng Dependency Inversion để cắt vòng."
+  - id: ex12-41
+    topic: redis
+    level: basic
+    type: single
+    must_know: true
+    question: "Lệnh nào xoá một khoá trong Redis?"
+    options:
+      - "`DROP`"
+      - "`CLEAR`"
+      - "`REMOVE`"
+      - "`DEL`"
+    answer: [D]
+    explanation: "`DEL key [key ...]` xoá khoá; `UNLINK` xoá bất đồng bộ cho khoá lớn."
+  - id: ex12-42
+    topic: java
+    level: basic
+    type: single
+    must_know: false
+    question: "Giá trị mặc định của trường `int` trong một đối tượng Java là gì?"
+    options:
+      - "`0`"
+      - "Không xác định, phải gán trước khi dùng"
+      - "`null`"
+      - "`-1`"
+    answer: [A]
+    explanation: "Trường (field) kiểu nguyên thuỷ được khởi tạo mặc định; `int` là 0. Biến cục bộ thì bắt buộc gán trước."
+  - id: ex12-43
+    topic: redis
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`UNLINK` khác `DEL` thế nào?"
+    options:
+      - "`UNLINK` chỉ dùng cho Cluster"
+      - "`UNLINK` xoá mọi khoá trong DB"
+      - "`UNLINK` gỡ khoá ngay rồi giải phóng bộ nhớ ở luồng nền"
+      - "`UNLINK` chỉ xoá TTL"
+    answer: [C]
+    explanation: "Xoá khoá lớn bằng `DEL` có thể chặn event loop; `UNLINK` tránh điều này."
+  - id: ex12-44
+    topic: spring
+    level: expert
+    type: single
+    must_know: false
+    question: "`BeanPostProcessor` cho phép làm gì?"
+    options:
+      - "Thay đổi định nghĩa bean trước khi tạo"
+      - "Quyết định thứ tự khởi động JVM"
+      - "Đọc file `application.yml`"
+      - "Can thiệp vào bean sau khi khởi tạo, ví dụ bọc bằng proxy"
+    answer: [D]
+    explanation: "AOP, `@Async`, `@Transactional` đều dùng BPP để tạo proxy; sửa định nghĩa bean thì dùng `BeanFactoryPostProcessor`."
+  - id: ex12-45
+    topic: kafka
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao Kafka đạt thông lượng cao khi ghi đĩa?"
+    options:
+      - "Lưu mọi message trong RAM, không ghi đĩa"
+      - "Ghi tuần tự vào log nối đuôi, tận dụng page cache và zero-copy khi gửi"
+      - "Mỗi message ghi vào file riêng"
+      - "Dùng chỉ mục B-Tree cho từng message"
+    answer: [B]
+    explanation: "Append-only + page cache của OS + `sendfile` giảm sao chép dữ liệu."
+  - id: ex12-46
+    topic: solid-clean
+    level: basic
+    type: single
+    must_know: false
+    question: "Hàm tốt theo Clean Code nên thế nào?"
+    options:
+      - "Dùng nhiều cờ boolean để điều khiển"
+      - "Càng dài càng ít lời gọi"
+      - "Ngắn, làm một việc và có tên mô tả việc đó"
+      - "Trả về nhiều kiểu khác nhau"
+    answer: [C]
+    explanation: "Hàm nhỏ, một mức trừu tượng, ít tham số dễ đọc và test."
+  - id: ex12-47
+    topic: ai
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các chiến lược chunking hợp lý cho tài liệu kỹ thuật."
+    options:
+      - "Cắt theo cấu trúc tiêu đề/mục"
+      - "Cắt cố định từng 5 ký tự"
+      - "Gộp toàn bộ tài liệu thành một chunk duy nhất"
+      - "Có phần chồng lấp (overlap) giữa các chunk"
+    answer: [A, D]
+    explanation: "Chunk theo ngữ nghĩa, kích thước vừa phải với overlap giữ ngữ cảnh ở ranh giới."
+  - id: ex12-48
+    topic: design-pattern
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Spring `JdbcTemplate` thể hiện mẫu nào?"
+    options:
+      - "Singleton"
+      - "Template Method / callback: khung cố định, phần thay đổi truyền qua callback"
+      - "Composite"
+      - "Memento"
+    answer: [B]
+    explanation: "`JdbcTemplate` lo mở đóng kết nối, xử lý lỗi; bạn chỉ viết `RowMapper`."
+  - id: ex12-49
+    topic: system-design
+    level: advanced
+    type: single
+    must_know: false
+    question: "Fan-out on write trong news feed nghĩa là gì?"
+    options:
+      - "Khi người dùng đăng bài, đẩy bài vào feed của từng người theo dõi ngay lúc ghi"
+      - "Chia bài viết thành nhiều phần"
+      - "Ghi bài vào nhiều database khác nhau"
+      - "Khi đọc feed mới gom bài từ những người đang theo dõi"
+    answer: [A]
+    explanation: "Đọc nhanh nhưng tốn ghi với người có nhiều follower; thường kết hợp fan-out on read cho tài khoản lớn."
+  - id: ex12-50
+    topic: security
+    level: expert
+    type: single
+    must_know: false
+    question: "Certificate pinning trong ứng dụng di động dùng để làm gì?"
+    options:
+      - "Lưu mật khẩu người dùng"
+      - "Thay thế OAuth2"
+      - "Chỉ tin chứng chỉ hoặc khoá công khai đã biết trước, chống MITM bằng CA giả"
+      - "Tự gia hạn chứng chỉ"
+    answer: [C]
+    explanation: "Pinning chặn proxy chặn bắt dùng CA cài thêm; cần kế hoạch xoay khoá."

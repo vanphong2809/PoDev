@@ -1,0 +1,654 @@
+id: exam-32
+title: "Đề thi tổng hợp số 32"
+description: "50 câu trắc nghiệm trộn nhiều chủ đề, gồm 5 câu chọn nhiều đáp án và 5 câu kiến thức nền tảng bắt buộc."
+questions:
+  - id: ex32-01
+    topic: solid-clean
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên phát hiện vi phạm ranh giới kiến trúc bằng test tự động (ví dụ ArchUnit)?"
+    options:
+      - "Vì trình biên dịch không biên dịch được"
+      - "Để chạy nhanh hơn"
+      - "Để giảm số lớp"
+      - "Quy tắc như \"domain không phụ thuộc web\" được kiểm tra liên tục, không dựa vào trí nhớ"
+    answer: [D]
+    explanation: "Kiến trúc bị xói mòn dần nếu không có chốt chặn."
+  - id: ex32-02
+    topic: database
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Cần đếm số người dùng đăng ký mỗi ngày trong 7 ngày gần nhất, kể cả ngày không có ai. Kỹ thuật?"
+    options:
+      - "Sinh dãy ngày bằng `generate_series` rồi `LEFT JOIN` với dữ liệu"
+      - "`DISTINCT` theo ngày"
+      - "`UNION` 7 truy vấn"
+      - "`GROUP BY` thường là đủ"
+    answer: [A]
+    explanation: "`GROUP BY` bỏ qua ngày không có dòng nào."
+  - id: ex32-03
+    topic: elasticsearch
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các truy vấn thuộc nhóm term-level (không phân tích văn bản truy vấn)."
+    options:
+      - "`match`"
+      - "`range`"
+      - "`multi_match`"
+      - "`term`"
+    answer: [B, D]
+    explanation: "Term-level query so khớp giá trị chính xác đã được lưu."
+  - id: ex32-04
+    topic: redis
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao Redis không phù hợp làm database chính cho dữ liệu lớn hơn nhiều so với RAM?"
+    options:
+      - "Redis chậm với dữ liệu nhỏ"
+      - "Toàn bộ dữ liệu phải nằm trong bộ nhớ, chi phí RAM cao và giới hạn dung lượng"
+      - "Redis không lưu đĩa"
+      - "Redis không có cấu trúc dữ liệu"
+    answer: [B]
+    explanation: "Cân nhắc giải pháp lưu đĩa tương thích như các kho key-value khác."
+  - id: ex32-05
+    topic: aws
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên đặt RDS trong private subnet?"
+    options:
+      - "Để nhanh hơn"
+      - "Vì RDS không có IP công khai"
+      - "Database không bị truy cập trực tiếp từ Internet, chỉ ứng dụng trong VPC kết nối được"
+      - "Để rẻ hơn"
+    answer: [C]
+    explanation: "Kết hợp Security Group chỉ cho phép từ nhóm ứng dụng."
+  - id: ex32-06
+    topic: kafka
+    level: expert
+    type: single
+    must_know: false
+    question: "Event time khác processing time thế nào khi xử lý stream?"
+    options:
+      - "Hai khái niệm giống nhau"
+      - "Processing time luôn sớm hơn"
+      - "Event time là lúc sự kiện xảy ra; processing time là lúc hệ thống xử lý, có thể chậm hoặc lộn thứ tự"
+      - "Event time do broker gán"
+    answer: [C]
+    explanation: "Tính theo event time cho kết quả đúng nghiệp vụ dù dữ liệu đến trễ."
+  - id: ex32-07
+    topic: system-design
+    level: expert
+    type: single
+    must_know: false
+    question: "Thiết kế hệ thống đếm số lượt xem video duy nhất mỗi ngày cho hàng tỷ sự kiện. Cấu trúc xấp xỉ phù hợp?"
+    options:
+      - "Bảng SQL đếm DISTINCT mỗi lần đọc"
+      - "Set lưu mọi user id"
+      - "List trong Redis"
+      - "HyperLogLog theo video và ngày"
+    answer: [D]
+    explanation: "Bộ nhớ cố định nhỏ, sai số khoảng 1% chấp nhận được."
+  - id: ex32-08
+    topic: system-design
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao \"idempotency key\" cần lưu kèm kết quả phản hồi chứ không chỉ cờ đã xử lý?"
+    options:
+      - "Để mã hoá"
+      - "Để tiết kiệm bộ nhớ"
+      - "Vì HTTP yêu cầu"
+      - "Lần gọi lặp lại phải nhận cùng phản hồi như lần đầu"
+    answer: [D]
+    explanation: "Kèm thời hạn lưu và xử lý khi request đầu đang chạy."
+  - id: ex32-09
+    topic: security
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Endpoint quản trị `/admin` chỉ bị ẩn khỏi menu nhưng không kiểm tra quyền. Lỗi gì?"
+    options:
+      - "CSRF"
+      - "Broken access control (bảo mật bằng cách che giấu)"
+      - "SSRF"
+      - "XSS"
+    answer: [B]
+    explanation: "Mọi endpoint nhạy cảm phải kiểm tra quyền ở server."
+  - id: ex32-10
+    topic: design-pattern
+    level: advanced
+    type: single
+    must_know: false
+    question: "Mẫu \"Ambassador\" trong hệ phân tán là gì?"
+    options:
+      - "Một database phụ"
+      - "Tiến trình trợ giúp đại diện cho dịch vụ khi gọi ra ngoài (retry, mTLS, giám sát)"
+      - "Một CDN"
+      - "Một dịch vụ tiếp khách"
+    answer: [B]
+    explanation: "Biến thể của sidecar tập trung vào kết nối đi ra."
+  - id: ex32-11
+    topic: database
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao ứng dụng nên lưu thời gian dạng UTC trong database?"
+    options:
+      - "Database chỉ hỗ trợ UTC"
+      - "UTC tốn ít bộ nhớ"
+      - "Tránh nhầm lẫn khi máy chủ, người dùng ở nhiều múi giờ và khi đổi giờ mùa hè"
+      - "Để truy vấn nhanh hơn"
+    answer: [C]
+    explanation: "Chuyển sang múi giờ người dùng khi hiển thị."
+  - id: ex32-12
+    topic: solid-clean
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các dấu hiệu mã cần refactor."
+    options:
+      - "Hàm dài hàng trăm dòng"
+      - "Hàm ngắn một việc"
+      - "Comment giải thích đoạn mã khó hiểu thay vì mã tự rõ"
+      - "Tên biến mô tả rõ ràng"
+    answer: [A, C]
+    explanation: "Comment nhiều đôi khi là triệu chứng mã chưa rõ."
+  - id: ex32-13
+    topic: security
+    level: basic
+    type: single
+    must_know: true
+    question: "Mật khẩu \"123456\" yếu vì sao?"
+    options:
+      - "Rất phổ biến và bị đoán ngay trong vài giây bằng danh sách mật khẩu thông dụng"
+      - "Vì không có chữ hoa đầu"
+      - "Vì quá dài"
+      - "Vì chỉ có số"
+    answer: [A]
+    explanation: "Ưu tiên cụm mật khẩu dài và kiểm tra với danh sách mật khẩu đã lộ."
+  - id: ex32-14
+    topic: security
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên tách quyền đọc và ghi trong database cho các dịch vụ khác nhau?"
+    options:
+      - "Vì database bắt buộc"
+      - "Để giảm số bảng"
+      - "Dịch vụ chỉ đọc bị xâm nhập không thể sửa hay xoá dữ liệu"
+      - "Để truy vấn nhanh hơn"
+    answer: [C]
+    explanation: "Nguyên tắc đặc quyền tối thiểu ở tầng dữ liệu."
+  - id: ex32-15
+    topic: spring
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Spring Boot tự cấu hình Jackson. Muốn ngày giờ trả về dạng ISO thay vì số timestamp thì sao?"
+    options:
+      - "`spring.jackson.serialization.write-dates-as-timestamps=false`"
+      - "Viết tay `toString`"
+      - "Đổi sang XML"
+      - "Không thể đổi"
+    answer: [A]
+    explanation: "Với `java.time`, module JSR-310 được đăng ký tự động."
+  - id: ex32-16
+    topic: spring
+    level: basic
+    type: single
+    must_know: true
+    question: "Annotation `@Controller` khi trả về chuỗi `\"home\"` thường có ý nghĩa gì?"
+    options:
+      - "Lỗi"
+      - "Tên view sẽ được render (ví dụ template `home.html`)"
+      - "Chuyển hướng tới `/home`"
+      - "Chuỗi được ghi vào body"
+    answer: [B]
+    explanation: "Muốn ghi chuỗi ra body thì thêm `@ResponseBody` hoặc dùng `@RestController`."
+  - id: ex32-17
+    topic: devops
+    level: advanced
+    type: single
+    must_know: false
+    question: "Ứng dụng có p99 tăng nhưng p50 bình thường. Công cụ nào giúp tìm request chậm cụ thể?"
+    options:
+      - "Distributed tracing để xem span tốn thời gian của request chậm"
+      - "Đếm số dòng log"
+      - "Ping máy chủ"
+      - "Xem dung lượng đĩa"
+    answer: [A]
+    explanation: "Kết hợp exemplar để nhảy từ metric sang trace."
+  - id: ex32-18
+    topic: ai
+    level: expert
+    type: single
+    must_know: false
+    question: "\"Reflection\" (tự phản tư) trong agent là gì?"
+    options:
+      - "Phản chiếu dữ liệu ra màn hình"
+      - "Agent xem lại kết quả hoặc lỗi của bước trước để điều chỉnh kế hoạch"
+      - "Huấn luyện lại mô hình"
+      - "Sao chép agent"
+    answer: [B]
+    explanation: "Hữu ích khi có phản hồi khách quan như lỗi test."
+  - id: ex32-19
+    topic: design-pattern
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các tình huống phù hợp với mẫu Composite."
+    options:
+      - "Kết nối database duy nhất"
+      - "Bộ đếm toàn cục"
+      - "Menu có mục con lồng nhau"
+      - "Cây thư mục gồm file và thư mục"
+    answer: [C, D]
+    explanation: "Composite cho phép xử lý phần tử lá và nhóm như nhau."
+  - id: ex32-20
+    topic: aws
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Weighted routing trong Route 53 hữu ích khi nào?"
+    options:
+      - "Chặn traffic"
+      - "Mã hoá DNS"
+      - "Tăng tốc truy vấn DNS"
+      - "Chia một tỉ lệ traffic sang phiên bản mới để thử (canary)"
+    answer: [D]
+    explanation: "Ví dụ 90% bản cũ, 10% bản mới."
+  - id: ex32-21
+    topic: database
+    level: basic
+    type: single
+    must_know: true
+    question: "Truy vấn `SELECT * FROM products WHERE price < 100` làm gì?"
+    options:
+      - "Sắp xếp sản phẩm theo giá"
+      - "Lấy mọi cột của sản phẩm có giá nhỏ hơn 100"
+      - "Xoá sản phẩm giá dưới 100"
+      - "Đếm sản phẩm"
+    answer: [B]
+    explanation: "`*` chọn mọi cột."
+  - id: ex32-22
+    topic: design-pattern
+    level: basic
+    type: single
+    must_know: false
+    question: "Trình chỉnh sửa ảnh cần lưu ảnh chụp trạng thái để quay lại sau mà không lộ cấu trúc bên trong đối tượng. Mẫu nào?"
+    options:
+      - "Builder"
+      - "Memento"
+      - "Adapter"
+      - "Flyweight"
+    answer: [B]
+    explanation: "Originator tạo memento; caretaker giữ memento mà không đọc nội dung."
+  - id: ex32-23
+    topic: database
+    level: expert
+    type: single
+    must_know: false
+    question: "Database đạt giới hạn kết nối khi số pod ứng dụng tăng lên 50. Giải pháp kiến trúc?"
+    options:
+      - "Tắt pool trong ứng dụng"
+      - "Đặt connection pooler như PgBouncer giữa ứng dụng và database"
+      - "Tăng `max_connections` lên 100.000"
+      - "Giảm số pod về 1"
+    answer: [B]
+    explanation: "Mỗi pod có pool riêng nhân lên nhanh; pooler gộp kết nối."
+  - id: ex32-24
+    topic: redis
+    level: advanced
+    type: single
+    must_know: false
+    question: "Ứng dụng dùng `EXPIRE` theo giây nhưng cần độ chính xác mili giây. Lệnh nào?"
+    options:
+      - "`PERSIST`"
+      - "`PEXPIRE` hoặc `SET ... PX`"
+      - "`EXPIREAT`"
+      - "`TTL`"
+    answer: [B]
+    explanation: "`PTTL` đọc thời gian còn lại theo mili giây."
+  - id: ex32-25
+    topic: solid-clean
+    level: basic
+    type: single
+    must_know: false
+    question: "Vì sao hàm nên có ít tham số?"
+    options:
+      - "Java giới hạn 3 tham số"
+      - "Để không cần kiểu dữ liệu"
+      - "Dễ hiểu, dễ gọi đúng và dễ test"
+      - "Chạy nhanh hơn"
+    answer: [C]
+    explanation: "Nhiều tham số gợi ý hàm làm quá nhiều việc."
+  - id: ex32-26
+    topic: elasticsearch
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên đặt `dynamic: strict` cho mapping của index quan trọng?"
+    options:
+      - "Từ chối document có trường lạ, tránh mapping tự sinh sai kiểu hoặc phình to"
+      - "Để tăng tốc tìm kiếm"
+      - "Để tự tạo trường mới"
+      - "Để bỏ qua mọi trường"
+    answer: [A]
+    explanation: "Lỗi sẽ lộ sớm khi có thay đổi dữ liệu không mong muốn."
+  - id: ex32-27
+    topic: redis
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các lệnh dùng để xây hàng đợi đáng tin cậy bằng Redis List."
+    options:
+      - "`LREM` xoá khỏi list đang xử lý khi hoàn tất"
+      - "`PUBLISH` thay cho list"
+      - "`LMOVE` (hoặc `BLMOVE`) chuyển phần tử sang list đang xử lý"
+      - "`FLUSHALL` sau mỗi việc"
+    answer: [A, C]
+    explanation: "Phần tử nằm trong list processing có thể được thu hồi khi worker chết."
+  - id: ex32-28
+    topic: aws
+    level: basic
+    type: single
+    must_know: false
+    question: "Amazon Route 53 cung cấp dịch vụ gì?"
+    options:
+      - "Máy ảo"
+      - "Lưu trữ đối tượng"
+      - "DNS và đăng ký tên miền, kèm health check định tuyến"
+      - "CDN"
+    answer: [C]
+    explanation: "Hỗ trợ nhiều chính sách định tuyến như failover, weighted, latency."
+  - id: ex32-29
+    topic: devops
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên có môi trường riêng cho từng nhánh tính năng (preview environment)?"
+    options:
+      - "Review và test thay đổi trong môi trường thật trước khi merge"
+      - "Để không cần test tự động"
+      - "Để thay production"
+      - "Để tốn thêm tiền"
+    answer: [A]
+    explanation: "Tự tạo và xoá theo pull request."
+  - id: ex32-30
+    topic: elasticsearch
+    level: basic
+    type: single
+    must_know: false
+    question: "Một cluster Elasticsearch gồm những gì?"
+    options:
+      - "Một database quan hệ"
+      - "Một máy duy nhất bắt buộc"
+      - "Một hoặc nhiều node cùng tên cluster, chia nhau lưu shard"
+      - "Một topic Kafka"
+    answer: [C]
+    explanation: "Node có thể đảm nhận vai trò master, data, ingest."
+  - id: ex32-31
+    topic: system-design
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Dịch vụ thanh toán bên thứ ba thỉnh thoảng timeout nhưng giao dịch vẫn thành công. Ứng dụng nên làm gì?"
+    options:
+      - "Báo thất bại cho khách và bỏ qua"
+      - "Truy vấn lại trạng thái giao dịch theo mã tham chiếu trước khi thử thanh toán lại"
+      - "Thanh toán lại ngay"
+      - "Hoàn tiền tự động"
+    answer: [B]
+    explanation: "Timeout không có nghĩa là thất bại."
+  - id: ex32-32
+    topic: spring
+    level: advanced
+    type: single
+    must_know: false
+    question: "Truy vấn Spring Data có `@Modifying @Query(\"update ...\")` không thấy thay đổi khi đọc lại entity trong cùng giao dịch. Vì sao?"
+    options:
+      - "Database cache"
+      - "Do thiếu chỉ mục"
+      - "Persistence context vẫn giữ entity cũ; cần `clearAutomatically = true` hoặc refresh"
+      - "Update không chạy"
+    answer: [C]
+    explanation: "Bulk update bỏ qua first-level cache."
+  - id: ex32-33
+    topic: java
+    level: basic
+    type: single
+    must_know: false
+    question: "`int[] a = new int[5];` tạo mảng có giá trị ban đầu là gì?"
+    options:
+      - "Không xác định"
+      - "Năm số 1"
+      - "Năm giá trị null"
+      - "Năm số 0"
+    answer: [D]
+    explanation: "Mảng số nguyên được khởi tạo về 0, mảng đối tượng về null."
+  - id: ex32-34
+    topic: redis
+    level: basic
+    type: single
+    must_know: false
+    question: "Redis Set khác List ở điểm nào?"
+    options:
+      - "Set chỉ chứa số"
+      - "Set cho phép trùng"
+      - "Set giữ thứ tự chèn"
+      - "Set không có phần tử trùng và không giữ thứ tự"
+    answer: [D]
+    explanation: "Sorted set mới có thứ tự theo điểm."
+  - id: ex32-35
+    topic: security
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao chữ ký số dùng khoá bất đối xứng phù hợp hơn HMAC khi nhiều bên cần xác minh token?"
+    options:
+      - "HMAC không an toàn"
+      - "HMAC không dùng được với JWT"
+      - "Khoá bất đối xứng nhanh hơn"
+      - "Bên xác minh chỉ cần khoá công khai, không thể tự tạo token giả"
+    answer: [D]
+    explanation: "Với HMAC, ai xác minh được cũng ký được."
+  - id: ex32-36
+    topic: ai
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên kiểm tra quyền truy cập tài liệu trước khi đưa vào ngữ cảnh RAG?"
+    options:
+      - "Vì embedding yêu cầu"
+      - "Mô hình có thể tiết lộ nội dung tài liệu người dùng không được phép xem"
+      - "Để truy hồi nhanh hơn"
+      - "Để giảm token"
+    answer: [B]
+    explanation: "Lọc theo ACL ở bước truy hồi, không dựa vào prompt."
+  - id: ex32-37
+    topic: java
+    level: advanced
+    type: single
+    must_know: false
+    question: "Dùng `CopyOnWriteArrayList` cho danh sách được ghi liên tục có vấn đề gì?"
+    options:
+      - "Không an toàn luồng"
+      - "Không cho phần tử null"
+      - "Không duyệt được"
+      - "Mỗi lần ghi sao chép toàn bộ mảng, rất tốn khi danh sách lớn"
+    answer: [D]
+    explanation: "Phù hợp với danh sách listener ít thay đổi."
+  - id: ex32-38
+    topic: kafka
+    level: advanced
+    type: single
+    must_know: false
+    question: "Cần xử lý sự kiện theo cửa sổ thời gian 5 phút (ví dụ đếm đơn mỗi 5 phút). Công cụ trong hệ Kafka?"
+    options:
+      - "Kafka Connect"
+      - "Kafka Streams windowed aggregation (hoặc Flink)"
+      - "`kafka-topics.sh`"
+      - "Schema Registry"
+    answer: [B]
+    explanation: "Cần xử lý sự kiện đến trễ bằng grace period."
+  - id: ex32-39
+    topic: ai
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Tóm tắt hội thoại cũ (conversation summarization) giúp gì cho chatbot dài?"
+    options:
+      - "Xoá hội thoại"
+      - "Giữ thông tin quan trọng trong khi giảm số token gửi mỗi lượt"
+      - "Đổi ngôn ngữ"
+      - "Tăng temperature"
+    answer: [B]
+    explanation: "Có thể kết hợp giữ nguyên vài lượt gần nhất."
+  - id: ex32-40
+    topic: kafka
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Producer bật `enable.idempotence=true` cần điều kiện nào (Kafka hiện đại tự đặt)?"
+    options:
+      - "Một partition duy nhất"
+      - "`acks=all` và `max.in.flight.requests.per.connection` ≤ 5"
+      - "`retries=0`"
+      - "`acks=0`"
+    answer: [B]
+    explanation: "Từ Kafka 3.0 idempotence bật mặc định."
+  - id: ex32-41
+    topic: spring
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`HandlerInterceptor` khác `Filter` ở điểm nào?"
+    options:
+      - "Hai thứ giống nhau"
+      - "Filter chỉ chạy sau controller"
+      - "Interceptor không truy cập được request"
+      - "Interceptor thuộc Spring MVC, biết handler (controller) sẽ được gọi; Filter thuộc Servlet, chạy trước DispatcherServlet"
+    answer: [D]
+    explanation: "Bảo mật thường làm ở Filter; logic liên quan controller ở Interceptor."
+  - id: ex32-42
+    topic: java
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các collection an toàn luồng trong `java.util.concurrent`."
+    options:
+      - "`ArrayList`"
+      - "`ConcurrentSkipListMap`"
+      - "`TreeMap`"
+      - "`CopyOnWriteArrayList`"
+    answer: [B, D]
+    explanation: "`CopyOnWriteArrayList` hợp với đọc nhiều ghi rất ít; skip list map có thứ tự."
+  - id: ex32-43
+    topic: java
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`Integer.parseInt(\"12a\")` dẫn tới gì?"
+    options:
+      - "Ném `NumberFormatException`"
+      - "Trả 12"
+      - "Trả null"
+      - "Trả 0"
+    answer: [A]
+    explanation: "Nên bắt ngoại lệ hoặc kiểm tra định dạng trước."
+  - id: ex32-44
+    topic: ai
+    level: basic
+    type: single
+    must_know: false
+    question: "Tại sao LLM đôi khi trả lời sai các phép tính số lớn?"
+    options:
+      - "Vì mạng chậm"
+      - "Mô hình dự đoán token theo xác suất chứ không thực hiện phép tính chính xác"
+      - "Vì không đọc được số"
+      - "Vì thiếu bộ nhớ"
+    answer: [B]
+    explanation: "Giao phép tính cho công cụ như code interpreter."
+  - id: ex32-45
+    topic: system-design
+    level: basic
+    type: single
+    must_know: true
+    question: "Vì sao cần cache khi hệ thống có nhiều lượt đọc lặp lại cùng dữ liệu?"
+    options:
+      - "Để dữ liệu chính xác hơn"
+      - "Để không cần backup"
+      - "Giảm tải cho nguồn dữ liệu và giảm độ trễ đọc"
+      - "Để tăng dung lượng database"
+    answer: [C]
+    explanation: "Cache phù hợp dữ liệu đọc nhiều, ít thay đổi."
+  - id: ex32-46
+    topic: devops
+    level: basic
+    type: single
+    must_know: false
+    question: "`docker exec -it <container> sh` dùng để làm gì?"
+    options:
+      - "Tạo container mới"
+      - "Xoá container"
+      - "Build image"
+      - "Mở shell tương tác bên trong container đang chạy"
+    answer: [D]
+    explanation: "Hữu ích khi gỡ lỗi; image distroless có thể không có shell."
+  - id: ex32-47
+    topic: kafka
+    level: basic
+    type: single
+    must_know: true
+    question: "Kafka khác hàng đợi tin nhắn truyền thống chủ yếu ở điểm nào?"
+    options:
+      - "Không lưu message"
+      - "Không hỗ trợ partition"
+      - "Chỉ một consumer đọc được"
+      - "Lưu message bền vững theo retention, nhiều nhóm đọc lại độc lập"
+    answer: [D]
+    explanation: "Hàng đợi truyền thống thường xoá message sau khi được xác nhận."
+  - id: ex32-48
+    topic: spring
+    level: expert
+    type: single
+    must_know: false
+    question: "Spring Retry `@Retryable` kết hợp `@Transactional` trên cùng phương thức. Thứ tự proxy quan trọng vì sao?"
+    options:
+      - "Retry cần bao ngoài giao dịch để mỗi lần thử là một giao dịch mới"
+      - "Không quan trọng"
+      - "Giao dịch phải bao ngoài retry"
+      - "Retry không chạy với giao dịch"
+    answer: [A]
+    explanation: "Nếu giao dịch bao ngoài, các lần thử dùng chung giao dịch đã bị đánh dấu rollback."
+  - id: ex32-49
+    topic: database
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao chỉ mục ghép `(a, b)` không giúp truy vấn chỉ lọc theo `b`?"
+    options:
+      - "Chỉ mục ghép không hoạt động"
+      - "Vì phải có `ORDER BY`"
+      - "Vì `b` không được lưu"
+      - "B-Tree sắp xếp theo `a` trước, lọc riêng `b` không dùng được thứ tự đó hiệu quả"
+    answer: [D]
+    explanation: "Quy tắc tiền tố trái (leftmost prefix); PostgreSQL có thể skip scan hạn chế ở bản mới."
+  - id: ex32-50
+    topic: java
+    level: expert
+    type: single
+    must_know: false
+    question: "Tại sao `String.format` với `Locale` mặc định có thể gây lỗi khi chạy trên máy chủ khác?"
+    options:
+      - "Locale làm chuỗi dài hơn"
+      - "Định dạng số, dấu thập phân khác theo locale (ví dụ `1,5` thay `1.5`)"
+      - "`String.format` không hỗ trợ số"
+      - "Không có ảnh hưởng"
+    answer: [B]
+    explanation: "Chỉ định `Locale.ROOT` cho dữ liệu máy đọc như JSON, CSV."

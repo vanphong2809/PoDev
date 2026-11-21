@@ -1,0 +1,47 @@
+kafka|basic|s|1|Consumer group dùng để làm gì?|Nhiều consumer chia nhau đọc các partition của topic|Mã hoá message|Tạo topic|Xoá offset|Mỗi message chỉ tới một consumer trong group.
+redis|basic|s|1|Cấu trúc nào lưu tập phần tử không trùng, không thứ tự?|Set|List|Hash|Stream|Set không cho phép trùng lặp.
+java|intermediate|s|0|`static` nested class khác inner class thế nào?|Không giữ tham chiếu tới đối tượng bao ngoài|Luôn giữ tham chiếu ngoài|Không thể có phương thức|Chỉ dùng trong test|Inner class thường giữ `this` ngoài.
+java|intermediate|s|0|Ngoại lệ `ClassCastException` xảy ra khi nào?|Ép kiểu không tương thích lúc chạy|Chia cho 0|Truy cập mảng ngoài giới hạn|Mở tệp thất bại|Kiểm tra bằng `instanceof` trước khi ép.
+java|advanced|s|0|Happens-before của `synchronized` đảm bảo gì?|Thay đổi trước khi nhả khoá hiển thị cho luồng lấy khoá sau|Không đảm bảo gì|Chỉ thứ tự đọc|Chỉ cho `volatile`|Mô hình bộ nhớ Java định nghĩa quan hệ này.
+java|advanced|s|0|Escape analysis của JIT có thể làm gì?|Cấp phát đối tượng trên stack hoặc loại bỏ khoá khi đối tượng không thoát|Tăng heap|Xoá mã|Tắt GC|Tối ưu khi tham chiếu không thoát khỏi phương thức.
+java|advanced|m2|0|Chọn các nguyên nhân gây `OutOfMemoryError: Java heap space`.|Rò rỉ tham chiếu tới đối tượng không còn dùng|Heap cấu hình quá nhỏ so với tải|Stack đệ quy sâu|Thiếu quyền ghi tệp|Đối tượng còn được tham chiếu thì GC không thu hồi.
+spring|intermediate|s|0|`@RequestParam` lấy dữ liệu từ đâu?|Tham số truy vấn của URL|Thân request|Header|Cookie|`@RequestBody` lấy từ thân.
+spring|intermediate|s|0|`@PathVariable` dùng để làm gì?|Lấy giá trị từ đường dẫn URL|Đọc tệp|Gọi DB|Lập lịch|Ví dụ `/users/{id}`.
+spring|advanced|s|0|Spring Cache `@Cacheable` hoạt động thế nào?|Lưu kết quả theo khoá và trả lại ở lần gọi sau|Luôn gọi phương thức|Xoá cache|Mã hoá|Cần bật `@EnableCaching` và gọi qua proxy.
+spring|advanced|s|0|Lợi ích của `@DataJpaTest`?|Kiểm thử lát cắt tầng persistence nhẹ|Khởi động toàn ứng dụng|Kiểm thử UI|Kiểm thử mạng|Chỉ nạp cấu hình JPA.
+database|intermediate|s|0|`LEFT JOIN` giữ lại dòng nào?|Mọi dòng bảng trái|Chỉ dòng khớp|Mọi dòng bảng phải|Không dòng nào|Không khớp thì cột bảng phải là NULL.
+database|advanced|s|0|Index trên `(a, b)` hỗ trợ tốt truy vấn nào?|Lọc theo `a` hoặc `a` và `b`|Chỉ lọc theo `b`|Không truy vấn nào|Mọi truy vấn|Quy tắc tiền tố trái nhất.
+database|advanced|s|0|Phantom read là gì?|Truy vấn lặp thấy thêm hoặc mất dòng do giao dịch khác|Đọc dòng bị xoá|Mất dữ liệu|Lỗi mạng|Tập kết quả thay đổi giữa hai lần đọc.
+database|advanced|m2|0|Chọn các lợi ích của việc dùng kết nối pool.|Tái sử dụng kết nối giảm chi phí mở|Giới hạn số kết nối tới DB|Làm truy vấn nhanh hơn bản chất|Loại bỏ nhu cầu index|Pool tiết kiệm tài nguyên và bảo vệ DB.
+redis|intermediate|s|0|Persistence mặc định phổ biến nào chụp snapshot?|RDB|AOF|WAL|Binlog|RDB lưu ảnh chụp theo chu kỳ.
+redis|advanced|s|0|Lua script trong Redis có lợi gì?|Chạy nhiều bước nguyên tử phía server|Tăng dung lượng|Mã hoá|Sao lưu|Không bị xen kẽ lệnh khác.
+redis|advanced|s|0|Big key gây vấn đề gì?|Chặn server và nghẽn mạng khi thao tác|Tăng tốc|Giảm RAM|Mã hoá|Nên tách nhỏ hoặc dùng cấu trúc phù hợp.
+kafka|intermediate|s|0|Replication factor 3 nghĩa là gì?|Mỗi partition có 3 bản sao trên các broker|Có 3 topic|Có 3 consumer|Có 3 producer|Tăng độ bền khi mất broker.
+kafka|advanced|s|0|Vì sao `max.poll.interval.ms` quan trọng?|Quá hạn sẽ bị coi là chết và gây rebalance|Điều chỉnh retention|Điều chỉnh kích thước batch|Mã hoá|Xử lý quá lâu giữa hai lần poll bị đẩy khỏi group.
+kafka|advanced|s|0|Schema Registry giúp gì?|Quản lý và kiểm tra tương thích schema message|Lưu message|Cân bằng tải|Mã hoá|Tránh phá vỡ consumer khi đổi schema.
+kafka|expert|s|0|Sự khác biệt giữa at-least-once và at-most-once?|At-least-once có thể trùng, at-most-once có thể mất|Giống nhau|At-most-once có thể trùng|At-least-once có thể mất|Phụ thuộc thời điểm commit offset.
+security|intermediate|s|0|Principle "defense in depth" nghĩa là gì?|Nhiều lớp bảo vệ chồng nhau|Một lớp mạnh duy nhất|Bỏ qua kiểm tra|Chỉ dùng tường lửa|Một lớp thất bại vẫn còn lớp khác.
+security|advanced|s|0|Vì sao JWT khó thu hồi?|Là token tự chứa, hợp lệ đến khi hết hạn nếu không có danh sách thu hồi|Quá lớn|Mã hoá yếu|Không hết hạn|Dùng thời hạn ngắn và refresh token.
+security|advanced|s|0|Clickjacking được giảm bằng gì?|`X-Frame-Options` hoặc CSP `frame-ancestors`|Tăng RAM|Nén ảnh|Đổi cổng|Cấm nhúng trang vào iframe lạ.
+security|advanced|m2|0|Chọn các điểm đúng về băm và mã hoá.|Băm là một chiều|Mã hoá có thể giải mã bằng khoá|Băm dùng để lưu mật khẩu có thể đảo ngược|Mã hoá và băm giống hệt|Băm không thể đảo; mã hoá thì có khoá giải mã.
+system-design|basic|s|0|Thông lượng (throughput) là gì?|Số yêu cầu xử lý được mỗi đơn vị thời gian|Độ trễ|Dung lượng đĩa|Số lỗi|Thường đo bằng request mỗi giây.
+system-design|intermediate|s|0|Health check của load balancer để làm gì?|Loại instance lỗi khỏi vòng phân phối|Mã hoá|Sao lưu|Nén|Chỉ gửi request tới instance khoẻ.
+system-design|advanced|s|0|Quorum đọc ghi `R + W > N` đảm bảo gì?|Đọc giao với ít nhất một bản ghi mới nhất|Mọi nút đồng bộ|Không lỗi|Ghi nhanh hơn|Cơ sở cho nhất quán có thể điều chỉnh.
+system-design|advanced|s|0|Bulkhead pattern làm gì?|Cô lập tài nguyên để lỗi một phần không lan ra|Tăng tốc|Mã hoá|Nén|Ví dụ pool luồng riêng cho mỗi dịch vụ.
+design-pattern|basic|s|0|Mẫu nào thuộc nhóm khởi tạo (creational)?|Abstract Factory|Observer|Adapter|Iterator|Các mẫu khởi tạo gồm Singleton, Builder, Factory...
+design-pattern|intermediate|s|0|Mẫu Composite biểu diễn điều gì?|Cấu trúc cây đối tượng xử lý đồng nhất|Một instance|Sao chép|Thông báo|Lá và nhánh cùng interface.
+design-pattern|advanced|s|0|Mẫu Visitor giúp gì?|Thêm thao tác mới lên cấu trúc đối tượng mà không sửa lớp|Tạo đối tượng|Bọc|Duyệt|Tách thuật toán khỏi cấu trúc.
+solid-clean|basic|s|0|KISS khuyên điều gì?|Giữ thiết kế đơn giản|Viết càng phức tạp càng tốt|Không viết test|Dùng nhiều pattern|Keep It Simple.
+elasticsearch|intermediate|s|0|`must_not` trong bool query làm gì?|Loại các tài liệu khớp mệnh đề|Bắt buộc khớp|Tính điểm|Sắp xếp|Không đóng góp vào score.
+elasticsearch|advanced|s|0|Vì sao nên dùng alias cho index?|Đổi index phía sau mà không sửa client|Tăng tốc|Mã hoá|Giảm shard|Hỗ trợ reindex không gián đoạn.
+elasticsearch|advanced|s|0|Tiêu chí chọn kích thước shard hợp lý?|Vài chục GB mỗi shard là mức thường dùng|Một byte|Hàng trăm TB|Không quan trọng|Shard quá nhỏ hoặc quá lớn đều gây vấn đề.
+aws|intermediate|s|0|S3 storage class Glacier phù hợp với dữ liệu nào?|Lưu trữ lâu dài ít truy cập|Truy cập liên tục|Giao dịch|Cache|Rẻ nhưng lấy dữ liệu chậm hơn.
+aws|advanced|s|0|Vì sao dùng IAM role cho EC2 thay khoá truy cập?|Thông tin xác thực tạm thời tự xoay vòng|Khoá nhanh hơn|Không cần|Rẻ hơn|Tránh lưu khoá dài hạn trong máy.
+aws|advanced|s|0|Route 53 latency-based routing làm gì?|Chuyển người dùng tới vùng có độ trễ thấp nhất|Chọn ngẫu nhiên|Chặn IP|Nén|Tối ưu trải nghiệm đa vùng.
+devops|basic|s|0|Registry của Docker dùng để làm gì?|Lưu và phân phối image|Chạy container|Giám sát cụm|Mã hoá mạng|Ví dụ Docker Hub hoặc Amazon ECR.
+devops|intermediate|s|0|Rolling update làm gì?|Thay dần các instance cũ bằng mới|Dừng toàn bộ|Cập nhật cùng lúc|Chỉ đổi cấu hình|Giữ dịch vụ liên tục.
+devops|advanced|s|0|MTTR đo điều gì?|Thời gian trung bình để khôi phục sau sự cố|Thời gian giữa hai lỗi|Số lỗi|Chi phí|Chỉ số độ tin cậy.
+ai|basic|s|0|Token trong LLM là gì?|Đơn vị văn bản mô hình xử lý|Một người dùng|Một khoá API|Một tệp|Chi phí thường tính theo token.
+ai|intermediate|s|0|Few-shot prompting là gì?|Đưa vài ví dụ trong prompt để định hướng đầu ra|Huấn luyện lại|Xoá ngữ cảnh|Nén prompt|Học theo ngữ cảnh.
+ai|advanced|m2|0|Chọn các thành phần thường có trong agent dùng công cụ.|Vòng lặp suy luận và hành động|Bộ nhớ hoặc ngữ cảnh|Máy in|Màn hình tương tác vật lý|Agent gồm mô hình, công cụ, bộ nhớ và vòng điều khiển.
+solid-clean|advanced|m2|0|Chọn các dấu hiệu của mã có ghép nối chặt (tight coupling).|Lớp tự tạo phụ thuộc bằng `new` thay vì nhận từ ngoài|Khó thay thế hoặc kiểm thử riêng lớp|Phụ thuộc vào interface|Mỗi lớp có một trách nhiệm|Tạo phụ thuộc cứng làm khó thay thế và mock.

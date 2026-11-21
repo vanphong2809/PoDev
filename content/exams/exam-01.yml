@@ -1,0 +1,657 @@
+id: exam-01
+title: "Đề thi tổng hợp số 1"
+description: "50 câu trắc nghiệm trộn nhiều chủ đề, gồm 5 câu chọn nhiều đáp án và 5 câu kiến thức nền tảng bắt buộc."
+questions:
+  - id: ex01-01
+    topic: java
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`HashMap` cho phép khoá `null` như thế nào?"
+    options:
+      - "Không cho phép khoá `null`"
+      - "Cho phép đúng một khoá `null`"
+      - "Cho phép nhiều khoá `null`"
+      - "Chỉ cho phép khi khai báo `LinkedHashMap`"
+    answer: [B]
+    explanation: "`HashMap` chấp nhận một khoá `null` (lưu ở bucket 0); `Hashtable` thì không."
+  - id: ex01-02
+    topic: redis
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Cấu trúc nào phù hợp bảng xếp hạng theo điểm?"
+    options:
+      - "Sorted Set"
+      - "Bitmap"
+      - "Set"
+      - "List"
+    answer: [A]
+    explanation: "Sorted set lưu phần tử kèm score và truy vấn theo hạng, khoảng điểm hiệu quả."
+  - id: ex01-03
+    topic: devops
+    level: basic
+    type: single
+    must_know: true
+    source_quiz: qz-devops-05
+    question: "Container khác máy ảo ở điểm cốt lõi nào?"
+    options:
+      - "Container là tiến trình dùng chung kernel của host, được cô lập bằng namespace và giới hạn tài nguyên bằng cgroup; máy ảo có kernel riêng trên phần cứng ảo hoá"
+      - "Container có kernel riêng mỗi cái"
+      - "Container luôn chậm hơn máy ảo"
+      - "Container cần hypervisor để chạy"
+    answer: [A]
+    explanation: "Namespace quyết định tiến trình **thấy gì** (PID, mạng, filesystem riêng), cgroup quyết định **dùng được bao nhiêu** (CPU, bộ nhớ). Vì dùng chung kernel nên container nhẹ và khởi động trong giây, nhưng cô lập yếu hơn VM; code không tin cậy cần sandbox mạnh hơn (gVisor, Kata, VM)."
+  - id: ex01-04
+    topic: spring
+    level: advanced
+    type: single
+    must_know: false
+    question: "Cấu hình nào khiến Spring Boot tự cấu hình `DataSource` khi có driver trên classpath?"
+    options:
+      - "Tệp `pom.xml` tự sinh bean"
+      - "`@ComponentScan`"
+      - "`@Configuration` trong mọi lớp"
+      - "Auto-configuration kích hoạt bởi `@EnableAutoConfiguration`"
+    answer: [D]
+    explanation: "Auto-configuration đọc điều kiện (`@ConditionalOnClass`...) để tạo bean mặc định."
+  - id: ex01-05
+    topic: kafka
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các cách giảm nguy cơ xử lý trùng message ở consumer."
+    options:
+      - "Lưu offset đã xử lý cùng kết quả trong một transaction"
+      - "Làm xử lý idempotent theo khoá nghiệp vụ"
+      - "Tăng số partition"
+      - "Dùng `auto.offset.reset=latest`"
+    answer: [A, B]
+    explanation: "Idempotency và commit offset nguyên tử cùng dữ liệu là cách chuẩn; hai lựa chọn còn lại không chống trùng."
+  - id: ex01-06
+    topic: system-design
+    level: advanced
+    type: single
+    must_know: false
+    question: "Rate limiter dạng token bucket cho phép điều gì?"
+    options:
+      - "Cho phép bùng nổ ngắn tới dung lượng bucket rồi giới hạn tốc độ nạp"
+      - "Chỉ chặn theo IP nguồn"
+      - "Chặn mọi request vượt 1 giây"
+      - "Đếm cố định theo giờ tròn"
+    answer: [A]
+    explanation: "Token nạp đều đặn, request tiêu thụ token nên cho phép burst giới hạn."
+  - id: ex01-07
+    topic: elasticsearch
+    level: basic
+    type: single
+    must_know: true
+    source_quiz: qz-elasticsearch-09
+    question: "`match` query khác `term` query thế nào?"
+    options:
+      - "`term` phân tích còn `match` thì không"
+      - "`match` phân tích chuỗi truy vấn bằng analyzer của trường rồi tìm các term; `term` khớp chính xác giá trị không qua phân tích, nên `term` trên trường `text` thường không khớp"
+      - "Hai truy vấn hoàn toàn giống nhau"
+      - "`match` chỉ dùng cho số"
+    answer: [B]
+    explanation: "Trường `text` lưu các term đã hạ chữ thường (`quick`, `brown`). `term: { title: \"Quick\" }` tìm đúng chuỗi `Quick` nên không khớp. Dùng `match` cho `text` và `term` cho `keyword`, số, ngày."
+  - id: ex01-08
+    topic: java
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các phát biểu đúng về `CompletableFuture`."
+    options:
+      - "Có thể xử lý lỗi bằng `exceptionally`"
+      - "Có thể ghép nhiều tác vụ bất đồng bộ bằng `thenCombine`"
+      - "Luôn chạy trên luồng gọi `supplyAsync`"
+      - "`get()` không bao giờ chặn luồng"
+    answer: [A, B]
+    explanation: "`CompletableFuture` hỗ trợ kết hợp và xử lý lỗi; `supplyAsync` mặc định chạy trên `ForkJoinPool.commonPool` và `get()` có chặn."
+  - id: ex01-09
+    topic: spring
+    level: expert
+    type: multiple
+    must_know: false
+    question: "Chọn các cách giảm nguy cơ N+1 query khi dùng JPA."
+    options:
+      - "Batch fetching (`@BatchSize`)"
+      - "`@EntityGraph`"
+      - "`JOIN FETCH` trong JPQL"
+      - "Đặt mọi quan hệ `EAGER`"
+    answer: [A, B, C]
+    explanation: "Các cách đầu nạp dữ liệu liên quan theo lô; EAGER không giải quyết N+1 và có thể làm tệ hơn."
+  - id: ex01-10
+    topic: redis
+    level: basic
+    type: single
+    must_know: false
+    question: "Lệnh nào đặt giá trị cho khoá chuỗi trong Redis?"
+    options:
+      - "`PUT`"
+      - "`SET`"
+      - "`INSERT`"
+      - "`WRITE`"
+    answer: [B]
+    explanation: "`SET key value` ghi chuỗi; `GET` để đọc."
+  - id: ex01-11
+    topic: database
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Chỉ mục (index) B-Tree hỗ trợ tốt truy vấn nào nhất?"
+    options:
+      - "Tìm theo khoảng và so sánh bằng trên cột đã đánh chỉ mục"
+      - "Tìm chuỗi con ở giữa bằng `LIKE '%abc%'`"
+      - "Xoá toàn bộ bảng"
+      - "Tính tổng toàn bảng"
+    answer: [A]
+    explanation: "B-Tree giữ thứ tự nên phù hợp với `=`, `<`, `>`, `BETWEEN`; `LIKE '%x'` không dùng được."
+  - id: ex01-12
+    topic: design-pattern
+    level: advanced
+    type: single
+    must_know: false
+    question: "Mẫu Decorator khác kế thừa ở điểm nào?"
+    options:
+      - "Chia sẻ trạng thái toàn cục"
+      - "Tạo đối tượng từ prototype"
+      - "Thay đổi kiểu dữ liệu lúc biên dịch"
+      - "Thêm hành vi lúc chạy bằng cách bọc đối tượng"
+    answer: [D]
+    explanation: "Decorator bọc cùng interface và có thể xếp chồng linh hoạt."
+  - id: ex01-13
+    topic: solid-clean
+    level: advanced
+    type: single
+    must_know: false
+    question: "Dấu hiệu vi phạm Single Responsibility là gì?"
+    options:
+      - "Một lớp có nhiều lý do để thay đổi"
+      - "Lớp có chú thích"
+      - "Lớp dùng interface"
+      - "Lớp có quá ít phương thức"
+    answer: [A]
+    explanation: "SRP: mỗi lớp chỉ nên có một lý do thay đổi."
+  - id: ex01-14
+    topic: system-design
+    level: basic
+    type: single
+    must_know: false
+    question: "Cân bằng tải (load balancer) chủ yếu để làm gì?"
+    options:
+      - "Biên dịch mã"
+      - "Phân phối request tới nhiều instance"
+      - "Mã hoá dữ liệu lưu trữ"
+      - "Sao lưu database"
+    answer: [B]
+    explanation: "Load balancer chia tải và loại bỏ instance lỗi."
+  - id: ex01-15
+    topic: java
+    level: basic
+    type: single
+    must_know: true
+    source_quiz: qz-java-07
+    question: "Đoạn code sau in ra gì?"
+    options:
+      - "Object"
+      - "String"
+      - "Lỗi biên dịch vì lời gọi mơ hồ"
+      - "ClassCastException"
+    answer: [A]
+    explanation: "**Overloading** được chọn lúc biên dịch theo kiểu *khai báo* của đối số (`Object`), không theo kiểu thực lúc chạy (`String`). Chỉ **overriding** mới được chọn lúc chạy theo kiểu thực của object. Đây là lý do cùng một biến có thể gọi phiên bản \"kém cụ thể\" hơn bạn mong đợi."
+  - id: ex01-16
+    topic: kafka
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Trong một consumer group, một partition được đọc bởi tối đa bao nhiêu consumer?"
+    options:
+      - "Hai"
+      - "Tất cả consumer trong nhóm"
+      - "Một"
+      - "Không giới hạn"
+    answer: [C]
+    explanation: "Mỗi partition gán cho đúng một consumer trong cùng group tại một thời điểm."
+  - id: ex01-17
+    topic: aws
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Security Group trong AWS hoạt động ở mức nào?"
+    options:
+      - "Không trạng thái cho cả subnet"
+      - "Trạng thái (stateful) cho từng instance hoặc ENI"
+      - "Chỉ cho S3"
+      - "Chỉ chặn không cho phép"
+    answer: [B]
+    explanation: "Security Group là firewall stateful gắn với tài nguyên; NACL mới là stateless ở subnet."
+  - id: ex01-18
+    topic: aws
+    level: basic
+    type: single
+    must_know: false
+    question: "Dịch vụ lưu trữ đối tượng của AWS là gì?"
+    options:
+      - "AWS Lambda"
+      - "Amazon S3"
+      - "Amazon RDS"
+      - "Amazon EC2"
+    answer: [B]
+    explanation: "S3 là object storage bền vững, mở rộng gần như không giới hạn."
+  - id: ex01-19
+    topic: database
+    level: advanced
+    type: single
+    must_know: false
+    question: "Mức cô lập nào ngăn phantom read theo chuẩn SQL?"
+    options:
+      - "`READ COMMITTED`"
+      - "`READ UNCOMMITTED`"
+      - "`REPEATABLE READ` theo chuẩn"
+      - "`SERIALIZABLE`"
+    answer: [D]
+    explanation: "Chuẩn SQL chỉ yêu cầu `SERIALIZABLE` loại bỏ phantom read (một số DB như PostgreSQL cũng chặn ở `REPEATABLE READ`)."
+  - id: ex01-20
+    topic: security
+    level: basic
+    type: single
+    must_know: false
+    question: "Cách lưu mật khẩu người dùng an toàn là gì?"
+    options:
+      - "Băm bằng thuật toán chậm có salt như bcrypt"
+      - "Lưu bản rõ"
+      - "Mã hoá đối xứng bằng khoá cố định"
+      - "Băm MD5 không salt"
+    answer: [A]
+    explanation: "Dùng hàm băm mật khẩu có salt và chi phí điều chỉnh được như bcrypt hoặc Argon2."
+  - id: ex01-21
+    topic: elasticsearch
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao số shard chính không thể đổi sau khi tạo index?"
+    options:
+      - "Định tuyến document dựa trên số shard khi băm"
+      - "Shard luôn bằng số node"
+      - "Elasticsearch cấm thay đổi mọi cấu hình"
+      - "Do giới hạn giấy phép"
+    answer: [A]
+    explanation: "Vị trí document được tính theo hash chia cho số shard chính nên đổi sẽ làm sai định tuyến."
+  - id: ex01-22
+    topic: kafka
+    level: advanced
+    type: single
+    must_know: false
+    question: "`acks=all` kết hợp `min.insync.replicas=2` nhằm mục đích gì?"
+    options:
+      - "Cho phép đọc từ bất kỳ broker nào"
+      - "Tắt ghi log"
+      - "Tăng tốc độ ghi bằng cách bỏ replica"
+      - "Chỉ xác nhận ghi khi đủ số replica đồng bộ, giảm mất dữ liệu"
+    answer: [D]
+    explanation: "Producer chỉ nhận ack khi leader và đủ ISR đã ghi."
+  - id: ex01-23
+    topic: devops
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`Deployment` trong Kubernetes quản lý điều gì?"
+    options:
+      - "Chỉ mạng"
+      - "Các Pod bản sao và cập nhật cuốn chiếu"
+      - "Chỉ bí mật"
+      - "Chỉ lưu trữ"
+    answer: [B]
+    explanation: "Deployment khai báo số bản sao và chiến lược rolling update."
+  - id: ex01-24
+    topic: elasticsearch
+    level: basic
+    type: single
+    must_know: false
+    question: "Dữ liệu trong Elasticsearch được lưu dưới dạng nào?"
+    options:
+      - "Tệp nhị phân thô"
+      - "Document JSON trong index"
+      - "Bảng với khoá ngoại"
+      - "Key-value đơn giản"
+    answer: [B]
+    explanation: "Document JSON được lập chỉ mục trong index."
+  - id: ex01-25
+    topic: solid-clean
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Nguyên lý Dependency Inversion khuyến nghị gì?"
+    options:
+      - "Module cấp cao phụ thuộc vào abstraction, không vào chi tiết"
+      - "Không dùng interface"
+      - "Mọi lớp phải là `static`"
+      - "Chỉ dùng kế thừa"
+    answer: [A]
+    explanation: "Phụ thuộc vào abstraction giúp thay thế và kiểm thử dễ dàng."
+  - id: ex01-26
+    topic: database
+    level: basic
+    type: single
+    must_know: false
+    question: "Khoá chính (primary key) có tính chất nào?"
+    options:
+      - "Chỉ cần không rỗng"
+      - "Duy nhất và không NULL"
+      - "Có thể trùng nhưng không NULL"
+      - "Luôn là kiểu số"
+    answer: [B]
+    explanation: "Khoá chính xác định duy nhất một dòng và không cho phép NULL."
+  - id: ex01-27
+    topic: java
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Ngoại lệ nào là checked exception?"
+    options:
+      - "`ArithmeticException`"
+      - "`IOException`"
+      - "`NullPointerException`"
+      - "`IllegalArgumentException`"
+    answer: [B]
+    explanation: "`IOException` kế thừa `Exception` nhưng không phải `RuntimeException`, nên bắt buộc xử lý hoặc khai báo `throws`."
+  - id: ex01-28
+    topic: kafka
+    level: basic
+    type: single
+    must_know: false
+    question: "Đơn vị lưu trữ và song song hoá chính trong một topic Kafka là gì?"
+    options:
+      - "Offset toàn cục"
+      - "Partition"
+      - "Schema"
+      - "Consumer"
+    answer: [B]
+    explanation: "Topic chia thành các partition; mỗi partition là log có thứ tự."
+  - id: ex01-29
+    topic: ai
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các biện pháp giảm ảo giác (hallucination) của LLM trong ứng dụng."
+    options:
+      - "Tăng nhiệt độ (temperature) lên cao"
+      - "Bỏ mọi hướng dẫn hệ thống"
+      - "Cung cấp ngữ cảnh truy xuất kèm trích dẫn nguồn"
+      - "Yêu cầu mô hình nói không biết khi thiếu bằng chứng"
+    answer: [C, D]
+    explanation: "Ngữ cảnh có nguồn và cho phép từ chối giúp bám sự thật; nhiệt độ cao làm câu trả lời ngẫu nhiên hơn."
+  - id: ex01-30
+    topic: security
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các thực hành đúng với OAuth2 cho ứng dụng web công khai."
+    options:
+      - "Không đặt client secret trong mã nguồn phía trình duyệt"
+      - "Lưu access token trong URL"
+      - "Dùng Implicit flow vì đơn giản hơn"
+      - "Dùng Authorization Code kèm PKCE"
+    answer: [A, D]
+    explanation: "PKCE và tránh lộ secret là chuẩn hiện hành; implicit flow đã bị khuyến cáo bỏ."
+  - id: ex01-31
+    topic: security
+    level: intermediate
+    type: single
+    must_know: false
+    question: "JWT được ký bằng HS256 thì ai cần biết khoá bí mật?"
+    options:
+      - "Không ai"
+      - "Chỉ trình duyệt"
+      - "Chỉ bên xác minh"
+      - "Cả bên phát hành và bên xác minh"
+    answer: [D]
+    explanation: "HMAC dùng khoá đối xứng nên hai bên đều giữ cùng bí mật."
+  - id: ex01-32
+    topic: redis
+    level: expert
+    type: single
+    must_know: false
+    question: "Rủi ro chính khi dùng một khoá phân tán Redis đơn giản mà không có fencing token là gì?"
+    options:
+      - "Khoá luôn bị xoá ngay"
+      - "Giá trị khoá bị mã hoá"
+      - "Redis không hỗ trợ TTL"
+      - "Tiến trình chậm hết hạn khoá nhưng vẫn ghi dữ liệu"
+    answer: [D]
+    explanation: "Pause dài (GC) có thể làm khoá hết hạn trong khi client vẫn nghĩ mình giữ khoá."
+  - id: ex01-33
+    topic: devops
+    level: advanced
+    type: single
+    must_know: false
+    question: "Liveness probe thất bại thì Kubernetes làm gì?"
+    options:
+      - "Xoá namespace"
+      - "Tăng bộ nhớ"
+      - "Khởi động lại container"
+      - "Dừng toàn bộ cluster"
+    answer: [C]
+    explanation: "Liveness báo container không khoẻ nên kubelet restart nó."
+  - id: ex01-34
+    topic: java
+    level: basic
+    type: single
+    must_know: true
+    question: "Từ khoá nào ngăn một lớp bị kế thừa trong Java?"
+    options:
+      - "`sealed` không có tham số"
+      - "`final`"
+      - "`static`"
+      - "`abstract`"
+    answer: [B]
+    explanation: "Lớp khai báo `final` không thể có lớp con (ví dụ `String`)."
+  - id: ex01-35
+    topic: system-design
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Reverse proxy làm gì?"
+    options:
+      - "Nén ảnh"
+      - "Biên dịch mã"
+      - "Đứng trước máy chủ để chuyển tiếp, cache và bảo vệ"
+      - "Mã hoá đĩa"
+    answer: [C]
+    explanation: "Ví dụ Nginx hoặc HAProxy."
+  - id: ex01-36
+    topic: aws
+    level: advanced
+    type: single
+    must_know: false
+    question: "Mục đích của Multi-AZ trong RDS là gì?"
+    options:
+      - "Dự phòng và tự động chuyển đổi khi lỗi"
+      - "Nén dữ liệu"
+      - "Giảm chi phí"
+      - "Tăng dung lượng đọc"
+    answer: [A]
+    explanation: "Bản sao đồng bộ ở AZ khác cho phép failover; read replica mới dùng để scale đọc."
+  - id: ex01-37
+    topic: spring
+    level: basic
+    type: single
+    must_know: true
+    question: "Annotation nào đánh dấu một lớp là Spring Bean thuộc tầng nghiệp vụ?"
+    options:
+      - "`@Service`"
+      - "`@Column`"
+      - "`@Entity`"
+      - "`@Table`"
+    answer: [A]
+    explanation: "`@Service` là stereotype của `@Component` dùng cho tầng service."
+  - id: ex01-38
+    topic: ai
+    level: intermediate
+    type: single
+    must_know: false
+    question: "RAG kết hợp điều gì?"
+    options:
+      - "Nén mô hình"
+      - "Truy xuất tài liệu liên quan rồi đưa vào ngữ cảnh để mô hình sinh câu trả lời"
+      - "Huấn luyện lại toàn bộ mô hình mỗi truy vấn"
+      - "Dịch mã nguồn"
+    answer: [B]
+    explanation: "Retrieval-Augmented Generation bổ sung tri thức ngoài mô hình lúc suy luận."
+  - id: ex01-39
+    topic: spring
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`@Primary` được dùng để làm gì?"
+    options:
+      - "Tắt các bean khác"
+      - "Đánh dấu bean chỉ đọc"
+      - "Đánh dấu bean chạy đầu tiên"
+      - "Chọn bean ưu tiên khi có nhiều bean cùng kiểu"
+    answer: [D]
+    explanation: "Giúp tiêm đúng bean mà không cần `@Qualifier`."
+  - id: ex01-40
+    topic: database
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên tránh `SELECT *` trong truy vấn ứng dụng?"
+    options:
+      - "Luôn trả dữ liệu sai"
+      - "Đọc cột thừa, mất cơ hội dùng covering index và dễ vỡ khi đổi schema"
+      - "Làm bảng bị khoá vĩnh viễn"
+      - "Không chạy được trên PostgreSQL"
+    answer: [B]
+    explanation: "Chỉ chọn cột cần thiết giảm I/O và cho phép index-only scan."
+  - id: ex01-41
+    topic: security
+    level: advanced
+    type: single
+    must_know: false
+    question: "Biện pháp chính chống CSRF cho ứng dụng dùng cookie phiên là gì?"
+    options:
+      - "Mở CORS cho mọi nguồn"
+      - "Tắt HTTPS"
+      - "Token CSRF hoặc `SameSite` cho cookie"
+      - "Dùng GET cho mọi thay đổi"
+    answer: [C]
+    explanation: "Token chống giả mạo và thuộc tính `SameSite` ngăn trình duyệt tự gửi cookie từ trang khác."
+  - id: ex01-42
+    topic: devops
+    level: basic
+    type: single
+    must_know: false
+    question: "Docker image là gì?"
+    options:
+      - "Mẫu bất biến dùng để tạo container"
+      - "Một trình biên dịch"
+      - "Một tập lệnh SQL"
+      - "Một máy ảo hoàn chỉnh"
+    answer: [A]
+    explanation: "Image gồm các lớp chỉ đọc; container là thể hiện chạy của image."
+  - id: ex01-43
+    topic: design-pattern
+    level: basic
+    type: single
+    must_know: false
+    question: "Mẫu Singleton đảm bảo điều gì?"
+    options:
+      - "Mọi đối tượng đều bất biến"
+      - "Một đối tượng có nhiều lớp cha"
+      - "Lớp không có phương thức"
+      - "Một lớp chỉ có một thể hiện"
+    answer: [D]
+    explanation: "Singleton giới hạn một instance và cung cấp điểm truy cập toàn cục."
+  - id: ex01-44
+    topic: system-design
+    level: advanced
+    type: single
+    must_know: false
+    question: "Thuộc tính nào CAP theorem buộc phải đánh đổi khi có phân vùng mạng?"
+    options:
+      - "Tốc độ hoặc chi phí"
+      - "Bảo mật hoặc đọc"
+      - "Tính nhất quán hoặc tính sẵn sàng"
+      - "Độ trễ hoặc băng thông"
+    answer: [C]
+    explanation: "Khi mạng bị chia cắt, hệ phân tán phải chọn giữa consistency và availability."
+  - id: ex01-45
+    topic: design-pattern
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Mẫu Strategy phù hợp khi nào?"
+    options:
+      - "Cần hoán đổi thuật toán lúc chạy sau một interface chung"
+      - "Cần sao chép sâu đối tượng"
+      - "Cần ẩn hệ thống con phức tạp"
+      - "Cần một đối tượng duy nhất"
+    answer: [A]
+    explanation: "Strategy đóng gói họ thuật toán có thể thay thế cho nhau."
+  - id: ex01-46
+    topic: spring
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`@Transactional` trên phương thức `private` có tác dụng không?"
+    options:
+      - "Không, vì proxy không chặn được phương thức private"
+      - "Chỉ có trong môi trường test"
+      - "Chỉ có khi lớp là `final`"
+      - "Có, luôn luôn"
+    answer: [A]
+    explanation: "Spring AOP dựa trên proxy nên chỉ áp dụng cho lời gọi đi qua proxy tới phương thức public."
+  - id: ex01-47
+    topic: redis
+    level: advanced
+    type: single
+    must_know: false
+    question: "`SET key value NX PX 30000` thường dùng để làm gì?"
+    options:
+      - "Nén giá trị"
+      - "Lấy khoá phân tán có thời hạn"
+      - "Sao chép khoá sang node khác"
+      - "Xoá khoá sau 30 giây không điều kiện"
+    answer: [B]
+    explanation: "`NX` chỉ ghi khi chưa tồn tại, `PX` đặt TTL — nền tảng của lock đơn giản."
+  - id: ex01-48
+    topic: java
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao `volatile` không đủ để làm `count++` an toàn luồng?"
+    options:
+      - "Phép tăng gồm đọc, cộng, ghi nên không nguyên tử"
+      - "`volatile` làm biến chỉ đọc"
+      - "`volatile` khoá toàn bộ đối tượng"
+      - "`volatile` chỉ dùng cho kiểu `String`"
+    answer: [A]
+    explanation: "`volatile` đảm bảo hiển thị nhưng không biến chuỗi đọc-sửa-ghi thành nguyên tử; cần `AtomicInteger` hoặc khoá."
+  - id: ex01-49
+    topic: elasticsearch
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Trường kiểu `keyword` khác `text` thế nào?"
+    options:
+      - "`text` không tìm kiếm được"
+      - "`keyword` được tách từ"
+      - "`keyword` không phân tích, dùng để lọc và sắp xếp chính xác"
+      - "Hai kiểu giống nhau"
+    answer: [C]
+    explanation: "`text` qua analyzer để full-text; `keyword` lưu nguyên giá trị."
+  - id: ex01-50
+    topic: spring
+    level: advanced
+    type: single
+    must_know: false
+    question: "Gọi phương thức `@Transactional` từ một phương thức khác trong cùng bean thì vấn đề gì xảy ra?"
+    options:
+      - "Transaction luôn rollback"
+      - "Spring ném `BeanCreationException`"
+      - "Lời gọi nội bộ không qua proxy nên transaction không được áp dụng"
+      - "Transaction được tạo hai lần"
+    answer: [C]
+    explanation: "Self-invocation bỏ qua proxy nên advice transaction không chạy."

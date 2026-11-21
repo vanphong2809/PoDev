@@ -1,0 +1,654 @@
+id: exam-18
+title: "Đề thi tổng hợp số 18"
+description: "50 câu trắc nghiệm trộn nhiều chủ đề, gồm 5 câu chọn nhiều đáp án và 5 câu kiến thức nền tảng bắt buộc."
+questions:
+  - id: ex18-01
+    topic: database
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao `count(*)` trên bảng lớn trong PostgreSQL chậm?"
+    options:
+      - "Vì khoá bảng"
+      - "`count(*)` đếm cả cột NULL"
+      - "PostgreSQL không lưu số dòng"
+      - "MVCC buộc kiểm tra tính hiển thị từng dòng nên phải quét bảng hoặc chỉ mục"
+    answer: [D]
+    explanation: "Có thể dùng ước lượng `reltuples` hoặc bảng đếm riêng khi chấp nhận gần đúng."
+  - id: ex18-02
+    topic: spring
+    level: advanced
+    type: single
+    must_know: false
+    question: "`spring.jpa.open-in-view` mặc định `true` có vấn đề gì?"
+    options:
+      - "Làm mọi truy vấn chạy hai lần"
+      - "Giữ phiên Hibernate và kết nối suốt quá trình render, che giấu lazy loading và tăng thời gian giữ kết nối"
+      - "Không có vấn đề gì"
+      - "Tắt hoàn toàn lazy loading"
+    answer: [B]
+    explanation: "Nên tắt và tải dữ liệu cần thiết trong tầng service."
+  - id: ex18-03
+    topic: java
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`Comparator.comparing(Person::getAge).thenComparing(Person::getName)` làm gì?"
+    options:
+      - "Chỉ lọc người theo tuổi"
+      - "Nhóm người theo tuổi"
+      - "Sắp theo tuổi, cùng tuổi thì theo tên"
+      - "Sắp theo tên rồi theo tuổi"
+    answer: [C]
+    explanation: "Có thể thêm `.reversed()` để đảo thứ tự."
+  - id: ex18-04
+    topic: database
+    level: basic
+    type: single
+    must_know: false
+    question: "Bảng trong cơ sở dữ liệu quan hệ gồm những gì?"
+    options:
+      - "Các dòng (bản ghi) và cột (thuộc tính)"
+      - "Các file JSON"
+      - "Các nút và cạnh"
+      - "Chỉ các khoá"
+    answer: [A]
+    explanation: "Mỗi cột có kiểu dữ liệu xác định."
+  - id: ex18-05
+    topic: kafka
+    level: expert
+    type: single
+    must_know: false
+    question: "Consumer đọc từ follower gần nhất (KIP-392) cấu hình bằng gì?"
+    options:
+      - "`acks=all`"
+      - "`linger.ms`"
+      - "`isolation.level`"
+      - "`client.rack` ở consumer và `replica.selector.class` ở broker"
+    answer: [D]
+    explanation: "Giảm chi phí truyền dữ liệu giữa AZ."
+  - id: ex18-06
+    topic: java
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao `catch (Exception e) {}` để trống là thực hành xấu?"
+    options:
+      - "Nuốt lỗi khiến sự cố âm thầm và rất khó điều tra"
+      - "Làm chương trình chạy chậm"
+      - "Bắt cả lỗi biên dịch"
+      - "Java không biên dịch được"
+    answer: [A]
+    explanation: "Ít nhất phải ghi log hoặc ném lại với ngữ cảnh."
+  - id: ex18-07
+    topic: ai
+    level: expert
+    type: single
+    must_know: false
+    question: "Memory dài hạn cho agent thường được cài đặt thế nào?"
+    options:
+      - "Huấn luyện lại mô hình sau mỗi hội thoại"
+      - "Tăng context window vô hạn"
+      - "Lưu sự kiện hoặc tóm tắt vào kho ngoài (database, vector store) và truy hồi khi cần"
+      - "Lưu trong biến toàn cục của prompt"
+    answer: [C]
+    explanation: "Cần chính sách ghi nhớ gì, quên gì và kiểm soát quyền riêng tư."
+  - id: ex18-08
+    topic: spring
+    level: expert
+    type: single
+    must_know: false
+    question: "Spring Boot `@ImportAutoConfiguration` hoặc `AutoConfiguration.imports` dùng để làm gì?"
+    options:
+      - "Nhập file SQL"
+      - "Khai báo lớp auto-configuration của một thư viện để Boot nạp tự động"
+      - "Nhập bean từ JAR khác thủ công"
+      - "Nhập dữ liệu mẫu"
+    answer: [B]
+    explanation: "Từ Boot 2.7 dùng `META-INF/spring/...AutoConfiguration.imports` thay `spring.factories`."
+  - id: ex18-09
+    topic: java
+    level: advanced
+    type: single
+    must_know: false
+    question: "`AtomicLong.incrementAndGet` hoạt động dựa trên gì?"
+    options:
+      - "Khoá `synchronized` bên trong"
+      - "Một luồng nền duy nhất"
+      - "Phép compare-and-swap (CAS) của CPU, không cần khoá"
+      - "Ghi xuống đĩa"
+    answer: [C]
+    explanation: "Khi tranh chấp cao, `LongAdder` cho thông lượng tốt hơn."
+  - id: ex18-10
+    topic: kafka
+    level: basic
+    type: single
+    must_know: false
+    question: "Broker trong cụm Kafka có vai trò gì?"
+    options:
+      - "Công cụ giám sát"
+      - "Ứng dụng gửi message"
+      - "Ứng dụng đọc message"
+      - "Máy chủ lưu partition và phục vụ đọc ghi cho client"
+    answer: [D]
+    explanation: "Cụm thường có ít nhất 3 broker."
+  - id: ex18-11
+    topic: redis
+    level: basic
+    type: single
+    must_know: false
+    question: "Redis List phù hợp cấu trúc nào?"
+    options:
+      - "Danh sách có thứ tự, thêm bớt ở hai đầu"
+      - "Cặp trường-giá trị"
+      - "Bảng xếp hạng theo điểm"
+      - "Tập không trùng"
+    answer: [A]
+    explanation: "`LPUSH`, `RPUSH`, `LRANGE`."
+  - id: ex18-12
+    topic: java
+    level: basic
+    type: single
+    must_know: true
+    question: "Constructor trong Java có đặc điểm gì?"
+    options:
+      - "Luôn có kiểu trả về `void`"
+      - "Phải khai báo `static`"
+      - "Chỉ có một constructor trong mỗi lớp"
+      - "Cùng tên với lớp và không có kiểu trả về"
+    answer: [D]
+    explanation: "Nếu không khai báo, trình biên dịch tạo constructor mặc định không tham số."
+  - id: ex18-13
+    topic: database
+    level: advanced
+    type: single
+    must_know: false
+    question: "Two-phase locking (2PL) bảo đảm gì?"
+    options:
+      - "Tính khả tuần tự bằng cách giao dịch lấy hết khoá trước rồi mới nhả"
+      - "Đọc không cần khoá"
+      - "Không bao giờ có deadlock"
+      - "Ghi không cần khoá"
+    answer: [A]
+    explanation: "2PL vẫn có thể deadlock; cần phát hiện và huỷ một giao dịch."
+  - id: ex18-14
+    topic: java
+    level: expert
+    type: single
+    must_know: false
+    question: "Structured concurrency (`StructuredTaskScope`) mang lại gì?"
+    options:
+      - "Coi nhóm tác vụ con như một đơn vị: cùng huỷ, cùng chờ, lỗi lan truyền rõ ràng"
+      - "Thay thế GC"
+      - "Chạy mã trên GPU"
+      - "Tự động song song mọi vòng lặp"
+    answer: [A]
+    explanation: "Giúp tránh rò rỉ tác vụ con khi tác vụ cha thất bại."
+  - id: ex18-15
+    topic: design-pattern
+    level: basic
+    type: single
+    must_know: true
+    question: "Ứng dụng cần đổi thuật toán tính phí vận chuyển theo đơn vị vận chuyển lúc chạy. Mẫu nào phù hợp nhất?"
+    options:
+      - "Strategy"
+      - "Composite"
+      - "Memento"
+      - "Singleton"
+    answer: [A]
+    explanation: "Mỗi cách tính là một lớp cài cùng interface, chọn theo đối tác lúc chạy."
+  - id: ex18-16
+    topic: system-design
+    level: advanced
+    type: single
+    must_know: false
+    question: "Geohash dùng trong thiết kế dịch vụ tìm địa điểm gần như thế nào?"
+    options:
+      - "Tính đường đi ngắn nhất"
+      - "Mã hoá địa chỉ bảo mật"
+      - "Mã hoá toạ độ thành chuỗi mà các điểm gần nhau thường có tiền tố chung, dễ đánh chỉ mục"
+      - "Nén ảnh bản đồ"
+    answer: [C]
+    explanation: "Kết hợp kiểm tra các ô lân cận để không bỏ sót điểm sát biên."
+  - id: ex18-17
+    topic: devops
+    level: basic
+    type: single
+    must_know: true
+    question: "Kubernetes dùng để làm gì?"
+    options:
+      - "Điều phối (orchestrate) container: triển khai, mở rộng, tự phục hồi"
+      - "Viết mã nguồn"
+      - "Biên dịch Java"
+      - "Lưu trữ mã nguồn"
+    answer: [A]
+    explanation: "Kubernetes quản lý trạng thái mong muốn của ứng dụng chạy container."
+  - id: ex18-18
+    topic: aws
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Target tracking scaling policy trong Auto Scaling làm gì?"
+    options:
+      - "Chỉ giảm instance"
+      - "Tự điều chỉnh số instance để giữ một chỉ số (ví dụ CPU 50%) quanh mục tiêu"
+      - "Đổi loại instance"
+      - "Tăng instance theo lịch cố định"
+    answer: [B]
+    explanation: "Đơn giản hơn step scaling và tự tính toán điều chỉnh."
+  - id: ex18-19
+    topic: elasticsearch
+    level: basic
+    type: single
+    must_know: true
+    question: "Một index được chia thành nhiều primary shard nhằm mục đích gì?"
+    options:
+      - "Lưu nhiều phiên bản mapping"
+      - "Mã hoá dữ liệu"
+      - "Phân tán dữ liệu và tải truy vấn ra nhiều node"
+      - "Giảm số document"
+    answer: [C]
+    explanation: "Mỗi shard là một chỉ mục Lucene độc lập; replica tăng độ sẵn sàng."
+  - id: ex18-20
+    topic: aws
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các phát biểu đúng về Lambda concurrency."
+    options:
+      - "Concurrency không có giới hạn ở mức tài khoản"
+      - "Provisioned concurrency giữ sẵn môi trường đã khởi tạo, giảm cold start"
+      - "Reserved concurrency giới hạn và đảm bảo số bản chạy đồng thời cho một hàm"
+      - "Lambda luôn chạy tuần tự từng request"
+    answer: [B, C]
+    explanation: "Tài khoản có hạn mức concurrency theo region; vượt sẽ bị throttle."
+  - id: ex18-21
+    topic: elasticsearch
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`exists` query dùng để làm gì?"
+    options:
+      - "Kiểm tra node còn sống"
+      - "Kiểm tra index tồn tại"
+      - "Đếm số shard"
+      - "Tìm document có giá trị cho một trường"
+    answer: [D]
+    explanation: "Kết hợp `must_not` để tìm document thiếu trường."
+  - id: ex18-22
+    topic: spring
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`@EventListener` trong Spring dùng để làm gì?"
+    options:
+      - "Lắng nghe sự kiện ứng dụng được phát bằng `ApplicationEventPublisher`"
+      - "Lắng nghe sự kiện Kafka"
+      - "Lắng nghe click chuột"
+      - "Lắng nghe thay đổi file"
+    answer: [A]
+    explanation: "Mặc định chạy đồng bộ trong cùng luồng với nơi phát."
+  - id: ex18-23
+    topic: devops
+    level: advanced
+    type: single
+    must_know: false
+    question: "Postmortem không đổ lỗi (blameless) nhằm mục đích gì?"
+    options:
+      - "Tìm nguyên nhân hệ thống và cải tiến thay vì trừng phạt cá nhân"
+      - "Tìm người chịu trách nhiệm"
+      - "Che giấu sự cố"
+      - "Rút ngắn thời gian họp"
+    answer: [A]
+    explanation: "Môi trường an toàn giúp mọi người chia sẻ đầy đủ thông tin."
+  - id: ex18-24
+    topic: redis
+    level: expert
+    type: single
+    must_know: false
+    question: "Redis 7 Functions khác `EVAL` script ở điểm nào?"
+    options:
+      - "Function chạy song song nhiều luồng"
+      - "Function không nguyên tử"
+      - "Function được nạp và lưu cùng dữ liệu, có tên, được sao chép sang replica và tồn tại sau khởi động lại"
+      - "Function viết bằng Java"
+    answer: [C]
+    explanation: "`FUNCTION LOAD` thay cho việc gửi lại script và quản lý SHA."
+  - id: ex18-25
+    topic: ai
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các thông tin nên có trong mô tả (description) của một tool cho agent."
+    options:
+      - "Mã nguồn đầy đủ của tool"
+      - "Khoá API của dịch vụ bên dưới"
+      - "Tool làm gì và khi nào nên dùng"
+      - "Ý nghĩa và định dạng từng tham số"
+    answer: [C, D]
+    explanation: "Mô tả rõ giúp mô hình chọn đúng tool; không đưa bí mật vào prompt."
+  - id: ex18-26
+    topic: security
+    level: basic
+    type: single
+    must_know: false
+    question: "Vì sao không dùng chung một mật khẩu cho nhiều trang?"
+    options:
+      - "Vì vi phạm luật"
+      - "Một trang bị lộ thì kẻ tấn công thử được trên các trang khác (credential stuffing)"
+      - "Vì trình duyệt không cho phép"
+      - "Vì làm mật khẩu yếu đi"
+    answer: [B]
+    explanation: "Dùng trình quản lý mật khẩu để có mật khẩu riêng mỗi trang."
+  - id: ex18-27
+    topic: spring
+    level: basic
+    type: single
+    must_know: false
+    question: "Annotation nào lấy giá trị header HTTP trong controller?"
+    options:
+      - "`@PathVariable`"
+      - "`@RequestBody`"
+      - "`@HeaderParam`"
+      - "`@RequestHeader`"
+    answer: [D]
+    explanation: "Ví dụ `@RequestHeader(\"X-Request-Id\") String id`."
+  - id: ex18-28
+    topic: redis
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao Lua script chạy lâu nguy hiểm trong Redis?"
+    options:
+      - "Script không chạy được trên replica"
+      - "Script tự xoá sau 1 giây"
+      - "Script chạy nguyên tử nên chặn toàn bộ lệnh khác cho tới khi xong"
+      - "Script làm mất dữ liệu"
+    answer: [C]
+    explanation: "`lua-time-limit`/`busy-reply-threshold` chỉ cảnh báo; giữ script ngắn."
+  - id: ex18-29
+    topic: redis
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Lệnh `PERSIST key` làm gì?"
+    options:
+      - "Ghi khoá xuống đĩa ngay"
+      - "Sao chép khoá sang replica"
+      - "Khoá không cho sửa"
+      - "Gỡ thời gian hết hạn để khoá tồn tại vĩnh viễn"
+    answer: [D]
+    explanation: "Không liên quan tới persistence RDB/AOF."
+  - id: ex18-30
+    topic: devops
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Secret trong Kubernetes mặc định được lưu thế nào?"
+    options:
+      - "Lưu trong image"
+      - "Mã hoá base64 trong etcd, không được mã hoá thực sự nếu chưa bật encryption at rest"
+      - "Lưu trên máy người dùng"
+      - "Mã hoá AES bắt buộc"
+    answer: [B]
+    explanation: "Nên bật mã hoá etcd hoặc dùng Vault/External Secrets."
+  - id: ex18-31
+    topic: ai
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao cần \"idempotent\" cho tool có tác dụng phụ trong agent?"
+    options:
+      - "Để giảm số token"
+      - "Để tool chạy nhanh hơn"
+      - "Agent có thể gọi lại tool khi retry hoặc nhầm lẫn, idempotent tránh thực hiện trùng"
+      - "Để mô hình hiểu tool"
+    answer: [C]
+    explanation: "Ví dụ tool tạo đơn nhận idempotency key."
+  - id: ex18-32
+    topic: kafka
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`auto.offset.reset=latest` có nghĩa gì?"
+    options:
+      - "Đọc ngẫu nhiên"
+      - "Đọc từ đầu topic"
+      - "Nhóm chưa có offset sẽ bắt đầu đọc từ message mới nhất"
+      - "Ném lỗi khi không có offset"
+    answer: [C]
+    explanation: "Message ghi trước khi nhóm khởi động lần đầu sẽ bị bỏ qua."
+  - id: ex18-33
+    topic: solid-clean
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Guard clause là gì?"
+    options:
+      - "Một kiểu ngoại lệ"
+      - "Kiểm tra điều kiện bất thường ở đầu hàm và thoát sớm, giảm lồng `if`"
+      - "Vòng lặp vô hạn"
+      - "Một annotation bảo mật"
+    answer: [B]
+    explanation: "Giúp luồng chính của hàm phẳng và dễ đọc."
+  - id: ex18-34
+    topic: aws
+    level: basic
+    type: single
+    must_know: false
+    question: "Availability Zone là gì?"
+    options:
+      - "Một hoặc nhiều trung tâm dữ liệu độc lập trong một region"
+      - "Một region phụ"
+      - "Một quốc gia"
+      - "Một dịch vụ mạng"
+    answer: [A]
+    explanation: "Triển khai qua nhiều AZ để chịu lỗi một trung tâm dữ liệu."
+  - id: ex18-35
+    topic: design-pattern
+    level: advanced
+    type: single
+    must_know: false
+    question: "Retry pattern nên kết hợp với mẫu nào để tránh làm nặng thêm dịch vụ đang lỗi?"
+    options:
+      - "Singleton"
+      - "Circuit breaker"
+      - "Prototype"
+      - "Visitor"
+    answer: [B]
+    explanation: "Circuit breaker ngừng gọi khi lỗi kéo dài; retry xử lý lỗi thoáng qua."
+  - id: ex18-36
+    topic: system-design
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các lý do nên dùng message queue giữa hai dịch vụ."
+    options:
+      - "Giảm tổng số dịch vụ"
+      - "Làm phẳng tải đột biến (load leveling)"
+      - "Bên nhận tạm chết vẫn không mất yêu cầu"
+      - "Bên gửi nhận kết quả ngay trong cùng request"
+    answer: [B, C]
+    explanation: "Queue tách thời gian; đổi lại xử lý bất đồng bộ và nhất quán cuối cùng."
+  - id: ex18-37
+    topic: security
+    level: advanced
+    type: single
+    must_know: false
+    question: "OAuth2 client credentials grant dùng khi nào?"
+    options:
+      - "Dịch vụ gọi dịch vụ, không có người dùng tham gia"
+      - "Đặt lại mật khẩu"
+      - "Ứng dụng di động đăng nhập người dùng"
+      - "Trang web công khai đăng nhập người dùng"
+    answer: [A]
+    explanation: "Client xác thực bằng id và secret (hoặc chứng chỉ) để lấy access token."
+  - id: ex18-38
+    topic: system-design
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao hệ thống thanh toán cần sổ cái kế toán kép (double-entry ledger)?"
+    options:
+      - "Để không cần database"
+      - "Để ghi nhanh hơn"
+      - "Để giảm số bảng"
+      - "Mỗi giao dịch ghi nợ và ghi có cân bằng, dễ đối soát và phát hiện sai lệch"
+    answer: [D]
+    explanation: "Sổ cái chỉ thêm (append-only), sửa sai bằng bút toán điều chỉnh."
+  - id: ex18-39
+    topic: security
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao nên dùng `aud` (audience) trong token giữa các microservice?"
+    options:
+      - "Để mã hoá payload"
+      - "Ngăn token cấp cho dịch vụ A bị dùng lại để gọi dịch vụ B"
+      - "Để token không hết hạn"
+      - "Để token ngắn hơn"
+    answer: [B]
+    explanation: "Mỗi dịch vụ chỉ chấp nhận token có audience đúng của mình."
+  - id: ex18-40
+    topic: solid-clean
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao test nên kiểm tra hành vi thay vì chi tiết cài đặt?"
+    options:
+      - "Vì chi tiết cài đặt không chạy được"
+      - "Để test chạy nhanh hơn"
+      - "Test ít vỡ khi refactor mà hành vi không đổi"
+      - "Để không cần assertion"
+    answer: [C]
+    explanation: "Test bám cài đặt (verify từng lời gọi nội bộ) cản trở refactor."
+  - id: ex18-41
+    topic: solid-clean
+    level: basic
+    type: single
+    must_know: true
+    question: "DRY khuyên điều gì?"
+    options:
+      - "Không lặp lại cùng một tri thức ở nhiều nơi trong mã"
+      - "Viết mã càng ngắn càng tốt"
+      - "Luôn dùng kế thừa"
+      - "Không viết comment"
+    answer: [A]
+    explanation: "Trùng lặp làm thay đổi phải sửa nhiều chỗ và dễ sót."
+  - id: ex18-42
+    topic: elasticsearch
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên dùng `search_after` kèm point-in-time (PIT) khi duyệt sâu?"
+    options:
+      - "Để tăng điểm `_score`"
+      - "Giữ ảnh chụp nhất quán trong khi phân trang không bị lệch do dữ liệu mới"
+      - "Để xoá document cũ"
+      - "Để reindex nhanh"
+    answer: [B]
+    explanation: "PIT thay cho scroll trong nhiều trường hợp từ 7.10."
+  - id: ex18-43
+    topic: ai
+    level: basic
+    type: single
+    must_know: false
+    question: "Fine-tuning là gì?"
+    options:
+      - "Xoá bớt tham số mô hình"
+      - "Huấn luyện tiếp mô hình có sẵn trên dữ liệu riêng để điều chỉnh hành vi"
+      - "Tăng tốc phần cứng"
+      - "Viết prompt ngắn hơn"
+    answer: [B]
+    explanation: "Phù hợp khi cần phong cách hoặc định dạng ổn định; kiến thức thay đổi thường dùng RAG."
+  - id: ex18-44
+    topic: database
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao phải đánh chỉ mục cho cột khoá ngoại?"
+    options:
+      - "Để khoá ngoại có hiệu lực"
+      - "Tăng tốc join và tránh quét toàn bảng con khi xoá hoặc cập nhật bảng cha"
+      - "Vì database bắt buộc"
+      - "Để giảm dung lượng"
+    answer: [B]
+    explanation: "PostgreSQL không tự tạo chỉ mục cho cột khoá ngoại."
+  - id: ex18-45
+    topic: system-design
+    level: basic
+    type: single
+    must_know: false
+    question: "Hệ thống phân tán là gì?"
+    options:
+      - "Một phần mềm có nhiều module"
+      - "Một máy tính có nhiều lõi"
+      - "Một database lớn"
+      - "Nhiều máy tính phối hợp qua mạng như một hệ thống"
+    answer: [D]
+    explanation: "Phải xử lý lỗi mạng, độ trễ và lỗi từng phần."
+  - id: ex18-46
+    topic: kafka
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các yếu tố quyết định số partition cho một topic."
+    options:
+      - "Thông lượng mục tiêu chia cho thông lượng một consumer xử lý được"
+      - "Số consumer song song tối đa mong muốn"
+      - "Số lượng topic khác trong cụm"
+      - "Độ dài tên topic"
+    answer: [A, B]
+    explanation: "Quá nhiều partition tăng chi phí metadata và thời gian bầu leader."
+  - id: ex18-47
+    topic: security
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Cookie cờ `Secure` có tác dụng gì?"
+    options:
+      - "Chỉ gửi cookie qua kết nối HTTPS"
+      - "Ngăn JavaScript đọc cookie"
+      - "Mã hoá giá trị cookie"
+      - "Chặn gửi cookie cross-site"
+    answer: [A]
+    explanation: "`HttpOnly` mới chặn JavaScript; `SameSite` chặn cross-site."
+  - id: ex18-48
+    topic: design-pattern
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Mẫu Abstract Factory phù hợp khi nào?"
+    options:
+      - "Chỉ cần một đối tượng duy nhất"
+      - "Cần hoàn tác thao tác"
+      - "Cần tạo các họ đối tượng liên quan cùng nhau, ví dụ bộ giao diện sáng/tối"
+      - "Cần duyệt cây"
+    answer: [C]
+    explanation: "Đảm bảo các đối tượng tạo ra tương thích với nhau."
+  - id: ex18-49
+    topic: spring
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các phạm vi (scope) bean có trong Spring web."
+    options:
+      - "`cluster`"
+      - "`thread-global`"
+      - "`request`"
+      - "`session`"
+    answer: [C, D]
+    explanation: "Có `singleton`, `prototype`, `request`, `session`, `application`, `websocket`."
+  - id: ex18-50
+    topic: database
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`COALESCE(a, b, 0)` trả về gì?"
+    options:
+      - "Giá trị khác NULL đầu tiên trong danh sách"
+      - "Tổng của a, b và 0"
+      - "Giá trị lớn nhất"
+      - "Luôn trả 0"
+    answer: [A]
+    explanation: "Hay dùng thay NULL bằng giá trị mặc định."

@@ -1,0 +1,896 @@
+topic: spring
+quizzes:
+  # ============================================================ CƠ BẢN (14)
+  - id: qz-spring-01
+    type: single
+    subtopic: "IoC/DI"
+    level: basic
+    tags: [constructor-injection, di, testability]
+    question: |
+      Vì sao Spring khuyên dùng **constructor injection** thay cho field injection (`@Autowired` trên trường)?
+    options:
+      - "Constructor injection chạy nhanh hơn rõ rệt lúc xử lý request"
+      - "Dependency có thể khai báo `final`, test tạo đối tượng bằng `new` không cần Spring, và thiếu dependency sẽ báo lỗi ngay lúc khởi động"
+      - "Đó là cách duy nhất Spring hỗ trợ để inject bean"
+      - "Cho phép hai bean phụ thuộc vòng vào nhau mà không gặp lỗi"
+    answer: [B]
+    explanation: |
+      Với constructor injection, đối tượng luôn được tạo ở trạng thái đầy đủ: trường `final` bất biến, không thể có `null` vì quên inject, và unit test chỉ cần `new OrderService(mockRepo)`. Thiếu bean thì container thất bại sớm khi khởi động. Hiệu năng runtime gần như không khác biệt, và phụ thuộc vòng bằng constructor thì bị từ chối chứ không được cho phép.
+    article: art-spring-ioc-di
+
+  - id: qz-spring-02
+    type: single
+    subtopic: "IoC/DI"
+    level: basic
+    tags: [repository, stereotype, exception-translation]
+    question: |
+      Ngoài việc đăng ký lớp thành bean, `@Repository` còn có tác dụng đặc biệt nào so với `@Component`?
+    options:
+      - "Tự động mở và đóng transaction cho mọi method"
+      - "Biến bean thành prototype"
+      - "Tự sinh câu truy vấn SQL từ tên method"
+      - "Cho phép dịch exception của tầng lưu trữ (JDBC, JPA) thành hệ thống `DataAccessException` của Spring"
+    answer: [D]
+    explanation: |
+      `@Repository` kích hoạt **exception translation**: lỗi riêng của công nghệ lưu trữ (như `SQLException`, `PersistenceException`) được dịch sang hệ phân cấp `DataAccessException` không phụ thuộc công nghệ. Transaction cần `@Transactional`, scope mặc định vẫn là singleton, còn sinh truy vấn từ tên method là việc của Spring Data.
+    article: art-spring-ioc-di
+
+  - id: qz-spring-03
+    type: single
+    subtopic: "IoC/DI"
+    level: basic
+    tags: [qualifier, primary, nouniquebeandefinitionexception]
+    question: |
+      Có hai bean kiểu `PaymentGateway` tên `momoGateway` và `vnpayGateway`. Điều gì xảy ra khi class sau được khởi tạo (không có `@Primary` hay `@Qualifier`)?
+    code:
+      language: java
+      text: |
+        @Service
+        class CheckoutService {
+            private final PaymentGateway gateway;
+
+            CheckoutService(PaymentGateway gateway) {
+                this.gateway = gateway;
+            }
+        }
+    options:
+      - "Ném `NoUniqueBeanDefinitionException` lúc khởi động vì có hơn một ứng viên"
+      - "Spring chọn bean khai báo trước theo thứ tự bảng chữ cái"
+      - "Spring chọn ngẫu nhiên một trong hai"
+      - "Tiêm `null` vào `gateway`"
+    answer: [A]
+    explanation: |
+      Inject theo **kiểu** mà có nhiều ứng viên thì Spring thử khớp theo tên tham số (`gateway` không trùng tên bean nào), nếu vẫn không phân biệt được sẽ ném `NoUniqueBeanDefinitionException`. Cách giải quyết: `@Primary` cho bean mặc định, `@Qualifier("momoGateway")` tại điểm inject, hoặc đặt tên tham số trùng tên bean.
+    article: art-spring-ioc-di
+
+  - id: qz-spring-04
+    type: single
+    subtopic: "IoC/DI"
+    level: basic
+    tags: [scope, singleton, bean]
+    question: |
+      Scope mặc định của một bean Spring là gì?
+    options:
+      - "`request`"
+      - "`prototype`"
+      - "`singleton`"
+      - "`session`"
+    answer: [C]
+    explanation: |
+      Mặc định là **singleton**: mỗi `ApplicationContext` chỉ có một instance của bean và mọi nơi inject đều dùng chung nó. `prototype` tạo instance mới mỗi lần được yêu cầu; `request` và `session` chỉ có trong ứng dụng web và gắn với vòng đời request hoặc phiên.
+    article: art-spring-bean-scope-lifecycle
+
+  - id: qz-spring-05
+    type: multiple
+    subtopic: "IoC/DI"
+    level: basic
+    tags: [singleton, thread-safety, prototype]
+    question: |
+      Phát biểu nào sau đây về bean scope là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Bean prototype tạo một instance mới mỗi lần được lấy từ container"
+      - "Bean singleton giữ trạng thái mutable dùng chung giữa các request có thể gây race condition"
+      - "Bean singleton chỉ có một instance cho mỗi `ApplicationContext`"
+      - "Spring tự đồng bộ hoá các method của bean singleton nên luôn thread-safe"
+    answer: [A, B, C]
+    explanation: |
+      Singleton là một instance dùng chung bởi mọi thread, và Spring **không** làm nó thread-safe giùm. Bean an toàn khi stateless hoặc chỉ giữ dependency bất biến; trường mutable (ví dụ một `List` hay biến đếm) cần khoá hoặc cấu trúc concurrent. Prototype cho instance mới mỗi lần yêu cầu, nhưng Spring không quản lý việc huỷ nó.
+    article: art-spring-bean-scope-lifecycle
+
+  - id: qz-spring-06
+    type: multiple
+    subtopic: "Spring Boot"
+    level: basic
+    tags: [spring-boot, starter, embedded-server]
+    question: |
+      Phát biểu nào sau đây về Spring Boot là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Auto-configuration cấu hình bean mặc định dựa trên những gì có trên classpath"
+      - "Spring Boot cho phép chạy ứng dụng web bằng `java -jar` nhờ server nhúng như Tomcat"
+      - "Spring Boot thay thế hoàn toàn Spring Framework"
+      - "Starter là một tập dependency được gom sẵn cho một mục đích, ví dụ `spring-boot-starter-web`"
+    answer: [A, B, D]
+    explanation: |
+      Spring Boot **xây trên** Spring Framework chứ không thay thế nó: nó thêm starter (gom dependency tương thích), auto-configuration (đoán cấu hình theo classpath và properties), server nhúng và các tính năng vận hành như Actuator. Nhờ vậy một jar chạy độc lập mà không cần cài server ứng dụng riêng.
+    article: art-spring-boot-basics
+
+  - id: qz-spring-07
+    type: single
+    subtopic: "Spring Boot"
+    level: basic
+    tags: [configuration, environment-variable, precedence]
+    question: |
+      `application.yml` (đóng trong jar) đặt `server.port: 8080`, còn container chạy với biến môi trường `SERVER_PORT=9090`. Ứng dụng lắng nghe ở cổng nào?
+    options:
+      - "8080, vì file cấu hình trong jar luôn thắng"
+      - "9090, vì biến môi trường có độ ưu tiên cao hơn file `application.yml`"
+      - "Cả 8080 và 9090"
+      - "Khởi động lỗi vì cấu hình xung đột"
+    answer: [B]
+    explanation: |
+      Spring Boot hợp nhất nhiều nguồn cấu hình theo thứ tự ưu tiên: tham số dòng lệnh và biến môi trường **ghi đè** các file `application.yml` hoặc `.properties`. Nhờ vậy cùng một image chạy ở nhiều môi trường mà chỉ cần đổi biến môi trường. Biến `SERVER_PORT` được ánh xạ về thuộc tính `server.port` nhờ relaxed binding.
+    article: art-spring-boot-basics
+
+  - id: qz-spring-08
+    type: single
+    subtopic: "Spring MVC"
+    level: basic
+    tags: [dispatcherservlet, handlermapping, request-flow]
+    question: |
+      Trong luồng xử lý một request của Spring MVC, thành phần nào quyết định method controller nào sẽ xử lý URL đó?
+    options:
+      - "`HandlerMapping`"
+      - "`ViewResolver`"
+      - "`HttpMessageConverter`"
+      - "`ServletContainerInitializer`"
+    answer: [A]
+    explanation: |
+      `DispatcherServlet` (front controller) nhận request, hỏi **`HandlerMapping`** để tìm handler khớp (method có `@GetMapping`...), gọi qua `HandlerAdapter`, rồi `HttpMessageConverter` chuyển kết quả thành JSON hoặc `ViewResolver` chọn view. `ViewResolver` chỉ tham gia sau khi đã có tên view.
+    article: art-spring-mvc-rest-basics
+
+  - id: qz-spring-09
+    type: single
+    subtopic: "Spring MVC"
+    level: basic
+    tags: [restcontroller, responsebody, controller]
+    question: |
+      `@RestController` tương đương với cặp annotation nào?
+    options:
+      - "`@Controller` và `@RequestMapping`"
+      - "`@Component` và `@ResponseStatus`"
+      - "`@Service` và `@ResponseBody`"
+      - "`@Controller` và `@ResponseBody`"
+    answer: [D]
+    explanation: |
+      `@RestController` = `@Controller` + `@ResponseBody`: giá trị trả về của mọi handler method được ghi thẳng vào body response (thường là JSON qua Jackson) thay vì được coi là tên view. Dùng `@Controller` thuần khi trả về view (Thymeleaf).
+    article: art-spring-mvc-rest-basics
+
+  - id: qz-spring-10
+    type: multiple
+    subtopic: "Spring MVC"
+    level: basic
+    tags: [validation, valid, notblank, bean-validation]
+    question: |
+      Về validate request bằng Bean Validation trong Spring Boot, phát biểu nào sau đây đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "`@NotBlank` áp dụng cho chuỗi và từ chối `null`, chuỗi rỗng, chuỗi toàn khoảng trắng"
+      - "Cần thêm `spring-boot-starter-validation` để có Bean Validation"
+      - "`@NotNull` từ chối cả chuỗi rỗng `\"\"`"
+      - "Đặt `@Valid` trước tham số `@RequestBody` để kích hoạt kiểm tra; lỗi sẽ ném `MethodArgumentNotValidException`"
+    answer: [A, B, D]
+    explanation: |
+      Từ Spring Boot 2.3, Bean Validation không còn đi kèm `starter-web`, phải thêm `spring-boot-starter-validation`. `@Valid` trên `@RequestBody` kích hoạt kiểm tra và ném `MethodArgumentNotValidException` khi vi phạm. `@NotNull` chỉ cấm `null`, chuỗi rỗng vẫn hợp lệ, vì vậy với chuỗi hãy dùng `@NotBlank`.
+    article: art-spring-mvc-rest-basics
+
+  - id: qz-spring-11
+    type: single
+    subtopic: "IoC/DI"
+    level: basic
+    tags: [lifecycle, postconstruct, predestroy]
+    question: |
+      Thứ tự nào đúng với vòng đời của một bean singleton thông thường?
+    options:
+      - "`@PostConstruct` → constructor → tiêm phụ thuộc → `@PreDestroy`"
+      - "Tiêm phụ thuộc → `@PreDestroy` → constructor → `@PostConstruct`"
+      - "Constructor → tiêm phụ thuộc → `@PostConstruct` → sẵn sàng sử dụng → `@PreDestroy` khi đóng context"
+      - "Constructor → `@PreDestroy` → tiêm phụ thuộc → `@PostConstruct`"
+    answer: [C]
+    explanation: |
+      Container tạo instance bằng constructor, tiêm các phụ thuộc còn lại (setter, field), chạy `@PostConstruct` (và các `BeanPostProcessor`), rồi bean mới được dùng. Khi `ApplicationContext` đóng, `@PreDestroy` chạy với bean singleton. Vì dependency chưa sẵn sàng trong constructor kiểu field injection, logic khởi tạo cần dependency nên đặt trong `@PostConstruct`.
+    article: art-spring-bean-scope-lifecycle
+
+  - id: qz-spring-12
+    type: single
+    subtopic: "Spring Boot"
+    level: basic
+    tags: [springbootapplication, auto-configuration, component-scan]
+    question: |
+      `@SpringBootApplication` là tổ hợp của những annotation nào?
+    options:
+      - "`@Configuration`, `@EnableWebMvc` và `@Service`"
+      - "`@SpringBootConfiguration` (một dạng `@Configuration`), `@EnableAutoConfiguration` và `@ComponentScan`"
+      - "`@Component`, `@Repository` và `@Controller`"
+      - "`@EnableAutoConfiguration`, `@EnableJpaRepositories` và `@EnableTransactionManagement`"
+    answer: [B]
+    explanation: |
+      `@SpringBootApplication` gộp ba thứ: lớp cấu hình (`@SpringBootConfiguration`), bật **auto-configuration** (`@EnableAutoConfiguration`) và **quét component** (`@ComponentScan`) từ package của lớp chính trở xuống. Vì vậy đặt lớp chính ở package gốc để các bean ở package con được tìm thấy.
+    article: art-spring-boot-basics
+
+  - id: qz-spring-13
+    type: multiple
+    subtopic: "Spring Boot"
+    level: basic
+    tags: [profile, application-yml, configuration]
+    question: |
+      Phát biểu nào sau đây về profile trong Spring Boot là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Khi profile `prod` hoạt động, `application.yml` bị bỏ qua hoàn toàn"
+      - "Bean khai báo `@Profile(\"dev\")` vẫn luôn được tạo dù profile `dev` không hoạt động"
+      - "`spring.profiles.active=prod` kích hoạt profile `prod`"
+      - "`application-prod.yml` được nạp thêm và ghi đè các giá trị trùng trong `application.yml`"
+    answer: [C, D]
+    explanation: |
+      Profile đang hoạt động nạp **thêm** `application-{profile}.yml` chồng lên `application.yml` (giá trị trùng thì bản profile thắng); file gốc không bị bỏ. `@Profile("dev")` khiến bean chỉ được tạo khi profile `dev` hoạt động. Profile hay được đặt bằng biến môi trường `SPRING_PROFILES_ACTIVE` ở môi trường triển khai.
+    article: art-spring-boot-basics
+
+  - id: qz-spring-14
+    type: multiple
+    subtopic: "Spring MVC"
+    level: basic
+    tags: [responseentity, responsestatus, pathvariable, rest]
+    question: |
+      Phát biểu nào sau đây về xây dựng REST controller là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "`@PathVariable` đọc giá trị từ chuỗi truy vấn (`?id=1`)"
+      - "`@ResponseStatus(HttpStatus.CREATED)` trên handler method đặt mã trạng thái 201"
+      - "`ResponseEntity` cho phép tự kiểm soát mã trạng thái, header và body của response"
+      - "Handler method trả về `void` luôn khiến server trả mã 404"
+    answer: [B, C]
+    explanation: |
+      `ResponseEntity<T>` đóng gói trọn vẹn status, header, body (ví dụ 201 kèm header `Location`). `@ResponseStatus` đặt mã cố định cho handler. `@PathVariable` đọc từ **đường dẫn** (`/orders/{id}`), còn chuỗi truy vấn đọc bằng `@RequestParam`. Handler trả `void` với `@RestController` trả 200 và body rỗng, không phải 404.
+    article: art-spring-mvc-rest-basics
+
+  # ====================================================== TRUNG CẤP (16)
+  - id: qz-spring-15
+    type: multiple
+    subtopic: "AOP"
+    level: intermediate
+    tags: [aop, proxy, cglib, jdk-dynamic-proxy]
+    question: |
+      Phát biểu nào sau đây về Spring AOP là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Spring AOP hoạt động bằng proxy tạo lúc chạy và chỉ chặn được lời gọi đi qua proxy"
+      - "Spring AOP chặn được cả lời gọi `this.method()` bên trong cùng một lớp"
+      - "JDK dynamic proxy yêu cầu bean cài đặt ít nhất một interface"
+      - "Spring Boot mặc định dùng CGLIB (`proxyTargetClass=true`) kể cả khi bean có interface"
+    answer: [A, C, D]
+    explanation: |
+      Spring AOP không sửa bytecode mà **bọc bean bằng proxy**: JDK dynamic proxy (dựa trên interface) hoặc CGLIB (sinh lớp con). Spring Boot mặc định CGLIB. Vì chỉ có lời gọi từ ngoài đi qua proxy, lời gọi `this.method()` nội bộ **không** được chặn (self-invocation), đây là bẫy kinh điển với `@Transactional`, `@Async`, `@Cacheable`.
+    article: art-spring-aop-proxy
+
+  - id: qz-spring-16
+    type: single
+    subtopic: "AOP"
+    level: intermediate
+    tags: [self-invocation, transactional, proxy]
+    question: |
+      Controller gọi `orderService.checkout()`. Khi đó phần `save()` có chạy trong transaction không?
+    code:
+      language: java
+      text: |
+        @Service
+        class OrderService {
+
+            public void checkout() {
+                save();                // gọi nội bộ
+            }
+
+            @Transactional
+            public void save() {
+                // ghi database
+            }
+        }
+    options:
+      - "Có, vì `save()` có `@Transactional`"
+      - "Có, nhưng chỉ khi `save()` là `private`"
+      - "Không, vì `checkout()` gọi `save()` qua `this` nên bỏ qua proxy, advice transaction không được áp dụng"
+      - "Spring ném `IllegalStateException` lúc chạy"
+    answer: [C]
+    explanation: |
+      Transaction của Spring được thêm bởi **proxy** bọc `OrderService`. Controller gọi `checkout()` qua proxy, nhưng bên trong `checkout()` lời gọi `save()` là lời gọi trực tiếp trên `this`, không qua proxy nên không có transaction. Cách sửa: chuyển `save()` sang bean khác, tự inject bean của chính mình, hoặc đặt `@Transactional` ở `checkout()`.
+    article: art-spring-aop-proxy
+
+  - id: qz-spring-17
+    type: multiple
+    subtopic: "AOP"
+    level: intermediate
+    tags: [transactional, proxy, limitations, final]
+    question: |
+      Với proxy mặc định của Spring, phát biểu nào sau đây về giới hạn của `@Transactional` là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "`@Transactional` đặt trên method `private` không có tác dụng"
+      - "Method `final` trong lớp bị proxy bằng CGLIB không bị chặn nên annotation không có tác dụng"
+      - "Spring bắt buộc phải đặt `@Transactional` ở interface thì mới có tác dụng"
+      - "Lời gọi method `public` có `@Transactional` từ một bean khác đi qua proxy nên có hiệu lực"
+    answer: [A, B, D]
+    explanation: |
+      Proxy chỉ chặn được lời gọi đi qua nó tới method mà nó **override hoặc cài đặt** được: `private` thì không thể, `final` không override được nên bị bỏ qua âm thầm. Đặt annotation ở lớp cài đặt là cách khuyến nghị, không bắt buộc ở interface. Lời gọi từ bean khác tới method `public` thì được áp dụng bình thường.
+    article: art-spring-aop-proxy
+
+  - id: qz-spring-18
+    type: single
+    subtopic: "Spring Boot"
+    level: intermediate
+    tags: [auto-configuration, conditionalonmissingbean, back-off]
+    question: |
+      `@ConditionalOnMissingBean` trên một bean của auto-configuration có tác dụng gì?
+    options:
+      - "Auto-configuration chỉ tạo bean đó khi bạn **chưa** tự khai báo bean cùng kiểu (nó lùi lại nhường bạn)"
+      - "Luôn tạo bean đó và ghi đè bean của bạn"
+      - "Xoá mọi bean cùng kiểu khỏi context"
+      - "Chỉ tạo bean khi ứng dụng chạy ở profile `test`"
+    answer: [A]
+    explanation: |
+      Đây là cơ chế **back-off** của Boot: auto-configuration cung cấp mặc định hợp lý nhưng nhường chỗ cho bean do bạn tự định nghĩa. Muốn tuỳ biến, chỉ cần khai báo một `@Bean` cùng kiểu (ví dụ `ObjectMapper`, `DataSource`); auto-configuration tự lùi, không cần tắt thủ công.
+    article: art-spring-boot-autoconfiguration
+
+  - id: qz-spring-19
+    type: single
+    subtopic: "Spring Boot"
+    level: intermediate
+    tags: [auto-configuration, imports, spring-boot-3]
+    question: |
+      Từ Spring Boot 3, danh sách các lớp auto-configuration của một thư viện được khai báo ở đâu?
+    options:
+      - "Trong `application.yml` của ứng dụng"
+      - "Trong `META-INF/spring.factories` với khoá `EnableAutoConfiguration`"
+      - "Trong `pom.xml` của thư viện"
+      - "Trong file `META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports`"
+    answer: [D]
+    explanation: |
+      Boot 2.7 giới thiệu và Boot 3 chuyển hẳn sang file `META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports`, mỗi dòng là tên một lớp auto-configuration; đăng ký qua `spring.factories` không còn được dùng cho mục đích này. Các lớp đó thường được đánh dấu `@AutoConfiguration` và có các điều kiện `@ConditionalOn...`.
+    article: art-spring-boot-autoconfiguration
+
+  - id: qz-spring-20
+    type: single
+    subtopic: "Spring Boot"
+    level: intermediate
+    tags: [debug, conditions-report, auto-configuration]
+    question: |
+      Cách nhanh nhất để biết auto-configuration nào đã bật hoặc không bật và vì sao là gì?
+    options:
+      - "Đọc mã nguồn của toàn bộ starter"
+      - "Chạy ứng dụng với `--debug` (hoặc `debug=true`) để in Conditions Evaluation Report, hoặc xem endpoint Actuator `conditions`"
+      - "Bật `logging.level.root=OFF`"
+      - "Xoá thư mục `target` rồi build lại"
+    answer: [B]
+    explanation: |
+      Với `--debug`, Boot in **Conditions Evaluation Report** gồm các nhóm *Positive matches*, *Negative matches* (kèm điều kiện nào không thoả), *Exclusions* và *Unconditional classes*. Endpoint Actuator `/actuator/conditions` cho cùng thông tin trên ứng dụng đang chạy. Đây là công cụ đầu tiên khi một bean không xuất hiện như mong đợi.
+    article: art-spring-boot-autoconfiguration
+
+  - id: qz-spring-21
+    type: single
+    subtopic: "Testing"
+    level: intermediate
+    tags: [webmvctest, test-slice, mockitobean]
+    question: |
+      Trong test `@WebMvcTest(OrderController.class)`, controller phụ thuộc vào `OrderService`. Bean `OrderService` được xử lý thế nào?
+    options:
+      - "Được nạp đầy đủ cùng toàn bộ ứng dụng"
+      - "Spring tự sinh một bản mock"
+      - "Không được nạp; cần cung cấp bean giả bằng `@MockitoBean` (hoặc `@MockBean` ở phiên bản cũ)"
+      - "Test luôn thất bại vì không có database"
+    answer: [C]
+    explanation: |
+      `@WebMvcTest` là **test slice**: chỉ nạp lớp web (controller, `@ControllerAdvice`, filter, converter), không quét `@Service` hay `@Repository`. Các dependency của controller phải được mock. Nhờ đó test khởi động nhanh và kiểm tra riêng tầng HTTP (mapping, validation, JSON, mã trạng thái) qua `MockMvc`.
+    article: art-spring-boot-testing
+
+  - id: qz-spring-22
+    type: multiple
+    subtopic: "Testing"
+    level: intermediate
+    tags: [springboottest, datajpatest, webmvctest, test-slice]
+    question: |
+      Phát biểu nào sau đây về các annotation test của Spring Boot là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "`@DataJpaTest` mặc định không rollback để dữ liệu còn lại cho test sau"
+      - "`@SpringBootTest` nạp toàn bộ `ApplicationContext` của ứng dụng"
+      - "`@WebMvcTest` khởi động toàn bộ context cùng một web server thật"
+      - "`@DataJpaTest` mặc định chạy mỗi test trong transaction rồi rollback"
+    answer: [B, D]
+    explanation: |
+      `@SpringBootTest` nạp toàn bộ context (chậm, dùng cho test tích hợp). `@WebMvcTest` chỉ nạp lớp web và dùng `MockMvc`, không mở server thật. `@DataJpaTest` chỉ nạp phần JPA, mỗi test chạy trong transaction và **rollback** cuối test nên các test độc lập với nhau; mặc định nó còn thay DataSource bằng database nhúng (tắt bằng `@AutoConfigureTestDatabase(replace = NONE)` khi dùng Testcontainers).
+    article: art-spring-boot-testing
+
+  - id: qz-spring-23
+    type: single
+    subtopic: "Testing"
+    level: intermediate
+    tags: [testcontainers, h2, integration-test]
+    question: |
+      Lợi ích chính khi test repository bằng Testcontainers với PostgreSQL thay vì H2 là gì?
+    options:
+      - "Chạy trên đúng engine, kiểu dữ liệu, hàm và migration như production nên bắt được lỗi mà H2 che giấu"
+      - "Không cần Docker trên máy phát triển"
+      - "Test chạy nhanh hơn H2 nhiều lần"
+      - "Không cần viết schema hay migration nữa"
+    answer: [A]
+    explanation: |
+      H2 mô phỏng SQL và hành vi hơi khác PostgreSQL (kiểu `jsonb`, `ON CONFLICT`, khoá, collation, function), nên test xanh với H2 vẫn có thể hỏng trên production. Testcontainers chạy database thật trong container (cần Docker), khởi động chậm hơn một chút nhưng kiểm tra đúng thứ sẽ chạy thật, kể cả script Flyway hoặc Liquibase.
+    article: art-spring-boot-testing
+
+  - id: qz-spring-24
+    type: single
+    subtopic: "Data JPA"
+    level: intermediate
+    tags: [dirty-checking, persistence-context, transactional]
+    question: |
+      Phương thức sau có cập nhật tên sản phẩm trong database không (không có lời gọi `save`)?
+    code:
+      language: java
+      text: |
+        @Transactional
+        public void rename(Long id, String name) {
+            Product p = repo.findById(id).orElseThrow();
+            p.setName(name);
+        }
+    options:
+      - "Không, vì chưa gọi `repo.save(p)`"
+      - "Có, nhưng chỉ khi entity có `@Version`"
+      - "Không, vì `findById` trả về bản sao tách rời"
+      - "Có, vì entity ở trạng thái managed nên Hibernate phát hiện thay đổi (dirty checking) và flush lúc commit"
+    answer: [D]
+    explanation: |
+      Entity tải trong transaction là **managed**: persistence context giữ ảnh chụp ban đầu và so sánh lúc flush; khác biệt thì phát lệnh `UPDATE` khi commit. Gọi `save` cho entity managed là thừa. Ngược lại ngoài transaction (hoặc entity detached) thì thay đổi không được lưu nếu không có `save`/`merge`.
+    article: art-spring-data-jpa-basics
+
+  - id: qz-spring-25
+    type: single
+    subtopic: "Data JPA"
+    level: intermediate
+    tags: [save, persist, merge, spring-data-jpa]
+    question: |
+      `JpaRepository.save(entity)` gọi `merge` hay `persist`?
+    options:
+      - "Luôn gọi `persist`"
+      - "Gọi `persist` nếu entity được coi là mới (id null hoặc theo `@Version`), ngược lại gọi `merge`"
+      - "Luôn gọi `merge`"
+      - "Gọi `flush` rồi `clear`"
+    answer: [B]
+    explanation: |
+      `SimpleJpaRepository.save` kiểm tra `isNew`: entity mới thì `persist`, còn lại thì `merge`. Với id do ứng dụng tự gán (UUID, mã nghiệp vụ) và không có `@Version`, entity bị coi là *không mới* nên `merge` phát thêm một `SELECT` trước khi `INSERT`. Có thể implement `Persistable` hoặc dùng `@Version` để tránh truy vấn thừa.
+    article: art-spring-data-jpa-basics
+
+  - id: qz-spring-26
+    type: single
+    subtopic: "Data JPA"
+    level: intermediate
+    tags: [n-plus-one, lazy-loading, performance]
+    question: |
+      `Order.items` là quan hệ `@OneToMany` mặc định (LAZY). Đoạn code dưới đây (trong một transaction) phát bao nhiêu câu truy vấn với `N` đơn hàng?
+    code:
+      language: java
+      text: |
+        List<Order> orders = orderRepo.findAll();
+        for (Order o : orders) {
+            System.out.println(o.getItems().size());
+        }
+    options:
+      - "1 câu"
+      - "2 câu"
+      - "1 + N câu (vấn đề N+1)"
+      - "N câu"
+    answer: [C]
+    explanation: |
+      `findAll()` là 1 câu; mỗi lần `getItems()` chạm vào collection LAZY của một đơn hàng sẽ nạp riêng bằng một câu nữa: tổng **1 + N**. Khắc phục: `JOIN FETCH` hoặc `@EntityGraph` cho trường hợp cần items, `@BatchSize` để gom truy vấn, hoặc projection/DTO chỉ lấy cột cần dùng.
+    article: art-spring-data-jpa-performance
+
+  - id: qz-spring-27
+    type: single
+    subtopic: "Spring Boot"
+    level: intermediate
+    tags: [configurationproperties, value, configuration]
+    question: |
+      Ưu điểm chính của `@ConfigurationProperties` so với rải nhiều `@Value("${...}")` là gì?
+    options:
+      - "Gom nhóm cấu hình theo prefix vào một lớp có kiểu rõ ràng, hỗ trợ relaxed binding và validation (`@Validated`)"
+      - "Chạy nhanh hơn nhiều khi xử lý request"
+      - "Chỉ đọc được từ biến môi trường"
+      - "Bắt buộc phải khai báo trong `application.properties`, không dùng được YAML"
+    answer: [A]
+    explanation: |
+      `@ConfigurationProperties(prefix = "app.payment")` ràng buộc cả nhóm thuộc tính vào một lớp (hoặc `record`) có kiểu, hỗ trợ ánh xạ linh hoạt (`app.payment.max-retries`, `APP_PAYMENT_MAXRETRIES`), kiểu `Duration`/`DataSize` và kiểm tra hợp lệ lúc khởi động. `@Value` thích hợp cho giá trị lẻ, nhưng dễ sai tên khoá và khó tái sử dụng.
+    article: art-spring-boot-basics
+
+  - id: qz-spring-28
+    type: single
+    subtopic: "Data JPA"
+    level: intermediate
+    tags: [derived-query, spring-data, query-method]
+    question: |
+      Method `List<User> findByStatusAndAgeGreaterThan(String status, int age)` trong Spring Data JPA tạo ra điều kiện truy vấn nào?
+    options:
+      - "`WHERE status = ?1 OR age > ?2`"
+      - "`WHERE status = ?1 AND age >= ?2`"
+      - "`WHERE status > ?1 AND age = ?2`"
+      - "`WHERE status = ?1 AND age > ?2`"
+    answer: [D]
+    explanation: |
+      Spring Data phân tích tên method: `findBy` rồi các thuộc tính nối bằng `And`/`Or` cùng toán tử như `GreaterThan` (`>`), `GreaterThanOrEqual` (`>=`), `Like`, `In`, `IsNull`... Tên quá dài khó đọc thì chuyển sang `@Query`. Sai tên thuộc tính sẽ báo lỗi ngay lúc khởi động chứ không đợi đến lúc gọi.
+    article: art-spring-data-jpa-basics
+
+  - id: qz-spring-29
+    type: single
+    subtopic: "Transaction"
+    level: intermediate
+    tags: [transactional, readonly, hibernate]
+    question: |
+      `@Transactional(readOnly = true)` có tác dụng gì?
+    options:
+      - "Luôn chặn mọi lệnh ghi bằng cách ném exception"
+      - "Là gợi ý tối ưu: Hibernate bỏ qua dirty checking và flush tự động, driver hoặc database có thể tối ưu; mức chặn ghi tuỳ driver và database"
+      - "Biến transaction thành không đồng bộ"
+      - "Tắt hoàn toàn transaction"
+    answer: [B]
+    explanation: |
+      `readOnly` truyền gợi ý xuống tầng dưới: Hibernate đặt flush mode `MANUAL` (không dirty checking, tiết kiệm CPU và bộ nhớ), một số driver đánh dấu connection chỉ đọc (có thể định tuyến sang replica), nhưng không phải nơi nào cũng chặn ghi. Vẫn là transaction thật, nên các query trong method đọc nhất quán với nhau.
+    article: art-spring-transactional
+
+  - id: qz-spring-30
+    type: multiple
+    subtopic: "Spring MVC"
+    level: intermediate
+    tags: [controlleradvice, exceptionhandler, problemdetail, responsestatus]
+    question: |
+      Phát biểu nào sau đây về xử lý lỗi tập trung trong Spring MVC là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "`ProblemDetail` (RFC 7807/9457) được Spring 6 hỗ trợ sẵn để trả lỗi dạng chuẩn"
+      - "`@ExceptionHandler` trong `@ControllerAdvice` chỉ xử lý được exception của đúng một controller"
+      - "`@ResponseStatus` đặt trên lớp exception tuỳ biến ánh xạ exception đó sang một mã HTTP"
+      - "`@RestControllerAdvice` cho phép xử lý exception chung cho mọi controller và trả JSON"
+    answer: [A, C, D]
+    explanation: |
+      `@RestControllerAdvice` (= `@ControllerAdvice` + `@ResponseBody`) chứa các `@ExceptionHandler` áp dụng toàn cục (hoặc theo package, annotation nếu giới hạn). Exception có thể ánh xạ sang mã HTTP bằng `@ResponseStatus`, và Spring 6 trả lỗi dạng `ProblemDetail` chuẩn. `@ExceptionHandler` đặt trong một controller mới chỉ phạm vi riêng controller đó.
+    article: art-spring-mvc-rest-basics
+
+  # ========================================================= NÂNG CAO (12)
+  - id: qz-spring-31
+    type: single
+    subtopic: "Transaction"
+    level: advanced
+    tags: [propagation, requires-new, audit]
+    question: |
+      Cần ghi bản ghi audit và bản ghi này **phải được lưu dù giao dịch nghiệp vụ chính bị rollback**. Chọn cấu hình nào?
+    options:
+      - "Method audit dùng `Propagation.REQUIRED`"
+      - "Method audit dùng `Propagation.SUPPORTS`"
+      - "Method audit đặt `@Transactional(propagation = REQUIRES_NEW)` và được gọi qua bean khác"
+      - "Method audit dùng `Propagation.MANDATORY`"
+    answer: [C]
+    explanation: |
+      `REQUIRES_NEW` tạm dừng transaction hiện tại và mở một transaction **độc lập** với connection riêng; nó commit riêng nên không bị ảnh hưởng khi transaction ngoài rollback. Phải gọi qua proxy (bean khác), nếu không self-invocation làm annotation mất tác dụng. `REQUIRED` tham gia transaction ngoài nên bị rollback cùng.
+    article: art-spring-transactional
+
+  - id: qz-spring-32
+    type: single
+    subtopic: "Transaction"
+    level: advanced
+    tags: [rollback, checked-exception, rollbackfor]
+    question: |
+      Method `@Transactional` ném `IOException` (checked exception) và không có cấu hình thêm. Điều gì xảy ra với transaction?
+    options:
+      - "Commit, vì mặc định chỉ `RuntimeException` và `Error` mới gây rollback"
+      - "Rollback vì mọi exception đều rollback"
+      - "Luôn bị treo"
+      - "Spring từ chối chạy method"
+    answer: [A]
+    explanation: |
+      Quy tắc mặc định theo truyền thống EJB: rollback với **unchecked** (`RuntimeException`, `Error`), còn **checked exception coi là tình huống nghiệp vụ nên commit**. Muốn rollback cho checked exception phải khai báo `@Transactional(rollbackFor = IOException.class)` (hoặc `Exception.class`). Đây là nguồn gây dữ liệu nửa vời kinh điển.
+    article: art-spring-transactional
+
+  - id: qz-spring-33
+    type: multiple
+    subtopic: "Transaction"
+    level: advanced
+    tags: [transactional, kafka, outbox, connection-pool]
+    question: |
+      Gọi HTTP hoặc gửi message Kafka **bên trong** method `@Transactional` gây ra những vấn đề nào? (Chọn tất cả đáp án đúng)
+    options:
+      - "Message đã gửi nhưng transaction sau đó rollback, dẫn tới dữ liệu và sự kiện không khớp"
+      - "Transaction giữ connection database trong suốt lúc chờ lời gọi chậm, có thể làm cạn connection pool"
+      - "Outbox pattern hoặc `@TransactionalEventListener(phase = AFTER_COMMIT)` là cách tách đúng"
+      - "Spring tự hoãn việc gửi message tới sau khi commit nên không có vấn đề gì"
+    answer: [A, B, C]
+    explanation: |
+      Không có giao dịch phân tán giữa database và Kafka/HTTP: gửi trước commit thì rollback không thu hồi được; gửi sau commit thì có thể mất nếu ứng dụng chết. Giữ connection khi chờ I/O ngoài còn làm pool cạn. Giải pháp: **outbox** (ghi sự kiện cùng transaction rồi một tiến trình khác phát đi) hoặc phát sự kiện sau commit với cơ chế thử lại.
+    article: art-spring-transactional
+
+  - id: qz-spring-34
+    type: single
+    subtopic: "Data JPA"
+    level: advanced
+    tags: [lazyinitializationexception, entitygraph, fetch-join, dto]
+    question: |
+      Gặp `LazyInitializationException` khi serialize entity ra JSON. Cách khắc phục đúng đắn nhất?
+    options:
+      - "Chuyển mọi quan hệ sang `FetchType.EAGER`"
+      - "Bắt `LazyInitializationException` rồi trả `null`"
+      - "Bật `spring.jpa.open-in-view=true` để che lỗi"
+      - "Tải sẵn dữ liệu cần dùng trong tầng service (JOIN FETCH, `@EntityGraph` hoặc DTO projection) và trả DTO thay vì entity"
+    answer: [D]
+    explanation: |
+      Lỗi xảy ra vì truy cập quan hệ LAZY sau khi persistence context đã đóng. EAGER toàn cục kéo dữ liệu thừa và nhân vấn đề N+1 lên mọi truy vấn; OSIV chỉ giấu vấn đề và giữ connection lâu. Cách bền vững: quyết định rõ cần dữ liệu gì cho từng use case, nạp trong transaction của service và trả **DTO**, không lộ entity ra tầng web.
+    article: art-spring-data-jpa-performance
+
+  - id: qz-spring-35
+    type: single
+    subtopic: "Data JPA"
+    level: advanced
+    tags: [pagination, join-fetch, hhh90003004, in-memory]
+    question: |
+      Dùng `JOIN FETCH` một collection kết hợp `Pageable` trong JPQL, Hibernate in cảnh báo `firstResult/maxResults specified with collection fetch; applying in memory`. Điều đó nghĩa là gì?
+    options:
+      - "Phân trang được thực hiện hiệu quả ở database"
+      - "Hibernate tải toàn bộ kết quả lên bộ nhớ rồi mới cắt trang ở ứng dụng, rất nguy hiểm với dữ liệu lớn"
+      - "Hibernate bỏ qua `JOIN FETCH`"
+      - "Truy vấn được cache vĩnh viễn"
+    answer: [B]
+    explanation: |
+      Join với collection làm số dòng kết quả nhiều hơn số entity, nên `LIMIT` ở SQL sẽ cắt sai. Hibernate chọn cách an toàn là tải **toàn bộ** rồi phân trang trong bộ nhớ, dễ gây `OutOfMemoryError`. Cách đúng: truy vấn 1 phân trang lấy id, truy vấn 2 `JOIN FETCH` theo danh sách id; hoặc dùng `@BatchSize`/`@EntityGraph` ở truy vấn không phân trang.
+    article: art-spring-data-jpa-performance
+
+  - id: qz-spring-36
+    type: single
+    subtopic: "Data JPA"
+    level: advanced
+    tags: [osiv, open-in-view, connection-pool]
+    question: |
+      Vì sao nên tắt Open Session In View (`spring.jpa.open-in-view=false`) ở service chịu tải cao?
+    options:
+      - "Vì OSIV làm Hibernate không thể lazy load"
+      - "Vì OSIV chỉ hoạt động với MySQL"
+      - "Vì OSIV giữ connection database suốt request (kể cả lúc render JSON) và cho phép lazy load ngầm ở tầng web, che giấu N+1"
+      - "Vì OSIV bị loại bỏ khỏi Spring Boot 3"
+    answer: [C]
+    explanation: |
+      Boot bật OSIV mặc định để lazy loading hoạt động trong controller. Cái giá: `EntityManager` (và thường cả connection) được giữ tới khi response được ghi xong, làm pool cạn nhanh dưới tải; các truy vấn phát sinh ngầm ở tầng web khó kiểm soát. Tắt OSIV buộc nạp đủ dữ liệu trong service và trả DTO.
+    article: art-spring-data-jpa-performance
+
+  - id: qz-spring-37
+    type: multiple
+    subtopic: "Spring MVC"
+    level: advanced
+    tags: [virtual-threads, webflux, hikaricp, concurrency]
+    question: |
+      Phát biểu nào sau đây về chọn mô hình đồng thời (MVC, WebFlux, virtual thread) là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Bật virtual thread làm HikariCP tự tăng kích thước pool"
+      - "Spring Boot 3.2+ bật virtual thread cho code MVC blocking bằng `spring.threads.virtual.enabled=true`"
+      - "Với virtual thread, connection pool database vẫn là giới hạn đồng thời thực tế của truy vấn"
+      - "Gọi JDBC blocking trong event loop của WebFlux có thể làm nghẽn cả ứng dụng"
+    answer: [B, C, D]
+    explanation: |
+      Virtual thread cho phép giữ nguyên mô hình MVC blocking mà vẫn mở rộng khi chờ I/O. Nhưng tài nguyên hạ nguồn (pool connection, database) vẫn hữu hạn, nên nút cổ chai chuyển sang đó. WebFlux đòi hỏi toàn bộ chuỗi không chặn (hoặc đẩy việc blocking sang scheduler riêng); gọi JDBC trong event loop làm cạn vài thread dành cho xử lý mọi request.
+    article: art-spring-concurrency-models
+
+  - id: qz-spring-38
+    type: multiple
+    subtopic: "Spring MVC"
+    level: advanced
+    tags: [async, enableasync, completablefuture, exception]
+    question: |
+      Phát biểu nào sau đây về `@Async` là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Gọi method `@Async` bằng `this.method()` trong cùng lớp vẫn chạy bất đồng bộ"
+      - "Phải bật `@EnableAsync` thì `@Async` mới có tác dụng"
+      - "Method trả `CompletableFuture` cho phép caller nhận kết quả hoặc exception"
+      - "Method `@Async` trả `void` ném exception thì caller không nhận được, exception chỉ được xử lý bởi `AsyncUncaughtExceptionHandler`"
+    answer: [B, C, D]
+    explanation: |
+      `@Async` cũng dựa trên proxy nên self-invocation không có tác dụng. Cần `@EnableAsync`. Với kiểu trả về `void`, exception xảy ra ở thread khác nên caller không thấy, mặc định chỉ được ghi log; trả `CompletableFuture` giúp truyền kết quả hoặc lỗi về. Nên cấu hình executor riêng có giới hạn queue thay vì dùng mặc định.
+    article: art-spring-concurrency-models
+
+  - id: qz-spring-39
+    type: single
+    subtopic: "Spring Boot"
+    level: advanced
+    tags: [hikaricp, connection-pool, max-connections]
+    question: |
+      Mỗi pod cấu hình `maximum-pool-size=50`, chạy 20 pod, PostgreSQL có `max_connections=500`. Rủi ro chính là gì?
+    options:
+      - "Tổng tối đa 20 × 50 = 1.000 connection vượt giới hạn của database; lúc scale hoặc deploy nhiều pod không lấy được connection"
+      - "Không có rủi ro vì pool chỉ mở connection khi cần"
+      - "Pool sẽ tự giảm kích thước xuống 25 để khớp"
+      - "Database tự tăng `max_connections`"
+    answer: [A]
+    explanation: |
+      Pool là giới hạn **mỗi pod**; tổng phải tính theo số pod nhân kích thước pool (kể cả lúc rolling update có thêm pod). Con số lớn không làm nhanh hơn: database thường tối ưu với số connection nhỏ. Hãy giữ pool nhỏ (thường 10 đến 20 mỗi pod là đủ), tính tổng theo số pod, dùng proxy kết nối (PgBouncer) nếu cần, và đặt ngân sách kết nối cho toàn hệ thống.
+    article: art-spring-boot-production
+
+  - id: qz-spring-40
+    type: single
+    subtopic: "Spring Boot"
+    level: advanced
+    tags: [hikaricp, leak-detection, metrics, troubleshooting]
+    question: |
+      Dưới tải cao xuất hiện `Connection is not available, request timed out after 30000ms`. Bước điều tra hợp lý nhất?
+    options:
+      - "Tăng `connectionTimeout` lên vài phút"
+      - "Khởi động lại ứng dụng mỗi giờ"
+      - "Tăng `maximum-pool-size` lên 500"
+      - "Xem metric pool (active, pending) và bật `leakDetectionThreshold` để tìm code giữ connection quá lâu"
+    answer: [D]
+    explanation: |
+      Triệu chứng này cho thấy mọi connection đang bận; nguyên nhân thường là transaction dài, gọi I/O ngoài trong transaction, hoặc rò rỉ connection, không phải pool nhỏ. Metric `hikaricp.connections.active/pending/usage` cho thấy quy mô, còn `leakDetectionThreshold` in stack trace nơi mượn connection quá lâu. Tăng timeout hay kích thước pool chỉ làm trễ sự cố hoặc dồn tải lên database.
+    article: art-spring-boot-production
+
+  - id: qz-spring-41
+    type: multiple
+    subtopic: "Spring Boot"
+    level: advanced
+    tags: [actuator, health-probes, prometheus, security]
+    question: |
+      Phát biểu nào sau đây về Actuator khi vận hành production là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Actuator có nhóm health riêng cho liveness và readiness probe dùng với Kubernetes"
+      - "Nên mở toàn bộ endpoint bằng `management.endpoints.web.exposure.include=*` ra internet công khai"
+      - "Có thể xuất metric Micrometer cho Prometheus bằng registry Prometheus"
+      - "Các endpoint Actuator không chứa thông tin nhạy cảm nên không cần bảo vệ"
+    answer: [A, C]
+    explanation: |
+      Boot hỗ trợ `/actuator/health/liveness` và `/readiness`, cùng Micrometer với registry Prometheus. Nhưng endpoint như `env`, `heapdump`, `threaddump` chứa thông tin nhạy cảm: chỉ expose những endpoint cần dùng, đặt trên cổng quản lý nội bộ hoặc có xác thực, không công khai ra internet.
+    article: art-spring-boot-production
+
+  - id: qz-spring-42
+    type: single
+    subtopic: "Spring Boot"
+    level: advanced
+    tags: [lazy-initialization, startup, trade-off]
+    question: |
+      Bật `spring.main.lazy-initialization=true` để giảm thời gian khởi động có đánh đổi gì?
+    options:
+      - "Không có đánh đổi nào"
+      - "Bean chỉ được tạo khi cần lần đầu nên request đầu tiên chậm hơn và lỗi cấu hình bean bị phát hiện muộn, không còn fail-fast lúc khởi động"
+      - "Tất cả bean thành prototype"
+      - "Ứng dụng không thể dùng `@Autowired`"
+    answer: [B]
+    explanation: |
+      Lazy initialization hoãn tạo bean tới lần dùng đầu: giảm thời gian khởi động và bộ nhớ ban đầu, nhưng độ trễ chuyển sang request đầu tiên (xấu khi readiness báo sẵn sàng sớm) và các lỗi cấu hình chỉ lộ ra lúc chạy. Thường dùng cho môi trường dev, hoặc kết hợp với warm-up trước khi nhận traffic.
+    article: art-spring-boot-production
+
+  # ======================================================= CHUYÊN GIA (8)
+  - id: qz-spring-43
+    type: single
+    subtopic: "Transaction"
+    level: expert
+    tags: [requires-new, connection-pool, deadlock, starvation]
+    question: |
+      HikariCP `maximum-pool-size=10`. Method ngoài mở transaction `REQUIRED` rồi gọi method trong `REQUIRES_NEW` (qua bean khác). 10 request đồng thời chạy luồng này. Điều gì có thể xảy ra?
+    options:
+      - "Mọi request chạy bình thường vì connection được dùng chung"
+      - "Spring tự dùng lại connection của transaction ngoài"
+      - "Mỗi request giữ 1 connection cho transaction ngoài và chờ thêm 1 connection cho transaction trong: cả 10 cùng chờ nhau, pool cạn và treo tới khi timeout"
+      - "Chỉ request đầu tiên thành công"
+    answer: [C]
+    explanation: |
+      `REQUIRES_NEW` cần connection **thứ hai** trong khi connection đầu vẫn bị giữ. Khi số request đồng thời bằng kích thước pool, tất cả giữ connection ngoài và chờ connection trong, tạo deadlock tài nguyên (starvation) tới khi `connectionTimeout`. Cách tránh: pool lớn hơn số luồng đồng thời lồng nhau, hạn chế `REQUIRES_NEW`, hoặc thiết kế lại để không lồng.
+    article: art-spring-transactional
+
+  - id: qz-spring-44
+    type: single
+    subtopic: "Transaction"
+    level: expert
+    tags: [transactionaleventlistener, after-commit, fallbackexecution]
+    question: |
+      `@TransactionalEventListener` (mặc định phase `AFTER_COMMIT`) nhận sự kiện được publish ở một method **không** chạy trong transaction nào. Chuyện gì xảy ra?
+    options:
+      - "Sự kiện bị bỏ qua, trừ khi đặt `fallbackExecution = true`"
+      - "Listener vẫn chạy ngay lập tức"
+      - "Spring ném `IllegalStateException`"
+      - "Spring tự mở transaction mới để chạy listener"
+    answer: [A]
+    explanation: |
+      Listener giao dịch gắn với synchronization của transaction đang hoạt động; không có transaction thì không có "sau commit" để chờ, nên mặc định sự kiện **bị loại âm thầm**. Muốn xử lý trong trường hợp đó, đặt `fallbackExecution = true`. Và listener `AFTER_COMMIT` chạy khi transaction đã đóng, muốn ghi database trong nó phải mở transaction mới (`REQUIRES_NEW`).
+    article: art-spring-transactional
+
+  - id: qz-spring-45
+    type: multiple
+    subtopic: "Data JPA"
+    level: expert
+    tags: [hibernate, batch-insert, identity, sequence]
+    question: |
+      Cần insert hàng chục nghìn entity nhanh bằng JDBC batch với Hibernate. Phát biểu nào sau đây là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Dùng `SEQUENCE` với `allocationSize` phù hợp cho phép gộp batch insert"
+      - "`GenerationType.IDENTITY` khiến Hibernate không gộp batch insert vì cần lấy id ngay sau mỗi insert"
+      - "Batch insert hoạt động tự động với cấu hình mặc định mà không cần chỉnh gì"
+      - "Cần đặt `hibernate.jdbc.batch_size` lớn hơn 1"
+    answer: [A, B, D]
+    explanation: |
+      Mặc định Hibernate gửi từng `INSERT` riêng. Để gộp batch phải đặt `hibernate.jdbc.batch_size` (và thường kèm `order_inserts`), đồng thời tránh `IDENTITY` (id chỉ biết sau khi insert) bằng sequence với `allocationSize` để nhận trước id theo lô. Với MySQL cần thêm tham số driver `rewriteBatchedStatements=true`. Với lượng rất lớn nên `flush`/`clear` theo lô để persistence context không phình.
+    article: art-spring-data-jpa-performance
+
+  - id: qz-spring-46
+    type: single
+    subtopic: "Spring Boot"
+    level: expert
+    tags: [startup, bufferingapplicationstartup, actuator, performance]
+    question: |
+      Service khởi động mất 60 giây. Cách chính xác để biết bean hay giai đoạn nào tốn thời gian?
+    options:
+      - "Đoán và tăng `Xmx`"
+      - "Xoá toàn bộ `@Component`"
+      - "Tắt Actuator"
+      - "Dùng `BufferingApplicationStartup` và đọc endpoint Actuator `startup` để xem thời gian từng bước khởi động"
+    answer: [D]
+    explanation: |
+      Từ Boot 2.4, `ApplicationStartup` ghi lại các sự kiện khởi động (tạo bean, scan, auto-config) cùng thời lượng; với `BufferingApplicationStartup`, endpoint `/actuator/startup` hiển thị chúng để lọc ra bước chậm (kết nối database, scan classpath lớn, bean khởi tạo nặng). Sau khi xác định, mới tối ưu: lazy init chọn lọc, CDS/AOT, bớt auto-configuration thừa.
+    article: art-spring-boot-production
+
+  - id: qz-spring-47
+    type: single
+    subtopic: "IoC/DI"
+    level: expert
+    tags: [circular-dependency, beancurrentlyincreationexception, design]
+    question: |
+      Hai bean `A` và `B` inject lẫn nhau qua constructor. Với Spring Boot 3 mặc định, điều gì xảy ra?
+    options:
+      - "Ứng dụng chạy bình thường vì bean là singleton"
+      - "Khởi động thất bại với `BeanCurrentlyInCreationException` (vòng phụ thuộc); cần thiết kế lại để phá vòng"
+      - "Spring tự tạo proxy lazy để phá vòng"
+      - "Chỉ in cảnh báo rồi tiếp tục"
+    answer: [B]
+    explanation: |
+      Với constructor injection không thể tạo `A` khi cần `B` mà `B` lại cần `A`. Từ Boot 2.6, `spring.main.allow-circular-references` mặc định `false` nên cả vòng qua setter/field cũng bị cấm. Phá vòng bằng cách tách trách nhiệm ra bean thứ ba, dùng sự kiện, hoặc đảo hướng phụ thuộc; `@Lazy` hay bật cờ cho phép chỉ là cách chữa tạm.
+    article: art-spring-ioc-di
+
+  - id: qz-spring-48
+    type: multiple
+    subtopic: "AOP"
+    level: expert
+    tags: [aop, order, transactional, retry]
+    question: |
+      Một aspect tự viết (ví dụ retry) cùng áp dụng với `@Transactional`. Phát biểu nào sau đây về thứ tự aspect là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Nếu retry nằm bên trong transaction, các lần thử lại có thể chạy trong một transaction đã bị đánh dấu rollback-only nên không có ý nghĩa"
+      - "Thứ tự các aspect không ảnh hưởng gì tới hành vi"
+      - "Nếu aspect retry bọc ngoài transaction, mỗi lần thử mở một transaction mới"
+      - "Giá trị `@Order` nhỏ hơn nghĩa là precedence cao hơn, advice chạy ở lớp ngoài cùng"
+    answer: [A, C, D]
+    explanation: |
+      Các advice lồng nhau theo `@Order`: **giá trị nhỏ chạy ngoài cùng**. Với retry, vị trí so với transaction quyết định hành vi: retry bọc ngoài thì mỗi lần thử có transaction sạch (đúng ý), retry bên trong thì sau lỗi runtime transaction đã bị đánh dấu rollback-only, thử lại trong đó vô nghĩa. Đặt `@Order` tường minh cho aspect tuỳ biến thay vì phụ thuộc thứ tự mặc định.
+    article: art-spring-aop-proxy
+
+  - id: qz-spring-49
+    type: single
+    subtopic: "Spring MVC"
+    level: expert
+    tags: [async, mdc, securitycontext, taskdecorator, context-propagation]
+    question: |
+      Khi chuyển việc sang `@Async`, trace id (MDC) và `SecurityContext` của request bị mất ở thread mới. Cách xử lý chuẩn?
+    options:
+      - "Bỏ `@Async` và chạy mọi thứ đồng bộ"
+      - "Lưu chúng vào biến `static`"
+      - "Cấu hình executor với `TaskDecorator` (hoặc cơ chế context propagation) sao chép MDC và `SecurityContext` sang thread chạy tác vụ rồi dọn sau khi xong"
+      - "Tăng kích thước thread pool"
+    answer: [C]
+    explanation: |
+      `ThreadLocal` (MDC, `SecurityContextHolder`) không tự truyền qua thread khác. `TaskDecorator` bọc `Runnable` để chụp ngữ cảnh ở thread gọi, thiết lập ở thread chạy và **dọn lại** sau cùng (tránh rò rỉ sang tác vụ sau trong pool); Spring Security có sẵn `DelegatingSecurityContextAsyncTaskExecutor`, và Micrometer context-propagation đóng gói việc này. Biến `static` gây lẫn dữ liệu giữa các request.
+    article: art-spring-concurrency-models
+
+  - id: qz-spring-50
+    type: single
+    subtopic: "Spring Boot"
+    level: expert
+    tags: [hikaricp, maxlifetime, keepalive, firewall]
+    question: |
+      Firewall hoặc proxy giữa ứng dụng và database cắt kết nối rảnh sau 10 phút; pool lâu ngày gặp lỗi kết nối chết (`Connection reset`). Cấu hình hợp lý?
+    options:
+      - "Đặt `maxLifetime` nhỏ hơn 10 phút (có chênh lệch an toàn) và/hoặc bật `keepaliveTime` để pool thay hoặc giữ connection trước khi hạ tầng cắt"
+      - "Đặt `maxLifetime` bằng hoặc lớn hơn 10 phút"
+      - "Tăng `connectionTimeout` lên rất cao"
+      - "Tắt pool và mở connection mới mỗi request"
+    answer: [A]
+    explanation: |
+      Nếu hạ tầng cắt connection rảnh trước khi pool thay, ứng dụng sẽ mượn phải connection đã chết. Nguyên tắc: `maxLifetime` ngắn hơn mọi timeout rảnh của database, proxy (PgBouncer), firewall, tải cân bằng, thường ít nhất vài chục giây đến vài phút; `keepaliveTime` gửi lệnh kiểm tra định kỳ để giữ connection sống. Tăng `connectionTimeout` không sửa gì, còn mở connection mới mỗi request rất tốn kém.
+    article: art-spring-boot-production

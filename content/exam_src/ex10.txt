@@ -1,0 +1,47 @@
+spring|basic|s|1|Annotation nào đánh dấu lớp là controller trả dữ liệu REST?|`@RestController`|`@Entity`|`@Service`|`@Table`|`@RestController` kết hợp `@Controller` và `@ResponseBody`.
+kafka|basic|s|1|Partition trong Kafka đảm bảo thứ tự ở phạm vi nào?|Trong cùng một partition|Toàn topic|Toàn cụm|Giữa mọi consumer|Thứ tự chỉ đảm bảo trong từng partition.
+java|intermediate|s|0|`Collections.unmodifiableList` khác `List.of` thế nào?|Chỉ là khung nhìn không sửa được, danh sách gốc vẫn có thể đổi|Giống hệt|Nó sao chép sâu|Nó mã hoá|`List.of` bất biến thật sự.
+java|intermediate|s|0|`switch` expression (Java 14+) có ưu điểm gì?|Trả về giá trị và không cần `break`|Chậm hơn|Không dùng enum|Chỉ cho chuỗi|Cú pháp `->` gọn và an toàn.
+java|advanced|s|0|Tại sao `String` là bất biến giúp ích?|An toàn luồng, cache hash và dùng làm khoá map|Tăng RAM|Chậm hơn|Không lợi|Cho phép chia sẻ an toàn.
+java|advanced|s|0|Mô hình bộ nhớ Java và `final` field có đảm bảo gì?|Hiển thị đúng sau khi xây dựng xong nếu không thoát `this`|Không gì|Chỉ cho static|Tắt GC|An toàn khởi tạo cho đối tượng bất biến.
+java|advanced|m2|0|Chọn các thực hành tốt khi dùng `ExecutorService`.|Đặt tên luồng và giới hạn kích thước hàng đợi|Gọi `shutdown()` khi không còn dùng|Tạo pool mới cho mỗi request|Bỏ qua ngoại lệ trong tác vụ|Quản lý vòng đời và tài nguyên.
+spring|intermediate|s|0|`@Autowired` trên constructor có bắt buộc từ Spring 4.3?|Không bắt buộc nếu chỉ có một constructor|Luôn bắt buộc|Không dùng được|Chỉ cho field|Spring tự tiêm.
+spring|intermediate|s|0|`@ExceptionHandler` dùng để làm gì?|Xử lý ngoại lệ cụ thể trong controller|Tạo bean|Cấu hình|Lập lịch|Có thể đặt trong advice.
+spring|advanced|s|0|Thứ tự `@Transactional` và `@Async` cùng trên một phương thức gây gì?|Transaction không chuyển sang luồng mới|Hoạt động bình thường|Tăng tốc|Lỗi biên dịch|Ngữ cảnh giao dịch gắn với luồng.
+spring|advanced|s|0|Spring Boot starter là gì?|Tập phụ thuộc gom sẵn cho một chức năng|Một lớp|Một test|Một CSDL|Ví dụ `spring-boot-starter-web`.
+database|intermediate|s|0|`COUNT(*)` khác `COUNT(cột)` thế nào?|`COUNT(cột)` bỏ qua NULL|Giống nhau|`COUNT(*)` bỏ qua NULL|`COUNT(cột)` đếm dòng|`COUNT(*)` đếm mọi dòng.
+database|advanced|s|0|Lợi ích của prepared statement ngoài bảo mật?|Tái sử dụng kế hoạch thực thi|Mã hoá|Nén|Giảm đĩa|Giảm phân tích cú pháp lặp.
+database|advanced|s|0|Vì sao nên tránh giao dịch dài?|Giữ khoá và phiên bản lâu gây chặn và phình|Quá nhanh|Mã hoá|Giảm RAM|Chia nhỏ thao tác.
+database|advanced|s|0|Gap lock trong InnoDB dùng để làm gì?|Ngăn chèn vào khoảng, giảm phantom|Tăng tốc|Mã hoá|Tạo index|Ở mức `REPEATABLE READ`.
+redis|intermediate|s|0|`ZADD` làm gì?|Thêm phần tử kèm điểm vào sorted set|Thêm vào list|Xoá khoá|Đặt TTL|Cập nhật nếu đã tồn tại.
+redis|advanced|s|0|Tại sao dùng khoá có tiền tố theo miền (namespace)?|Dễ quản lý, tránh va chạm và xoá theo nhóm|Tăng tốc|Mã hoá|Giảm RAM|Ví dụ `user:42:profile`.
+redis|advanced|s|0|Chiến lược cache "refresh-ahead" làm gì?|Làm mới trước khi hết hạn|Xoá sớm|Tắt cache|Ghi hai lần|Giảm miss do hết hạn.
+redis|advanced|m2|0|Chọn các lý do nên dùng Redis Cluster.|Mở rộng dung lượng bằng phân mảnh|Tăng sẵn sàng bằng replica|Thay thế giao dịch nhiều khoá tuỳ ý|Loại bỏ nhu cầu hash tag|Cluster phân slot; giao dịch đa khoá bị hạn chế.
+kafka|intermediate|s|0|`linger.ms` ảnh hưởng gì?|Thời gian producer chờ gom batch|Retention|Số partition|Mã hoá|Đổi độ trễ lấy thông lượng.
+kafka|advanced|s|0|Vì sao message lớn nên được tránh trong Kafka?|Ảnh hưởng thông lượng và bộ nhớ|Quá nhanh|Bị cấm|Mã hoá|Lưu tệp lớn ở nơi khác, gửi tham chiếu.
+kafka|advanced|s|0|Consumer static membership giúp gì?|Giảm rebalance khi khởi động lại ngắn|Tăng tốc ghi|Mã hoá|Giảm đĩa|Dùng `group.instance.id`.
+kafka|advanced|s|0|Mirror giữa các cụm Kafka thường dùng công cụ nào?|MirrorMaker|Spring|Docker|Git|Sao chép topic liên cụm.
+security|intermediate|s|0|Vì sao dùng HTTPS cho cả nội bộ?|Ngăn nghe lén và giả mạo trong mạng|Tăng tốc|Giảm RAM|Không cần|Zero trust.
+security|advanced|s|0|Tấn công replay là gì?|Gửi lại yêu cầu hợp lệ đã bắt được|Phá mật khẩu|Chèn SQL|XSS|Dùng nonce và thời hạn để chống.
+security|advanced|s|0|RBAC khác ABAC thế nào?|RBAC theo vai trò, ABAC theo thuộc tính ngữ cảnh|Giống nhau|ABAC theo vai trò|RBAC theo thuộc tính|ABAC linh hoạt hơn.
+security|advanced|m2|0|Chọn các biện pháp bảo vệ API công khai.|Xác thực và phân quyền|Giới hạn tốc độ|Trả stack trace chi tiết cho client|Bỏ qua kiểm tra đầu vào|Che lỗi nội bộ và kiểm tra đầu vào.
+system-design|basic|s|0|Microservice khác monolith thế nào?|Chia thành dịch vụ nhỏ triển khai độc lập|Một khối duy nhất|Không dùng mạng|Chỉ một DB|Đổi độ phức tạp vận hành lấy linh hoạt.
+system-design|intermediate|s|0|Vì sao cần distributed tracing?|Theo dõi một request qua nhiều dịch vụ|Mã hoá|Sao lưu|Nén|Phát hiện nghẽn cổ chai.
+system-design|advanced|s|0|Chiến lược cache invalidation khó vì sao?|Phải giữ dữ liệu cache nhất quán với nguồn|Quá nhanh|Bị cấm|Mã hoá|Nổi tiếng là bài toán khó.
+system-design|advanced|s|0|Tại sao cần idempotency key cho thanh toán?|Tránh trừ tiền hai lần khi client gửi lại|Tăng tốc|Mã hoá|Giảm RAM|Server nhận biết yêu cầu trùng.
+design-pattern|intermediate|s|0|Mẫu Singleton dễ gây vấn đề gì trong kiểm thử?|Trạng thái toàn cục khó cô lập|Quá nhanh|Mã hoá|Không|Ưu tiên DI scope singleton.
+design-pattern|advanced|s|0|Mẫu Strategy kết hợp Spring thường thể hiện bằng cách nào?|Nhiều bean cùng interface và chọn theo khoá|Một bean|Tệp XML|Biến static|Inject `Map<String, Strategy>`.
+solid-clean|intermediate|s|0|Vì sao hạn chế tham số của hàm?|Dễ đọc, dễ kiểm thử|Chậm hơn|Không lợi|Cấm|Gom thành đối tượng khi quá nhiều.
+solid-clean|advanced|s|0|Aggregate trong DDD là gì?|Cụm đối tượng được xem là một đơn vị nhất quán|Một bảng|Một API|Một cache|Truy cập qua aggregate root.
+elasticsearch|intermediate|s|0|Highlighting dùng để làm gì?|Làm nổi bật đoạn khớp trong kết quả|Sắp xếp|Xoá|Sao lưu|Hiển thị đoạn trích.
+elasticsearch|advanced|s|0|Vì sao cần ILM (index lifecycle management)?|Tự động chuyển và xoá index theo vòng đời|Mã hoá|Tăng tốc|Giảm node|Hot-warm-cold.
+elasticsearch|advanced|s|0|Phân tích tiếng Việt cần lưu ý gì?|Bỏ dấu hoặc dùng bộ tách từ phù hợp|Không cần|Chỉ tiếng Anh|Mã hoá|Ảnh hưởng chất lượng tìm kiếm.
+aws|intermediate|s|0|Elastic IP dùng để làm gì?|Địa chỉ IP tĩnh công khai gắn vào tài nguyên|Mã hoá|DNS|Hàng đợi|Giữ địa chỉ khi khởi động lại.
+aws|advanced|s|0|Step Functions dùng để làm gì?|Điều phối quy trình nhiều bước|Lưu tệp|DNS|Mã hoá|Máy trạng thái trực quan.
+aws|advanced|s|0|Vì sao dùng Parameter Store hoặc Secrets Manager?|Quản lý cấu hình và bí mật tập trung|Tăng tốc|Nén|Giảm RAM|Không đặt bí mật trong mã.
+devops|intermediate|s|0|Sidecar container là gì?|Container phụ chạy cùng Pod hỗ trợ container chính|Một node|Một cluster|Một image|Ví dụ proxy hoặc log shipper.
+devops|advanced|s|0|Error budget dùng để làm gì?|Cân bằng giữa độ tin cậy và tốc độ phát hành|Mã hoá|Tính chi phí|Giảm RAM|Dựa trên SLO.
+ai|basic|s|0|Mô hình sinh (generative) tạo ra gì?|Nội dung mới như văn bản hoặc ảnh|Chỉ phân loại|Chỉ lưu|Chỉ nén|LLM là mô hình sinh văn bản.
+ai|advanced|s|0|MCP (Model Context Protocol) nhằm mục đích gì?|Chuẩn hoá cách mô hình kết nối công cụ và dữ liệu|Nén|Mã hoá|Huấn luyện|Giao thức mở cho tích hợp.
+ai|advanced|m2|0|Chọn các lợi ích của MCP khi xây agent.|Chuẩn hoá kết nối tới công cụ và dữ liệu|Dễ thay thế hoặc thêm công cụ không sửa mô hình|Loại bỏ hoàn toàn nhu cầu bảo mật|Giúp mô hình tự huấn luyện|Giao thức chung giảm tích hợp riêng lẻ.
+system-design|advanced|m2|0|Chọn các lợi ích của kiến trúc hướng sự kiện.|Giảm ghép nối giữa dịch vụ|Dễ mở rộng thêm bên tiêu thụ|Luôn đảm bảo nhất quán tức thì|Không cần giám sát|Bất đồng bộ tách rời nhưng thường là nhất quán cuối cùng.

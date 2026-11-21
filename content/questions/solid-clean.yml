@@ -1,0 +1,1203 @@
+topic: solid-clean
+questions:
+  - id: q-solid-clean-01
+    title: "Giải thích 5 nguyên lý SOLID, mỗi nguyên lý kèm một ví dụ Java ngắn."
+    subtopic: "SOLID"
+    level: basic
+    frequent: true
+    tags: [solid, srp, ocp, lsp, isp, dip]
+    estimatedSeconds: 240
+    article: art-solid-srp-ocp
+    short: |
+      **S**RP: một lớp một lý do để thay đổi. **O**CP: mở để mở rộng, đóng để sửa đổi. **L**SP: lớp con thay được lớp cha mà không phá hành vi. **I**SP: nhiều interface nhỏ thay vì một interface béo. **D**IP: phụ thuộc vào abstraction, không phụ thuộc vào chi tiết cụ thể.
+    detail: |
+      - **SRP:** `OrderService` vừa tính giá, vừa gửi email, vừa ghi DB là vi phạm. Tách `PricingService`, `Notifier`, `OrderRepository`. "Một lý do để thay đổi" nghĩa là một **tác nhân** (stakeholder) yêu cầu thay đổi, không phải "chỉ một phương thức".
+      - **OCP:** thêm loại giảm giá mới bằng cách thêm một lớp `DiscountPolicy` mới, không sửa khối `switch` cũ. Thường đạt được bằng đa hình hoặc Strategy.
+      - **LSP:** nơi nhận `Bird` phải chạy đúng với mọi lớp con; `Penguin.fly()` ném exception là vi phạm.
+      - **ISP:** client chỉ cần đọc thì không bị buộc phụ thuộc `Repository` có cả `delete`, `bulkUpdate`. Tách `ReadRepository` và `WriteRepository`.
+      - **DIP:** `OrderService` phụ thuộc interface `PaymentGateway`, không phụ thuộc trực tiếp `StripeClient`. Thực thể cấp cao không bị ràng buộc bởi chi tiết cấp thấp.
+
+      **Lưu ý cấp Senior:** SOLID là hướng dẫn, không phải luật; áp dụng máy móc sinh ra quá nhiều lớp. Nên dùng khi thấy **đau thật** (thay đổi lan rộng, khó test).
+    code:
+      language: java
+      text: |
+        // OCP + DIP: thêm chính sách mới không sửa OrderService
+        interface DiscountPolicy { long apply(Order o); }
+
+        class OrderService {
+            private final List<DiscountPolicy> policies;
+            OrderService(List<DiscountPolicy> policies) { this.policies = policies; }
+
+            long total(Order o) {
+                long discount = policies.stream().mapToLong(p -> p.apply(o)).sum();
+                return o.subtotal() - discount;
+            }
+        }
+    followups:
+      - "Cho ví dụ một đoạn code vi phạm SRP trong dự án thực tế và bạn tách ra thế nào."
+      - "OCP thường đạt bằng pattern nào?"
+      - "Khi nào việc áp dụng SOLID trở thành over-engineering?"
+    pitfalls:
+      - "Học thuộc định nghĩa mà không cho được ví dụ."
+      - "Hiểu SRP là 'mỗi lớp chỉ có một phương thức'."
+      - "Tạo interface cho mọi lớp dù chỉ có một cài đặt duy nhất và không có nhu cầu thay đổi."
+
+  - id: q-solid-clean-02
+    title: "Dependency Inversion, Dependency Injection và IoC khác nhau thế nào?"
+    subtopic: "SOLID"
+    level: intermediate
+    frequent: true
+    tags: [dip, di, ioc, spring]
+    estimatedSeconds: 180
+    article: art-solid-dip-di-ioc
+    short: |
+      **DIP** là *nguyên lý thiết kế*: module cấp cao và cấp thấp cùng phụ thuộc vào abstraction, và abstraction thuộc về phía cấp cao. **DI** là *kỹ thuật*: đối tượng nhận phụ thuộc từ bên ngoài (constructor, setter). **IoC** là *nguyên tắc rộng hơn*: khung (container) điều khiển luồng và việc tạo đối tượng. DI là cách hiện thực IoC, giúp đạt DIP.
+    detail: |
+      **DIP:** thay vì `OrderService → MySqlOrderRepository`, ta có `OrderService → OrderRepository (interface)` và `MySqlOrderRepository` cài interface. Mũi tên phụ thuộc ở mã nguồn **đảo ngược** so với luồng điều khiển. Điểm tinh tế: interface nằm trong package của **domain/use case** (phía sở hữu), không đặt cạnh implementation.
+
+      **DI:** tạo phụ thuộc bên ngoài rồi tiêm vào. Constructor injection là lựa chọn mặc định: phụ thuộc bất biến, bắt buộc, dễ test (không cần Spring để tạo đối tượng).
+
+      **IoC:** "Hollywood principle: đừng gọi chúng tôi, chúng tôi sẽ gọi bạn". Container Spring tạo bean, nối phụ thuộc, quản lý vòng đời.
+
+      **Có thể có DI mà không có DIP:** tiêm một lớp cụ thể `StripeClient` vào `OrderService` vẫn là DI nhưng không đảo ngược phụ thuộc.
+
+      **Lợi ích:** test bằng fake/mock, thay đổi công nghệ ở rìa (đổi DB, đổi gateway) mà không đụng nghiệp vụ lõi.
+    code:
+      language: java
+      text: |
+        // Thuộc domain (nơi sở hữu abstraction)
+        public interface PaymentPort { Receipt charge(Money amount, String token); }
+
+        // Use case chỉ biết port
+        public class CheckoutUseCase {
+            private final PaymentPort payment;
+            public CheckoutUseCase(PaymentPort payment) { this.payment = payment; } // DI
+            public Receipt checkout(Cart c) { return payment.charge(c.total(), c.token()); }
+        }
+
+        // Adapter hạ tầng cài port
+        @Component
+        class StripePaymentAdapter implements PaymentPort { /* gọi Stripe SDK */ }
+    followups:
+      - "Vì sao ưu tiên constructor injection hơn field injection?"
+      - "Giải quyết phụ thuộc vòng (circular dependency) thế nào?"
+      - "Interface nên đặt ở package nào để DIP đúng nghĩa?"
+    pitfalls:
+      - "Coi DI và DIP là một."
+      - "Tiêm lớp cụ thể rồi gọi đó là DIP."
+      - "Field injection `@Autowired` khiến lớp khó test ngoài container."
+
+  - id: q-solid-clean-03
+    title: "Nguyên lý Liskov: cho ví dụ vi phạm LSP và cách phát hiện."
+    subtopic: "SOLID"
+    level: intermediate
+    frequent: false
+    tags: [lsp, inheritance, contracts, design-by-contract]
+    estimatedSeconds: 180
+    article: art-solid-lsp-isp
+    short: |
+      LSP: nơi nào dùng kiểu cha thì thay bằng kiểu con vẫn đúng. Vi phạm khi lớp con **làm yếu hậu điều kiện**, **tăng cường tiền điều kiện**, ném exception không có trong hợp đồng, hoặc đổi ngữ nghĩa. Ví dụ kinh điển: `Square extends Rectangle` làm hỏng giả định `setWidth` không đổi chiều cao. Phát hiện bằng **contract test** chạy chung cho mọi cài đặt.
+    detail: |
+      **Dấu hiệu vi phạm:**
+      - Lớp con ném `UnsupportedOperationException` cho phương thức của cha.
+      - Có `instanceof`/kiểm tra kiểu ở nơi dùng kiểu cha.
+      - Lớp con đòi tiền điều kiện chặt hơn (cha nhận số âm, con từ chối).
+      - Lớp con vô hiệu hóa hành vi cha (override rỗng).
+
+      **Ví dụ thực tế:** `Stack extends Vector` trong JDK cho phép chèn giữa chừng, phá khái niệm ngăn xếp. `Collections.unmodifiableList` trả `List` nhưng `add` ném exception: Javadoc ghi `add` là "optional operation" nên hợp đồng cho phép, nhưng lỗi chỉ lộ lúc chạy; đó là đánh đổi có chủ đích của JDK.
+
+      **Hướng khắc phục:**
+      - Ưu tiên **composition** hơn kế thừa.
+      - Tách interface theo năng lực (ISP): `Bird` và `FlyingBird`.
+      - Mô hình theo **hành vi**, không theo quan hệ "là một" trong đời thực.
+
+      **Kiểm thử:** viết bộ test trừu tượng cho interface (contract test), chạy lại với mọi implementation. Cách này cũng giữ cho các adapter (Postgres, in-memory fake) hành xử đồng nhất.
+    code:
+      language: java
+      text: |
+        class Rectangle {
+            protected int w, h;
+            void setWidth(int w)  { this.w = w; }
+            void setHeight(int h) { this.h = h; }
+            int area() { return w * h; }
+        }
+        class Square extends Rectangle {              // vi phạm LSP
+            @Override void setWidth(int w)  { this.w = this.h = w; }
+            @Override void setHeight(int h) { this.w = this.h = h; }
+        }
+        // Client giả định: setWidth(5); setHeight(4); area()==20  -> Square cho 16
+    followups:
+      - "Contract test cho một interface repository viết ra sao?"
+      - "Vì sao nên ưu tiên composition hơn inheritance?"
+      - "`UnsupportedOperationException` trong collection JDK có vi phạm LSP không?"
+    pitfalls:
+      - "Chỉ nêu Square/Rectangle mà không nói được dấu hiệu nhận biết."
+      - "Cho rằng 'là một' ngoài đời thì kế thừa là hợp lý."
+      - "Override rỗng hoặc ném exception để 'tắt' hành vi của lớp cha."
+
+  - id: q-solid-clean-04
+    title: "Hexagonal / Clean Architecture khác layered architecture thế nào? Khi nào đáng áp dụng?"
+    subtopic: "Clean Architecture"
+    level: advanced
+    frequent: true
+    tags: [hexagonal, clean-architecture, ports-adapters, layered]
+    estimatedSeconds: 240
+    article: art-hexagonal-architecture-spring
+    short: |
+      Layered truyền thống phụ thuộc theo chiều dọc `controller → service → repository → DB`, nên domain bị buộc vào hạ tầng. Hexagonal/Clean **đảo ngược**: domain và use case ở trung tâm, **không biết** framework hay DB; hạ tầng là *adapter* cắm vào qua *port* (interface) do domain định nghĩa. Mọi phụ thuộc trỏ **vào trong** (dependency rule).
+    detail: |
+      **Cấu trúc điển hình:**
+      - `domain`: entity, value object, quy tắc nghiệp vụ, không import Spring/JPA.
+      - `application`: use case (`PlaceOrderUseCase`), định nghĩa **port vào** (use case interface) và **port ra** (`OrderRepository`, `PaymentPort`).
+      - `adapter.in`: REST controller, consumer, scheduler gọi use case.
+      - `adapter.out`: JPA, Kafka producer, HTTP client cài các port ra.
+
+      **Lợi ích:** test nghiệp vụ nhanh không cần DB/Spring, thay công nghệ ở rìa, biên rõ ràng giúp dễ tách microservice, bảo vệ domain khỏi rò rỉ chi tiết kỹ thuật.
+
+      **Chi phí:** nhiều lớp/ánh xạ hơn (domain ↔ JPA entity ↔ DTO), boilerplate. Với CRUD đơn giản, layered gọn nhẹ là đủ.
+
+      **Khi áp dụng:** domain có quy tắc phức tạp và sống lâu, nhiều kênh vào/ra, cần test nghiệp vụ tách biệt. **Bảo vệ ranh giới** bằng ArchUnit để không ai import ngược.
+    code:
+      language: java
+      text: |
+        @AnalyzeClasses(packages = "com.acme.orders")
+        class ArchitectureTest {
+            @ArchTest
+            static final ArchRule domain_has_no_framework_deps =
+                noClasses().that().resideInAPackage("..domain..")
+                    .should().dependOnClassesThat()
+                    .resideInAnyPackage("org.springframework..", "jakarta.persistence..");
+        }
+    followups:
+      - "Port và adapter khác nhau thế nào? Cho ví dụ port vào và port ra."
+      - "Bạn xử lý ánh xạ domain ↔ JPA entity ↔ DTO ra sao để không quá rườm rà?"
+      - "Dự án CRUD đơn giản có nên dùng Hexagonal không?"
+    pitfalls:
+      - "Áp dụng cho mọi service dù domain mỏng, tạo ra boilerplate vô ích."
+      - "Domain vẫn import annotation JPA/Jackson nhưng gọi là Hexagonal."
+      - "Đặt interface repository ở package hạ tầng thay vì phía application/domain."
+
+  - id: q-solid-clean-05
+    title: "Trong Clean Architecture, `@Transactional` và JPA entity nên đặt ở đâu?"
+    subtopic: "Clean Architecture"
+    level: advanced
+    frequent: false
+    tags: [transactional, jpa, entity, clean-architecture, use-case]
+    estimatedSeconds: 210
+    article: art-hexagonal-architecture-spring
+    short: |
+      Ranh giới transaction thuộc về **use case** (application layer), vì use case là đơn vị công việc nguyên tử. JPA entity là chi tiết hạ tầng. Tuyệt đối thuần túy thì tách **domain model** khỏi **JPA entity** và ánh xạ ở adapter; thực dụng thì chấp nhận annotation JPA trên domain với đánh đổi có ý thức.
+    detail: |
+      **Transaction:** đặt `@Transactional` trên lớp use case (hoặc dùng decorator/`TransactionTemplate` ở adapter để use case không phụ thuộc Spring). Không đặt trên controller (quá rộng, giữ transaction khi serialize JSON) và không đặt trên repository (quá hẹp, mỗi lời gọi một transaction).
+
+      **Entity, hai trường phái:**
+      1. **Tách hoàn toàn:** `Order` (domain, thuần Java) và `OrderJpaEntity` (adapter). Mapper chuyển qua lại. Ưu: domain sạch, tự do thiết kế. Nhược: nhiều mã ánh xạ, mất lợi ích dirty checking/lazy loading, phải tự tải đủ dữ liệu.
+      2. **Thực dụng:** gắn annotation JPA trực tiếp vào domain. Ít mã hơn nhưng domain dính JPA (constructor mặc định, setter, lazy proxy, `equals`).
+
+      **Tiêu chí chọn:** mức độ phức tạp domain, tuổi thọ dự kiến, đội ngũ. Nhiều đội chọn đường giữa: domain thuần cho **aggregate quan trọng**, entity JPA trực tiếp cho phần CRUD.
+
+      **Tránh:** để `LazyInitializationException` rò ra tầng trên; trả entity ra REST; transaction kéo dài do gọi dịch vụ ngoài bên trong.
+    code:
+      language: java
+      text: |
+        @Service
+        class PlaceOrderService implements PlaceOrderUseCase {
+            private final OrderRepository orders;   // port ra
+            private final PaymentPort payment;      // port ra
+
+            @Transactional                          // biên giao dịch = use case
+            public OrderId place(PlaceOrderCommand cmd) {
+                Order order = Order.create(cmd.customerId(), cmd.lines());
+                orders.save(order);
+                return order.id();
+            }
+        }
+    followups:
+      - "Gọi HTTP bên ngoài nằm trong transaction có vấn đề gì, xử lý thế nào?"
+      - "Làm sao tải đủ dữ liệu cho aggregate khi tách domain khỏi JPA entity?"
+      - "Trả JPA entity trực tiếp ra REST gây hại gì?"
+    pitfalls:
+      - "Đặt `@Transactional` ở controller."
+      - "Giữ transaction mở trong lúc gọi dịch vụ ngoài chậm."
+      - "Tách domain và entity một cách giáo điều cho cả những module CRUD thuần."
+
+  - id: q-solid-clean-06
+    title: "Anemic domain model khác rich domain model thế nào? Giải thích aggregate và ranh giới transaction trong DDD."
+    subtopic: "DDD"
+    level: expert
+    frequent: true
+    tags: [ddd, aggregate, anemic-model, invariants, domain-events]
+    estimatedSeconds: 270
+    article: art-ddd-aggregates-domain-events
+    short: |
+      **Anemic model**: entity chỉ chứa dữ liệu (getter/setter), logic nằm hết trong service. **Rich model**: entity tự bảo vệ **bất biến** (invariant) bằng hành vi. **Aggregate** là cụm đối tượng được xem là một đơn vị nhất quán, truy cập qua **aggregate root**; một transaction chỉ sửa **một aggregate**, giữa các aggregate dùng nhất quán cuối cùng và domain event.
+    detail: |
+      **Vì sao anemic có vấn đề:** logic rải rác trong nhiều service, ai cũng có thể gọi `setStatus(...)` đặt entity vào trạng thái sai; bất biến không được thi hành ở một nơi duy nhất.
+
+      **Rich model:** `order.addLine(...)`, `order.pay()`, `order.cancel()` kiểm tra quy tắc bên trong và giữ trạng thái hợp lệ. Không có setter công khai cho trạng thái.
+
+      **Aggregate:**
+      - Có một **root** là cổng duy nhất để sửa các đối tượng con (`Order` → `OrderLine`).
+      - Bên ngoài chỉ giữ tham chiếu tới root, và **tham chiếu aggregate khác bằng id**, không bằng tham chiếu đối tượng.
+      - **Mỗi transaction một aggregate**: nếu cần sửa hai aggregate, dùng **domain event** và nhất quán cuối cùng (có thể kết hợp outbox).
+      - **Repository** theo aggregate, tải và lưu nguyên khối.
+      - Giữ aggregate **nhỏ**, thiết kế theo bất biến cần bảo vệ, không theo quan hệ dữ liệu.
+
+      **Thực dụng:** không phải mọi thứ đều cần DDD. Dùng cho subdomain cốt lõi phức tạp; CRUD dùng cách đơn giản.
+    code:
+      language: java
+      text: |
+        public class Order {                       // aggregate root
+            private final OrderId id;
+            private OrderStatus status = OrderStatus.NEW;
+            private final List<OrderLine> lines = new ArrayList<>();
+
+            public void addLine(ProductId p, int qty, Money price) {
+                if (status != OrderStatus.NEW) throw new IllegalStateException("Order locked");
+                if (qty <= 0) throw new IllegalArgumentException("qty");
+                lines.add(new OrderLine(p, qty, price));
+            }
+            public void pay() {
+                if (lines.isEmpty()) throw new IllegalStateException("empty");
+                status = OrderStatus.PAID;
+                // đăng ký domain event: OrderPaid
+            }
+        }
+    followups:
+      - "Khi một nghiệp vụ cần sửa hai aggregate, bạn thiết kế thế nào?"
+      - "Vì sao tham chiếu aggregate khác bằng id thay vì đối tượng?"
+      - "Value Object khác Entity ở đâu? Cho ví dụ."
+      - "Bounded context là gì và liên quan gì tới ranh giới microservice?"
+    pitfalls:
+      - "Aggregate quá lớn gây tranh chấp khóa và chậm."
+      - "Sửa nhiều aggregate trong một transaction rồi nói 'DDD'."
+      - "Gọi `setStatus()` công khai nên bất biến không được bảo vệ."
+
+  - id: q-solid-clean-07
+    title: "Code sạch là gì? Những quy tắc đặt tên và viết hàm nào bạn áp dụng hằng ngày?"
+    subtopic: "Clean Code"
+    level: basic
+    frequent: true
+    tags: [clean-code, naming, functions]
+    estimatedSeconds: 150
+    article: art-clean-code-basics
+    short: |
+      Code sạch là code mà người khác (không phải tác giả) đọc hiểu được ý định và sửa được với rủi ro thấp. Đặt tên theo ý định và theo từ nghiệp vụ: class là danh từ, method là động từ, boolean đọc như câu hỏi, không viết tắt, không `Manager`/`Helper`. Hàm làm một việc, một mức trừu tượng, ít tham số (tránh tham số `boolean`), không tác dụng phụ ẩn, dùng guard clause thay cho `if` lồng.
+    detail: |
+      **Vì sao quan trọng:** code được đọc nhiều hơn được viết; trong chi phí một thay đổi (đọc hiểu, sửa, rủi ro làm hỏng), phần đọc hiểu thường lớn nhất.
+
+      **Đặt tên:**
+      - Theo ý định: `activeCustomers`, `shippingFeeFor(cart)` thay cho `list2`, `calc(c)`.
+      - Một khái niệm một từ trong cả codebase, trùng từ của nghiệp vụ.
+      - Độ dài tỉ lệ với phạm vi: biến vòng lặp ngắn, field và method `public` đầy đủ.
+      - Nếu cần comment để giải thích một biến, đổi tên biến.
+
+      **Hàm:**
+      - Một việc: mô tả bằng một câu không có chữ "và".
+      - Một mức trừu tượng: `placeOrder()` đọc như các bước nghiệp vụ, chi tiết nằm ở hàm con, sắp xếp từ trên xuống.
+      - Ba tham số trở lên thì gom thành object; tham số `boolean` gần như luôn nghĩa là hàm làm hai việc.
+      - Command-query separation: hàm hoặc trả lời, hoặc làm, không vừa làm vừa trả lời.
+
+      **Comment:** nói vì sao (lý do một quyết định, cảnh báo), không nói cái gì. Comment sai tệ hơn không có.
+
+      **Cách giữ:** formatter tự động, SonarLint/SonarQube cho smell, review tập trung vào tên và ý định.
+    code:
+      language: java
+      text: |
+        // Trước
+        public long calc(Cart c, boolean f) { /* ... */ }
+
+        // Sau: tên nói ý định, tách hai việc thay cho cờ boolean
+        public Money shippingFeeFor(Cart cart) { /* ... */ }
+        public Money expressShippingFeeFor(Cart cart) { /* ... */ }
+    followups:
+      - "Hàm bao nhiêu dòng là quá dài?"
+      - "Khi nào comment là cần thiết?"
+      - "Bạn giữ quy tắc đặt tên thống nhất trong đội bằng cách nào?"
+    pitfalls:
+      - "Đọc danh sách quy tắc mà không nêu lý do hay ví dụ."
+      - "Coi code ngắn nhất là code sạch nhất."
+
+  - id: q-solid-clean-08
+    title: "Code smell là gì? Kể các smell hay gặp (method dài, God class, primitive obsession...) và cách sửa."
+    subtopic: "Clean Code"
+    level: basic
+    frequent: false
+    tags: [code-smell, refactoring, god-class, primitive-obsession]
+    estimatedSeconds: 150
+    article: art-clean-code-basics
+    short: |
+      Code smell là dấu hiệu bề mặt gợi ý vấn đề thiết kế; không phải lỗi, nhưng làm lỗi dễ xuất hiện. Hay gặp: **long method** (tách hàm), **God class** (tách theo trách nhiệm), **long parameter list** (gom object, Builder), **primitive obsession** (value object `Money`, `Email`), **duplicated code** (gộp khi cùng một quy tắc), **feature envy** (chuyển hàm về class sở hữu dữ liệu), **magic number** (hằng số có tên), **dead code** (xoá).
+    detail: |
+      **Smell là câu hỏi, không phải bản án:** mỗi smell gợi ý một điều cần xem xét; quyết định sửa hay không tuỳ chi phí và tần suất thay đổi của vùng code đó.
+
+      **Một số smell và hướng sửa:**
+      - *Long method*: nhiều khối có comment tiêu đề → Extract Method theo từng khối.
+      - *God class*: nghìn dòng, nhiều phụ thuộc, nhiều đội cùng sửa → tách theo actor (SRP).
+      - *Primitive obsession*: tiền là `long`, email là `String` → value object tự kiểm tra; compiler chặn được cộng tiền với số lượng.
+      - *Data clumps*: `street, district, city` luôn đi cùng nhau → class `Address`.
+      - *Feature envy*: hàm dùng dữ liệu của class khác nhiều hơn của chính nó → chuyển hàm.
+      - *Shotgun surgery*: một thay đổi sửa nhiều file → gom kiến thức về một chỗ.
+      - *Duplicated code*: gộp chỉ khi hai đoạn cùng một nguồn kiến thức; giống nhau tình cờ thì giữ riêng.
+
+      **Cách sửa an toàn:** characterization test khoá hành vi hiện tại, refactor từng bước nhỏ bằng thao tác tự động của IDE, chạy test sau mỗi bước, không trộn refactor với sửa hành vi trong cùng commit.
+
+      **Công cụ phát hiện:** SonarQube (cognitive complexity, trùng lặp, exception bị nuốt), PMD, inspection của IntelliJ.
+    code: null
+    followups:
+      - "Smell nào bạn gặp nhiều nhất trong dự án gần đây?"
+      - "Refactor một method 300 dòng không có test thế nào?"
+    pitfalls:
+      - "Gộp mọi đoạn code trông giống nhau thành một hàm dùng chung."
+      - "Refactor lớn không có test bảo vệ."
+
+  - id: q-solid-clean-09
+    title: "Coupling và cohesion là gì? Vì sao nói \"low coupling, high cohesion\"?"
+    subtopic: "Nguyên lý thiết kế"
+    level: basic
+    frequent: true
+    tags: [coupling, cohesion, design-principles]
+    estimatedSeconds: 120
+    article: art-design-principles-coupling-cohesion
+    short: |
+      **Coupling** là mức một module phụ thuộc vào **chi tiết** của module khác: coupling cao thì đổi A buộc phải đổi B. **Cohesion** là mức các phần **bên trong** một module cùng phục vụ một mục đích. Low coupling làm thay đổi không lan; high cohesion làm thứ thay đổi cùng nhau nằm cạnh nhau. Phụ thuộc nên đi từ thứ hay đổi vào thứ ổn định.
+    detail: |
+      **Ví dụ coupling cao:** 23 file viết `order.getCustomer().getAddress().getDistrict()` rồi tự so sánh chuỗi; đổi cách lưu quận buộc sửa cả 23 file. Sửa: đơn có địa chỉ giao hàng riêng, `Address` tự trả lời vùng giá (`address.zone()`).
+
+      **Ví dụ cohesion thấp:** `OrderUtils` 1.800 dòng chứa tính thuế, định dạng số điện thoại, kiểm tra chiến dịch. Dấu hiệu: các method dùng những tập field không giao nhau. Sửa: chuyển từng nhóm hàm về khái niệm sở hữu (`Money`, `PhoneNumber`, `TaxPolicy`).
+
+      **Các mức coupling** (chặt tới lỏng): sửa thẳng field của object khác, biến toàn cục dùng chung, truyền cờ điều khiển, truyền cả object khi chỉ cần một phần, chỉ truyền dữ liệu cần, gọi qua interface hẹp.
+
+      **Đo được:** afferent coupling (bao nhiêu module phụ thuộc vào module này) và efferent coupling (module này phụ thuộc bao nhiêu module); `jdeps`, ma trận phụ thuộc của IntelliJ, ArchUnit chặn vòng phụ thuộc.
+
+      **Không cực đoan:** coupling bằng 0 là không thể; mục tiêu là phụ thuộc vào giao diện ổn định và hẹp.
+    code: null
+    followups:
+      - "Vòng phụ thuộc giữa package có hại gì, phát hiện thế nào?"
+      - "Class tên Utils, Helper thường có vấn đề gì?"
+    pitfalls:
+      - "Định nghĩa đúng nhưng không cho được ví dụ thay đổi lan rộng."
+      - "Nói mục tiêu là không có phụ thuộc nào."
+
+  - id: q-solid-clean-10
+    title: "DRY, KISS, YAGNI là gì? Khi nào DRY áp dụng máy móc lại gây hại?"
+    subtopic: "Nguyên lý thiết kế"
+    level: basic
+    frequent: false
+    tags: [dry, kiss, yagni, design-principles]
+    estimatedSeconds: 120
+    article: art-design-principles-coupling-cohesion
+    short: |
+      **DRY**: mỗi mẩu **kiến thức** có một nơi đại diện duy nhất (không phải mỗi dòng code). **KISS**: giải pháp đơn giản nhất giải quyết được bài toán hiện tại. **YAGNI**: không xây cho nhu cầu đoán trước. DRY gây hại khi gộp hai đoạn code **giống về hình dạng nhưng khác về ý nghĩa**: tạo coupling giữa hai nơi, và hàm chung phải thêm cờ để phục vụ từng nơi.
+    detail: |
+      **DRY đúng:** ngưỡng "miễn phí vận chuyển từ 300.000" xuất hiện ở sáu nơi là cùng một quy tắc kinh doanh; đặt ở một hằng số hoặc cấu hình, vì khi đổi thì cả sáu nơi phải đổi cùng lúc.
+
+      **DRY sai:** phí đóng gói (do đội vận hành quyết) và phí xử lý kho (theo hợp đồng với kho) tình cờ cùng công thức. Gộp chúng thì lần sau hợp đồng kho đổi, phí đóng gói đổi theo một cách vô tình. Câu hỏi quyết định: **hai đoạn có thay đổi vì cùng một lý do không?**
+
+      **KISS và YAGNI:** không tạo plugin system cho hai kênh thông báo; không thêm interface cho class không có biến thể. Nhưng YAGNI nói về **tính năng** chưa cần, không phải lý do để bỏ qua cấu trúc cơ bản (tên đúng, logic đúng chỗ).
+
+      **Khi các nguyên lý mâu thuẫn:** chọn cách làm thay đổi tiếp theo rẻ hơn, dựa trên lịch sử thay đổi thật (Git), không dựa trên phỏng đoán. Lặp một lần thường rẻ hơn một abstraction sai.
+
+      **Nguồn:** DRY từ sách *The Pragmatic Programmer*; YAGNI từ Extreme Programming.
+    code: null
+    followups:
+      - "Rule of Three là gì?"
+      - "YAGNI có mâu thuẫn với Open/Closed không?"
+    pitfalls:
+      - "Hiểu DRY là không bao giờ có hai dòng code giống nhau."
+      - "Dùng YAGNI làm cớ để không thiết kế gì."
+
+  - id: q-solid-clean-11
+    title: "Law of Demeter và \"Tell, don't ask\" là gì? Vì sao `order.getCustomer().getAddress().getCity()` là dấu hiệu xấu?"
+    subtopic: "Nguyên lý thiết kế"
+    level: basic
+    frequent: false
+    tags: [law-of-demeter, tell-dont-ask, encapsulation, coupling]
+    estimatedSeconds: 120
+    article: art-design-principles-coupling-cohesion
+    short: |
+      **Law of Demeter**: method chỉ gọi method của chính object, tham số, object nó tạo ra, và field trực tiếp; không đào sâu qua object được trả về. Chuỗi `order.getCustomer().getAddress().getCity()` làm nơi gọi phụ thuộc cấu trúc của ba class. **Tell, don't ask**: bảo object làm việc (`order.applyVoucher(v)`) thay vì hỏi dữ liệu rồi tự quyết định và tự set, để quy tắc nằm cạnh dữ liệu.
+    detail: |
+      **Vì sao chuỗi gọi có hại:** nơi gọi biết rằng đơn có khách, khách có địa chỉ, địa chỉ có thành phố. Đổi cấu trúc bất kỳ tầng nào làm vỡ nơi gọi. Thường còn sai nghiệp vụ: đơn giao tới địa chỉ khác địa chỉ của khách.
+
+      **Sửa đúng:** hỏi ai **sở hữu** thông tin. Đơn có địa chỉ giao hàng riêng (`order.shippingAddress()`), và địa chỉ tự trả lời câu hỏi nghiệp vụ (`address.zone()`). Không sửa bằng method chuyển tiếp ở mọi tầng (`getCustomerAddressCity()`), vì điều đó chỉ giấu chuỗi gọi.
+
+      **Ngoại lệ hợp lý:** API fluent và cấu trúc dữ liệu (`builder.a().b()`, `stream.filter().map()`) không vi phạm tinh thần nguyên lý vì không đào sâu vào cấu trúc của object khác.
+
+      **Tell, don't ask:** service đọc `getStatus()`, `getItemsTotal()`, tự tính giảm giá rồi gọi `setDiscount()` thì quy tắc ("giảm giá không vượt tổng") phải chép ở mọi nơi áp voucher. `order.applyVoucher(voucher)` đặt quy tắc ở một chỗ, và bỏ được setter.
+
+      **Liên quan:** smell feature envy; rich domain model trong DDD.
+    code:
+      language: java
+      text: |
+        // Ask: logic nằm ở service, quy tắc rải nhiều nơi
+        if (order.getStatus() == NEW) order.setDiscount(Math.min(calc(voucher), order.getItemsTotal()));
+
+        // Tell: đơn tự kiểm tra và tự áp
+        order.applyVoucher(voucher);
+    followups:
+      - "Stream API có vi phạm Law of Demeter không?"
+      - "Getter và setter cho mọi field ảnh hưởng gì tới đóng gói?"
+    pitfalls:
+      - "Sửa bằng cách thêm method chuyển tiếp ở mọi tầng."
+
+  - id: q-solid-clean-12
+    title: "Single Responsibility nghĩa là \"một lý do để thay đổi\" thế nào? Tách một service làm quá nhiều việc ra sao?"
+    subtopic: "SOLID"
+    level: basic
+    frequent: true
+    tags: [srp, solid, refactoring]
+    estimatedSeconds: 150
+    article: art-solid-srp-ocp
+    short: |
+      "Lý do để thay đổi" là một **actor**: nhóm người có thể yêu cầu sửa code (Robert C. Martin, *Clean Architecture*). Một module chỉ nên chịu trách nhiệm trước một actor. Cách tách: liệt kê phần trong class, hỏi ai yêu cầu sửa từng phần, nhóm theo actor, chú ý phần code dùng chung giữa các actor (nơi nguy hiểm nhất), rồi tách; dùng lịch sử Git làm bằng chứng.
+    detail: |
+      **Ví dụ:** `OrderService` 1.100 dòng phục vụ marketing (email), tài chính (hoá đơn, thuế), chăm sóc khách hàng (huỷ đơn). Marketing đổi mẫu email, lập trình viên sửa một method định dạng dùng chung với hoá đơn, hoá đơn thiếu thuế dù tài chính không yêu cầu gì.
+
+      **Các bước:**
+      1. `git log` cho file, phân loại commit theo ticket và actor.
+      2. Nhóm các phần code theo actor; tìm phần dùng chung.
+      3. Tách thành class theo actor: `PlaceOrderService`, `InvoiceService`, `OrderConfirmationMailer`.
+      4. Nối bằng sự kiện (`OrderPlaced`) khi bên sau không cần chạy trong cùng transaction; gọi trực tiếp khi nghiệp vụ bắt buộc.
+      5. Phần dùng chung giữa actor: tách khái niệm ổn định (`Money`) hoặc nhân đôi có chủ đích.
+
+      **Không phải:** "mỗi class một method" hay đo bằng số dòng. Class 400 dòng phục vụ một actor có thể ổn; class 80 dòng phục vụ ba actor thì không.
+
+      **Kiểm chứng:** sau khi tách, mỗi file mới chỉ có commit từ một nhóm actor; xung đột merge giảm.
+    code: null
+    followups:
+      - "Phân biệt divergent change và shotgun surgery."
+      - "Khi nào tách quá mức theo SRP?"
+    pitfalls:
+      - "Hiểu SRP là mỗi class một method."
+
+  - id: q-solid-clean-13
+    title: "Open/Closed là gì? Thêm một loại giảm giá mới mà không sửa code cũ thế nào?"
+    subtopic: "SOLID"
+    level: basic
+    frequent: false
+    tags: [ocp, solid, strategy, spring]
+    estimatedSeconds: 120
+    article: art-solid-srp-ocp
+    short: |
+      OCP: module **mở** để mở rộng (thêm hành vi) và **đóng** với sửa đổi (code đã chạy không phải đổi), **theo một trục thay đổi** đã chọn. Thêm loại giảm giá: interface `DiscountRule`, mỗi loại một class `@Component`, `DiscountCalculator` nhận `List<DiscountRule>` do Spring gom; thêm loại mới chỉ là thêm một file, không sửa `DiscountCalculator`.
+    detail: |
+      **Nguồn gốc:** Bertrand Meyer (1988) dùng kế thừa; cách hiểu phổ biến hiện nay (Robert C. Martin) dựa trên abstraction và đa hình.
+
+      **"Đóng" theo một trục:** không thiết kế nào đóng với mọi thay đổi. Chọn trục từ lịch sử (loại khuyến mãi được thêm 9 lần trong năm), đặt điểm mở rộng ở đó.
+
+      **Các cơ chế mở rộng:**
+      - Đa hình (Strategy): class mới cài interface.
+      - Sự kiện (Observer): listener mới cho việc phụ sau một sự kiện.
+      - Cấu hình: ngưỡng, tỉ lệ đổi mà không đổi code (`@ConfigurationProperties`).
+      - Plugin/SPI: module mới.
+
+      **Kiểm chứng bằng thí nghiệm:** thêm một rule giả trong test; nếu chỉ cần file mới, không sửa file cũ, điểm mở rộng đúng.
+
+      **Giới hạn:** OCP không cấm sửa lỗi hay đổi quy tắc của biến thể có sẵn. `DiscountCalculator` đóng với "thêm loại", nhưng không đóng với "đổi cách kết hợp khuyến mãi"; khi trục đó bắt đầu thay đổi, nó cũng cần điểm mở rộng.
+
+      **Over-engineering:** interface với một cài đặt duy nhất "phòng khi cần" là chi phí thuần.
+    code:
+      language: java
+      text: |
+        public interface DiscountRule { String code(); Money discountFor(Order order); }
+
+        @Service
+        public class DiscountCalculator {
+            private final List<DiscountRule> rules;
+            public DiscountCalculator(List<DiscountRule> rules) { this.rules = List.copyOf(rules); }
+            public Money bestDiscountFor(Order order) {
+                return rules.stream().map(r -> r.discountFor(order)).max(Comparator.naturalOrder()).orElse(Money.ZERO);
+            }
+        }
+        // Loại mới: thêm @Component class MemberTierRule implements DiscountRule
+    followups:
+      - "OCP thường đạt bằng pattern nào?"
+      - "Khi nào cấu hình tốt hơn một class mới?"
+    pitfalls:
+      - "Hiểu OCP là không bao giờ sửa code cũ, kể cả khi có lỗi."
+
+  - id: q-solid-clean-14
+    title: "Interface Segregation: interface \"béo\" gây hại gì? Tách interface repository hay gateway thế nào?"
+    subtopic: "SOLID"
+    level: intermediate
+    frequent: false
+    tags: [isp, solid, spring-data, interface-design]
+    estimatedSeconds: 150
+    article: art-solid-lsp-isp
+    short: |
+      Interface béo cho client **quyền thừa** (job báo cáo gọi được `save`), **phụ thuộc thừa** (đổi method không dùng vẫn ảnh hưởng), làm test phải mock nhiều method, và ép cài đặt giả vờ hỗ trợ mọi thứ (dẫn tới vi phạm LSP). Tách theo nhu cầu client: repository chỉ đọc bằng `Repository<T, ID>` của Spring Data với đúng method cần; gateway tách khả năng tuỳ chọn (`RefundCapable`). Một class có thể cài nhiều role interface.
+    detail: |
+      **Sự cố điển hình:** job tính doanh thu nhận `OrderRepository` (đọc, ghi, xoá), gán kết quả trung gian vào entity rồi gọi `save()`; 12.000 đơn bị sửa.
+
+      **Repository chỉ đọc với Spring Data:**
+      - `interface OrderReader extends Repository<Order, Long>` chỉ khai báo các method tìm kiếm cần; không có `save`, `delete`.
+      - Trả projection (record) thay vì entity để không có gì để "tiện tay" sửa.
+      - `@Transactional(readOnly = true)` là lớp bảo vệ thứ hai.
+
+      **Gateway:** `PaymentGateway` chỉ chứa những gì mọi cổng làm được (`charge`, `status`); hoàn tiền là `RefundCapable`, chỉ cổng hỗ trợ mới cài.
+
+      **API nội bộ:** tách `OrderQueries`, `CustomerOrderCommands`, `SupportOrderCommands` theo nhóm client; controller của khách không biên dịch được lời gọi chỉ dành cho nhân viên.
+
+      **Đừng quá vụn:** gom theo vai trò của client, không phải mỗi method một interface.
+    code:
+      language: java
+      text: |
+        public interface OrderReader extends Repository<Order, Long> {
+            List<OrderRevenueRow> findByStatusAndDeliveredAtBetween(OrderStatus status, Instant from, Instant to);
+        }
+        // Job báo cáo inject OrderReader: không có save() để gọi nhầm
+    followups:
+      - "ISP liên quan gì tới LSP?"
+      - "Kiểm tra bằng công cụ rằng package báo cáo chỉ dùng OrderReader thế nào?"
+    pitfalls:
+      - "Tách mỗi method một interface."
+
+  - id: q-solid-clean-15
+    title: "Lớp con ném `UnsupportedOperationException` có vi phạm LSP không? Ví dụ `Collections.unmodifiableList`, cổng thanh toán không hỗ trợ hoàn tiền."
+    subtopic: "SOLID"
+    level: intermediate
+    frequent: false
+    tags: [lsp, solid, unsupported-operation, interface-design]
+    estimatedSeconds: 150
+    article: art-solid-lsp-isp
+    short: |
+      Có, nếu hợp đồng của kiểu cha hứa hành vi đó: code viết cho kiểu cha bị vỡ khi nhận kiểu con. `List` của JDK là ngoại lệ có chủ đích: Javadoc ghi rõ các thao tác sửa là "optional operation", nên hợp đồng cho phép ném; cái giá là lỗi chỉ lộ lúc chạy. Với cổng thanh toán không hoàn tiền được, sửa thiết kế: tách khả năng tuỳ chọn ra interface riêng (`RefundCapable`) để compiler chặn lời gọi sai.
+    detail: |
+      **LSP xét theo hợp đồng:** kiểu con không được đòi hỏi nhiều hơn (tiền điều kiện mạnh hơn), không được hứa ít hơn (hậu điều kiện yếu hơn), không phá bất biến, không ném exception mà người gọi không được báo trước.
+
+      **Trường hợp JDK:** `Collections.unmodifiableList` và `List.of` ném `UnsupportedOperationException` khi `add`. Javadoc của `List` đánh dấu `add` là thao tác tuỳ chọn, nên không vi phạm hợp đồng đã viết; nhưng người gọi không biết trước nếu chỉ nhìn kiểu. Đó là đánh đổi của Collections Framework để giữ số interface ít; Kotlin tách `List` và `MutableList`.
+
+      **Cổng thanh toán:** `PaymentGateway.refund()` bị cổng COD cài bằng `throw new UnsupportedOperationException()`. Service hoàn tiền chạy được với cổng thẻ, nổ với COD ở production. Cách sửa:
+      - `PaymentGateway` chỉ gồm `charge`, `status`.
+      - `RefundCapable` có `refund`; cổng hỗ trợ mới cài.
+      - Service hoàn tiền nhận `RefundCapable`, hoặc kiểm tra `instanceof RefundCapable` một lần ở nơi định tuyến và có đường xử lý rõ (hoàn tiền thủ công).
+
+      **Phát hiện vi phạm LSP:** contract test (lớp test trừu tượng chạy cho mọi cài đặt), `instanceof` rải rác ở nơi gọi, method con rỗng hoặc ném exception.
+    code:
+      language: java
+      text: |
+        public interface PaymentGateway { ChargeResult charge(ChargeRequest req); PaymentStatus status(String paymentId); }
+        public interface RefundCapable { RefundResult refund(String paymentId, Money amount); }
+
+        public class CardGateway implements PaymentGateway, RefundCapable { /* ... */ }
+        public class CodGateway implements PaymentGateway { /* không có refund để ném lỗi */ }
+    followups:
+      - "Contract test cho nhiều cài đặt một interface viết thế nào?"
+      - "Hình vuông kế thừa hình chữ nhật vi phạm LSP ra sao?"
+    pitfalls:
+      - "Kết luận mọi `UnsupportedOperationException` đều vi phạm LSP mà không xét hợp đồng."
+      - "Sửa bằng `instanceof` rải ở mọi nơi gọi."
+
+  - id: q-solid-clean-16
+    title: "Theo DIP, interface nên đặt ở package của bên dùng hay bên cài đặt? Vì sao?"
+    subtopic: "SOLID"
+    level: intermediate
+    frequent: false
+    tags: [dip, solid, packaging, ports]
+    estimatedSeconds: 120
+    article: art-solid-dip-di-ioc
+    short: |
+      Đặt ở phía **bên dùng** (module chính sách), và đặt tên theo nhu cầu của bên dùng (`PaymentPort`, không phải `StripeClient`). Đó là phần "đảo ngược": phụ thuộc mã nguồn đi từ adapter (chi tiết) vào core (chính sách), ngược chiều luồng gọi. Nếu interface nằm cạnh cài đặt, core vẫn phụ thuộc package của hạ tầng, và interface thường bị thiết kế theo khả năng của thư viện thay vì nhu cầu nghiệp vụ.
+    detail: |
+      **Hai chiều khác nhau:** luồng gọi lúc chạy là `OrderService → StripeAdapter`. Phụ thuộc mã nguồn sau khi áp DIP là `StripeAdapter → PaymentPort ← OrderService`; `PaymentPort` thuộc package `order`.
+
+      **Vì sao quan trọng:**
+      - Core biên dịch, test được mà không có module hạ tầng (đúng cả khi tách Maven/Gradle module).
+      - Interface mang ngôn ngữ nghiệp vụ (`charge(OrderId, Money)`), không lộ kiểu của SDK (`com.stripe.model.PaymentIntent`).
+      - Đổi nhà cung cấp chỉ thêm adapter mới.
+
+      **Dấu hiệu đặt sai:** interface `StripeClient` trong package `infrastructure.stripe`, method nhận và trả kiểu của SDK; đó chỉ là "interface cho có", không đảo được phụ thuộc.
+
+      **Ngoại lệ:** thư viện dùng chung cho nhiều bên (như `javax.sql.DataSource`, SPI của JDBC) đặt interface ở module riêng mà cả hai bên cùng phụ thuộc.
+
+      **Kiểm chứng:** ArchUnit `noClasses().that().resideInAPackage("..order..").should().dependOnClassesThat().resideInAPackage("..infrastructure..")`.
+    code: null
+    followups:
+      - "Interface chỉ có một cài đặt thì có cần không?"
+      - "Port trong Hexagonal liên quan gì tới DIP?"
+    pitfalls:
+      - "Tạo interface song song cho mọi class rồi đặt cạnh cài đặt."
+
+  - id: q-solid-clean-17
+    title: "Không dùng framework, tự làm Dependency Injection (composition root) thế nào? Spring làm gì thay bạn?"
+    subtopic: "SOLID"
+    level: intermediate
+    frequent: false
+    tags: [dependency-injection, composition-root, ioc, spring]
+    estimatedSeconds: 150
+    article: art-solid-dip-di-ioc
+    short: |
+      Class nhận phụ thuộc qua constructor, không tự `new`. Một nơi duy nhất ở rìa ứng dụng (composition root, thường là `main`) tạo mọi object theo thứ tự phụ thuộc và nối chúng lại. Spring tự động hoá phần đó: quét `@Component`, đọc constructor để biết phụ thuộc, tạo bean theo thứ tự, quản lý scope và vòng đời, bọc proxy cho `@Transactional`/AOP, chọn cài đặt theo profile hay cấu hình.
+    detail: |
+      **Composition root thủ công:**
+      - Tạo hạ tầng trước (`DataSource`, HTTP client), rồi adapter, rồi service, rồi controller.
+      - Chỉ composition root biết class cụ thể; phần còn lại chỉ biết interface.
+      - Test: tự tạo service với fake, không cần container.
+
+      **Spring làm thay:**
+      - Phát hiện bean (`@ComponentScan`, `@Bean`) và đồ thị phụ thuộc từ constructor.
+      - Thứ tự tạo và phát hiện vòng (Spring Boot 2.6+ mặc định cấm vòng phụ thuộc).
+      - Scope (singleton, prototype, request), callback vòng đời (`@PostConstruct`, `DisposableBean`).
+      - Proxy: transaction, cache, security, async.
+      - Chọn cài đặt: `@Profile`, `@ConditionalOnProperty`, `@Primary`, `@Qualifier`; inject `List<T>`/`Map<String, T>`.
+      - Externalized config (`@ConfigurationProperties`).
+
+      **Khi DI thủ công đủ:** CLI nhỏ, thư viện, AWS Lambda cần khởi động nhanh. Dagger/Micronaut làm DI lúc biên dịch.
+
+      **Lưu ý:** constructor injection giúp class dùng được ngoài Spring; field injection (`@Autowired` trên field) buộc phải có container hoặc reflection khi test.
+    code:
+      language: java
+      text: |
+        public static void main(String[] args) {
+            DataSource ds = DataSources.fromEnv();
+            OrderRepository orders = new JdbcOrderRepository(ds);
+            PaymentPort payments = new StripePaymentAdapter(HttpClient.newHttpClient(), System.getenv("STRIPE_KEY"));
+            PlaceOrderService placeOrder = new PlaceOrderService(orders, payments, Clock.systemUTC());
+            new HttpServer(new OrderController(placeOrder)).start(8080);
+        }
+    followups:
+      - "Vì sao nên ưu tiên constructor injection?"
+      - "Service locator khác DI thế nào?"
+    pitfalls:
+      - "Nói DI chỉ có nghĩa là dùng `@Autowired`."
+
+  - id: q-solid-clean-18
+    title: "Kiến trúc nhiều tầng: trách nhiệm từng tầng, tầng nào được gọi tầng nào, DTO đặt ở đâu?"
+    subtopic: "Kiến trúc"
+    level: intermediate
+    frequent: true
+    tags: [layered-architecture, dto, spring, controller, service]
+    estimatedSeconds: 150
+    article: art-layered-architecture-spring
+    short: |
+      Ba tầng phổ biến: **web** (controller nhận HTTP, validate định dạng, map DTO, trả status), **service/application** (use case, transaction, điều phối, quy tắc nghiệp vụ hoặc gọi domain), **persistence** (repository, entity, truy vấn). Tầng trên gọi tầng dưới, không gọi ngược, không bỏ tầng (controller không gọi repository). DTO request/response thuộc tầng web; service nhận command hoặc tham số nghiệp vụ, trả kết quả nghiệp vụ.
+    detail: |
+      **Trách nhiệm:**
+      - *Controller*: mỏng; không chứa `if` nghiệp vụ, không mở transaction.
+      - *Service*: ranh giới transaction (`@Transactional`), một method một use case; không biết HTTP (`HttpServletRequest`, `ResponseEntity`).
+      - *Repository*: truy cập dữ liệu, không chứa quy tắc nghiệp vụ.
+
+      **Quy tắc phụ thuộc:** web → service → persistence; domain (nếu tách) không phụ thuộc web. Package theo tính năng (`order`, `payment`) với tầng bên trong thường dễ bảo trì hơn package theo tầng toàn cục.
+
+      **DTO:**
+      - Request/response DTO ở web, có annotation validation và JSON.
+      - Map DTO ↔ command ở controller (hoặc mapper cạnh controller); MapStruct khi nhiều field.
+      - Không để service trả `ResponseEntity` hay DTO của API, vì nhiều kênh (REST, Kafka consumer, job) cùng gọi service.
+
+      **Lỗi thường gặp:** service mỏng chỉ chuyển tiếp repository, logic nằm trong controller; transaction mở ở controller; entity JPA lộ ra API.
+
+      **Giữ quy tắc:** ArchUnit `layeredArchitecture()`.
+    code: null
+    followups:
+      - "Package by layer và package by feature khác nhau thế nào?"
+      - "Validation nên đặt ở tầng nào?"
+    pitfalls:
+      - "Service nhận và trả DTO của API."
+      - "Controller gọi thẳng repository vì tiện."
+
+  - id: q-solid-clean-19
+    title: "Có nên trả entity JPA ra controller không? Mapping entity sang DTO ở tầng nào?"
+    subtopic: "Kiến trúc"
+    level: intermediate
+    frequent: false
+    tags: [jpa, dto, mapping, lazy-loading, api-design]
+    estimatedSeconds: 150
+    article: art-layered-architecture-spring
+    short: |
+      Không nên. Trả entity làm API dính vào schema (đổi cột là đổi JSON), lộ field nhạy cảm, gây `LazyInitializationException` hoặc truy vấn N+1 khi Jackson serialize quan hệ lazy (nhất là khi tắt Open Session in View), vòng lặp JSON hai chiều, và mass assignment khi nhận entity làm request body. Map sang DTO trong transaction ở service (hoặc truy vấn projection thẳng ra DTO), controller chỉ map DTO sang JSON.
+    detail: |
+      **Vấn đề cụ thể:**
+      - *Coupling*: client phụ thuộc cấu trúc bảng; refactor entity thành breaking change của API.
+      - *Lazy loading*: `spring.jpa.open-in-view` mặc định `true` (Spring Boot cảnh báo khi khởi động) giữ kết nối tới lúc render, gây truy vấn ẩn; tắt đi thì serialize lazy collection ném `LazyInitializationException`.
+      - *Bảo mật*: `passwordHash`, ghi chú nội bộ lộ ra; `@RequestBody User` cho phép client gửi `role=ADMIN`.
+      - *Quan hệ hai chiều*: vòng lặp vô hạn nếu không thêm `@JsonIgnore`, và annotation JSON lại làm bẩn entity.
+
+      **Map ở đâu:**
+      - Đọc: projection (interface hoặc record DTO trong JPQL `select new ...`) lấy đúng cột, không cần entity.
+      - Use case trả kết quả: map trong service, trong transaction, để mọi lazy load xảy ra có chủ đích; hoặc dùng fetch join / `@EntityGraph`.
+      - Controller: map kết quả service sang response DTO nếu API có định dạng riêng.
+
+      **Ngoại lệ chấp nhận được:** ứng dụng CRUD nội bộ rất nhỏ, entity phẳng; vẫn nên tắt Open Session in View.
+    code:
+      language: java
+      text: |
+        public record OrderSummary(Long id, String status, BigDecimal total, Instant createdAt) {}
+
+        @Query("select new com.shop.order.OrderSummary(o.id, o.status, o.total, o.createdAt) from Order o where o.customerId = :cid")
+        List<OrderSummary> findSummaries(@Param("cid") Long customerId);
+    followups:
+      - "Open Session in View là gì, có nên tắt không?"
+      - "MapStruct so với map tay?"
+    pitfalls:
+      - "Sửa vòng lặp JSON bằng `@JsonIgnore` trên entity rồi tiếp tục trả entity."
+
+  - id: q-solid-clean-20
+    title: "Xử lý lỗi theo Clean Code: vì sao không trả `null`, không nuốt exception; dùng `Optional` và exception nghiệp vụ thế nào?"
+    subtopic: "Clean Code"
+    level: intermediate
+    frequent: false
+    tags: [error-handling, optional, exceptions, clean-code]
+    estimatedSeconds: 150
+    article: art-clean-code-basics
+    short: |
+      Trả `null` buộc mọi nơi gọi nhớ kiểm tra, quên là `NullPointerException` ở xa nguồn lỗi. Nuốt exception (`catch (Exception e) {}`) giấu sự cố và làm dữ liệu sai âm thầm. Dùng `Optional` làm kiểu trả về khi "không có" là kết quả bình thường; collection rỗng thay cho `null`; exception nghiệp vụ có tên (`InsufficientStockException`) khi quy tắc bị vi phạm; một `@RestControllerAdvice` map exception sang mã HTTP.
+    detail: |
+      **`Optional` đúng chỗ:**
+      - Kiểu trả về của truy vấn có thể không có kết quả (`findByEmail`).
+      - Không dùng cho field, tham số, hay collection; không gọi `get()` không kiểm tra; dùng `orElseThrow`, `map`, `orElse`.
+
+      **Exception nghiệp vụ:**
+      - Tên nói điều gì sai, mang dữ liệu cần để xử lý (`sku`, `requested`, `available`).
+      - Unchecked là mặc định thực tế trong Spring; transaction rollback theo mặc định với `RuntimeException`.
+      - Không dùng exception cho luồng điều khiển bình thường.
+
+      **Không nuốt:**
+      - Catch chỉ khi xử lý được (retry, fallback, chuyển thành lỗi có nghĩa); nếu không, để lan lên.
+      - Khi bọc, giữ nguyên nhân (`new PaymentFailedException("...", e)`).
+      - Log một lần ở nơi xử lý cuối, không log rồi ném lại ở mọi tầng.
+
+      **Ở rìa:** `@RestControllerAdvice` trả `ProblemDetail` (RFC 9457, Spring 6+), mỗi exception nghiệp vụ một mã lỗi ổn định cho client.
+
+      **Fail fast:** kiểm tra đầu vào ở constructor của value object (`Objects.requireNonNull`, khoảng giá trị).
+    code:
+      language: java
+      text: |
+        public Customer customer(String email) {
+            return customers.findByEmail(email)
+                .orElseThrow(() -> new CustomerNotFoundException(email));
+        }
+
+        @RestControllerAdvice
+        class ApiErrors {
+            @ExceptionHandler(CustomerNotFoundException.class)
+            ProblemDetail notFound(CustomerNotFoundException e) {
+                return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, e.getMessage());
+            }
+        }
+    followups:
+      - "Checked hay unchecked exception cho lỗi nghiệp vụ?"
+      - "Result type (Either) so với exception?"
+    pitfalls:
+      - "Dùng `Optional` làm field của entity hoặc tham số method."
+      - "Catch rồi chỉ log và tiếp tục như không có gì."
+
+  - id: q-solid-clean-21
+    title: "Value object là gì? Vì sao nên dùng `Money`, `Email` thay cho `long`, `String` (primitive obsession)?"
+    subtopic: "DDD"
+    level: intermediate
+    frequent: false
+    tags: [value-object, primitive-obsession, ddd, record]
+    estimatedSeconds: 150
+    article: art-ddd-building-blocks
+    short: |
+      Value object là object được nhận diện bằng **giá trị** (hai `Money(100, VND)` bằng nhau), **bất biến**, và **tự kiểm tra** khi tạo. So với primitive: quy tắc (không âm, cùng tiền tệ, định dạng email) nằm ở một chỗ thay vì rải khắp nơi; compiler chặn nhầm lẫn (truyền số lượng vào chỗ cần tiền); tên kiểu làm code đọc như nghiệp vụ. Java `record` với compact constructor là cách viết gọn.
+    detail: |
+      **Lỗi primitive obsession gây ra:**
+      - `long price, long quantity`: đổi chỗ hai tham số vẫn biên dịch.
+      - Tiền `double` sai số làm tròn; cộng VND với USD không ai chặn.
+      - Email chuẩn hoá chữ hoa thường ở chỗ này, quên ở chỗ khác, đăng ký trùng tài khoản.
+
+      **Đặc điểm value object:**
+      - Bất biến: thao tác trả object mới (`money.plus(other)`).
+      - `equals`/`hashCode` theo giá trị (record làm sẵn).
+      - Hợp lệ từ lúc tạo: không tồn tại `Email` sai định dạng.
+      - Có hành vi: `Money.allocate`, `DateRange.overlaps`.
+
+      **Lưu trữ:** `@Embeddable` (Hibernate 6.2+ hỗ trợ record làm embeddable), hoặc `AttributeConverter` cho value object một cột (`Email` → `varchar`). Serialize JSON bằng `@JsonValue`/`@JsonCreator` hoặc map ở DTO.
+
+      **Khi không cần:** DTO thuần truyền dữ liệu, code tạm; nhưng tiền, số lượng, mã định danh, email, khoảng thời gian gần như luôn đáng.
+    code:
+      language: java
+      text: |
+        public record Money(BigDecimal amount, Currency currency) {
+            public Money {
+                Objects.requireNonNull(currency);
+                if (amount.signum() < 0) throw new IllegalArgumentException("Số tiền âm");
+                amount = amount.setScale(currency.getDefaultFractionDigits(), RoundingMode.HALF_UP);
+            }
+            public Money plus(Money other) {
+                if (!currency.equals(other.currency)) throw new IllegalArgumentException("Khác tiền tệ");
+                return new Money(amount.add(other.amount), currency);
+            }
+        }
+    followups:
+      - "Value object khác entity thế nào?"
+      - "Ánh xạ record với JPA ra sao?"
+    pitfalls:
+      - "Value object có setter."
+      - "Dùng `double` cho tiền."
+
+  - id: q-solid-clean-22
+    title: "Port và adapter là gì? Inbound port khác outbound port thế nào; test use case không cần Spring ra sao?"
+    subtopic: "Kiến trúc"
+    level: advanced
+    frequent: false
+    tags: [hexagonal, ports-and-adapters, testing, architecture]
+    estimatedSeconds: 180
+    article: art-hexagonal-architecture-spring
+    short: |
+      **Port** là interface do core định nghĩa bằng ngôn ngữ nghiệp vụ; **adapter** là code nối port với công nghệ cụ thể. **Inbound port** (driving) là use case mà thế giới ngoài gọi vào (`PlaceOrderUseCase`), được core cài đặt, adapter là controller, consumer Kafka, job. **Outbound port** (driven) là thứ core cần (`OrderRepository`, `PaymentPort`), được adapter hạ tầng cài đặt. Test use case: tạo service bằng `new` với fake/in-memory adapter, không cần context Spring.
+    detail: |
+      **Chiều phụ thuộc:** mọi adapter phụ thuộc vào core; core không import Spring Web, JPA, Kafka.
+
+      **Inbound:**
+      - Interface use case (tuỳ chọn; nhiều đội để service cụ thể làm inbound port).
+      - Nhận command của core, không nhận DTO HTTP.
+      - Nhiều adapter vào cùng một use case: REST, gRPC, consumer, CLI.
+
+      **Outbound:**
+      - Đặt tên theo nhu cầu (`LoadOrderPort`, `SaveOrderPort` hoặc `OrderRepository`), trả kiểu của domain.
+      - Adapter JPA map entity JPA ↔ domain; adapter HTTP map lỗi của nhà cung cấp sang exception của core.
+
+      **Test theo tầng:**
+      - Use case: unit test thuần, fake in-memory, chạy mili giây; kiểm tra quy tắc và lời gọi port.
+      - Adapter: `@DataJpaTest` + Testcontainers cho persistence; WireMock cho HTTP; `@WebMvcTest` cho controller.
+      - Một vài test end-to-end `@SpringBootTest`.
+
+      **Fake hay mock:** fake in-memory cho repository (kiểm tra trạng thái); mock cho port có tác dụng phụ (gửi email) khi cần kiểm tra lời gọi.
+
+      **Đánh đổi:** thêm mapping và file; đáng khi domain phức tạp hoặc có nhiều adapter, không đáng cho CRUD.
+    code:
+      language: java
+      text: |
+        class PlaceOrderServiceTest {
+            InMemoryOrderRepository orders = new InMemoryOrderRepository();
+            FakePaymentPort payments = new FakePaymentPort();
+            PlaceOrderService service = new PlaceOrderService(orders, payments, Clock.fixed(NOW, UTC));
+
+            @Test void charges_and_saves_order() {
+                var id = service.place(new PlaceOrderCommand(CUSTOMER, List.of(line("SKU-1", 2))));
+                assertThat(orders.find(id)).get().extracting(Order::status).isEqualTo(PAID);
+                assertThat(payments.charges()).hasSize(1);
+            }
+        }
+    followups:
+      - "Có cần interface cho inbound port không?"
+      - "Mapping entity JPA sang domain có tốn kém không?"
+    pitfalls:
+      - "Port nhận và trả kiểu của JPA hoặc SDK."
+
+  - id: q-solid-clean-23
+    title: "Modular monolith là gì? So với layered monolith và microservices; Spring Modulith kiểm tra ranh giới module ra sao?"
+    subtopic: "Kiến trúc"
+    level: advanced
+    frequent: true
+    tags: [modular-monolith, spring-modulith, microservices, architecture]
+    estimatedSeconds: 180
+    article: art-modular-monolith-spring-modulith
+    short: |
+      Modular monolith là một đơn vị deploy được chia thành các module theo **nghiệp vụ**, mỗi module giấu chi tiết, chỉ lộ API hẹp, có dữ liệu riêng. So với layered monolith (chia theo kỹ thuật, mọi thứ gọi được mọi thứ): ranh giới rõ, thay đổi không lan. So với microservices: giữ được transaction cục bộ, gọi hàm thay cho mạng, một pipeline; đổi lại không scale hay deploy riêng từng phần. Spring Modulith coi package con trực tiếp của package gốc là module, `ApplicationModules.of(App.class).verify()` báo lỗi khi truy cập package nội bộ hoặc có vòng phụ thuộc.
+    detail: |
+      **Quy ước của Spring Modulith:**
+      - `com.shop.order`, `com.shop.payment` là module; class ở package gốc của module là API, package con (`order.internal`) là nội bộ.
+      - `@ApplicationModule(allowedDependencies = "payment")` giới hạn phụ thuộc; `@NamedInterface` lộ thêm package con có chủ đích.
+      - `verify()` chạy trong unit test, CI fail khi vi phạm.
+
+      **Công cụ kèm theo:**
+      - `@ApplicationModuleTest`: khởi động chỉ module đang test (và phụ thuộc nếu chọn).
+      - `Documenter`: sinh sơ đồ C4/PlantUML và canvas của module.
+      - Event publication registry: sự kiện giữa module đáng tin cậy (xem câu về event).
+
+      **Khi chọn modular monolith:** đội nhỏ đến vừa, domain chưa ổn định, chưa có nhu cầu scale khác nhau rõ rệt. Ranh giới module tốt là bước đệm để tách service sau này.
+
+      **Khi microservices hợp lý hơn:** nhiều đội cần deploy độc lập, phần tải rất khác nhau, yêu cầu cô lập lỗi hoặc công nghệ khác nhau.
+
+      **Lỗi hay gặp:** chia module theo tầng (`controllers`, `services`); module dùng chung bảng và JOIN chéo; module `common` phình to.
+    code:
+      language: java
+      text: |
+        class ModularityTests {
+            ApplicationModules modules = ApplicationModules.of(ShopApplication.class);
+
+            @Test void verifiesModularStructure() { modules.verify(); }
+
+            @Test void writesDocumentation() { new Documenter(modules).writeDocumentation(); }
+        }
+    followups:
+      - "Dữ liệu của các module nên tách schema không?"
+      - "Khi nào tách một module thành microservice?"
+    pitfalls:
+      - "Gọi modular monolith là \"microservices chưa xong\"."
+      - "Chia module theo tầng kỹ thuật."
+
+  - id: q-solid-clean-24
+    title: "Các module giao tiếp với nhau bằng lời gọi API hay event? Event publication registry của Spring Modulith giải quyết vấn đề gì?"
+    subtopic: "Kiến trúc"
+    level: advanced
+    frequent: false
+    tags: [spring-modulith, domain-events, event-publication-registry, outbox]
+    estimatedSeconds: 180
+    article: art-modular-monolith-spring-modulith
+    short: |
+      Gọi API (đồng bộ) khi bên gọi **cần kết quả ngay** để quyết định (kiểm tra tồn kho trước khi đặt). Event khi bên phát chỉ báo điều **đã xảy ra**, không cần biết ai xử lý (đơn đã thanh toán → gửi email, cộng điểm). Vấn đề của event trong cùng tiến trình: listener chạy sau commit có thể lỗi hoặc ứng dụng tắt giữa chừng, sự kiện mất. Event publication registry lưu bản ghi sự kiện vào bảng **trong cùng transaction** với thay đổi nghiệp vụ, đánh dấu hoàn thành khi listener chạy xong, cho phép phát lại phần chưa xong.
+    detail: |
+      **Cơ chế:**
+      - `ApplicationEventPublisher.publishEvent(new OrderPaid(...))` trong transaction.
+      - Listener `@ApplicationModuleListener` = `@TransactionalEventListener` (sau commit) + `@Async` + `@Transactional(propagation = REQUIRES_NEW)`.
+      - Registry ghi một dòng cho mỗi cặp sự kiện–listener vào bảng `event_publication` cùng transaction phát.
+      - Listener thành công thì dòng được đánh dấu `completion_date`.
+
+      **Xử lý phần chưa xong:**
+      - `spring.modulith.events.republish-outstanding-events-on-restart=true` phát lại khi khởi động.
+      - `IncompleteEventPublications.resubmitIncompletePublicationsOlderThan(Duration)` trong job định kỳ.
+      - Dọn bản ghi đã hoàn thành (`CompletedEventPublications`, hoặc cấu hình completion mode).
+
+      **Hệ quả:** giao hàng **ít nhất một lần**, listener phải idempotent.
+
+      **Ra ngoài tiến trình:** `@Externalized("topic::#{key}")` cùng `spring-modulith-events-kafka` gửi sự kiện tới Kafka, đây là transactional outbox dựng sẵn.
+
+      **Khi tránh event:** quy trình cần nhất quán ngay hoặc người gọi phải biết thất bại; logic chảy qua quá nhiều sự kiện khó lần theo.
+    code:
+      language: java
+      text: |
+        @Component
+        class LoyaltyListener {
+            @ApplicationModuleListener
+            void on(OrderPaid event) {
+                if (points.alreadyAwarded(event.orderId())) return; // idempotent
+                points.award(event.customerId(), event.amount());
+            }
+        }
+    followups:
+      - "Vì sao listener phải idempotent?"
+      - "Event publication registry khác outbox tự viết ra sao?"
+    pitfalls:
+      - "Dùng `@EventListener` đồng bộ rồi nghĩ đã tách module."
+      - "Không xử lý sự kiện chưa hoàn thành."
+
+  - id: q-solid-clean-25
+    title: "Entity khác value object thế nào trong DDD? Ánh xạ value object với JPA (`@Embeddable`, record) ra sao?"
+    subtopic: "DDD"
+    level: advanced
+    frequent: false
+    tags: [ddd, entity, value-object, jpa, embeddable]
+    estimatedSeconds: 180
+    article: art-ddd-building-blocks
+    short: |
+      **Entity** có **danh tính** tồn tại xuyên thời gian, thuộc tính thay đổi được nhưng vẫn là nó (đơn hàng #123 đổi trạng thái). **Value object** không có danh tính, bằng nhau khi giá trị bằng nhau, bất biến, thay thế nguyên khối. JPA: value object nhiều cột dùng `@Embeddable` + `@Embedded` (record được Hibernate 6.2+ hỗ trợ), một cột dùng `AttributeConverter`, danh sách value object dùng `@ElementCollection` hoặc JSON column.
+    detail: |
+      **Phân loại theo câu hỏi nghiệp vụ:** "Hai thứ có cùng thuộc tính có phải là một không?" Hai địa chỉ giống nhau trên đơn hàng là cùng giá trị (value object); hai khách cùng tên là hai người (entity). Cùng khái niệm có thể khác loại ở context khác (địa chỉ trong hệ thống quản lý địa chính là entity).
+
+      **Entity trong code:**
+      - `equals`/`hashCode` theo id (cẩn thận id do DB sinh: so sánh khi id null).
+      - Hành vi bảo vệ bất biến, không setter công khai.
+
+      **Ánh xạ JPA:**
+      - `@Embeddable record Address(String street, String district, String city)` với `@Embedded` (đổi tên cột bằng `@AttributeOverride`).
+      - `@Converter(autoApply = true)` cho `Email`, `OrderId`.
+      - `@ElementCollection` cho danh sách value object nhỏ: Hibernate xoá rồi chèn lại toàn bộ khi thay đổi, không hợp với danh sách lớn.
+      - JSON column (`@JdbcTypeCode(SqlTypes.JSON)`) khi không cần truy vấn từng field.
+
+      **Danh tính kiểu mạnh:** `record OrderId(UUID value)` tránh truyền nhầm id khách vào chỗ id đơn.
+
+      **Chọn mặc định:** ưu tiên value object; chỉ thành entity khi nghiệp vụ thật sự theo dõi vòng đời của nó.
+    code:
+      language: java
+      text: |
+        @Embeddable
+        public record Address(String street, String district, String city) {}
+
+        @Entity
+        class Order {
+            @EmbeddedId private OrderId id;
+            @Embedded private Address shippingAddress;
+            @Convert(converter = EmailConverter.class) private Email contactEmail;
+        }
+    followups:
+      - "equals/hashCode của entity JPA nên viết thế nào?"
+      - "Vì sao `@ElementCollection` không hợp với danh sách lớn?"
+    pitfalls:
+      - "Cho mọi thứ một id tự tăng vì bảng nào cũng có id."
+
+  - id: q-solid-clean-26
+    title: "Repository trong DDD khác Spring Data repository thế nào? \"Repository cho aggregate root\" nghĩa là gì?"
+    subtopic: "DDD"
+    level: advanced
+    frequent: false
+    tags: [ddd, repository, aggregate, spring-data]
+    estimatedSeconds: 150
+    article: art-ddd-building-blocks
+    short: |
+      Repository trong DDD là **ảo giác một collection** chứa các aggregate: lấy aggregate nguyên vẹn theo id, lưu cả aggregate; interface thuộc domain, nói ngôn ngữ nghiệp vụ. Spring Data repository là cơ chế truy cập dữ liệu chung, lộ `save`, `deleteAll`, `findAll` cho mọi entity. "Repository cho aggregate root": chỉ root có repository (`OrderRepository`), không có `OrderLineRepository`; mọi thay đổi bên trong đi qua root để root bảo vệ bất biến.
+    detail: |
+      **Vì sao chỉ root:** nếu có `OrderLineRepository`, code ngoài có thể thêm dòng hàng sau khi đơn đã thanh toán, bỏ qua quy tắc trong `Order.addLine()`.
+
+      **Dùng Spring Data mà vẫn đúng DDD:**
+      - Kế thừa `Repository<Order, OrderId>` (không phải `JpaRepository`) và chỉ khai báo method nghiệp vụ cần.
+      - Hoặc interface domain `OrderRepository` ở core, adapter cài đặt bằng Spring Data bên trong (Hexagonal).
+      - Tham chiếu aggregate khác bằng id (`CustomerId`), không bằng `@ManyToOne Customer`.
+
+      **Truy vấn đọc:** màn hình danh sách, báo cáo không nên tải aggregate đầy đủ; dùng read model hoặc projection riêng (cách tiếp cận CQRS nhẹ), không nhét vào repository của aggregate.
+
+      **Spring Data hỗ trợ DDD:** `AbstractAggregateRoot` cho domain event (phát khi `save`), jMolecules annotation (`@AggregateRoot`, `@Identity`), Spring Data JDBC coi aggregate là đơn vị lưu (không lazy loading, lưu cả cây).
+
+      **Lỗi hay gặp:** repository cho mọi bảng; repository trả DTO cho màn hình; service thay đổi entity con rồi gọi `save` của con.
+    code: null
+    followups:
+      - "Spring Data JDBC xử lý aggregate khác JPA ra sao?"
+      - "Truy vấn báo cáo nên đặt ở đâu?"
+    pitfalls:
+      - "Tạo repository cho entity con bên trong aggregate."
+
+  - id: q-solid-clean-27
+    title: "Bảo vệ kiến trúc bằng test: ArchUnit kiểm tra dependency rule thế nào?"
+    subtopic: "Kiến trúc"
+    level: advanced
+    frequent: false
+    tags: [archunit, architecture-testing, dependency-rule, ci]
+    estimatedSeconds: 150
+    article: art-hexagonal-architecture-spring
+    short: |
+      ArchUnit là thư viện Java đọc bytecode đã biên dịch và chạy quy tắc kiến trúc như unit test (JUnit). Ví dụ: package domain không phụ thuộc `org.springframework` hay `jakarta.persistence`; adapter không gọi nhau; không có vòng giữa các slice; `layeredArchitecture()` khai báo tầng và tầng nào được truy cập tầng nào. Test fail trong CI khi ai đó vô tình import sai, nên quy tắc không chỉ nằm trong tài liệu.
+    detail: |
+      **Các quy tắc hay dùng:**
+      - `noClasses().that().resideInAPackage("..domain..").should().dependOnClassesThat().resideInAnyPackage("org.springframework..", "jakarta.persistence..")`.
+      - `layeredArchitecture().consideringAllDependencies().layer("Web").definedBy("..web..")...whereLayer("Persistence").mayOnlyBeAccessedByLayers("Service")`.
+      - `slices().matching("com.shop.(*)..").should().beFreeOfCycles()`.
+      - Quy ước đặt tên, annotation: controller chỉ trong `..web..`, `@Transactional` không trên class domain.
+      - `onionArchitecture()` có sẵn cho Hexagonal/Onion.
+
+      **Đưa vào dự án có sẵn:**
+      - `FreezingArchRule.freeze(rule)` ghi nhận vi phạm hiện có, chỉ fail với vi phạm mới; giảm dần theo thời gian.
+      - `@AnalyzeClasses(packages = "com.shop", importOptions = ImportOption.DoNotIncludeTests.class)`.
+
+      **Giới hạn:** chỉ thấy phụ thuộc biên dịch; không thấy phụ thuộc qua reflection, chuỗi tên bean, hoặc qua cơ sở dữ liệu dùng chung. Với Maven/Gradle multi-module, compiler đã chặn phụ thuộc giữa module; ArchUnit vẫn hữu ích bên trong module.
+
+      **So với Spring Modulith:** `ApplicationModules.verify()` dựa trên ArchUnit, chuyên cho ranh giới module.
+    code:
+      language: java
+      text: |
+        @AnalyzeClasses(packages = "com.shop", importOptions = ImportOption.DoNotIncludeTests.class)
+        class ArchitectureTest {
+            @ArchTest
+            static final ArchRule domainIsPure = noClasses().that().resideInAPackage("..domain..")
+                .should().dependOnClassesThat().resideInAnyPackage("org.springframework..", "jakarta.persistence..");
+
+            @ArchTest
+            static final ArchRule noCycles = slices().matching("com.shop.(*)..").should().beFreeOfCycles();
+        }
+    followups:
+      - "Áp dụng ArchUnit cho codebase cũ nhiều vi phạm thế nào?"
+      - "Multi-module Maven có thay được ArchUnit không?"
+    pitfalls:
+      - "Viết quy tắc quá chặt ngay từ đầu rồi bị tắt vì fail liên tục."
+
+  - id: q-solid-clean-28
+    title: "Chọn ranh giới aggregate thế nào? Vì sao \"một transaction chỉ sửa một aggregate\", và cập nhật nhiều aggregate ra sao?"
+    subtopic: "DDD"
+    level: expert
+    frequent: false
+    tags: [ddd, aggregate, transaction, domain-events, eventual-consistency]
+    estimatedSeconds: 240
+    article: art-ddd-aggregates-domain-events
+    short: |
+      Ranh giới aggregate vẽ quanh **bất biến phải đúng ngay lập tức** (tổng tiền đơn bằng tổng dòng, không vượt hạn mức), không quanh mọi quan hệ dữ liệu. Giữ aggregate nhỏ, tham chiếu aggregate khác bằng id. "Một transaction một aggregate" (Vaughn Vernon) giảm tranh chấp khoá và xung đột optimistic lock, và giữ đường tách service sau này. Cập nhật nhiều aggregate: phát domain event sau commit, aggregate khác xử lý trong transaction riêng (nhất quán cuối cùng), quy trình dài dùng saga/process manager có bước bù.
+    detail: |
+      **Cách tìm ranh giới:**
+      - Liệt kê bất biến; nhóm những thứ phải thay đổi cùng nhau để bất biến đúng.
+      - Hỏi nghiệp vụ: "Nếu điểm thưởng cập nhật chậm vài giây sau khi đơn thanh toán thì có sao không?" Nếu chấp nhận được, đó là hai aggregate.
+      - Aggregate lớn (khách hàng chứa mọi đơn) gây khoá, tải chậm, xung đột phiên bản.
+
+      **Bảo vệ đồng thời:**
+      - `@Version` trên root; thay đổi con phải tăng version của root (gọi qua root; `OPTIMISTIC_FORCE_INCREMENT` khi chỉ con đổi).
+      - Xung đột → retry ở use case hoặc báo người dùng.
+
+      **Cập nhật nhiều aggregate:**
+      - Domain event: `Order.pay()` ghi nhận `OrderPaid`; `AbstractAggregateRoot` phát khi `save`; listener sau commit cập nhật `LoyaltyAccount`.
+      - Độ tin cậy: outbox hoặc event publication registry; listener idempotent.
+      - Saga: đặt hàng → giữ hàng → thanh toán; thất bại thì bù (nhả hàng).
+
+      **Ngoại lệ có cân nhắc:** hai aggregate cùng database, nghiệp vụ đòi đúng ngay và tranh chấp thấp, có thể sửa trong một transaction; ghi lại quyết định đó.
+    code:
+      language: java
+      text: |
+        @Entity
+        public class Order extends AbstractAggregateRoot<Order> {
+            @Version private long version;
+            public void pay(PaymentId paymentId, Instant at) {
+                if (status != OrderStatus.PLACED) throw new IllegalStateException("Đơn không ở trạng thái chờ thanh toán");
+                status = OrderStatus.PAID;
+                registerEvent(new OrderPaid(id, customerId, total, at));
+            }
+        }
+    followups:
+      - "Domain event khác integration event thế nào?"
+      - "Saga choreography hay orchestration?"
+    pitfalls:
+      - "Vẽ aggregate theo quan hệ JPA thay vì theo bất biến."
+      - "Phát event trước khi commit rồi listener đọc dữ liệu chưa có."
+
+  - id: q-solid-clean-29
+    title: "Bounded context là gì? Context map (ACL, shared kernel, customer–supplier) dùng để chia microservice thế nào?"
+    subtopic: "DDD"
+    level: expert
+    frequent: true
+    tags: [ddd, bounded-context, context-map, anti-corruption-layer, microservices]
+    estimatedSeconds: 240
+    article: art-ddd-strategic-design
+    short: |
+      Bounded context là ranh giới trong đó một mô hình và **ngôn ngữ chung** (ubiquitous language) có nghĩa nhất quán: "sản phẩm" ở danh mục là mô tả và ảnh, ở kho là SKU và vị trí, ở kế toán là mã hạch toán. Context map mô tả quan hệ giữa các context: **customer–supplier**, **conformist**, **ACL** (lớp dịch bảo vệ mô hình của mình), **shared kernel** (dùng chung phần nhỏ có chủ đích), **open host service**. Microservice nên có ranh giới không cắt ngang bounded context; quan hệ trên context map gợi ý cách tích hợp và phối hợp giữa đội.
+    detail: |
+      **Tìm bounded context:**
+      - Nơi cùng một từ mang nghĩa khác, hoặc mô hình bắt đầu có field "chỉ dùng cho phòng X".
+      - Event storming: nhóm sự kiện theo nghiệp vụ, ranh giới ở chỗ ngôn ngữ đổi.
+      - Ranh giới đội (định luật Conway) và tần suất thay đổi cùng nhau.
+
+      **Các quan hệ và khi dùng:**
+      - *Customer–supplier*: hai đội cộng tác, bên trên lập kế hoạch theo nhu cầu bên dưới.
+      - *Conformist*: bên trên không quan tâm (API của nhà cung cấp lớn); chấp nhận mô hình của họ khi mô hình đủ tốt.
+      - *ACL*: hệ thống cũ hoặc bên ngoài có mô hình xấu; adapter dịch sang mô hình của mình, cô lập thay đổi.
+      - *Shared kernel*: hai đội thân cận dùng chung thư viện nhỏ (`Money`); đổi phải cùng đồng ý.
+      - *Open host service + published language*: một bên phục vụ nhiều bên qua API/sự kiện có version.
+      - *Separate ways*: không tích hợp khi chi phí lớn hơn lợi ích.
+
+      **Microservice và bounded context:** một context có thể là một hoặc vài service, nhưng một service không nên chứa mảnh của nhiều context lẫn lộn. Dữ liệu thuộc về một context; context khác nhận qua API hoặc sự kiện, không truy vấn chéo database.
+
+      **Phân loại subdomain:** core (đầu tư nhiều nhất), supporting, generic (mua hoặc dùng sẵn).
+    code: null
+    followups:
+      - "Event storming diễn ra thế nào?"
+      - "Viết ACL cho một ERP cũ ra sao?"
+    pitfalls:
+      - "Một microservice cho mỗi bảng hoặc mỗi entity."
+      - "Mô hình `Product` chung cho toàn công ty."
+
+  - id: q-solid-clean-30
+    title: "Tách monolith thành microservices theo bounded context: các bước (strangler fig), dữ liệu dùng chung, rủi ro?"
+    subtopic: "DDD"
+    level: expert
+    frequent: false
+    tags: [strangler-fig, microservices, migration, bounded-context, data-migration]
+    estimatedSeconds: 240
+    article: art-ddd-strategic-design
+    short: |
+      Strangler fig: thay dần từng phần thay vì viết lại. Các bước: (1) làm rõ ranh giới **bên trong** monolith trước (module hoá, cắt JOIN và gọi chéo); (2) chọn context ít phụ thuộc, có lợi ích rõ; (3) đặt routing (API gateway/proxy) để chuyển dần lưu lượng; (4) tách dữ liệu: service mới sở hữu bảng, đồng bộ qua CDC/sự kiện trong giai đoạn chuyển tiếp; (5) chạy song song, so sánh, rồi tắt đường cũ. Rủi ro: transaction phân tán, độ trễ mạng, dữ liệu lệch, vận hành phức tạp hơn, distributed monolith.
+    detail: |
+      **Thứ tự quan trọng:** tách code trước khi tách dữ liệu thường để lại database dùng chung (distributed monolith); tách dữ liệu là phần khó nhất và nên lên kế hoạch từ đầu.
+
+      **Kỹ thuật dữ liệu:**
+      - Monolith truy cập dữ liệu của context qua API nội bộ (bỏ JOIN chéo) trước khi tách.
+      - CDC (Debezium) hoặc outbox để đồng bộ trong thời gian hai bên cùng tồn tại.
+      - Bản sao dữ liệu chỉ đọc (read model) ở context cần, chấp nhận trễ.
+      - Không ghi hai nơi từ một request (dual write) nếu không có outbox.
+
+      **Chuyển lưu lượng an toàn:**
+      - Feature flag/routing theo phần trăm, theo khách hàng.
+      - Shadow traffic hoặc chạy song song so sánh kết quả.
+      - Kế hoạch rollback cho từng bước.
+
+      **Rủi ro và giảm thiểu:**
+      - Transaction phân tán → saga, bước bù, idempotency.
+      - Lỗi dây chuyền → timeout, circuit breaker, bulkhead.
+      - Quan sát → distributed tracing (OpenTelemetry), log tương quan.
+      - Chi phí tổ chức → mỗi service có đội sở hữu, pipeline riêng.
+
+      **Khi không nên tách:** đội nhỏ, ranh giới chưa ổn định, lý do chỉ là "microservices hiện đại". Modular monolith có thể là điểm dừng hợp lý.
+    code: null
+    followups:
+      - "Distributed monolith có dấu hiệu gì?"
+      - "CDC với Debezium hoạt động thế nào?"
+    pitfalls:
+      - "Viết lại toàn bộ (big bang rewrite)."
+      - "Tách service nhưng vẫn dùng chung database."

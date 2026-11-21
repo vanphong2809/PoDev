@@ -1,0 +1,13 @@
+{
+  "expo": {
+    "name": "InterviewVault",
+    "slug": "interviewvault",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "scheme": "interviewvault",
+    "ios": { "supportsTablet": false, "bundleIdentifier": "dev.interviewvault.app" },
+    "android": { "package": "dev.interviewvault.app" },
+    "plugins": ["expo-secure-store"]
+  }
+}

@@ -1,0 +1,654 @@
+id: exam-17
+title: "Đề thi tổng hợp số 17"
+description: "50 câu trắc nghiệm trộn nhiều chủ đề, gồm 5 câu chọn nhiều đáp án và 5 câu kiến thức nền tảng bắt buộc."
+questions:
+  - id: ex17-01
+    topic: devops
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các lệnh Git thay đổi lịch sử commit đã có."
+    options:
+      - "`git status`"
+      - "`git commit --amend`"
+      - "`git log`"
+      - "`git rebase`"
+    answer: [B, D]
+    explanation: "Không nên viết lại lịch sử nhánh đã chia sẻ; `log` và `status` chỉ đọc."
+  - id: ex17-02
+    topic: spring
+    level: basic
+    type: single
+    must_know: false
+    question: "`@Value(\"${app.name}\")` dùng để làm gì?"
+    options:
+      - "Tạo bean mới"
+      - "Kiểm tra giá trị đầu vào"
+      - "Đặt giá trị mặc định cho cột database"
+      - "Tiêm giá trị thuộc tính cấu hình vào trường hoặc tham số"
+    answer: [D]
+    explanation: "Có thể đặt mặc định: `${app.name:demo}`."
+  - id: ex17-03
+    topic: database
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao chỉ mục trên cột giới tính (2 giá trị) thường vô ích?"
+    options:
+      - "Cột ít giá trị không thể đánh chỉ mục"
+      - "Vì làm hỏng khoá chính"
+      - "Chỉ mục không lưu được giá trị chữ"
+      - "Độ chọn lọc thấp: lọc vẫn trả về nửa bảng, quét tuần tự rẻ hơn"
+    answer: [D]
+    explanation: "Chỉ mục hiệu quả khi lọc ra tỉ lệ dòng nhỏ."
+  - id: ex17-04
+    topic: java
+    level: basic
+    type: single
+    must_know: false
+    question: "Mảng trong Java có đặc điểm gì về kích thước?"
+    options:
+      - "Tự động tăng khi thêm phần tử"
+      - "Phải là luỹ thừa của 2"
+      - "Không giới hạn"
+      - "Kích thước cố định sau khi tạo"
+    answer: [D]
+    explanation: "Cần kích thước động thì dùng `ArrayList`."
+  - id: ex17-05
+    topic: database
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các phát biểu đúng về giao dịch (transaction)."
+    options:
+      - "`COMMIT` lưu vĩnh viễn thay đổi"
+      - "Đã commit vẫn rollback được bằng `ROLLBACK`"
+      - "Mỗi câu `SELECT` luôn khoá toàn bảng"
+      - "`ROLLBACK` huỷ các thay đổi chưa commit"
+    answer: [A, D]
+    explanation: "Durability bảo đảm dữ liệu commit tồn tại kể cả khi sập máy."
+  - id: ex17-06
+    topic: aws
+    level: advanced
+    type: single
+    must_know: false
+    question: "Aurora khác RDS PostgreSQL thường thế nào?"
+    options:
+      - "Aurora chỉ chạy được MySQL 5"
+      - "Aurora không có sao lưu"
+      - "Aurora không hỗ trợ SQL"
+      - "Tầng lưu trữ phân tán dùng chung, sao chép 6 bản qua 3 AZ, replica đọc có độ trễ thấp"
+    answer: [D]
+    explanation: "Lưu trữ tự tăng và failover nhanh hơn RDS truyền thống."
+  - id: ex17-07
+    topic: devops
+    level: basic
+    type: single
+    must_know: false
+    question: "Docker volume dùng để làm gì?"
+    options:
+      - "Tăng CPU cho container"
+      - "Đặt tên image"
+      - "Lưu dữ liệu bền vững tách khỏi vòng đời container"
+      - "Mở cổng mạng"
+    answer: [C]
+    explanation: "Container bị xoá thì dữ liệu trong volume vẫn còn."
+  - id: ex17-08
+    topic: database
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao giao dịch \"idle in transaction\" lâu gây hại trong PostgreSQL?"
+    options:
+      - "Giữ khoá và ngăn VACUUM dọn phiên bản dòng cũ, làm bảng phình"
+      - "Làm mất dữ liệu đã commit"
+      - "Không ảnh hưởng gì"
+      - "Tăng tốc truy vấn khác"
+    answer: [A]
+    explanation: "Đặt `idle_in_transaction_session_timeout` để tự ngắt."
+  - id: ex17-09
+    topic: aws
+    level: basic
+    type: single
+    must_know: true
+    question: "Ứng dụng chạy trên EC2 cần đọc S3. Cách cấp quyền đúng chuẩn là gì?"
+    options:
+      - "Mở bucket ở chế độ công khai"
+      - "Gắn IAM role cho instance (instance profile)"
+      - "Ghi access key của tài khoản root vào mã"
+      - "Gửi mật khẩu console qua biến môi trường"
+    answer: [B]
+    explanation: "Role cấp thông tin tạm thời tự xoay vòng, không cần lưu khoá cố định."
+  - id: ex17-10
+    topic: elasticsearch
+    level: basic
+    type: single
+    must_know: false
+    question: "Kibana dùng để làm gì?"
+    options:
+      - "Cân bằng tải"
+      - "Thu thập log từ máy chủ"
+      - "Giao diện trực quan hoá và khám phá dữ liệu trong Elasticsearch"
+      - "Lưu dữ liệu thay Elasticsearch"
+    answer: [C]
+    explanation: "Kibana có Discover, Dashboard, Dev Tools."
+  - id: ex17-11
+    topic: solid-clean
+    level: basic
+    type: single
+    must_know: false
+    question: "Single Responsibility Principle nói gì?"
+    options:
+      - "Một lớp chỉ có một phương thức"
+      - "Một phương thức chỉ có một tham số"
+      - "Một lớp chỉ nên có một lý do để thay đổi"
+      - "Mỗi ứng dụng chỉ một lớp"
+    answer: [C]
+    explanation: "\"Lý do thay đổi\" gắn với một nhóm người dùng hoặc mối quan tâm."
+  - id: ex17-12
+    topic: elasticsearch
+    level: advanced
+    type: single
+    must_know: false
+    question: "`function_score` query dùng để làm gì?"
+    options:
+      - "Gộp nhiều index"
+      - "Đếm số kết quả"
+      - "Điều chỉnh điểm theo hàm như độ mới, độ phổ biến hoặc khoảng cách"
+      - "Lọc theo khoảng"
+    answer: [C]
+    explanation: "Ví dụ tăng điểm bài mới bằng hàm decay `gauss` trên ngày đăng."
+  - id: ex17-13
+    topic: ai
+    level: basic
+    type: single
+    must_know: true
+    question: "RAG viết tắt của gì?"
+    options:
+      - "Rapid AI Gateway"
+      - "Retrieval-Augmented Generation"
+      - "Random Answer Generator"
+      - "Recursive Agent Graph"
+    answer: [B]
+    explanation: "Truy hồi tài liệu liên quan rồi đưa vào prompt để mô hình trả lời có căn cứ."
+  - id: ex17-14
+    topic: security
+    level: advanced
+    type: single
+    must_know: false
+    question: "SameSite cookie không chặn được loại tấn công nào hoàn toàn?"
+    options:
+      - "XSS trên chính trang (script cùng site vẫn dùng được phiên)"
+      - "Gửi cookie qua form POST từ site lạ"
+      - "Nhúng cookie vào request cross-site"
+      - "CSRF từ trang khác site"
+    answer: [A]
+    explanation: "SameSite chống CSRF; XSS cần escape đầu ra và CSP."
+  - id: ex17-15
+    topic: solid-clean
+    level: advanced
+    type: single
+    must_know: false
+    question: "Ports and Adapters chia adapter thành những loại nào?"
+    options:
+      - "Adapter đọc và ghi file"
+      - "Adapter nhanh và chậm"
+      - "Adapter công khai và riêng tư"
+      - "Adapter chủ động (driving) như REST controller và adapter bị động (driven) như repository"
+    answer: [D]
+    explanation: "Driving gọi vào ứng dụng; driven được ứng dụng gọi ra qua port."
+  - id: ex17-16
+    topic: spring
+    level: expert
+    type: single
+    must_know: false
+    question: "Spring Boot actuator `/actuator/health` với nhóm `liveness` và `readiness` dùng để làm gì?"
+    options:
+      - "Đo hiệu năng CPU"
+      - "Đăng nhập quản trị"
+      - "Sao lưu cấu hình"
+      - "Cung cấp endpoint cho probe Kubernetes phân biệt \"còn sống\" và \"sẵn sàng nhận traffic\""
+    answer: [D]
+    explanation: "`management.endpoint.health.probes.enabled=true` để bật."
+  - id: ex17-17
+    topic: java
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các phát biểu đúng về `var` (Java 10)."
+    options:
+      - "Kiểu được suy luận lúc biên dịch, vẫn là kiểu tĩnh"
+      - "Có thể dùng làm kiểu trường của lớp"
+      - "Chỉ dùng cho biến cục bộ có khởi tạo"
+      - "Cho phép gán giá trị khác kiểu sau đó"
+    answer: [A, C]
+    explanation: "`var` không phải kiểu động; không dùng cho field hay tham số phương thức."
+  - id: ex17-18
+    topic: java
+    level: advanced
+    type: single
+    must_know: false
+    question: "`ExecutorService.shutdown()` khác `shutdownNow()` thế nào?"
+    options:
+      - "`shutdown` ngắt ngay mọi luồng"
+      - "`shutdownNow` chờ mọi việc xong"
+      - "`shutdown` không nhận việc mới nhưng chạy hết việc đã gửi; `shutdownNow` cố ngắt việc đang chạy và trả về việc chưa chạy"
+      - "Hai phương thức giống nhau"
+    answer: [C]
+    explanation: "Thường gọi `shutdown` rồi `awaitTermination` với thời hạn."
+  - id: ex17-19
+    topic: kafka
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao giảm `session.timeout.ms` quá thấp có hại?"
+    options:
+      - "Broker khởi động lại"
+      - "Consumer bị coi là chết vì GC pause hoặc mạng chập chờn, gây rebalance không cần thiết"
+      - "Message bị xoá sớm"
+      - "Producer không gửi được"
+    answer: [B]
+    explanation: "Cần cân bằng giữa phát hiện lỗi nhanh và ổn định nhóm."
+  - id: ex17-20
+    topic: database
+    level: basic
+    type: single
+    must_know: false
+    question: "`DROP TABLE` làm gì?"
+    options:
+      - "Đổi tên bảng"
+      - "Khoá bảng"
+      - "Xoá bảng cùng toàn bộ dữ liệu và cấu trúc"
+      - "Xoá dữ liệu nhưng giữ cấu trúc"
+    answer: [C]
+    explanation: "Không thể hoàn tác nếu không có sao lưu (trừ khi trong giao dịch ở PostgreSQL)."
+  - id: ex17-21
+    topic: security
+    level: basic
+    type: single
+    must_know: true
+    question: "Mục đích của việc băm (hash) mật khẩu là gì?"
+    options:
+      - "Tăng tốc đăng nhập"
+      - "Lưu giá trị không thể đảo ngược để không lộ mật khẩu gốc khi database bị lộ"
+      - "Mã hoá để quản trị viên đọc lại được"
+      - "Nén mật khẩu cho nhỏ"
+    answer: [B]
+    explanation: "Dùng bcrypt, scrypt hoặc Argon2 có salt."
+  - id: ex17-22
+    topic: devops
+    level: advanced
+    type: single
+    must_know: false
+    question: "Ingress trong Kubernetes làm gì?"
+    options:
+      - "Xếp lịch pod"
+      - "Định tuyến HTTP/HTTPS từ bên ngoài tới các Service theo host và đường dẫn"
+      - "Sao lưu etcd"
+      - "Lưu cấu hình bí mật"
+    answer: [B]
+    explanation: "Cần Ingress controller như NGINX hoặc Traefik; Gateway API là thế hệ mới."
+  - id: ex17-23
+    topic: security
+    level: expert
+    type: single
+    must_know: false
+    question: "Secure enclave/HSM khác KMS phần mềm ở điểm nào?"
+    options:
+      - "Khoá nằm trong phần cứng chuyên dụng chống trích xuất, thao tác mã hoá diễn ra bên trong"
+      - "Không khác gì"
+      - "HSM chỉ dùng để băm"
+      - "HSM lưu khoá ở dạng văn bản"
+    answer: [A]
+    explanation: "HSM đạt chuẩn như FIPS 140-2/3; KMS đám mây thường dùng HSM bên dưới."
+  - id: ex17-24
+    topic: kafka
+    level: expert
+    type: single
+    must_know: false
+    question: "Rack awareness (`broker.rack`) giúp gì?"
+    options:
+      - "Tăng tốc nén"
+      - "Giảm số partition"
+      - "Đặt các replica của partition trên rack hoặc AZ khác nhau để chịu lỗi cả vùng"
+      - "Mã hoá giữa các broker"
+    answer: [C]
+    explanation: "Kết hợp `client.rack` để consumer đọc từ follower gần nhất."
+  - id: ex17-25
+    topic: security
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao thông báo lỗi chi tiết (stack trace) không nên trả cho người dùng?"
+    options:
+      - "Vì người dùng không hiểu tiếng Anh"
+      - "Vì làm mất phiên"
+      - "Lộ thông tin nội bộ như phiên bản thư viện, cấu trúc bảng, giúp kẻ tấn công"
+      - "Làm trang tải chậm"
+    answer: [C]
+    explanation: "Trả thông báo chung kèm mã tham chiếu; chi tiết chỉ ghi log."
+  - id: ex17-26
+    topic: spring
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`@CrossOrigin` hoặc cấu hình CORS trong Spring dùng để làm gì?"
+    options:
+      - "Mã hoá response"
+      - "Cho phép trình duyệt từ origin khác gọi API"
+      - "Nén response"
+      - "Chặn mọi request từ nước ngoài"
+    answer: [B]
+    explanation: "Với Spring Security cần bật `http.cors()` để cấu hình CORS có hiệu lực trước filter bảo mật."
+  - id: ex17-27
+    topic: design-pattern
+    level: advanced
+    type: single
+    must_know: false
+    question: "Mẫu Unit of Work dùng để làm gì?"
+    options:
+      - "Theo dõi các thay đổi trong một nghiệp vụ và ghi xuống database cùng lúc"
+      - "Tạo đơn vị đo hiệu năng"
+      - "Chia việc cho nhiều luồng"
+      - "Bảo đảm chỉ có một repository"
+    answer: [A]
+    explanation: "JPA `EntityManager` (persistence context) là một Unit of Work."
+  - id: ex17-28
+    topic: aws
+    level: intermediate
+    type: single
+    must_know: false
+    question: "CloudFormation dùng để làm gì?"
+    options:
+      - "Chạy container"
+      - "Giám sát chi phí"
+      - "Mô tả hạ tầng AWS bằng template để tạo và cập nhật tự động"
+      - "Phân phối nội dung"
+    answer: [C]
+    explanation: "Là IaC của AWS; Terraform và CDK là lựa chọn khác."
+  - id: ex17-29
+    topic: java
+    level: expert
+    type: single
+    must_know: false
+    question: "Metaspace trong JVM chứa gì?"
+    options:
+      - "Stack của các luồng"
+      - "Đối tượng do ứng dụng tạo"
+      - "Metadata của lớp đã nạp (thay cho PermGen từ Java 8)"
+      - "Mã máy do JIT sinh"
+    answer: [C]
+    explanation: "Rò rỉ classloader (redeploy nhiều lần) có thể gây `OutOfMemoryError: Metaspace`."
+  - id: ex17-30
+    topic: elasticsearch
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Stop words là gì trong phân tích văn bản?"
+    options:
+      - "Từ dừng truy vấn"
+      - "Từ khoá đặc biệt của DSL"
+      - "Từ quá phổ biến như \"và\", \"là\" thường bị loại khi đánh chỉ mục"
+      - "Từ bị cấm tìm kiếm"
+    answer: [C]
+    explanation: "Loại stop words giảm kích thước chỉ mục nhưng có thể làm hỏng tìm cụm từ."
+  - id: ex17-31
+    topic: design-pattern
+    level: basic
+    type: single
+    must_know: false
+    question: "Mẫu Composite cho phép điều gì?"
+    options:
+      - "Chuyển đổi interface"
+      - "Tạo một thể hiện duy nhất"
+      - "Xử lý đối tượng đơn và nhóm đối tượng theo cùng một cách"
+      - "Lưu và khôi phục trạng thái"
+    answer: [C]
+    explanation: "Ví dụ cây thư mục: file và thư mục cùng là `Node`."
+  - id: ex17-32
+    topic: spring
+    level: advanced
+    type: single
+    must_know: false
+    question: "`@Version` trong JPA dùng để làm gì?"
+    options:
+      - "Tạo migration"
+      - "Đánh dấu phiên bản API"
+      - "Lưu lịch sử thay đổi"
+      - "Optimistic locking: tăng phiên bản mỗi lần cập nhật và báo lỗi khi xung đột"
+    answer: [D]
+    explanation: "Xung đột ném `OptimisticLockException`; ứng dụng retry hoặc báo người dùng."
+  - id: ex17-33
+    topic: redis
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các cách giảm cache avalanche (nhiều khoá hết hạn cùng lúc)."
+    options:
+      - "Đặt cùng một TTL cố định cho mọi khoá"
+      - "Tắt cache khi database chậm"
+      - "Làm ấm cache và làm mới trước khi hết hạn cho khoá quan trọng"
+      - "Cộng thêm độ lệch ngẫu nhiên (jitter) vào TTL"
+    answer: [C, D]
+    explanation: "Phân tán thời điểm hết hạn và refresh-ahead tránh dồn request vào database cùng lúc."
+  - id: ex17-34
+    topic: kafka
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Topic có 6 partition và nhóm có 3 consumer thì phân chia thế nào?"
+    options:
+      - "Mỗi consumer nhận khoảng 2 partition"
+      - "Kafka tự tạo thêm 3 partition"
+      - "Chỉ một consumer làm việc"
+      - "Mỗi consumer nhận cả 6 partition"
+    answer: [A]
+    explanation: "Phân chia theo assignor (range, round-robin, sticky)."
+  - id: ex17-35
+    topic: ai
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên yêu cầu mô hình trích dẫn nguồn trong RAG?"
+    options:
+      - "Để câu trả lời dài hơn"
+      - "Vì API bắt buộc"
+      - "Người dùng kiểm chứng được và dễ phát hiện câu trả lời không có căn cứ"
+      - "Để giảm số token"
+    answer: [C]
+    explanation: "Trích dẫn cũng giúp đánh giá tính trung thực (faithfulness)."
+  - id: ex17-36
+    topic: system-design
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao hệ thống tìm kiếm gợi ý (autocomplete) thường dùng cấu trúc trie hoặc cache tiền tố?"
+    options:
+      - "Tra cứu nhanh các từ bắt đầu bằng tiền tố đã gõ"
+      - "Để lưu lịch sử đăng nhập"
+      - "Để mã hoá truy vấn"
+      - "Để giảm số người dùng"
+    answer: [A]
+    explanation: "Kết quả top-k theo tiền tố thường được tính trước và cache."
+  - id: ex17-37
+    topic: solid-clean
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Comment tốt nên giải thích điều gì?"
+    options:
+      - "Lặp lại từng dòng mã làm gì"
+      - "Lý do (vì sao) làm như vậy, điều mã không tự nói được"
+      - "Tên tác giả từng dòng"
+      - "Mã đã bị xoá"
+    answer: [B]
+    explanation: "Mã nên tự giải thích \"cái gì\"; comment dành cho \"vì sao\" và ràng buộc ẩn."
+  - id: ex17-38
+    topic: redis
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`appendfsync everysec` có ý nghĩa gì?"
+    options:
+      - "Ghi AOF mỗi lệnh"
+      - "Snapshot mỗi giây"
+      - "Không bao giờ ghi AOF"
+      - "AOF đồng bộ xuống đĩa mỗi giây, có thể mất tối đa khoảng 1 giây dữ liệu khi sập"
+    answer: [D]
+    explanation: "`always` an toàn nhất nhưng chậm; `no` để hệ điều hành quyết định."
+  - id: ex17-39
+    topic: system-design
+    level: basic
+    type: single
+    must_know: false
+    question: "Microservice nên sở hữu dữ liệu thế nào?"
+    options:
+      - "Không lưu dữ liệu"
+      - "Mỗi dịch vụ có database riêng, dịch vụ khác truy cập qua API hoặc sự kiện"
+      - "Dữ liệu lưu ở client"
+      - "Mọi dịch vụ dùng chung một schema"
+    answer: [B]
+    explanation: "Database per service giảm ghép nối nhưng cần xử lý nhất quán phân tán."
+  - id: ex17-40
+    topic: java
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Phương thức `static` có thể bị override không?"
+    options:
+      - "Không, khai báo cùng chữ ký ở lớp con chỉ che (hide) phương thức lớp cha"
+      - "Chỉ khi đánh dấu `@Override`"
+      - "Có, giống phương thức thường"
+      - "Chỉ trong interface"
+    answer: [A]
+    explanation: "Phương thức static được chọn theo kiểu khai báo lúc biên dịch."
+  - id: ex17-41
+    topic: spring
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`RestClient` (Spring 6.1) là gì?"
+    options:
+      - "Client HTTP đồng bộ với API fluent, thay thế dần `RestTemplate`"
+      - "Client gRPC"
+      - "Thư viện kiểm thử"
+      - "Server REST nhúng"
+    answer: [A]
+    explanation: "Dùng `RestClient.builder()`; bất đồng bộ dùng `WebClient`."
+  - id: ex17-42
+    topic: system-design
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao ID tăng tự động của một database đơn lẻ khó dùng cho hệ phân tán lớn?"
+    options:
+      - "Vì không sắp xếp được"
+      - "ID tự tăng không thể lưu dạng số"
+      - "Trở thành điểm nghẽn và điểm lỗi duy nhất khi phát ID cho mọi node"
+      - "Vì ID tự tăng luôn trùng"
+    answer: [C]
+    explanation: "Snowflake ID ghép thời gian, mã máy và sequence để sinh ID không cần phối hợp."
+  - id: ex17-43
+    topic: design-pattern
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các mẫu thuộc nhóm cấu trúc (structural)."
+    options:
+      - "Bridge"
+      - "Builder"
+      - "Decorator"
+      - "Observer"
+    answer: [A, C]
+    explanation: "Structural gồm Adapter, Bridge, Composite, Decorator, Facade, Flyweight, Proxy."
+  - id: ex17-44
+    topic: ai
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao kết quả tool trả về dài nên được tóm tắt hoặc cắt trước khi đưa lại cho mô hình?"
+    options:
+      - "Tránh làm đầy context window, tốn chi phí và làm mô hình mất tập trung vào thông tin chính"
+      - "Để giấu lỗi"
+      - "Vì mô hình không đọc được JSON"
+      - "Vì tool chỉ trả được 100 ký tự"
+    answer: [A]
+    explanation: "Có thể lưu bản đầy đủ ra bộ nhớ ngoài và chỉ đưa phần liên quan."
+  - id: ex17-45
+    topic: database
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Self join là gì?"
+    options:
+      - "Nối không cần điều kiện"
+      - "Nối bảng với view"
+      - "Nối một bảng với chính nó, ví dụ nhân viên và người quản lý cùng bảng"
+      - "Nối hai database khác nhau"
+    answer: [C]
+    explanation: "Dùng bí danh bảng: `FROM nv a JOIN nv b ON a.manager_id = b.id`."
+  - id: ex17-46
+    topic: system-design
+    level: expert
+    type: single
+    must_know: false
+    question: "Vector clock dùng để phát hiện điều gì?"
+    options:
+      - "Độ trễ mạng"
+      - "Thời gian thực chính xác"
+      - "Node nào là leader"
+      - "Hai phiên bản dữ liệu có quan hệ nhân quả hay xảy ra đồng thời (xung đột)"
+    answer: [D]
+    explanation: "Nếu không vector nào trội hơn, hai bản ghi là đồng thời và cần hoà giải."
+  - id: ex17-47
+    topic: redis
+    level: basic
+    type: single
+    must_know: true
+    question: "Redis có thể lưu dữ liệu xuống đĩa không?"
+    options:
+      - "Chỉ khi chạy Cluster"
+      - "Không, chỉ lưu trong RAM và mất khi tắt"
+      - "Chỉ với bản trả phí"
+      - "Có, qua snapshot RDB và/hoặc nhật ký AOF"
+    answer: [D]
+    explanation: "Có thể tắt persistence nếu chỉ dùng làm cache."
+  - id: ex17-48
+    topic: kafka
+    level: basic
+    type: single
+    must_know: true
+    question: "Consumer group cho phép điều gì?"
+    options:
+      - "Một consumer đọc mọi topic"
+      - "Nhiều consumer chia nhau các partition của topic để xử lý song song"
+      - "Broker sao chép dữ liệu"
+      - "Producer gửi message tới nhiều cluster"
+    answer: [B]
+    explanation: "Mỗi partition được giao cho đúng một consumer trong nhóm."
+  - id: ex17-49
+    topic: redis
+    level: expert
+    type: single
+    must_know: false
+    question: "Redis Streams consumer group dùng `XACK` để làm gì?"
+    options:
+      - "Tạo consumer mới"
+      - "Xoá stream"
+      - "Đặt TTL cho message"
+      - "Xác nhận message đã xử lý để gỡ khỏi danh sách chờ (PEL)"
+    answer: [D]
+    explanation: "Message chưa ACK có thể được nhận lại bằng `XAUTOCLAIM` khi consumer chết."
+  - id: ex17-50
+    topic: ai
+    level: advanced
+    type: single
+    must_know: false
+    question: "Human-in-the-loop trong agent nghĩa là gì?"
+    options:
+      - "Agent mô phỏng con người"
+      - "Con người duyệt hoặc can thiệp ở các bước quan trọng trước khi agent thực hiện"
+      - "Mô hình học từ mọi người dùng"
+      - "Người dùng tự trả lời thay mô hình"
+    answer: [B]
+    explanation: "Áp dụng cho thao tác không hoàn tác được như chuyển tiền, xoá dữ liệu."

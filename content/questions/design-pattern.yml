@@ -1,0 +1,2575 @@
+topic: design-pattern
+questions:
+  - id: q-design-pattern-01
+    title: "Viết Singleton thread-safe trong Java. Có những cách nào và cách nào tốt nhất?"
+    subtopic: "Creational"
+    level: basic
+    frequent: true
+    tags: [singleton, enum, holder, dcl]
+    estimatedSeconds: 150
+    article: art-singleton-pattern
+    short: |
+      Ba cách phổ biến: **enum singleton** (an toàn nhất, chống reflection và serialization), **Initialization-on-demand holder** (lazy, không khóa) và **Double-Checked Locking** với `volatile`. Trong ứng dụng Spring, hầu như không tự viết Singleton: để container quản lý bean scope `singleton`, nhưng nhớ đó là **một instance cho mỗi ApplicationContext**, không phải mỗi JVM.
+    detail: |
+      **Enum:** JVM đảm bảo khởi tạo một lần và an toàn thread; serialization và reflection không tạo được instance thứ hai. Hạn chế: không kế thừa lớp khác, khởi tạo eager theo class loading.
+
+      **Holder idiom:** lớp lồng `Holder` chứa `static final` instance. Lớp chỉ được nạp khi `getInstance()` được gọi lần đầu, và class initialization của JVM bảo đảm thread-safe mà không cần khóa.
+
+      **DCL:** cần `volatile` để tránh thread khác thấy đối tượng khởi tạo dở (xem câu JMM). Code dài hơn, dễ sai.
+
+      **Bản sai hay gặp:** `if (instance == null) instance = new ...` không đồng bộ: hai thread cùng thấy `null` và tạo hai instance.
+
+      **Điều interviewer thật sự muốn nghe:**
+      - Singleton là **global state**, khó test và che giấu phụ thuộc. Ưu tiên **dependency injection**.
+      - Nhiều class loader (ứng dụng web cũ, plugin) vẫn tạo nhiều instance.
+      - Singleton có trạng thái mutable thì vẫn phải đồng bộ bên trong; tốt nhất là không giữ trạng thái theo request.
+    code:
+      language: java
+      text: |
+        // 1) Enum
+        public enum AppClock { INSTANCE; public long now() { return System.nanoTime(); } }
+
+        // 2) Holder idiom
+        public final class Registry {
+            private Registry() {}
+            private static class Holder { static final Registry I = new Registry(); }
+            public static Registry getInstance() { return Holder.I; }
+        }
+    followups:
+      - "Reflection và serialization phá vỡ Singleton thế nào, enum chống bằng cách nào?"
+      - "Spring bean `singleton` khác Singleton pattern cổ điển ra sao?"
+      - "Vì sao Singleton bị coi là anti-pattern trong nhiều trường hợp?"
+    pitfalls:
+      - "Lazy init không đồng bộ (`if (instance == null) instance = new ...`)."
+      - "DCL thiếu `volatile`."
+      - "Singleton giữ trạng thái mutable dùng chung nhưng không đồng bộ."
+
+  - id: q-design-pattern-02
+    title: "Strategy khác State ở điểm nào khi cấu trúc gần giống nhau?"
+    subtopic: "Behavioral"
+    level: intermediate
+    frequent: false
+    tags: [strategy, state, behavioral]
+    estimatedSeconds: 150
+    article: art-state-pattern
+    short: |
+      Cấu trúc giống nhau (context giữ tham chiếu tới một interface hành vi), nhưng **ý định** khác. **Strategy**: client **chọn** một thuật toán thay thế được, các strategy độc lập và không biết nhau. **State**: hành vi đổi theo **trạng thái nội tại** của context, các state biết và tự chuyển sang state khác. Chọn thuật toán → Strategy; máy trạng thái → State.
+    detail: |
+      **Strategy** giải bài toán "nhiều cách làm cùng một việc": tính phí vận chuyển, nén dữ liệu, chọn cổng thanh toán. Client (hoặc cấu hình) quyết định dùng strategy nào, thường cố định trong suốt vòng đời. Strategy không gọi đổi sang strategy khác.
+
+      **State** giải bài toán "một đối tượng hành xử khác nhau tuỳ trạng thái": đơn hàng `NEW → PAID → SHIPPED → CANCELLED`. Mỗi state cài các thao tác hợp lệ và **tự quyết định** chuyển sang state kế tiếp, nhờ đó thay được khối `if/switch` khổng lồ theo trạng thái.
+
+      **Trong Spring:** Strategy hay được cài bằng `List<PaymentStrategy>` do container inject rồi dựng `Map` theo key nghiệp vụ; thêm strategy mới không sửa code cũ (Open/Closed). State với quy tắc chuyển vừa phải dùng **enum có phương thức**; phức tạp hơn (lưu bền, hẹn giờ) có thể dùng **Spring Statemachine**.
+
+      **Khi lưu State vào database:** dùng `@Enumerated(EnumType.STRING)` và chống hai request chuyển trạng thái cùng lúc bằng `@Version`.
+
+      **Gợi ý trả lời:** nói rõ "ai chọn, và có tự chuyển không".
+    code:
+      language: java
+      text: |
+        // Strategy: client chọn
+        interface ShippingFee { long calc(Order o); }
+        @Component("standard") class Standard implements ShippingFee { public long calc(Order o){ return 30_000; } }
+        @Component("express")  class Express  implements ShippingFee { public long calc(Order o){ return 60_000; } }
+
+        // State: state tự chuyển
+        enum OrderState {
+            NEW { OrderState pay() { return PAID; } },
+            PAID { OrderState ship() { return SHIPPED; } },
+            SHIPPED;
+            OrderState pay()  { throw new IllegalStateException(); }
+            OrderState ship() { throw new IllegalStateException(); }
+        }
+    followups:
+      - "Làm sao thêm một strategy mới mà không sửa code hiện có?"
+      - "Khi nào dùng enum với phương thức thay vì lớp State riêng?"
+      - "Hai request thanh toán và huỷ cùng lúc trên một đơn: State pattern có chống được không?"
+    pitfalls:
+      - "Phân biệt chỉ bằng cấu trúc UML thay vì ý định."
+      - "Dùng Strategy nhưng bên trong vẫn `if/else` chọn thuật toán, phá mục đích của pattern."
+      - "State có quá nhiều chuyển tiếp mà không có bảng quy tắc rõ ràng."
+
+  - id: q-design-pattern-03
+    title: "Proxy pattern là gì, có những loại nào? JDK dynamic proxy và CGLIB hiện thực Proxy ra sao?"
+    subtopic: "Structural"
+    level: intermediate
+    frequent: true
+    tags: [proxy, dynamic-proxy, cglib, spring-aop, lazy-loading]
+    estimatedSeconds: 180
+    article: art-proxy-pattern
+    short: |
+      **Proxy** là object đứng thay object thật, cùng interface, để **kiểm soát truy cập**: trì hoãn tạo object đắt (virtual), kiểm quyền (protection), gọi từ xa (remote), trả kết quả đã lưu (caching). Java sinh proxy lúc chạy theo hai cách: **JDK dynamic proxy** chỉ cho interface, mọi lời gọi đi vào một `InvocationHandler`; **sinh lớp con** (CGLIB, ByteBuddy) proxy được class nhưng không chặn được method `final`/`private`/`static`. Spring AOP và Hibernate lazy loading đều dựa trên cơ chế này.
+    detail: |
+      **Các loại proxy:**
+
+      | Loại | Kiểm soát | Ví dụ |
+      |---|---|---|
+      | Virtual | Tạo/tải khi thật sự dùng | Hibernate lazy entity |
+      | Protection | Quyền truy cập | Method security |
+      | Remote | Gọi qua mạng | Feign client |
+      | Caching | Có gọi object thật hay không | `@Cacheable` |
+
+      **JDK dynamic proxy** (`java.lang.reflect.Proxy`): tạo object cài đặt các interface chỉ định; không cần thư viện ngoài. Object tạo ra **không phải** lớp con của class thật, nên ép kiểu về class cài đặt ném `ClassCastException`.
+
+      **Proxy bằng lớp con**: sinh bytecode một lớp con, override từng method. Không chặn được method `final`, `private`, `static` và không áp dụng cho class `final`. Từ Spring Boot 2.0, Spring AOP mặc định dùng CGLIB (`spring.aop.proxy-target-class=true`) kể cả khi bean có interface.
+
+      **Khác Decorator:** cùng cấu trúc, nhưng Proxy kiểm soát truy cập và thường tự tạo hoặc định vị object thật; Decorator thêm hành vi và được client lắp từ ngoài.
+
+      **Hệ quả trong Spring:** lời gọi nội bộ `this.method()` không đi qua proxy nên `@Transactional`, `@Cacheable` không chạy; chi tiết ở câu q-spring-13.
+    code:
+      language: java
+      text: |
+        ShippingQuoteClient proxy = (ShippingQuoteClient) Proxy.newProxyInstance(
+            ShippingQuoteClient.class.getClassLoader(),
+            new Class<?>[]{ShippingQuoteClient.class},
+            (p, method, args) -> {
+                long start = System.nanoTime();
+                try { return method.invoke(realClient, args); }      // gọi object thật
+                catch (InvocationTargetException e) { throw e.getCause(); }
+                finally { log.info("{} {} ms", method.getName(), (System.nanoTime() - start) / 1_000_000); }
+            });
+    followups:
+      - "Proxy khác Decorator thế nào?"
+      - "Vì sao gọi method `@Transactional` từ chính class đó không có transaction?"
+      - "Hibernate lazy proxy gây `LazyInitializationException` khi nào?"
+    pitfalls:
+      - "Nói JDK dynamic proxy proxy được mọi class."
+      - "Ép kiểu proxy về class cài đặt thay vì làm việc qua interface."
+      - "Không biết method `final` không bị proxy lớp con chặn."
+
+  - id: q-design-pattern-04
+    title: "Decorator và Proxy giống và khác nhau thế nào? Cho ví dụ trong Java/Spring."
+    subtopic: "Structural"
+    level: advanced
+    frequent: false
+    tags: [decorator, proxy, wrapper, io-streams]
+    estimatedSeconds: 180
+    article: art-decorator-pattern
+    short: |
+      Cả hai bọc một đối tượng cùng interface. **Decorator** *thêm hành vi* và được **client lắp chồng** (`new BufferedInputStream(new FileInputStream(f))`). **Proxy** *kiểm soát truy cập* tới đối tượng thật (lazy load, cache, bảo mật, remote), thường tự quản lý vòng đời đối tượng thật. Khác biệt cốt lõi là ý định.
+    detail: |
+      **Decorator:** mục tiêu bổ sung tính năng linh hoạt thay cho kế thừa. Có thể chồng nhiều lớp theo thứ tự tuỳ ý, và **thứ tự thay đổi hành vi** (metric bọc ngoài retry đo tổng thời gian; retry bọc ngoài metric đo từng lần thử). Ví dụ: `java.io` (`BufferedReader` bọc `InputStreamReader`), `Collections.unmodifiableList`, `HttpServletRequestWrapper`.
+
+      **Proxy:** đại diện cho đối tượng thật để **kiểm soát** việc gọi nó. Các biến thể: *virtual proxy* (tạo đối tượng đắt khi cần: Hibernate lazy entity), *protection proxy* (kiểm quyền), *remote proxy* (Feign client, RMI), *caching proxy*, và AOP proxy của Spring.
+
+      **Khác biệt thực tế:**
+      - Ai tạo đối tượng thật: Decorator nhận nó từ **bên ngoài** qua constructor; Proxy thường tự tạo hoặc tự định vị.
+      - Chủ đề: Decorator xoay quanh *mở rộng*, Proxy xoay quanh *truy cập*.
+      - Có thể dùng chung một khung kỹ thuật; ranh giới đôi lúc mờ, nên giải thích bằng ý định và ví dụ.
+
+      Trong Spring: `@Transactional`, `@Cacheable` là Proxy (cắt ngang bằng AOP) nhưng có thể được hiểu như decorator động.
+    code:
+      language: java
+      text: |
+        interface Notifier { void send(String msg); }
+
+        class EmailNotifier implements Notifier {
+            public void send(String msg) { /* gửi email */ }
+        }
+
+        // Decorator: thêm hành vi, client lắp chồng
+        class LoggingNotifier implements Notifier {
+            private final Notifier next;
+            LoggingNotifier(Notifier next) { this.next = next; }
+            public void send(String msg) { log("send " + msg); next.send(msg); }
+        }
+
+        // Proxy: kiểm soát truy cập
+        class AuthNotifier implements Notifier {
+            private final Notifier real; private final User user;
+            AuthNotifier(Notifier real, User user) { this.real = real; this.user = user; }
+            public void send(String msg) {
+                if (!user.canNotify()) throw new SecurityException();
+                real.send(msg);
+            }
+        }
+    followups:
+      - "Hibernate lazy loading là loại proxy nào, rủi ro `LazyInitializationException` đến từ đâu?"
+      - "Adapter, Decorator, Proxy khác nhau thế nào?"
+      - "Khi nào dùng Decorator thay vì kế thừa?"
+    pitfalls:
+      - "Trả lời 'giống hệt nhau' mà không nêu ý định."
+      - "Lạm dụng chồng nhiều decorator làm khó debug thứ tự thực thi."
+      - "Nhầm Proxy với Adapter (Adapter đổi interface, Proxy giữ nguyên)."
+
+  - id: q-design-pattern-05
+    title: "Observer trong Spring: `ApplicationEvent` đồng bộ hay bất đồng bộ? Listener lỗi ảnh hưởng bên phát thế nào?"
+    subtopic: "Patterns trong Spring"
+    level: advanced
+    frequent: false
+    tags: [observer, application-event, event-listener, async, transactional-event-listener]
+    estimatedSeconds: 210
+    article: art-design-patterns-in-spring
+    short: |
+      Spring cài Observer bằng `ApplicationEventPublisher` và `@EventListener`. Mặc định **đồng bộ**: listener chạy tuần tự trong thread của bên phát, **cùng transaction**; listener chậm làm chậm bên phát, ném exception thì lỗi lan về và có thể làm rollback. Bất đồng bộ cần `@Async`; chỉ chạy sau commit dùng `@TransactionalEventListener`. Event nằm trong bộ nhớ, **mất khi service tắt**.
+    detail: |
+      **Cơ chế:** `publishEvent()` chuyển sự kiện cho `SimpleApplicationEventMulticaster`. Không cấu hình executor thì multicaster gọi lần lượt từng listener (theo `@Order`) ngay trong thread hiện tại, rồi mới trả về.
+
+      **Hệ quả của mặc định đồng bộ:**
+      - Listener gửi email chậm 5 giây thì API đặt hàng chậm 5 giây.
+      - Listener ném exception thì `publishEvent()` ném theo; nếu đang trong `@Transactional`, đơn hàng rollback.
+      - Listener đọc được dữ liệu chưa commit của bên phát vì cùng transaction.
+
+      **Các lựa chọn:**
+
+      | Cách | Thread | Transaction | Lỗi listener |
+      |---|---|---|---|
+      | `@EventListener` | Cùng thread | Cùng transaction | Lan về bên phát |
+      | `+ @Async` | Thread khác | Ngoài transaction | Tới `AsyncUncaughtExceptionHandler` |
+      | `@TransactionalEventListener` | Mặc định sau commit | Transaction gốc đã kết thúc | Không ảnh hưởng commit |
+      | Outbox + broker | Process khác | Ghi cùng transaction | Có retry, không mất |
+
+      **Chọn thế nào:** việc phải thành công cùng việc chính (trừ tồn kho) thì gọi trực tiếp, không dùng event; việc phụ chấp nhận mất (email xác nhận) dùng `@TransactionalEventListener` + `@Async`; việc không được mất dùng outbox. Chi tiết các pha của transaction ở câu q-spring-21.
+    code:
+      language: java
+      text: |
+        @Component
+        class OrderEmailListener {
+            @Async("notificationExecutor")
+            @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+            void on(OrderPlaced e) {
+                mailClient.sendConfirmation(e.orderId());   // lỗi không làm rollback đơn hàng
+            }
+        }
+    followups:
+      - "Khi nào nên dùng event thay vì gọi trực tiếp service khác?"
+      - "Lỗi trong listener `@Async` đi đâu, làm sao biết để xử lý?"
+      - "Event của Spring khác message broker như Kafka thế nào?"
+    pitfalls:
+      - "Giả định listener chạy bất đồng bộ mặc định."
+      - "Đưa việc bắt buộc thành công (trừ tồn kho) vào listener."
+      - "Tin rằng event trong bộ nhớ đủ tin cậy cho nghiệp vụ quan trọng."
+
+  - id: q-design-pattern-06
+    title: "Thiết kế pipeline xử lý request bằng Chain of Responsibility. So sánh với Filter/Interceptor trong Spring."
+    subtopic: "Behavioral"
+    level: expert
+    frequent: false
+    tags: [chain-of-responsibility, filter, interceptor, pipeline, middleware]
+    estimatedSeconds: 240
+    article: art-extensible-design-patterns
+    short: |
+      Chain of Responsibility chuyền yêu cầu qua một chuỗi handler, mỗi handler **xử lý, chuyển tiếp hoặc chặn**. Servlet Filter, Spring Security filter chain và `HandlerInterceptor` đều là biến thể. Thiết kế tốt cần: thứ tự rõ ràng, khả năng **short-circuit**, ngữ cảnh chung bất biến hoặc có kiểm soát, và xử lý lỗi nhất quán.
+    detail: |
+      **Cấu trúc:** mỗi handler có `handle(ctx, next)`; gọi `next.handle(ctx)` để chuyển tiếp, hoặc trả về sớm để dừng (short-circuit). Cách này đơn giản hơn dây chuyền `setNext()` kiểu cổ điển và hỗ trợ xử lý trước và sau (around) như middleware.
+
+      **Ví dụ bài toán:** pipeline xác thực đơn hàng: kiểm tra chữ ký → chống trùng lặp → hạn mức → rủi ro gian lận → lưu. Mỗi bước là một handler riêng, thêm/bớt bước không đụng bước khác (Open/Closed).
+
+      **So với Spring:**
+      - *Servlet Filter / Spring Security*: cấp servlet, chạy trước `DispatcherServlet`; phù hợp xác thực, CORS, nén, log.
+      - *HandlerInterceptor*: cấp Spring MVC, biết handler đích (`preHandle/postHandle/afterCompletion`).
+      - *AOP*: chặn theo phương thức, không theo request.
+
+      **Điểm cần cân nhắc:** thứ tự (`@Order`) là nguồn lỗi tinh vi; handler nên **không có trạng thái** để an toàn thread; mỗi handler chỉ một trách nhiệm; log/trace cho từng bước; xử lý exception tại một chỗ. Với chuỗi dài hãy đo chi phí từng bước.
+    code:
+      language: java
+      text: |
+        interface Step<C> { void handle(C ctx, Chain<C> next); }
+
+        final class Chain<C> {
+            private final List<Step<C>> steps; private final int i;
+            Chain(List<Step<C>> steps, int i) { this.steps = steps; this.i = i; }
+            void proceed(C ctx) {
+                if (i < steps.size()) steps.get(i).handle(ctx, new Chain<>(steps, i + 1));
+            }
+        }
+
+        @Component @Order(1)
+        class SignatureStep implements Step<OrderCtx> {
+            public void handle(OrderCtx c, Chain<OrderCtx> next) {
+                if (!c.signatureValid()) throw new BadRequestException("sig");
+                next.proceed(c);                       // chuyển tiếp
+            }
+        }
+    followups:
+      - "Làm sao đảm bảo thứ tự các handler và kiểm thử từng handler độc lập?"
+      - "Khác nhau giữa Filter, Interceptor và AOP: chọn cái nào cho audit log?"
+      - "Chain of Responsibility khác Pipeline/Middleware và Decorator thế nào?"
+    pitfalls:
+      - "Handler giữ trạng thái mutable dùng chung giữa các request."
+      - "Quên gọi `next` hoặc gọi hai lần, làm chuỗi dừng hoặc chạy lặp."
+      - "Phụ thuộc ngầm vào thứ tự mà không tài liệu hóa hay kiểm thử."
+
+  - id: q-design-pattern-07
+    title: "Design pattern là gì? Ba nhóm GoF khác nhau thế nào? \"Program to an interface\" và \"composition over inheritance\" nghĩa là gì?"
+    subtopic: "Nhập môn"
+    level: basic
+    frequent: true
+    tags: [design-pattern, gof, program-to-interface, composition-over-inheritance]
+    estimatedSeconds: 150
+    article: art-design-patterns-introduction
+    short: |
+      Design pattern là **giải pháp mẫu, có tên**, cho một vấn đề thiết kế lặp lại; nó mô tả vấn đề, cách sắp xếp class/object và hệ quả, không phải code để chép. Sách GoF (1994) có 23 pattern chia 3 nhóm: **Creational** (tạo object), **Structural** (ghép object), **Behavioral** (chia trách nhiệm, giao tiếp). Hai nguyên lý nền: phụ thuộc vào **interface** thay vì class cụ thể, và **ghép object** thay vì kế thừa để thay hành vi lúc chạy.
+    detail: |
+      **Ba nhóm và ví dụ:**
+      - *Creational*: Singleton, Factory Method, Abstract Factory, Builder, Prototype. Trả lời "tạo cái gì, bao nhiêu, thế nào".
+      - *Structural*: Adapter, Facade, Decorator, Proxy, Composite, Bridge, Flyweight. Trả lời "ghép các object thế nào".
+      - *Behavioral*: Strategy, Observer, Template Method, State, Command, Chain of Responsibility, Iterator... Trả lời "ai làm gì, ai báo cho ai".
+
+      **Program to an interface:** biến, tham số, field khai báo theo interface (`PaymentGateway`), chỉ một chỗ (Spring container, factory) biết class cụ thể. Nhờ đa hình, thay cài đặt hoặc dùng bản giả khi test không phải sửa nơi gọi.
+
+      **Composition over inheritance:** kế thừa cố định hành vi lúc biên dịch và buộc lớp con phụ thuộc chi tiết lớp cha; composition cho phép gắn object khác vào để đổi hành vi lúc chạy. Đa số pattern GoF dựa trên composition (Strategy, Decorator, State); số ít dựa trên kế thừa (Template Method, Factory Method).
+
+      **Một nguyên lý nữa hay được nhắc:** cô lập phần hay thay đổi (encapsulate what varies).
+
+      **Cách trả lời tốt:** mỗi nhóm một ví dụ bạn đã dùng thật, kèm vấn đề nó giải quyết.
+    code: null
+    followups:
+      - "Kể một pattern bạn đã dùng trong dự án và vấn đề nó giải quyết."
+      - "Vì sao kế thừa sâu nhiều tầng bị coi là khó bảo trì?"
+      - "Pattern nào trong GoF dựa trên kế thừa thay vì composition?"
+    pitfalls:
+      - "Chỉ kể tên pattern mà không nói vấn đề chúng giải quyết."
+      - "Coi pattern là đoạn code mẫu để chép nguyên."
+
+  - id: q-design-pattern-08
+    title: "Khi nào không nên dùng design pattern? Design pattern khác thuật toán và architectural pattern thế nào?"
+    subtopic: "Nhập môn"
+    level: basic
+    frequent: false
+    tags: [design-pattern, over-engineering, yagni, architectural-pattern]
+    estimatedSeconds: 120
+    article: art-design-patterns-introduction
+    short: |
+      Không nên dùng pattern khi **chưa có vấn đề nó giải quyết**: chỉ một biến thể, yêu cầu ổn định, code dùng một lần, hoặc ngôn ngữ/framework đã có sẵn công cụ (lambda, `enum`, Spring container). Mọi pattern đổi **độ gián tiếp** (thêm interface, class) lấy **sự linh hoạt**. Thuật toán giải bài toán tính toán có đầu vào, đầu ra rõ; design pattern giải bài toán tổ chức vài class; architectural pattern định hình toàn hệ thống.
+    detail: |
+      **Dấu hiệu không cần pattern:**
+      - Interface chỉ có một cài đặt và không có kế hoạch thêm.
+      - Factory chỉ bọc một lệnh `new`.
+      - Đọc một luồng đơn giản phải nhảy qua năm file.
+      - Hai nhánh `if` ổn định nhiều năm.
+
+      **Cách quyết định:** viết đơn giản trước; khi biến thể thứ hai, thứ ba xuất hiện và việc sửa bắt đầu đau, mới refactor sang pattern. Hỏi "nếu xoá tầng này, cái gì khó hơn?"; không trả lời được thì tầng đó thừa.
+
+      **Ba mức thiết kế:**
+
+      | Mức | Phạm vi | Ví dụ |
+      |---|---|---|
+      | Idiom | Vài dòng, gắn ngôn ngữ | try-with-resources, holder idiom |
+      | Design pattern | Vài class | Strategy, Adapter, Observer |
+      | Architectural pattern | Toàn hệ thống | Layered, hexagonal, microservices |
+
+      **Thuật toán** (quick sort, Dijkstra) có đầu vào và đầu ra xác định, đúng hoặc sai. **Pattern** luôn phải điều chỉnh theo bối cảnh và có trade-off, không có "cài đặt chuẩn duy nhất".
+    code: null
+    followups:
+      - "Cho ví dụ một pattern bạn từng thấy bị lạm dụng."
+      - "Java hiện đại thay thế pattern nào bằng tính năng ngôn ngữ?"
+      - "MVC là design pattern hay architectural pattern?"
+    pitfalls:
+      - "Nói 'càng dùng nhiều pattern code càng tốt'."
+      - "Không nêu được cái giá của pattern (thêm class, khó đọc)."
+
+  - id: q-design-pattern-09
+    title: "Factory Method là gì? Khác static factory method (`List.of`, `Integer.valueOf`) và \"simple factory\" thế nào?"
+    subtopic: "Creational"
+    level: basic
+    frequent: true
+    tags: [factory-method, static-factory, simple-factory, creational]
+    estimatedSeconds: 150
+    article: art-factory-method-pattern
+    short: |
+      **Factory Method** (GoF): lớp cha khai báo một method tạo object, **lớp con quyết định** tạo class nào; dựa trên kế thừa (ví dụ `Collection.iterator()`). **Static factory method**: method `static` thay cho constructor, có tên, có thể cache và trả về kiểu con (`Integer.valueOf`, `List.of`); không phải pattern GoF. **Simple factory**: một method chọn class theo tham số, thường bằng `switch`; cũng không thuộc GoF.
+    detail: |
+      **Factory Method:** lớp cha viết luồng chung và gọi `createChannel()` trừu tượng; `ZaloOrderNotifier` override để tạo `ZaloChannel`. Client làm việc với lớp cha, không biết class kênh cụ thể. Nhược điểm: phải tạo lớp con chỉ để đổi cách tạo.
+
+      **Static factory method** (sách *Effective Java* khuyên cân nhắc trước constructor):
+      - Có tên nói rõ ý nghĩa: `Money.of()`, `Duration.ofSeconds()`.
+      - Không bắt buộc tạo mới: `Integer.valueOf()` trả object có sẵn cho -128 tới 127.
+      - Trả về kiểu con hoặc cài đặt ẩn: `List.of()` trả về lớp bất biến nội bộ.
+      - Kiểm tra đầu vào trước khi tạo.
+      - Nhược điểm: lớp chỉ có constructor `private` thì không kế thừa được.
+
+      **Simple factory:** `NotifierFactory.create("ZALO")` với `switch`. Thêm loại mới phải sửa factory. Trong Spring thường thay bằng inject `List<T>` và dựng `Map` theo key nghiệp vụ.
+
+      **Trả lời tốt:** phân biệt rõ ba khái niệm, nêu ví dụ JDK cho từng cái.
+    code:
+      language: java
+      text: |
+        // Factory Method (GoF): lớp con quyết định
+        abstract class OrderNotifier {
+            final void notifyPlaced(Order o) { createChannel().send(o.customerId(), "Đơn đã đặt"); }
+            protected abstract NotificationChannel createChannel();
+        }
+
+        // Static factory: thay constructor, có tên, có cache
+        public static Money of(long amount, String currency) {
+            return amount == 0 && "VND".equals(currency) ? ZERO_VND : new Money(amount, currency);
+        }
+    followups:
+      - "Abstract Factory khác Factory Method thế nào?"
+      - "Static factory method có nhược điểm gì so với constructor?"
+      - "Trong Spring, cái gì đóng vai trò factory thay cho bạn?"
+    pitfalls:
+      - "Gọi mọi method có chữ 'create' là Factory Method."
+      - "Không phân biệt được Factory Method (kế thừa) với static factory."
+
+  - id: q-design-pattern-10
+    title: "Builder giải quyết vấn đề gì? Vì sao tốt hơn constructor nhiều tham số hay setter? Lombok `@Builder` có bẫy gì?"
+    subtopic: "Creational"
+    level: basic
+    frequent: true
+    tags: [builder, telescoping-constructor, immutable, lombok]
+    estimatedSeconds: 150
+    article: art-builder-pattern
+    short: |
+      Builder gom tham số **theo tên** từng bước rồi tạo object trong `build()`, giải quyết **telescoping constructor** (nhiều constructor, nhiều tham số cùng kiểu dễ truyền nhầm). So với setter, Builder cho phép tạo object **bất biến** và **kiểm tra hợp lệ một lần**, không có object ở trạng thái tạo dở. Lombok `@Builder` bỏ qua giá trị khởi tạo của field nếu thiếu `@Builder.Default`, và không tự kiểm tra gì.
+    detail: |
+      **Vấn đề:** `new Order(7, items, 30_000, 50_000, "VND", null, false)` có hai `long` cạnh nhau (phí vận chuyển, giảm giá). Đảo thứ tự vẫn biên dịch được.
+
+      **Constructor nhiều tham số:** khó đọc, dễ nhầm, tham số tuỳ chọn phải truyền `null`.
+
+      **Setter (JavaBeans):** đọc rõ nhưng object mutable, có thể bị dùng khi mới set một nửa; kiểm tra hợp lệ bị rải rác.
+
+      **Builder:**
+      1. Mỗi tham số có tên: `.shippingFee(30_000).discount(50_000)`.
+      2. Tham số tuỳ chọn có giá trị mặc định trong builder.
+      3. `build()` kiểm tra toàn bộ ràng buộc, rồi gọi constructor `private`.
+      4. Object tạo ra bất biến, an toàn khi chia sẻ giữa thread.
+
+      **Bẫy Lombok:**
+      - Field `private String currency = "VND";` thành `null` khi dùng builder nếu thiếu `@Builder.Default`.
+      - `@Builder` sinh constructor đủ tham số và làm mất constructor mặc định; entity JPA cần thêm `@NoArgsConstructor` và `@AllArgsConstructor`.
+      - Builder sinh tự động không kiểm tra; cần tự viết kiểm tra trong constructor.
+
+      **Khi không cần:** object 2–3 tham số, `record` chở dữ liệu đơn giản.
+    code:
+      language: java
+      text: |
+        Order order = Order.builder()
+            .customerId(7)
+            .items(items)
+            .shippingFee(30_000)
+            .discount(50_000)
+            .build();            // build() ném lỗi nếu items rỗng hoặc số tiền âm
+    followups:
+      - "Builder có thread-safe không? Object nó tạo ra thì sao?"
+      - "Khi nào record với constructor là đủ, không cần Builder?"
+      - "Kiểm tra dữ liệu nên đặt trong `build()` hay trong constructor?"
+    pitfalls:
+      - "Dùng Builder nhưng object vẫn có setter, mất tính bất biến."
+      - "Tin rằng Lombok `@Builder` tự kiểm tra dữ liệu bắt buộc."
+
+  - id: q-design-pattern-11
+    title: "Strategy pattern là gì? Thay khối `if-else` chọn cách tính phí vận chuyển bằng Strategy thế nào?"
+    subtopic: "Behavioral"
+    level: basic
+    frequent: true
+    tags: [strategy, if-else, open-closed, behavioral]
+    estimatedSeconds: 150
+    article: art-strategy-pattern
+    short: |
+      **Strategy** đóng gói một họ thuật toán thay thế được cho nhau sau cùng một interface; context giữ tham chiếu tới interface và không biết đang dùng cách nào. Để thay `if-else`: mỗi nhánh thành một class cài đặt `ShippingFeePolicy`, **mỗi class tự khai báo key**, dựng `Map` một lần (Spring inject `List<T>`), context tra `Map` thay cho `if`. Thêm cách tính mới chỉ thêm một class (Open/Closed).
+    detail: |
+      **Các bước refactor:**
+      1. Tạo interface `ShippingFeePolicy` với `type()` và `calculate(cart)`.
+      2. Chuyển mỗi nhánh `if` thành một class `@Component`.
+      3. Context nhận `List<ShippingFeePolicy>`, dựng `Map<type, policy>` bằng `toUnmodifiableMap` (trùng key thì báo lỗi lúc khởi động).
+      4. Xử lý key không tồn tại rõ ràng: ném exception nghiệp vụ hoặc dùng policy mặc định.
+      5. Viết unit test riêng cho từng policy.
+
+      **Lợi ích:**
+      - Thêm biến thể không sửa context.
+      - Mỗi thuật toán test độc lập, không cần dựng cả luồng đặt hàng.
+      - Có thể đổi strategy lúc chạy (theo cấu hình, theo khách).
+
+      **Khi giữ `if`:** 2–3 nhánh ngắn và ổn định; Strategy chỉ thêm class.
+
+      **Java hiện đại:** strategy chỉ có một method có thể viết bằng lambda, ví dụ `Comparator`; nhưng khi strategy có phụ thuộc (repository, cấu hình) thì class `@Component` rõ ràng hơn.
+    code:
+      language: java
+      text: |
+        public interface ShippingFeePolicy { String type(); long calculate(Cart cart); }
+
+        @Service
+        class OrderService {
+            private final Map<String, ShippingFeePolicy> policies;
+            OrderService(List<ShippingFeePolicy> all) {
+                policies = all.stream().collect(Collectors.toUnmodifiableMap(ShippingFeePolicy::type, p -> p));
+            }
+            long fee(Cart cart, String type) {
+                ShippingFeePolicy p = policies.get(type);
+                if (p == null) throw new UnsupportedShippingException(type);
+                return p.calculate(cart);
+            }
+        }
+    followups:
+      - "Strategy khác State thế nào?"
+      - "Làm sao chọn strategy theo tenant hoặc cấu hình mà không quay lại `if-else`?"
+      - "Khi nào lambda đủ thay cho class Strategy?"
+    pitfalls:
+      - "Đã có interface nhưng vẫn chọn strategy bằng `if-else` ở một factory."
+      - "Không xử lý trường hợp không tìm thấy strategy."
+
+  - id: q-design-pattern-12
+    title: "Observer pattern hoạt động thế nào (subject, observer, push và pull)? Cho ví dụ trong Java."
+    subtopic: "Behavioral"
+    level: basic
+    frequent: false
+    tags: [observer, listener, publish-subscribe, push-pull]
+    estimatedSeconds: 150
+    article: art-observer-pattern
+    short: |
+      **Subject** giữ danh sách **observer** (listener) đã đăng ký; khi có sự kiện, subject gọi lần lượt từng observer. Subject chỉ biết interface của observer nên thêm việc mới (gửi SMS sau khi đặt hàng) không phải sửa subject. **Push**: sự kiện mang sẵn dữ liệu; **pull**: subject chỉ báo có thay đổi, observer tự hỏi lại. Dạng đơn giản chạy **đồng bộ**: observer chậm hoặc lỗi ảnh hưởng subject.
+    detail: |
+      **Luồng:**
+      1. Observer đăng ký với subject (`subscribe`).
+      2. Subject phát sự kiện (`publish(new OrderPlaced(...))`).
+      3. Subject duyệt danh sách và gọi `onOrderPlaced(event)` của từng observer.
+
+      **Push và pull:**
+      - *Push*: `OrderPlaced(orderId, customerId, total)` mang sẵn dữ liệu; observer không phải truy vấn lại, nhưng sự kiện có thể thừa dữ liệu.
+      - *Pull*: chỉ gửi `orderId`, observer tự đọc dữ liệu cần thiết; linh hoạt hơn nhưng tốn thêm truy vấn.
+
+      **Lưu ý khi cài đặt:**
+      - Bắt lỗi từng observer để một observer lỗi không chặn các observer khác.
+      - Dùng `CopyOnWriteArrayList` nếu có thể đăng ký trong lúc đang phát.
+      - Huỷ đăng ký khi observer hết vòng đời, nếu không sẽ rò rỉ bộ nhớ (lapsed listener).
+
+      **Trong Java:** `java.util.Observer` đã deprecated từ Java 9; dùng listener tự định nghĩa, hoặc trong Spring là `ApplicationEventPublisher` và `@EventListener`.
+
+      **Khi không dùng:** việc phụ phải thành công cùng việc chính (trừ tồn kho) thì gọi trực tiếp cho rõ luồng.
+    code:
+      language: java
+      text: |
+        public class OrderEvents {
+            private final List<OrderPlacedListener> listeners = new CopyOnWriteArrayList<>();
+            public void subscribe(OrderPlacedListener l) { listeners.add(l); }
+            public void publish(OrderPlaced e) {
+                for (OrderPlacedListener l : listeners) {
+                    try { l.onOrderPlaced(e); }
+                    catch (RuntimeException ex) { log.warn("Listener lỗi", ex); }
+                }
+            }
+        }
+    followups:
+      - "Event của Spring chạy đồng bộ hay bất đồng bộ?"
+      - "Observer khác publish/subscribe qua message broker thế nào?"
+      - "Làm sao tránh rò rỉ bộ nhớ khi dùng listener?"
+    pitfalls:
+      - "Nói Observer mặc định chạy bất đồng bộ."
+      - "Để exception của một observer chặn các observer còn lại."
+
+  - id: q-design-pattern-13
+    title: "Template Method là gì? Khác Strategy thế nào (kế thừa và composition)?"
+    subtopic: "Behavioral"
+    level: basic
+    frequent: false
+    tags: [template-method, strategy, inheritance, composition, hook]
+    estimatedSeconds: 150
+    article: art-template-method-pattern
+    short: |
+      **Template Method**: lớp cha viết một method (thường `final`) cố định **thứ tự các bước**, để vài bước `abstract` hoặc **hook** cho lớp con viết. Khác Strategy ở công cụ: Template Method dùng **kế thừa**, chỉ thay vài bước trong khung, chọn lúc tạo object; Strategy dùng **composition**, thay cả thuật toán, đổi được lúc chạy và test độc lập dễ hơn.
+    detail: |
+      **Cấu trúc:**
+      - Template method `export()` gọi lần lượt `loadOrders()` (chung), `writeHeader()`, `writeRow()` (abstract), `writeFooter()` (hook, mặc định rỗng).
+      - Đánh dấu `final` để lớp con không phá thứ tự.
+      - Lớp cha gọi xuống lớp con (Hollywood principle).
+
+      **So sánh:**
+
+      | | Template Method | Strategy |
+      |---|---|---|
+      | Cơ chế | Kế thừa | Composition |
+      | Phần thay đổi | Vài bước | Toàn bộ thuật toán |
+      | Đổi lúc chạy | Không | Có |
+      | Test | Phải tạo lớp con | Test từng strategy |
+
+      **Ví dụ thực tế:** `HttpServlet.service()` gọi `doGet()`/`doPost()`; `AbstractList` chỉ bắt bạn viết `get()` và `size()`.
+
+      **Xu hướng hiện đại:** Spring giữ ý tưởng nhưng dùng callback (`JdbcTemplate.query(sql, rowMapper)`), tức là kết hợp khung cố định với Strategy, tránh phải tạo lớp con.
+
+      **Bẫy:** lớp cha nhiều hook và nhiều tầng kế thừa làm khó đọc; khi đó chuyển phần thay đổi sang Strategy.
+    code:
+      language: java
+      text: |
+        public abstract class OrderReportExporter {
+            public final void export(LocalDate from, LocalDate to, OutputStream out) throws IOException {
+                List<Order> rows = loadOrders(from, to);     // chung
+                writeHeader(out);                            // lớp con viết
+                for (Order o : rows) writeRow(o, out);       // lớp con viết
+                writeFooter(rows, out);                      // hook
+            }
+            protected abstract void writeHeader(OutputStream out) throws IOException;
+            protected abstract void writeRow(Order o, OutputStream out) throws IOException;
+            protected void writeFooter(List<Order> rows, OutputStream out) throws IOException { }
+        }
+    followups:
+      - "Hook method khác abstract method thế nào?"
+      - "Vì sao `JdbcTemplate` dùng callback thay vì bắt bạn kế thừa?"
+      - "Vì sao nên đánh dấu template method là `final`?"
+    pitfalls:
+      - "Không nói được sự khác biệt kế thừa và composition."
+      - "Để template method không `final`, lớp con override cả khung."
+
+  - id: q-design-pattern-14
+    title: "Abstract Factory khác Factory Method thế nào? Cho ví dụ thực tế."
+    subtopic: "Creational"
+    level: intermediate
+    frequent: false
+    tags: [abstract-factory, factory-method, creational, product-family]
+    estimatedSeconds: 180
+    article: art-abstract-factory-pattern
+    short: |
+      **Factory Method** tạo **một** loại object, lớp con quyết định class cụ thể. **Abstract Factory** là một interface có **nhiều** method tạo một **họ object liên quan** phải đi cùng nhau; mỗi cài đặt factory tạo trọn một họ. Ví dụ: mỗi cổng thanh toán cần client gọi API, bộ kiểm tra chữ ký webhook và bộ phân tích webhook **cùng nhà cung cấp**; Abstract Factory bảo đảm không ghép nhầm client Momo với bộ kiểm tra chữ ký VNPay.
+    detail: |
+      **Factory Method:** dựa trên kế thừa; một method `createX()` trong lớp cha, lớp con override. Phạm vi: một sản phẩm.
+
+      **Abstract Factory:** dựa trên composition; client nhận một factory (inject) và gọi `createClient()`, `createSignatureVerifier()`, `createWebhookParser()`. Phạm vi: một họ sản phẩm nhất quán. Bên trong, mỗi method của Abstract Factory thường là một Factory Method.
+
+      **Ví dụ ShopNow:**
+      - `PaymentProviderFactory` có ba method tạo ba thành phần.
+      - `MomoProviderFactory`, `VnpayProviderFactory` cài đặt trọn bộ.
+      - Code xử lý webhook nhận factory theo nhà cung cấp, không thể lấy nhầm thành phần của bên khác.
+
+      **Ví dụ kinh điển khác:** bộ widget giao diện theo theme (nút, ô nhập, menu cùng phong cách); `DocumentBuilderFactory` của JAXP chọn cài đặt XML parser.
+
+      **Nhược điểm:** thêm một loại sản phẩm mới vào họ (ví dụ bộ hoàn tiền) phải sửa interface và mọi factory.
+
+      **Trong Spring:** thường không cần class Abstract Factory riêng; có thể dùng mỗi nhà cung cấp một `@Configuration` tạo bộ bean có `@Qualifier`, nhưng ý tưởng "họ object phải khớp nhau" vẫn là Abstract Factory.
+    code:
+      language: java
+      text: |
+        public interface PaymentProviderFactory {
+            PaymentClient createClient();
+            SignatureVerifier createSignatureVerifier();
+            WebhookParser createWebhookParser();
+        }
+
+        class MomoProviderFactory implements PaymentProviderFactory {
+            public PaymentClient createClient() { return new MomoClient(config); }
+            public SignatureVerifier createSignatureVerifier() { return new MomoHmacVerifier(config.secret()); }
+            public WebhookParser createWebhookParser() { return new MomoWebhookParser(); }
+        }
+    followups:
+      - "Thêm một loại sản phẩm mới vào họ thì Abstract Factory phải sửa những gì?"
+      - "Spring container có phải là một Abstract Factory không?"
+      - "Khi nào một simple factory là đủ?"
+    pitfalls:
+      - "Nói Abstract Factory là 'factory của factory' mà không nêu ý họ object nhất quán."
+      - "Dùng Abstract Factory khi chỉ có một loại sản phẩm."
+
+  - id: q-design-pattern-15
+    title: "Prototype: shallow copy và deep copy khác nhau thế nào? Vì sao `Cloneable`/`clone()` bị coi là thiết kế lỗi?"
+    subtopic: "Creational"
+    level: intermediate
+    frequent: false
+    tags: [prototype, clone, cloneable, shallow-copy, deep-copy, copy-constructor]
+    estimatedSeconds: 180
+    article: art-prototype-pattern
+    short: |
+      **Prototype** tạo object mới bằng cách **sao chép** một object mẫu thay vì dựng từ đầu. **Shallow copy** chép field, các field tham chiếu vẫn trỏ chung object; **deep copy** chép cả các object bên trong. `Cloneable` bị coi là thiết kế lỗi vì là marker interface không có method, `Object.clone()` là `protected`, mặc định chỉ shallow copy, bỏ qua constructor và xung đột với field `final`. Nên dùng **copy constructor** hoặc static copy factory.
+    detail: |
+      **Khi cần Prototype:** tạo object đắt (đọc cấu hình, tính toán) rồi nhân bản có chỉnh sửa; ví dụ đơn hàng mẫu cho đơn định kỳ, cấu hình khuyến mãi sao chép từ chiến dịch cũ.
+
+      **Shallow vs deep:**
+      - Sao chép nông một `Order` có `List<OrderItem> items`: bản sao và bản gốc dùng chung một list; thêm sản phẩm vào bản sao làm đổi cả bản gốc.
+      - Sao chép sâu: tạo list mới và (nếu item mutable) item mới.
+      - Object bất biến không cần sao chép sâu; đó là lý do nên thiết kế bất biến.
+
+      **Vấn đề của `Cloneable`** (sách *Effective Java* phân tích kỹ):
+      - Interface không có method `clone()`; gọi `clone()` trên object không cài đặt `Cloneable` ném `CloneNotSupportedException`.
+      - `Object.clone()` tạo object không qua constructor, nên bất biến khởi tạo trong constructor bị bỏ qua.
+      - Field `final` trỏ tới object mutable không gán lại được để sao chép sâu.
+      - Kiểu trả về `Object`, phải ép kiểu; checked exception phiền phức.
+
+      **Thay thế:** copy constructor `new Order(other)`, static factory `Order.copyOf(other)`, `List.copyOf()`, hoặc builder `toBuilder()`. Với `record` bất biến, thường chỉ cần tạo bản mới với vài field khác.
+    code:
+      language: java
+      text: |
+        public final class OrderTemplate {
+            private final List<OrderItem> items;
+            private final String note;
+
+            public OrderTemplate(OrderTemplate other) {     // copy constructor
+                this.items = new ArrayList<>(other.items);    // deep copy danh sách
+                this.note = other.note;                       // String bất biến, chia sẻ được
+            }
+        }
+    followups:
+      - "Sao chép một object có tham chiếu vòng thì xử lý thế nào?"
+      - "Vì sao object bất biến làm việc sao chép đơn giản hơn?"
+      - "Serialization có dùng để deep copy được không, cái giá là gì?"
+    pitfalls:
+      - "Dùng `clone()` mặc định rồi tưởng là deep copy."
+      - "Không biết `clone()` bỏ qua constructor."
+
+  - id: q-design-pattern-16
+    title: "Bean singleton của Spring khác Singleton GoF thế nào? Vì sao Dependency Injection tốt hơn Singleton và Service Locator?"
+    subtopic: "Creational"
+    level: intermediate
+    frequent: true
+    tags: [singleton, spring-bean, dependency-injection, service-locator]
+    estimatedSeconds: 180
+    article: art-singleton-pattern
+    short: |
+      Singleton GoF: class **tự bảo đảm** chỉ có một instance cho mỗi class loader, truy cập toàn cục qua `getInstance()`. Bean singleton: **container** bảo đảm một instance cho mỗi `ApplicationContext`, class vẫn là class thường và được **inject**. DI tốt hơn vì phụ thuộc lộ rõ ở constructor, thay được bằng bản giả khi test, và vòng đời do container quản lý. Service Locator (`context.getBean(...)` rải trong code) giấu phụ thuộc giống Singleton.
+    detail: |
+      **Khác biệt:**
+
+      | | Singleton GoF | Bean singleton |
+      |---|---|---|
+      | Ai bảo đảm một instance | Chính class (constructor `private`) | Container |
+      | Phạm vi | Mỗi class loader | Mỗi `ApplicationContext` |
+      | Cách lấy | `X.getInstance()` ở bất cứ đâu | Inject qua constructor |
+      | Test | Khó thay, trạng thái dùng chung giữa test | Truyền bản giả vào constructor |
+
+      **Hệ quả:** hai `ApplicationContext` (ví dụ test với cấu hình khác nhau) có hai instance; có thể tự `new` thêm instance ngoài container.
+
+      **Vì sao DI tốt hơn:**
+      - Phụ thuộc hiện ở chữ ký constructor; đọc class biết nó cần gì.
+      - Unit test truyền phụ thuộc giả, không cần container.
+      - Đổi cài đặt (cache Redis thay cache bộ nhớ) bằng cấu hình.
+
+      **Service Locator:** gọi `applicationContext.getBean(PaymentGateway.class)` bên trong method. Vẫn lấy được bean, nhưng phụ thuộc bị giấu, lỗi thiếu bean chỉ lộ ra lúc chạy tới dòng đó, và test phải dựng context. Chỉ chấp nhận ở biên (code hạ tầng, plugin) khi không inject được.
+
+      **Điểm chung cần nhớ:** cả hai dạng singleton đều dùng chung giữa các thread, nên không giữ trạng thái theo request.
+    code:
+      language: java
+      text: |
+        // Service Locator: phụ thuộc bị giấu
+        public void pay(Order o) { context.getBean(PaymentGateway.class).charge(o.toRequest()); }
+
+        // DI: phụ thuộc lộ rõ, test truyền bản giả
+        @Service
+        class CheckoutService {
+            private final PaymentGateway gateway;
+            CheckoutService(PaymentGateway gateway) { this.gateway = gateway; }
+        }
+    followups:
+      - "Khi nào cần scope `prototype` và inject nó vào bean singleton thế nào?"
+      - "Bean singleton có thread-safe không?"
+      - "Khi nào Service Locator vẫn chấp nhận được?"
+    pitfalls:
+      - "Nói bean singleton là một instance cho mỗi JVM."
+      - "Gọi `getBean()` rải trong code nghiệp vụ."
+
+  - id: q-design-pattern-17
+    title: "Adapter và Facade khác nhau thế nào? Áp dụng khi tích hợp nhiều cổng thanh toán bên thứ ba ra sao?"
+    subtopic: "Structural"
+    level: intermediate
+    frequent: false
+    tags: [adapter, facade, integration, anti-corruption]
+    estimatedSeconds: 180
+    article: art-adapter-pattern
+    short: |
+      **Adapter** làm một interface có sẵn **khớp** với interface client mong đợi, thường bọc **một** object: SDK Momo về `PaymentGateway` của bạn. **Facade** tạo một interface **mới, đơn giản hơn** cho **cả nhóm** module: `CheckoutFacade.checkout()` gọi tồn kho, giá, thanh toán, vận chuyển. Adapter giải bài toán "không khớp", Facade giải bài toán "quá phức tạp". Tích hợp nhiều cổng: mỗi cổng một adapter, dịch cả dữ liệu lẫn exception.
+    detail: |
+      **Adapter cho cổng thanh toán:**
+      1. Định nghĩa `PaymentGateway` theo ngôn ngữ nghiệp vụ của bạn, không dùng kiểu nào của SDK.
+      2. Mỗi nhà cung cấp một adapter giữ client SDK trong field (object adapter).
+      3. Adapter dịch request, dịch mã kết quả (`resultCode` → `SUCCESS/DECLINED/PENDING`) và **dịch exception** (`MomoTimeoutException` → `PaymentUnavailableException`).
+      4. Chọn adapter theo key nghiệp vụ (Strategy qua DI).
+
+      Kết quả: nâng cấp SDK chỉ sửa một class; thêm cổng mới chỉ thêm một adapter. Ở mức kiến trúc, tầng adapter dày hơn còn được gọi là **anti-corruption layer**.
+
+      **Facade cho luồng checkout:** không thêm luật nghiệp vụ, chỉ đặt tên và sắp thứ tự lời gọi; các module vẫn dùng trực tiếp được. Application service trong Spring thường đóng vai trò này.
+
+      **So sánh nhanh:**
+
+      | | Adapter | Facade |
+      |---|---|---|
+      | Bọc | Một object | Nhiều module |
+      | Interface | Đổi sang interface client cần | Interface mới gọn hơn |
+      | Mục đích | Tương thích | Đơn giản hoá |
+
+      **Bẫy:** adapter để lọt kiểu hoặc exception của SDK; Facade phình thành God object chứa luật của mọi module.
+    code:
+      language: java
+      text: |
+        @Component
+        class MomoGatewayAdapter implements PaymentGateway {
+            private final MomoClient momo;                      // SDK minh hoạ
+            MomoGatewayAdapter(MomoClient momo) { this.momo = momo; }
+            public PaymentResult charge(PaymentRequest req) {
+                try {
+                    MomoResponse res = momo.createPayment(toMomo(req));
+                    return res.resultCode() == 0 ? PaymentResult.success(res.transId())
+                                                 : PaymentResult.declined(res.message());
+                } catch (MomoTimeoutException e) {
+                    throw new PaymentUnavailableException("momo", e);
+                }
+            }
+        }
+    followups:
+      - "Làm sao kiểm tra tự động rằng code nghiệp vụ không import package của SDK?"
+      - "Object adapter khác class adapter thế nào, vì sao Java hay dùng object adapter?"
+      - "Facade khác application service hay controller ở điểm nào?"
+    pitfalls:
+      - "Nói Facade đổi interface của từng module bên dưới."
+      - "Adapter trả thẳng kiểu dữ liệu hoặc exception của SDK ra ngoài."
+
+  - id: q-design-pattern-18
+    title: "Composite pattern giải quyết bài toán gì? Ví dụ combo sản phẩm hoặc cây danh mục."
+    subtopic: "Structural"
+    level: intermediate
+    frequent: false
+    tags: [composite, tree, recursion, sealed-interface]
+    estimatedSeconds: 150
+    article: art-composite-pattern
+    short: |
+      **Composite** cho phép xử lý **một phần tử** và **một nhóm phần tử** theo cùng một cách, bằng cách cho cả hai cài đặt chung một interface. Composite giữ danh sách con kiểu interface đó và tự đệ quy. Ví dụ: `Product` (leaf) và `Combo` (composite) cùng cài đặt `CatalogItem.price()`; combo lồng combo vẫn tính giá đúng mà client không cần `instanceof`.
+    detail: |
+      **Vấn đề không có Composite:** code tính giá phải kiểm tra `if (item instanceof Combo)` rồi đệ quy viết tay ở nhiều nơi (tính giá, tính cân nặng, xuất hoá đơn). Thêm loại mới (quà tặng kèm) phải sửa mọi nơi.
+
+      **Cấu trúc:**
+      - *Component*: interface chung (`CatalogItem`).
+      - *Leaf*: phần tử đơn (`Product`).
+      - *Composite*: chứa `List<CatalogItem>` và cài đặt thao tác bằng cách gộp kết quả của con (`Combo.price()` = tổng giá con trừ chiết khấu).
+
+      **Ví dụ thực tế khác:** cây danh mục sản phẩm, menu, quy tắc khuyến mãi lồng nhau ("A và (B hoặc C)"), `CompositeCacheManager` của Spring.
+
+      **Thiết kế cần cân nhắc:**
+      - Đặt method quản lý con (`add`, `remove`) ở đâu: ở interface chung thì leaf phải ném lỗi; chỉ ở composite thì an toàn kiểu hơn.
+      - Giữ cây **bất biến** (tạo xong không thêm con) để tránh vòng lặp gây `StackOverflowError`, nhất là khi dựng cây từ database.
+      - Cây sâu và lớn: cân nhắc cache kết quả hoặc duyệt bằng vòng lặp thay đệ quy.
+
+      **Java 17+:** `sealed interface` + `record` cho cây kiểu đóng, compiler biết đủ các loại phần tử.
+    code:
+      language: java
+      text: |
+        public sealed interface CatalogItem permits Product, Combo { long price(); }
+
+        public record Product(String name, long listPrice) implements CatalogItem {
+            public long price() { return listPrice; }
+        }
+
+        public record Combo(String name, List<CatalogItem> children, int discountPercent) implements CatalogItem {
+            public Combo { children = List.copyOf(children); }
+            public long price() {
+                return children.stream().mapToLong(CatalogItem::price).sum() * (100 - discountPercent) / 100;
+            }
+        }
+    followups:
+      - "Method `add()` nên đặt ở interface chung hay chỉ ở composite?"
+      - "Dựng cây danh mục từ bảng có cột `parent_id` thế nào, phát hiện vòng lặp ra sao?"
+      - "Composite kết hợp với Visitor hoặc pattern matching thế nào khi cần thêm thao tác mới?"
+    pitfalls:
+      - "Cho phép thêm con sau khi tạo mà không kiểm tra vòng lặp."
+      - "Vẫn dùng `instanceof` ở client dù đã có interface chung."
+
+  - id: q-design-pattern-19
+    title: "Command pattern là gì? Dùng cho undo, hàng đợi tác vụ, retry thế nào? Khác Strategy ra sao?"
+    subtopic: "Behavioral"
+    level: intermediate
+    frequent: false
+    tags: [command, undo, queue, retry, audit]
+    estimatedSeconds: 180
+    article: art-command-pattern
+    short: |
+      **Command** đóng gói một yêu cầu thành object chứa **đủ dữ liệu** để thực hiện (và để hoàn tác). Vì yêu cầu thành dữ liệu, **invoker** có thể lưu, xếp hàng, chạy nền, retry, ghi kiểm toán và **undo** mà không biết command làm gì. Strategy đóng gói **cách làm**, được chọn và dùng ngay; Command đóng gói **việc cần làm**, có thể chạy lúc khác, ở nơi khác.
+    detail: |
+      **Vai trò:** *Command* (`execute()`, `undo()`), *Invoker* (chạy command, giữ lịch sử), *Receiver* (thực hiện việc thật, ví dụ `ProductCatalog`).
+
+      **Undo:** command lưu cả trạng thái cũ: `ChangePriceCommand(sku, oldPrice, newPrice)`. Hoàn tác một lô = gọi `undo()` theo **thứ tự ngược**.
+
+      **Hàng đợi và chạy nền:** command là `record` thuần dữ liệu, tuần tự hoá thành JSON lưu vào bảng hoặc gửi qua message broker; worker đọc ra và `execute()`. Đổi giá 5.000 sản phẩm không còn chạy trong một request.
+
+      **Retry:** invoker chạy lại command thất bại. Command nên **idempotent** (chạy hai lần cho cùng kết quả), ví dụ "đặt giá = X" thay vì "tăng giá thêm X".
+
+      **Kiểm toán:** mỗi command có `describe()` và người yêu cầu; lưu lại là có nhật ký "ai làm gì lúc nào".
+
+      **Giới hạn của undo:** chỉ đảo được trạng thái command trực tiếp đổi. Tác dụng phụ đã lan ra (khách đã đặt hàng với giá sai, email đã gửi) cần hành động bù trừ có nghiệp vụ riêng.
+
+      **Trong Java:** `Runnable`, `Callable` gửi vào `ExecutorService` là Command tối giản; message trong hàng đợi cũng là Command.
+    code:
+      language: java
+      text: |
+        public record ChangePriceCommand(String sku, long oldPrice, long newPrice, String requestedBy)
+                implements AdminCommand {
+            public void execute(ProductCatalog c) { c.setPrice(sku, newPrice); }
+            public void undo(ProductCatalog c)    { c.setPrice(sku, oldPrice); }
+        }
+
+        // Hoàn tác cả lô theo thứ tự ngược
+        for (int i = done.size() - 1; i >= 0; i--) done.get(i).undo(catalog);
+    followups:
+      - "Vì sao command chạy qua hàng đợi nên idempotent?"
+      - "Undo khi command đã gây tác dụng phụ ra hệ thống khác thì xử lý thế nào?"
+      - "Command khác event (Observer) ở điểm nào?"
+    pitfalls:
+      - "Không lưu trạng thái cũ nên không thể undo."
+      - "Thiết kế command dạng 'tăng thêm X' rồi retry làm sai dữ liệu."
+
+  - id: q-design-pattern-20
+    title: "Kể các design pattern bạn thấy trong JDK và Spring (`java.io`, `Collections.unmodifiableList`, `JdbcTemplate`, `RestClient.builder()`…)."
+    subtopic: "Patterns trong Spring"
+    level: intermediate
+    frequent: true
+    tags: [jdk, spring, decorator, proxy, template-method, observer, builder]
+    estimatedSeconds: 180
+    article: art-design-patterns-in-spring
+    short: |
+      JDK: **Decorator** (`BufferedInputStream`), **Adapter** (`InputStreamReader`, `Arrays.asList`), **static factory/Flyweight** (`List.of`, `Integer.valueOf`), **Iterator**, **Strategy** (`Comparator`), **Builder** (`StringBuilder`, `HttpClient.newBuilder()`). Spring: **Factory + Singleton** (container, bean scope singleton), **Proxy** (AOP: `@Transactional`, `@Cacheable`), **Template Method dạng callback** (`JdbcTemplate`), **Observer** (`ApplicationEventPublisher`), **Strategy** qua DI, **Chain of Responsibility** (`SecurityFilterChain`), **Builder** (`RestClient.builder()`).
+    detail: |
+      Câu trả lời được điểm cao nêu **hệ quả** của từng pattern, không chỉ tên:
+
+      - **`Collections.unmodifiableList`** là lớp bọc (view): chặn sửa qua view nhưng **phản ánh** thay đổi của list gốc. Cần bản chụp thì dùng `List.copyOf()`.
+      - **Decorator trong `java.io`**: đóng lớp ngoài cùng đóng cả chuỗi; thứ tự bọc quan trọng.
+      - **`Integer.valueOf`** dùng chung object cho -128 tới 127, nên so sánh `Integer` bằng `==` chỉ "đúng" trong khoảng này.
+      - **Proxy trong Spring**: annotation chỉ chạy khi lời gọi đi qua proxy; tự gọi trong cùng class bỏ qua; method `final` không bị CGLIB chặn.
+      - **Bean singleton**: một instance mỗi container, dùng chung giữa các thread, không giữ trạng thái theo request.
+      - **`JdbcTemplate`**: khung lo connection, đóng tài nguyên, dịch exception; bạn chỉ viết `RowMapper`.
+      - **Event**: mặc định đồng bộ, cùng thread và transaction với bên phát.
+      - **Strategy qua DI**: inject `List<T>`; `Map<String, T>` có key là bean name, phụ thuộc tên class.
+      - **`HandlerAdapter`** trong Spring MVC là Adapter: `DispatcherServlet` gọi mọi loại handler qua một interface.
+
+      **Cách trình bày:** chia theo nhóm (creational, structural, behavioral), mỗi pattern một ví dụ và một hệ quả.
+    code: null
+    followups:
+      - "`Collections.unmodifiableList` khác `List.copyOf` thế nào?"
+      - "Spring tạo proxy cho bean ở bước nào của vòng đời?"
+      - "Vì sao `java.util.Observer` bị deprecated?"
+    pitfalls:
+      - "Kể danh sách tên mà không giải thích được pattern nào hoạt động ra sao."
+      - "Gọi `unmodifiableList` là bản sao bất biến."
+
+  - id: q-design-pattern-21
+    title: "Vì sao `JdbcTemplate`, `TransactionTemplate` dùng callback thay vì Template Method kế thừa cổ điển?"
+    subtopic: "Patterns trong Spring"
+    level: intermediate
+    frequent: false
+    tags: [template-method, callback, jdbc-template, transaction-template, composition]
+    estimatedSeconds: 150
+    article: art-design-patterns-in-spring
+    short: |
+      Ý tưởng vẫn là Template Method: **khung cố định** (lấy connection, chạy, dịch exception, đóng tài nguyên) và **phần thay đổi do bạn viết**. Nhưng phần thay đổi được truyền vào dưới dạng **callback** (`RowMapper`, `TransactionCallback`) thay vì lớp con. Lợi ích: một template dùng cho mọi truy vấn, template là bean dùng chung và inject được, callback viết gọn bằng lambda, và test dễ hơn.
+    detail: |
+      **Template Method cổ điển** sẽ buộc bạn viết `class FindPaidOrdersQuery extends JdbcQuery` cho mỗi câu truy vấn: hàng trăm lớp con, mỗi lớp gắn chặt với lớp cha.
+
+      **Callback (Template + Strategy):**
+      - `jdbcTemplate.query(sql, rowMapper, params)`: khung chạy các bước 1–5, gọi `rowMapper.mapRow()` cho mỗi dòng.
+      - `transactionTemplate.execute(status -> ...)`: khung mở transaction, chạy callback, commit hoặc rollback khi có exception.
+
+      **Lợi ích cụ thể:**
+      1. *Composition*: template là một bean, cấu hình một lần (`DataSource`), thread-safe sau khi cấu hình, inject vào mọi nơi.
+      2. *Không bùng nổ lớp con*: mỗi lần dùng chỉ là một lời gọi method.
+      3. *Lambda*: callback là functional interface, viết tại chỗ.
+      4. *Bảo đảm tài nguyên*: đóng connection nằm trong khung (`finally`), không thể quên.
+      5. *Dịch exception*: `SQLException` thành cây `DataAccessException` thống nhất.
+
+      **Áp dụng cho code của bạn:** viết `ExternalCallTemplate.execute(partner, operation, () -> client.call())` để mọi lời gọi API ngoài có metric, timeout và dịch lỗi thống nhất.
+
+      **Khi kế thừa vẫn hợp:** khung có nhiều bước tuỳ biến liên quan chặt với nhau và trạng thái chung (ví dụ `AbstractList`).
+    code:
+      language: java
+      text: |
+        List<DailyRevenue> rows = jdbcTemplate.query(
+            "select placed_date, sum(total) revenue from orders where status = ? group by placed_date",
+            (rs, i) -> new DailyRevenue(rs.getObject("placed_date", LocalDate.class), rs.getLong("revenue")),
+            "DELIVERED");
+
+        Long orderId = transactionTemplate.execute(status -> orderRepository.save(order).getId());
+    followups:
+      - "`TransactionTemplate` hợp hơn `@Transactional` trong tình huống nào?"
+      - "Viết một template callback cho lời gọi API bên ngoài thế nào?"
+      - "`JdbcTemplate` có thread-safe không?"
+    pitfalls:
+      - "Nói `JdbcTemplate` không liên quan tới Template Method."
+      - "Không nêu được lợi ích quản lý tài nguyên và dịch exception."
+
+  - id: q-design-pattern-22
+    title: "Refactor `switch` theo trạng thái đơn hàng sang State/Strategy: làm từng bước thế nào để không gãy hành vi?"
+    subtopic: "Thiết kế & refactoring"
+    level: advanced
+    frequent: true
+    tags: [refactoring, state, strategy, characterization-test, legacy-code]
+    estimatedSeconds: 210
+    article: art-refactoring-to-patterns
+    short: |
+      Đi từng bước nhỏ, mỗi bước chạy test: (1) viết **characterization test** ghi lại hành vi hiện tại cho mọi cặp trạng thái và thao tác; (2) gom luật chuyển trạng thái rải rác về một chỗ; (3) chuyển luật vào `enum` có method (State), giữ tác dụng phụ trong service; (4) bỏ setter trạng thái, mọi thay đổi đi qua method nghiệp vụ; (5) thêm `@Version` chống chuyển đồng thời. Không đổi hành vi và cấu trúc trong cùng một commit.
+    detail: |
+      **Bước 0, hiểu hành vi thật:** liệt kê mọi nơi ghi cột `status` (code, job batch, SQL tay). Hành vi thật thường khác tài liệu.
+
+      **Bước 1, test bao quanh:** test dạng bảng: với mỗi trạng thái nguồn × mỗi thao tác, khẳng định kết quả hiện tại (trạng thái đích hoặc lỗi), kể cả hành vi "sai" đang tồn tại. Test này bảo vệ quá trình refactor.
+
+      **Bước 2, gom luật:** trích các khối `switch` thành một method `nextStatus(current, action)` duy nhất. Chạy test.
+
+      **Bước 3, chuyển sang State:** mỗi hằng `enum` override thao tác hợp lệ, mặc định ném `IllegalOrderTransitionException`. Tác dụng phụ (hoàn tiền, trả kho) để ở service dựa trên kết quả chuyển, không nhét bean vào enum. Chạy test.
+
+      **Bước 4, đóng cửa sau:** bỏ `setStatus()`, job batch dùng cùng luật hoặc `UPDATE ... WHERE status = :expected`.
+
+      **Bước 5, sửa hành vi sai:** chỉ sau khi cấu trúc đã sạch, sửa từng lỗi nghiệp vụ trong commit riêng, cập nhật test.
+
+      **Khi nào Strategy thay vì State:** nếu `switch` thực ra chọn **cách làm** theo loại (loại voucher, loại vận chuyển) chứ không theo vòng đời, refactor sang Strategy với key nghiệp vụ.
+
+      **Triển khai an toàn:** lưu `EnumType.STRING`; nếu rủi ro cao, chạy song song luật cũ và mới, ghi log khi khác nhau trước khi chuyển hẳn.
+    code:
+      language: java
+      text: |
+        @ParameterizedTest
+        @CsvSource({
+            "NEW, cancel, CANCELLED",
+            "PAID, cancel, CANCELLED",
+            "SHIPPED, cancel, ERROR",
+            "DELIVERED, refund, REFUNDED"
+        })
+        void transitions(OrderStatus from, String action, String expected) {
+            assertThat(apply(from, action)).isEqualTo(expected);   // khoá hành vi trước khi refactor
+        }
+    followups:
+      - "Characterization test khác unit test thông thường thế nào?"
+      - "Job batch cập nhật trạng thái bằng SQL thì đưa vào luật chung ra sao?"
+      - "Khi nào nên dùng thư viện state machine thay vì enum?"
+    pitfalls:
+      - "Refactor cấu trúc và sửa hành vi trong cùng một bước."
+      - "Bỏ sót những nơi ghi trạng thái ngoài code chính (SQL, job batch)."
+
+  - id: q-design-pattern-23
+    title: "Khi nào design pattern thành over-engineering? Dấu hiệu nhận biết và cách quyết định (YAGNI, Rule of Three)."
+    subtopic: "Thiết kế & refactoring"
+    level: advanced
+    frequent: true
+    tags: [over-engineering, yagni, rule-of-three, abstraction, simplicity]
+    estimatedSeconds: 180
+    article: art-refactoring-to-patterns
+    short: |
+      Pattern thành over-engineering khi **chi phí gián tiếp lớn hơn lợi ích linh hoạt**: abstraction cho biến thể chưa tồn tại, interface chỉ một cài đặt, factory bọc một `new`, đọc một luồng phải qua nhiều file. **YAGNI** (You Aren't Gonna Need It): không xây cho nhu cầu đoán trước. **Rule of Three**: lần thứ ba gặp cùng một dạng lặp mới trích abstraction. Quyết định dựa trên bằng chứng thay đổi thật, không dựa trên "biết đâu sau này".
+    detail: |
+      **Dấu hiệu:**
+      - Interface `XxxService` + `XxxServiceImpl` cho mọi class, không có cài đặt thứ hai, không cần mock qua interface.
+      - Strategy với một strategy duy nhất; Factory trả về một loại duy nhất.
+      - Generic hoá quá sớm: `AbstractBaseProcessor<T, R, C>` cho hai use case khác nhau.
+      - Lớp event cho việc phải chạy đồng bộ cùng giao dịch; người mới không lần ra luồng.
+      - Thời gian onboard và thời gian sửa lỗi tăng dù tính năng đơn giản.
+
+      **Cách quyết định:**
+      1. Hỏi "cái gì sẽ thay đổi và bằng chứng là gì?" (lịch sử commit, yêu cầu đã có trong backlog).
+      2. Viết cách đơn giản nhất; khi biến thể thứ hai xuất hiện, chấp nhận lặp; tới lần thứ ba thì trích pattern.
+      3. Đo chi phí: số file phải đọc để hiểu một luồng, số file phải sửa để thêm biến thể.
+      4. Ngoại lệ hợp lý: ranh giới với bên ngoài (SDK, API đối tác) thường đáng có Adapter ngay từ đầu vì chi phí thay sau rất lớn.
+
+      **Cân bằng:** under-engineering cũng có giá (method 400 dòng, `if-else` khắp nơi). Mục tiêu là **giảm số chỗ phải sửa khi yêu cầu đổi**, không phải tối đa hoá hay tối thiểu hoá số pattern.
+
+      **Cách sửa khi đã thừa:** gộp interface một cài đặt (Spring vẫn proxy được bằng CGLIB), inline factory, xoá tầng chuyển tiếp; làm từng bước có test.
+    code: null
+    followups:
+      - "Có nên tạo interface cho mọi service trong Spring không?"
+      - "Bạn từng xoá một abstraction thừa chưa? Kể lại."
+      - "Under-engineering có dấu hiệu gì?"
+    pitfalls:
+      - "Trả lời 'luôn dùng pattern để code mở rộng được'."
+      - "Không đưa ra tiêu chí cụ thể để quyết định."
+
+  - id: q-design-pattern-24
+    title: "Anti-pattern hay gặp trong code Spring (God service, Singleton giữ state, Service Locator, interface cho mọi class): tác hại và cách sửa?"
+    subtopic: "Thiết kế & refactoring"
+    level: advanced
+    frequent: false
+    tags: [anti-pattern, god-object, service-locator, stateful-singleton, spring]
+    estimatedSeconds: 210
+    article: art-refactoring-to-patterns
+    short: |
+      **God service**: một `OrderService` vài nghìn dòng làm mọi việc, sửa đâu cũng đụng nhau; tách theo use case và đẩy luật vào domain. **Bean singleton giữ trạng thái theo request**: dữ liệu khách này lẫn sang khách khác dưới tải; trạng thái phải đi qua tham số. **Service Locator** (`getBean()` trong code): giấu phụ thuộc, lỗi lộ ra lúc chạy; dùng constructor injection. **Interface cho mọi class**: tầng thừa không có giá trị; chỉ tạo interface khi có nhiều cài đặt hoặc ranh giới module.
+    detail: |
+      **God service:**
+      - *Tác hại*: xung đột merge liên tục, test chậm vì phải mock 15 phụ thuộc, thay đổi nhỏ gây lỗi hồi quy.
+      - *Phát hiện*: số dòng, số phụ thuộc ở constructor (trên 7–8 là cảnh báo), số lý do để sửa class.
+      - *Sửa*: tách theo use case (`PlaceOrderService`, `CancelOrderService`), chuyển luật nghiệp vụ vào entity/value object, dùng Facade mỏng nếu cần một lối vào.
+
+      **Bean singleton giữ state:**
+      - *Tác hại*: race condition, chỉ xuất hiện dưới tải; ví dụ field `currentCustomer` trong service.
+      - *Sửa*: field chỉ là phụ thuộc `final`; dữ liệu theo request truyền qua tham số hoặc dùng scope `request` khi thật cần.
+
+      **Service Locator:**
+      - *Tác hại*: phụ thuộc không hiện ở constructor, test phải dựng context, thiếu bean chỉ lỗi khi chạy tới dòng đó.
+      - *Sửa*: constructor injection; nếu cần lazy hoặc nhiều cài đặt, inject `ObjectProvider<T>` hoặc `List<T>`.
+
+      **Interface cho mọi class (`XxxServiceImpl`):**
+      - *Tác hại*: gấp đôi số file, điều hướng code khó hơn, không thêm linh hoạt thật.
+      - *Sửa*: interface ở ranh giới (repository port, client bên ngoài, nhiều cài đặt); service nội bộ dùng class trực tiếp. Mock được class bằng Mockito, proxy được bằng CGLIB.
+
+      **Thêm:** field injection (`@Autowired` trên field) giấu phụ thuộc và cản trở tạo object bất biến; anemic domain model đẩy toàn bộ luật vào service.
+    code:
+      language: java
+      text: |
+        @Service
+        class CheckoutService {
+            private Customer currentCustomer;              // SAI: dùng chung giữa mọi request
+            public void checkout(Customer c, Cart cart) {
+                this.currentCustomer = c;                  // request khác có thể ghi đè ở đây
+                applyVoucher(cart);                        // đọc nhầm khách của request khác
+            }
+        }
+    followups:
+      - "Làm sao tách một God service đang chạy production mà không dừng phát triển tính năng?"
+      - "`ObjectProvider` khác gọi `getBean()` trực tiếp thế nào?"
+      - "Anemic domain model là gì, có phải lúc nào cũng xấu?"
+    pitfalls:
+      - "Không nêu được cách phát hiện, chỉ kể tên anti-pattern."
+      - "Đề xuất tách God service bằng một lần viết lại lớn."
+
+  - id: q-design-pattern-25
+    title: "Java hiện đại (lambda, record, sealed, pattern matching) có làm design pattern lỗi thời không? Pattern nào còn cần?"
+    subtopic: "Patterns trong Java hiện đại"
+    level: advanced
+    frequent: true
+    tags: [modern-java, lambda, record, sealed, pattern-matching, strategy, visitor]
+    estimatedSeconds: 210
+    article: art-design-patterns-modern-java
+    short: |
+      Java hiện đại không làm **ý tưởng** của pattern lỗi thời, nhưng làm nhiều **cách cài đặt** cũ trở nên thừa. Lambda thay class cho Strategy/Command một method; `enum` cho Singleton và State đơn giản; `record` giảm nhu cầu Builder cho object nhỏ; `sealed` + `switch` pattern matching (Java 21) thay Visitor cho cây kiểu đóng. Pattern về cấu trúc và ranh giới (Adapter, Facade, Decorator, Proxy, Composite) vẫn cần nguyên vẹn.
+    detail: |
+      **Bị đơn giản hoá mạnh:**
+      - *Strategy, Command*: interface một method + lambda (`Comparator.comparing(Order::total)`, `executor.submit(() -> ...)`). Vẫn dùng class khi strategy có phụ thuộc, có tên trong cấu hình, hoặc cần test riêng.
+      - *Template Method*: thường thay bằng method nhận callback.
+      - *Singleton*: `enum` hoặc bean của container.
+      - *Visitor*: với `sealed interface` (Java 17) và pattern matching cho `switch` (Java 21), `switch (item) { case Product p -> ...; case Combo c -> ... }` được compiler kiểm tra đủ trường hợp, không cần `accept()`/`visit()`.
+      - *Builder*: `record` có compact constructor kiểm tra dữ liệu đủ cho object ít trường; vẫn cần Builder khi nhiều trường tuỳ chọn.
+      - *Decorator chức năng*: `Function.andThen`, `compose` ghép biến đổi đơn giản.
+
+      **Vẫn cần nguyên vẹn:**
+      - Adapter, Facade cho ranh giới với hệ thống ngoài.
+      - Proxy (framework sinh tự động, nhưng phải hiểu để debug).
+      - Composite, Observer, Chain of Responsibility, State cho vòng đời phức tạp.
+
+      **Thông điệp phỏng vấn:** pattern là từ vựng thiết kế; ngôn ngữ đổi thì cách viết đổi, vấn đề thì không. Biết chọn cách viết gọn nhất mà vẫn rõ ý định là dấu hiệu Senior.
+    code:
+      language: java
+      text: |
+        // Visitor cũ: accept/visit trên mỗi lớp. Java 21: switch trên sealed interface
+        long tax(CatalogItem item) {
+            return switch (item) {
+                case Product p -> p.listPrice() * 8 / 100;
+                case Combo c   -> c.children().stream().mapToLong(this::tax).sum();
+            };   // thiếu một case: compiler báo lỗi vì CatalogItem là sealed
+        }
+    followups:
+      - "Khi nào vẫn nên viết Strategy thành class thay vì lambda?"
+      - "Visitor còn lợi thế gì so với pattern matching?"
+      - "Record có thay được Builder trong mọi trường hợp không?"
+    pitfalls:
+      - "Nói 'pattern đã lỗi thời' mà không phân biệt ý tưởng và cách cài đặt."
+      - "Dùng lambda cho strategy phức tạp làm mất tên và khó test."
+
+  - id: q-design-pattern-26
+    title: "Visitor pattern và double dispatch là gì? So với `switch` pattern matching trên sealed interface của Java 21?"
+    subtopic: "Patterns trong Java hiện đại"
+    level: advanced
+    frequent: false
+    tags: [visitor, double-dispatch, sealed, pattern-matching, java-21]
+    estimatedSeconds: 210
+    article: art-design-patterns-modern-java
+    short: |
+      **Visitor** cho phép thêm thao tác mới (tính thuế, xuất báo cáo) cho một cây kiểu **cố định** mà không sửa các kiểu đó: mỗi kiểu có `accept(visitor)` gọi `visitor.visit(this)`. Đó là **double dispatch**: method được chọn theo kiểu thật của cả phần tử lẫn visitor. Java 21 với `sealed interface` + `switch` pattern matching giải cùng bài toán gọn hơn, compiler kiểm tra đủ trường hợp; Visitor vẫn hợp khi kiểu không sealed được hoặc cần duyệt cây phức tạp tái sử dụng.
+    detail: |
+      **Vấn đề:** Java chỉ có single dispatch: `visitor.visit(item)` với `item` khai báo là `CatalogItem` sẽ chọn overload theo kiểu **khai báo**, không theo kiểu thật. Visitor giải bằng cách để phần tử tự gọi lại: `Product.accept(v)` gọi `v.visit(this)` với `this` có kiểu `Product`.
+
+      **Trade-off kinh điển của Visitor:**
+      - Thêm **thao tác** mới dễ: viết visitor mới.
+      - Thêm **kiểu** mới khó: sửa interface visitor và mọi visitor.
+      - Boilerplate: `accept()` trên mọi lớp, interface visitor với một method cho mỗi kiểu.
+
+      **Java 21 (pattern matching cho `switch`, record pattern):**
+      - Cây kiểu khai báo `sealed`, compiler biết đủ các lớp con.
+      - Thao tác mới là một method với `switch`; thiếu case thì lỗi biên dịch (không có `default`).
+      - Không cần sửa các lớp phần tử, không cần `accept()`.
+      - Record pattern cho phép phân rã ngay: `case Combo(var name, var children, var pct) -> ...`.
+
+      **Khi Visitor vẫn có lý:** cây kiểu không kiểm soát được (thư viện ngoài không sealed), cần logic duyệt cây (thứ tự, trạng thái) đóng gói và tái sử dụng, hoặc codebase chưa lên Java 21. Ví dụ quen thuộc: `FileVisitor` trong `java.nio.file`, visitor của AST trong compiler.
+    code:
+      language: java
+      text: |
+        // Visitor cổ điển
+        interface CatalogVisitor<R> { R visit(Product p); R visit(Combo c); }
+        record Product(String name, long listPrice) implements CatalogItem {
+            public <R> R accept(CatalogVisitor<R> v) { return v.visit(this); }   // double dispatch
+        }
+
+        // Java 21: không cần accept()
+        String label(CatalogItem item) {
+            return switch (item) {
+                case Product(var name, var price) -> name + " - " + price;
+                case Combo c -> "Combo " + c.name() + " (" + c.children().size() + " món)";
+            };
+        }
+    followups:
+      - "Vì sao Java cần double dispatch để cài Visitor?"
+      - "`FileVisitor` của NIO là Visitor theo nghĩa nào?"
+      - "Thêm một loại phần tử mới thì Visitor và pattern matching mỗi bên phải sửa gì?"
+    pitfalls:
+      - "Nghĩ overload `visit(CatalogItem)` tự chọn theo kiểu thật lúc chạy."
+      - "Dùng `default` trong `switch` trên sealed interface, mất kiểm tra đủ trường hợp."
+
+  - id: q-design-pattern-27
+    title: "Chọn Strategy lúc runtime trong Spring (`Map<String, Strategy>`, theo tenant hoặc cấu hình): xử lý key không tồn tại, strategy mặc định và kiểm thử thế nào?"
+    subtopic: "Patterns trong Spring"
+    level: advanced
+    frequent: false
+    tags: [strategy, spring, dependency-injection, multi-tenant, configuration]
+    estimatedSeconds: 210
+    article: art-design-patterns-in-spring
+    short: |
+      Đừng dùng **bean name** làm key: nó phụ thuộc tên class. Cho mỗi strategy tự khai báo **key nghiệp vụ** (enum), inject `List<T>`, dựng `Map` bằng `toUnmodifiableMap` (trùng key lỗi lúc khởi động), và **kiểm tra đủ** mọi key lúc khởi động. Key không tồn tại: ném exception nghiệp vụ rõ ràng hoặc dùng strategy mặc định **có chủ đích**. Theo tenant: đọc key từ cấu hình, validate lúc khởi động. Test bằng cách truyền thẳng danh sách strategy giả, không cần Spring.
+    detail: |
+      **Vì sao không dùng `Map<String, T>` theo bean name:** key là tên bean sinh từ tên class (`expressFeePolicy`); đổi tên class là đổi key, lỗi chỉ lộ ra khi chạy tới nhánh đó trên production.
+
+      **Thiết kế khuyến nghị:**
+      1. `ShippingFeePolicy.method()` trả về `ShippingMethod` (enum).
+      2. Service nhận `List<ShippingFeePolicy>`, dựng `Map<ShippingMethod, ShippingFeePolicy>`.
+      3. Lúc khởi động: trùng key → lỗi; thiếu key so với `EnumSet.allOf(...)` → lỗi. Ứng dụng không khởi động thay vì lỗi lúc chạy.
+
+      **Key không tồn tại (key từ dữ liệu ngoài, ví dụ request):**
+      - Ném `UnsupportedShippingException` → trả 400 có mã lỗi rõ ràng.
+      - Hoặc fallback có chủ đích (policy `STANDARD`) kèm log và metric; không fallback âm thầm.
+
+      **Theo tenant hoặc cấu hình:**
+      - `@ConfigurationProperties` ánh xạ `tenantId → method`; validate lúc khởi động mọi giá trị đều có strategy.
+      - Cấu hình đổi được lúc chạy (feature flag) thì validate khi nạp cấu hình mới, giữ cấu hình cũ nếu không hợp lệ.
+
+      **Kiểm thử:**
+      - Unit test từng strategy độc lập.
+      - Unit test service: `new ShippingFeeService(List.of(fakeStandard, fakeExpress))`.
+      - Một test context nhỏ khẳng định mọi giá trị enum có đúng một bean (bắt lỗi khi ai đó xoá `@Component`).
+    code:
+      language: java
+      text: |
+        public ShippingFeeService(List<ShippingFeePolicy> all) {
+            this.policies = all.stream()
+                .collect(Collectors.toUnmodifiableMap(ShippingFeePolicy::method, p -> p));
+            EnumSet<ShippingMethod> missing = EnumSet.allOf(ShippingMethod.class);
+            missing.removeAll(policies.keySet());
+            if (!missing.isEmpty()) throw new IllegalStateException("Thiếu policy cho " + missing);
+        }
+    followups:
+      - "Strategy cần phụ thuộc khác nhau theo tenant (API key riêng) thì tạo bean thế nào?"
+      - "Làm sao thêm strategy mới qua plugin mà không sửa enum?"
+      - "Fallback âm thầm sang strategy mặc định nguy hiểm thế nào?"
+    pitfalls:
+      - "Dùng bean name làm key nghiệp vụ."
+      - "Để thiếu strategy chỉ lộ ra lúc chạy thay vì lúc khởi động."
+
+  - id: q-design-pattern-28
+    title: "Thiết kế cơ chế plugin để thêm cổng thanh toán hoặc quy tắc khuyến mãi mà không sửa core: `ServiceLoader`, registry bean, versioning contract?"
+    subtopic: "Thiết kế & refactoring"
+    level: expert
+    frequent: false
+    tags: [plugin, service-loader, spi, extensibility, versioning, auto-configuration]
+    estimatedSeconds: 240
+    article: art-extensible-design-patterns
+    short: |
+      Tách một **module SPI** chỉ chứa interface và kiểu dữ liệu ổn định (contract); core chỉ phụ thuộc SPI. Plugin cài đặt SPI và được phát hiện bằng `ServiceLoader` (`META-INF/services`) hoặc auto-configuration của Spring Boot, đăng ký vào một **registry** theo key nghiệp vụ. Cần: version contract (semantic versioning, kiểm tra tương thích lúc nạp), cô lập lỗi plugin (timeout, bắt exception), quan sát theo từng plugin, và chỉ nạp plugin tin cậy vì nó chạy cùng JVM.
+    detail: |
+      **Cấu trúc:**
+      - `payment-spi`: `PaymentGateway`, `PaymentRequest`, `PaymentResult`, `PluginDescriptor(id, spiVersion)`. Thay đổi chậm, tương thích ngược.
+      - `core`: phụ thuộc `payment-spi`, có `GatewayRegistry` tra theo id.
+      - `plugin-momo`: phụ thuộc `payment-spi` và SDK riêng.
+
+      **Phát hiện plugin:**
+      - *`ServiceLoader`*: file `META-INF/services/<tên interface>` (hoặc `provides ... with` trong module Java 9+); không cần Spring.
+      - *Spring Boot*: plugin có lớp `@AutoConfiguration` khai báo trong `META-INF/spring/...AutoConfiguration.imports`, tạo bean cài đặt SPI; core inject `List<PaymentGateway>`.
+      - *Nạp lúc chạy không khởi động lại*: cần classloader riêng cho mỗi plugin (thư viện như PF4J); phức tạp hơn nhiều, chỉ làm khi thật cần.
+
+      **Version contract:** SPI theo semantic versioning; plugin khai báo `spiVersion`; registry từ chối plugin khác major version. Thêm method vào interface dùng `default` để không phá plugin cũ.
+
+      **Vận hành:**
+      - Bọc mỗi lời gọi plugin bằng timeout, bắt exception, circuit breaker; plugin lỗi không làm sập checkout.
+      - Metric và log gắn `pluginId`.
+      - Xung đột phụ thuộc (hai plugin cần hai phiên bản thư viện): shading hoặc classloader riêng.
+
+      **Bảo mật:** plugin chạy cùng JVM có toàn quyền; chỉ nạp plugin đã review và ký. Cần cô lập thật (code bên thứ ba không tin cậy) thì tách thành service riêng gọi qua API.
+
+      **Patterns liên quan:** Strategy (mỗi plugin một strategy), Abstract Factory (plugin cung cấp họ object), Adapter (plugin bọc SDK).
+    code:
+      language: java
+      text: |
+        public final class GatewayRegistry {
+            private final Map<String, PaymentGateway> gateways = new HashMap<>();
+
+            public GatewayRegistry(int supportedSpiMajor) {
+                for (PaymentGateway g : ServiceLoader.load(PaymentGateway.class)) {
+                    PluginDescriptor d = g.descriptor();
+                    if (d.spiMajor() != supportedSpiMajor) {
+                        log.warn("Bỏ qua plugin {}: SPI {} không tương thích", d.id(), d.spiMajor());
+                        continue;
+                    }
+                    if (gateways.putIfAbsent(d.id(), g) != null) throw new IllegalStateException("Trùng plugin " + d.id());
+                }
+            }
+        }
+    followups:
+      - "Plugin cần nạp hoặc gỡ lúc chạy mà không khởi động lại thì phải giải quyết những gì?"
+      - "Hai plugin dùng hai phiên bản khác nhau của cùng thư viện thì xử lý thế nào?"
+      - "Khi nào nên tách plugin thành service riêng thay vì chạy cùng JVM?"
+    pitfalls:
+      - "Để core phụ thuộc vào kiểu dữ liệu của từng plugin."
+      - "Không version contract, đổi interface làm hỏng mọi plugin cũ."
+      - "Không cô lập lỗi: một plugin treo làm treo cả luồng thanh toán."
+
+  - id: q-design-pattern-29
+    title: "Event bus nội bộ trong một service so với gọi trực tiếp và message broker: khi nào dùng, rủi ro mất event, thứ tự, khó debug ra sao?"
+    subtopic: "Thiết kế & refactoring"
+    level: expert
+    frequent: false
+    tags: [event-bus, observer, message-broker, outbox, modular-monolith]
+    estimatedSeconds: 240
+    article: art-extensible-design-patterns
+    short: |
+      **Gọi trực tiếp** khi việc phụ phải thành công cùng việc chính và cần kết quả ngay. **Event bus nội bộ** (Observer trong process, ví dụ `ApplicationEventPublisher`) khi muốn tách module trong một service và việc phụ chấp nhận được mất khi crash. **Message broker** khi phải giao tiếp giữa service, cần lưu bền, retry, nhiều consumer độc lập. Rủi ro của event nội bộ: mất khi process tắt, lỗi listener lan về bên phát nếu đồng bộ, thứ tự không bảo đảm khi bất đồng bộ, luồng điều khiển khó lần theo.
+    detail: |
+      **So sánh:**
+
+      | | Gọi trực tiếp | Event nội bộ | Broker + outbox |
+      |---|---|---|---|
+      | Ghép nối | Chặt | Lỏng trong process | Lỏng giữa service |
+      | Độ bền | Theo transaction | Mất khi crash | Lưu bền |
+      | Lỗi | Lan ngay | Đồng bộ: lan; async: dễ bị nuốt | Retry, DLQ |
+      | Debug | Dễ | Khó (ai nghe?) | Khó, cần tracing |
+
+      **Chọn thế nào:**
+      - Trừ tồn kho khi đặt hàng: gọi trực tiếp.
+      - Cộng điểm thành viên, gửi email trong modular monolith: event nội bộ sau commit.
+      - Đẩy đơn sang hệ thống kho ở service khác: outbox + broker.
+
+      **Rủi ro và cách giảm:**
+      - *Mất event*: event nội bộ chỉ sống trong bộ nhớ; việc không được mất thì ghi outbox cùng transaction (Spring Modulith có registry lưu event đã phát để chạy lại).
+      - *Thứ tự*: đồng bộ thì theo `@Order`; bất đồng bộ trên thread pool thì không bảo đảm; cần thứ tự theo đơn hàng thì xử lý tuần tự theo key.
+      - *Lỗi*: async listener cần handler lỗi có metric và cảnh báo.
+      - *Debug*: đặt tên event theo quá khứ nghiệp vụ (`OrderPlaced`), tài liệu hoá ai nghe event nào, trace span cho mỗi listener, test kiến trúc kiểm tra phụ thuộc giữa module.
+      - *Chuỗi event dây chuyền*: listener phát event khác gây vòng lặp khó thấy; giới hạn độ sâu, review đồ thị event.
+
+      **Lộ trình hay gặp:** monolith dùng event nội bộ để tách module; khi tách service, chuyển event đó sang broker với outbox, giữ nguyên tên và payload.
+    code: null
+    followups:
+      - "Transactional outbox hoạt động thế nào và đảm bảo gì?"
+      - "Làm sao bảo đảm thứ tự event của cùng một đơn hàng khi xử lý bất đồng bộ?"
+      - "Khi tách module thành service, event nội bộ chuyển sang broker ra sao?"
+    pitfalls:
+      - "Dùng event nội bộ cho việc bắt buộc phải thành công."
+      - "Không nhắc rủi ro mất event khi process tắt."
+
+  - id: q-design-pattern-30
+    title: "Thiết kế engine khuyến mãi (nhiều quy tắc kết hợp, ưu tiên, loại trừ nhau): chọn pattern nào và trade-off ra sao?"
+    subtopic: "Thiết kế & refactoring"
+    level: expert
+    frequent: true
+    tags: [promotion-engine, specification, composite, strategy, rules-engine, chain-of-responsibility]
+    estimatedSeconds: 240
+    article: art-extensible-design-patterns
+    short: |
+      Tách ba phần: **điều kiện** (Specification kết hợp `and/or/not`, bản chất là Composite: "khách VIP và (đơn trên 500.000 hoặc có sản phẩm thuộc danh mục X)"), **phần thưởng** (Strategy: giảm %, giảm tiền, tặng quà, miễn phí vận chuyển), và **luật áp dụng** (pipeline theo độ ưu tiên, nhóm loại trừ, giới hạn cộng dồn). Quy tắc lưu dưới dạng **dữ liệu** để marketing cấu hình. Trade-off chính: tự viết dễ kiểm soát và giải thích được, rule engine linh hoạt nhưng khó test và debug.
+    detail: |
+      **Mô hình:**
+      - `Promotion(id, priority, exclusiveGroup, condition: Specification<Cart>, reward: Reward, validFrom, validTo)`.
+      - `Specification`: `isSatisfiedBy(cart)`; lá như `MinTotal`, `CustomerTier`, `ContainsCategory`; nút `And`, `Or`, `Not` (Composite).
+      - `Reward`: Strategy tính khoản giảm trên giỏ hàng.
+
+      **Luật áp dụng (pipeline):**
+      1. Lọc khuyến mãi còn hiệu lực, thoả điều kiện.
+      2. Sắp theo `priority`.
+      3. Trong mỗi `exclusiveGroup` chỉ chọn một (khuyến mãi tốt nhất cho khách hoặc ưu tiên cao nhất, phải quyết định rõ).
+      4. Áp lần lượt, tính trên giá đã giảm hay giá gốc (phải nhất quán), chặn tổng giảm không vượt trần.
+
+      **Vận hành:**
+      - *Giải thích được*: trả về danh sách khuyến mãi đã áp và bị loại kèm lý do; CSKH cần trả lời "vì sao tôi không được giảm".
+      - *Phiên bản hoá*: đơn hàng lưu id và version của khuyến mãi đã áp, tính lại hoá đơn cũ vẫn đúng.
+      - *Kiểm thử*: test dạng bảng (giỏ hàng, khuyến mãi → kết quả), chạy thử cấu hình mới trên đơn lịch sử trước khi bật.
+      - *Hiệu năng*: đánh index khuyến mãi theo danh mục/SKU, cache cấu hình; tránh duyệt hàng nghìn quy tắc cho mỗi giỏ hàng.
+
+      **Tự viết hay rule engine (Drools, DSL):**
+      - Tự viết: mô hình nhỏ, type-safe, dễ test, đủ cho đa số sàn thương mại điện tử.
+      - Rule engine: hợp khi luật đổi rất thường xuyên bởi người không lập trình và có rất nhiều loại điều kiện; đổi lại khó debug, khó review, cần quy trình kiểm thử riêng.
+    code:
+      language: java
+      text: |
+        public sealed interface Spec permits MinTotal, InCategory, CustomerTier, And, Or, Not {
+            boolean isSatisfiedBy(Cart cart);
+        }
+        public record MinTotal(long amount) implements Spec {
+            public boolean isSatisfiedBy(Cart c) { return c.total() >= amount; }
+        }
+        public record And(List<Spec> parts) implements Spec {
+            public boolean isSatisfiedBy(Cart c) { return parts.stream().allMatch(p -> p.isSatisfiedBy(c)); }
+        }
+        // VIP và (tổng >= 500.000 hoặc có sản phẩm điện tử)
+        Spec rule = new And(List.of(new CustomerTier("VIP"),
+                                    new Or(List.of(new MinTotal(500_000), new InCategory("electronics")))));
+    followups:
+      - "Hai khuyến mãi cùng nhóm loại trừ thì chọn cái nào, giải thích cho khách ra sao?"
+      - "Làm sao kiểm thử một cấu hình khuyến mãi mới trước khi bật cho khách thật?"
+      - "Khi nào bạn chọn rule engine thay vì tự viết?"
+    pitfalls:
+      - "Viết toàn bộ luật bằng `if-else` trong một method tính giá."
+      - "Không xử lý thứ tự áp dụng và trần giảm giá, dẫn tới giảm quá mức."
+      - "Không lưu phiên bản khuyến mãi đã áp trên đơn hàng."
+
+  - id: q-design-pattern-31
+    title: "Vì sao không nên gọi factory method (method có thể override) trong constructor của lớp cha?"
+    subtopic: "Creational"
+    level: intermediate
+    frequent: false
+    tags: [factory-method, constructor, inheritance, initialization-order]
+    estimatedSeconds: 120
+    article: art-factory-method-pattern
+    short: |
+      Java chạy constructor lớp cha **trước** thân constructor lớp con. Nếu lớp cha gọi một method có thể override (như factory method `createChannel()`), bản override của lớp con chạy khi **field của lớp con chưa được gán**, dẫn tới `NullPointerException` hoặc dùng giá trị mặc định sai. Sửa: gọi factory method khi cần dùng (lười), và constructor chỉ gọi method `private`, `final` hoặc `static`.
+    detail: |
+      **Thứ tự khởi tạo khi `new ZaloOrderNotifier(config)`:**
+      1. Cấp phát object, mọi field mang giá trị mặc định (`null`, `0`).
+      2. Gọi constructor lớp cha `OrderNotifier()`.
+      3. Lớp cha gọi `createChannel()`; nhờ đa hình, bản override của `ZaloOrderNotifier` chạy.
+      4. Bản override đọc `this.config`, lúc này vẫn `null`, và ném `NullPointerException`.
+      5. Chỉ sau đó thân constructor lớp con mới gán `this.config = config`.
+
+      **Vì sao khó phát hiện:** code biên dịch được, đa hình hoạt động đúng như thiết kế; lỗi chỉ lộ ra khi lớp con dùng field của chính nó trong method override.
+
+      **Cách sửa:**
+      - Gọi factory method ở nơi cần dùng (`notifyPlaced()` gọi `createChannel()` mỗi lần, hoặc khởi tạo lười rồi lưu lại).
+      - Nếu lớp cha bắt buộc cần object ngay, nhận nó qua constructor thay vì tự tạo (chuyển sang composition).
+      - Đánh dấu method dùng trong constructor là `private` hoặc `final`.
+
+      Đây là quy tắc chung của kế thừa (sách *Effective Java* nêu rõ: constructor không được gọi method có thể override), không riêng Factory Method.
+    code:
+      language: java
+      text: |
+        abstract class OrderNotifier {
+            private final NotificationChannel channel;
+            OrderNotifier() { this.channel = createChannel(); }      // SAI: gọi method override được
+            protected abstract NotificationChannel createChannel();
+        }
+        class ZaloOrderNotifier extends OrderNotifier {
+            private final ZaloConfig config;
+            ZaloOrderNotifier(ZaloConfig config) { super(); this.config = config; }
+            protected NotificationChannel createChannel() { return new ZaloChannel(config.appId()); } // config == null
+        }
+    followups:
+      - "Field `final` của lớp con có giá trị gì khi constructor lớp cha đang chạy?"
+      - "Làm sao để lớp cha vẫn có object cần thiết mà không gọi method override trong constructor?"
+    pitfalls:
+      - "Nói Java chạy constructor lớp con trước."
+      - "Cho rằng đánh dấu field là `final` giúp tránh được lỗi này."
+
+  - id: q-design-pattern-32
+    title: "Step builder (staged builder) là gì? Khi nào đáng dùng thay cho Builder thông thường?"
+    subtopic: "Creational"
+    level: intermediate
+    frequent: false
+    tags: [builder, step-builder, compile-time-safety, fluent-api]
+    estimatedSeconds: 150
+    article: art-builder-pattern
+    short: |
+      Step builder cho mỗi bước trả về một **interface khác nhau** chỉ chứa method của bước kế tiếp, nên compiler **ép gọi đủ các trường bắt buộc** theo thứ tự trước khi `build()` xuất hiện. Lỗi thiếu trường chuyển từ lúc chạy (Builder thường ném exception trong `build()`) sang lúc biên dịch. Đáng dùng cho API công khai hoặc object có vài trường bắt buộc rất dễ quên; cái giá là nhiều interface hơn.
+    detail: |
+      **Cấu trúc:**
+      - `builder()` trả về `CustomerStep` (chỉ có `customerId()`).
+      - `customerId()` trả về `ItemsStep` (chỉ có `items()`).
+      - `items()` trả về `OptionalStep` (các trường tuỳ chọn và `build()`).
+      - Một class nội bộ cài đặt cả ba interface và giữ dữ liệu.
+
+      **Lợi ích:**
+      - Gõ `.build()` khi chưa qua bước bắt buộc là lỗi biên dịch.
+      - IDE gợi ý đúng bước kế tiếp; người dùng API không cần đọc tài liệu.
+
+      **Cái giá:**
+      - Mỗi trường bắt buộc thêm một interface.
+      - Thứ tự các bước bị cố định; đổi thứ tự sau này là thay đổi phá vỡ API.
+      - Vẫn cần kiểm tra giá trị (số âm, chuỗi rỗng) trong `build()`: step builder chỉ bảo đảm **đã gọi**, không bảo đảm **giá trị hợp lệ**.
+
+      **Khi nào không cần:** object nội bộ một đội sở hữu, ít trường bắt buộc; Builder thường với kiểm tra trong `build()` là đủ.
+    code:
+      language: java
+      text: |
+        public interface CustomerStep { ItemsStep customerId(long id); }
+        public interface ItemsStep { OptionalStep items(List<OrderItem> items); }
+        public interface OptionalStep {
+            OptionalStep voucher(String code);
+            OrderRequest build();
+        }
+        // OrderRequest.builder().customerId(7).items(items).voucher("SALE").build();
+        // OrderRequest.builder().items(items)  -> lỗi biên dịch: CustomerStep không có items()
+    followups:
+      - "Step builder có thay được kiểm tra giá trị trong `build()` không?"
+      - "Lombok có sinh được step builder không?"
+    pitfalls:
+      - "Nghĩ step builder bảo đảm cả giá trị hợp lệ."
+
+  - id: q-design-pattern-33
+    title: "Strategy nên viết bằng lambda hay class? Khi nào strategy nên là bean Spring?"
+    subtopic: "Behavioral"
+    level: basic
+    frequent: false
+    tags: [strategy, lambda, spring-bean, functional-interface]
+    estimatedSeconds: 120
+    article: art-strategy-pattern
+    short: |
+      Dùng **lambda** khi strategy là một biểu thức ngắn, không phụ thuộc gì, không cần tên riêng (ví dụ các `Comparator` sắp xếp sản phẩm đặt trong một `Map`). Dùng **class** khi strategy có phụ thuộc (repository, client API), cấu hình, cần tên trong log và metric, hoặc cần test riêng. Trong Spring, class đó thường là **bean** để được inject và tự động gom vào `List<T>`; bean strategy phải không trạng thái vì là singleton.
+    detail: |
+      **Lambda hợp khi:**
+      - Interface strategy là functional interface (một method trừu tượng).
+      - Thân vừa một biểu thức hoặc vài dòng: `Comparator.comparing(Product::price)`.
+      - Không cần inject gì, không cần cấu hình.
+
+      **Class hợp khi:**
+      - Strategy gọi repository, API ngoài, đọc cấu hình.
+      - Strategy cần tên ổn định để ghi log, metric, hoặc để người vận hành chọn trong cấu hình.
+      - Logic đủ phức tạp để cần unit test riêng.
+
+      **Bean Spring:**
+      - Đánh dấu `@Component`, container gom mọi cài đặt vào `List<ShippingFeePolicy>`; thêm strategy mới không sửa nơi dùng.
+      - Bean là singleton: không lưu dữ liệu theo request vào field.
+
+      **Dấu hiệu chọn sai:**
+      - Lambda 30 dòng có gọi database: mất tên trong stack trace (`lambda$calc$3`), khó test.
+      - Class riêng cho mỗi `Comparator` một dòng: 14 file thay cho 14 dòng.
+    code:
+      language: java
+      text: |
+        // Lambda: biểu thức, không phụ thuộc
+        Map<ProductSort, Comparator<Product>> sorts = Map.of(
+            ProductSort.PRICE_ASC, Comparator.comparing(Product::price),
+            ProductSort.RATING, Comparator.comparing(Product::rating).reversed());
+
+        // Bean: có phụ thuộc, có tên
+        @Component
+        class SameDayFeePolicy implements ShippingFeePolicy {
+            private final CarrierClient carrier;
+            SameDayFeePolicy(CarrierClient carrier) { this.carrier = carrier; }
+            public ShippingMethod method() { return ShippingMethod.SAME_DAY; }
+            public long calculate(Cart cart) { return carrier.sameDayQuote(cart); }
+        }
+    followups:
+      - "Lambda có được Spring inject phụ thuộc không?"
+      - "Vì sao bean strategy không được giữ trạng thái?"
+    pitfalls:
+      - "Viết lambda dài có gọi database thay vì một class có tên."
+
+  - id: q-design-pattern-34
+    title: "Lapsed listener là gì? Vì sao Observer có thể gây rò rỉ bộ nhớ và cách phòng tránh?"
+    subtopic: "Behavioral"
+    level: intermediate
+    frequent: false
+    tags: [observer, memory-leak, listener, gc]
+    estimatedSeconds: 150
+    article: art-observer-pattern
+    short: |
+      Subject giữ **tham chiếu mạnh** tới mọi listener đã đăng ký. Object sống ngắn đăng ký vào subject sống lâu mà **không huỷ đăng ký** thì GC không bao giờ thu hồi được nó, và nó vẫn tiếp tục nhận sự kiện: đó là lapsed listener. Phòng tránh: gắn đăng ký với vòng đời object (huỷ trong `close()`, `@PreDestroy`), cho `subscribe()` trả về handle `AutoCloseable`, và để listener là bean do container quản lý.
+    detail: |
+      **Cơ chế rò rỉ:** GC chỉ thu hồi object không còn ai tham chiếu tới. Danh sách listener của một subject sống suốt ứng dụng (singleton, bean) là một đường tham chiếu từ GC root; mọi listener trong danh sách đều "còn sống".
+
+      **Triệu chứng:**
+      - Heap tăng dần, không giảm sau GC.
+      - Cùng một sự kiện được xử lý nhiều lần (các listener cũ vẫn chạy).
+      - Heap dump: danh sách listener có hàng nghìn phần tử.
+
+      **Cách phòng:**
+      - Huỷ đăng ký theo vòng đời: object đóng thì gọi `unsubscribe`.
+      - `subscribe()` trả về `AutoCloseable`, dùng với `try-with-resources` hoặc lưu lại để đóng.
+      - Trong Spring, listener là bean (`@EventListener`): container quản lý vòng đời, không tự tạo listener mới mỗi request.
+      - `WeakReference` cho listener: tránh rò rỉ nhưng listener có thể biến mất bất cứ lúc nào GC chạy, khó đoán; chỉ dùng khi hiểu rõ hệ quả.
+
+      **Cách phát hiện:** metric số listener đã đăng ký; heap dump với Eclipse MAT, xem đường tham chiếu từ GC root tới object bị giữ.
+    code:
+      language: java
+      text: |
+        public AutoCloseable subscribe(OrderPlacedListener l) {
+            listeners.add(l);
+            return () -> listeners.remove(l);        // huỷ đăng ký khi đóng
+        }
+
+        try (AutoCloseable sub = events.subscribe(dashboard::onOrderPlaced)) {
+            runLiveDashboardSession();
+        }                                             // tự huỷ đăng ký, dashboard được GC thu hồi
+    followups:
+      - "Dùng `WeakReference` cho listener có nhược điểm gì?"
+      - "Tìm nguyên nhân rò rỉ trong heap dump thế nào?"
+    pitfalls:
+      - "Nói Java có GC nên không thể rò rỉ bộ nhớ."
+      - "Tạo listener mới cho mỗi request rồi đăng ký vào bean singleton."
+
+  - id: q-design-pattern-35
+    title: "Template Method trong JDK: `AbstractList`, `HttpServlet` — lớp con phải viết gì và được gì miễn phí?"
+    subtopic: "Behavioral"
+    level: intermediate
+    frequent: false
+    tags: [template-method, abstract-list, http-servlet, jdk]
+    estimatedSeconds: 150
+    article: art-template-method-pattern
+    short: |
+      `AbstractList`: lớp con chỉ cần viết `get(int)` và `size()` (thêm `set`, `add`, `remove` nếu muốn sửa được); `iterator()`, `indexOf()`, `contains()`, `subList()`, `equals()`, `hashCode()` có sẵn, xây trên hai method đó. `HttpServlet`: `service()` là template đọc HTTP method rồi gọi `doGet()`, `doPost()`...; lớp con override method tương ứng, method không override trả về 405 Method Not Allowed.
+    detail: |
+      **`AbstractList`:**
+      - Abstract step: `get(int index)`, `size()`.
+      - Hook có mặc định ném `UnsupportedOperationException`: `set()`, `add(int, E)`, `remove(int)`; override nếu danh sách sửa được.
+      - Miễn phí: `iterator()` và `listIterator()` (duyệt bằng `get`), `indexOf`, `contains`, `equals`, `hashCode`, `subList`; và cả cơ chế fail-fast qua `modCount`.
+      - Ví dụ: một `List<Order>` chỉ đọc bọc quanh mảng có sẵn chỉ cần khoảng 5 dòng.
+
+      **`HttpServlet`:**
+      - `service(HttpServletRequest, HttpServletResponse)` đọc `req.getMethod()` và gọi `doGet`, `doPost`, `doPut`, `doDelete`...
+      - Mặc định các `doXxx` trả về lỗi 405 (hoặc 400 tuỳ phiên bản giao thức), nên lớp con chỉ override method HTTP mà nó hỗ trợ.
+      - `doHead` có sẵn, dựa trên `doGet`.
+
+      **Bài học:** lớp cha lo phần khung và phần dùng chung, lớp con điền đúng chỗ trống. Đây là Template Method cổ điển; Spring hiện đại thường dùng bản callback (`JdbcTemplate`) thay vì kế thừa.
+    code:
+      language: java
+      text: |
+        final class ReadOnlyOrders extends AbstractList<Order> {
+            private final Order[] data;
+            ReadOnlyOrders(Order[] data) { this.data = data; }
+            @Override public Order get(int index) { return data[index]; }
+            @Override public int size() { return data.length; }
+        }
+        // for-each, contains(), indexOf(), equals() đều dùng được ngay
+    followups:
+      - "Gọi `add()` trên `ReadOnlyOrders` thì chuyện gì xảy ra?"
+      - "Vì sao Spring dùng callback (`JdbcTemplate`) thay vì kế thừa?"
+    pitfalls:
+      - "Nghĩ phải tự viết iterator khi kế thừa `AbstractList`."
+
+  - id: q-design-pattern-36
+    title: "Adapter pattern là gì? Object adapter khác class adapter thế nào? Cho ví dụ trong JDK."
+    subtopic: "Structural"
+    level: basic
+    frequent: true
+    tags: [adapter, object-adapter, class-adapter, jdk]
+    estimatedSeconds: 120
+    article: art-adapter-pattern
+    short: |
+      Adapter bọc một object có interface không khớp (**adaptee**) để nó cài đặt interface mà client mong đợi (**target**), dịch tham số, kết quả và lỗi. **Object adapter** giữ adaptee trong field (composition); **class adapter** kế thừa adaptee và cài đặt target. Java hay dùng object adapter vì chỉ kế thừa được một lớp và không muốn lộ method của adaptee. JDK: `InputStreamReader`, `Arrays.asList`, `Collections.enumeration`.
+    detail: |
+      **Khi nào cần:** tích hợp SDK bên thứ ba (thanh toán, vận chuyển), dùng thư viện cũ trong code mới, giữ code nghiệp vụ chỉ nói "ngôn ngữ" của mình.
+
+      **Object adapter:**
+      - `MomoGatewayAdapter implements PaymentGateway` và giữ `MomoClient` trong field.
+      - Có thể bọc bất kỳ object nào cài đặt adaptee, kể cả lớp con.
+
+      **Class adapter:**
+      - `class MomoAdapter extends MomoClient implements PaymentGateway`.
+      - Chỉ dùng được khi adaptee không `final`; lộ toàn bộ method public của `MomoClient` ra ngoài; Java chỉ kế thừa một lớp.
+
+      **Ví dụ JDK:**
+      - `InputStreamReader`: target `Reader` (ký tự), adaptee `InputStream` (byte), dịch bằng bộ mã.
+      - `Arrays.asList(array)`: target `List`, adaptee mảng; danh sách là view của mảng, kích thước cố định.
+      - `Collections.enumeration(collection)`: target `Enumeration` cũ, adaptee `Collection`.
+
+      **Điểm quan trọng khi tự viết:** dịch cả **exception** của adaptee sang exception của bạn, nếu không SDK vẫn lọt ra ngoài qua khối `catch`.
+    code:
+      language: java
+      text: |
+        Reader reader = new InputStreamReader(new FileInputStream(file), StandardCharsets.UTF_8);
+        // InputStreamReader là adapter: Reader (ký tự) bọc InputStream (byte)
+
+        List<String> codes = Arrays.asList(codeArray);
+        // adapter mảng -> List; codes.add(...) ném UnsupportedOperationException vì kích thước cố định
+    followups:
+      - "Adapter khác Facade và Proxy thế nào?"
+      - "Vì sao `Arrays.asList(...).add(x)` ném lỗi?"
+    pitfalls:
+      - "Nhầm Adapter với Proxy (Proxy giữ nguyên interface)."
+      - "Để exception của SDK lọt ra khỏi adapter."
+
+  - id: q-design-pattern-37
+    title: "Facade pattern là gì? Facade khác application service ra sao, và khi nào Facade thành God object?"
+    subtopic: "Structural"
+    level: basic
+    frequent: false
+    tags: [facade, application-service, god-object, orchestration]
+    estimatedSeconds: 120
+    article: art-facade-pattern
+    short: |
+      Facade cung cấp **một interface gọn** cho nhiều thành phần phía sau: đặt tên và sắp thứ tự một luồng nhiều bước (checkout gọi tồn kho, giá, thanh toán, vận chuyển), viết một lần cho mọi client. Application service điều phối một use case thường **chính là** một Facade. Facade thành God object khi nó **chứa luật nghiệp vụ** của các module, truy cập repository trực tiếp, hoặc có quá nhiều phụ thuộc.
+    detail: |
+      **Giá trị của Facade:**
+      - Thứ tự các bước viết đúng một lần; ba controller (web, app, API đối tác) gọi cùng một method.
+      - Nhánh lỗi (bù trừ: nhả tồn kho khi thanh toán thất bại) không thể bị quên ở một client.
+      - Các module phía sau vẫn dùng trực tiếp được khi cần.
+
+      **Facade và application service:** trong kiến trúc nhiều tầng, lớp `PlaceOrderService` điều phối repository, client, domain object cho một use case là Facade theo nghĩa pattern. Khác biệt chỉ là cách gọi tên.
+
+      **Dấu hiệu God object:**
+      - Facade có `if` về luật của module (cách tính khuyến mãi, điều kiện tồn kho).
+      - Truy cập repository của module khác.
+      - Hơn khoảng 8 phụ thuộc, hàng nghìn dòng.
+
+      **Cách giữ Facade mỏng:** Facade biết **thứ tự**, module biết **luật**; tách Facade theo use case (`CheckoutFacade`, `RefundFacade`); Facade chỉ chuyển tiếp một lời gọi thì bỏ đi.
+    code: null
+    followups:
+      - "Facade khác Adapter thế nào?"
+      - "Có nên đặt `@Transactional` trên method Facade gọi API thanh toán không?"
+    pitfalls:
+      - "Đặt luật nghiệp vụ của các module vào Facade."
+      - "Tạo Facade chỉ chuyển tiếp một lời gọi."
+
+  - id: q-design-pattern-38
+    title: "Vì sao module khác nên gọi qua Facade (API công khai) thay vì gọi thẳng repository hay service nội bộ của module?"
+    subtopic: "Structural"
+    level: intermediate
+    frequent: false
+    tags: [facade, module-api, modular-monolith, encapsulation, architecture]
+    estimatedSeconds: 150
+    article: art-facade-pattern
+    short: |
+      Facade công khai là **ranh giới** của module: bên trong tự do đổi cấu trúc, cách lưu trữ, luật nội bộ mà không làm vỡ module khác, miễn API công khai giữ nguyên. Facade trả về **kiểu công khai** (record) thay vì entity nội bộ. Ranh giới kiểm tra được tự động (ArchUnit, Spring Modulith), và là bước chuẩn bị nếu sau này tách module thành service riêng.
+    detail: |
+      **Vấn đề khi gọi thẳng nội bộ:** module đặt hàng gọi `StockRepository` của module tồn kho. Đội tồn kho đổi bảng `stock` (tách theo kho), sửa entity, và module đặt hàng vỡ biên dịch hoặc, tệ hơn, chạy sai vì bỏ qua luật giữ chỗ nằm trong `StockService`.
+
+      **Thiết kế:**
+      - Module tồn kho công khai `InventoryApi` (interface) và vài `record` dữ liệu; mọi class khác để package-private.
+      - Cài đặt Facade (`InventoryFacade`) package-private; Spring vẫn inject được qua interface.
+      - Facade không trả entity JPA: trả `Reservation`, `StockLevel`.
+
+      **Kiểm tra ranh giới:**
+      - ArchUnit: cấm package ngoài truy cập `..inventory.internal..`.
+      - Spring Modulith: kiểm tra module chỉ dùng API công khai của module khác.
+
+      **Lợi ích dài hạn:** khi module tồn kho cần tách thành service riêng, `InventoryApi` trở thành client HTTP/gRPC; code module đặt hàng gần như không đổi.
+
+      **Cái giá:** thêm một tầng, phải thiết kế kiểu công khai; nhưng rẻ hơn nhiều so với gỡ phụ thuộc chằng chịt về sau.
+    code:
+      language: java
+      text: |
+        package vn.shopnow.inventory;
+
+        public interface InventoryApi {                       // công khai
+            Reservation reserve(List<CartItem> items);
+            void release(Reservation reservation);
+        }
+
+        @Service
+        class InventoryFacade implements InventoryApi { /* gọi StockService nội bộ */ }   // package-private
+    followups:
+      - "Kiểm tra tự động rằng module không truy cập nội bộ của module khác thế nào?"
+      - "Facade module trả về entity JPA có vấn đề gì?"
+    pitfalls:
+      - "Cho module khác inject thẳng repository nội bộ."
+
+  - id: q-design-pattern-39
+    title: "Thêm một loại sản phẩm mới vào Abstract Factory phải sửa những gì? Giảm đau thế nào?"
+    subtopic: "Creational"
+    level: intermediate
+    frequent: false
+    tags: [abstract-factory, extensibility, interface-evolution]
+    estimatedSeconds: 150
+    article: art-abstract-factory-pattern
+    short: |
+      Phải thêm một method vào interface factory và cài đặt ở **mọi** concrete factory: đây là giới hạn cố hữu (thêm **họ** rẻ, thêm **loại sản phẩm** đắt). Giảm đau: chỉ giữ trong factory những sản phẩm **mọi họ đều có**; khả năng tuỳ chọn tách thành interface riêng (`RefundCapable`) và kiểm tra bằng `instanceof`, hoặc thêm `default` method trả `Optional.empty()` để factory cũ không phải sửa.
+    detail: |
+      **Hai trục của Abstract Factory:**
+      - Trục họ (Momo, VNPay, Stripe): thêm họ là thêm một concrete factory, không sửa gì khác.
+      - Trục loại sản phẩm (client, verifier, parser): thêm loại là sửa interface và mọi factory.
+
+      **Tình huống:** thêm "bộ xử lý hoàn tiền tự động"; ba trong sáu nhà cung cấp không hỗ trợ. Nếu ép vào interface chung, ba factory sẽ trả `null` hoặc ném `UnsupportedOperationException`, và lỗi chỉ lộ lúc chạy.
+
+      **Cách giảm đau:**
+      - Interface tuỳ chọn: `interface RefundCapable { RefundClient createRefundClient(); }`; factory nào hỗ trợ thì cài thêm. Nơi dùng kiểm tra `instanceof` và có nhánh dự phòng (hoàn tiền thủ công).
+      - `default` method trong interface factory trả `Optional.empty()`: factory cũ biên dịch được ngay, factory hỗ trợ thì override.
+      - Test chung chạy qua mọi factory để bảo đảm họ nhất quán.
+
+      **Khi nào Abstract Factory là lựa chọn sai:** nếu loại sản phẩm thay đổi thường xuyên hơn họ, hãy tách mỗi loại thành một Strategy riêng chọn theo nhà cung cấp, chấp nhận mất bảo đảm "cùng họ" ở compiler và thay bằng test.
+    code:
+      language: java
+      text: |
+        public interface RefundCapable { RefundClient createRefundClient(); }
+
+        if (factory instanceof RefundCapable r) {
+            r.createRefundClient().refund(payment);
+        } else {
+            refundQueue.enqueueManualRefund(payment);     // nhà cung cấp không hỗ trợ
+        }
+    followups:
+      - "Abstract Factory khác Factory Method thế nào?"
+      - "`default` method trong interface có rủi ro gì khi nhiều factory cùng dựa vào mặc định?"
+    pitfalls:
+      - "Trả `null` hoặc ném `UnsupportedOperationException` từ factory không hỗ trợ."
+
+  - id: q-design-pattern-40
+    title: "Copy constructor, `toBuilder()`, serialization: so sánh các cách sao chép object và chọn cách nào?"
+    subtopic: "Creational"
+    level: intermediate
+    frequent: false
+    tags: [prototype, copy-constructor, to-builder, serialization, deep-copy]
+    estimatedSeconds: 150
+    article: art-prototype-pattern
+    short: |
+      **Copy constructor** hoặc **static copy factory** là mặc định: tường minh, đi qua constructor (giữ kiểm tra), quyết định từng field chép sâu hay chia sẻ. `toBuilder()` của Lombok tiện cho object bất biến nhưng **chỉ chép tham chiếu** collection. **Serialization** sao chép sâu toàn bộ nhưng chậm, dễ chép thừa đồ thị lớn và lỗi với field không serializable. Với `record` bất biến thì không cần sao chép: dùng method wither.
+    detail: |
+      **Copy constructor / static copy factory:**
+      - `new OrderDraft(other)` hoặc `OrderDraft.copyOf(other)`.
+      - Chép sâu collection và phần tử mutable; chia sẻ phần bất biến (`String`, `record`).
+      - Reset định danh và trạng thái nếu bản sao là object mới (không mang `id`, `status` của bản gốc).
+
+      **`toBuilder()`:**
+      - Sinh builder chứa sẵn giá trị của object, sửa vài trường rồi `build()`.
+      - Shallow với collection: nếu collection mutable, bản sao và bản gốc chia sẻ.
+      - Hợp với object bất biến có collection bất biến (`List.copyOf` trong constructor).
+
+      **Serialization (Java, JSON):**
+      - Sâu toàn bộ, không phải viết tay.
+      - Chậm, tốn CPU; có thể kéo theo cả đồ thị object khổng lồ; field `transient` bị mất; lỗi với class không serializable.
+      - Chỉ dùng khi object nhỏ và không có cách khác.
+
+      **`clone()`:** tránh (shallow, bỏ qua constructor, xung đột `final`).
+
+      **Thiết kế bất biến:** nhu cầu sao chép gần như biến mất; "bản sao có chỉnh sửa" là object mới tạo qua wither.
+    code: null
+    followups:
+      - "Vì sao `Cloneable`/`clone()` bị coi là thiết kế lỗi?"
+      - "Deep copy một đồ thị có tham chiếu vòng thế nào?"
+    pitfalls:
+      - "Dùng `toBuilder()` rồi sửa collection của bản sao, làm đổi bản gốc."
+
+  - id: q-design-pattern-41
+    title: "Decorator pattern là gì? Vì sao dùng Decorator thay vì kế thừa khi cần thêm log, retry, cache? Thứ tự lắp có quan trọng không?"
+    subtopic: "Structural"
+    level: intermediate
+    frequent: true
+    tags: [decorator, composition, inheritance, retry, metrics]
+    estimatedSeconds: 150
+    article: art-decorator-pattern
+    short: |
+      Decorator bọc một object trong object **cùng interface**, thêm hành vi trước/sau rồi chuyển lời gọi vào trong; các decorator **xếp chồng** được. Kế thừa cần một lớp con cho mỗi tổ hợp tính năng (bùng nổ lớp con) và cố định lúc biên dịch; decorator cho tổ hợp tuỳ ý, lắp ở một chỗ lúc khởi động. **Thứ tự lắp thay đổi hành vi**: metric bọc ngoài retry đo thời gian người dùng thật sự chờ; ngược lại thì đo từng lần thử.
+    detail: |
+      **Bùng nổ lớp con:** ba client hãng vận chuyển × các tổ hợp {metric, log, retry} bằng kế thừa là hàng chục class (`RetryingMeteredGhnClient`...), và không bỏ được retry cho môi trường test nếu không thêm class.
+
+      **Decorator:**
+      - `RetryingQuoteClient implements ShippingQuoteClient` giữ `inner` và thử lại khi timeout.
+      - `MeteredQuoteClient implements ShippingQuoteClient` giữ `inner` và ghi `Timer`.
+      - Lắp: `new MeteredQuoteClient(new RetryingQuoteClient(real, 3))` trong một lớp `@Configuration`.
+
+      **Thứ tự:**
+      - Metric ngoài retry: một số đo cho cả lần gọi, kể cả các lần thử lại.
+      - Retry ngoài metric: mỗi lần thử một số đo; không ai đo thời gian người dùng chờ.
+      - Cache nên ở ngoài retry để không lưu lỗi và không thử lại khi đã có kết quả.
+
+      **Lưu ý:** chỉ retry thao tác idempotent (lấy báo giá); decorator phải chuyển tiếp mọi method của interface; tính năng áp cho hàng chục class thì dùng AOP. JDK: `BufferedInputStream` bọc `FileInputStream`.
+    code:
+      language: java
+      text: |
+        @Bean
+        ShippingQuoteClient ghnQuoteClient(RestClient http, MeterRegistry registry) {
+            ShippingQuoteClient real = new GhnQuoteClient(http);
+            // metric bọc ngoài retry: đo thời gian người dùng thật sự chờ
+            return new MeteredQuoteClient(new RetryingQuoteClient(real, 3), registry, "ghn");
+        }
+    followups:
+      - "Decorator khác Proxy thế nào?"
+      - "Vì sao không nên gắn decorator retry cho client trừ tiền?"
+    pitfalls:
+      - "Không biết thứ tự lắp làm thay đổi hành vi."
+      - "Dùng kế thừa cho mỗi tổ hợp tính năng."
+
+  - id: q-design-pattern-42
+    title: "Hibernate lazy loading dùng proxy thế nào? `LazyInitializationException` và bẫy `equals`/`getClass()` với entity proxy?"
+    subtopic: "Structural"
+    level: advanced
+    frequent: true
+    tags: [proxy, hibernate, lazy-loading, lazy-initialization-exception, equals]
+    estimatedSeconds: 210
+    article: art-proxy-pattern
+    short: |
+      Quan hệ `LAZY` được thay bằng một **virtual proxy**: lớp con của entity sinh lúc chạy, chỉ biết id. Lần đầu gọi getter, proxy dùng session để nạp dữ liệu; nếu session đã đóng thì ném `LazyInitializationException`. Sửa bằng cách nạp sẵn trong transaction (`JOIN FETCH`, `@EntityGraph`) hoặc trả DTO, không bật Open Session in View để chữa cháy. Với `equals`: `getClass()` của proxy khác class thật và field chưa nạp, nên dùng `instanceof` và getter.
+    detail: |
+      **Cơ chế:**
+      - `order.getCustomer()` với `@ManyToOne(fetch = LAZY)` trả về `Customer$HibernateProxy$...`, lớp con sinh bằng ByteBuddy, field rỗng, chỉ có id.
+      - `getReference(Customer.class, id)` cũng trả proxy mà không truy vấn.
+      - Gọi getter khác id: proxy nạp entity qua session hiện tại.
+
+      **`LazyInitializationException`:** transaction và session kết thúc ở service; controller hoặc Jackson chạm vào getter của proxy; proxy không còn session để nạp. Cách sửa đúng:
+      - Nạp đúng thứ cần trong transaction: `JOIN FETCH`, `@EntityGraph`, batch fetch.
+      - Trả DTO/projection thay vì entity ra khỏi tầng service.
+      - Không bật lại Open Session in View: nó giữ connection suốt request và che giấu N+1.
+
+      **Bẫy với proxy entity:**
+      - `getClass()` trả lớp proxy; `equals` dựa trên `getClass() == o.getClass()` sai. Dùng `instanceof` hoặc `Hibernate.getClass(o)`.
+      - Đọc **field** trực tiếp của `o` trong `equals` trả `null` với proxy chưa nạp; đọc qua **getter**.
+      - Entity hoặc method `final` làm Hibernate không tạo được proxy lớp con, quan hệ lazy bị nạp sớm.
+    code:
+      language: java
+      text: |
+        @Override
+        public boolean equals(Object o) {
+            if (this == o) return true;
+            if (!(o instanceof Customer other)) return false;      // không so getClass()
+            return getId() != null && getId().equals(other.getId()); // dùng getter, không đọc field
+        }
+        @Override public int hashCode() { return Customer.class.hashCode(); }
+    followups:
+      - "Open Session in View là gì và vì sao nên tắt?"
+      - "`getReference()` khác `findById()` thế nào?"
+      - "Vì sao `hashCode` của entity thường trả hằng số theo class?"
+    pitfalls:
+      - "Bật Open Session in View để hết `LazyInitializationException`."
+      - "So `getClass()` trong `equals` của entity."
+
+  - id: q-design-pattern-43
+    title: "Dựng cây danh mục từ bảng có `parent_id`: chống vòng lặp, giới hạn độ sâu và hiệu năng thế nào?"
+    subtopic: "Structural"
+    level: advanced
+    frequent: false
+    tags: [composite, tree, adjacency-list, cycle-detection, recursive-cte]
+    estimatedSeconds: 210
+    article: art-composite-pattern
+    short: |
+      Đọc cả bảng (hoặc cả nhánh bằng `WITH RECURSIVE`) **một lần**, nhóm theo `parent_id`, dựng cây Composite trong bộ nhớ: tránh N+1. Khi dựng, giữ tập nút trên **đường đi hiện tại** để phát hiện chu trình và đặt giới hạn độ sâu. Chặn chu trình ngay **khi lưu** (không cho làm con của chính hậu duệ). Cache cây vì danh mục ít đổi, và tính trước các số tổng hợp.
+    detail: |
+      **N+1:** mỗi nút gọi `findByParentId()` thì cây 2.000 nút là 2.000 truy vấn. Thay bằng một truy vấn lấy tất cả (danh mục thường vài nghìn dòng) hoặc truy vấn đệ quy cho một nhánh:
+      `WITH RECURSIVE sub AS (SELECT * FROM categories WHERE id = :root UNION ALL SELECT c.* FROM categories c JOIN sub ON c.parent_id = sub.id) SELECT * FROM sub`.
+
+      **Chu trình:** người quản trị kéo "Laptop" vào trong "Laptop gaming" (vốn là con của "Laptop"); đệ quy không bao giờ dừng, `StackOverflowError`.
+      - Khi dựng: tập `path` các id trên đường từ gốc xuống; gặp lại id trong `path` là chu trình. Dùng tập đường đi, không phải tập "đã thăm", để phân biệt chu trình với nút chung (DAG).
+      - Khi lưu: kiểm tra nút cha mới không nằm trong cây con của nút đang di chuyển; truy vấn đệ quy trên database cũng có thể phát hiện chu trình.
+
+      **Độ sâu:** giới hạn (ví dụ 10 tầng) để dữ liệu sai không làm tràn stack; hoặc duyệt bằng vòng lặp với stack tường minh.
+
+      **Hiệu năng đọc:** cache cây đã dựng (bất biến, dùng chung giữa thread), làm mới khi danh mục đổi; tính trước số sản phẩm của mỗi nhánh thay vì đệ quy mỗi request.
+    code:
+      language: java
+      text: |
+        private CategoryNode build(CategoryRow row, Map<Long, List<CategoryRow>> byParent, Set<Long> path, int depth) {
+            if (depth > MAX_DEPTH) throw new CategoryTreeException("Quá sâu tại " + row.id());
+            if (!path.add(row.id())) throw new CategoryTreeException("Chu trình tại " + row.id());
+            List<CategoryNode> children = byParent.getOrDefault(row.id(), List.of()).stream()
+                .map(c -> build(c, byParent, path, depth + 1)).toList();
+            path.remove(row.id());
+            return new CategoryNode(row.id(), row.name(), children);
+        }
+    followups:
+      - "Adjacency list, nested set, closure table: chọn cách lưu cây nào?"
+      - "Vì sao dùng tập đường đi thay vì tập đã thăm để phát hiện chu trình?"
+    pitfalls:
+      - "Mỗi nút một truy vấn lấy con."
+      - "Không kiểm tra chu trình khi dữ liệu do người dùng nhập."
+
+  - id: q-design-pattern-44
+    title: "Bridge pattern là gì? Bridge khác Adapter và Strategy thế nào?"
+    subtopic: "Structural"
+    level: intermediate
+    frequent: false
+    tags: [bridge, adapter, strategy, composition]
+    estimatedSeconds: 150
+    article: art-bridge-pattern
+    short: |
+      Bridge tách **abstraction** (làm gì) khỏi **implementation** (bằng cách nào) thành hai phân cấp độc lập, nối nhau bằng một tham chiếu; hai phía mở rộng riêng, số class tăng theo **tổng** thay vì **tích**. Adapter làm khớp hai interface **đã có**, thường thêm vào sau; Bridge được thiết kế từ đầu. Phía implementor của Bridge trông giống Strategy, nhưng Bridge có **thêm một phân cấp ở phía abstraction**.
+    detail: |
+      **Ví dụ:** loại thông báo (`OrderConfirmation`, `ShippingUpdate`, `Promotion`) × kênh (`EmailChannel`, `SmsChannel`, `ZaloChannel`). `Notification` (abstraction) giữ một `Channel` (implementor) và uỷ thác việc gửi.
+
+      **So với Adapter:**
+      - Adapter: hai interface có sẵn không khớp; bọc một adaptee để khớp target. Giải bài toán tương thích, thường ở ranh giới hệ thống.
+      - Bridge: chủ động tách một khái niệm thành hai trục ngay khi thiết kế, để cả hai trục mở rộng tự do.
+
+      **So với Strategy:**
+      - Strategy: context (một class) giữ một strategy; chỉ có một trục thay đổi.
+      - Bridge: cả context (abstraction) và strategy (implementor) đều có phân cấp riêng. Nếu phía abstraction chỉ có một class, bạn đang dùng Strategy.
+
+      **Dấu hiệu cần Bridge:** tên class ghép hai chiều ("Loại + Cách": `ConfirmationEmail`, `InvoicePdfS3`) và số class bằng tích các lựa chọn.
+
+      **Ví dụ quen thuộc:** JDBC (API `java.sql` và driver), SLF4J (API log và backend Logback/Log4j2).
+    code: null
+    followups:
+      - "Cho ví dụ Bridge trong JDK hoặc thư viện bạn dùng."
+      - "Đổi implementation lúc chạy với Bridge thế nào?"
+    pitfalls:
+      - "Chỉ đọc định nghĩa mà không chỉ ra hai trục thay đổi."
+
+  - id: q-design-pattern-45
+    title: "Bùng nổ lớp con: loại thông báo × kênh gửi. Bridge giải quyết thế nào? JDBC là Bridge theo nghĩa nào?"
+    subtopic: "Structural"
+    level: intermediate
+    frequent: false
+    tags: [bridge, subclass-explosion, jdbc, notification]
+    estimatedSeconds: 150
+    article: art-bridge-pattern
+    short: |
+      Kế thừa hai chiều cần **3 × 3 = 9** class, mỗi chiều mới nhân thêm. Bridge: `Notification` (abstraction, có lớp con cho từng **loại**) giữ một `Channel` (implementor, có cài đặt cho từng **kênh**): còn **3 + 3** class, thêm kênh là thêm một class, và đổi kênh được lúc chạy (kênh dự phòng). JDBC: code ứng dụng dùng `Connection`, `PreparedStatement`; mỗi driver cài đặt phía còn lại, đổi database không đổi code truy cập dữ liệu.
+    detail: |
+      **Thiết kế:**
+      - `Channel.deliver(Customer, Message)`: kênh chỉ biết cách gửi một `Message` trung lập.
+      - `Notification.send(customer)` là method `final` gọi `channel.deliver(customer, compose())`; mỗi loại thông báo chỉ viết `compose()`.
+      - Kênh dự phòng: tạo cùng loại thông báo với `Channel` khác khi kênh chính thất bại.
+
+      **Giữ hai phía thật sự tách:**
+      - Implementor không biết loại thông báo (không `if (type == ORDER_CONFIRMATION)` trong `ZaloChannel`).
+      - Interface implementor thiết kế từ nhu cầu chung của mọi kênh, không từ kênh đầu tiên.
+
+      **JDBC theo nghĩa Bridge:**
+      - Abstraction: các interface `java.sql` mà code của bạn gọi.
+      - Implementor: lớp của driver (PostgreSQL, MySQL) cài đặt các interface đó và nói giao thức riêng của database.
+      - Mỗi driver riêng lẻ cũng có thể xem là Adapter (từ giao thức database về interface JDBC); Bridge mô tả thiết kế tổng thể cho phép nhiều code ứng dụng chạy trên nhiều driver.
+    code:
+      language: java
+      text: |
+        public abstract class Notification {
+            protected final Channel channel;                   // cầu nối
+            protected Notification(Channel channel) { this.channel = channel; }
+            public final DeliveryResult send(Customer to) { return channel.deliver(to, compose()); }
+            protected abstract Message compose();
+        }
+        // new OrderConfirmation(zaloChannel, order).send(customer);
+        // lỗi -> new OrderConfirmation(smsChannel, order).send(customer);
+    followups:
+      - "Nếu chỉ có một loại thông báo thì còn cần Bridge không?"
+      - "SLF4J là Bridge theo nghĩa nào?"
+    pitfalls:
+      - "Để kênh gửi chứa logic theo loại thông báo."
+
+  - id: q-design-pattern-46
+    title: "Máy trạng thái đơn hàng: enum, sealed + record hay Spring Statemachine? Lưu trạng thái và chống chuyển đồng thời thế nào?"
+    subtopic: "Behavioral"
+    level: advanced
+    frequent: false
+    tags: [state, state-machine, enum, sealed, optimistic-locking, jpa]
+    estimatedSeconds: 210
+    article: art-state-pattern
+    short: |
+      **`enum` có method** cho phần lớn máy trạng thái nghiệp vụ: luật ở một file, test bằng bảng. **Sealed + record** khi mỗi trạng thái mang dữ liệu riêng. **Thư viện state machine hoặc workflow engine** khi có hẹn giờ, nhiều bên, quy trình dài cần lưu bền. Lưu trạng thái dạng **chuỗi**, không có setter, tác dụng phụ ở service. State không chống ghi đồng thời: cần `@Version` hoặc `UPDATE ... WHERE status = :expected`.
+    detail: |
+      **Chọn cách cài:**
+      - `enum OrderStatus` với method `pay()`, `cancel()`...: mỗi hằng override thao tác hợp lệ, mặc định ném lỗi. Đủ cho đơn hàng, phiếu đổi trả, tài khoản.
+      - `sealed interface PaymentState` + `record Authorized(authCode, expiresAt)`...: dữ liệu chỉ tồn tại ở trạng thái có nghĩa; `switch` không `default` bắt thiếu trường hợp (Java 21).
+      - Spring Statemachine / workflow engine (Temporal, Camunda...): trạng thái chờ hàng ngày, hẹn giờ ("huỷ nếu 24 giờ chưa thanh toán"), nhiều service tham gia, cần lưu bền và quan sát.
+
+      **Lưu trạng thái:**
+      - `@Enumerated(EnumType.STRING)`; không dùng `ORDINAL`.
+      - Không có setter; mọi thay đổi qua method nghiệp vụ; job batch dùng cùng luật.
+      - Bảng lịch sử chuyển trạng thái cho kiểm toán.
+
+      **Chuyển đồng thời:** hai request cùng đọc `NEW`, cùng thấy hợp lệ. Bảo vệ bằng:
+      - `@Version`: request ghi sau nhận `OptimisticLockException`, đọc lại và thấy trạng thái mới.
+      - `UPDATE orders SET status = 'CANCELLED' WHERE id = ? AND status = 'NEW'`: kiểm tra số dòng cập nhật.
+
+      **Tác dụng phụ** (hoàn tiền, trả kho) ở service dựa trên trạng thái trước và sau, không nhét bean vào `enum`.
+    code:
+      language: java
+      text: |
+        @Entity
+        public class Order {
+            @Enumerated(EnumType.STRING) private OrderStatus status = OrderStatus.NEW;
+            @Version private long version;
+            public void cancel() { this.status = status.cancel(); }   // luật nằm trong OrderStatus
+        }
+    followups:
+      - "Khi nào cần workflow engine thay vì enum?"
+      - "Xử lý `OptimisticLockException` ở tầng API thế nào?"
+    pitfalls:
+      - "Tin rằng State pattern tự chống được ghi đồng thời."
+      - "Lưu enum bằng ORDINAL."
+
+  - id: q-design-pattern-47
+    title: "Thiết kế hàng đợi command lưu trong database: idempotency, retry, thứ tự và undo thế nào?"
+    subtopic: "Behavioral"
+    level: advanced
+    frequent: false
+    tags: [command, queue, idempotency, retry, skip-locked, undo]
+    estimatedSeconds: 210
+    article: art-command-pattern
+    short: |
+      Command là `record` lưu dạng JSON với trạng thái (`PENDING/RUNNING/DONE/FAILED`), số lần thử, `locked_until`. Worker lấy việc bằng `FOR UPDATE SKIP LOCKED`; khoá hết hạn thì worker khác nhận lại, nên command phải **idempotent** (đặt giá trị đích, hoặc lưu id đã áp dụng). Quá số lần thử thì `FAILED` để người xem. Cần thứ tự thì xử lý tuần tự theo key. Undo lưu giá trị cũ, hoàn tác ngược thứ tự, kiểm tra xung đột.
+    detail: |
+      **Lấy việc an toàn với nhiều worker:** `UPDATE ... SET status='RUNNING', locked_until=now()+60s WHERE id IN (SELECT id ... WHERE status='PENDING' OR (status='RUNNING' AND locked_until < now()) ORDER BY id LIMIT 100 FOR UPDATE SKIP LOCKED) RETURNING ...`. Mỗi worker bỏ qua dòng worker khác đang giữ.
+
+      **Vì sao phải idempotent:** worker thực hiện xong nhưng chết trước khi đánh dấu `DONE`; khoá hết hạn, worker khác chạy lại. "Đặt giá = 450.000" chạy hai lần vô hại; "tăng giá 50.000" thì sai. Nếu thao tác bắt buộc là tương đối, lưu id command đã áp dụng ở phía receiver và bỏ qua lần thứ hai.
+
+      **Retry:** tăng `attempts`, chờ lâu dần (backoff); vượt ngưỡng thì `FAILED`, có cảnh báo và màn hình xử lý tay.
+
+      **Thứ tự:** `SKIP LOCKED` không bảo đảm thứ tự toàn cục. Command cùng một key (cùng SKU) cần tuần tự thì phân vùng theo key: mỗi key chỉ một command `RUNNING`, hoặc dùng broker có partition theo key.
+
+      **Undo:** command lưu giá trị cũ; hoàn tác cả lô theo thứ tự ngược; trước khi hoàn tác kiểm tra giá hiện tại còn bằng giá command đã đặt không (tránh xoá thay đổi của lô sau). Việc đã lan ra ngoài cần compensating action.
+    code: null
+    followups:
+      - "`SKIP LOCKED` hoạt động thế nào, có ở database nào?"
+      - "Khi nào nên dùng message broker thay cho bảng hàng đợi?"
+    pitfalls:
+      - "Thiết kế command tương đối rồi để worker chạy lại."
+      - "Không có trạng thái FAILED, command lỗi bị thử lại mãi."
+
+  - id: q-design-pattern-48
+    title: "Chain of Responsibility là gì? Cho ví dụ servlet Filter và cách một handler dừng chuỗi."
+    subtopic: "Behavioral"
+    level: basic
+    frequent: true
+    tags: [chain-of-responsibility, servlet-filter, short-circuit, spring-security]
+    estimatedSeconds: 120
+    article: art-chain-of-responsibility-pattern
+    short: |
+      Yêu cầu được chuyền qua **chuỗi handler**; mỗi handler **xử lý**, **chuyển tiếp** hoặc **dừng chuỗi**; bên gửi không biết handler nào sẽ xử lý. Servlet `Filter` nhận `FilterChain`, gọi `chain.doFilter(req, res)` để đi tiếp và chạy được code cả trước lẫn sau phần còn lại; muốn dừng thì ghi response (ví dụ 401) và **không gọi** `doFilter`. Spring Security filter chain là ví dụ hằng ngày.
+    detail: |
+      **Cấu trúc:**
+      - Mỗi handler một trách nhiệm: xác thực, CORS, giới hạn tần suất, log.
+      - Handler quyết định: xử lý xong và dừng, hoặc chuyển cho handler kế tiếp.
+      - Chuỗi có thể sắp xếp lại, thêm bớt handler mà không sửa handler khác.
+
+      **Servlet Filter:**
+      - `doFilter(req, res, chain)`: phần code trước `chain.doFilter(...)` chạy khi request đi vào; phần sau chạy khi response đi ra.
+      - Dừng chuỗi: `res.sendError(401); return;` mà không gọi `chain.doFilter`.
+
+      **Trong nghiệp vụ:** chuỗi kiểm tra đơn hàng (giỏ rỗng, khách bị khoá, hạn mức, tồn kho, gian lận); một bước từ chối thì các bước sau không chạy (short-circuit).
+
+      **Thứ tự là luật nghiệp vụ:** bước rẻ và hay từ chối đặt trước, bước gọi dịch vụ ngoài đặt sau. Lỗi kỹ thuật trong một handler phải có quyết định rõ: chặn (fail-closed) hay cho qua (fail-open).
+    code:
+      language: java
+      text: |
+        public class ApiKeyFilter extends OncePerRequestFilter {
+            protected void doFilterInternal(HttpServletRequest req, HttpServletResponse res, FilterChain chain)
+                    throws ServletException, IOException {
+                if (!validKey(req.getHeader("X-Api-Key"))) {
+                    res.sendError(HttpServletResponse.SC_UNAUTHORIZED);   // dừng chuỗi
+                    return;
+                }
+                chain.doFilter(req, res);                                  // đi tiếp
+            }
+        }
+    followups:
+      - "Filter, `HandlerInterceptor` và AOP khác nhau thế nào?"
+      - "Chain of Responsibility khác Decorator ở điểm nào?"
+    pitfalls:
+      - "Quên `return` sau khi ghi lỗi, vẫn gọi `chain.doFilter`."
+
+  - id: q-design-pattern-49
+    title: "Chain of Responsibility kiểu `setNext()` cổ điển và kiểu danh sách + vòng lặp: khác nhau thế nào, chọn cái nào?"
+    subtopic: "Behavioral"
+    level: intermediate
+    frequent: false
+    tags: [chain-of-responsibility, pipeline, design]
+    estimatedSeconds: 150
+    article: art-chain-of-responsibility-pattern
+    short: |
+      **`setNext()`**: mỗi handler giữ tham chiếu handler kế tiếp và **tự quyết định** chuyển tiếp; hợp với bài toán "ai đủ thẩm quyền thì xử lý" (duyệt hoàn tiền theo cấp). **Danh sách + vòng lặp**: bộ điều phối giữ danh sách và quyết định đi tiếp, handler chỉ trả "đạt" hoặc "từ chối"; thứ tự đọc ở một chỗ, không có lỗi quên nối `next`, hợp với kiểm tra tuần tự. Cần chạy code **sau** phần còn lại thì dùng kiểu bọc như Filter.
+    detail: |
+      **Kiểu `setNext()`:**
+      - Lớp cha có `approve()` `final`: nếu `canHandle()` thì `decide()`, không thì `next.approve()`.
+      - Dựng chuỗi: `staff.then(teamLead).then(director)`.
+      - Rủi ro: quên nối `next`, chuỗi kết thúc sớm; thứ tự phải lần theo các lời gọi `then()`.
+
+      **Kiểu danh sách + vòng lặp:**
+      - `for (check : checks) { r = check.apply(req); if (r.rejected()) return r; }`.
+      - Thứ tự khai báo tập trung (một `List.of(...)` trong cấu hình), dễ test.
+      - Bộ điều phối đo thời gian và ghi metric cho từng bước ở một chỗ.
+
+      **Kiểu bọc (Filter/middleware):**
+      - Handler nhận `chain` và gọi `chain.proceed()` ở giữa; chạy được code trước và sau (log thời gian, transaction).
+      - Rủi ro: quên gọi hoặc gọi hai lần.
+
+      **Chọn:** kiểm tra tuần tự → danh sách; "tìm người đủ thẩm quyền" → `setNext()`; cần bọc phần còn lại → kiểu bọc. Trong Spring, tránh rải `@Order` trùng giá trị; khai báo thứ tự tường minh.
+    code: null
+    followups:
+      - "Làm sao viết test khẳng định thứ tự handler?"
+      - "Fail-open và fail-closed khác nhau thế nào khi handler lỗi?"
+    pitfalls:
+      - "Hai handler cùng `@Order` rồi tin thứ tự được bảo đảm."
+
+  - id: q-design-pattern-50
+    title: "Iterator pattern là gì? `Iterable` và vòng `for-each` hoạt động thế nào?"
+    subtopic: "Behavioral"
+    level: basic
+    frequent: false
+    tags: [iterator, iterable, for-each, collections]
+    estimatedSeconds: 120
+    article: art-iterator-pattern
+    short: |
+      Iterator cho phép duyệt lần lượt phần tử của một tập hợp **mà không lộ cấu trúc bên trong** (mảng, danh sách liên kết, cây, hay dữ liệu đọc dần từ database). Iterator giữ vị trí hiện tại, có `hasNext()` và `next()`. `Iterable` cung cấp `iterator()`; compiler dịch `for (T x : items)` thành vòng `while` gọi `iterator()`, rồi `hasNext()` và `next()`.
+    detail: |
+      **Vì sao cần:** code duyệt không phụ thuộc cách lưu trữ; đổi `ArrayList` sang `LinkedList` hay sang một nguồn đọc theo trang, vòng `for-each` không đổi.
+
+      **Cách `for-each` được dịch:**
+      ```
+      Iterator<T> it = items.iterator();
+      while (it.hasNext()) { T x = it.next(); ... }
+      ```
+      Mảng là ngoại lệ: `for-each` trên mảng được dịch thành vòng chỉ số.
+
+      **Thuộc tính quan trọng:**
+      - Nhiều iterator duyệt cùng một collection độc lập với nhau, mỗi cái một vị trí.
+      - Iterator có thể **lười**: chỉ lấy dữ liệu khi được hỏi.
+      - `iterator()` là một factory method: mỗi collection tạo iterator phù hợp với cấu trúc của nó.
+
+      **External và internal iteration:** `for`/`while` với iterator là external (bạn điều khiển); `forEach(...)` và Stream là internal (collection điều khiển, gọi hàm của bạn).
+
+      **Lưu ý:** iterator của collection thường không thread-safe; sửa collection ngoài iterator khi đang duyệt gây `ConcurrentModificationException`.
+    code:
+      language: java
+      text: |
+        public class OrderBatch implements Iterable<Order> {
+            private final List<Order> orders;
+            public OrderBatch(List<Order> orders) { this.orders = List.copyOf(orders); }
+            @Override public Iterator<Order> iterator() { return orders.iterator(); }
+        }
+        for (Order o : new OrderBatch(list)) { process(o); }   // dùng được trong for-each
+    followups:
+      - "Fail-fast iterator là gì?"
+      - "Viết Iterator đọc dữ liệu theo trang từ database thế nào?"
+    pitfalls:
+      - "Không biết `for-each` dựa trên `Iterator`."
+
+  - id: q-design-pattern-51
+    title: "Duyệt hàng triệu bản ghi không nạp hết vào bộ nhớ: viết Iterator phân trang (keyset), so với `Stream` của JPA?"
+    subtopic: "Behavioral"
+    level: advanced
+    frequent: false
+    tags: [iterator, keyset-pagination, jpa-stream, batch, memory]
+    estimatedSeconds: 210
+    article: art-iterator-pattern
+    short: |
+      Viết một `Iterable` mà iterator chỉ truy vấn **trang kế tiếp** khi trang hiện tại đã duyệt xong, dùng **keyset** (`WHERE id > :lastId ORDER BY id LIMIT n`) để tốc độ đều và không lệch trang; code nghiệp vụ vẫn dùng `for-each`, bộ nhớ chỉ giữ một trang. `Stream` của JPA dùng cursor: gọn, nhưng giữ **connection và transaction suốt quá trình**, phải đóng bằng `try-with-resources` và chỉnh fetch size.
+    detail: |
+      **Vì sao không `findAll()`:** 8 triệu entity cùng lúc là `OutOfMemoryError`.
+
+      **Vì sao không `OFFSET`:** `OFFSET 7.900.000` buộc database đếm bỏ qua 7,9 triệu dòng, trang cuối rất chậm; dòng mới chèn vào trước vị trí đang đọc làm lệch các trang sau (bỏ sót hoặc trùng).
+
+      **Iterator keyset:**
+      - Giữ `lastId`; `hasNext()` hết trang thì truy vấn `id > lastId`.
+      - Khoá sắp xếp phải duy nhất và có index (thường là khoá chính).
+      - Mỗi trang có thể là một transaction ngắn; xoá persistence context (hoặc đọc DTO) để Hibernate không giữ entity đã đọc.
+      - Job dừng giữa chừng có thể tiếp tục từ `lastId` đã lưu.
+
+      **`Stream` của JPA / cursor:**
+      - Spring Data trả `Stream<Order>`; driver đọc dần theo fetch size.
+      - Transaction và connection mở suốt thời gian duyệt; job dài giữ connection lâu, có thể bị timeout.
+      - Bắt buộc đóng stream (`try-with-resources`), nếu không rò rỉ connection.
+      - Với PostgreSQL cần auto-commit tắt và fetch size đặt rõ thì driver mới thật sự đọc dần.
+
+      **Chọn:** job dài, có thể tạm dừng → keyset; xử lý nhanh trong một transaction → `Stream` có fetch size.
+    code: null
+    followups:
+      - "Keyset pagination khi sắp xếp theo cột không duy nhất (ngày tạo) làm thế nào?"
+      - "Vì sao cần xoá persistence context khi xử lý nhiều trang?"
+    pitfalls:
+      - "Dùng OFFSET cho bảng hàng triệu dòng."
+      - "Mở Stream của JPA mà không đóng."
+
+  - id: q-design-pattern-52
+    title: "Mediator pattern là gì? Mediator khác Observer và Facade thế nào?"
+    subtopic: "Behavioral"
+    level: intermediate
+    frequent: false
+    tags: [mediator, observer, facade, coordination]
+    estimatedSeconds: 150
+    article: art-mediator-pattern
+    short: |
+      Mediator gom **cách một nhóm object tương tác** vào một object: các thành phần không tham chiếu nhau, chỉ báo cho mediator khi có thay đổi; mediator quyết định ai cập nhật theo **thứ tự** nào. **Observer** là một chiều, subject không biết listener, thứ tự không bảo đảm. **Facade** là một chiều, client gọi qua lối vào gọn, subsystem không biết facade. Ví dụ: phiên checkout tính lại phí, voucher, phương thức thanh toán khi đổi địa chỉ.
+    detail: |
+      **Vấn đề Mediator giải:** n thành phần phụ thuộc nhau gọi trực tiếp tạo tới n×(n-1) đường gọi, dễ có vòng lặp (voucher gọi báo giá, báo giá gọi lại voucher). Thêm thành phần mới phải sửa nhiều thành phần cũ.
+
+      **Mediator:**
+      - Thành phần chỉ phụ thuộc mediator: `session.addressChanged(addr)`.
+      - Mediator có một nơi tính lại theo thứ tự cố định: phí vận chuyển → voucher → phương thức thanh toán.
+      - Thêm thành phần là thêm một bước trong mediator.
+
+      **So sánh:**
+
+      | | Mediator | Observer | Facade |
+      |---|---|---|---|
+      | Hướng | Hai chiều | Một chiều | Một chiều |
+      | Thứ tự | Mediator quyết định | Không bảo đảm | Facade quyết định |
+      | Thành phần biết bên giữa | Có | Subject không biết listener | Không |
+
+      **Rủi ro:** mediator chứa luật của từng thành phần thì phình thành God object; giữ mediator chỉ với thứ tự và luồng dữ liệu.
+    code: null
+    followups:
+      - "Khi nào mediator trở thành God object?"
+      - "Command bus có phải Mediator không?"
+    pitfalls:
+      - "Nói Mediator và Observer là một."
+
+  - id: q-design-pattern-53
+    title: "Mediator trong backend có rủi ro gì? Command bus kiểu MediatR có đáng dùng trong ứng dụng Spring không?"
+    subtopic: "Behavioral"
+    level: advanced
+    frequent: false
+    tags: [mediator, command-bus, god-object, architecture]
+    estimatedSeconds: 180
+    article: art-mediator-pattern
+    short: |
+      Rủi ro lớn nhất là mediator thành **God object** khi chứa luật của các thành phần; giữ nó chỉ với **thứ tự và luồng dữ liệu**, tách theo luồng khi lớn. Command bus là mediator giữa controller và handler: đáng dùng khi **nhiều use case cần chung các bước** (log, validate, transaction, metric); cái giá là luồng code khó lần theo hơn, nên đặt tên và vị trí handler nhất quán và không áp cho use case đơn giản.
+    detail: |
+      **God object:** dấu hiệu là mediator có `if` về chi tiết nghiệp vụ của từng thành phần (danh sách tỉnh hỗ trợ COD, điều kiện voucher). Sửa: luật về đúng thành phần; mediator chỉ gọi theo thứ tự và truyền dữ liệu.
+
+      **Vòng lặp lồng:** thành phần được mediator cập nhật lại báo thay đổi cho mediator, kích hoạt tính lại lồng nhau. Sửa: thành phần không phát thông báo khi được cập nhật bởi mediator, hoặc cờ "đang tính lại".
+
+      **Command bus:**
+      - `bus.send(new PlaceOrder(...))` tìm handler theo kiểu command và chạy các bước chung quanh nó (pipeline behavior).
+      - Lợi: controller mỏng, mỗi use case một handler nhỏ, bước chung viết một lần, metric theo tên command.
+      - Hại: "Go to definition" từ controller không tới thẳng handler; stack trace qua nhiều lớp generic; thêm khái niệm cho người mới.
+      - Trong Spring, nhiều bước chung đã có sẵn (`@Transactional`, `@Validated`, AOP), nên command bus chỉ đáng khi bạn cần thêm hành vi đồng nhất mà các công cụ đó không cho.
+
+      **Thực hành:** handler đặt tên theo command (`PlaceOrderHandler`), cùng package; trùng handler báo lỗi lúc khởi động; không dùng bus cho CRUD đơn giản.
+    code: null
+    followups:
+      - "Pipeline behavior trong command bus giống pattern nào?"
+      - "Làm sao giữ khả năng lần theo luồng code khi dùng command bus?"
+    pitfalls:
+      - "Áp command bus cho mọi thao tác CRUD."
+
+  - id: q-design-pattern-54
+    title: "Memento pattern là gì? Lưu và khôi phục trạng thái mà không phá đóng gói thế nào?"
+    subtopic: "Behavioral"
+    level: intermediate
+    frequent: false
+    tags: [memento, undo, snapshot, encapsulation]
+    estimatedSeconds: 150
+    article: art-memento-pattern
+    short: |
+      **Originator** tự tạo bản chụp trạng thái (**memento**) và tự khôi phục từ nó; **caretaker** (lịch sử undo) chỉ cất giữ và trả lại, **không đọc hay sửa** được nội dung. Trong Java, memento là class lồng có field và constructor `private`, chỉ originator truy cập; nên bất biến và chép collection khi chụp. Nhờ vậy originator không phải mở setter cho mọi field chỉ để bên ngoài sao lưu.
+    detail: |
+      **Vấn đề:** controller tự sao lưu bằng cách đọc mọi getter rồi gọi setter để khôi phục: buộc originator mở setter cho mọi field (phá đóng gói), và mỗi khi thêm field phải nhớ sửa đoạn sao lưu.
+
+      **Ba vai trò:**
+      - Originator (`Campaign`): `save()` trả `Snapshot`, `restore(Snapshot)`.
+      - Memento (`Campaign.Snapshot`): bất biến, field `private`, constructor `private`; class lồng nên `Campaign` đọc được field của nó.
+      - Caretaker (`UndoHistory`): giữ `Deque<Snapshot>` cho undo và redo, không biết bên trong có gì.
+
+      **Lưu ý khi chụp:**
+      - Chép collection mutable (`List.copyOf`), nếu không bản chụp đổi theo object hiện tại.
+      - Phần tử nên là bất biến (`record`) để chỉ cần chép danh sách.
+
+      **Undo/redo:** trước mỗi thay đổi đẩy bản chụp vào undo stack; undo đẩy trạng thái hiện tại sang redo stack rồi khôi phục; có thay đổi mới thì xoá redo stack; giới hạn số bước.
+    code:
+      language: java
+      text: |
+        public class Campaign {
+            private long budget; private List<Condition> conditions = new ArrayList<>();
+            public static final class Snapshot {
+                private final long budget; private final List<Condition> conditions;
+                private Snapshot(Campaign c) { budget = c.budget; conditions = List.copyOf(c.conditions); }
+            }
+            public Snapshot save() { return new Snapshot(this); }
+            public void restore(Snapshot s) { budget = s.budget; conditions = new ArrayList<>(s.conditions); }
+        }
+    followups:
+      - "Memento và Command khác nhau thế nào khi làm undo?"
+      - "Vì sao phải xoá redo stack khi có thay đổi mới?"
+    pitfalls:
+      - "Memento giữ cùng danh sách mutable với originator."
+
+  - id: q-design-pattern-55
+    title: "Undo/redo cho trình soạn thảo cấu hình khuyến mãi: dùng Memento hay Command? Lưu snapshot hay lưu thao tác, tốn bộ nhớ ra sao?"
+    subtopic: "Behavioral"
+    level: advanced
+    frequent: false
+    tags: [memento, command, undo, redo, memory]
+    estimatedSeconds: 210
+    article: art-memento-pattern
+    short: |
+      **Memento** lưu toàn bộ trạng thái mỗi bước: đơn giản, đúng với mọi loại thao tác (kể cả dán cả khối, sắp xếp lại), nhưng tốn bộ nhớ theo **kích thước trạng thái × số bước**. **Command** lưu thao tác và lệnh ngược: tiết kiệm bộ nhớ, có kiểm toán, nhưng phải viết lệnh ngược cho từng loại. Thực tế: giới hạn số bước, xoá redo khi có sửa mới; trạng thái lớn thì chụp định kỳ kết hợp Command giữa các lần chụp.
+    detail: |
+      **Memento phù hợp khi:**
+      - Trạng thái vừa phải (một chiến dịch vài chục KB).
+      - Nhiều loại thao tác khác nhau, có thao tác khó đảo ngược chính xác.
+      - Ví dụ: 50 bước × 40 KB = 2 MB cho một phiên; chấp nhận được.
+
+      **Command phù hợp khi:**
+      - Trạng thái lớn (cấu hình nhiều MB) mà mỗi thao tác chỉ đổi một phần nhỏ.
+      - Ít loại thao tác, lệnh ngược rõ ràng.
+      - Cần nhật ký "ai đổi gì" (mỗi command là một bản ghi).
+
+      **Kết hợp:** chụp định kỳ (mỗi 20 bước) và lưu command giữa các lần chụp; undo về một điểm bất kỳ bằng cách khôi phục bản chụp gần nhất rồi chạy lại các command. Đây cũng là cách nhiều hệ thống event sourcing dùng snapshot.
+
+      **Tối ưu bộ nhớ của Memento:**
+      - Object bất biến cho phép bản chụp chia sẻ phần không đổi (structural sharing): chỉ phần bị sửa là object mới.
+      - Giới hạn số bước, giữ lịch sử theo phiên, không trong bean singleton.
+
+      **Phạm vi undo:** undo chỉ trên bản nháp; thay đổi đã áp vào chiến dịch đang chạy là một phiên bản mới có kiểm toán, không "undo" được tác dụng đã xảy ra.
+    code: null
+    followups:
+      - "Structural sharing giúp giảm bộ nhớ của bản chụp thế nào?"
+      - "Event sourcing dùng snapshot với mục đích gì?"
+    pitfalls:
+      - "Lịch sử undo không giới hạn trong bộ nhớ."
+      - "Hứa undo được cả những gì đã ảnh hưởng tới khách hàng."
+
+  - id: q-design-pattern-56
+    title: "Flyweight là gì? Intrinsic và extrinsic state khác nhau thế nào? Cho ví dụ trong JDK."
+    subtopic: "Structural"
+    level: intermediate
+    frequent: false
+    tags: [flyweight, intrinsic-state, extrinsic-state, integer-cache, interning]
+    estimatedSeconds: 150
+    article: art-flyweight-pattern
+    short: |
+      Flyweight **chia sẻ** các object nhỏ, bất biến, giống nhau thay vì tạo mới; một **factory** trả về bản có sẵn. **Intrinsic state** là phần chung nằm trong flyweight (tên và giá trị thuộc tính "Màu: Đen"); **extrinsic state** là phần riêng của từng ngữ cảnh, giữ ở object dùng flyweight hoặc truyền vào khi cần. JDK: `Integer.valueOf` dùng lại object cho -128..127, `Boolean.valueOf`, chuỗi hằng được intern.
+    detail: |
+      **Khi nào cần:** hàng triệu object nhưng chỉ vài nghìn giá trị khác nhau (thuộc tính sản phẩm, mã tiền tệ, đơn vị). Bộ nhớ của Flyweight tỉ lệ với số giá trị khác nhau, không với số lần dùng.
+
+      **Ví dụ JDK:**
+      - `Integer.valueOf(100)` trả về object dựng sẵn; `Integer.valueOf(1000)` tạo mới (giới hạn trên chỉnh bằng `-XX:AutoBoxCacheMax`). Autoboxing gọi `valueOf`.
+      - Hệ quả: `Integer a = 100, b = 100; a == b` là `true`, với 1000 là `false`. So sánh wrapper luôn dùng `equals`.
+      - Chuỗi hằng trong mã nguồn được intern; `String.intern()` đưa chuỗi vào bảng chuỗi chung.
+
+      **Điều kiện bắt buộc:** flyweight phải **bất biến**; chia sẻ object mutable là lỗi, không phải tối ưu.
+
+      **Flyweight khác Singleton:** Singleton là một instance cho cả class; Flyweight là một instance cho **mỗi giá trị** khác nhau.
+    code:
+      language: java
+      text: |
+        public record Attribute(String name, String value) {}
+        public final class Attributes {
+            private static final ConcurrentHashMap<Attribute, Attribute> POOL = new ConcurrentHashMap<>();
+            public static Attribute of(String name, String value) {
+                Attribute a = new Attribute(name, value);
+                Attribute prev = POOL.putIfAbsent(a, a);
+                return prev != null ? prev : a;          // dùng chung bản đã có
+            }
+        }
+    followups:
+      - "Vì sao không nên `synchronized` trên một `Integer` nhỏ hay chuỗi hằng?"
+      - "Flyweight khác cache thế nào?"
+    pitfalls:
+      - "So sánh `Integer` bằng `==`."
+      - "Chia sẻ object mutable."
+
+  - id: q-design-pattern-57
+    title: "Tối ưu bộ nhớ cho hàng triệu object nhỏ: khi nào Flyweight hay interning đáng làm, đo thế nào, và có bẫy gì?"
+    subtopic: "Structural"
+    level: advanced
+    frequent: false
+    tags: [flyweight, memory, heap-dump, string-deduplication, interning]
+    estimatedSeconds: 210
+    article: art-flyweight-pattern
+    short: |
+      Đáng làm khi **heap dump** cho thấy rất nhiều instance của một class nhỏ mà số giá trị khác nhau ít hơn hàng trăm lần. Đo bằng heap dump (Eclipse MAT: histogram, tìm object trùng lặp), áp dụng, đo lại trên cùng dữ liệu. Với chuỗi, thử `-XX:+UseStringDeduplication` của G1 trước khi tự viết. Bẫy: kho không giới hạn thành rò rỉ, `String.intern()` hàng loạt làm chậm, khoá đồng bộ trên object dùng chung, so wrapper bằng `==`.
+    detail: |
+      **Quy trình:**
+      1. Heap dump trên môi trường có dữ liệu thật: `jcmd <pid> GC.heap_dump file.hprof`.
+      2. Eclipse MAT: histogram theo class (số instance, retained size); báo cáo chuỗi trùng lặp.
+      3. Chọn class có nhiều instance trùng giá trị nhất; xác nhận object bất biến.
+      4. Áp Flyweight factory (hoặc dedup ở bước nạp dữ liệu), đo lại.
+
+      **Lựa chọn rẻ hơn tự viết:**
+      - `-XX:+UseStringDeduplication` (G1; các bộ thu gom khác hỗ trợ từ JDK 18): JVM tự gộp mảng ký tự của các `String` giống nhau, không sửa code.
+      - Thay chuỗi lặp lại bằng `enum` khi tập giá trị cố định.
+
+      **Bẫy:**
+      - Kho flyweight giữ mọi giá trị từng gặp: rò rỉ khi dữ liệu có nhiều giá trị chỉ xuất hiện một lần; đặt giới hạn hoặc chỉ intern trường có ít giá trị.
+      - `String.intern()` hàng triệu chuỗi khác nhau làm bảng chuỗi lớn và chậm; kích thước chỉnh bằng `-XX:StringTableSize`.
+      - `synchronized` trên object dùng chung (`Integer` nhỏ, chuỗi hằng): code không liên quan vô tình dùng chung một khoá; khoá trên object riêng.
+      - Lợi ích phải lớn hơn chi phí tra cứu khi nạp; đo cả thời gian nạp.
+    code: null
+    followups:
+      - "Retained size khác shallow size thế nào?"
+      - "Vì sao `synchronized (\"LOCK\")` là một ý tưởng tồi?"
+    pitfalls:
+      - "Tối ưu khi chưa đo."
+      - "Kho intern không giới hạn."
+
+  - id: q-design-pattern-58
+    title: "Visitor pattern là gì? Vì sao nói thêm thao tác mới thì dễ còn thêm kiểu mới thì khó?"
+    subtopic: "Behavioral"
+    level: intermediate
+    frequent: false
+    tags: [visitor, double-dispatch, composite, extensibility]
+    estimatedSeconds: 180
+    article: art-visitor-pattern
+    short: |
+      Visitor đưa mỗi **thao tác** trên một cấu trúc object ra một class riêng có một method `visit` cho mỗi **loại phần tử**; mỗi phần tử có `accept(visitor)` gọi `visitor.visit(this)` (double dispatch). Thêm thao tác là thêm **một visitor**, không sửa phần tử. Thêm loại phần tử phải sửa **interface visitor và mọi visitor**. Vì vậy Visitor hợp với cây kiểu **ổn định**, thao tác **hay thêm** (catalog sản phẩm, cây cú pháp).
+    detail: |
+      **Vì sao cần `accept`:** Java chỉ đa hình theo object được gọi (single dispatch); overload chọn lúc biên dịch theo kiểu **khai báo** của tham số. `visitor.visit(item)` với `item` khai báo là `CatalogItem` không tự chọn `visit(Product)`. Trong `Product.accept()`, `this` có kiểu khai báo `Product`, nên `visitor.visit(this)` chọn đúng overload; rồi đa hình theo visitor chọn đúng thao tác.
+
+      **Hai trục mở rộng:**
+      - Đa hình (method trong mỗi class): thêm kiểu dễ, thêm thao tác sửa mọi class.
+      - Visitor: thêm thao tác dễ, thêm kiểu sửa mọi visitor.
+      Chọn theo trục nào thay đổi nhiều hơn.
+
+      **Lợi ích phụ:** logic của một thao tác (quy tắc thuế) nằm trọn trong một class, đội sở hữu thao tác sửa mà không chạm class của đội khác.
+
+      **Bẫy:** lớp cơ sở visitor có mặc định cho mọi `visit` khiến visitor cũ "nuốt" kiểu mới mà không ai quyết định; visitor nghiệp vụ quan trọng nên cài trực tiếp interface.
+
+      **Java 21:** với cây `sealed` do bạn kiểm soát, `switch` pattern matching không `default` giải cùng bài toán, ít nghi thức hơn.
+    code: null
+    followups:
+      - "Double dispatch là gì, vì sao Java cần nó cho Visitor?"
+      - "Khi nào sealed + switch thay được Visitor?"
+    pitfalls:
+      - "Gọi `visitor.visit(item)` trực tiếp và tưởng overload chọn theo kiểu thật."
+
+  - id: q-design-pattern-59
+    title: "`FileVisitor` của NIO dùng Visitor thế nào? Viết visitor tính dung lượng thư mục và bỏ qua thư mục tạm."
+    subtopic: "Behavioral"
+    level: intermediate
+    frequent: false
+    tags: [visitor, file-visitor, nio, walk-file-tree]
+    estimatedSeconds: 150
+    article: art-visitor-pattern
+    short: |
+      `Files.walkFileTree()` **đóng gói việc duyệt** cây thư mục (đệ quy, thứ tự, theo dõi liên kết); bạn truyền một `FileVisitor` với các method `preVisitDirectory`, `visitFile`, `visitFileFailed`, `postVisitDirectory`. Visitor **điều khiển việc duyệt** bằng giá trị trả về: `CONTINUE`, `SKIP_SUBTREE`, `SKIP_SIBLINGS`, `TERMINATE`. Kế thừa `SimpleFileVisitor` để chỉ override phần cần.
+    detail: |
+      **Các điểm gọi:**
+      - `preVisitDirectory(dir, attrs)`: trước khi vào thư mục; trả `SKIP_SUBTREE` để bỏ qua cả nhánh.
+      - `visitFile(file, attrs)`: mỗi file; `attrs.size()` cho dung lượng mà không cần mở file.
+      - `visitFileFailed(file, exc)`: không đọc được file (quyền truy cập); mặc định của `SimpleFileVisitor` là ném lại exception và dừng; override để ghi log và đi tiếp.
+      - `postVisitDirectory(dir, exc)`: sau khi duyệt xong thư mục (dùng khi cần xoá thư mục sau khi xoá các file bên trong).
+
+      **Vì sao là Visitor:** thao tác (tính dung lượng, xoá ảnh cũ, đồng bộ lên S3) là các visitor khác nhau; logic duyệt viết một lần trong JDK. Khác Visitor GoF cổ điển ở chỗ các phần tử (file, thư mục) không có `accept()`; `walkFileTree` đóng vai trò gọi đúng method theo loại nút.
+
+      **Thay thế:** `Files.walk(path)` trả `Stream<Path>` gọn hơn cho việc đơn giản, nhưng không bỏ qua nhánh hay xử lý lỗi từng file linh hoạt như visitor, và phải đóng stream.
+    code:
+      language: java
+      text: |
+        long[] total = {0};
+        Files.walkFileTree(root, new SimpleFileVisitor<>() {
+            public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes a) {
+                return dir.getFileName().toString().equals("tmp") ? FileVisitResult.SKIP_SUBTREE : FileVisitResult.CONTINUE;
+            }
+            public FileVisitResult visitFile(Path f, BasicFileAttributes a) { total[0] += a.size(); return FileVisitResult.CONTINUE; }
+            public FileVisitResult visitFileFailed(Path f, IOException e) { log.warn("Bỏ qua {}", f, e); return FileVisitResult.CONTINUE; }
+        });
+    followups:
+      - "`Files.walk()` khác `walkFileTree()` thế nào?"
+      - "Xoá một thư mục và mọi thứ bên trong bằng FileVisitor thế nào?"
+    pitfalls:
+      - "Không override `visitFileFailed`, một file lỗi dừng cả lượt duyệt."
+
+  - id: q-design-pattern-60
+    title: "Interpreter pattern là gì? Khi nào nên viết một DSL nhỏ, khi nào dùng thư viện biểu thức như SpEL?"
+    subtopic: "Behavioral"
+    level: intermediate
+    frequent: false
+    tags: [interpreter, dsl, ast, spel, parser]
+    estimatedSeconds: 180
+    article: art-interpreter-pattern
+    short: |
+      Interpreter biểu diễn mỗi **quy tắc ngữ pháp** bằng một class; câu được parse thành **cây cú pháp** (thường là Composite) và đánh giá bằng `evaluate()` trên gốc; `java.util.regex` là ví dụ. Viết **DSL nhỏ** khi người vận hành cần gõ luật, ngữ pháp nhỏ, và bạn muốn bề mặt tấn công tối thiểu. Dùng **SpEL** khi biểu thức do lập trình viên viết, hoặc khoá chặt bằng `SimpleEvaluationContext`. Ngữ pháp lớn thì dùng công cụ sinh parser như ANTLR.
+    detail: |
+      **Các thành phần:**
+      - Tokenizer: cắt chuỗi thành token, từ chối ký tự lạ.
+      - Parser (thường là recursive descent): mỗi quy tắc ngữ pháp một method, dựng cây.
+      - AST: nút lá (so sánh `total >= 500000`) và nút kết hợp (`And`, `Or`), mỗi nút có `evaluate(context)`.
+
+      **DSL tự viết hợp khi:**
+      - Marketing muốn gõ điều kiện khuyến mãi, ngữ pháp chỉ có so sánh, `and`, `or`, ngoặc.
+      - Cần whitelist chặt biến và phép toán, thông báo lỗi có vị trí.
+
+      **SpEL hợp khi:**
+      - Biểu thức nằm trong cấu hình do lập trình viên viết (`@Value("#{...}")`, `@PreAuthorize`).
+      - Nếu buộc phải đánh giá chuỗi từ người dùng: dùng `SimpleEvaluationContext` (chỉ truy cập thuộc tính, không tham chiếu kiểu, không gọi constructor hay bean), không dùng `StandardEvaluationContext`.
+
+      **Cây JSON (Specification) thay cho DSL:** nếu đã có giao diện kéo thả, lưu cây điều kiện dạng JSON tránh hẳn việc viết parser.
+
+      **Rules engine (Drools...):** khi có hàng trăm luật phức tạp do chuyên viên nghiệp vụ viết; đổi lại nặng và khó debug.
+    code: null
+    followups:
+      - "Tách parse và evaluate có lợi gì?"
+      - "`SimpleEvaluationContext` chặn những gì so với `StandardEvaluationContext`?"
+    pitfalls:
+      - "Đánh giá chuỗi người dùng bằng ngữ cảnh biểu thức đầy quyền."
+
+  - id: q-design-pattern-61
+    title: "Cho phép marketing nhập điều kiện khuyến mãi dạng chuỗi: thiết kế parser và interpreter an toàn thế nào?"
+    subtopic: "Behavioral"
+    level: advanced
+    frequent: false
+    tags: [interpreter, dsl, security, parser, validation]
+    estimatedSeconds: 210
+    article: art-interpreter-pattern
+    short: |
+      Tách **parse** và **evaluate**. Parse **một lần lúc lưu**: tokenizer chỉ chấp nhận token của ngữ pháp, parser đệ quy với **whitelist** biến và phép toán, giới hạn độ dài, độ sâu lồng, số nút; lỗi trả về **có vị trí**. Lưu chuỗi gốc kèm phiên bản, cache cây đã parse. Evaluate chỉ duyệt cây, đọc biến qua context có kiểu, **không có khái niệm gọi method**. Chạy thử luật trên đơn lịch sử trước khi bật.
+    detail: |
+      **Ngữ pháp tối thiểu:** `or := and ('or' and)*`, `and := term ('and' term)*`, `term := '(' or ')' | FIELD OP LITERAL`. Không có dấu chấm, ngoặc vuông, gọi hàm: ngữ pháp không cho phép thì kẻ tấn công không diễn đạt được.
+
+      **An toàn ở bước parse:**
+      - Độ dài chuỗi tối đa (ví dụ 500 ký tự), chuỗi trong dấu nháy tối đa 100 ký tự.
+      - Whitelist biến (`tier`, `total`, `category`, `itemCount`) và phép so sánh; kiểm tra kiểu (so `total` với số, `tier` với chuỗi).
+      - Giới hạn độ sâu ngoặc và số nút để tránh `StackOverflowError` và luật quá tốn kém.
+      - Lỗi có vị trí ("ký tự 34: thiếu dấu )") để người nhập tự sửa.
+
+      **An toàn ở bước evaluate:**
+      - Context cung cấp giá trị biến đã tính sẵn từ giỏ hàng; không truy cập object tuỳ ý bằng reflection.
+      - Cây bất biến, cache theo id và phiên bản luật, dùng chung giữa thread.
+
+      **Vận hành:**
+      - Chạy thử luật trên vài nghìn giỏ hàng lịch sử, hiển thị tỉ lệ khớp và chi phí giảm giá ước tính.
+      - Đơn hàng lưu id và phiên bản luật đã áp; lịch sử chỉnh sửa luật có kiểm toán.
+      - Kill switch để tắt một luật ngay.
+    code: null
+    followups:
+      - "Vì sao không đánh giá chuỗi bằng một trình biểu thức tổng quát?"
+      - "Kiểm tra kiểu (so `total` với chuỗi) đặt ở parse hay evaluate?"
+    pitfalls:
+      - "Parse lại chuỗi ở mỗi lần đánh giá."
+      - "Thông báo lỗi chung chung không có vị trí."

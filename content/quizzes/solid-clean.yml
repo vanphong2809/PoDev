@@ -1,0 +1,892 @@
+topic: solid-clean
+quizzes:
+  # ============================================================ CƠ BẢN (14)
+  - id: qz-solid-clean-01
+    type: single
+    subtopic: "SOLID"
+    level: basic
+    tags: [srp, single-responsibility, solid]
+    question: |
+      Single Responsibility Principle (SRP) phát biểu điều gì?
+    options:
+      - "Một method không được vượt quá 5 dòng"
+      - "Một lớp chỉ được có đúng một phương thức"
+      - "Một file chỉ được chứa một lớp"
+      - "Một lớp chỉ nên có một lý do để thay đổi, tức là phục vụ một nhóm người dùng hoặc một mối quan tâm"
+    answer: [D]
+    explanation: |
+      SRP không có nghĩa là "một lớp một method", mà là **một lý do để thay đổi**: nếu thay đổi quy tắc tính thuế và thay đổi định dạng hoá đơn đều buộc phải sửa cùng một lớp thì lớp đó có hai trách nhiệm. Tách chúng ra để thay đổi này không làm hỏng chỗ kia và dễ kiểm thử riêng.
+    article: art-solid-srp-ocp
+
+  - id: qz-solid-clean-02
+    type: single
+    subtopic: "SOLID"
+    level: basic
+    tags: [ocp, open-closed, extension]
+    question: |
+      Open/Closed Principle (OCP) nói gì?
+    options:
+      - "Thực thể phần mềm nên mở cho việc mở rộng nhưng đóng đối với việc sửa đổi: thêm hành vi mới bằng code mới thay vì sửa code đã chạy ổn"
+      - "Mọi lớp phải là `final`"
+      - "Mọi lớp phải có thể sửa tuỳ ý bất cứ lúc nào"
+      - "Code không bao giờ được thay đổi sau khi phát hành"
+    answer: [A]
+    explanation: |
+      OCP khuyến khích thiết kế điểm mở rộng (interface, đa hình) để thêm hành vi (loại giảm giá, kênh thông báo mới) bằng lớp mới, không phải sửa chuỗi `if-else` trong code cũ đã được kiểm thử. Không có nghĩa là cấm mọi sửa đổi; sửa lỗi hay refactor vẫn bình thường.
+    article: art-solid-srp-ocp
+
+  - id: qz-solid-clean-03
+    type: single
+    subtopic: "SOLID"
+    level: basic
+    tags: [srp, god-class, responsibility]
+    question: |
+      Lớp nào dưới đây vi phạm SRP rõ nhất?
+    code:
+      language: java
+      text: |
+        class OrderService {
+            void placeOrder(Order o) {
+                validate(o);              // quy tắc nghiệp vụ
+                saveToDatabase(o);        // truy cập dữ liệu
+                sendConfirmationEmail(o); // gửi thông báo
+                generateInvoicePdf(o);    // sinh tài liệu
+            }
+        }
+    options:
+      - "Lớp chỉ chứa `validate`"
+      - "`OrderService`: kiểm tra nghiệp vụ, lưu DB, gửi email và sinh PDF, mỗi việc thay đổi vì lý do khác nhau"
+      - "Lớp chỉ chứa `saveToDatabase`"
+      - "Lớp `Order` chỉ chứa dữ liệu đơn hàng"
+    answer: [B]
+    explanation: |
+      Lớp này có ít nhất bốn lý do thay đổi (luật đơn hàng, schema/DB, mẫu email, định dạng PDF). Nên tách thành các thành phần riêng (`OrderValidator`, `OrderRepository`, `NotificationSender`, `InvoiceGenerator`) và để `OrderService` chỉ điều phối use case.
+    article: art-solid-srp-ocp
+
+  - id: qz-solid-clean-04
+    type: multiple
+    subtopic: "Clean Code"
+    level: basic
+    tags: [clean-code, naming, functions]
+    question: |
+      Quy tắc nào sau đây phù hợp với Clean Code? (Chọn tất cả đáp án đúng)
+    options:
+      - "Hàm càng dài và nhận càng nhiều tham số càng tốt vì ít phải gọi hơn"
+      - "Viết comment cho từng dòng code để thay cho việc đặt tên rõ ràng"
+      - "Đặt tên biến và method nói lên ý định, không cần comment để giải thích"
+      - "Hàm nhỏ và chỉ làm một việc"
+    answer: [C, D]
+    explanation: |
+      Tên tốt thay được phần lớn comment; comment tốt giải thích *vì sao*, không lặp lại *cái gì*. Hàm nhỏ một việc dễ đọc và test. Hàm dài, nhiều tham số khó đọc và khó test; tham số `boolean` (`save(user, true)`) khó hiểu tại chỗ gọi và thường gói hai hành vi nên cần tách hàm.
+    article: art-clean-code-basics
+
+  - id: qz-solid-clean-05
+    type: single
+    subtopic: "Nguyên lý thiết kế"
+    level: basic
+    tags: [cohesion, module-design, srp]
+    question: |
+      "High cohesion" (độ gắn kết cao) của một module nghĩa là gì?
+    options:
+      - "Module chứa nhiều chức năng không liên quan để tiện dùng"
+      - "Module phụ thuộc vào thật nhiều module khác"
+      - "Các thành phần trong module liên quan chặt chẽ và cùng phục vụ một mục đích rõ ràng"
+      - "Module không có test"
+    answer: [C]
+    explanation: |
+      Cohesion đo mức độ các phần bên trong một module "thuộc về nhau". Lớp `InvoiceCalculator` chỉ chứa các phép tính hoá đơn có cohesion cao; lớp `Utils` gom đủ thứ có cohesion thấp. Cohesion cao thường đi cùng SRP và giúp module dễ hiểu, dễ tái sử dụng.
+    article: art-design-principles-coupling-cohesion
+
+  - id: qz-solid-clean-06
+    type: single
+    subtopic: "Nguyên lý thiết kế"
+    level: basic
+    tags: [coupling, change-impact, dependency]
+    question: |
+      Vì sao nên hướng tới "low coupling" (ghép nối lỏng) giữa các module?
+    options:
+      - "Thay đổi trong một module ít lan sang module khác, nên dễ sửa, dễ test và dễ thay thế"
+      - "Để mọi module có thể truy cập trực tiếp vào dữ liệu của nhau"
+      - "Để giảm số lượng file"
+      - "Để tăng tốc độ biên dịch bằng mọi giá"
+    answer: [A]
+    explanation: |
+      Ghép nối chặt nghĩa là module này biết nhiều chi tiết nội bộ của module kia nên một thay đổi nhỏ phá vỡ nhiều nơi. Ghép nối lỏng (phụ thuộc qua interface, ít tham chiếu chéo) giúp sửa cục bộ, test riêng và thay cài đặt dễ dàng. Mục tiêu kinh điển: **low coupling, high cohesion**.
+    article: art-design-principles-coupling-cohesion
+
+  - id: qz-solid-clean-07
+    type: single
+    subtopic: "Nguyên lý thiết kế"
+    level: basic
+    tags: [law-of-demeter, tell-dont-ask, train-wreck]
+    question: |
+      Dòng code nào vi phạm Law of Demeter ("train wreck") và nên sửa thế nào?
+    code:
+      language: java
+      text: |
+        String city = order.getCustomer().getAddress().getCity();
+    options:
+      - "Nên đổi tất cả sang `static`"
+      - "Dòng code này hoàn toàn tốt, không cần sửa"
+      - "Nên khai báo mọi trường là `public` để gọi ngắn hơn"
+      - "Chuỗi gọi xuyên qua nhiều đối tượng làm lộ cấu trúc nội bộ; nên cho `Order` cung cấp phương thức như `shippingCity()` che chuỗi này"
+    answer: [D]
+    explanation: |
+      Law of Demeter ("chỉ nói chuyện với bạn bè trực tiếp") hạn chế việc đi sâu vào cấu trúc của đối tượng khác: caller bị ràng buộc vào `Order → Customer → Address`. Cho `Order` tự trả lời `shippingCity()` thì cấu trúc bên trong đổi mà caller không phải sửa. Lưu ý: chuỗi trên API fluent (builder, stream) không phải vi phạm.
+    article: art-design-principles-coupling-cohesion
+
+  - id: qz-solid-clean-08
+    type: multiple
+    subtopic: "Nguyên lý thiết kế"
+    level: basic
+    tags: [dry, kiss, yagni]
+    question: |
+      Phát biểu nào sau đây về DRY, KISS và YAGNI là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "DRY: mỗi mẩu tri thức nên có một nơi biểu diễn duy nhất"
+      - "KISS: giữ giải pháp đơn giản nhất có thể đáp ứng yêu cầu"
+      - "YAGNI: nên xây sẵn tính năng dự phòng vì sau này chắc chắn cần"
+      - "Gộp hai đoạn code giống nhau tình cờ nhưng thay đổi vì lý do khác nhau có thể gây hại (DRY máy móc)"
+    answer: [A, B, D]
+    explanation: |
+      YAGNI ("you aren't gonna need it") khuyên **không** làm thứ chưa cần. DRY nói về trùng lặp *tri thức* (một quy tắc nghiệp vụ nằm ở hai nơi), không phải mọi đoạn code trông giống nhau: gộp hai đoạn chỉ tình cờ giống sẽ buộc chúng thay đổi cùng nhau, tạo ghép nối sai (hiện tượng "wrong abstraction").
+    article: art-design-principles-coupling-cohesion
+
+  - id: qz-solid-clean-09
+    type: single
+    subtopic: "Clean Code"
+    level: basic
+    tags: [code-smell, god-class, long-method]
+    question: |
+      "God class" là code smell nào?
+    options:
+      - "Một lớp có tên quá ngắn"
+      - "Một lớp quá lớn, biết và làm quá nhiều việc, nhiều lớp khác phụ thuộc vào nó"
+      - "Một lớp không có comment"
+      - "Một lớp được kế thừa bởi đúng một lớp"
+    answer: [B]
+    explanation: |
+      God class (hay Blob) gom quá nhiều trách nhiệm và dữ liệu, thường hàng nghìn dòng, ai cũng phải sửa nó nên dễ xung đột và khó test. Cách xử lý: trích xuất lớp theo trách nhiệm (Extract Class), chuyển hành vi về nơi chứa dữ liệu, áp dụng SRP.
+    article: art-clean-code-basics
+
+  - id: qz-solid-clean-10
+    type: single
+    subtopic: "Clean Code"
+    level: basic
+    tags: [null-return, error-handling, empty-collection]
+    question: |
+      Method `findOrdersByCustomer(id)` không tìm thấy đơn nào. Nên trả về gì để tránh `NullPointerException` cho caller?
+    options:
+      - "Ném `RuntimeException` ngay cả khi đây là trường hợp bình thường"
+      - "`null`"
+      - "Một danh sách rỗng"
+      - "Trả về `Object` rỗng"
+    answer: [C]
+    explanation: |
+      Trả `null` cho tập hợp buộc mọi caller phải nhớ kiểm tra `null`, quên một chỗ là NPE. Trả **tập hợp rỗng** (`List.of()`) cho "không có kết quả", `Optional` cho một giá trị có thể vắng, và exception cho tình huống thực sự bất thường.
+    article: art-clean-code-basics
+
+  - id: qz-solid-clean-11
+    type: multiple
+    subtopic: "Clean Code"
+    level: basic
+    tags: [exception, error-handling, empty-catch]
+    question: |
+      Phát biểu nào sau đây về xử lý lỗi theo Clean Code là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Thông điệp lỗi nên chứa đủ ngữ cảnh (đối tượng nào, thao tác gì) để chẩn đoán"
+      - "Dùng exception cho luồng điều khiển bình thường là một smell"
+      - "Khối `catch` rỗng che giấu lỗi và làm mất dấu vết khi điều tra"
+      - "Nên bắt `Exception` chung ở mọi tầng để chắc chắn không lọt lỗi"
+    answer: [A, B, C]
+    explanation: |
+      Nuốt exception khiến lỗi biến mất âm thầm. Exception là cho trường hợp **ngoại lệ**, không để thay `if` cho nhánh bình thường (chậm và khó đọc). Bắt chung ở mọi tầng nuốt luôn các lỗi cần lan lên; nên bắt cụ thể, xử lý tại tầng có đủ thông tin. Thông điệp lỗi tốt rút ngắn thời gian tìm nguyên nhân.
+    article: art-clean-code-basics
+
+  - id: qz-solid-clean-12
+    type: single
+    subtopic: "SOLID"
+    level: basic
+    tags: [solid, principles, overview]
+    question: |
+      Năm nguyên lý SOLID gồm những gì?
+    options:
+      - "Single Responsibility, Open/Closed, Liskov Substitution, Interface Segregation, Dependency Inversion"
+      - "Singleton, Observer, Layered, Interface, Decorator"
+      - "Simple, Orthogonal, Lean, Isolated, Dynamic"
+      - "Security, Optimization, Logging, Integration, Deployment"
+    answer: [A]
+    explanation: |
+      SOLID là tập năm nguyên lý thiết kế hướng đối tượng của Robert C. Martin: **S**RP, **O**CP, **L**SP, **I**SP, **D**IP. Chúng là kim chỉ nam về việc chia trách nhiệm, mở rộng, thay thế, tách interface và hướng phụ thuộc, không phải luật cứng phải tuân thủ máy móc.
+    article: art-solid-srp-ocp
+
+  - id: qz-solid-clean-13
+    type: multiple
+    subtopic: "SOLID"
+    level: basic
+    tags: [solid, lsp, isp, dip]
+    question: |
+      Phát biểu nào sau đây về các nguyên lý SOLID là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "SRP: một lớp chỉ nên có một lý do để thay đổi"
+      - "LSP: đối tượng lớp con phải thay thế được đối tượng lớp cha mà không làm sai hành vi chương trình"
+      - "ISP: nên gom mọi phương thức vào một interface lớn duy nhất để client dễ dùng"
+      - "DIP: module cấp cao nên phụ thuộc trực tiếp vào module cấp thấp cụ thể"
+    answer: [A, B]
+    explanation: |
+      DIP phát biểu ngược lại: module cấp cao **không** nên phụ thuộc module cấp thấp; cả hai cùng phụ thuộc vào **abstraction**, và abstraction không phụ thuộc chi tiết. Phát biểu về SRP và LSP là đúng; còn ISP yêu cầu tách interface nhỏ để client không bị buộc phụ thuộc vào phương thức nó không dùng, không phải gom thành một interface lớn.
+    article: art-solid-srp-ocp
+
+  - id: qz-solid-clean-14
+    type: single
+    subtopic: "Clean Code"
+    level: basic
+    tags: [primitive-obsession, value-object, code-smell]
+    question: |
+      "Primitive obsession" là smell gì?
+    options:
+      - "Đặt tên biến bằng tiếng Việt"
+      - "Quá thích dùng kiểu đối tượng thay vì kiểu nguyên thuỷ"
+      - "Khai báo biến quá sớm"
+      - "Dùng kiểu nguyên thuỷ hoặc `String` cho khái niệm nghiệp vụ (tiền, email, số điện thoại) thay vì tạo kiểu riêng"
+    answer: [D]
+    explanation: |
+      Dùng `long amount` và `String email` khắp nơi khiến quy tắc (không âm, đúng định dạng, đơn vị tiền tệ) rải rác và dễ nhầm tham số cùng kiểu. Giải pháp: **value object** (`Money`, `Email`) đóng gói giá trị cùng quy tắc, bất biến và so sánh theo giá trị.
+    article: art-clean-code-basics
+
+  # ====================================================== TRUNG CẤP (16)
+  - id: qz-solid-clean-15
+    type: single
+    subtopic: "SOLID"
+    level: intermediate
+    tags: [lsp, rectangle-square, substitution]
+    question: |
+      Vì sao `Square extends Rectangle` (ghi đè `setWidth` và `setHeight` để cả hai cạnh luôn bằng nhau) vi phạm LSP?
+    code:
+      language: java
+      text: |
+        void resize(Rectangle r) {
+            r.setWidth(5);
+            r.setHeight(4);
+            assert r.area() == 20;   // đúng với Rectangle
+        }
+    options:
+      - "Vì `Square` không có constructor"
+      - "Truyền `Square` vào `resize` làm `area()` thành 16, phá vỡ giả định của code dùng `Rectangle`"
+      - "Vì `Square` có ít trường hơn `Rectangle`"
+      - "Vì Java không cho phép kế thừa hình học"
+    answer: [B]
+    explanation: |
+      LSP yêu cầu lớp con thay thế được lớp cha mà code dùng lớp cha vẫn đúng. Đặt `height = 4` làm `Square` đổi luôn `width`, nên diện tích thành 16 thay vì 20: hành vi bị phá vỡ dù cấu trúc kế thừa hợp lệ về cú pháp. Thường nên mô hình hoá bằng interface `Shape` chung hoặc dùng đối tượng bất biến.
+    article: art-solid-lsp-isp
+
+  - id: qz-solid-clean-16
+    type: single
+    subtopic: "SOLID"
+    level: intermediate
+    tags: [lsp, unsupportedoperationexception, contract]
+    question: |
+      Dấu hiệu nào thường cho thấy vi phạm LSP?
+    options:
+      - "Lớp con có nhiều trường hơn lớp cha"
+      - "Lớp con thêm một method mới"
+      - "Lớp con ném `UnsupportedOperationException` hoặc làm rỗng một method mà lớp cha cam kết thực hiện"
+      - "Lớp con có tên dài hơn"
+    answer: [C]
+    explanation: |
+      Khi lớp con từ chối thực hiện hợp đồng của lớp cha (ném `UnsupportedOperationException`, trả giá trị vô nghĩa), code dùng lớp cha phải kiểm tra kiểu cụ thể (`instanceof`) mới an toàn: đó là mùi vi phạm LSP. Thêm method hay trường mới ở lớp con là bình thường. Cách chữa: tách interface theo hành vi thật sự (ISP) thay vì ép chung một hợp đồng.
+    article: art-solid-lsp-isp
+
+  - id: qz-solid-clean-17
+    type: multiple
+    subtopic: "SOLID"
+    level: intermediate
+    tags: [lsp, preconditions, postconditions, design-by-contract]
+    question: |
+      Theo LSP, lớp con cần tuân theo những quy tắc nào so với lớp cha? (Chọn tất cả đáp án đúng)
+    options:
+      - "Phải bảo toàn các bất biến (invariant) của lớp cha"
+      - "Có thể ném bất kỳ loại exception mới nào mà lớp cha không khai báo"
+      - "Không được tăng cường tiền điều kiện (đòi hỏi đầu vào chặt hơn)"
+      - "Được phép làm yếu hậu điều kiện (cam kết kết quả kém hơn) nếu cần"
+    answer: [A, C]
+    explanation: |
+      Theo thiết kế theo hợp đồng: lớp con có thể **nới** tiền điều kiện và **siết** hậu điều kiện, nhưng không ngược lại, nên lớp con không được làm yếu hậu điều kiện; mọi bất biến của lớp cha vẫn phải đúng. Ném exception mới mà caller chưa biết cách xử lý cũng phá vỡ giả định của code dùng lớp cha.
+    article: art-solid-lsp-isp
+
+  - id: qz-solid-clean-18
+    type: single
+    subtopic: "SOLID"
+    level: intermediate
+    tags: [isp, fat-interface, repository]
+    question: |
+      Vấn đề chính của một interface "béo" (nhiều method không liên quan) là gì?
+    options:
+      - "Client bị buộc phụ thuộc và phải cài đặt các method không dùng, và thay đổi ở phần không liên quan vẫn ảnh hưởng tới họ"
+      - "Biên dịch chậm hơn gấp nhiều lần"
+      - "Không thể dùng đa hình"
+      - "Không thể mock"
+    answer: [A]
+    explanation: |
+      Ví dụ `UserRepository` gồm `save`, `findById`, `deleteAll`, `exportReport`...: màn hình chỉ cần đọc vẫn phụ thuộc cả phần ghi, và lớp cài đặt phải triển khai (hoặc ném lỗi) cho method không liên quan. ISP đề xuất tách thành interface nhỏ theo vai trò client (`UserReader`, `UserWriter`).
+    article: art-solid-lsp-isp
+
+  - id: qz-solid-clean-19
+    type: single
+    subtopic: "SOLID"
+    level: intermediate
+    tags: [dip, di, ioc, terminology]
+    question: |
+      Phát biểu nào phân biệt đúng DIP, DI và IoC?
+    options:
+      - "IoC chỉ tồn tại trong Spring"
+      - "Ba khái niệm hoàn toàn đồng nghĩa"
+      - "DI là một nguyên lý SOLID, còn DIP là một framework"
+      - "DIP là nguyên lý thiết kế về hướng phụ thuộc, DI là kỹ thuật cung cấp phụ thuộc từ bên ngoài, IoC là nguyên tắc đảo ngược quyền điều khiển (framework gọi code của bạn)"
+    answer: [D]
+    explanation: |
+      **DIP**: cấp cao và cấp thấp cùng phụ thuộc abstraction. **DI**: một cách thực hiện, đối tượng nhận dependency từ bên ngoài (constructor, setter) thay vì tự `new`. **IoC**: nguyên tắc rộng hơn, quyền điều khiển (tạo đối tượng, gọi hàm) chuyển cho framework/container. Spring là một IoC container hiện thực DI.
+    article: art-solid-dip-di-ioc
+
+  - id: qz-solid-clean-20
+    type: single
+    subtopic: "SOLID"
+    level: intermediate
+    tags: [dip, interface-ownership, ports]
+    question: |
+      Theo DIP, interface `PaymentGateway` mà use case cần nên thuộc về package nào?
+    options:
+      - "Package của lớp cài đặt cụ thể (ví dụ `infrastructure.stripe`)"
+      - "Package của bên dùng (domain hoặc application), còn bên cài đặt (hạ tầng) phụ thuộc ngược vào nó"
+      - "Một package `common` chứa mọi thứ"
+      - "Không quan trọng đặt ở đâu"
+    answer: [B]
+    explanation: |
+      "Đảo ngược" nằm ở chỗ **bên dùng định nghĩa hợp đồng**, bên cài đặt tuân theo, nên phụ thuộc chỉ vào trong (hạ tầng → domain). Nếu interface nằm cạnh cài đặt hạ tầng thì domain vẫn phụ thuộc gián tiếp vào hạ tầng và nguyên lý chỉ được thực hiện trên danh nghĩa.
+    article: art-solid-dip-di-ioc
+
+  - id: qz-solid-clean-21
+    type: single
+    subtopic: "SOLID"
+    level: intermediate
+    tags: [composition-root, dependency-injection, wiring]
+    question: |
+      "Composition root" trong Dependency Injection là gì?
+    options:
+      - "Một `static` method tạo đối tượng ở mọi nơi trong code"
+      - "Lớp cha của mọi lớp trong dự án"
+      - "Nơi duy nhất (gần điểm vào ứng dụng) tạo và nối các đối tượng với dependency của chúng"
+      - "File cấu hình database"
+    answer: [C]
+    explanation: |
+      Composition root là điểm tập trung dựng đồ thị đối tượng (trong `main` hoặc lớp `@Configuration`); phần còn lại của code chỉ nhận dependency qua constructor và không tự `new` hay tra cứu service locator. Không dùng framework vẫn làm DI thủ công được bằng cách này.
+    article: art-solid-dip-di-ioc
+
+  - id: qz-solid-clean-22
+    type: multiple
+    subtopic: "Kiến trúc"
+    level: intermediate
+    tags: [layered-architecture, controller, dto, repository]
+    question: |
+      Phát biểu nào sau đây về kiến trúc nhiều tầng trong Spring Boot là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Controller chỉ nên xử lý HTTP và uỷ quyền cho service, không chứa logic nghiệp vụ"
+      - "DTO giúp tách mô hình của API khỏi mô hình lưu trữ"
+      - "Trả thẳng entity JPA ra API luôn là cách an toàn và nên làm"
+      - "Tầng thấp (repository) gọi ngược lên tầng trên (controller) là vi phạm quy tắc phụ thuộc"
+    answer: [A, B, D]
+    explanation: |
+      Quy tắc cơ bản: mỗi tầng chỉ gọi tầng ngay dưới, không đi ngược lên. Controller mỏng, nghiệp vụ ở service. Trả entity thẳng ra ngoài ghép chặt API với schema, lộ trường nội bộ và dễ gặp lỗi lazy loading, nên cần DTO riêng.
+    article: art-layered-architecture-spring
+
+  - id: qz-solid-clean-23
+    type: single
+    subtopic: "Kiến trúc"
+    level: intermediate
+    tags: [entity, dto, lazy-loading, api-coupling]
+    question: |
+      Rủi ro nào sau đây xảy ra khi trả thẳng entity JPA ra controller?
+    options:
+      - "Lộ trường nội bộ, ghép chặt API với schema database, và có thể gặp `LazyInitializationException` hoặc truy vấn thừa khi serialize"
+      - "Không có rủi ro nào"
+      - "Spring từ chối chạy"
+      - "Database tự bị xoá"
+    answer: [A]
+    explanation: |
+      Serialize entity kéo theo mọi quan hệ (có thể kích hoạt lazy loading ngoài transaction hoặc vòng lặp tham chiếu), lộ cả cột không định công khai, và mỗi lần đổi schema là đổi hợp đồng API. Dùng DTO (hoặc record) và mapper để API ổn định độc lập với lưu trữ.
+    article: art-layered-architecture-spring
+
+  - id: qz-solid-clean-24
+    type: single
+    subtopic: "DDD"
+    level: intermediate
+    tags: [value-object, immutability, equality]
+    question: |
+      Đặc điểm nào đúng nhất của một Value Object (ví dụ `Money`)?
+    options:
+      - "Luôn được lưu thành một bảng riêng"
+      - "Có id duy nhất và vòng đời riêng"
+      - "Luôn có setter cho mọi trường"
+      - "Bất biến, so sánh bằng giá trị và không có định danh riêng"
+    answer: [D]
+    explanation: |
+      Hai `Money(100, VND)` là như nhau dù là hai đối tượng khác nhau; muốn đổi giá trị thì tạo đối tượng mới. Nhờ vậy dùng an toàn ở mọi nơi, không lo bị sửa ngầm, và có thể mang theo quy tắc (không âm, cùng đơn vị tiền khi cộng). Java `record` rất hợp cho việc này.
+    article: art-ddd-building-blocks
+
+  - id: qz-solid-clean-25
+    type: single
+    subtopic: "Kiến trúc"
+    level: intermediate
+    tags: [transactional, service-layer, use-case]
+    question: |
+      Trong kiến trúc nhiều tầng của Spring, ranh giới `@Transactional` thường nên đặt ở đâu?
+    options:
+      - "Ở controller cho mọi endpoint"
+      - "Ở tầng service (application), tương ứng với một use case"
+      - "Ở từng method của entity"
+      - "Chỉ ở lớp cấu hình"
+    answer: [B]
+    explanation: |
+      Một use case thường gồm nhiều thao tác phải thành công hoặc thất bại cùng nhau, nên transaction đặt ở **tầng điều phối use case** (service). Đặt ở controller kéo transaction phủ cả việc serialize response và khiến web phụ thuộc chi tiết dữ liệu; đặt ở repository thì chia nhỏ quá.
+    article: art-layered-architecture-spring
+
+  - id: qz-solid-clean-26
+    type: multiple
+    subtopic: "SOLID"
+    level: intermediate
+    tags: [constructor-injection, field-injection, manual-di]
+    question: |
+      Phát biểu nào sau đây về Dependency Injection là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Field injection làm phụ thuộc hiện rõ hơn constructor injection"
+      - "Bắt buộc phải có DI container thì mới áp dụng được DIP"
+      - "Constructor injection làm phụ thuộc của lớp hiện rõ trong chữ ký constructor"
+      - "Có thể tự làm DI thủ công (truyền dependency qua constructor) mà không dùng framework"
+    answer: [C, D]
+    explanation: |
+      DIP là nguyên lý về hướng phụ thuộc, không đòi hỏi framework. Constructor injection khiến phụ thuộc minh bạch, đối tượng luôn hợp lệ và test bằng `new`. Field injection (`@Autowired` trên trường) giấu phụ thuộc, ngược với constructor injection, và cần reflection hoặc container để thiết lập.
+    article: art-solid-dip-di-ioc
+
+  - id: qz-solid-clean-27
+    type: single
+    subtopic: "SOLID"
+    level: intermediate
+    tags: [ocp, switch-statement, polymorphism]
+    question: |
+      Dấu hiệu nào cho thấy code đang vi phạm OCP?
+    options:
+      - "Code có nhiều test"
+      - "Có nhiều interface nhỏ"
+      - "Mỗi lần thêm một loại mới (loại giảm giá, kênh thanh toán) lại phải sửa nhiều khối `if-else` hoặc `switch` đã có"
+      - "Có dùng đa hình"
+    answer: [C]
+    explanation: |
+      OCP bị vi phạm khi thêm tính năng đồng nghĩa với sửa code cũ ở nhiều nơi. Cách khắc phục: định nghĩa interface (`DiscountPolicy`) và thêm cài đặt mới như một lớp riêng; phần chọn cài đặt tập trung ở một điểm (factory hoặc container DI).
+    article: art-solid-srp-ocp
+
+  - id: qz-solid-clean-28
+    type: single
+    subtopic: "SOLID"
+    level: intermediate
+    tags: [srp, misconception, responsibility]
+    question: |
+      Hiểu lầm phổ biến nhất về SRP là gì?
+    options:
+      - "Cho rằng mỗi lớp chỉ được có một phương thức, thay vì một lý do để thay đổi"
+      - "Cho rằng lớp cần có tên rõ ràng"
+      - "Cho rằng cần viết test"
+      - "Cho rằng cần dùng interface"
+    answer: [A]
+    explanation: |
+      SRP nói về **lý do thay đổi** (hay tác nhân yêu cầu thay đổi), không phải số method. Một lớp `Invoice` với nhiều method cùng phục vụ một nhóm người dùng vẫn đúng SRP. Tách quá vụn thành hàng trăm lớp một-method lại làm tăng ghép nối và độ phức tạp.
+    article: art-solid-srp-ocp
+
+  - id: qz-solid-clean-29
+    type: single
+    subtopic: "Nguyên lý thiết kế"
+    level: intermediate
+    tags: [tell-dont-ask, encapsulation, anemic]
+    question: |
+      Đoạn code nào vi phạm "Tell, don't ask" và nên sửa thế nào?
+    code:
+      language: java
+      text: |
+        if (account.getBalance() >= amount) {
+            account.setBalance(account.getBalance() - amount);
+        }
+    options:
+      - "Không vi phạm vì dùng `if`"
+      - "Caller hỏi trạng thái rồi tự quyết định thay đối tượng; nên gọi `account.withdraw(amount)` để chính `Account` giữ quy tắc"
+      - "Nên đổi `getBalance` thành `public` field"
+      - "Nên chuyển sang `static` method tiện ích"
+    answer: [B]
+    explanation: |
+      "Tell, don't ask": hãy bảo đối tượng làm việc thay vì lấy dữ liệu ra rồi tự xử lý. Với `withdraw`, quy tắc (không rút quá số dư, ghi lịch sử) nằm một chỗ ở `Account`, mọi caller đều tuân theo; nếu để caller tự kiểm tra thì quy tắc bị lặp và dễ bị bỏ sót.
+    article: art-design-principles-coupling-cohesion
+
+  - id: qz-solid-clean-30
+    type: multiple
+    subtopic: "SOLID"
+    level: intermediate
+    tags: [isp, role-interface, mocking]
+    question: |
+      Phát biểu nào sau đây về Interface Segregation là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Interface nhỏ giúp việc mock và viết test dễ hơn"
+      - "Thay đổi ở phần client không dùng vẫn có thể buộc client phải biên dịch lại hoặc bị ảnh hưởng nếu chúng chung một interface"
+      - "ISP nghĩa là mỗi interface chỉ được có đúng một method"
+      - "Nên tách interface theo vai trò của client thay vì một interface chung cho tất cả"
+    answer: [A, B, D]
+    explanation: |
+      ISP hướng tới interface **gắn với nhu cầu của client**. Interface nhỏ, tập trung dễ cài đặt và dễ giả lập. Điều này không đồng nghĩa mỗi interface một method: nhóm các method thật sự đi cùng nhau trong một vai trò.
+    article: art-solid-lsp-isp
+
+  # ========================================================= NÂNG CAO (12)
+  - id: qz-solid-clean-31
+    type: single
+    subtopic: "Clean/Hexagonal"
+    level: advanced
+    tags: [hexagonal, layered, dependency-direction]
+    question: |
+      Điểm khác biệt cốt lõi giữa Hexagonal (Clean) Architecture và layered truyền thống là gì?
+    options:
+      - "Hexagonal không dùng interface"
+      - "Layered có nhiều tầng hơn"
+      - "Domain ở trung tâm không phụ thuộc hạ tầng; mọi phụ thuộc hướng vào trong, hạ tầng phụ thuộc vào domain qua port"
+      - "Hexagonal chỉ dùng được với microservices"
+    answer: [C]
+    explanation: |
+      Layered thường để domain/service phụ thuộc xuống repository và công nghệ lưu trữ (controller → service → repository → DB). Hexagonal **đảo ngược** hướng đó nhờ DIP: domain và use case định nghĩa port, hạ tầng (JPA, Kafka, REST) cài đặt chúng. Kết quả: nghiệp vụ độc lập framework, test nhanh và đổi hạ tầng không động tới domain.
+    article: art-hexagonal-architecture-spring
+
+  - id: qz-solid-clean-32
+    type: single
+    subtopic: "Clean/Hexagonal"
+    level: advanced
+    tags: [hexagonal, outbound-port, driven-adapter]
+    question: |
+      Outbound (driven) port trong Hexagonal Architecture là gì?
+    options:
+      - "Một lớp tiện ích tĩnh"
+      - "Interface mà controller gọi để vào use case"
+      - "Một cổng mạng của máy chủ"
+      - "Interface do use case định nghĩa để cần thứ bên ngoài (lưu trữ, gửi message, gọi dịch vụ), được adapter hạ tầng cài đặt"
+    answer: [D]
+    explanation: |
+      Port **vào** (inbound/driving) là hợp đồng use case mà thế giới ngoài gọi tới (controller → `PlaceOrderUseCase`). Port **ra** (outbound/driven) là hợp đồng mà use case cần (`OrderRepository`, `PaymentGateway`), do application/domain sở hữu và adapter (JPA, REST client) cài đặt, đúng tinh thần DIP.
+    article: art-hexagonal-architecture-spring
+
+  - id: qz-solid-clean-33
+    type: single
+    subtopic: "Clean/Hexagonal"
+    level: advanced
+    tags: [hexagonal, transactional, jpa-entity, mapping]
+    question: |
+      Trong kiến trúc Hexagonal áp dụng thực tế với Spring, `@Transactional` và JPA entity thường được đặt ở đâu?
+    options:
+      - "`@Transactional` ở application service (use case); JPA entity nằm trong persistence adapter và được ánh xạ sang domain model"
+      - "`@Transactional` trong domain entity; JPA entity là domain model duy nhất bắt buộc"
+      - "Mọi thứ trong controller"
+      - "Mọi thứ trong `main`"
+    answer: [A]
+    explanation: |
+      Cách thuần khiết: domain không biết JPA, persistence adapter giữ entity JPA riêng và mapper chuyển qua lại. Transaction bao quanh use case ở tầng application. Nhiều đội chọn **thoả hiệp thực dụng**: cho domain entity gắn annotation JPA để bớt mapping, chấp nhận domain phụ thuộc nhẹ vào JPA; điều quan trọng là có ý thức và kiểm soát bằng test kiến trúc.
+    article: art-hexagonal-architecture-spring
+
+  - id: qz-solid-clean-34
+    type: multiple
+    subtopic: "Clean/Hexagonal"
+    level: advanced
+    tags: [hexagonal, testing, fake-adapter, archunit]
+    question: |
+      Phát biểu nào sau đây về Hexagonal Architecture là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "ArchUnit có thể kiểm tra tự động các quy tắc phụ thuộc giữa package"
+      - "Adapter inbound (controller) nên chứa logic nghiệp vụ chính"
+      - "Test use case luôn bắt buộc phải khởi động toàn bộ Spring context"
+      - "Domain không nên import các lớp của Spring hay JPA"
+    answer: [A, D]
+    explanation: |
+      Nhờ port, use case chạy với bản giả của repository mà không cần khởi động Spring, test chạy mili giây. Domain sạch framework. Adapter chỉ là lớp **chuyển đổi** (HTTP → lời gọi use case, JSON/DTO ↔ domain), logic nghiệp vụ không nằm ở đây. ArchUnit biến quy tắc kiến trúc thành test chạy trong CI.
+    article: art-hexagonal-architecture-spring
+
+  - id: qz-solid-clean-35
+    type: single
+    subtopic: "Clean/Hexagonal"
+    level: advanced
+    tags: [archunit, architecture-test, dependency-rule]
+    question: |
+      Test ArchUnit sau kiểm tra điều gì?
+    code:
+      language: java
+      text: |
+        @ArchTest
+        static final ArchRule domain_is_independent =
+            noClasses().that().resideInAPackage("..domain..")
+                .should().dependOnClassesThat()
+                .resideInAnyPackage("..infrastructure..", "org.springframework..");
+    options:
+      - "Mọi lớp domain phải phụ thuộc vào Spring"
+      - "Không có lớp nào trong package domain được phụ thuộc vào infrastructure hoặc Spring; vi phạm sẽ làm test thất bại trong CI"
+      - "Mọi package phải có đúng một lớp"
+      - "Domain chỉ được tồn tại trong test"
+    answer: [B]
+    explanation: |
+      ArchUnit phân tích bytecode để thực thi **dependency rule** như một test: ai vô tình import `JpaRepository` vào domain sẽ làm build đỏ. Đây là cách bảo vệ kiến trúc khỏi bị xói mòn theo thời gian mà không phải dựa vào review thủ công.
+    article: art-hexagonal-architecture-spring
+
+  - id: qz-solid-clean-36
+    type: single
+    subtopic: "Kiến trúc"
+    level: advanced
+    tags: [spring-modulith, module-boundaries, verify]
+    question: |
+      Spring Modulith giúp kiểm soát ranh giới module trong modular monolith như thế nào?
+    options:
+      - "Chỉ sinh tài liệu mà không kiểm tra gì"
+      - "Tự động tách mỗi module thành một microservice"
+      - "Coi mỗi package con ngay dưới package gốc là một module; `ApplicationModules.of(App.class).verify()` kiểm tra module không truy cập vào phần nội bộ (internal) của module khác"
+      - "Thay thế Spring Boot"
+    answer: [C]
+    explanation: |
+      Mặc định, phần nằm ở package gốc của module là API công khai; các package con là nội bộ. Test `verify()` báo lỗi khi module A import lớp nội bộ của B hoặc có vòng phụ thuộc giữa module. Spring Modulith còn hỗ trợ test từng module riêng, sinh tài liệu (PlantUML) và giao tiếp bằng sự kiện.
+    article: art-modular-monolith-spring-modulith
+
+  - id: qz-solid-clean-37
+    type: multiple
+    subtopic: "Kiến trúc"
+    level: advanced
+    tags: [modular-monolith, microservices, transaction]
+    question: |
+      Phát biểu nào sau đây về modular monolith là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Tự động cho khả năng scale độc lập từng module như microservices"
+      - "Có thể giữ giao dịch ACID đơn giản trong một database"
+      - "Triển khai như một đơn vị nhưng chia code thành module theo nghiệp vụ với ranh giới rõ ràng"
+      - "Là bước đệm hợp lý trước khi quyết định tách microservices"
+    answer: [B, C, D]
+    explanation: |
+      Modular monolith giữ lợi ích của monolith (một lần deploy, giao dịch đơn giản, ít vận hành) và áp kỷ luật ranh giới. Nó **không** cho scale độc lập từng module (vẫn là một tiến trình). Khi ranh giới đã ổn và có nhu cầu thật (scale, đội độc lập), tách module thành service sẽ dễ hơn nhiều so với tách từ monolith "bùn".
+    article: art-modular-monolith-spring-modulith
+
+  - id: qz-solid-clean-38
+    type: single
+    subtopic: "Kiến trúc"
+    level: advanced
+    tags: [spring-modulith, event-publication-registry, at-least-once]
+    question: |
+      "Event publication registry" của Spring Modulith đảm bảo điều gì?
+    options:
+      - "Sự kiện được xoá ngay khi publish"
+      - "Sự kiện luôn được giao đúng một lần"
+      - "Sự kiện chỉ tồn tại trong bộ nhớ"
+      - "Sự kiện được lưu bền vững cùng transaction và được thử lại nếu listener chưa xử lý xong hoặc lỗi, nên không mất sự kiện (giao ít nhất một lần)"
+    answer: [D]
+    explanation: |
+      Registry ghi các publication vào database trong cùng transaction với thay đổi nghiệp vụ, đánh dấu hoàn tất sau khi listener (`@ApplicationModuleListener`, chạy bất đồng bộ sau commit) thành công; chưa hoàn tất thì có thể gửi lại khi khởi động. Vì giao **ít nhất một lần**, listener phải idempotent.
+    article: art-modular-monolith-spring-modulith
+
+  - id: qz-solid-clean-39
+    type: single
+    subtopic: "DDD"
+    level: advanced
+    tags: [entity, value-object, embeddable, jpa]
+    question: |
+      Cách thường dùng để ánh xạ một Value Object như `Money` vào JPA là gì?
+    options:
+      - "Dùng `@Embeddable` cho Value Object và `@Embedded` ở entity chứa nó, các trường thành cột của cùng bảng"
+      - "Biến nó thành một `@Entity` có id riêng bắt buộc"
+      - "Lưu thành một chuỗi JSON bắt buộc"
+      - "Không thể lưu Value Object"
+    answer: [A]
+    explanation: |
+      Value Object không có định danh nên không nên là `@Entity` riêng; `@Embeddable` giữ nó trong cùng bảng với entity chủ (`price_amount`, `price_currency`). Dùng `record` hoặc lớp bất biến với `@Embeddable` (Hibernate 6 hỗ trợ record) để giữ tính bất biến. Với tập giá trị, dùng `@ElementCollection`.
+    article: art-ddd-building-blocks
+
+  - id: qz-solid-clean-40
+    type: single
+    subtopic: "DDD"
+    level: advanced
+    tags: [repository, aggregate-root, ddd]
+    question: |
+      Trong DDD, Repository nên được xây dựng cho đối tượng nào?
+    options:
+      - "Mỗi bảng hoặc entity con của aggregate"
+      - "Aggregate root: mỗi aggregate có một repository để nạp và lưu cả aggregate"
+      - "Mỗi value object"
+      - "Mỗi controller"
+    answer: [B]
+    explanation: |
+      Truy cập vào bên trong aggregate phải đi qua root để root bảo vệ bất biến; vì vậy chỉ aggregate root có repository (`OrderRepository` nạp `Order` kèm `OrderLine`). Repository DDD là **hợp đồng của domain** (port) trông như một collection các aggregate, còn Spring Data JPA chỉ là một cách cài đặt.
+    article: art-ddd-building-blocks
+
+  - id: qz-solid-clean-41
+    type: multiple
+    subtopic: "DDD"
+    level: advanced
+    tags: [anemic-domain-model, rich-domain-model, invariants]
+    question: |
+      Phát biểu nào sau đây về anemic và rich domain model là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Rich: toàn bộ logic nghiệp vụ nằm ở các lớp service, entity chỉ chứa dữ liệu"
+      - "Rich model giúp bảo vệ bất biến tại một nơi thay vì rải rác ở nhiều service"
+      - "Anemic: entity chỉ có getter/setter còn logic nghiệp vụ nằm ở các service"
+      - "Anemic luôn tốt hơn cho nghiệp vụ phức tạp"
+    answer: [B, C]
+    explanation: |
+      Anemic model biến entity thành túi dữ liệu, bất biến bị rải ở service và dễ bị bỏ qua. Rich model (ngược lại với phát biểu về logic nằm hết ở service) đóng gói hành vi cùng dữ liệu (`order.addLine(...)`, `order.cancel()`) nên đối tượng luôn hợp lệ. Với CRUD đơn giản anemic vẫn chấp nhận được; nghiệp vụ phức tạp thì lợi ích nghiêng về rich.
+    article: art-ddd-aggregates-domain-events
+
+  - id: qz-solid-clean-42
+    type: single
+    subtopic: "DDD"
+    level: advanced
+    tags: [domain-service, stateless, domain-logic]
+    question: |
+      Khi nào nên dùng Domain Service trong DDD?
+    options:
+      - "Khi cần lưu trạng thái dài hạn"
+      - "Khi muốn thay thế mọi entity bằng service"
+      - "Khi một thao tác nghiệp vụ không thuộc tự nhiên về một entity hay value object nào (ví dụ chuyển tiền giữa hai tài khoản)"
+      - "Khi muốn gọi trực tiếp database"
+    answer: [C]
+    explanation: |
+      Domain service chứa logic nghiệp vụ liên quan nhiều đối tượng, không có trạng thái riêng, được đặt tên theo ngôn ngữ nghiệp vụ (`MoneyTransferService`). Khác application service (điều phối use case, transaction) và khác tiện ích hạ tầng. Đừng dùng để chuyển toàn bộ logic ra khỏi entity (dẫn tới anemic model).
+    article: art-ddd-building-blocks
+
+  # ======================================================= CHUYÊN GIA (8)
+  - id: qz-solid-clean-43
+    type: single
+    subtopic: "DDD"
+    level: expert
+    tags: [aggregate, transaction-boundary, eventual-consistency]
+    question: |
+      Vì sao nguyên tắc thiết kế là "một transaction chỉ sửa một aggregate"?
+    options:
+      - "Vì aggregate không có id"
+      - "Vì database không hỗ trợ nhiều bảng trong một transaction"
+      - "Vì Spring cấm"
+      - "Giữ ranh giới nhất quán nhỏ, giảm khoá và xung đột; nhất quán giữa các aggregate đạt được bằng domain event (eventual consistency)"
+    answer: [D]
+    explanation: |
+      Aggregate là đơn vị bảo vệ bất biến **bằng một transaction**. Sửa nhiều aggregate trong một transaction làm ranh giới phình to, tăng tranh chấp khoá và ghép chặt các phần của hệ thống (và không khả thi nếu chúng sống ở service khác). Thay vào đó, aggregate phát domain event để aggregate khác phản ứng ở transaction riêng.
+    article: art-ddd-aggregates-domain-events
+
+  - id: qz-solid-clean-44
+    type: multiple
+    subtopic: "DDD"
+    level: expert
+    tags: [aggregate, invariant, reference-by-id]
+    question: |
+      Quy tắc thiết kế aggregate nào sau đây là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Aggregate nên lớn nhất có thể để gom hết dữ liệu liên quan"
+      - "Các bất biến nằm trong một aggregate được bảo đảm trong cùng một transaction"
+      - "Mọi aggregate nên giữ tham chiếu đối tượng trực tiếp tới aggregate khác để truy cập thuận tiện"
+      - "Bên ngoài chỉ truy cập entity con thông qua aggregate root"
+    answer: [B, D]
+    explanation: |
+      Aggregate nên **nhỏ**: chỉ gom những gì cần nhất quán ngay lập tức. Giữ tham chiếu đối tượng trực tiếp làm ghép chặt các aggregate; tham chiếu bằng id giữ chúng độc lập (tải riêng, lưu riêng, có thể ở service khác). Root là cổng duy nhất vào để bảo vệ bất biến. Aggregate khổng lồ gây xung đột ghi đồng thời và hiệu năng kém.
+    article: art-ddd-aggregates-domain-events
+
+  - id: qz-solid-clean-45
+    type: single
+    subtopic: "DDD"
+    level: expert
+    tags: [domain-event, outbox, reliability]
+    question: |
+      Để domain event không bị mất khi ứng dụng chết ngay sau khi commit, cách thiết kế đáng tin cậy là gì?
+    options:
+      - "Ghi event vào bảng outbox cùng transaction với thay đổi nghiệp vụ, rồi một tiến trình khác đọc và phát đi (ít nhất một lần)"
+      - "Publish event trước, rồi mới commit"
+      - "Giữ event trong biến `static`"
+      - "Bỏ qua, vì ứng dụng không bao giờ chết"
+    answer: [A]
+    explanation: |
+      Ghi thay đổi và gửi message là hai hệ thống khác nhau nên không thể atomic bằng một transaction. **Outbox** biến việc "gửi" thành một bản ghi cùng transaction với dữ liệu, sau đó relay (poller hoặc CDC) phát đi và đánh dấu đã gửi. Vì giao ít nhất một lần, bên nhận phải idempotent.
+    article: art-ddd-aggregates-domain-events
+
+  - id: qz-solid-clean-46
+    type: single
+    subtopic: "DDD"
+    level: expert
+    tags: [bounded-context, ubiquitous-language, model-boundary]
+    question: |
+      Vì sao từ "Customer" có thể có nghĩa và mô hình khác nhau trong hai bounded context (Bán hàng và Giao hàng)?
+    options:
+      - "Vì tên bị gõ sai"
+      - "Mỗi bounded context có mô hình và ngôn ngữ chung riêng; cùng một từ có thể mang thuộc tính và hành vi khác nhau, nên không ép dùng một mô hình thống nhất toàn công ty"
+      - "Vì database khác nhau là bắt buộc"
+      - "Vì chỉ có một mô hình đúng cho mọi nơi"
+    answer: [B]
+    explanation: |
+      Bounded context là ranh giới trong đó một mô hình và ngôn ngữ có nghĩa nhất quán. Ở Bán hàng, Customer có hạn mức tín dụng, lịch sử mua; ở Giao hàng chỉ cần địa chỉ và số liên lạc. Cố ép một lớp `Customer` toàn cục tạo ra "God model" chứa thuộc tính của mọi bên và ghép chặt các đội.
+    article: art-ddd-strategic-design
+
+  - id: qz-solid-clean-47
+    type: multiple
+    subtopic: "DDD"
+    level: expert
+    tags: [context-map, acl, shared-kernel, customer-supplier]
+    question: |
+      Về các mẫu quan hệ trong context map, phát biểu nào sau đây là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Shared Kernel chia sẻ một phần mô hình dùng chung giữa hai context, đòi hỏi phối hợp khi thay đổi"
+      - "Anti-Corruption Layer dịch mô hình của hệ thống bên ngoài để bảo vệ mô hình domain của mình"
+      - "Customer–Supplier: bên upstream cung cấp, bên downstream có tiếng nói trong việc lên kế hoạch"
+      - "Conformist nghĩa là downstream ép upstream đổi mô hình theo ý mình"
+    answer: [A, B, C]
+    explanation: |
+      **Conformist** là ngược lại: downstream chấp nhận nguyên mô hình upstream vì không có quyền yêu cầu thay đổi. ACL phù hợp khi tích hợp hệ thống legacy hoặc bên thứ ba có mô hình xấu; Shared Kernel chỉ nên nhỏ và có chủ sở hữu chung; Customer–Supplier cần thoả thuận lịch và hợp đồng giữa hai đội.
+    article: art-ddd-strategic-design
+
+  - id: qz-solid-clean-48
+    type: single
+    subtopic: "DDD"
+    level: expert
+    tags: [strangler-fig, migration, microservices]
+    question: |
+      Strangler Fig dùng để tách monolith thành microservices theo cách nào?
+    options:
+      - "Xoá monolith ngay rồi mới viết service mới"
+      - "Viết lại toàn bộ hệ thống rồi chuyển đổi một lần (big bang)"
+      - "Đặt một lớp điều hướng (facade hoặc API gateway) trước monolith, chuyển dần từng chức năng sang service mới và chuyển traffic từng bước cho tới khi phần cũ không còn được dùng"
+      - "Sao chép monolith ra nhiều bản"
+    answer: [C]
+    explanation: |
+      Tên gọi lấy từ cây đa bóp nghẹt: phần mới mọc dần quanh phần cũ. Mỗi bước nhỏ, có thể quay lại, hệ thống luôn chạy được, và rủi ro phân tán theo thời gian, ngược lại với viết lại big bang vốn hay thất bại. Thường bắt đầu từ bounded context ít phụ thuộc và có giá trị rõ.
+    article: art-ddd-strategic-design
+
+  - id: qz-solid-clean-49
+    type: multiple
+    subtopic: "DDD"
+    level: expert
+    tags: [microservices, bounded-context, saga, database-per-service]
+    question: |
+      Khi tách monolith thành microservices theo bounded context, phát biểu nào sau đây là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Giao dịch phân tán thường được thay bằng saga và nhất quán cuối cùng (eventual consistency)"
+      - "Càng chia nhỏ thành nhiều service nhỏ (nano-service) càng tốt"
+      - "Mỗi service nên sở hữu dữ liệu của mình thay vì chia sẻ chung một database"
+      - "Nên chia theo bounded context nghiệp vụ hơn là theo tầng kỹ thuật (UI, service, DB)"
+    answer: [A, C, D]
+    explanation: |
+      Chia theo tầng kỹ thuật tạo ra phụ thuộc chéo mọi chức năng; chia theo bounded context giữ nghiệp vụ gắn kết trong một service. Chia sẻ database làm mất tính tự chủ (đổi schema phải phối hợp). Chia quá vụn tăng chi phí mạng, vận hành và độ phức tạp; kích thước hợp lý theo ranh giới nghiệp vụ và đội phụ trách.
+    article: art-ddd-strategic-design
+
+  - id: qz-solid-clean-50
+    type: multiple
+    subtopic: "DDD"
+    level: expert
+    tags: [distributed-monolith, anti-pattern, coupling]
+    question: |
+      Dấu hiệu nào cho thấy hệ thống đang là "distributed monolith"? (Chọn tất cả đáp án đúng)
+    options:
+      - "Mỗi service có thể triển khai độc lập bất cứ lúc nào"
+      - "Các service chia sẻ chung một database và đọc ghi bảng của nhau"
+      - "Nhiều service phải được deploy đồng thời mới chạy đúng"
+      - "Request đi qua chuỗi dài các lời gọi đồng bộ giữa nhiều service, một service chậm kéo cả chuỗi"
+    answer: [B, C, D]
+    explanation: |
+      Distributed monolith có mọi chi phí của hệ phân tán (mạng, vận hành, lỗi từng phần) mà không có lợi ích (độc lập triển khai, scale). Nguyên nhân thường là ranh giới sai (chia theo tầng, không theo bounded context), chia sẻ dữ liệu và ghép nối đồng bộ chặt. Khả năng deploy độc lập thì ngược lại là dấu hiệu lành mạnh.
+    article: art-ddd-strategic-design

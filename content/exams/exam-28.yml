@@ -1,0 +1,654 @@
+id: exam-28
+title: "Đề thi tổng hợp số 28"
+description: "50 câu trắc nghiệm trộn nhiều chủ đề, gồm 5 câu chọn nhiều đáp án và 5 câu kiến thức nền tảng bắt buộc."
+questions:
+  - id: ex28-01
+    topic: system-design
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao thiết kế hệ thống đặt xe cần chỉ mục không gian cập nhật liên tục cho vị trí tài xế?"
+    options:
+      - "Để lưu lịch sử chuyến đi"
+      - "Vì database quan hệ không lưu toạ độ"
+      - "Vị trí thay đổi vài giây một lần; cần tìm tài xế gần nhất với độ trễ thấp"
+      - "Để tính giá cước cố định"
+    answer: [C]
+    explanation: "Dùng geohash/quadtree/H3 trong bộ nhớ, cập nhật qua stream."
+  - id: ex28-02
+    topic: security
+    level: basic
+    type: single
+    must_know: false
+    question: "Phần mềm diệt virus và cập nhật hệ điều hành giúp gì?"
+    options:
+      - "Vá lỗ hổng đã biết và phát hiện mã độc phổ biến"
+      - "Tăng tốc Internet"
+      - "Tăng dung lượng ổ cứng"
+      - "Thay thế mật khẩu"
+    answer: [A]
+    explanation: "Phần lớn tấn công khai thác lỗ hổng đã có bản vá."
+  - id: ex28-03
+    topic: spring
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Cần hai DataSource cho hai database khác nhau trong Spring Boot. Điều quan trọng cần làm?"
+    options:
+      - "Khai báo hai bean DataSource riêng, đánh dấu một bean `@Primary` và cấu hình EntityManager/TransactionManager tương ứng"
+      - "Không thể dùng hai database"
+      - "Dùng `@Lazy` cho mọi repository"
+      - "Chỉ cần thêm URL thứ hai vào `application.yml`"
+    answer: [A]
+    explanation: "Tự cấu hình Boot chỉ tạo một DataSource mặc định."
+  - id: ex28-04
+    topic: kafka
+    level: basic
+    type: single
+    must_know: false
+    question: "Producer cần biết gì để kết nối Kafka?"
+    options:
+      - "Địa chỉ của mọi consumer"
+      - "Danh sách bootstrap servers"
+      - "Mật khẩu ZooKeeper"
+      - "Số offset hiện tại"
+    answer: [B]
+    explanation: "Từ bootstrap, client lấy metadata toàn cụm."
+  - id: ex28-05
+    topic: system-design
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các thành phần của một hệ thống rate limiter phân tán."
+    options:
+      - "Bộ đếm cục bộ riêng từng instance không đồng bộ là đủ chính xác"
+      - "Gửi email mỗi khi có request"
+      - "Bộ lưu trữ bộ đếm dùng chung (Redis)"
+      - "Thuật toán như token bucket hoặc sliding window"
+    answer: [C, D]
+    explanation: "Cần quyết định hành vi khi Redis lỗi (fail-open hoặc fail-closed)."
+  - id: ex28-06
+    topic: aws
+    level: basic
+    type: single
+    must_know: true
+    question: "Amazon EC2 cung cấp gì?"
+    options:
+      - "Máy chủ ảo có thể chọn cấu hình CPU, RAM theo nhu cầu"
+      - "Hàng đợi tin nhắn"
+      - "DNS"
+      - "Lưu trữ đối tượng"
+    answer: [A]
+    explanation: "Trả tiền theo thời gian chạy hoặc đặt trước để giảm giá."
+  - id: ex28-07
+    topic: kafka
+    level: advanced
+    type: single
+    must_know: false
+    question: "Topic có nhiều consumer group, một nhóm rất chậm. Nhóm chậm có ảnh hưởng nhóm khác không?"
+    options:
+      - "Có, mọi nhóm phải chờ nhóm chậm nhất"
+      - "Có, producer bị chặn"
+      - "Kafka xoá nhóm chậm"
+      - "Không trực tiếp, mỗi nhóm có offset riêng; chỉ ảnh hưởng nếu đọc dữ liệu cũ làm tăng tải đĩa broker"
+    answer: [D]
+    explanation: "Đọc dữ liệu cũ không nằm trong page cache gây đọc đĩa."
+  - id: ex28-08
+    topic: aws
+    level: intermediate
+    type: single
+    must_know: false
+    question: "AMI là gì?"
+    options:
+      - "Một vùng mạng"
+      - "Một chính sách IAM"
+      - "Một loại ổ đĩa"
+      - "Ảnh mẫu (image) chứa hệ điều hành và phần mềm để khởi tạo EC2"
+    answer: [D]
+    explanation: "Tạo AMI riêng giúp khởi động instance đã cài sẵn."
+  - id: ex28-09
+    topic: java
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Ngoại lệ `ConcurrentModificationException` thường xảy ra khi nào?"
+    options:
+      - "Gọi `size()` trên list rỗng"
+      - "Hai luồng đọc cùng lúc"
+      - "Sửa cấu trúc collection trong khi đang duyệt bằng for-each"
+      - "Ép kiểu sai"
+    answer: [C]
+    explanation: "Có thể xảy ra ngay cả với một luồng."
+  - id: ex28-10
+    topic: devops
+    level: basic
+    type: single
+    must_know: true
+    question: "`docker logs <container>` dùng để làm gì?"
+    options:
+      - "Xem output stdout/stderr của container"
+      - "Mở cổng"
+      - "Tạo image"
+      - "Xoá container"
+    answer: [A]
+    explanation: "Thêm `-f` để theo dõi liên tục."
+  - id: ex28-11
+    topic: redis
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Redis Bitmap (`SETBIT`, `BITCOUNT`) phù hợp cho việc gì?"
+    options:
+      - "Đánh dấu điểm danh hằng ngày của hàng triệu người dùng với bộ nhớ rất nhỏ"
+      - "Sắp xếp theo điểm"
+      - "Lưu bài viết dài"
+      - "Lưu ảnh"
+    answer: [A]
+    explanation: "Mỗi người dùng một bit theo id."
+  - id: ex28-12
+    topic: system-design
+    level: basic
+    type: single
+    must_know: false
+    question: "Vì sao cần giới hạn kích thước request upload trên máy chủ?"
+    options:
+      - "Vì HTTP cấm file lớn"
+      - "Để tăng tốc tải"
+      - "Tránh cạn bộ nhớ, ổ đĩa và bị tấn công từ chối dịch vụ"
+      - "Để nén file"
+    answer: [C]
+    explanation: "Đặt giới hạn ở reverse proxy và ứng dụng."
+  - id: ex28-13
+    topic: ai
+    level: basic
+    type: single
+    must_know: true
+    question: "Context window của LLM giới hạn điều gì?"
+    options:
+      - "Tổng số token (đầu vào và đầu ra) mô hình xử lý được trong một lần gọi"
+      - "Số lần gọi mỗi ngày"
+      - "Kích thước file mô hình"
+      - "Số người dùng đồng thời"
+    answer: [A]
+    explanation: "Vượt giới hạn phải cắt bớt, tóm tắt hoặc truy hồi chọn lọc."
+  - id: ex28-14
+    topic: security
+    level: expert
+    type: single
+    must_know: false
+    question: "OAuth2 \"authorization code\" bị đánh cắp từ URL chuyển hướng. Cơ chế nào làm nó vô dụng với kẻ tấn công?"
+    options:
+      - "HSTS"
+      - "CORS"
+      - "PKCE: đổi code cần `code_verifier` chỉ client hợp lệ biết"
+      - "SameSite cookie"
+    answer: [C]
+    explanation: "PKCE nay được khuyến nghị cho cả client bí mật."
+  - id: ex28-15
+    topic: elasticsearch
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Đồng bộ dữ liệu từ PostgreSQL sang Elasticsearch đáng tin cậy bằng cách nào?"
+    options:
+      - "Copy file thủ công mỗi tuần"
+      - "Ứng dụng ghi hai nơi không kiểm soát"
+      - "Elasticsearch tự đọc PostgreSQL"
+      - "CDC (Debezium → Kafka → sink) hoặc outbox, có thể reindex lại khi cần"
+    answer: [D]
+    explanation: "Dual-write dễ lệch dữ liệu khi một bên lỗi."
+  - id: ex28-16
+    topic: redis
+    level: basic
+    type: single
+    must_know: false
+    question: "`MSET` khác `SET` thế nào?"
+    options:
+      - "`MSET` đặt nhiều cặp khoá-giá trị trong một lệnh"
+      - "`MSET` đặt giá trị với TTL"
+      - "`MSET` chỉ dùng cho hash"
+      - "`MSET` xoá khoá"
+    answer: [A]
+    explanation: "Giảm round-trip; nguyên tử cho toàn bộ cặp."
+  - id: ex28-17
+    topic: design-pattern
+    level: advanced
+    type: single
+    must_know: false
+    question: "\"Backend for Frontend\" (BFF) là mẫu gì?"
+    options:
+      - "Một database cho frontend"
+      - "Một CDN"
+      - "Mỗi loại client (web, mobile) có lớp backend riêng tổng hợp và định dạng dữ liệu phù hợp"
+      - "Một thư viện UI"
+    answer: [C]
+    explanation: "Giảm số request của client và tách nhu cầu khác nhau."
+  - id: ex28-18
+    topic: security
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các biện pháp chống XSS."
+    options:
+      - "Escape đầu ra theo ngữ cảnh (HTML, thuộc tính, JavaScript)"
+      - "Chỉ kiểm tra ở JavaScript phía client"
+      - "Đặt Content-Security-Policy chặt chẽ"
+      - "Lưu mật khẩu bằng bcrypt"
+    answer: [A, C]
+    explanation: "Sanitize HTML do người dùng nhập bằng thư viện như DOMPurify."
+  - id: ex28-19
+    topic: ai
+    level: advanced
+    type: single
+    must_know: false
+    question: "Agent truy cập API nội bộ nên dùng thông tin xác thực nào?"
+    options:
+      - "Mật khẩu cá nhân của nhà phát triển"
+      - "Token admin chung cho mọi agent"
+      - "Không cần xác thực"
+      - "Danh tính riêng có quyền tối thiểu và có thể kiểm toán, không dùng token quản trị chung"
+    answer: [D]
+    explanation: "Ghi log mọi hành động agent thực hiện."
+  - id: ex28-20
+    topic: kafka
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên đặt `client.id` có ý nghĩa cho producer và consumer?"
+    options:
+      - "Bắt buộc để kết nối"
+      - "Dễ theo dõi metrics, log và quota theo từng ứng dụng"
+      - "Để tăng partition"
+      - "Để mã hoá dữ liệu"
+    answer: [B]
+    explanation: "Broker hiển thị `client.id` trong log và chỉ số."
+  - id: ex28-21
+    topic: system-design
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Thiết kế API cho client di động mạng yếu. Kỹ thuật hữu ích?"
+    options:
+      - "Bỏ HTTPS để nhanh hơn"
+      - "Dùng polling mỗi 100 ms"
+      - "Phản hồi gọn, phân trang, nén gzip và cho phép retry an toàn (idempotent)"
+      - "Gửi toàn bộ dữ liệu một lần"
+    answer: [C]
+    explanation: "Có thể hỗ trợ đồng bộ ngoại tuyến và cập nhật tăng dần."
+  - id: ex28-22
+    topic: spring
+    level: basic
+    type: single
+    must_know: false
+    question: "`@Configuration` đánh dấu lớp làm gì?"
+    options:
+      - "Lớp chứa entity"
+      - "Lớp chứa test"
+      - "Lớp chứa định nghĩa bean bằng các phương thức `@Bean`"
+      - "Lớp controller"
+    answer: [C]
+    explanation: "Lớp `@Configuration` được proxy để các lời gọi `@Bean` trả cùng singleton."
+  - id: ex28-23
+    topic: java
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao `record` không thay thế hoàn toàn JPA entity?"
+    options:
+      - "Record chậm hơn"
+      - "Record không dùng được annotation"
+      - "Entity cần khả biến, constructor không tham số và proxy lazy; record là bất biến và `final`"
+      - "Record không có getter"
+    answer: [C]
+    explanation: "Record hợp với DTO, projection và value object."
+  - id: ex28-24
+    topic: kafka
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao nên dùng idempotent consumer với bảng \"processed_events\" khi không thể dùng transaction Kafka?"
+    options:
+      - "Ghi id sự kiện đã xử lý cùng giao dịch nghiệp vụ, bỏ qua sự kiện trùng khi nhận lại"
+      - "Để tăng tốc consumer"
+      - "Để không cần commit offset"
+      - "Để Kafka tự xoá trùng"
+    answer: [A]
+    explanation: "Unique constraint trên event id làm chốt chặn."
+  - id: ex28-25
+    topic: devops
+    level: advanced
+    type: single
+    must_know: false
+    question: "Tại sao cần \"readiness gate\" trước khi chuyển traffic sang phiên bản mới?"
+    options:
+      - "Đảm bảo phiên bản mới đã khởi động xong và kết nối được phụ thuộc trước khi nhận request"
+      - "Để chậm triển khai"
+      - "Để xoá phiên bản cũ ngay"
+      - "Để tiết kiệm CPU"
+    answer: [A]
+    explanation: "Tránh lỗi 5xx trong lúc ứng dụng còn khởi động."
+  - id: ex28-26
+    topic: design-pattern
+    level: basic
+    type: single
+    must_know: true
+    question: "Mẫu Facade thường được dùng khi nào?"
+    options:
+      - "Muốn hoàn tác thao tác"
+      - "Muốn cung cấp một điểm vào đơn giản cho nhiều lớp phức tạp bên trong"
+      - "Muốn sao chép đối tượng"
+      - "Muốn duyệt tập hợp"
+    answer: [B]
+    explanation: "Ví dụ `OrderFacade.placeOrder()` gọi kho, thanh toán, vận chuyển."
+  - id: ex28-27
+    topic: java
+    level: advanced
+    type: single
+    must_know: false
+    question: "`Thread.interrupt()` thực sự làm gì?"
+    options:
+      - "Giải phóng mọi khoá của luồng"
+      - "Dừng luồng ngay lập tức"
+      - "Đặt cờ ngắt; phương thức chặn như `sleep`, `wait` sẽ ném `InterruptedException`"
+      - "Huỷ toàn bộ tiến trình JVM"
+    answer: [C]
+    explanation: "Mã phải hợp tác: kiểm tra cờ và không nuốt `InterruptedException`."
+  - id: ex28-28
+    topic: java
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các phát biểu đúng về `enum` trong Java."
+    options:
+      - "Có thể cài interface"
+      - "Có thể có trường, constructor và phương thức"
+      - "Tạo thể hiện mới bằng `new` được"
+      - "Có thể kế thừa một lớp khác bằng `extends`"
+    answer: [A, B]
+    explanation: "Enum ngầm kế thừa `java.lang.Enum`; constructor luôn private."
+  - id: ex28-29
+    topic: solid-clean
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao use case nên trả kết quả qua đối tượng output riêng thay vì entity?"
+    options:
+      - "Vì Spring yêu cầu"
+      - "Vì entity không trả về được"
+      - "Tránh lộ chi tiết domain cho tầng ngoài và giữ hợp đồng ổn định"
+      - "Để tăng tốc"
+    answer: [C]
+    explanation: "Presenter/adapter chuyển output sang định dạng API."
+  - id: ex28-30
+    topic: aws
+    level: advanced
+    type: single
+    must_know: false
+    question: "Cần chạy một luồng công việc nhiều bước có retry, rẽ nhánh và chờ người duyệt trên AWS. Dịch vụ phù hợp?"
+    options:
+      - "AWS Step Functions"
+      - "S3 Event"
+      - "Amazon SQS đơn thuần"
+      - "Route 53"
+    answer: [A]
+    explanation: "Step Functions mô tả máy trạng thái, tích hợp Lambda và nhiều dịch vụ."
+  - id: ex28-31
+    topic: java
+    level: basic
+    type: single
+    must_know: false
+    question: "Package trong Java dùng để làm gì?"
+    options:
+      - "Khai báo biến toàn cục"
+      - "Nhóm các lớp liên quan và tránh trùng tên"
+      - "Nén file `.class`"
+      - "Tăng tốc chạy chương trình"
+    answer: [B]
+    explanation: "Tên package thường theo tên miền đảo ngược như `com.example.order`."
+  - id: ex28-32
+    topic: ai
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên phiên bản hoá (version) prompt trong mã nguồn?"
+    options:
+      - "Để prompt ngắn hơn"
+      - "Vì nhà cung cấp yêu cầu"
+      - "Theo dõi thay đổi, so sánh kết quả eval và quay lại khi chất lượng giảm"
+      - "Để mã hoá prompt"
+    answer: [C]
+    explanation: "Prompt là một phần logic sản phẩm, cần quản lý như mã."
+  - id: ex28-33
+    topic: database
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`ROLLBACK TO SAVEPOINT sp1` làm gì?"
+    options:
+      - "Huỷ các thay đổi sau savepoint `sp1` nhưng giữ giao dịch tiếp tục"
+      - "Commit tới `sp1`"
+      - "Xoá savepoint duy nhất"
+      - "Huỷ toàn bộ giao dịch"
+    answer: [A]
+    explanation: "Hữu ích để xử lý lỗi cục bộ trong giao dịch dài."
+  - id: ex28-34
+    topic: design-pattern
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Lớp `Logger` dùng chung toàn ứng dụng được tạo qua `Logger.getInstance()`. Rủi ro khi tự cài Singleton?"
+    options:
+      - "Không có rủi ro"
+      - "Tạo quá nhiều đối tượng"
+      - "Trạng thái toàn cục, khó test và cần xử lý đồng thời khi khởi tạo"
+      - "Không thể gọi phương thức"
+    answer: [C]
+    explanation: "Trong Spring, để container quản lý bean singleton thay vì tự cài."
+  - id: ex28-35
+    topic: database
+    level: basic
+    type: single
+    must_know: false
+    question: "Database quan hệ khác NoSQL document chủ yếu ở điểm nào?"
+    options:
+      - "Quan hệ không hỗ trợ giao dịch"
+      - "NoSQL không lưu được dữ liệu"
+      - "Quan hệ dùng bảng có schema cố định và join; document lưu tài liệu JSON linh hoạt"
+      - "Document database luôn nhanh hơn"
+    answer: [C]
+    explanation: "Chọn theo mô hình dữ liệu và yêu cầu nhất quán."
+  - id: ex28-36
+    topic: redis
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các chiến lược chống cache breakdown (khoá nóng hết hạn)."
+    options:
+      - "Không đặt hết hạn cứng, làm mới bất đồng bộ trước khi hết hạn"
+      - "Xoá khoá nóng mỗi giây"
+      - "Đặt TTL bằng 0"
+      - "Mutex: chỉ một request nạp lại, các request khác chờ hoặc dùng giá trị cũ"
+    answer: [A, D]
+    explanation: "Logical expiration giữ dữ liệu cũ trong lúc làm mới."
+  - id: ex28-37
+    topic: spring
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao `@Transactional` trên interface có thể không hoạt động như mong đợi khi dùng proxy CGLIB?"
+    options:
+      - "Interface không có phương thức"
+      - "Spring bỏ qua mọi annotation"
+      - "CGLIB cấm giao dịch"
+      - "Annotation trên interface không được kế thừa sang lớp khi proxy theo lớp; nên đặt trên lớp cài đặt"
+    answer: [D]
+    explanation: "Tài liệu Spring khuyến nghị đặt `@Transactional` ở lớp cụ thể."
+  - id: ex28-38
+    topic: devops
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên dùng biến môi trường thay vì cứng cấu hình trong image?"
+    options:
+      - "Để tăng bảo mật tuyệt đối"
+      - "Để image lớn hơn"
+      - "Vì Docker cấm file cấu hình"
+      - "Một image chạy được ở nhiều môi trường với cấu hình khác nhau"
+    answer: [D]
+    explanation: "Nguyên tắc 12-factor: tách cấu hình khỏi mã."
+  - id: ex28-39
+    topic: database
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các nguyên nhân khiến connection pool cạn kết nối."
+    options:
+      - "Giao dịch hoặc kết nối không được đóng (rò rỉ)"
+      - "Pool đặt kích thước quá lớn so với database"
+      - "Truy vấn chậm giữ kết nối lâu"
+      - "Dùng prepared statement"
+    answer: [A, C]
+    explanation: "HikariCP có `leakDetectionThreshold` để phát hiện rò rỉ."
+  - id: ex28-40
+    topic: redis
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao nên tách Redis dùng làm cache và Redis dùng làm hàng đợi/khoá thành hai instance?"
+    options:
+      - "Vì một instance chỉ chứa một kiểu dữ liệu"
+      - "Chính sách eviction và persistence khác nhau; cache có thể bị loại bỏ dữ liệu còn hàng đợi thì không được"
+      - "Để dùng hai cổng"
+      - "Để tiết kiệm RAM"
+    answer: [B]
+    explanation: "Cache dùng `allkeys-lru`; hàng đợi cần `noeviction` và AOF."
+  - id: ex28-41
+    topic: security
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên giới hạn kích thước và độ sâu của JSON đầu vào?"
+    options:
+      - "Vì JSON không hỗ trợ lồng"
+      - "Để tiết kiệm băng thông client"
+      - "Để JSON đẹp hơn"
+      - "Ngăn tấn công làm cạn tài nguyên khi phân tích dữ liệu lồng sâu hoặc rất lớn"
+    answer: [D]
+    explanation: "Jackson có `StreamReadConstraints` giới hạn độ sâu và độ dài."
+  - id: ex28-42
+    topic: elasticsearch
+    level: advanced
+    type: single
+    must_know: false
+    question: "`nested` query khác truy vấn trên trường `object` thường thế nào?"
+    options:
+      - "`nested` nhanh hơn trong mọi trường hợp"
+      - "Hai cách giống nhau"
+      - "`object` hỗ trợ khớp chính xác hơn"
+      - "`nested` giữ quan hệ giữa các trường trong cùng phần tử mảng, tránh khớp chéo"
+    answer: [D]
+    explanation: "Mảng object bị làm phẳng nên `color=red` và `size=L` có thể khớp từ hai phần tử khác nhau."
+  - id: ex28-43
+    topic: solid-clean
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Lớp con ghi đè phương thức và ném `UnsupportedOperationException` vì \"không áp dụng\". Dấu hiệu gì?"
+    options:
+      - "Áp dụng tốt DRY"
+      - "Mã sạch"
+      - "Áp dụng tốt Open/Closed"
+      - "Vi phạm Liskov Substitution, cây kế thừa không phù hợp"
+    answer: [D]
+    explanation: "Xem lại thiết kế: tách interface hoặc dùng composition."
+  - id: ex28-44
+    topic: database
+    level: expert
+    type: single
+    must_know: false
+    question: "Sharding database theo `tenant_id` gặp tenant quá lớn. Cách xử lý?"
+    options:
+      - "Tăng chỉ mục"
+      - "Gộp mọi shard lại"
+      - "Xoá dữ liệu tenant"
+      - "Tách tenant lớn ra shard riêng hoặc chia tiếp theo khoá phụ"
+    answer: [D]
+    explanation: "Phân phối dữ liệu theo khoá cần tính tới độ lệch (skew)."
+  - id: ex28-45
+    topic: database
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên dùng prepared statement với tham số thay vì nối chuỗi SQL?"
+    options:
+      - "Chống SQL injection và cho phép database tái sử dụng kế hoạch"
+      - "Để không cần chỉ mục"
+      - "Vì nối chuỗi không chạy được"
+      - "Để câu lệnh ngắn hơn"
+    answer: [A]
+    explanation: "JPA/JDBC dùng tham số `?` hoặc `:name`."
+  - id: ex28-46
+    topic: elasticsearch
+    level: basic
+    type: single
+    must_know: true
+    question: "Elasticsearch phù hợp nhất để làm gì trong một ứng dụng thương mại điện tử?"
+    options:
+      - "Tìm kiếm sản phẩm theo từ khoá, lọc và gợi ý"
+      - "Xử lý thanh toán"
+      - "Lưu đơn hàng làm nguồn dữ liệu chính duy nhất"
+      - "Gửi email"
+    answer: [A]
+    explanation: "Dữ liệu gốc nên ở database; Elasticsearch là chỉ mục tìm kiếm."
+  - id: ex28-47
+    topic: ai
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao vector search thuần có thể bỏ lỡ tài liệu chứa đúng mã lỗi \"ERR-4031\"?"
+    options:
+      - "Vì mã lỗi quá dài"
+      - "Vì embedding phân biệt hoa thường"
+      - "Embedding nắm ý nghĩa chung nhưng kém với chuỗi hiếm, mã định danh chính xác"
+      - "Vì vector store xoá số"
+    answer: [C]
+    explanation: "Kết hợp tìm kiếm từ khoá (BM25) để bắt khớp chính xác."
+  - id: ex28-48
+    topic: spring
+    level: advanced
+    type: single
+    must_know: false
+    question: "Gọi `repository.findById` trong vòng lặp 1.000 id. Cách tối ưu?"
+    options:
+      - "`findAllById(ids)` một lần"
+      - "Thêm `@Async` cho mỗi lần gọi"
+      - "Dùng `@Transactional(readOnly=false)`"
+      - "Tăng pool kết nối"
+    answer: [A]
+    explanation: "Một truy vấn `IN` thay cho 1.000 round-trip."
+  - id: ex28-49
+    topic: solid-clean
+    level: basic
+    type: single
+    must_know: false
+    question: "Mã trùng lặp ở nhiều nơi gây vấn đề gì?"
+    options:
+      - "Tăng bảo mật"
+      - "Sửa một chỗ dễ quên sửa chỗ khác, tạo lỗi không nhất quán"
+      - "Không có vấn đề"
+      - "Chạy chậm hơn"
+    answer: [B]
+    explanation: "Rút trùng lặp về một hàm hoặc lớp dùng chung."
+  - id: ex28-50
+    topic: spring
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`@RequestMapping(\"/api/v1\")` trên lớp controller có tác dụng gì?"
+    options:
+      - "Bật phiên bản hoá tự động"
+      - "Thêm tiền tố đường dẫn cho mọi phương thức trong lớp"
+      - "Chỉ ánh xạ phương thức đầu tiên"
+      - "Đổi cổng máy chủ"
+    answer: [B]
+    explanation: "Phương thức `@GetMapping(\"/users\")` sẽ thành `/api/v1/users`."

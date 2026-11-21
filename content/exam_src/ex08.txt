@@ -1,0 +1,47 @@
+spring|basic|s|1|Spring Boot giúp điều gì so với Spring thuần?|Tự cấu hình và khởi chạy nhanh với starter|Loại bỏ Java|Thay thế database|Chỉ dành cho web tĩnh|Opinionated defaults và nhúng sẵn server.
+redis|basic|s|1|Redis thường được dùng nhiều nhất làm gì?|Cache và lưu trữ dữ liệu tạm tốc độ cao|Biên dịch mã|Dựng giao diện|Gửi email|Trường hợp phổ biến là cache và bộ đếm.
+java|intermediate|s|0|`ArrayList` khác `LinkedList` ở điểm mạnh nào?|`ArrayList` truy cập theo chỉ số nhanh|`LinkedList` truy cập chỉ số nhanh|Cả hai chèn giữa O(1) luôn|`ArrayList` không resize|ArrayList dựa trên mảng nên random access O(1).
+java|intermediate|s|0|Từ khoá `transient` dùng để làm gì?|Loại trường khỏi tuần tự hoá|Khoá luồng|Đánh dấu hằng|Tạo luồng|Trường không được serialize.
+java|advanced|s|0|Phân biệt `wait()` và `sleep()`?|`wait()` nhả monitor và chờ thông báo|`sleep()` nhả monitor|Giống nhau|`wait()` không cần khoá|`wait` phải gọi trong khối synchronized.
+java|advanced|s|0|Tại sao `HashMap` không an toàn luồng?|Cấu trúc nội bộ có thể hỏng khi ghi đồng thời|Quá nhanh|Dùng static|Không dùng mảng|Dùng `ConcurrentHashMap` thay thế.
+java|advanced|m2|0|Chọn các phát biểu đúng về JIT compiler.|Biên dịch mã nóng thành mã máy lúc chạy|Có thể inline phương thức nhỏ|Biên dịch toàn bộ chương trình trước khi chạy|Loại bỏ nhu cầu GC|HotSpot tối ưu theo hồ sơ chạy thực tế.
+spring|intermediate|s|0|`@ControllerAdvice` khác `@RestControllerAdvice` thế nào?|Phiên bản Rest tự thêm `@ResponseBody`|Giống hệt|Rest dùng cho tệp|ControllerAdvice không xử lý lỗi|Rest trả JSON trực tiếp.
+spring|intermediate|s|0|DTO dùng để làm gì giữa các tầng?|Truyền dữ liệu không lộ entity nội bộ|Lưu DB|Cấu hình|Bảo mật|Tách mô hình API khỏi mô hình persistence.
+spring|advanced|s|0|Vì sao nên tránh trả entity JPA trực tiếp từ controller?|Lộ cấu trúc nội bộ, lazy loading và vòng tham chiếu|Quá nhanh|Bắt buộc|Không thể|Dùng DTO hoặc projection.
+spring|advanced|s|0|Transactional outbox trong Spring giải quyết gì?|Phát sự kiện nhất quán với thay đổi DB|Tăng tốc UI|Mã hoá|Nén|Ghi bảng outbox cùng transaction.
+database|basic|s|0|`NULL` trong SQL nghĩa là gì?|Giá trị không xác định hoặc vắng mặt|Số 0|Chuỗi rỗng|Giá trị false|So sánh với NULL dùng `IS NULL`.
+database|intermediate|s|0|Thứ tự chạy logic của `WHERE` và `HAVING`?|`WHERE` lọc dòng trước khi gom nhóm|`HAVING` chạy trước|Cùng lúc|Không khác|HAVING lọc sau tổng hợp.
+database|advanced|s|0|Index hash khác B-Tree thế nào?|Chỉ phù hợp so sánh bằng, không hỗ trợ khoảng|Hỗ trợ khoảng|Luôn tốt hơn|Không dùng được|Hash lookup trực tiếp.
+database|advanced|s|0|Vì sao cần vacuum trong PostgreSQL?|Dọn các phiên bản dòng chết do MVCC|Tăng RAM|Mã hoá|Tạo index|Tránh phình bảng.
+database|advanced|m2|0|Chọn các dấu hiệu truy vấn cần tối ưu.|Quét toàn bảng trên bảng lớn|Sắp xếp trên đĩa do thiếu index|Dùng khoá chính để tìm một dòng|Trả về một dòng|Các dấu hiệu qua `EXPLAIN`.
+redis|intermediate|s|0|`LPUSH` và `RPOP` kết hợp tạo ra cấu trúc nào?|Hàng đợi|Ngăn xếp luôn|Cây|Đồ thị|Thêm đầu, lấy cuối là FIFO.
+redis|advanced|s|0|Eviction `noeviction` làm gì khi đầy?|Từ chối lệnh ghi mới|Xoá ngẫu nhiên|Xoá cũ nhất|Tăng bộ nhớ|Trả lỗi OOM.
+redis|advanced|s|0|Pipeline trong Redis giúp gì?|Gộp nhiều lệnh một lần gửi giảm round trip|Đảm bảo nguyên tử|Mã hoá|Sao lưu|Khác với transaction.
+kafka|basic|s|0|Topic là gì?|Kênh logic chứa các message cùng loại|Một broker|Một consumer|Một tệp|Chia thành partition.
+kafka|intermediate|s|0|Tăng số partition ảnh hưởng gì tới song song?|Cho phép nhiều consumer hơn trong group|Giảm song song|Không ảnh hưởng|Xoá dữ liệu|Giới hạn song song là số partition.
+kafka|advanced|s|0|Idempotent producer chống điều gì?|Message trùng do retry|Mất mạng|Tràn đĩa|Rebalance|Dùng producer ID và số thứ tự.
+kafka|advanced|s|0|Vì sao nên đặt `unclean.leader.election.enable=false`?|Tránh bầu replica lạc hậu gây mất dữ liệu|Tăng tốc|Giảm đĩa|Tắt log|Đổi tính sẵn sàng lấy độ bền.
+security|intermediate|s|0|Session fixation là gì?|Kẻ tấn công ép nạn nhân dùng ID phiên đã biết|Mất phiên|Hết hạn phiên|Mã hoá phiên|Phòng bằng cấp ID mới sau đăng nhập.
+security|advanced|s|0|Vì sao nên dùng thuật toán băm có hệ số chi phí (work factor)?|Làm tấn công vét cạn tốn kém hơn|Tăng tốc đăng nhập|Giảm RAM|Mã hoá|Có thể tăng theo thời gian.
+security|advanced|s|0|IDOR là gì?|Truy cập đối tượng của người khác bằng đổi định danh trong request|Lỗi mạng|Tấn công DDoS|Virus|Cần kiểm tra quyền sở hữu phía server.
+security|advanced|m2|0|Chọn các biện pháp quản lý bí mật (secrets) đúng.|Dùng trình quản lý bí mật chuyên dụng|Xoay vòng khoá định kỳ|Commit khoá vào Git|Chia sẻ qua chat công khai|Tập trung, xoay vòng và không để trong mã.
+system-design|basic|s|0|Failover là gì?|Tự động chuyển sang thành phần dự phòng khi thành phần chính lỗi|Mã hoá dữ liệu|Nén log|Tăng bộ nhớ|Giữ dịch vụ hoạt động khi có sự cố.
+system-design|intermediate|s|0|API Gateway làm những việc nào?|Định tuyến, xác thực, giới hạn tốc độ tại một điểm vào|Lưu DB|Biên dịch|Nén ảnh|Điểm vào thống nhất cho client.
+system-design|advanced|s|0|Two-phase commit có nhược điểm chính gì?|Chặn và phụ thuộc điều phối viên|Quá nhanh|Mất dữ liệu luôn|Không có|Ít dùng trong microservice.
+system-design|advanced|s|0|Tại sao thiết kế API nên có phiên bản?|Thay đổi không phá vỡ client cũ|Giảm dung lượng|Mã hoá|Tăng tốc|Ví dụ `/v1/`.
+design-pattern|basic|s|0|Mẫu nào thuộc nhóm hành vi (behavioral)?|Observer|Singleton|Builder|Adapter|Nhóm hành vi gồm Strategy, Observer, Command...
+design-pattern|intermediate|s|0|Mẫu Memento dùng để làm gì?|Lưu và khôi phục trạng thái đối tượng|Sao chép lớp|Duyệt cây|Tạo họ|Hỗ trợ undo.
+design-pattern|advanced|s|0|Dependency Injection khác Service Locator ở điểm nào?|Phụ thuộc được cung cấp từ ngoài thay vì tự tra cứu|Giống hệt|DI tra cứu toàn cục|Locator dễ test hơn|Service Locator ẩn phụ thuộc.
+solid-clean|basic|s|0|Tên biến tốt nên có đặc điểm nào?|Mô tả rõ mục đích|Ngắn một chữ cái|Viết tắt khó hiểu|Giống tên hàm|Dễ đọc là nguyên tắc Clean Code.
+elasticsearch|intermediate|s|0|`nested` type dùng khi nào?|Cần truy vấn độc lập từng đối tượng trong mảng|Mọi trường|Chỉ số|Chuỗi|Giữ quan hệ giữa các trường của cùng đối tượng.
+elasticsearch|advanced|s|0|Cluster status `yellow` nghĩa là gì?|Primary đủ nhưng thiếu replica|Mất dữ liệu|Mọi thứ tốt|Node tắt|Red là thiếu primary.
+elasticsearch|advanced|s|0|Reindex API dùng để làm gì?|Sao chép dữ liệu sang index mới với mapping khác|Xoá|Nén|Sao lưu|Dùng khi đổi mapping không tương thích.
+aws|intermediate|s|0|CloudWatch dùng để làm gì?|Giám sát metric, log và cảnh báo|Lưu trữ|DNS|Tính toán|Quan sát tài nguyên AWS.
+aws|advanced|s|0|Vì sao dùng NAT Gateway?|Cho phép instance subnet riêng ra internet mà không nhận kết nối vào|Mã hoá|Tăng RAM|Lưu trữ|Chỉ kết nối ra.
+aws|advanced|s|0|Kinesis dùng cho trường hợp nào?|Thu thập và xử lý luồng dữ liệu thời gian thực|Lưu tệp|DNS|Email|Tương tự Kafka trên AWS.
+devops|intermediate|s|0|Immutable infrastructure nghĩa là gì?|Thay thế thay vì sửa tại chỗ máy chủ|Sửa trực tiếp|Không thay đổi gì|Không có phiên bản|Giảm lệch cấu hình.
+devops|advanced|s|0|Chaos engineering nhằm mục đích gì?|Chủ động gây lỗi để kiểm tra khả năng chịu lỗi|Phá hệ thống thật|Giảm chi phí|Tăng tốc|Phát hiện điểm yếu trước sự cố thật.
+ai|intermediate|s|0|System prompt dùng để làm gì?|Đặt vai trò và quy tắc nền cho mô hình|Lưu lịch sử|Mã hoá|Tính phí|Ảnh hưởng toàn bộ hội thoại.
+ai|advanced|s|0|Vì sao cần xác thực đầu ra có cấu trúc của LLM?|Đầu ra có thể sai định dạng nên cần kiểm tra schema|Để tăng tốc|Để nén|Không cần|Dùng JSON schema và thử lại.
+ai|advanced|m2|0|Chọn các thành phần của hệ thống RAG chất lượng.|Chunking hợp lý|Embedding và chỉ mục vector|Bỏ qua việc đánh giá|Không dùng nguồn dữ liệu|Cần đo chất lượng truy xuất và sinh.
+solid-clean|advanced|m2|0|Chọn các lợi ích của việc viết kiểm thử đơn vị tốt.|Phát hiện thoái lui sớm|Giúp tái cấu trúc an toàn|Thay thế hoàn toàn kiểm thử tích hợp|Làm mã chạy nhanh hơn trên production|Test là lưới an toàn nhưng không thay mọi loại kiểm thử.

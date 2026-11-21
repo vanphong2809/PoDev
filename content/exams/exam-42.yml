@@ -1,0 +1,654 @@
+id: exam-42
+title: "Đề thi tổng hợp số 42"
+description: "50 câu trắc nghiệm trộn nhiều chủ đề, gồm 5 câu chọn nhiều đáp án và 5 câu kiến thức nền tảng bắt buộc."
+questions:
+  - id: ex42-01
+    topic: redis
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên tránh đặt cùng TTL chính xác cho hàng triệu khoá tạo cùng lúc?"
+    options:
+      - "Để tiết kiệm bộ nhớ"
+      - "Không có vấn đề"
+      - "Redis không cho phép"
+      - "Chúng hết hạn đồng loạt gây tải đột biến về database và CPU Redis"
+    answer: [D]
+    explanation: "Thêm jitter ngẫu nhiên vào TTL."
+  - id: ex42-02
+    topic: redis
+    level: basic
+    type: single
+    must_know: false
+    question: "Redis Cluster dùng để làm gì?"
+    options:
+      - "Phân mảnh dữ liệu trên nhiều node để mở rộng dung lượng và thông lượng"
+      - "Sao lưu dữ liệu sang đĩa"
+      - "Tăng TTL"
+      - "Mã hoá dữ liệu"
+    answer: [A]
+    explanation: "Mỗi master giữ một phần hash slot."
+  - id: ex42-03
+    topic: kafka
+    level: basic
+    type: single
+    must_know: false
+    question: "Consumer đọc message nhưng chưa commit offset rồi khởi động lại. Điều gì xảy ra?"
+    options:
+      - "Consumer đọc từ cuối"
+      - "Message được đọc lại từ offset đã commit gần nhất"
+      - "Topic bị xoá"
+      - "Message bị mất"
+    answer: [B]
+    explanation: "At-least-once mặc định."
+  - id: ex42-04
+    topic: database
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Bảng có cột `email` unique. Ứng dụng nên xử lý lỗi vi phạm thế nào?"
+    options:
+      - "Bỏ qua lỗi"
+      - "Xoá dòng cũ"
+      - "Trả 500"
+      - "Bắt lỗi vi phạm ràng buộc và trả thông báo \"email đã tồn tại\""
+    answer: [D]
+    explanation: "Ràng buộc database là nguồn sự thật cuối cùng."
+  - id: ex42-05
+    topic: java
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao cần cẩn thận khi tuần tự hoá lambda hoặc inner class?"
+    options:
+      - "Lambda không chạy sau đó"
+      - "Không ảnh hưởng"
+      - "Có thể tuần tự hoá ngầm tham chiếu tới lớp ngoài và dữ liệu không mong muốn"
+      - "Tăng tốc"
+    answer: [C]
+    explanation: "Tránh dựa vào Java serialization cho dữ liệu lâu dài."
+  - id: ex42-06
+    topic: devops
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên dùng `kubectl diff` trước `apply`?"
+    options:
+      - "Để tăng replica"
+      - "Để build image"
+      - "Để xoá tài nguyên"
+      - "Xem trước thay đổi sẽ áp dụng lên cluster"
+    answer: [D]
+    explanation: "Giảm thay đổi bất ngờ."
+  - id: ex42-07
+    topic: redis
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao `OBJECT FREQ` chỉ dùng được với chính sách LFU?"
+    options:
+      - "Bộ đếm tần suất truy cập chỉ được duy trì khi bật chính sách eviction LFU"
+      - "Lệnh không tồn tại"
+      - "Vì chỉ chạy trên replica"
+      - "Vì LRU không lưu khoá"
+    answer: [A]
+    explanation: "Hữu ích để tìm khoá nóng."
+  - id: ex42-08
+    topic: spring
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao nên dùng `TransactionTemplate` thay `@Transactional` trong một số trường hợp?"
+    options:
+      - "Kiểm soát ranh giới giao dịch chính xác trong mã, kể cả trong một phần phương thức"
+      - "Nhanh hơn 10 lần"
+      - "Vì bắt buộc với JPA"
+      - "Vì `@Transactional` không hoạt động"
+    answer: [A]
+    explanation: "Hữu ích khi cần nhiều giao dịch nhỏ trong một phương thức."
+  - id: ex42-09
+    topic: security
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các thông tin nên được giới hạn trong phản hồi API công khai."
+    options:
+      - "Thông tin lỗi nội bộ, stack trace"
+      - "Mã lỗi chuẩn HTTP"
+      - "Dữ liệu mà người dùng được phép xem"
+      - "Trường nhạy cảm như hash mật khẩu, email người khác"
+    answer: [A, D]
+    explanation: "Excessive data exposure nằm trong OWASP API Top 10."
+  - id: ex42-10
+    topic: system-design
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Thiết kế endpoint \"like bài viết\" sao cho bấm hai lần không đếm hai like?"
+    options:
+      - "Tăng bộ đếm mỗi lần bấm"
+      - "Dùng cookie đếm"
+      - "Kiểm tra ở giao diện"
+      - "Lưu cặp (user, post) với unique constraint; thao tác like là idempotent"
+    answer: [D]
+    explanation: "Bộ đếm tổng có thể tính hoặc cập nhật kèm."
+  - id: ex42-11
+    topic: ai
+    level: basic
+    type: single
+    must_know: false
+    question: "Ví dụ nào là ứng dụng phù hợp của LLM?"
+    options:
+      - "Đồng bộ đồng hồ máy chủ"
+      - "Định tuyến gói tin mạng"
+      - "Tóm tắt biên bản cuộc họp"
+      - "Lưu số dư tài khoản ngân hàng"
+    answer: [C]
+    explanation: "LLM mạnh ở xử lý ngôn ngữ tự nhiên."
+  - id: ex42-12
+    topic: kafka
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao đổi số partition thường cần phối hợp với các nhóm consumer?"
+    options:
+      - "Vì xoá dữ liệu"
+      - "Phân bổ lại partition gây rebalance và thay đổi ánh xạ key sang partition"
+      - "Không cần phối hợp"
+      - "Vì topic bị khoá"
+    answer: [B]
+    explanation: "Lên kế hoạch như một thay đổi hợp đồng."
+  - id: ex42-13
+    topic: database
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`NULL = NULL` trong SQL cho kết quả gì?"
+    options:
+      - "TRUE"
+      - "Lỗi"
+      - "Không xác định (UNKNOWN), không phải TRUE"
+      - "FALSE"
+    answer: [C]
+    explanation: "Dùng `IS NULL` hoặc `IS NOT DISTINCT FROM`."
+  - id: ex42-14
+    topic: java
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên tránh dùng `Executors.newFixedThreadPool` mặc định cho hệ thống tải lớn không kiểm soát?"
+    options:
+      - "Không chạy tác vụ"
+      - "Luồng tăng vô hạn"
+      - "Không tạo được luồng"
+      - "Hàng đợi bên trong không giới hạn có thể phình gây hết bộ nhớ"
+    answer: [D]
+    explanation: "Tự cấu hình `ThreadPoolExecutor` với hàng đợi có giới hạn."
+  - id: ex42-15
+    topic: elasticsearch
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao kết quả `match` query có thể chứa document không có đủ mọi từ khoá?"
+    options:
+      - "Do lỗi"
+      - "Do mapping"
+      - "Mặc định toán tử OR: chỉ cần khớp một từ"
+      - "Do replica"
+    answer: [C]
+    explanation: "Dùng `operator: and` khi cần đủ từ."
+  - id: ex42-16
+    topic: elasticsearch
+    level: basic
+    type: single
+    must_know: false
+    question: "`POST /my-index/_doc` với body JSON làm gì?"
+    options:
+      - "Tìm kiếm"
+      - "Xoá index"
+      - "Thêm document mới với id tự sinh"
+      - "Tạo mapping"
+    answer: [C]
+    explanation: "Dùng `PUT /my-index/_doc/{id}` để tự đặt id."
+  - id: ex42-17
+    topic: database
+    level: basic
+    type: single
+    must_know: true
+    question: "Chỉ mục (index) đánh trên cột hay dùng trong điều kiện nào thì hữu ích?"
+    options:
+      - "Cột thường xuất hiện trong `WHERE`, `JOIN`, `ORDER BY`"
+      - "Cột không bao giờ được truy vấn"
+      - "Mọi cột trong bảng"
+      - "Cột chỉ để hiển thị"
+    answer: [A]
+    explanation: "Chỉ mục thừa làm chậm ghi."
+  - id: ex42-18
+    topic: redis
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các lệnh làm việc với Redis Hash."
+    options:
+      - "`ZADD`"
+      - "`HSET`"
+      - "`LPUSH`"
+      - "`HDEL`"
+    answer: [B, D]
+    explanation: "Hash lưu cặp trường-giá trị trong một khoá."
+  - id: ex42-19
+    topic: aws
+    level: basic
+    type: single
+    must_know: false
+    question: "Amazon CloudFront cache nội dung ở đâu?"
+    options:
+      - "Edge location gần người dùng trên toàn cầu"
+      - "Trên máy người dùng bắt buộc"
+      - "Trong Lambda"
+      - "Trong database"
+    answer: [A]
+    explanation: "Giảm độ trễ và tải cho origin."
+  - id: ex42-20
+    topic: java
+    level: basic
+    type: single
+    must_know: true
+    question: "Lớp có thể implements bao nhiêu interface?"
+    options:
+      - "Nhiều interface"
+      - "Chỉ một"
+      - "Không interface nào"
+      - "Tối đa hai"
+    answer: [A]
+    explanation: "Java chỉ cho kế thừa một lớp nhưng nhiều interface."
+  - id: ex42-21
+    topic: design-pattern
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao \"Anemic domain model\" kết hợp \"Transaction Script\" có thể chấp nhận được?"
+    options:
+      - "Luôn là sai"
+      - "Vì DDD cấm"
+      - "Với nghiệp vụ đơn giản, CRUD, cách này dễ hiểu và đủ dùng"
+      - "Vì nhanh hơn mọi cách"
+    answer: [C]
+    explanation: "Chọn mô hình theo độ phức tạp nghiệp vụ."
+  - id: ex42-22
+    topic: system-design
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao chọn \"partition key\" sai trong hệ thống phân tán gây hot partition?"
+    options:
+      - "Partition key không ảnh hưởng"
+      - "Vì partition quá nhiều"
+      - "Phân phối dữ liệu hoặc truy cập lệch dồn vào ít partition"
+      - "Vì replication tắt"
+    answer: [C]
+    explanation: "Ví dụ key theo ngày làm mọi ghi hôm nay vào một partition."
+  - id: ex42-23
+    topic: ai
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các rủi ro khi cho agent duyệt web tự động."
+    options:
+      - "Tải và chạy nội dung không tin cậy"
+      - "Agent đọc văn bản nhanh hơn người"
+      - "Trang web có dữ liệu cập nhật"
+      - "Gặp chỉ dẫn độc hại nhúng trong trang (prompt injection)"
+    answer: [A, D]
+    explanation: "Cô lập trình duyệt và yêu cầu xác nhận thao tác nhạy cảm."
+  - id: ex42-24
+    topic: solid-clean
+    level: intermediate
+    type: single
+    must_know: false
+    question: "\"Middle man\" là code smell gì?"
+    options:
+      - "Lớp quá lớn"
+      - "Lớp chỉ chuyển tiếp hầu hết lời gọi sang lớp khác mà không làm gì thêm"
+      - "Lớp có nhiều comment"
+      - "Lớp thiếu test"
+    answer: [B]
+    explanation: "Có thể gọi trực tiếp lớp thật."
+  - id: ex42-25
+    topic: design-pattern
+    level: basic
+    type: single
+    must_know: false
+    question: "Mẫu Command thường dùng để làm gì trong giao diện người dùng?"
+    options:
+      - "Gắn hành động cho nút, menu và hỗ trợ hoàn tác"
+      - "Lưu ảnh"
+      - "Vẽ giao diện"
+      - "Kết nối mạng"
+    answer: [A]
+    explanation: "Mỗi thao tác là một đối tượng lệnh."
+  - id: ex42-26
+    topic: security
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao cần cơ chế thu hồi khẩn cấp cho token khi phát hiện rò rỉ khoá ký?"
+    options:
+      - "Để tiết kiệm"
+      - "Mọi token ký bằng khoá lộ đều có thể bị giả mạo; phải xoay khoá và vô hiệu token cũ"
+      - "Không cần"
+      - "Token tự hết hạn ngay"
+    answer: [B]
+    explanation: "Chuẩn bị quy trình xoay khoá trước khi cần."
+  - id: ex42-27
+    topic: security
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao không nên tin header `X-Forwarded-For` từ client trực tiếp để rate limit?"
+    options:
+      - "Vì quá dài"
+      - "Header không tồn tại"
+      - "Header luôn đúng"
+      - "Client có thể tự đặt giá trị giả"
+    answer: [D]
+    explanation: "Chỉ tin giá trị do proxy tin cậy của mình thêm vào."
+  - id: ex42-28
+    topic: kafka
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các cách bảo mật cụm Kafka."
+    options:
+      - "Cho mọi client quyền quản trị"
+      - "Xác thực SASL và phân quyền bằng ACL"
+      - "Mã hoá kết nối bằng TLS"
+      - "Mở cổng broker ra Internet không xác thực"
+    answer: [B, C]
+    explanation: "Phân quyền theo topic và consumer group."
+  - id: ex42-29
+    topic: kafka
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao Kafka không phù hợp làm hàng đợi ưu tiên (priority queue)?"
+    options:
+      - "Vì quá chậm"
+      - "Kafka không có partition"
+      - "Message trong partition đọc theo thứ tự offset; không có cơ chế ưu tiên trong một partition"
+      - "Vì không lưu message"
+    answer: [C]
+    explanation: "Có thể dùng topic riêng theo mức ưu tiên."
+  - id: ex42-30
+    topic: design-pattern
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các ví dụ của mẫu Proxy."
+    options:
+      - "`Math.max`"
+      - "Spring AOP proxy cho `@Transactional`"
+      - "`StringBuilder.append`"
+      - "Hibernate lazy loading proxy"
+    answer: [B, D]
+    explanation: "Proxy đứng thay đối tượng thật để thêm kiểm soát."
+  - id: ex42-31
+    topic: devops
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên đặt `topologySpreadConstraints` cho pod quan trọng?"
+    options:
+      - "Để đổi namespace"
+      - "Phân tán pod qua nhiều node/zone để một node hoặc zone lỗi không mất hết bản chạy"
+      - "Để giảm image"
+      - "Để tăng tốc"
+    answer: [B]
+    explanation: "Kết hợp PodDisruptionBudget."
+  - id: ex42-32
+    topic: aws
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Ứng dụng web trên AWS bị dò SQL injection và XSS hàng loạt. Dịch vụ nào chặn ở tầng HTTP trước khi tới ứng dụng?"
+    options:
+      - "AWS Shield Standard"
+      - "AWS WAF với bộ rule được quản lý"
+      - "AWS Config"
+      - "Amazon Inspector"
+    answer: [B]
+    explanation: "Shield chống DDoS; WAF lọc request tầng 7; vẫn cần sửa lỗi trong mã."
+  - id: ex42-33
+    topic: ai
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên lưu cả câu hỏi và tài liệu truy hồi khi ghi log RAG?"
+    options:
+      - "Vì bắt buộc"
+      - "Giúp gỡ lỗi câu trả lời sai: biết mô hình đã thấy ngữ cảnh gì"
+      - "Để mô hình học"
+      - "Để tăng chi phí"
+    answer: [B]
+    explanation: "Cẩn thận dữ liệu cá nhân trong log."
+  - id: ex42-34
+    topic: devops
+    level: basic
+    type: single
+    must_know: false
+    question: "Vì sao nên tự động hoá triển khai (deployment) thay vì làm tay?"
+    options:
+      - "Vì làm tay bị cấm"
+      - "Để tăng chi phí"
+      - "Để không cần test"
+      - "Lặp lại được, ít lỗi thao tác và nhanh"
+    answer: [D]
+    explanation: "Pipeline là tài liệu sống của quy trình."
+  - id: ex42-35
+    topic: database
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao \"SELECT N+1\" khó phát hiện trong môi trường phát triển?"
+    options:
+      - "Vì SQL không chạy trên dev"
+      - "Vì ORM tắt ở dev"
+      - "Dữ liệu dev ít nên chậm không đáng kể; production nhiều dòng mới lộ"
+      - "Không thể xảy ra"
+    answer: [C]
+    explanation: "Bật thống kê số câu SQL mỗi request trong test."
+  - id: ex42-36
+    topic: solid-clean
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao \"modular monolith\" có thể là lựa chọn tốt trước microservice?"
+    options:
+      - "Vì không cần test"
+      - "Có ranh giới module rõ mà không phải trả chi phí vận hành phân tán"
+      - "Không thể tách sau"
+      - "Vì microservice bị cấm"
+    answer: [B]
+    explanation: "Dễ tách dịch vụ khi thật cần."
+  - id: ex42-37
+    topic: solid-clean
+    level: basic
+    type: single
+    must_know: true
+    question: "Liskov Substitution Principle yêu cầu gì?"
+    options:
+      - "Lớp con không được thêm phương thức"
+      - "Lớp cha phải là abstract"
+      - "Không dùng kế thừa"
+      - "Đối tượng lớp con thay được lớp cha mà chương trình vẫn đúng"
+    answer: [D]
+    explanation: "Lớp con không làm yếu hợp đồng của lớp cha."
+  - id: ex42-38
+    topic: java
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Biến `static final int MAX = 10;` thường gọi là gì?"
+    options:
+      - "Tham số"
+      - "Biến cục bộ"
+      - "Biến thể hiện"
+      - "Hằng số"
+    answer: [D]
+    explanation: "Quy ước đặt tên viết hoa với gạch dưới."
+  - id: ex42-39
+    topic: security
+    level: basic
+    type: single
+    must_know: false
+    question: "Vì sao nên dùng mật khẩu khác nhau cho tài khoản email và ngân hàng?"
+    options:
+      - "Vì ngân hàng yêu cầu ký tự đặc biệt"
+      - "Không cần thiết"
+      - "Để dễ nhớ"
+      - "Lộ một mật khẩu không kéo theo tài khoản còn lại"
+    answer: [D]
+    explanation: "Credential stuffing thử mật khẩu lộ trên nhiều dịch vụ."
+  - id: ex42-40
+    topic: aws
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên dùng Parameter Store tier miễn phí cho cấu hình không bí mật và Secrets Manager cho bí mật cần xoay vòng?"
+    options:
+      - "Cân bằng chi phí và tính năng: Secrets Manager có rotation tự động nhưng tính phí theo bí mật"
+      - "Hai dịch vụ giống hệt"
+      - "Secrets Manager miễn phí"
+      - "Parameter Store không lưu chuỗi"
+    answer: [A]
+    explanation: "Parameter Store SecureString cũng mã hoá bằng KMS."
+  - id: ex42-41
+    topic: spring
+    level: basic
+    type: single
+    must_know: true
+    question: "`@Bean` trong lớp `@Configuration` có tác dụng gì?"
+    options:
+      - "Đăng ký đối tượng trả về của phương thức làm bean trong container"
+      - "Ánh xạ URL"
+      - "Bật cache"
+      - "Tạo bảng database"
+    answer: [A]
+    explanation: "Hữu ích để cấu hình thư viện bên ngoài."
+  - id: ex42-42
+    topic: ai
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao nên đo \"độ trễ token đầu tiên\" (time to first token) riêng với tổng độ trễ?"
+    options:
+      - "Không quan trọng"
+      - "Người dùng cảm nhận nhanh khi thấy chữ đầu tiên sớm, kể cả khi câu trả lời dài"
+      - "Vì token đầu tiên luôn sai"
+      - "Vì tổng độ trễ không đo được"
+    answer: [B]
+    explanation: "Prompt dài và tải hệ thống ảnh hưởng TTFT."
+  - id: ex42-43
+    topic: spring
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`@RequestMapping(produces = \"application/json\")` có ý nghĩa gì?"
+    options:
+      - "Endpoint chỉ trả JSON; request có `Accept` không phù hợp nhận 406"
+      - "Đặt cổng"
+      - "Chỉ nhận body JSON"
+      - "Chuyển XML sang JSON"
+    answer: [A]
+    explanation: "`consumes` mới giới hạn kiểu body nhận vào."
+  - id: ex42-44
+    topic: spring
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao test dùng `@SpringBootTest` cho mọi lớp làm bộ test chậm?"
+    options:
+      - "Mỗi cấu hình context khác nhau phải khởi động lại toàn bộ ứng dụng"
+      - "Spring Boot chậm khi chạy"
+      - "JUnit không hỗ trợ"
+      - "Vì test song song"
+    answer: [A]
+    explanation: "Dùng test slice và giữ cấu hình test giống nhau để tái dùng context cache."
+  - id: ex42-45
+    topic: database
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao PostgreSQL cần \"transaction ID wraparound\" protection?"
+    options:
+      - "Để tăng tốc"
+      - "Không tồn tại vấn đề này"
+      - "Vì bảng quá nhỏ"
+      - "ID giao dịch 32 bit quay vòng; nếu không freeze dòng cũ bằng VACUUM, dữ liệu cũ có thể trông như ở tương lai"
+    answer: [D]
+    explanation: "Autovacuum chạy anti-wraparound bắt buộc."
+  - id: ex42-46
+    topic: system-design
+    level: basic
+    type: single
+    must_know: true
+    question: "Vì sao nên đặt máy chủ database ở mạng riêng không công khai?"
+    options:
+      - "Để rẻ hơn"
+      - "Vì database không có IP"
+      - "Để nhanh hơn"
+      - "Giảm bề mặt tấn công, chỉ ứng dụng nội bộ truy cập được"
+    answer: [D]
+    explanation: "Kết hợp tường lửa và xác thực mạnh."
+  - id: ex42-47
+    topic: system-design
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao thiết kế hệ thống chat nhóm lớn thường dùng fan-out on read thay vì ghi vào hộp thư từng thành viên?"
+    options:
+      - "Để mã hoá"
+      - "Nhóm hàng nghìn người: ghi một bản rồi các thành viên đọc theo nhóm rẻ hơn nhân bản mỗi tin"
+      - "Vì không có database"
+      - "Đọc luôn nhanh hơn"
+    answer: [B]
+    explanation: "Nhóm nhỏ có thể fan-out on write."
+  - id: ex42-48
+    topic: java
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`Arrays.sort(int[])` dùng thuật toán gì cho kiểu nguyên thuỷ?"
+    options:
+      - "Bubble sort"
+      - "Merge sort ổn định"
+      - "Heap sort"
+      - "Dual-Pivot Quicksort"
+    answer: [D]
+    explanation: "Mảng đối tượng dùng TimSort (ổn định)."
+  - id: ex42-49
+    topic: spring
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên ghi log với tham số thay vì nối chuỗi trong SLF4J?"
+    options:
+      - "Để mã hoá log"
+      - "Để log ngắn hơn"
+      - "Tránh tạo chuỗi khi mức log tắt và dễ đọc"
+      - "Bắt buộc theo SLF4J"
+    answer: [C]
+    explanation: "`log.info(\"User {} logged in\", id)`."
+  - id: ex42-50
+    topic: elasticsearch
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao ghi dữ liệu với `refresh=true` cho mọi request là thực hành xấu?"
+    options:
+      - "Làm mất dữ liệu"
+      - "Tắt replica"
+      - "Tạo rất nhiều segment nhỏ, giảm thông lượng và tăng merge"
+      - "Không có tác dụng"
+    answer: [C]
+    explanation: "Dùng `wait_for` khi thật cần đọc ngay."

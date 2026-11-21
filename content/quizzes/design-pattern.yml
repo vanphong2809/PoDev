@@ -1,0 +1,861 @@
+topic: design-pattern
+quizzes:
+  # ============================================================ CƠ BẢN (14)
+  - id: qz-design-pattern-01
+    type: single
+    subtopic: "Nhập môn"
+    level: basic
+    tags: [design-pattern, gof, definition]
+    question: |
+      Design pattern (mẫu thiết kế) là gì?
+    options:
+      - "Một thuật toán sắp xếp hoặc tìm kiếm tối ưu"
+      - "Một thư viện có sẵn mà bạn chỉ cần import vào dự án"
+      - "Một giải pháp tổng quát, đã được kiểm chứng cho một vấn đề thiết kế lặp lại trong một ngữ cảnh nhất định"
+      - "Một quy tắc đặt tên biến và class"
+    answer: [C]
+    explanation: |
+      Pattern là **bản mô tả cách giải quyết** một vấn đề thiết kế thường gặp (tên, bối cảnh, lực tác động, cấu trúc, hệ quả), không phải code dùng ngay hay thư viện. Cùng một pattern được cài đặt khác nhau tuỳ ngôn ngữ và bối cảnh. Giá trị lớn nhất là **ngôn ngữ chung** giữa các lập trình viên ("chỗ này dùng Strategy").
+    article: art-design-patterns-introduction
+
+  - id: qz-design-pattern-02
+    type: multiple
+    subtopic: "Nhập môn"
+    level: basic
+    tags: [gof, creational, structural, behavioral]
+    question: |
+      Theo phân loại của GoF, phát biểu nào sau đây đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Mỗi pattern là một thư viện chính thức đi kèm JDK"
+      - "Nhóm Structural liên quan tới cách ghép các lớp và đối tượng thành cấu trúc lớn hơn"
+      - "Nhóm Creational liên quan tới cách tạo đối tượng"
+      - "Nhóm Behavioral liên quan tới cách các đối tượng phối hợp và phân chia trách nhiệm"
+    answer: [B, C, D]
+    explanation: |
+      23 pattern của GoF chia ba nhóm: **Creational** (Singleton, Factory Method, Builder...), **Structural** (Adapter, Decorator, Proxy, Composite...) và **Behavioral** (Strategy, Observer, Command...). Pattern là ý tưởng thiết kế, không phải thư viện; JDK chỉ có một số lớp áp dụng chúng (ví dụ `Iterator`, `Observable` cũ).
+    article: art-design-patterns-introduction
+
+  - id: qz-design-pattern-03
+    type: single
+    subtopic: "Creational"
+    level: basic
+    tags: [singleton, enum, reflection, serialization]
+    question: |
+      Cách cài đặt Singleton nào trong Java an toàn trước cả tấn công reflection lẫn serialization và ngắn gọn nhất?
+    options:
+      - "Dùng `enum` có một phần tử `INSTANCE`"
+      - "Constructor `private` kèm biến `static` khởi tạo lười, không đồng bộ"
+      - "Constructor `public` kèm cờ `initialized`"
+      - "Dùng `new` mỗi lần rồi lưu vào `ThreadLocal`"
+    answer: [A]
+    explanation: |
+      JVM đảm bảo mỗi hằng `enum` chỉ có một instance, đồng thời chặn tạo qua reflection (`newInstance`) và xử lý serialization đúng (không tạo bản sao khi deserialize). Cách lười không đồng bộ không thread-safe, còn constructor `public` thì ai cũng tạo thêm được. Lựa chọn khác: holder idiom (lớp tĩnh lồng) khi cần kế thừa.
+    article: art-singleton-pattern
+
+  - id: qz-design-pattern-04
+    type: single
+    subtopic: "Creational"
+    level: basic
+    tags: [singleton, spring, scope, applicationcontext]
+    question: |
+      Bean singleton của Spring khác với Singleton pattern của GoF ở điểm nào?
+    options:
+      - "Singleton của Spring bắt buộc dùng `enum`"
+      - "Hai khái niệm hoàn toàn giống hệt nhau"
+      - "Singleton của Spring tạo một instance mới cho mỗi request"
+      - "Singleton của Spring là một instance cho **mỗi `ApplicationContext`**, không phải duy nhất trong cả JVM hay ClassLoader, và lớp có thể có constructor `public`"
+    answer: [D]
+    explanation: |
+      GoF Singleton tự lớp đó ép **chỉ có một instance** (constructor private). Bean singleton của Spring chỉ là *scope*: container giữ một instance cho mỗi `ApplicationContext`; nếu có hai context hoặc tạo bằng `new` thì vẫn có nhiều instance. Ưu điểm: dễ test (thay bằng mock), không có trạng thái toàn cục ẩn.
+    article: art-singleton-pattern
+
+  - id: qz-design-pattern-05
+    type: single
+    subtopic: "Creational"
+    level: basic
+    tags: [factory-method, creator, polymorphism]
+    question: |
+      Ý tưởng cốt lõi của Factory Method là gì?
+    options:
+      - "Một lớp duy nhất giữ mọi `static` method tạo mọi loại đối tượng"
+      - "Lớp cha khai báo một phương thức tạo sản phẩm, lớp con quyết định tạo sản phẩm cụ thể nào"
+      - "Sao chép đối tượng có sẵn thay vì tạo mới"
+      - "Dựng đối tượng phức tạp qua nhiều bước liên tiếp"
+    answer: [B]
+    explanation: |
+      Factory Method đẩy việc **chọn lớp cụ thể** xuống lớp con thông qua một phương thức có thể override (`createDocument()`), nên code ở lớp cha chỉ làm việc với interface sản phẩm. Sao chép là Prototype, dựng nhiều bước là Builder; một lớp tập trung nhiều `static` method tạo đối tượng chỉ là "simple factory", không phải pattern GoF.
+    article: art-factory-method-pattern
+
+  - id: qz-design-pattern-06
+    type: single
+    subtopic: "Creational"
+    level: basic
+    tags: [builder, telescoping-constructor, immutability]
+    question: |
+      Vấn đề nào Builder giải quyết tốt nhất?
+    options:
+      - "Cần nhiều giao diện không tương thích cùng làm việc"
+      - "Cần đúng một instance trong toàn ứng dụng"
+      - "Constructor có rất nhiều tham số, nhiều tham số tuỳ chọn khiến phải viết hàng loạt constructor chồng nhau (telescoping constructor)"
+      - "Cần thông báo cho nhiều đối tượng khi trạng thái đổi"
+    answer: [C]
+    explanation: |
+      Với đối tượng có nhiều tham số (đa phần tuỳ chọn), Builder cho gọi từng bước có tên (`.timeout(30).retries(3)`) rồi `build()`, thay cho các constructor dài khó đọc dễ nhầm thứ tự. Builder thường dựng đối tượng **bất biến** và kiểm tra tính hợp lệ một lần trong `build()`.
+    article: art-builder-pattern
+
+  - id: qz-design-pattern-07
+    type: multiple
+    subtopic: "Creational"
+    level: basic
+    tags: [builder, validation, immutable-object]
+    question: |
+      Phát biểu nào sau đây về Builder là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Có thể kiểm tra tính hợp lệ của các trường ngay trong `build()` trước khi tạo đối tượng"
+      - "Builder luôn làm code khó đọc hơn so với constructor 10 tham số"
+      - "Builder bắt buộc phải có thêm lớp Director thì mới đúng pattern"
+      - "Builder cho phép dựng đối tượng bất biến theo từng bước có tên"
+    answer: [A, D]
+    explanation: |
+      Cốt lõi của Builder trong Java hiện đại là *fluent builder*: gom tham số, kiểm tra ràng buộc chéo giữa các trường (ví dụ `from < to`) rồi tạo đối tượng đúng trạng thái. Lớp Director chỉ xuất hiện ở biến thể GoF gốc khi có nhiều "công thức" dựng lặp lại, không bắt buộc. Với nhiều tham số, Builder thường dễ đọc hơn.
+    article: art-builder-pattern
+
+  - id: qz-design-pattern-08
+    type: single
+    subtopic: "Structural"
+    level: basic
+    tags: [adapter, integration, third-party]
+    question: |
+      Hệ thống của bạn dùng interface `PaymentProcessor`, nhưng SDK của cổng thanh toán mới có API khác hẳn và không sửa được. Pattern nào phù hợp?
+    options:
+      - "Adapter: viết lớp bọc SDK và cài đặt `PaymentProcessor`"
+      - "Singleton"
+      - "Observer"
+      - "Memento"
+    answer: [A]
+    explanation: |
+      **Adapter** chuyển giao diện của một lớp có sẵn thành giao diện mà client mong đợi, mà không sửa code của lớp gốc. Đây là cách tích hợp thư viện bên ngoài và cũng là ý tưởng của "adapter" trong kiến trúc Hexagonal (cài đặt một port bằng công nghệ cụ thể).
+    article: art-adapter-pattern
+
+  - id: qz-design-pattern-09
+    type: multiple
+    subtopic: "Structural"
+    level: basic
+    tags: [facade, adapter, comparison]
+    question: |
+      Phát biểu nào sau đây về Facade và Adapter là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Adapter làm cho một giao diện có sẵn khớp với giao diện mà client mong đợi"
+      - "Facade và Adapter luôn có thể thay thế cho nhau vì cùng mục đích"
+      - "Facade đơn giản hoá việc dùng một hệ thống con phức tạp bằng một giao diện gọn"
+      - "Facade bắt buộc ẩn hoàn toàn hệ thống con, client không được gọi trực tiếp"
+    answer: [A, C]
+    explanation: |
+      Facade tạo giao diện **mới, đơn giản** phủ lên nhiều lớp (ví dụ `OrderFacade.placeOrder()` điều phối kho, thanh toán, giao hàng). Adapter **biến đổi** một giao diện cho khớp giao diện đã định sẵn. Facade không cấm client dùng trực tiếp hệ thống con; nó chỉ là lối tắt tiện lợi.
+    article: art-facade-pattern
+
+  - id: qz-design-pattern-10
+    type: single
+    subtopic: "Behavioral"
+    level: basic
+    tags: [observer, publish-subscribe, coupling]
+    question: |
+      Observer giải quyết vấn đề nào?
+    options:
+      - "Lưu và khôi phục trạng thái cũ của đối tượng"
+      - "Tạo ra duy nhất một instance của lớp"
+      - "Chọn thuật toán phù hợp tại thời điểm chạy"
+      - "Thông báo tự động cho nhiều đối tượng quan tâm khi trạng thái của một đối tượng thay đổi, mà không ghép chặt chúng với nhau"
+    answer: [D]
+    explanation: |
+      Subject giữ danh sách observer và gọi chúng khi có thay đổi; subject chỉ biết observer qua interface. Ví dụ: sự kiện giao diện, `ApplicationEventPublisher` của Spring, listener. Lưu trạng thái cũ là Memento; chọn thuật toán là Strategy.
+    article: art-observer-pattern
+
+  - id: qz-design-pattern-11
+    type: multiple
+    subtopic: "Behavioral"
+    level: basic
+    tags: [observer, memory-leak, synchronous-notification]
+    question: |
+      Phát biểu nào sau đây về những bẫy của Observer là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Nếu thông báo chạy đồng bộ, một observer chậm hoặc ném exception sẽ ảnh hưởng subject và các observer sau"
+      - "Quên huỷ đăng ký observer có thể giữ đối tượng trong bộ nhớ và gây rò rỉ (lapsed listener)"
+      - "Subject bắt buộc phải biết lớp cụ thể của từng observer"
+      - "Pattern đảm bảo observer luôn được gọi đúng thứ tự đăng ký"
+    answer: [A, B]
+    explanation: |
+      Subject giữ tham chiếu mạnh tới observer, nên observer không huỷ đăng ký sẽ không được GC. Thông báo mặc định đồng bộ: observer chậm làm chậm cả subject, exception có thể chặn các observer phía sau nếu không bắt. Thứ tự gọi không phải bảo đảm của pattern, và subject chỉ biết observer qua interface.
+    article: art-observer-pattern
+
+  - id: qz-design-pattern-12
+    type: single
+    subtopic: "Behavioral"
+    level: basic
+    tags: [strategy, polymorphism, open-closed]
+    question: |
+      Cần thay chuỗi `if-else` chọn cách tính phí vận chuyển (tiêu chuẩn, hoả tốc, quốc tế) và thêm cách tính mới mà không sửa code cũ. Pattern nào phù hợp nhất?
+    options:
+      - "Singleton"
+      - "Strategy"
+      - "Facade"
+      - "Memento"
+    answer: [B]
+    explanation: |
+      **Strategy** đóng gói mỗi thuật toán sau một interface (`ShippingFeeStrategy`) và cho phép chọn hoặc đổi lúc chạy. Thêm cách tính mới chỉ là thêm một lớp (tuân thủ Open/Closed), thay vì sửa khối `if-else` lớn. Trong Spring, các strategy thường là các bean được inject theo `List` hoặc `Map`.
+    article: art-strategy-pattern
+
+  - id: qz-design-pattern-13
+    type: single
+    subtopic: "Behavioral"
+    level: basic
+    tags: [template-method, inheritance, hollywood-principle]
+    question: |
+      Trong Template Method, thành phần nào cố định thứ tự các bước của thuật toán?
+    options:
+      - "Một đối tượng strategy được truyền vào lúc chạy"
+      - "Mỗi lớp con tự quyết định toàn bộ thứ tự"
+      - "Phương thức template ở lớp cha (thường `final`) gọi các bước, trong đó có các bước lớp con override"
+      - "Một registry lưu danh sách bước"
+    answer: [C]
+    explanation: |
+      Lớp cha định nghĩa **khung thuật toán** trong một method (đặt `final` để lớp con không đổi thứ tự) và để một số bước là `abstract` hoặc hook cho lớp con điền vào. Đây là nguyên tắc Hollywood ("đừng gọi chúng tôi, chúng tôi sẽ gọi bạn"). Khác với Strategy dùng composition, Template Method dùng **kế thừa**.
+    article: art-template-method-pattern
+
+  - id: qz-design-pattern-14
+    type: multiple
+    subtopic: "Nhập môn"
+    level: basic
+    tags: [creational, classification, gof]
+    question: |
+      Những pattern nào sau đây thuộc nhóm **Creational**? (Chọn tất cả đáp án đúng)
+    options:
+      - "Adapter"
+      - "Factory Method"
+      - "Singleton"
+      - "Builder"
+    answer: [B, C, D]
+    explanation: |
+      Creational gồm Singleton, Factory Method, Abstract Factory, Builder và Prototype: chúng quản lý **cách tạo đối tượng**. Adapter thuộc nhóm Structural (ghép nối giao diện).
+    article: art-design-patterns-introduction
+
+  # ====================================================== TRUNG CẤP (16)
+  - id: qz-design-pattern-15
+    type: single
+    subtopic: "Structural"
+    level: intermediate
+    tags: [decorator, java-io, composition]
+    question: |
+      Ví dụ nào sau đây trong JDK minh hoạ rõ nhất pattern Decorator?
+    code:
+      language: java
+      text: |
+        BufferedReader reader = new BufferedReader(
+            new InputStreamReader(
+                new FileInputStream("data.txt")));
+    options:
+      - "Các lớp I/O bọc lẫn nhau, mỗi lớp cùng interface/abstract với lớp được bọc và thêm một hành vi (đệm, giải mã ký tự)"
+      - "Singleton"
+      - "Prototype"
+      - "Interpreter"
+    answer: [A]
+    explanation: |
+      Mỗi lớp trong chuỗi vừa **là** một `Reader`/`InputStream` vừa **chứa** một đối tượng cùng kiểu, nên có thể xếp chồng tuỳ ý để thêm hành vi (buffer, nén, mã hoá) lúc chạy mà không phải tạo lớp con cho mọi tổ hợp. Đây là lý do Decorator được xem là lựa chọn thay thế kế thừa linh hoạt hơn.
+    article: art-decorator-pattern
+
+  - id: qz-design-pattern-16
+    type: multiple
+    subtopic: "Structural"
+    level: intermediate
+    tags: [decorator, composition, wrapping]
+    question: |
+      Phát biểu nào sau đây về Decorator là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Có thể xếp chồng nhiều decorator lên cùng một đối tượng"
+      - "Decorator có cùng interface với đối tượng được bọc"
+      - "Thêm hành vi cho từng đối tượng lúc chạy bằng composition"
+      - "Mỗi đối tượng chỉ được bọc bởi tối đa một decorator"
+    answer: [A, B, C]
+    explanation: |
+      Nhờ cùng interface, client không phân biệt được đối tượng gốc hay đã bọc, và có thể lồng nhiều lớp (`new Logging(new Caching(new Real()))`). Đánh đổi: nhiều lớp nhỏ, thứ tự bọc ảnh hưởng hành vi, và khó debug khi chuỗi dài.
+    article: art-decorator-pattern
+
+  - id: qz-design-pattern-17
+    type: single
+    subtopic: "Structural"
+    level: intermediate
+    tags: [proxy, decorator, access-control]
+    question: |
+      Proxy và Decorator có cấu trúc rất giống nhau (đều bọc một đối tượng cùng interface). Điểm khác biệt chính là gì?
+    options:
+      - "Proxy không bao giờ dùng interface"
+      - "Ý đồ: Proxy kiểm soát việc truy cập tới đối tượng (lazy loading, bảo vệ, từ xa, cache), còn Decorator thêm trách nhiệm mới cho đối tượng"
+      - "Decorator chỉ dùng được trong Spring"
+      - "Proxy luôn tạo bằng reflection còn Decorator thì không"
+    answer: [B]
+    explanation: |
+      Cấu trúc gần như trùng nhau, nên phân biệt bằng **mục đích**. Proxy quyết định *khi nào và có được* truy cập đối tượng thật (virtual proxy tải lười, protection proxy kiểm tra quyền, remote proxy gọi từ xa). Decorator thêm tính năng (log, nén, định dạng). Spring AOP và JDK dynamic proxy là các cách tạo proxy.
+    article: art-proxy-pattern
+
+  - id: qz-design-pattern-18
+    type: single
+    subtopic: "Structural"
+    level: intermediate
+    tags: [composite, tree-structure, uniformity]
+    question: |
+      Giỏ hàng chứa sản phẩm lẻ và combo; combo có thể chứa sản phẩm và combo khác. Cần tính tổng giá mà không phân biệt phần tử lẻ hay combo. Pattern nào phù hợp?
+    options:
+      - "Visitor"
+      - "Flyweight"
+      - "Memento"
+      - "Composite"
+    answer: [D]
+    explanation: |
+      **Composite** biểu diễn cấu trúc cây "bộ phận - toàn thể" và cho client xử lý phần tử lá và nút tổ hợp **một cách đồng nhất** qua cùng interface (`getPrice()`). Nút tổ hợp duyệt các con và cộng dồn. Ví dụ khác: hệ thống file (file và thư mục), menu lồng nhau, cây tổ chức.
+    article: art-composite-pattern
+
+  - id: qz-design-pattern-19
+    type: single
+    subtopic: "Behavioral"
+    level: intermediate
+    tags: [command, undo-redo, queue]
+    question: |
+      Ứng dụng cần hỗ trợ hoàn tác (undo/redo) và xếp hàng đợi các thao tác để thực thi sau. Pattern nào phù hợp nhất?
+    options:
+      - "Flyweight"
+      - "Singleton"
+      - "Command"
+      - "Template Method"
+    answer: [C]
+    explanation: |
+      **Command** đóng gói một yêu cầu thành đối tượng (hành động cùng tham số), nên có thể lưu vào lịch sử để undo, xếp hàng, ghi log hoặc thực thi trễ (job queue). Người gọi chỉ cần `execute()` mà không biết chi tiết hành động.
+    article: art-command-pattern
+
+  - id: qz-design-pattern-20
+    type: multiple
+    subtopic: "Behavioral"
+    level: intermediate
+    tags: [chain-of-responsibility, servlet-filter, spring-security]
+    question: |
+      Phát biểu nào sau đây về Chain of Responsibility là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Người gửi phải biết trước handler cụ thể nào sẽ xử lý yêu cầu"
+      - "Mọi yêu cầu chắc chắn luôn được ít nhất một handler xử lý"
+      - "Servlet Filter chain và Spring Security filter chain là ví dụ điển hình"
+      - "Mỗi handler quyết định tự xử lý yêu cầu hoặc chuyển tiếp cho handler kế tiếp"
+    answer: [C, D]
+    explanation: |
+      Chain of Responsibility **tách người gửi khỏi người xử lý**: yêu cầu đi qua chuỗi cho đến khi có handler xử lý (hoặc mọi handler đều góp phần như filter). Vì không có gì đảm bảo yêu cầu được xử lý, cần handler cuối hoặc xử lý mặc định cho trường hợp không ai nhận.
+    article: art-chain-of-responsibility-pattern
+
+  - id: qz-design-pattern-21
+    type: single
+    subtopic: "Behavioral"
+    level: intermediate
+    tags: [state, order-status, polymorphism]
+    question: |
+      Đơn hàng có các trạng thái NEW, PAID, SHIPPED, CANCELLED, mỗi trạng thái cho phép các thao tác khác nhau (hủy, giao, hoàn tiền) và code đang là các `switch` dài lặp ở nhiều nơi. Pattern nào giúp gọn hơn?
+    options:
+      - "State"
+      - "Prototype"
+      - "Bridge"
+      - "Interpreter"
+    answer: [A]
+    explanation: |
+      **State** biến mỗi trạng thái thành một lớp, hành vi của đối tượng được uỷ quyền cho trạng thái hiện tại và trạng thái tự quyết định chuyển sang trạng thái nào. Nhờ vậy loại bỏ các `switch` rải rác, và thêm trạng thái mới chỉ là thêm một lớp. Với máy trạng thái lớn, cân nhắc Spring Statemachine hoặc enum có hành vi.
+    article: art-state-pattern
+
+  - id: qz-design-pattern-22
+    type: multiple
+    subtopic: "Behavioral"
+    level: intermediate
+    tags: [state, strategy, comparison]
+    question: |
+      Phát biểu nào sau đây về State và Strategy là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Cả hai đều dựa trên composition và uỷ quyền cho một đối tượng"
+      - "State và Strategy hoàn toàn đồng nhất, không có khác biệt về ý đồ"
+      - "Với State, việc chuyển trạng thái chủ yếu do chính các trạng thái hoặc đối tượng ngữ cảnh thực hiện"
+      - "Với Strategy, thường chính client chọn thuật toán cần dùng"
+    answer: [A, C, D]
+    explanation: |
+      Cấu trúc gần giống (ngữ cảnh uỷ quyền cho một đối tượng cùng interface) nhưng ý đồ khác nhau: **State** mô tả đối tượng thay đổi hành vi khi trạng thái nội tại đổi, các trạng thái biết nhau và tự chuyển; **Strategy** là các thuật toán hoán đổi độc lập, thường do bên ngoài chọn.
+    article: art-state-pattern
+
+  - id: qz-design-pattern-23
+    type: single
+    subtopic: "Creational"
+    level: intermediate
+    tags: [abstract-factory, product-family, ui-theme]
+    question: |
+      Abstract Factory khác Factory Method ở điểm nào?
+    options:
+      - "Hai pattern hoàn toàn giống nhau"
+      - "Abstract Factory chỉ tạo đúng một đối tượng"
+      - "Factory Method luôn tạo họ đối tượng"
+      - "Abstract Factory tạo cả **họ** đối tượng liên quan, bảo đảm chúng tương thích với nhau; Factory Method tạo một sản phẩm thông qua kế thừa"
+    answer: [D]
+    explanation: |
+      Ví dụ: giao diện theo theme, `DarkThemeFactory` tạo `DarkButton` và `DarkCheckbox`, `LightThemeFactory` tạo bộ Light; client chỉ dùng interface `ThemeFactory` nên không thể trộn nhầm thành phần hai theme. Thường được cài đặt bằng nhiều Factory Method trong một interface.
+    article: art-abstract-factory-pattern
+
+  - id: qz-design-pattern-24
+    type: single
+    subtopic: "Creational"
+    level: intermediate
+    tags: [prototype, clone, shallow-copy]
+    question: |
+      Hạn chế điển hình của `Object.clone()` mặc định khi cài đặt Prototype trong Java là gì?
+    options:
+      - "Luôn sao chép sâu mọi đối tượng liên quan"
+      - "Chỉ sao chép nông (shallow copy): các trường tham chiếu trong bản sao vẫn trỏ cùng các đối tượng với bản gốc"
+      - "Không thể dùng với lớp có trường"
+      - "Luôn gọi constructor của lớp"
+    answer: [B]
+    explanation: |
+      `clone()` mặc định sao chép từng trường: giá trị nguyên thuỷ được chép, nhưng tham chiếu chỉ chép **địa chỉ**, nên sửa một danh sách trong bản sao có thể làm đổi bản gốc. Vì vậy nhiều dự án dùng constructor sao chép hoặc copy factory thay `Cloneable` (vốn có thiết kế gây tranh cãi).
+    article: art-prototype-pattern
+
+  - id: qz-design-pattern-25
+    type: single
+    subtopic: "Structural"
+    level: intermediate
+    tags: [bridge, abstraction, class-explosion]
+    question: |
+      Bạn có các hình (Circle, Square) và các cách vẽ (Vector, Raster); kế thừa theo mọi tổ hợp tạo ra 4 lớp và còn tăng nhanh khi thêm biến thể. Pattern nào giúp tách hai chiều biến thiên này?
+    options:
+      - "Singleton"
+      - "Observer"
+      - "Bridge"
+      - "Chain of Responsibility"
+    answer: [C]
+    explanation: |
+      **Bridge** tách *abstraction* (hình) khỏi *implementation* (cách vẽ) thành hai hệ phân cấp độc lập, nối với nhau bằng composition (`Shape` giữ một `Renderer`). Số lớp thành `M + N` thay vì `M × N`, và hai phía thay đổi độc lập.
+    article: art-bridge-pattern
+
+  - id: qz-design-pattern-26
+    type: single
+    subtopic: "Structural"
+    level: intermediate
+    tags: [flyweight, integer-cache, memory]
+    question: |
+      `Integer.valueOf(100) == Integer.valueOf(100)` cho `true` nhờ cache các giá trị nhỏ. Cơ chế này minh hoạ pattern nào?
+    options:
+      - "Flyweight: chia sẻ các đối tượng bất biến dùng chung để tiết kiệm bộ nhớ"
+      - "Prototype"
+      - "Memento"
+      - "Mediator"
+    answer: [A]
+    explanation: |
+      **Flyweight** dùng chung các đối tượng có trạng thái bên trong (intrinsic) giống nhau thay vì tạo hàng triệu bản. Trong JDK: cache của `Integer` từ -128 đến 127, String pool. Chỉ áp dụng được khi đối tượng bất biến hoặc trạng thái riêng từng ngữ cảnh được truyền từ ngoài vào.
+    article: art-flyweight-pattern
+
+  - id: qz-design-pattern-27
+    type: single
+    subtopic: "Behavioral"
+    level: intermediate
+    tags: [iterator, iterable, encapsulation]
+    question: |
+      Iterator giúp ích gì cho client?
+    options:
+      - "Sao chép toàn bộ tập hợp"
+      - "Duyệt các phần tử của một tập hợp tuần tự mà không cần biết cấu trúc dữ liệu bên trong của nó"
+      - "Đồng bộ hoá truy cập từ nhiều thread"
+      - "Tự động sắp xếp tập hợp"
+    answer: [B]
+    explanation: |
+      Với `Iterable`/`Iterator`, vòng `for-each` chạy giống nhau trên `ArrayList`, `LinkedList`, `TreeSet`... dù cấu trúc bên trong khác hẳn. Iterator còn cho phép nhiều lần duyệt độc lập cùng lúc. Iterator của collection chuẩn là fail-fast, không đồng bộ giữa các thread.
+    article: art-iterator-pattern
+
+  - id: qz-design-pattern-28
+    type: single
+    subtopic: "Behavioral"
+    level: intermediate
+    tags: [mediator, coupling, coordination]
+    question: |
+      Nhiều thành phần giao diện (ô nhập, nút, danh sách) tác động lẫn nhau theo cách chằng chịt. Mediator giải quyết bằng cách nào?
+    options:
+      - "Mỗi thành phần kế thừa tất cả thành phần còn lại"
+      - "Mỗi thành phần tạo bản sao của các thành phần khác"
+      - "Dùng biến toàn cục chung"
+      - "Các thành phần chỉ giao tiếp qua một đối tượng trung gian, thay vì tham chiếu trực tiếp lẫn nhau"
+    answer: [D]
+    explanation: |
+      **Mediator** tập trung logic phối hợp vào một nơi, giảm quan hệ nhiều-nhiều thành một-nhiều, nên các thành phần dễ tái sử dụng. Đổi lại mediator có thể phình thành "God object". Khác Observer ở chỗ mediator điều phối tương tác hai chiều giữa nhiều đồng nghiệp.
+    article: art-mediator-pattern
+
+  - id: qz-design-pattern-29
+    type: single
+    subtopic: "Behavioral"
+    level: intermediate
+    tags: [memento, undo, snapshot]
+    question: |
+      Cần lưu trạng thái của trình soạn thảo để hoàn tác mà không làm lộ các trường private của nó cho bên ngoài. Pattern nào phù hợp?
+    options:
+      - "Adapter"
+      - "Visitor"
+      - "Memento"
+      - "Template Method"
+    answer: [C]
+    explanation: |
+      **Memento** cho đối tượng gốc (originator) tạo ra một "ảnh chụp" trạng thái do chính nó quản lý, caretaker chỉ giữ và trả lại mà không đọc được nội dung. Nhờ vậy khôi phục được trạng thái mà vẫn giữ nguyên tính đóng gói. Thường đi cùng Command khi cài undo.
+    article: art-memento-pattern
+
+  - id: qz-design-pattern-30
+    type: multiple
+    subtopic: "Patterns trong Spring"
+    level: intermediate
+    tags: [spring, factory, template-method, proxy]
+    question: |
+      Cặp ghép "thành phần của Spring - pattern" nào sau đây là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "`@Autowired` - Singleton"
+      - "`BeanFactory`/`ApplicationContext` - Factory"
+      - "`JdbcTemplate` - Template Method (khung cố định, phần thay đổi được truyền qua callback)"
+      - "`@Transactional` (qua proxy AOP) - Proxy"
+    answer: [B, C, D]
+    explanation: |
+      Container là một factory tạo và quản lý bean. `JdbcTemplate` lo mở connection, xử lý exception, đóng tài nguyên, phần SQL và ánh xạ do bạn cung cấp qua callback (biến thể template method dùng composition). `@Transactional` hoạt động nhờ proxy bọc bean. `@Autowired` là cơ chế **dependency injection**, không phải Singleton.
+    article: art-design-patterns-in-spring
+
+  # ========================================================= NÂNG CAO (12)
+  - id: qz-design-pattern-31
+    type: single
+    subtopic: "Behavioral"
+    level: advanced
+    tags: [visitor, double-dispatch, trade-off]
+    question: |
+      Đánh đổi chính của Visitor là gì?
+    options:
+      - "Dễ thêm thao tác mới trên cây đối tượng mà không sửa các lớp phần tử, nhưng thêm một loại phần tử mới buộc phải cập nhật mọi visitor"
+      - "Dễ thêm cả loại phần tử mới lẫn thao tác mới, không tốn công gì"
+      - "Giảm số lượng lớp trong hệ thống"
+      - "Tránh được hoàn toàn việc dùng interface"
+    answer: [A]
+    explanation: |
+      Visitor dùng **double dispatch** (`element.accept(visitor)` rồi `visitor.visit(this)`) để tách thao tác khỏi cấu trúc dữ liệu. Phù hợp khi hệ phân cấp phần tử ít thay đổi nhưng thao tác mới (xuất báo cáo, kiểm tra, tính giá) thêm liên tục. Ngược lại, khi hay thêm loại phần tử thì Visitor trở thành gánh nặng.
+    article: art-visitor-pattern
+
+  - id: qz-design-pattern-32
+    type: single
+    subtopic: "Patterns trong Java hiện đại"
+    level: advanced
+    tags: [sealed, pattern-matching, visitor, java21]
+    question: |
+      Vì sao với Java 21, Visitor thường ít cần thiết hơn cho các hệ phân cấp đóng?
+    options:
+      - "Visitor bị cấm trong Java 21"
+      - "Java 21 đã xoá bỏ khái niệm interface"
+      - "`switch` mới tự động sinh code accept và visit"
+      - "Sealed interface kết hợp `record` và `switch` pattern matching cho phép thêm thao tác mới bằng một `switch`, và trình biên dịch kiểm tra đã phủ hết các kiểu"
+    answer: [D]
+    explanation: |
+      Với `sealed interface Shape permits Circle, Square` và `switch (shape) { case Circle c -> ...; case Square s -> ... }`, thao tác mới là một hàm mới chứa `switch`, không cần `accept`/`visit`; thiếu nhánh sẽ **lỗi biên dịch** vì tập kiểu đã đóng. Visitor vẫn hữu ích khi hệ phân cấp mở hoặc cần double dispatch với nhiều visitor động.
+    article: art-design-patterns-modern-java
+
+  - id: qz-design-pattern-33
+    type: single
+    subtopic: "Behavioral"
+    level: advanced
+    tags: [interpreter, dsl, grammar]
+    question: |
+      Khi nào Interpreter phù hợp?
+    options:
+      - "Khi cần phân tích mọi ngôn ngữ lập trình đầy đủ"
+      - "Ngôn ngữ nhỏ, ngữ pháp đơn giản (biểu thức, quy tắc lọc) có thể biểu diễn bằng cây cú pháp gồm các lớp; ngữ pháp phức tạp nên dùng công cụ sinh parser"
+      - "Khi cần tạo đúng một instance"
+      - "Khi cần duyệt tập hợp"
+    answer: [B]
+    explanation: |
+      Interpreter biểu diễn mỗi quy tắc ngữ pháp bằng một lớp (`And`, `Or`, `Number`...) và đánh giá bằng cách duyệt cây. Với ngữ pháp lớn, số lớp tăng nhanh và hiệu năng kém, lúc đó dùng ANTLR hoặc parser combinator. Ví dụ thực tế: `SpelExpressionParser` của Spring, biểu thức quy tắc giá, bộ lọc tìm kiếm.
+    article: art-interpreter-pattern
+
+  - id: qz-design-pattern-34
+    type: multiple
+    subtopic: "Creational"
+    level: advanced
+    tags: [singleton, anti-pattern, testing, double-checked-locking]
+    question: |
+      Phát biểu nào sau đây về những vấn đề của Singleton là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Singleton giữ trạng thái mutable dùng chung dễ gây race condition và khó test"
+      - "Truy cập qua `Singleton.getInstance()` che giấu phụ thuộc, khiến lớp dùng nó khó nhận ra đang phụ thuộc gì"
+      - "Double-checked locking chỉ đúng khi trường instance là `volatile`"
+      - "Singleton rất dễ thay bằng mock trong unit test"
+    answer: [A, B, C]
+    explanation: |
+      Trạng thái toàn cục chia sẻ làm test phụ thuộc thứ tự và khó cô lập; `getInstance()` là phụ thuộc ẩn, không thấy ở constructor. Double-checked locking cần `volatile` để tránh thấy object khởi tạo dở dang. Giải pháp hiện đại: để container DI quản lý scope singleton và inject qua constructor, giúp thay bằng mock dễ dàng.
+    article: art-singleton-pattern
+
+  - id: qz-design-pattern-35
+    type: multiple
+    subtopic: "Patterns trong Java hiện đại"
+    level: advanced
+    tags: [lambda, record, sealed, functional-interface]
+    question: |
+      Java hiện đại ảnh hưởng thế nào đến việc cài đặt các pattern? (Chọn tất cả đáp án đúng)
+    options:
+      - "Lambda và functional interface thay thế được nhiều Strategy, Command hay callback chỉ có một method"
+      - "Sealed interface cùng `record` và pattern matching có thể thay Visitor cho hệ phân cấp đóng"
+      - "`Optional` là cài đặt chính thức của Singleton"
+      - "`record` giúp cài đặt Value Object ngắn gọn, bất biến"
+    answer: [A, B, D]
+    explanation: |
+      Lambda khiến Strategy/Command dạng một method không cần lớp riêng (`Comparator`, `Runnable`). `record` giảm code mẫu cho đối tượng giá trị (DTO, khoá). Sealed và pattern matching tạo kiểu dữ liệu đại số kiểm tra đầy đủ lúc biên dịch. `Optional` là kiểu biểu diễn "có hoặc không có giá trị", không liên quan Singleton.
+    article: art-design-patterns-modern-java
+
+  - id: qz-design-pattern-36
+    type: single
+    subtopic: "Thiết kế & refactoring"
+    level: advanced
+    tags: [refactoring, conditional, polymorphism, code-smell]
+    question: |
+      Mùi code nào gợi ý nên áp dụng "Replace Conditional with Polymorphism" (dẫn tới Strategy hoặc State)?
+    options:
+      - "Một lớp có quá nhiều comment"
+      - "Một method có đúng hai nhánh `if` đơn giản"
+      - "Chuỗi `if-else` hoặc `switch` dài theo một loại/trạng thái, lặp ở nhiều nơi, và mỗi lần thêm loại mới phải sửa nhiều chỗ"
+      - "Một biến được đặt tên quá ngắn"
+    answer: [C]
+    explanation: |
+      Khi cùng một phép phân nhánh theo "type code" xuất hiện ở nhiều method, thêm loại mới nghĩa là sửa nhiều nơi (vi phạm Open/Closed). Chuyển mỗi nhánh thành một lớp implement chung interface (Strategy nếu là thuật toán, State nếu là trạng thái) đưa phân nhánh về một điểm tạo đối tượng. Hai nhánh đơn giản không đáng để refactor như vậy.
+    article: art-refactoring-to-patterns
+
+  - id: qz-design-pattern-37
+    type: multiple
+    subtopic: "Thiết kế & refactoring"
+    level: advanced
+    tags: [yagni, over-engineering, refactoring, pragmatism]
+    question: |
+      Khi nào không nên áp dụng design pattern? (Chọn tất cả đáp án đúng)
+    options:
+      - "Khi muốn cải thiện hiệu năng tự động"
+      - "Khi một interface chỉ có đúng một cài đặt và chưa có nhu cầu mở rộng rõ ràng"
+      - "Khi dự án càng dùng nhiều pattern càng tốt"
+      - "Khi vấn đề còn đơn giản và pattern chỉ được thêm vào để phòng xa (vi phạm YAGNI), làm tăng độ phức tạp"
+    answer: [B, D]
+    explanation: |
+      Pattern là công cụ cho vấn đề đã xuất hiện (hoặc chắc chắn sẽ xuất hiện), không phải mục tiêu. Thêm tầng gián tiếp mà chưa có điểm biến đổi thật sự là over-engineering: nhiều lớp, khó theo dõi luồng. Cách làm tốt: viết đơn giản trước, refactor tới pattern khi mùi code xuất hiện. Pattern cũng không tự cải thiện hiệu năng.
+    article: art-refactoring-to-patterns
+
+  - id: qz-design-pattern-38
+    type: multiple
+    subtopic: "Structural"
+    level: advanced
+    tags: [adapter, decorator, proxy, comparison]
+    question: |
+      Phát biểu nào sau đây về ba pattern Adapter, Decorator và Proxy là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Adapter đổi giao diện, Decorator giữ giao diện và thêm hành vi, Proxy giữ giao diện và kiểm soát truy cập"
+      - "Decorator và Proxy khác nhau chủ yếu ở ý đồ chứ không ở cấu trúc"
+      - "Cả ba đều dùng một đối tượng bọc ngoài đối tượng khác"
+      - "Adapter luôn giữ nguyên giao diện của đối tượng được bọc"
+    answer: [A, B, C]
+    explanation: |
+      Ba pattern cùng dựa trên "bọc" nhưng khác mục đích: **Adapter** biến giao diện này thành giao diện khác; **Decorator** thêm trách nhiệm; **Proxy** can thiệp việc truy cập (lazy, quyền, cache, từ xa). Vì cấu trúc giống nhau nên khi đọc code hãy hỏi "nó đang làm gì với lời gọi".
+    article: art-proxy-pattern
+
+  - id: qz-design-pattern-39
+    type: single
+    subtopic: "Behavioral"
+    level: advanced
+    tags: [chain-of-responsibility, filter-order, misconfiguration]
+    question: |
+      Rủi ro đặc trưng khi dùng Chain of Responsibility (ví dụ chuỗi filter bảo mật) là gì?
+    options:
+      - "Thứ tự handler quyết định hành vi, và cấu hình thiếu hoặc sai thứ tự có thể khiến yêu cầu không được xử lý hoặc lọt qua bước kiểm tra"
+      - "Không thể thêm handler mới"
+      - "Chỉ chạy được trên một thread"
+      - "Bắt buộc mọi handler phải kế thừa cùng một lớp cụ thể"
+    answer: [A]
+    explanation: |
+      Hành vi của cả chuỗi phụ thuộc thứ tự và việc mỗi handler có gọi tiếp hay không. Ví dụ đặt filter xác thực sau filter ghi nhận dữ liệu, hoặc một handler quên chuyển tiếp, sẽ tạo lỗ hổng hoặc làm yêu cầu "biến mất". Cần test thứ tự, log từng bước và có handler mặc định cho trường hợp không ai xử lý.
+    article: art-chain-of-responsibility-pattern
+
+  - id: qz-design-pattern-40
+    type: single
+    subtopic: "Patterns trong Spring"
+    level: advanced
+    tags: [spring, eventlistener, observer, synchronous]
+    question: |
+      Mặc định, `@EventListener` của Spring xử lý sự kiện được publish bằng `ApplicationEventPublisher` thế nào?
+    options:
+      - "Chỉ chạy trong một JVM khác"
+      - "Luôn bất đồng bộ trong thread pool riêng"
+      - "Chỉ chạy sau khi ứng dụng tắt"
+      - "Đồng bộ, ngay trong thread của nơi publish (và cùng transaction nếu có), nên listener chậm hoặc lỗi ảnh hưởng tới publisher"
+    answer: [D]
+    explanation: |
+      Cơ chế sự kiện của Spring là Observer trong cùng tiến trình và mặc định **đồng bộ**. Muốn bất đồng bộ cần `@Async` (kèm `@EnableAsync`), muốn chỉ chạy sau khi transaction commit cần `@TransactionalEventListener`. Nó không phải message broker: không bền vững, mất khi ứng dụng sập.
+    article: art-design-patterns-in-spring
+
+  - id: qz-design-pattern-41
+    type: single
+    subtopic: "Behavioral"
+    level: advanced
+    tags: [strategy, spring, dependency-injection, map-injection]
+    question: |
+      Trong Spring, cách thuận tiện nhất để gom mọi bean cài đặt interface `PaymentStrategy` và chọn theo tên là gì?
+    options:
+      - "Tạo bằng `new` trong `switch` của một lớp tiện ích"
+      - "Inject `Map<String, PaymentStrategy>`: Spring đưa mọi bean cài đặt interface vào map với khoá là tên bean"
+      - "Dùng `static` map tự đăng ký thủ công"
+      - "Dùng reflection quét classpath bằng tay"
+    answer: [B]
+    explanation: |
+      Spring hỗ trợ inject `List<T>` (theo `@Order`) hoặc `Map<String, T>` (khoá là tên bean) chứa mọi bean kiểu `T`. Thêm chiến lược mới chỉ là thêm một lớp `@Component`, không sửa code chọn: đúng tinh thần Open/Closed. Nên đặt tên bean hoặc cung cấp phương thức `supports()` rõ ràng.
+    article: art-strategy-pattern
+
+  - id: qz-design-pattern-42
+    type: single
+    subtopic: "Behavioral"
+    level: advanced
+    tags: [template-method, strategy, inheritance, composition]
+    question: |
+      Khi nào nên chọn Strategy thay cho Template Method?
+    options:
+      - "Khi chỉ có đúng một cách thực hiện"
+      - "Khi muốn khung thuật toán cố định hoàn toàn và chỉ cần override vài bước bằng lớp con"
+      - "Khi cần đổi thuật toán ngay lúc chạy hoặc muốn tránh phụ thuộc kế thừa (composition over inheritance)"
+      - "Khi cần tạo duy nhất một instance"
+    answer: [C]
+    explanation: |
+      Template Method dựa vào **kế thừa**: biến thể được chọn lúc biên dịch bằng lớp con, bị gắn chặt với lớp cha. Strategy dựa vào **composition**: thuật toán là một đối tượng hoán đổi được lúc chạy, dễ test và tái sử dụng. Template Method vẫn hợp khi khung ổn định và biến thể ít.
+    article: art-template-method-pattern
+
+  # ======================================================= CHUYÊN GIA (8)
+  - id: qz-design-pattern-43
+    type: single
+    subtopic: "Thiết kế & refactoring"
+    level: expert
+    tags: [extensibility, open-closed, plugin, registry]
+    question: |
+      Cần thêm loại báo cáo mới mà không sửa code lõi và không phải nhớ cập nhật danh sách ở nhiều nơi. Thiết kế nào phù hợp?
+    options:
+      - "Interface `ReportGenerator` kèm cơ chế tự đăng ký (Spring inject `List<ReportGenerator>` hoặc `ServiceLoader`) và một registry chọn theo loại"
+      - "Một lớp `ReportService` với `switch` theo tên báo cáo"
+      - "Sao chép lớp báo cáo cũ rồi sửa"
+      - "Hardcode danh sách lớp trong file cấu hình riêng cho từng môi trường"
+    answer: [A]
+    explanation: |
+      Kết hợp **Strategy** (mỗi báo cáo một lớp cài đặt interface) với **registry/Factory** dựng từ danh sách bean tự phát hiện. Thêm báo cáo = thêm một lớp, điểm mở rộng duy nhất là interface. `switch` tập trung vi phạm Open/Closed, và danh sách thủ công dễ lệch khỏi code.
+    article: art-extensible-design-patterns
+
+  - id: qz-design-pattern-44
+    type: single
+    subtopic: "Thiết kế & refactoring"
+    level: expert
+    tags: [over-engineering, patternitis, abstraction, yagni]
+    question: |
+      Dấu hiệu nào cho thấy đang lạm dụng pattern ("patternitis")?
+    options:
+      - "Mỗi lớp có trách nhiệm rõ ràng"
+      - "Code có test đầy đủ"
+      - "Tên lớp mô tả đúng nghiệp vụ"
+      - "Nhiều interface, factory và lớp trung gian chỉ có một cài đặt, không có điểm biến đổi thật, khiến đọc một luồng đơn giản phải nhảy qua nhiều tầng"
+    answer: [D]
+    explanation: |
+      Tầng gián tiếp chỉ có giá trị khi có thứ thay đổi phía sau nó. Nếu `UserServiceFactory` chỉ tạo đúng một `UserServiceImpl` và không có kế hoạch thay, nó chỉ thêm độ phức tạp. Quy tắc: chờ ba lần lặp hoặc một nhu cầu mở rộng thật rồi mới trừu tượng hoá (rule of three), và ưu tiên tên gọi theo nghiệp vụ thay vì tên pattern.
+    article: art-extensible-design-patterns
+
+  - id: qz-design-pattern-45
+    type: multiple
+    subtopic: "Patterns trong Spring"
+    level: expert
+    tags: [spring-aop, proxy, chain-of-responsibility, order]
+    question: |
+      Về cách Spring AOP áp dụng nhiều advice (transaction, cache, bảo mật) cho cùng một method, phát biểu nào sau đây là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Spring AOP dựa trên proxy (Proxy pattern) bọc bean gốc"
+      - "Proxy do Spring tạo luôn chặn được lời gọi `this.method()` trong cùng lớp"
+      - "Các advice được nối thành một chuỗi interceptor, mỗi advice gọi tiếp advice kế rồi mới tới method thật, giống Chain of Responsibility"
+      - "`@Order` quyết định advice nào bọc ngoài, advice nào bên trong"
+    answer: [A, C, D]
+    explanation: |
+      Proxy giữ một danh sách interceptor và gọi tuần tự theo thứ tự (giá trị `@Order` nhỏ chạy ngoài cùng). Hệ quả thứ tự quan trọng: ví dụ bảo mật nên chạy ngoài transaction để không mở transaction cho yêu cầu bị từ chối. Vì dựa trên proxy, lời gọi nội bộ `this.method()` đi vòng qua proxy nên không được áp dụng advice.
+    article: art-design-patterns-in-spring
+
+  - id: qz-design-pattern-46
+    type: single
+    subtopic: "Behavioral"
+    level: expert
+    tags: [command, job-queue, idempotency, retry]
+    question: |
+      Command được serialize vào hàng đợi để thực thi trễ và thử lại khi lỗi. Yêu cầu thiết kế quan trọng nhất cho phần xử lý lệnh là gì?
+    options:
+      - "Lệnh phải giữ tham chiếu tới đối tượng sống trong bộ nhớ của thread gọi"
+      - "Xử lý phải **idempotent**: chạy lại cùng một lệnh nhiều lần cho cùng kết quả, vì hệ thống hàng đợi thường giao ít nhất một lần"
+      - "Lệnh chỉ được chạy đúng một lần theo mặc định mà không cần kiểm tra"
+      - "Lệnh nên chứa toàn bộ entity đã tải lên"
+    answer: [B]
+    explanation: |
+      Hàng đợi (Kafka, SQS, RabbitMQ) thường đảm bảo giao **ít nhất một lần**, nên lệnh có thể đến trùng sau khi retry hoặc rebalance. Dùng khoá idempotency (id lệnh) hoặc phép cập nhật có tính idempotent. Lệnh cũng nên chứa dữ liệu nhỏ, bất biến, serialize được (id, tham số), không phải tham chiếu tới đối tượng sống.
+    article: art-command-pattern
+
+  - id: qz-design-pattern-47
+    type: single
+    subtopic: "Behavioral"
+    level: expert
+    tags: [visitor, expression-problem, extensibility]
+    question: |
+      "Expression problem" mô tả điều gì liên quan tới Visitor và đa hình thông thường?
+    options:
+      - "Cả hai đều khó thêm cả loại lẫn thao tác"
+      - "Cả hai đều dễ thêm cả loại lẫn thao tác"
+      - "Đa hình (method trong lớp) dễ thêm loại mới nhưng khó thêm thao tác mới; Visitor ngược lại: dễ thêm thao tác mới nhưng khó thêm loại mới"
+      - "Visitor luôn nhanh hơn đa hình"
+    answer: [C]
+    explanation: |
+      Đây là đánh đổi cơ bản của thiết kế: tổ chức theo **loại** (OOP thông thường) hay theo **thao tác** (Visitor, `switch` trên kiểu đóng). Chọn theo hướng thay đổi nhiều hơn trong hệ thống của bạn: nếu thường thêm loại thì dùng đa hình, nếu thường thêm thao tác trên tập loại cố định thì dùng Visitor hoặc sealed + pattern matching.
+    article: art-visitor-pattern
+
+  - id: qz-design-pattern-48
+    type: single
+    subtopic: "Creational"
+    level: expert
+    tags: [singleton, classloader, application-server, scope]
+    question: |
+      Một Singleton cài đặt bằng biến `static` bị nạp trong hai ứng dụng web chạy cùng một server (mỗi ứng dụng có ClassLoader riêng). Điều gì xảy ra?
+    options:
+      - "Mỗi ClassLoader nạp bản sao lớp riêng nên mỗi ứng dụng có một instance riêng, và Singleton chỉ duy nhất theo từng ClassLoader, không phải trong toàn JVM"
+      - "Cả hai ứng dụng luôn dùng chung đúng một instance"
+      - "Server từ chối khởi động"
+      - "Instance bị huỷ ngay sau khi tạo"
+    answer: [A]
+    explanation: |
+      Tính duy nhất của `static` gắn với **(lớp, ClassLoader)**. Hai webapp (hay hai plugin) có ClassLoader khác nhau sẽ có hai bản `Singleton.class` và hai instance. Điều này cũng giải thích vì sao Singleton để chia sẻ giữa nhiều module cần đặt ở ClassLoader chung (thư viện của server), và vì sao nên dựa vào scope do container quản lý.
+    article: art-singleton-pattern
+
+  - id: qz-design-pattern-49
+    type: multiple
+    subtopic: "Behavioral"
+    level: expert
+    tags: [mediator, event-bus, observer, decoupling]
+    question: |
+      Khi dùng Mediator hoặc event bus nội bộ để giảm ghép nối giữa các thành phần, phát biểu nào sau đây là đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Mediator tập trung logic phối hợp nên có nguy cơ phình thành một God object"
+      - "Cần chính sách rõ khi một listener ném exception: có ảnh hưởng listener khác và publisher không"
+      - "Observer đảm bảo mặc định thứ tự xử lý và giao dịch xuyên suốt giữa các listener"
+      - "Giảm ghép nối trực tiếp nhưng luồng điều khiển khó theo dõi hơn vì không còn gọi tường minh"
+    answer: [A, B, D]
+    explanation: |
+      Đánh đổi chung của gián tiếp hoá: thành phần tách rời nhau nhưng người đọc code không thấy ai gọi ai (cần log, tên sự kiện rõ, sơ đồ). Mediator dễ gom hết logic về một chỗ. Observer thường **không** đảm bảo thứ tự hay transaction chung giữa listener; phải quy định rõ khi lỗi (nuốt, ghi log, hay làm hỏng publisher).
+    article: art-mediator-pattern
+
+  - id: qz-design-pattern-50
+    type: single
+    subtopic: "Thiết kế & refactoring"
+    level: expert
+    tags: [hexagonal, adapter, port, dependency-inversion]
+    question: |
+      Trong Hexagonal Architecture, adapter đóng vai trò gì?
+    options:
+      - "Chứa toàn bộ logic nghiệp vụ"
+      - "Cài đặt các port (interface do domain định nghĩa) bằng công nghệ cụ thể (JPA, Kafka, REST client), để domain chỉ phụ thuộc vào port chứ không phụ thuộc hạ tầng"
+      - "Thay thế database"
+      - "Chỉ dùng để viết test"
+    answer: [B]
+    explanation: |
+      Port là hợp đồng do domain đặt ra (`OrderRepository`, `PaymentGateway`); adapter ở rìa cài đặt hợp đồng đó bằng JPA, SDK ngoài... Đây là Adapter pattern kết hợp **Dependency Inversion**: hướng phụ thuộc đi từ hạ tầng vào domain. Nhờ vậy đổi công nghệ không động vào nghiệp vụ, và test domain bằng bản giả của port.
+    article: art-extensible-design-patterns

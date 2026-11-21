@@ -1,0 +1,654 @@
+id: exam-25
+title: "Đề thi tổng hợp số 25"
+description: "50 câu trắc nghiệm trộn nhiều chủ đề, gồm 5 câu chọn nhiều đáp án và 5 câu kiến thức nền tảng bắt buộc."
+questions:
+  - id: ex25-01
+    topic: aws
+    level: basic
+    type: single
+    must_know: true
+    question: "Mô hình trách nhiệm chung (shared responsibility) của AWS nghĩa là gì?"
+    options:
+      - "AWS bảo mật hạ tầng đám mây; khách hàng bảo mật những gì họ đặt trên đó (dữ liệu, cấu hình, IAM)"
+      - "Khách hàng tự bảo vệ trung tâm dữ liệu"
+      - "AWS chịu mọi trách nhiệm bảo mật"
+      - "Không ai chịu trách nhiệm"
+    answer: [A]
+    explanation: "Ví dụ bucket S3 để công khai là lỗi cấu hình của khách hàng."
+  - id: ex25-02
+    topic: solid-clean
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên đặt kiểm tra bất biến (invariant) trong constructor của value object?"
+    options:
+      - "Vì Java bắt buộc"
+      - "Để constructor chạy chậm hơn"
+      - "Không thể tồn tại đối tượng không hợp lệ, nơi dùng không phải kiểm tra lại"
+      - "Để dễ serialize"
+    answer: [C]
+    explanation: "Ví dụ `Email` ném lỗi nếu chuỗi sai định dạng."
+  - id: ex25-03
+    topic: redis
+    level: basic
+    type: single
+    must_know: true
+    question: "Vì sao Redis nhanh hơn database đọc từ đĩa?"
+    options:
+      - "Redis dùng SQL tối ưu"
+      - "Redis chạy trên GPU"
+      - "Dữ liệu nằm trong RAM và cấu trúc dữ liệu đơn giản"
+      - "Redis nén mọi dữ liệu"
+    answer: [C]
+    explanation: "Độ trễ thường dưới mili giây."
+  - id: ex25-04
+    topic: security
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các header nên đặt cho cookie phiên đăng nhập."
+    options:
+      - "`HttpOnly`"
+      - "`Domain` rộng nhất có thể cho mọi tên miền con"
+      - "`Secure`"
+      - "Không đặt hạn để sống mãi"
+    answer: [A, C]
+    explanation: "Thêm `SameSite=Lax/Strict` và phạm vi `Path`/`Domain` hẹp."
+  - id: ex25-05
+    topic: elasticsearch
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`_bulk` request thất bại một phần. Ứng dụng nên làm gì?"
+    options:
+      - "Gửi lại toàn bộ lô bất kể kết quả"
+      - "Xoá index"
+      - "Coi như thành công hết"
+      - "Đọc từng mục trong phản hồi, retry các mục lỗi tạm thời"
+    answer: [D]
+    explanation: "Phản hồi bulk có `errors: true` và trạng thái từng item."
+  - id: ex25-06
+    topic: database
+    level: basic
+    type: single
+    must_know: false
+    question: "Mô hình quan hệ một-nhiều (1-n) giữa `customers` và `orders` thường biểu diễn thế nào?"
+    options:
+      - "Bảng `orders` có cột khoá ngoại `customer_id`"
+      - "Bảng `customers` có cột `order_ids` dạng chuỗi"
+      - "Hai bảng gộp làm một"
+      - "Bảng nối riêng là bắt buộc"
+    answer: [A]
+    explanation: "Quan hệ nhiều-nhiều mới cần bảng nối."
+  - id: ex25-07
+    topic: java
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao `hashCode` của `String` được cache bên trong đối tượng?"
+    options:
+      - "Để tiết kiệm bộ nhớ"
+      - "Để băm an toàn mật mã"
+      - "Do yêu cầu của GC"
+      - "`String` bất biến nên băm một lần rồi dùng lại, tăng tốc khoá trong `HashMap`"
+    answer: [D]
+    explanation: "Bất biến cho phép tối ưu này an toàn."
+  - id: ex25-08
+    topic: solid-clean
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các kỹ thuật refactor an toàn có sẵn trong IDE."
+    options:
+      - "Rename"
+      - "Xoá ngẫu nhiên các dòng không hiểu"
+      - "Đổi kiểu dữ liệu mà không chạy test"
+      - "Extract Method"
+    answer: [A, D]
+    explanation: "Refactor nhỏ, có test bảo vệ, commit thường xuyên."
+  - id: ex25-09
+    topic: design-pattern
+    level: basic
+    type: single
+    must_know: false
+    question: "Mẫu Proxy làm gì?"
+    options:
+      - "Lưu trạng thái"
+      - "Chia đối tượng thành cây"
+      - "Đứng thay đối tượng thật để kiểm soát truy cập, trì hoãn tạo hoặc thêm xử lý"
+      - "Tạo bản sao đối tượng"
+    answer: [C]
+    explanation: "Ví dụ proxy bảo vệ, proxy từ xa, proxy ảo."
+  - id: ex25-10
+    topic: spring
+    level: advanced
+    type: single
+    must_know: false
+    question: "`@Transactional(timeout = 5)` có ý nghĩa gì?"
+    options:
+      - "Chờ 5 giây trước khi bắt đầu"
+      - "Cache kết quả 5 giây"
+      - "Giao dịch bị rollback nếu chạy quá 5 giây (khi trình quản lý giao dịch hỗ trợ)"
+      - "Retry 5 lần"
+    answer: [C]
+    explanation: "Giúp ngăn giao dịch treo giữ khoá quá lâu."
+  - id: ex25-11
+    topic: ai
+    level: basic
+    type: single
+    must_know: true
+    question: "Vì sao không nên gửi dữ liệu bí mật của khách hàng vào LLM bên ngoài mà không kiểm soát?"
+    options:
+      - "Dữ liệu có thể bị lưu, ghi log hoặc dùng ngoài mong muốn, vi phạm quyền riêng tư"
+      - "Dữ liệu làm mô hình chậm"
+      - "LLM không đọc được dữ liệu số"
+      - "Vì LLM không hiểu tiếng Việt"
+    answer: [A]
+    explanation: "Che dữ liệu nhạy cảm, dùng hợp đồng xử lý dữ liệu phù hợp."
+  - id: ex25-12
+    topic: spring
+    level: expert
+    type: single
+    must_know: false
+    question: "Trong Spring WebFlux, gọi phương thức JDBC chặn trên event loop gây hậu quả gì?"
+    options:
+      - "Chặn luồng event loop ít ỏi, làm treo xử lý toàn bộ request khác"
+      - "Ném lỗi biên dịch"
+      - "Không ảnh hưởng"
+      - "Tự chuyển sang luồng khác"
+    answer: [A]
+    explanation: "Dùng R2DBC hoặc đẩy lời gọi chặn sang `Schedulers.boundedElastic()`."
+  - id: ex25-13
+    topic: system-design
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao hệ thống log tập trung thường đặt Kafka giữa agent thu log và Elasticsearch?"
+    options:
+      - "Làm bộ đệm khi Elasticsearch chậm hoặc bảo trì, tránh mất log và cho nhiều bên tiêu thụ"
+      - "Để giảm dung lượng log xuống 0"
+      - "Để mã hoá log"
+      - "Vì Elasticsearch không nhận HTTP"
+    answer: [A]
+    explanation: "Tách bên sinh và bên lưu, hỗ trợ phát lại."
+  - id: ex25-14
+    topic: security
+    level: advanced
+    type: single
+    must_know: false
+    question: "Tại sao không nên dùng chế độ ECB khi mã hoá AES?"
+    options:
+      - "Khối giống nhau cho bản mã giống nhau, lộ cấu trúc dữ liệu"
+      - "ECB cần khoá 512 bit"
+      - "ECB quá chậm"
+      - "ECB không giải mã được"
+    answer: [A]
+    explanation: "Dùng AES-GCM có xác thực và IV ngẫu nhiên."
+  - id: ex25-15
+    topic: java
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các phát biểu đúng về `interface` từ Java 9."
+    options:
+      - "Có thể có constructor"
+      - "Có thể có trường thể hiện không `static`"
+      - "Có thể có phương thức `static`"
+      - "Có thể có phương thức `private`"
+    answer: [C, D]
+    explanation: "Trường trong interface luôn là `public static final`."
+  - id: ex25-16
+    topic: database
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao chỉ mục trên cột `email` dùng collation khác với truy vấn có thể không được dùng?"
+    options:
+      - "Collation không ảnh hưởng"
+      - "Vì email quá dài"
+      - "Thứ tự so sánh khác nhau nên planner không thể dùng chỉ mục cho phép so sánh đó"
+      - "Chỉ mục chỉ dùng cho số"
+    answer: [C]
+    explanation: "Ví dụ `LIKE 'abc%'` cần `text_pattern_ops` khi collation không phải C."
+  - id: ex25-17
+    topic: spring
+    level: basic
+    type: single
+    must_know: false
+    question: "Spring Boot Actuator endpoint `/actuator/health` trả thông tin gì?"
+    options:
+      - "Danh sách người dùng"
+      - "Mã nguồn ứng dụng"
+      - "Lịch sử Git"
+      - "Tình trạng sức khoẻ ứng dụng và các phụ thuộc như database"
+    answer: [D]
+    explanation: "Chi tiết hiển thị theo `management.endpoint.health.show-details`."
+  - id: ex25-18
+    topic: aws
+    level: advanced
+    type: single
+    must_know: false
+    question: "Đội muốn chạy Kubernetes được quản lý trên AWS. Dịch vụ nào?"
+    options:
+      - "Amazon Lightsail"
+      - "Amazon ECR"
+      - "AWS Batch"
+      - "Amazon EKS"
+    answer: [D]
+    explanation: "ECR là registry image; EKS quản lý control plane Kubernetes."
+  - id: ex25-19
+    topic: redis
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao không nên dùng Redis làm hàng đợi duy nhất cho việc thanh toán quan trọng mà không cấu hình persistence?"
+    options:
+      - "Redis không có cấu trúc list"
+      - "Redis không hỗ trợ nhiều client"
+      - "Redis chỉ lưu chuỗi"
+      - "Redis khởi động lại có thể mất message trong bộ nhớ"
+    answer: [D]
+    explanation: "Cần AOF, replication, hoặc dùng hàng đợi bền vững như Kafka/SQS."
+  - id: ex25-20
+    topic: solid-clean
+    level: basic
+    type: single
+    must_know: false
+    question: "Một hàm nên có bao nhiêu mức trừu tượng?"
+    options:
+      - "Ít nhất ba mức"
+      - "Không quan trọng"
+      - "Càng nhiều mức càng tốt"
+      - "Một mức trừu tượng nhất quán"
+    answer: [D]
+    explanation: "Trộn chi tiết thấp với logic cao làm hàm khó đọc."
+  - id: ex25-21
+    topic: ai
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao nên tách agent \"đọc dữ liệu không tin cậy\" khỏi agent \"có quyền hành động\"?"
+    options:
+      - "Để tiết kiệm token"
+      - "Vì một agent không đọc được web"
+      - "Giảm nguy cơ chỉ dẫn độc trong dữ liệu điều khiển trực tiếp hành động nguy hiểm"
+      - "Để chạy nhanh hơn"
+    answer: [C]
+    explanation: "Agent đọc chỉ trả kết quả có cấu trúc; agent hành động kiểm tra trước khi làm."
+  - id: ex25-22
+    topic: system-design
+    level: expert
+    type: single
+    must_know: false
+    question: "Thiết kế khoá phân tán an toàn cần \"fencing token\" vì sao?"
+    options:
+      - "Để khoá nhanh hơn"
+      - "Tiến trình giữ khoá đã hết hạn (do GC pause) vẫn có thể ghi; token tăng dần cho phép tài nguyên từ chối ghi cũ"
+      - "Để mã hoá khoá"
+      - "Để không cần TTL"
+    answer: [B]
+    explanation: "Kho lưu trữ chỉ chấp nhận ghi có token lớn hơn token đã thấy."
+  - id: ex25-23
+    topic: devops
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`kubectl scale deployment app --replicas=5` làm gì?"
+    options:
+      - "Tạo 5 namespace"
+      - "Tạo 5 cluster"
+      - "Đặt số pod mong muốn của Deployment thành 5"
+      - "Tăng CPU lên 5 lõi"
+    answer: [C]
+    explanation: "Nếu có HPA, HPA có thể điều chỉnh lại số replica."
+  - id: ex25-24
+    topic: elasticsearch
+    level: basic
+    type: single
+    must_know: true
+    question: "`text` field trong Elasticsearch phù hợp cho dữ liệu nào?"
+    options:
+      - "Mã trạng thái cần lọc chính xác"
+      - "Ngày tháng cần lọc khoảng"
+      - "Số tiền cần cộng tổng"
+      - "Văn bản cần tìm kiếm toàn văn như mô tả sản phẩm"
+    answer: [D]
+    explanation: "Trường text được analyzer tách thành token."
+  - id: ex25-25
+    topic: kafka
+    level: advanced
+    type: single
+    must_know: false
+    question: "Consumer xử lý song song nhiều message của cùng partition bằng thread pool. Rủi ro gì cần lưu ý?"
+    options:
+      - "Topic bị compaction"
+      - "Mất thứ tự và commit offset vượt qua message chưa xử lý xong"
+      - "Broker từ chối kết nối"
+      - "Không rủi ro"
+    answer: [B]
+    explanation: "Chỉ commit offset liên tục đã hoàn tất, hoặc song song theo key."
+  - id: ex25-26
+    topic: ai
+    level: advanced
+    type: single
+    must_know: false
+    question: "Đánh giá \"faithfulness\" trong RAG đo điều gì?"
+    options:
+      - "Độ dài câu trả lời"
+      - "Tốc độ truy hồi"
+      - "Số lượng tài liệu trong kho"
+      - "Câu trả lời có được hỗ trợ bởi ngữ cảnh truy hồi hay không"
+    answer: [D]
+    explanation: "Câu trả lời đúng sự thật nhưng không có trong ngữ cảnh vẫn là thiếu căn cứ."
+  - id: ex25-27
+    topic: redis
+    level: expert
+    type: single
+    must_know: false
+    question: "Redis 6 hỗ trợ đa luồng I/O nghĩa là gì?"
+    options:
+      - "Mọi lệnh chạy song song"
+      - "Đọc ghi socket và phân tích giao thức dùng nhiều luồng, còn thực thi lệnh vẫn đơn luồng"
+      - "Bỏ event loop"
+      - "Mỗi khoá có luồng riêng"
+    answer: [B]
+    explanation: "Giúp tăng thông lượng khi mạng là nút thắt."
+  - id: ex25-28
+    topic: java
+    level: advanced
+    type: single
+    must_know: false
+    question: "Một `ThreadPoolExecutor` có hàng đợi không giới hạn (`LinkedBlockingQueue`). Rủi ro khi tải tăng?"
+    options:
+      - "Tác vụ bị từ chối ngay"
+      - "Hàng đợi phình vô hạn gây hết bộ nhớ và độ trễ rất lớn, `maximumPoolSize` không bao giờ được dùng"
+      - "Không có rủi ro"
+      - "Luồng tăng vô hạn"
+    answer: [B]
+    explanation: "Dùng hàng đợi có giới hạn và chính sách từ chối phù hợp (backpressure)."
+  - id: ex25-29
+    topic: devops
+    level: basic
+    type: single
+    must_know: false
+    question: "Lệnh `git clone` làm gì?"
+    options:
+      - "Tạo nhánh mới"
+      - "Đẩy commit lên"
+      - "Xoá repository"
+      - "Sao chép một repository từ xa về máy cục bộ"
+    answer: [D]
+    explanation: "Bao gồm toàn bộ lịch sử commit."
+  - id: ex25-30
+    topic: system-design
+    level: basic
+    type: single
+    must_know: false
+    question: "Hệ thống \"high availability\" hướng tới điều gì?"
+    options:
+      - "Không cần giám sát"
+      - "Dữ liệu luôn mã hoá"
+      - "Dịch vụ tiếp tục hoạt động khi một số thành phần hỏng"
+      - "Chi phí thấp nhất"
+    answer: [C]
+    explanation: "Đạt được bằng dư thừa, failover tự động và loại bỏ SPOF."
+  - id: ex25-31
+    topic: design-pattern
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Cần thêm thao tác xuất báo cáo cho cây đối tượng tài liệu mà không sửa các lớp node. Mẫu nào?"
+    options:
+      - "Visitor"
+      - "Builder"
+      - "Singleton"
+      - "Adapter"
+    answer: [A]
+    explanation: "Visitor tách thao tác khỏi cấu trúc; đổi lại khó thêm loại node mới."
+  - id: ex25-32
+    topic: kafka
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao nên tránh đặt quá nhiều partition (hàng chục nghìn) trên một cụm nhỏ?"
+    options:
+      - "Producer gửi chậm hơn tuyến tính"
+      - "Tăng file mở, bộ nhớ, thời gian bầu leader và phục hồi khi broker lỗi"
+      - "Partition không thể đọc song song"
+      - "Kafka cấm quá 100 partition"
+    answer: [B]
+    explanation: "KRaft cải thiện khả năng mở rộng metadata nhưng chi phí vẫn có."
+  - id: ex25-33
+    topic: database
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao `SELECT COUNT(*) FROM t WHERE ...` để kiểm tra tồn tại không tối ưu?"
+    options:
+      - "Phải đếm hết dòng khớp, trong khi `EXISTS` dừng ở dòng đầu tiên"
+      - "`COUNT` khoá bảng"
+      - "`EXISTS` không chuẩn SQL"
+      - "`COUNT` không dùng được với `WHERE`"
+    answer: [A]
+    explanation: "Dùng `SELECT EXISTS(SELECT 1 FROM t WHERE ...)`."
+  - id: ex25-34
+    topic: kafka
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Dùng `kafka-console-consumer --from-beginning` để làm gì?"
+    options:
+      - "Đổi retention"
+      - "Xoá topic"
+      - "Tạo partition mới"
+      - "Đọc thử message của topic từ đầu để kiểm tra dữ liệu"
+    answer: [D]
+    explanation: "Công cụ dòng lệnh hữu ích khi gỡ lỗi."
+  - id: ex25-35
+    topic: ai
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Tại sao nên tách prompt thành system prompt (chỉ dẫn cố định) và user message (dữ liệu)?"
+    options:
+      - "Để tăng số token"
+      - "Để mô hình bỏ qua system prompt"
+      - "Vì API bắt buộc tách"
+      - "Rõ ràng vai trò, dễ tái sử dụng, cache và giảm nhầm lẫn chỉ dẫn với dữ liệu"
+    answer: [D]
+    explanation: "Tách bạch còn giúp giảm rủi ro injection."
+  - id: ex25-36
+    topic: database
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các lợi ích của việc dùng migration có phiên bản (Flyway/Liquibase)."
+    options:
+      - "Mọi môi trường có schema giống nhau theo thứ tự thay đổi rõ ràng"
+      - "Tự động tối ưu mọi truy vấn"
+      - "Không cần sao lưu database"
+      - "Thay đổi schema được review cùng mã nguồn"
+    answer: [A, D]
+    explanation: "Lịch sử migration lưu trong bảng metadata."
+  - id: ex25-37
+    topic: spring
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các nguyên nhân phổ biến khiến bean không được Spring tìm thấy (`NoSuchBeanDefinitionException`)."
+    options:
+      - "Lớp có constructor public"
+      - "Thiếu annotation stereotype như `@Service`"
+      - "Bean được khai báo trong `@Configuration`"
+      - "Lớp nằm ngoài package được quét bởi `@ComponentScan`"
+    answer: [B, D]
+    explanation: "Đặt lớp main ở package gốc để quét toàn bộ."
+  - id: ex25-38
+    topic: spring
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Lấy người dùng đang đăng nhập trong controller Spring Security bằng cách nào gọn nhất?"
+    options:
+      - "Gọi database theo IP"
+      - "Tham số `@AuthenticationPrincipal`"
+      - "Đọc cookie thủ công"
+      - "Dùng biến static"
+    answer: [B]
+    explanation: "Hoặc `SecurityContextHolder.getContext().getAuthentication()`."
+  - id: ex25-39
+    topic: security
+    level: basic
+    type: single
+    must_know: false
+    question: "Vì sao cần khoá màn hình máy tính khi rời chỗ?"
+    options:
+      - "Người khác có thể dùng phiên làm việc đang mở để truy cập dữ liệu"
+      - "Để tăng tốc máy"
+      - "Để tiết kiệm pin"
+      - "Để xoá cache"
+    answer: [A]
+    explanation: "Bảo mật vật lý cũng là một lớp phòng thủ."
+  - id: ex25-40
+    topic: aws
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Cần cảnh báo khi CPU của RDS vượt 80% trong 10 phút. Dùng gì?"
+    options:
+      - "S3 lifecycle"
+      - "CloudTrail"
+      - "CloudWatch Alarm gửi thông báo qua SNS"
+      - "IAM policy"
+    answer: [C]
+    explanation: "Alarm theo metric với ngưỡng và số chu kỳ đánh giá."
+  - id: ex25-41
+    topic: devops
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên lưu state của Terraform ở backend từ xa có khoá (ví dụ S3 + DynamoDB)?"
+    options:
+      - "Để Terraform chạy nhanh hơn"
+      - "Để mã hoá mã nguồn"
+      - "Cho nhiều người dùng chung và tránh hai lần apply đồng thời làm hỏng state"
+      - "Vì file cục bộ bị cấm"
+    answer: [C]
+    explanation: "State chứa thông tin nhạy cảm nên cần mã hoá và phân quyền."
+  - id: ex25-42
+    topic: design-pattern
+    level: advanced
+    type: single
+    must_know: false
+    question: "Mẫu \"Strangler Fig\" dùng trong tình huống nào?"
+    options:
+      - "Tạo đối tượng phức tạp"
+      - "Quản lý giao dịch phân tán"
+      - "Chia sẻ đối tượng nhỏ"
+      - "Thay dần hệ thống cũ bằng hệ thống mới, chuyển từng chức năng qua lớp định tuyến"
+    answer: [D]
+    explanation: "Giảm rủi ro so với viết lại toàn bộ một lần."
+  - id: ex25-43
+    topic: system-design
+    level: intermediate
+    type: single
+    must_know: false
+    question: "API công khai bị một khách gửi quá nhiều request làm chậm người khác. Giải pháp?"
+    options:
+      - "Rate limit theo API key hoặc IP và trả 429"
+      - "Chặn toàn bộ IP nước ngoài"
+      - "Tăng gấp đôi máy chủ mỗi lần"
+      - "Tắt API"
+    answer: [A]
+    explanation: "Có thể đặt quota khác nhau theo gói dịch vụ."
+  - id: ex25-44
+    topic: java
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên trả về collection rỗng thay vì `null`?"
+    options:
+      - "Tiết kiệm bộ nhớ hơn mọi trường hợp"
+      - "Vì `null` không hợp lệ trong Java"
+      - "Để chạy nhanh hơn"
+      - "Nơi gọi không phải kiểm tra null, tránh `NullPointerException`"
+    answer: [D]
+    explanation: "Dùng `List.of()` hoặc `Collections.emptyList()`."
+  - id: ex25-45
+    topic: security
+    level: expert
+    type: single
+    must_know: false
+    question: "Ứng dụng kiểm tra quyền rồi mới đọc file, nhưng file bị thay giữa hai bước. Đây là lỗi gì?"
+    options:
+      - "Clickjacking"
+      - "XSS"
+      - "CSRF"
+      - "TOCTOU (time-of-check to time-of-use)"
+    answer: [D]
+    explanation: "Thực hiện kiểm tra và sử dụng nguyên tử, hoặc thao tác trên handle đã mở."
+  - id: ex25-46
+    topic: elasticsearch
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên đặt `number_of_replicas: 0` tạm thời khi nạp dữ liệu ban đầu rất lớn?"
+    options:
+      - "Để dữ liệu an toàn hơn"
+      - "Giảm gấp đôi công việc đánh chỉ mục; bật replica lại sau khi nạp xong"
+      - "Vì replica không nhận ghi"
+      - "Để tăng số shard"
+    answer: [B]
+    explanation: "Rủi ro mất dữ liệu nếu node chết trong lúc nạp, chấp nhận vì có thể nạp lại."
+  - id: ex25-47
+    topic: kafka
+    level: basic
+    type: single
+    must_know: true
+    question: "Kafka đảm bảo thứ tự message ở phạm vi nào?"
+    options:
+      - "Trong toàn bộ topic với nhiều partition"
+      - "Không đảm bảo thứ tự"
+      - "Trong toàn bộ cluster"
+      - "Trong từng partition"
+    answer: [D]
+    explanation: "Cần thứ tự theo thực thể thì dùng key cố định."
+  - id: ex25-48
+    topic: database
+    level: advanced
+    type: single
+    must_know: false
+    question: "Cần thay đổi kiểu cột trên bảng lớn mà không downtime. Chiến lược phổ biến?"
+    options:
+      - "`ALTER COLUMN TYPE` trực tiếp giờ cao điểm"
+      - "Tắt ứng dụng một tuần"
+      - "Xoá bảng và tạo lại"
+      - "Expand-contract: thêm cột mới, ghi song song, backfill theo lô, chuyển đọc, rồi xoá cột cũ"
+    answer: [D]
+    explanation: "Mỗi bước tương thích ngược với phiên bản ứng dụng đang chạy."
+  - id: ex25-49
+    topic: java
+    level: basic
+    type: single
+    must_know: false
+    question: "Từ khoá `new` trong Java dùng để làm gì?"
+    options:
+      - "Kế thừa lớp"
+      - "Khai báo biến nguyên thuỷ"
+      - "Xoá đối tượng"
+      - "Tạo một đối tượng mới trên heap và gọi constructor"
+    answer: [D]
+    explanation: "Bộ nhớ được GC thu hồi khi không còn tham chiếu."
+  - id: ex25-50
+    topic: redis
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Lệnh `SET lock:job1 abc NX EX 60` trả về nil nghĩa là gì?"
+    options:
+      - "Lệnh lỗi cú pháp"
+      - "Redis hết bộ nhớ"
+      - "Khoá vừa được tạo thành công"
+      - "Khoá đã tồn tại, tiến trình khác đang giữ"
+    answer: [D]
+    explanation: "Thành công thì trả `OK`."

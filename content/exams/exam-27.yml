@@ -1,0 +1,654 @@
+id: exam-27
+title: "Đề thi tổng hợp số 27"
+description: "50 câu trắc nghiệm trộn nhiều chủ đề, gồm 5 câu chọn nhiều đáp án và 5 câu kiến thức nền tảng bắt buộc."
+questions:
+  - id: ex27-01
+    topic: kafka
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao nên tách topic theo loại sự kiện thay vì một topic chung cho mọi thứ?"
+    options:
+      - "Để có nhiều broker"
+      - "Cấu hình retention, partition, quyền truy cập và schema riêng phù hợp từng loại"
+      - "Vì consumer chỉ đọc được một topic"
+      - "Kafka giới hạn 1 loại message mỗi topic"
+    answer: [B]
+    explanation: "Nhưng cần giữ thứ tự giữa các sự kiện cùng thực thể thì có thể chung topic."
+  - id: ex27-02
+    topic: spring
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`@PathVariable` và `@RequestParam` cho URL `/products/7?sort=price` lấy được gì?"
+    options:
+      - "`price` từ đường dẫn"
+      - "`7` từ đường dẫn và `price` từ query string"
+      - "`7` từ header"
+      - "Cả hai từ body"
+    answer: [B]
+    explanation: "Path cho định danh tài nguyên, query cho lọc/sắp xếp."
+  - id: ex27-03
+    topic: spring
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các cách khai báo giá trị cấu hình theo môi trường trong Spring Boot."
+    options:
+      - "Sửa trực tiếp file `.class`"
+      - "Biến môi trường như `SPRING_DATASOURCE_URL`"
+      - "File `application-{profile}.yml`"
+      - "Đặt trong annotation `@Entity`"
+    answer: [B, C]
+    explanation: "Thứ tự ưu tiên: tham số dòng lệnh > biến môi trường > file cấu hình."
+  - id: ex27-04
+    topic: devops
+    level: advanced
+    type: single
+    must_know: false
+    question: "Khác biệt giữa \"monitoring\" và \"observability\"?"
+    options:
+      - "Observability chỉ là log"
+      - "Hai từ giống hệt"
+      - "Monitoring theo dõi câu hỏi đã biết trước; observability cho phép hỏi câu mới về hành vi hệ thống từ dữ liệu telemetry"
+      - "Monitoring không dùng metrics"
+    answer: [C]
+    explanation: "Dữ liệu chi tiết, có ngữ cảnh (trace, log có cấu trúc) giúp điều tra sự cố chưa từng gặp."
+  - id: ex27-05
+    topic: security
+    level: basic
+    type: single
+    must_know: true
+    question: "Vì sao nên dùng trình quản lý mật khẩu?"
+    options:
+      - "Tạo và lưu mật khẩu mạnh, khác nhau cho từng dịch vụ"
+      - "Để chia sẻ mật khẩu công khai"
+      - "Để không cần mật khẩu"
+      - "Để tắt xác thực hai yếu tố"
+    answer: [A]
+    explanation: "Chỉ cần nhớ một mật khẩu chủ mạnh và bật MFA."
+  - id: ex27-06
+    topic: solid-clean
+    level: basic
+    type: single
+    must_know: false
+    question: "Tên phương thức tốt nên bắt đầu bằng gì?"
+    options:
+      - "Chữ số"
+      - "Ký tự gạch dưới"
+      - "Danh từ như `total`"
+      - "Động từ mô tả hành động như `calculateTotal`"
+    answer: [D]
+    explanation: "Tên lớp thường là danh từ; phương thức là động từ."
+  - id: ex27-07
+    topic: redis
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Cần lưu 10 bài viết gần nhất của mỗi người dùng. Cấu trúc và lệnh hợp lý?"
+    options:
+      - "HyperLogLog"
+      - "Set với `SADD`"
+      - "List với `LPUSH` rồi `LTRIM 0 9`"
+      - "String nối chuỗi"
+    answer: [C]
+    explanation: "`LTRIM` giữ danh sách đúng kích thước."
+  - id: ex27-08
+    topic: elasticsearch
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các bước xử lý của analyzer `standard`."
+    options:
+      - "Chuyển chữ thường"
+      - "Tách từ theo quy tắc Unicode"
+      - "Sửa lỗi chính tả"
+      - "Bỏ dấu tiếng Việt"
+    answer: [A, B]
+    explanation: "Bỏ dấu cần `asciifolding` hoặc analyzer riêng cho tiếng Việt."
+  - id: ex27-09
+    topic: aws
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Cần lưu log ứng dụng tập trung và tìm kiếm trên AWS mà không tự vận hành. Dịch vụ cơ bản?"
+    options:
+      - "IAM"
+      - "Route 53"
+      - "CloudWatch Logs (kèm Logs Insights)"
+      - "S3 Glacier"
+    answer: [C]
+    explanation: "Có thể đặt retention và metric filter để tạo cảnh báo."
+  - id: ex27-10
+    topic: elasticsearch
+    level: basic
+    type: single
+    must_know: false
+    question: "Lệnh `GET /_cat/indices?v` dùng để làm gì?"
+    options:
+      - "Xoá index"
+      - "Liệt kê các index cùng trạng thái, số document và dung lượng"
+      - "Tạo mapping"
+      - "Tìm kiếm document"
+    answer: [B]
+    explanation: "`_cat` API cho kết quả dạng bảng dễ đọc."
+  - id: ex27-11
+    topic: java
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao `CompletableFuture.supplyAsync` nên truyền executor riêng cho lời gọi HTTP chặn?"
+    options:
+      - "Để tiết kiệm bộ nhớ"
+      - "Tránh chiếm luồng của `ForkJoinPool.commonPool` dùng chung cho các tác vụ CPU"
+      - "Để chạy đồng bộ"
+      - "Vì common pool không tồn tại"
+    answer: [B]
+    explanation: "Tác vụ chặn làm cạn pool chung, ảnh hưởng parallel stream."
+  - id: ex27-12
+    topic: database
+    level: basic
+    type: single
+    must_know: true
+    question: "`DELETE FROM orders` không có `WHERE` sẽ làm gì?"
+    options:
+      - "Báo lỗi cú pháp"
+      - "Xoá toàn bộ dòng trong bảng `orders`"
+      - "Xoá bảng `orders`"
+      - "Chỉ xoá dòng đầu tiên"
+    answer: [B]
+    explanation: "Luôn kiểm tra `WHERE` trước khi chạy lệnh xoá."
+  - id: ex27-13
+    topic: redis
+    level: expert
+    type: single
+    must_know: false
+    question: "Dung lượng bộ nhớ Redis báo dùng nhiều hơn tổng kích thước dữ liệu đáng kể. Nguyên nhân thường gặp?"
+    options:
+      - "Lỗi hiển thị"
+      - "Phân mảnh bộ nhớ (fragmentation) và overhead cấu trúc dữ liệu"
+      - "Redis nén dữ liệu"
+      - "Dữ liệu bị sao chép sang đĩa"
+    answer: [B]
+    explanation: "Xem `mem_fragmentation_ratio`; `activedefrag` giúp giảm phân mảnh."
+  - id: ex27-14
+    topic: spring
+    level: basic
+    type: single
+    must_know: false
+    question: "`@Service` khác `@Component` thế nào?"
+    options:
+      - "Về chức năng giống nhau; `@Service` chỉ thể hiện ý nghĩa tầng nghiệp vụ"
+      - "`@Service` chỉ dùng cho REST"
+      - "`@Service` tự tạo giao dịch"
+      - "`@Service` là singleton còn `@Component` là prototype"
+    answer: [A]
+    explanation: "Cả hai đều được quét và đăng ký thành bean."
+  - id: ex27-15
+    topic: spring
+    level: expert
+    type: single
+    must_know: false
+    question: "Spring Cloud Gateway khác Spring MVC controller làm proxy thủ công ở điểm nào?"
+    options:
+      - "Gateway chỉ chạy trên Tomcat chặn"
+      - "Gateway xây trên mô hình reactive, có sẵn route, filter, rate limit, circuit breaker"
+      - "Hai cách giống nhau"
+      - "Gateway không hỗ trợ HTTP"
+    answer: [B]
+    explanation: "Phù hợp làm API gateway cho microservice."
+  - id: ex27-16
+    topic: ai
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các nguyên nhân khiến chất lượng RAG kém."
+    options:
+      - "Dùng HTTPS khi gọi API"
+      - "Có metadata cho chunk"
+      - "Tài liệu nguồn lỗi thời hoặc trùng lặp mâu thuẫn"
+      - "Chunk quá lớn hoặc quá nhỏ làm mất ngữ cảnh"
+    answer: [C, D]
+    explanation: "Chất lượng dữ liệu nguồn quyết định trần chất lượng câu trả lời."
+  - id: ex27-17
+    topic: spring
+    level: advanced
+    type: single
+    must_know: false
+    question: "Cần đọc hàng triệu dòng từ database để xuất file mà không hết bộ nhớ trong Spring Data JPA. Cách nào?"
+    options:
+      - "`findAll()` rồi xử lý list"
+      - "Trả `Stream<Entity>` trong giao dịch chỉ đọc với fetch size, hoặc đọc theo trang/keyset"
+      - "Tăng heap lên 64 GB"
+      - "Dùng `@Cacheable`"
+    answer: [B]
+    explanation: "Nhớ `detach`/xoá persistence context định kỳ nếu dùng JPA."
+  - id: ex27-18
+    topic: ai
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao agent coding nên chạy test sau khi sửa mã?"
+    options:
+      - "Để tốn thêm token"
+      - "Để mô hình nhớ lâu hơn"
+      - "Vì mô hình không đọc được mã"
+      - "Có tín hiệu khách quan để biết thay đổi đúng hay không, tự sửa khi test lỗi"
+    answer: [D]
+    explanation: "Vòng phản hồi từ môi trường là chìa khoá cho agent hiệu quả."
+  - id: ex27-19
+    topic: java
+    level: basic
+    type: single
+    must_know: false
+    question: "Từ khoá `break` trong vòng lặp làm gì?"
+    options:
+      - "Quay lại đầu phương thức"
+      - "Bỏ qua lần lặp hiện tại"
+      - "Thoát khỏi vòng lặp gần nhất ngay lập tức"
+      - "Dừng chương trình"
+    answer: [C]
+    explanation: "`continue` mới là bỏ qua phần còn lại của lần lặp hiện tại."
+  - id: ex27-20
+    topic: aws
+    level: basic
+    type: single
+    must_know: false
+    question: "Amazon DynamoDB là gì?"
+    options:
+      - "Dịch vụ lưu trữ khối"
+      - "Cơ sở dữ liệu quan hệ"
+      - "Dịch vụ hàng đợi"
+      - "Cơ sở dữ liệu NoSQL key-value/document được quản lý, độ trễ thấp"
+    answer: [D]
+    explanation: "Mở rộng gần như không giới hạn, tính phí theo dung lượng đọc ghi."
+  - id: ex27-21
+    topic: database
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao \"SELECT FOR UPDATE\" trên replica đọc của PostgreSQL thất bại?"
+    options:
+      - "Replica (hot standby) chỉ đọc nên không thể lấy khoá ghi"
+      - "Vì replica không có bảng"
+      - "Vì cú pháp sai"
+      - "Vì replica dùng MySQL"
+    answer: [A]
+    explanation: "Mọi thao tác cần khoá ghi phải chạy trên primary."
+  - id: ex27-22
+    topic: java
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`Map.getOrDefault(key, 0)` hữu ích khi nào?"
+    options:
+      - "Thêm khoá mới"
+      - "Xoá khoá"
+      - "Sắp xếp map"
+      - "Lấy giá trị hoặc giá trị mặc định nếu khoá chưa có, tránh kiểm tra null"
+    answer: [D]
+    explanation: "Đếm tần suất gọn hơn: `map.merge(k, 1, Integer::sum)`."
+  - id: ex27-23
+    topic: solid-clean
+    level: intermediate
+    type: single
+    must_know: false
+    question: "\"Shotgun surgery\" là code smell gì?"
+    options:
+      - "Một lớp quá lớn"
+      - "Biến không dùng"
+      - "Một hàm quá ngắn"
+      - "Một thay đổi nhỏ buộc sửa rất nhiều lớp rải rác"
+    answer: [D]
+    explanation: "Gom trách nhiệm liên quan về một chỗ."
+  - id: ex27-24
+    topic: database
+    level: advanced
+    type: single
+    must_know: false
+    question: "Ứng dụng mở giao dịch, gọi API bên ngoài 10 giây rồi mới commit. Hệ quả với database?"
+    options:
+      - "Dữ liệu tự commit sau 1 giây"
+      - "Giữ khoá và kết nối lâu, tăng tranh chấp và cạn pool"
+      - "Database tăng tốc"
+      - "Không ảnh hưởng"
+    answer: [B]
+    explanation: "Gọi bên ngoài trước hoặc sau giao dịch, giữ giao dịch ngắn."
+  - id: ex27-25
+    topic: kafka
+    level: basic
+    type: single
+    must_know: true
+    question: "Consumer commit offset để làm gì?"
+    options:
+      - "Tăng số partition"
+      - "Ghi nhận vị trí đã xử lý để lần sau đọc tiếp đúng chỗ"
+      - "Xoá message khỏi topic"
+      - "Gửi message mới"
+    answer: [B]
+    explanation: "Kafka không xoá message khi consumer đọc; retention quyết định việc xoá."
+  - id: ex27-26
+    topic: java
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các phát biểu đúng về `final` trên biến tham chiếu."
+    options:
+      - "Nội dung đối tượng vẫn có thể thay đổi nếu đối tượng khả biến"
+      - "Biến phải là `static`"
+      - "Không gán lại biến sang đối tượng khác được"
+      - "Đối tượng trở thành bất biến hoàn toàn"
+    answer: [A, C]
+    explanation: "`final List` vẫn `add` được; muốn bất biến dùng `List.of` hoặc bản sao không sửa được."
+  - id: ex27-27
+    topic: security
+    level: intermediate
+    type: single
+    must_know: false
+    question: "API lỗi trả về \"Email này chưa được đăng ký\" khi đăng nhập sai. Rủi ro gì?"
+    options:
+      - "XSS"
+      - "SQL injection"
+      - "Không rủi ro"
+      - "Lộ danh sách email tồn tại (user enumeration)"
+    answer: [D]
+    explanation: "Trả thông báo chung như \"Email hoặc mật khẩu không đúng\"."
+  - id: ex27-28
+    topic: devops
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các lý do nên giữ image container nhỏ."
+    options:
+      - "Chạy mã nhanh hơn gấp đôi"
+      - "Không cần registry"
+      - "Tải và khởi động nhanh hơn"
+      - "Ít gói thừa nên ít lỗ hổng"
+    answer: [C, D]
+    explanation: "Dùng base image tối giản và multi-stage build."
+  - id: ex27-29
+    topic: kafka
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Một partition chỉ được đọc bởi một consumer trong nhóm. Nếu nhóm có 8 consumer và topic có 4 partition thì sao?"
+    options:
+      - "Mỗi consumer đọc nửa partition"
+      - "Kafka tự tăng partition lên 8"
+      - "4 consumer làm việc, 4 consumer rảnh"
+      - "Lỗi khởi động"
+    answer: [C]
+    explanation: "Số consumer hữu ích tối đa bằng số partition."
+  - id: ex27-30
+    topic: security
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên đặt thời gian hết hạn ngắn cho link đặt lại mật khẩu?"
+    options:
+      - "Vì quy định của SMTP"
+      - "Giảm cơ hội lạm dụng nếu link bị lộ qua email hoặc lịch sử trình duyệt"
+      - "Để người dùng phải yêu cầu nhiều lần"
+      - "Để email ngắn hơn"
+    answer: [B]
+    explanation: "Link nên dùng một lần và vô hiệu sau khi đổi mật khẩu."
+  - id: ex27-31
+    topic: aws
+    level: advanced
+    type: single
+    must_know: false
+    question: "Tài khoản AWS bị lộ access key. Việc cần làm ngay?"
+    options:
+      - "Chờ hoá đơn cuối tháng"
+      - "Đổi tên người dùng"
+      - "Vô hiệu hoá/xoá key, xoay vòng bí mật liên quan, kiểm tra CloudTrail và tài nguyên lạ"
+      - "Xoá CloudTrail"
+    answer: [C]
+    explanation: "Bot quét GitHub tìm key chỉ trong vài phút."
+  - id: ex27-32
+    topic: design-pattern
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Ứng dụng cần tạo `Notification` khác nhau (Email, SMS, Push) theo cấu hình. Mẫu nào gọn?"
+    options:
+      - "Memento"
+      - "Visitor"
+      - "Factory"
+      - "Flyweight"
+    answer: [C]
+    explanation: "Factory chọn lớp cụ thể; nơi dùng chỉ biết interface `Notification`."
+  - id: ex27-33
+    topic: ai
+    level: basic
+    type: single
+    must_know: false
+    question: "Prompt \"Hãy trả lời bằng JSON có các trường name, age\" nhằm mục đích gì?"
+    options:
+      - "Tăng tốc mô hình"
+      - "Định dạng đầu ra để chương trình xử lý dễ dàng"
+      - "Bảo mật dữ liệu"
+      - "Giảm ảo giác hoàn toàn"
+    answer: [B]
+    explanation: "Kết hợp structured output hoặc kiểm tra schema để tin cậy hơn."
+  - id: ex27-34
+    topic: elasticsearch
+    level: advanced
+    type: single
+    must_know: false
+    question: "Ứng dụng cần gợi ý từ khoá khi gõ (search-as-you-type). Lựa chọn trong Elasticsearch?"
+    options:
+      - "Trường kiểu `search_as_you_type` hoặc completion suggester"
+      - "Snapshot"
+      - "Aggregation `avg`"
+      - "`term` query"
+    answer: [A]
+    explanation: "Edge n-gram cũng là cách phổ biến."
+  - id: ex27-35
+    topic: system-design
+    level: basic
+    type: single
+    must_know: true
+    question: "Hàng đợi tin nhắn (message queue) giúp hai dịch vụ thế nào?"
+    options:
+      - "Gộp hai dịch vụ thành một"
+      - "Tăng tốc truy vấn SQL"
+      - "Mã hoá dữ liệu"
+      - "Giao tiếp bất đồng bộ, bên gửi không cần chờ bên nhận xử lý xong"
+    answer: [D]
+    explanation: "Ví dụ RabbitMQ, SQS, Kafka."
+  - id: ex27-36
+    topic: database
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Bảng `products` cần tìm theo tên gần đúng `ILIKE '%phone%'` nhanh. PostgreSQL hỗ trợ gì?"
+    options:
+      - "B-Tree thường trên `name`"
+      - "Chỉ mục trigram (`pg_trgm`) với GIN"
+      - "Hash index"
+      - "Không có cách"
+    answer: [B]
+    explanation: "B-Tree chỉ giúp với tiền tố `'phone%'`."
+  - id: ex27-37
+    topic: redis
+    level: advanced
+    type: single
+    must_know: false
+    question: "Pipeline khác `MULTI/EXEC` ở điểm nào?"
+    options:
+      - "Pipeline chỉ gộp nhiều lệnh trong một lần gửi để giảm round-trip, không bảo đảm nguyên tử"
+      - "`MULTI` giảm round-trip còn pipeline thì không"
+      - "Hai cơ chế giống nhau"
+      - "Pipeline là giao dịch nguyên tử"
+    answer: [A]
+    explanation: "Có thể kết hợp: gửi `MULTI...EXEC` trong một pipeline."
+  - id: ex27-38
+    topic: redis
+    level: basic
+    type: single
+    must_know: true
+    question: "Khoá Redis hết TTL thì sao?"
+    options:
+      - "Giá trị chuyển thành 0"
+      - "Redis khởi động lại"
+      - "Khoá bị xoá tự động và không còn đọc được"
+      - "Khoá bị khoá lại"
+    answer: [C]
+    explanation: "Đọc khoá đã hết hạn trả về nil."
+  - id: ex27-39
+    topic: solid-clean
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên đặt tên test theo hành vi, ví dụ `shouldRejectOrderWhenOutOfStock`?"
+    options:
+      - "Vì JUnit yêu cầu"
+      - "Để tên ngắn hơn"
+      - "Để test chạy nhanh hơn"
+      - "Khi test lỗi, tên cho biết ngay quy tắc nghiệp vụ nào bị vi phạm"
+    answer: [D]
+    explanation: "Test là tài liệu sống về hành vi hệ thống."
+  - id: ex27-40
+    topic: kafka
+    level: advanced
+    type: single
+    must_know: false
+    question: "Cần phát lại sự kiện từ 3 ngày trước cho dịch vụ mới. Kafka hỗ trợ thế nào?"
+    options:
+      - "Không thể phát lại"
+      - "Đọc từ ZooKeeper"
+      - "Đặt offset theo thời gian (`--to-datetime` hoặc `offsetsForTimes`) nếu dữ liệu còn trong retention"
+      - "Phải gửi lại từ producer"
+    answer: [C]
+    explanation: "Đây là lợi thế của log bền vững so với queue truyền thống."
+  - id: ex27-41
+    topic: ai
+    level: expert
+    type: single
+    must_know: false
+    question: "Trong MCP, server khai báo những loại năng lực (capability) nào cho client?"
+    options:
+      - "Cơ sở dữ liệu và bảng"
+      - "Chỉ tools"
+      - "Mô hình và trọng số"
+      - "Tools, resources và prompts"
+    answer: [D]
+    explanation: "Client (ứng dụng AI) khám phá và gọi các năng lực này qua giao thức chuẩn."
+  - id: ex27-42
+    topic: system-design
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Thiết kế hệ thống tìm \"người dùng đang online\" cho ứng dụng chat. Cách phổ biến?"
+    options:
+      - "Gửi email kiểm tra"
+      - "Truy vấn database mỗi giây cho mọi người"
+      - "Lưu trạng thái trong cookie"
+      - "Client gửi heartbeat, server ghi vào Redis với TTL ngắn"
+    answer: [D]
+    explanation: "Hết TTL nghĩa là offline; phát sự kiện thay đổi cho bạn bè."
+  - id: ex27-43
+    topic: design-pattern
+    level: advanced
+    type: single
+    must_know: false
+    question: "Mẫu \"Sidecar\" trong kiến trúc microservice là gì?"
+    options:
+      - "Một hàng đợi riêng"
+      - "Một dịch vụ dự phòng"
+      - "Một database phụ"
+      - "Chạy tiến trình phụ cạnh dịch vụ chính để đảm nhận việc chung như proxy, log, mTLS"
+    answer: [D]
+    explanation: "Service mesh như Envoy là sidecar điển hình."
+  - id: ex27-44
+    topic: java
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao microbenchmark Java nên dùng JMH thay vì đo `System.nanoTime` quanh vòng lặp?"
+    options:
+      - "JMH chạy nhanh hơn"
+      - "Vì JVM cấm đo thời gian"
+      - "JIT có thể tối ưu bỏ mã chết, cần warm-up và cách ly; JMH xử lý các bẫy này"
+      - "`nanoTime` không chính xác tới mili giây"
+    answer: [C]
+    explanation: "Dead-code elimination và constant folding làm kết quả đo tự chế sai lệch."
+  - id: ex27-45
+    topic: database
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Một dòng trong bảng con trỏ tới id không tồn tại ở bảng cha. Ràng buộc nào lẽ ra ngăn điều này?"
+    options:
+      - "Default"
+      - "Foreign key"
+      - "Unique"
+      - "Check"
+    answer: [B]
+    explanation: "Khoá ngoại bảo đảm toàn vẹn tham chiếu."
+  - id: ex27-46
+    topic: system-design
+    level: expert
+    type: single
+    must_know: false
+    question: "Hệ thống lưu trữ file kiểu Dropbox đồng bộ file lớn hiệu quả bằng cách nào?"
+    options:
+      - "Tải lại toàn bộ file mỗi lần sửa"
+      - "Chia file thành khối, băm từng khối và chỉ tải lên khối thay đổi"
+      - "Nén file thành zip mỗi lần"
+      - "Gửi file qua email"
+    answer: [B]
+    explanation: "Khử trùng khối giữa người dùng tiết kiệm lưu trữ."
+  - id: ex27-47
+    topic: system-design
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao gửi thông báo push nên dùng hàng đợi theo từng kênh (iOS, Android, email)?"
+    options:
+      - "Để giảm số người nhận"
+      - "Vì một hàng đợi không chứa được nhiều loại"
+      - "Mỗi nhà cung cấp có giới hạn và lỗi riêng; cô lập giúp kênh lỗi không ảnh hưởng kênh khác"
+      - "Để gửi trùng nhiều lần"
+    answer: [C]
+    explanation: "Kết hợp retry, DLQ và giới hạn tốc độ riêng."
+  - id: ex27-48
+    topic: devops
+    level: basic
+    type: single
+    must_know: false
+    question: "`kubectl get pods` hiển thị gì?"
+    options:
+      - "Cấu hình cluster"
+      - "Danh sách pod trong namespace hiện tại cùng trạng thái"
+      - "Log của pod"
+      - "Danh sách node"
+    answer: [B]
+    explanation: "Thêm `-A` để xem mọi namespace."
+  - id: ex27-49
+    topic: security
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao log nên được gửi sang hệ thống riêng chỉ ghi thêm (append-only)?"
+    options:
+      - "Kẻ tấn công chiếm máy chủ khó xoá dấu vết trong log tập trung"
+      - "Vì máy chủ không lưu được log"
+      - "Để log nhỏ hơn"
+      - "Để đọc log nhanh hơn"
+    answer: [A]
+    explanation: "Tính toàn vẹn của log quan trọng cho điều tra sự cố."
+  - id: ex27-50
+    topic: design-pattern
+    level: basic
+    type: single
+    must_know: false
+    question: "Mẫu Command đóng gói điều gì thành đối tượng?"
+    options:
+      - "Một cấu trúc cây"
+      - "Một interface khác"
+      - "Một yêu cầu hoặc thao tác cùng tham số của nó"
+      - "Một nhóm đối tượng liên quan"
+    answer: [C]
+    explanation: "Cho phép xếp hàng, ghi log, hoàn tác thao tác."

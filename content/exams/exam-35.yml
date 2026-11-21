@@ -1,0 +1,654 @@
+id: exam-35
+title: "Đề thi tổng hợp số 35"
+description: "50 câu trắc nghiệm trộn nhiều chủ đề, gồm 5 câu chọn nhiều đáp án và 5 câu kiến thức nền tảng bắt buộc."
+questions:
+  - id: ex35-01
+    topic: redis
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Lệnh `ZREVRANGE leaderboard 0 9 WITHSCORES` trả về gì?"
+    options:
+      - "10 phần tử điểm cao nhất kèm điểm"
+      - "10 phần tử điểm thấp nhất"
+      - "Số phần tử"
+      - "Thứ hạng của một người"
+    answer: [A]
+    explanation: "Redis 6.2+ có cú pháp `ZRANGE ... REV`."
+  - id: ex35-02
+    topic: solid-clean
+    level: basic
+    type: single
+    must_know: false
+    question: "Tên lớp `Manager`, `Helper`, `Util` chung chung có vấn đề gì?"
+    options:
+      - "Chạy chậm"
+      - "Bị Java cấm"
+      - "Quá dài"
+      - "Không nói rõ trách nhiệm, dễ thành nơi dồn mọi thứ"
+    answer: [D]
+    explanation: "Đặt tên theo khái niệm nghiệp vụ cụ thể."
+  - id: ex35-03
+    topic: ai
+    level: basic
+    type: single
+    must_know: true
+    question: "Embedding model khác generative model (LLM chat) ở điểm nào?"
+    options:
+      - "Embedding model sinh câu trả lời dài"
+      - "Hai loại giống nhau"
+      - "LLM chat chỉ trả vector"
+      - "Embedding model biến văn bản thành vector; LLM chat sinh văn bản"
+    answer: [D]
+    explanation: "RAG dùng cả hai loại."
+  - id: ex35-04
+    topic: elasticsearch
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên dùng `index sorting` cho index log thường truy vấn mới nhất?"
+    options:
+      - "Để tăng replica"
+      - "Để giảm mapping"
+      - "Document đã sắp xếp sẵn trên đĩa cho phép dừng sớm khi lấy top-N theo thời gian"
+      - "Không có tác dụng"
+    answer: [C]
+    explanation: "Đổi lại ghi chậm hơn một chút."
+  - id: ex35-05
+    topic: database
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao chỉ mục trên cột có giá trị tăng dần (timestamp, id) có thể gây tranh chấp ở trang cuối khi ghi rất nhiều?"
+    options:
+      - "Vì B-Tree sắp xếp ngẫu nhiên"
+      - "Mọi lần chèn dồn vào cùng trang lá cuối chỉ mục (hot spot)"
+      - "Chỉ mục không lưu giá trị tăng"
+      - "Không có tranh chấp"
+    answer: [B]
+    explanation: "Một số DBMS dùng reverse key hoặc hash prefix để phân tán."
+  - id: ex35-06
+    topic: database
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các phát biểu đúng về deadlock trong database."
+    options:
+      - "Deadlock chỉ xảy ra khi thiếu chỉ mục"
+      - "Database tự phát hiện và huỷ một giao dịch"
+      - "Ứng dụng nên retry giao dịch bị huỷ"
+      - "Mức `READ COMMITTED` không bao giờ có deadlock"
+    answer: [B, C]
+    explanation: "Thứ tự khoá nhất quán giảm deadlock."
+  - id: ex35-07
+    topic: security
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao không nên dùng `eval` với dữ liệu người dùng trong JavaScript?"
+    options:
+      - "`eval` chạy chậm"
+      - "Cho phép thực thi mã tuỳ ý, dẫn tới XSS hoặc chiếm quyền"
+      - "Vì trình duyệt cấm"
+      - "`eval` không tồn tại"
+    answer: [B]
+    explanation: "CSP có thể chặn `eval` bằng cách không cho `'unsafe-eval'`."
+  - id: ex35-08
+    topic: design-pattern
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các mẫu thường dùng để tích hợp hệ thống cũ."
+    options:
+      - "Flyweight"
+      - "Adapter"
+      - "Memento"
+      - "Facade"
+    answer: [B, D]
+    explanation: "Adapter chuyển interface; Facade đơn giản hoá hệ thống phức tạp."
+  - id: ex35-09
+    topic: devops
+    level: basic
+    type: single
+    must_know: false
+    question: "`git log` dùng để làm gì?"
+    options:
+      - "Đẩy commit"
+      - "Xoá file"
+      - "Tạo nhánh"
+      - "Xem lịch sử commit"
+    answer: [D]
+    explanation: "`git log --oneline --graph` cho hình dung gọn."
+  - id: ex35-10
+    topic: java
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao nên tránh catch `Throwable` hoặc `Error` như `OutOfMemoryError` để tiếp tục chạy?"
+    options:
+      - "Vì không bắt được"
+      - "Vì làm chậm"
+      - "Vì là checked exception"
+      - "JVM có thể ở trạng thái không ổn định; tiếp tục chạy gây lỗi khó đoán"
+    answer: [D]
+    explanation: "Nên để tiến trình chết và được khởi động lại sạch."
+  - id: ex35-11
+    topic: database
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao \"SELECT COUNT(*) OVER()\" hữu ích khi phân trang?"
+    options:
+      - "Bỏ qua `LIMIT`"
+      - "Đếm nhanh hơn mọi cách"
+      - "Khoá bảng"
+      - "Trả tổng số dòng cùng dữ liệu trang trong một truy vấn"
+    answer: [D]
+    explanation: "Vẫn phải tính toàn bộ kết quả lọc nên tốn với tập lớn."
+  - id: ex35-12
+    topic: design-pattern
+    level: advanced
+    type: single
+    must_know: false
+    question: "\"Throttling\" khác \"Circuit breaker\" ở điểm nào?"
+    options:
+      - "Throttling chỉ dùng cho database"
+      - "Hai mẫu giống nhau"
+      - "Circuit breaker giới hạn tốc độ"
+      - "Throttling giới hạn tốc độ gọi để bảo vệ tài nguyên; circuit breaker ngắt gọi khi bên kia đang lỗi"
+    answer: [D]
+    explanation: "Thường kết hợp cả hai trong lớp gọi dịch vụ."
+  - id: ex35-13
+    topic: kafka
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên đặt `group.id` khác nhau cho môi trường test và production dùng chung cụm?"
+    options:
+      - "Tránh consumer test lấy mất partition hoặc commit offset của nhóm production"
+      - "Để tăng partition"
+      - "Vì Kafka bắt buộc"
+      - "Để test nhanh hơn"
+    answer: [A]
+    explanation: "Tốt nhất tách cụm hoặc tiền tố topic theo môi trường."
+  - id: ex35-14
+    topic: kafka
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao nên theo dõi \"request handler idle ratio\" của broker?"
+    options:
+      - "Giá trị thấp nghĩa là broker đang bão hoà, sắp tăng độ trễ"
+      - "Đo số consumer"
+      - "Đo dung lượng đĩa"
+      - "Đo số topic"
+    answer: [A]
+    explanation: "Là chỉ số bão hoà quan trọng khi lập kế hoạch dung lượng."
+  - id: ex35-15
+    topic: devops
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên chạy test trong container giống môi trường production?"
+    options:
+      - "Vì Docker bắt buộc"
+      - "Để test nhanh hơn"
+      - "Để không cần CI"
+      - "Giảm lỗi \"chạy trên máy tôi\" do khác phiên bản thư viện, hệ điều hành"
+    answer: [D]
+    explanation: "Testcontainers giúp dựng phụ thuộc thật trong test."
+  - id: ex35-16
+    topic: elasticsearch
+    level: basic
+    type: single
+    must_know: false
+    question: "Elasticsearch trả kết quả mặc định bao nhiêu document mỗi lần tìm kiếm?"
+    options:
+      - "100"
+      - "10"
+      - "Toàn bộ"
+      - "1"
+    answer: [B]
+    explanation: "Đổi bằng tham số `size`."
+  - id: ex35-17
+    topic: kafka
+    level: basic
+    type: single
+    must_know: true
+    question: "Trong Kafka, ai quyết định message được ghi vào partition nào?"
+    options:
+      - "Producer (dựa trên key hoặc partitioner)"
+      - "Consumer"
+      - "ZooKeeper"
+      - "Broker ngẫu nhiên hoàn toàn"
+    answer: [A]
+    explanation: "Partitioner mặc định băm key; không có key thì dùng sticky partitioner."
+  - id: ex35-18
+    topic: spring
+    level: basic
+    type: single
+    must_know: false
+    question: "`@PutMapping` thường dùng cho thao tác nào?"
+    options:
+      - "Kiểm tra sức khoẻ"
+      - "Cập nhật (thay thế) tài nguyên"
+      - "Đọc tài nguyên"
+      - "Xoá tài nguyên"
+    answer: [B]
+    explanation: "PUT nên idempotent."
+  - id: ex35-19
+    topic: java
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`List.copyOf(list)` khác `new ArrayList<>(list)` thế nào?"
+    options:
+      - "Hai cách giống nhau"
+      - "`copyOf` trả danh sách bất biến; `new ArrayList` trả bản sao sửa được"
+      - "`copyOf` cho phép null"
+      - "`copyOf` chia sẻ dữ liệu gốc"
+    answer: [B]
+    explanation: "`copyOf` không chấp nhận phần tử null."
+  - id: ex35-20
+    topic: redis
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao kết nối Redis qua Internet công cộng không mật khẩu là cực kỳ nguy hiểm?"
+    options:
+      - "Kẻ tấn công đọc/xoá dữ liệu và có thể lợi dụng lệnh cấu hình để chiếm máy chủ"
+      - "Redis tự chặn"
+      - "Không nguy hiểm"
+      - "Chỉ làm chậm"
+    answer: [A]
+    explanation: "Bật ACL, TLS, bind vào mạng riêng và đổi tên/vô hiệu lệnh nguy hiểm."
+  - id: ex35-21
+    topic: spring
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao không nên trả entity JPA có quan hệ lazy trực tiếp ra JSON?"
+    options:
+      - "Entity không có getter"
+      - "JSON không hỗ trợ entity"
+      - "Có thể kích hoạt lazy loading ngoài giao dịch hoặc lộ dữ liệu không mong muốn"
+      - "Vì chậm biên dịch"
+    answer: [C]
+    explanation: "Dùng DTO hoặc record projection."
+  - id: ex35-22
+    topic: redis
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao `CLIENT PAUSE` hữu ích khi chuyển đổi master thủ công?"
+    options:
+      - "Để xoá client"
+      - "Để tăng bộ nhớ"
+      - "Tạm dừng ghi từ client để replica bắt kịp trước khi chuyển, tránh mất dữ liệu"
+      - "Để đổi mật khẩu"
+    answer: [C]
+    explanation: "Dùng trong quy trình failover có kiểm soát."
+  - id: ex35-23
+    topic: java
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các phát biểu đúng về `hashCode` khi dùng `HashMap`."
+    options:
+      - "Khoá khả biến bị sửa sau khi đưa vào map có thể không tìm lại được"
+      - "Hai khoá `equals` nhau bắt buộc có cùng `hashCode`"
+      - "`hashCode` phải là số dương"
+      - "Hai khoá cùng `hashCode` chắc chắn `equals` nhau"
+    answer: [A, B]
+    explanation: "Va chạm băm là bình thường; dùng khoá bất biến."
+  - id: ex35-24
+    topic: security
+    level: advanced
+    type: single
+    must_know: false
+    question: "Ứng dụng tạo file PDF từ HTML do người dùng nhập bằng trình duyệt headless phía server. Rủi ro gì?"
+    options:
+      - "Không rủi ro"
+      - "PDF quá lớn"
+      - "SSRF hoặc đọc file nội bộ qua thẻ như `<iframe src=\"file:///...\">`"
+      - "Lỗi font"
+    answer: [C]
+    explanation: "Sanitize HTML, chặn giao thức `file:` và mạng nội bộ."
+  - id: ex35-25
+    topic: devops
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên có \"change freeze\" trước sự kiện lớn (ví dụ Black Friday)?"
+    options:
+      - "Để nhóm nghỉ ngơi"
+      - "Vì CI ngừng hoạt động"
+      - "Giảm rủi ro thay đổi gây sự cố đúng lúc tải cao nhất"
+      - "Để tiết kiệm chi phí"
+    answer: [C]
+    explanation: "Vẫn cần quy trình khẩn cấp cho bản vá quan trọng."
+  - id: ex35-26
+    topic: database
+    level: basic
+    type: single
+    must_know: false
+    question: "`LIKE 'Ng%'` tìm gì?"
+    options:
+      - "Chuỗi chứa đúng \"Ng\""
+      - "Chuỗi kết thúc bằng \"Ng\""
+      - "Chuỗi bắt đầu bằng \"Ng\""
+      - "Chuỗi dài 2 ký tự"
+    answer: [C]
+    explanation: "`%` khớp mọi chuỗi kể cả rỗng."
+  - id: ex35-27
+    topic: elasticsearch
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`prefix` query trên trường `keyword` phù hợp khi nào?"
+    options:
+      - "Tìm theo địa lý"
+      - "Tìm mã bắt đầu bằng chuỗi cho trước như `SKU-2026`"
+      - "Tìm toàn văn có từ đồng nghĩa"
+      - "Tìm số trong khoảng"
+    answer: [B]
+    explanation: "Prefix trên tập lớn có thể chậm; cân nhắc `index_prefixes`."
+  - id: ex35-28
+    topic: security
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao \"defense in depth\" quan trọng ngay cả khi đã có WAF?"
+    options:
+      - "Không cần thêm lớp"
+      - "WAF có thể bị vượt qua; các lớp khác như kiểm tra đầu vào, quyền tối thiểu vẫn hạn chế thiệt hại"
+      - "WAF làm chậm hệ thống"
+      - "WAF chặn mọi tấn công"
+    answer: [B]
+    explanation: "Không lớp bảo vệ nào hoàn hảo."
+  - id: ex35-29
+    topic: database
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên tránh lưu ảnh lớn dạng BLOB trong database giao dịch?"
+    options:
+      - "Database không đọc được ảnh"
+      - "Làm database phình, sao lưu chậm và tốn bộ nhớ cache; nên lưu object storage kèm đường dẫn"
+      - "BLOB không lưu được ảnh"
+      - "Vì ảnh luôn bị hỏng"
+    answer: [B]
+    explanation: "Database chỉ giữ metadata và khoá truy cập."
+  - id: ex35-30
+    topic: system-design
+    level: basic
+    type: single
+    must_know: true
+    question: "Vì sao nên dùng HTTPS cho API giữa ứng dụng di động và máy chủ?"
+    options:
+      - "Mã hoá dữ liệu trên đường truyền và xác thực máy chủ"
+      - "Vì HTTP không chạy trên di động"
+      - "Để không cần đăng nhập"
+      - "Để API nhanh hơn"
+    answer: [A]
+    explanation: "Kết hợp kiểm tra chứng chỉ chặt chẽ."
+  - id: ex35-31
+    topic: solid-clean
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao \"integration event\" giữa bounded context nên khác \"domain event\" nội bộ?"
+    options:
+      - "Domain event luôn gửi qua Kafka"
+      - "Integration event không cần schema"
+      - "Integration event là hợp đồng công khai cần ổn định; domain event nội bộ có thể đổi theo mô hình"
+      - "Hai loại phải giống hệt"
+    answer: [C]
+    explanation: "Tách giúp thay đổi nội bộ không phá vỡ bên tiêu thụ."
+  - id: ex35-32
+    topic: design-pattern
+    level: basic
+    type: single
+    must_know: false
+    question: "Vì sao Dependency Injection giúp viết unit test dễ hơn?"
+    options:
+      - "DI loại bỏ nhu cầu test"
+      - "DI làm mã chạy nhanh hơn"
+      - "Có thể truyền mock hoặc stub thay cho phụ thuộc thật"
+      - "DI tự sinh test"
+    answer: [C]
+    explanation: "Phụ thuộc rõ ràng qua constructor."
+  - id: ex35-33
+    topic: ai
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao agent chạy lâu nên có cơ chế \"checkpoint\"?"
+    options:
+      - "Có thể tiếp tục từ bước đã hoàn thành khi lỗi thay vì chạy lại từ đầu"
+      - "Vì API yêu cầu"
+      - "Để mô hình nhớ lâu hơn"
+      - "Để tăng token"
+    answer: [A]
+    explanation: "Lưu trạng thái kế hoạch, kết quả trung gian ra kho bền vững."
+  - id: ex35-34
+    topic: ai
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên đặt timeout cho lời gọi LLM API?"
+    options:
+      - "LLM luôn nhanh"
+      - "Để tăng chất lượng"
+      - "Lời gọi có thể chậm bất thường; tránh treo request người dùng và tài nguyên"
+      - "Vì API bắt buộc"
+    answer: [C]
+    explanation: "Kết hợp retry có giới hạn và fallback."
+  - id: ex35-35
+    topic: java
+    level: basic
+    type: single
+    must_know: false
+    question: "`Scanner` trong Java thường dùng để làm gì?"
+    options:
+      - "Quét mạng"
+      - "Quét virus"
+      - "Đọc dữ liệu đầu vào như từ bàn phím hoặc chuỗi"
+      - "Sắp xếp mảng"
+    answer: [C]
+    explanation: "Ví dụ `new Scanner(System.in).nextLine()`."
+  - id: ex35-36
+    topic: aws
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên dùng IAM role với điều kiện `aws:SourceIp` hoặc `aws:PrincipalOrgID` cẩn thận?"
+    options:
+      - "Vì IAM không hỗ trợ điều kiện"
+      - "Điều kiện giúp giới hạn ai và từ đâu được dùng quyền, giảm rủi ro lạm dụng khi lộ thông tin"
+      - "Không có tác dụng"
+      - "Làm quyền rộng hơn"
+    answer: [B]
+    explanation: "Condition key cho kiểm soát chi tiết."
+  - id: ex35-37
+    topic: spring
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các nguồn Spring Boot đọc được cấu hình."
+    options:
+      - "Biến môi trường"
+      - "Tham số dòng lệnh `--server.port=9090`"
+      - "Tên file JAR"
+      - "Comment trong mã Java"
+    answer: [A, B]
+    explanation: "Còn có file `application.yml`, config server, Kubernetes ConfigMap."
+  - id: ex35-38
+    topic: redis
+    level: basic
+    type: single
+    must_know: true
+    question: "Vì sao nên đặt TTL cho dữ liệu cache trong Redis?"
+    options:
+      - "Để Redis không lưu dữ liệu"
+      - "Vì Redis bắt buộc"
+      - "Dữ liệu cũ tự hết hạn, tránh hiển thị sai lâu và đầy bộ nhớ"
+      - "Để dữ liệu không bao giờ mất"
+    answer: [C]
+    explanation: "Chọn TTL theo mức chấp nhận dữ liệu cũ."
+  - id: ex35-39
+    topic: system-design
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao cần \"backpressure\" giữa producer nhanh và consumer chậm?"
+    options:
+      - "Để bỏ hàng đợi"
+      - "Ngăn consumer bị quá tải và hàng đợi phình vô hạn"
+      - "Để producer chạy nhanh hơn"
+      - "Để mã hoá dữ liệu"
+    answer: [B]
+    explanation: "Cơ chế: giới hạn hàng đợi, từ chối, làm chậm nguồn."
+  - id: ex35-40
+    topic: ai
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên phân biệt rõ \"dữ liệu\" và \"chỉ dẫn\" trong prompt bằng thẻ hoặc dấu phân cách?"
+    options:
+      - "Để giảm token"
+      - "Vì JSON yêu cầu"
+      - "Giúp mô hình ít nhầm nội dung tài liệu với lệnh cần làm"
+      - "Để prompt đẹp hơn"
+    answer: [C]
+    explanation: "Chỉ là biện pháp giảm rủi ro, không phải ranh giới bảo mật."
+  - id: ex35-41
+    topic: java
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao `ThreadLocal` cần `remove()` khi dùng trong thread pool?"
+    options:
+      - "Vì `remove` là bắt buộc để biên dịch"
+      - "Luồng được tái sử dụng nên giá trị cũ rò sang request khác và giữ bộ nhớ"
+      - "`ThreadLocal` tự xoá khi request kết thúc"
+      - "Để tăng tốc"
+    answer: [B]
+    explanation: "Đặt `remove()` trong `finally`."
+  - id: ex35-42
+    topic: aws
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các cách giảm chi phí truyền dữ liệu (data transfer) trên AWS."
+    options:
+      - "Bật replication chéo region cho mọi bucket"
+      - "Gửi toàn bộ dữ liệu ra Internet rồi tải lại"
+      - "Đặt dịch vụ giao tiếp nhiều trong cùng AZ khi phù hợp"
+      - "Dùng VPC endpoint thay NAT Gateway cho S3/DynamoDB"
+    answer: [C, D]
+    explanation: "Truyền dữ liệu giữa AZ và ra Internet đều tính phí."
+  - id: ex35-43
+    topic: system-design
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Một dịch vụ cần gọi 3 dịch vụ khác độc lập để dựng trang. Cách giảm độ trễ?"
+    options:
+      - "Gọi mỗi dịch vụ hai lần"
+      - "Gọi tuần tự"
+      - "Tăng timeout"
+      - "Gọi song song rồi gộp kết quả"
+    answer: [D]
+    explanation: "Độ trễ tổng xấp xỉ lời gọi chậm nhất thay vì tổng."
+  - id: ex35-44
+    topic: security
+    level: basic
+    type: single
+    must_know: true
+    question: "Vì sao nên khoá tài khoản tạm thời sau nhiều lần đăng nhập sai?"
+    options:
+      - "Để giảm tải database"
+      - "Để người dùng nghỉ ngơi"
+      - "Làm chậm tấn công đoán mật khẩu"
+      - "Vì luật bắt buộc"
+    answer: [C]
+    explanation: "Cẩn thận để không bị lợi dụng khoá tài khoản người khác (DoS)."
+  - id: ex35-45
+    topic: system-design
+    level: expert
+    type: single
+    must_know: false
+    question: "Hệ thống phân phối cấu hình cho hàng nghìn máy chủ cần thay đổi lan nhanh và an toàn. Thiết kế tốt?"
+    options:
+      - "Sửa file trên từng máy thủ công"
+      - "Gửi email cấu hình"
+      - "Kho cấu hình có phiên bản, đẩy hoặc watch thay đổi, triển khai dần và rollback nhanh"
+      - "Khởi động lại mọi máy cùng lúc"
+    answer: [C]
+    explanation: "Sai cấu hình là nguyên nhân sự cố phổ biến; cần kiểm tra trước khi phát."
+  - id: ex35-46
+    topic: spring
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao nên đặt `@Transactional` ở phương thức `public` của bean và gọi từ bean khác?"
+    options:
+      - "Proxy chỉ chặn được lời gọi từ bên ngoài qua phương thức public (với proxy mặc định)"
+      - "Để giảm bộ nhớ"
+      - "Vì protected bị cấm"
+      - "Vì private chạy nhanh hơn"
+    answer: [A]
+    explanation: "Spring 6 hỗ trợ protected/package với CGLIB nhưng gọi nội bộ vẫn bị bỏ qua."
+  - id: ex35-47
+    topic: solid-clean
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên tránh trả về `null` để báo lỗi từ phương thức nghiệp vụ?"
+    options:
+      - "Java cấm trả null"
+      - "`null` tốn bộ nhớ"
+      - "Nơi gọi dễ quên kiểm tra, gây NPE xa nơi phát sinh"
+      - "Để mã ngắn hơn"
+    answer: [C]
+    explanation: "Dùng ngoại lệ có ý nghĩa, Optional hoặc kiểu kết quả."
+  - id: ex35-48
+    topic: spring
+    level: advanced
+    type: single
+    must_know: false
+    question: "Trong Spring Security, `permitAll()` cho một đường dẫn vẫn chạy filter JWT. Điều gì xảy ra nếu token sai định dạng?"
+    options:
+      - "Tuỳ cấu hình filter: có thể trả 401 dù endpoint public, nên filter cần bỏ qua khi không có token"
+      - "Trả 500"
+      - "Luôn bỏ qua"
+      - "Ứng dụng sập"
+    answer: [A]
+    explanation: "`permitAll` chỉ quyết định phân quyền, không bỏ qua filter."
+  - id: ex35-49
+    topic: kafka
+    level: advanced
+    type: single
+    must_know: false
+    question: "Kafka đảm bảo \"durability\" cho message đã được xác nhận với `acks=all` nhờ đâu?"
+    options:
+      - "Message được fsync ngay lên đĩa của leader duy nhất"
+      - "Message lưu trong producer"
+      - "Consumer đã đọc message"
+      - "Message đã được ghi vào mọi replica trong ISR trước khi xác nhận"
+    answer: [D]
+    explanation: "Kafka dựa vào replication hơn là fsync mỗi message."
+  - id: ex35-50
+    topic: aws
+    level: basic
+    type: single
+    must_know: false
+    question: "Amazon Aurora là gì?"
+    options:
+      - "Cơ sở dữ liệu quan hệ tương thích MySQL/PostgreSQL do AWS thiết kế cho đám mây"
+      - "Dịch vụ tìm kiếm"
+      - "CDN"
+      - "Hàng đợi tin nhắn"
+    answer: [A]
+    explanation: "Có Aurora Serverless tự co giãn."

@@ -1,0 +1,654 @@
+id: exam-34
+title: "Đề thi tổng hợp số 34"
+description: "50 câu trắc nghiệm trộn nhiều chủ đề, gồm 5 câu chọn nhiều đáp án và 5 câu kiến thức nền tảng bắt buộc."
+questions:
+  - id: ex34-01
+    topic: devops
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên dùng health check trong Dockerfile hoặc compose?"
+    options:
+      - "Vì Docker bắt buộc"
+      - "Để giảm dung lượng"
+      - "Để tăng tốc build"
+      - "Nền tảng biết container còn hoạt động đúng để khởi động lại hoặc chờ phụ thuộc"
+    answer: [D]
+    explanation: "Compose có thể `depends_on` với `condition: service_healthy`."
+  - id: ex34-02
+    topic: ai
+    level: basic
+    type: single
+    must_know: false
+    question: "Trong RAG, \"retriever\" có nhiệm vụ gì?"
+    options:
+      - "Huấn luyện mô hình"
+      - "Sinh câu trả lời"
+      - "Tìm các đoạn tài liệu liên quan tới câu hỏi"
+      - "Hiển thị giao diện"
+    answer: [C]
+    explanation: "Generator (LLM) dùng kết quả truy hồi để trả lời."
+  - id: ex34-03
+    topic: database
+    level: basic
+    type: single
+    must_know: true
+    question: "Khoá ngoại (foreign key) dùng để làm gì?"
+    options:
+      - "Tăng tốc mọi truy vấn"
+      - "Tạo bản sao lưu"
+      - "Liên kết dòng giữa hai bảng và bảo đảm giá trị tham chiếu tồn tại"
+      - "Mã hoá dữ liệu"
+    answer: [C]
+    explanation: "Ví dụ `orders.customer_id` tham chiếu `customers.id`."
+  - id: ex34-04
+    topic: design-pattern
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Nhiều lớp báo cáo có cùng các bước (lấy dữ liệu, định dạng, xuất) nhưng khác chi tiết từng bước. Mẫu nào?"
+    options:
+      - "Prototype"
+      - "Template Method"
+      - "Adapter"
+      - "Flyweight"
+    answer: [B]
+    explanation: "Lớp cha cố định trình tự; lớp con cài các bước khác nhau."
+  - id: ex34-05
+    topic: kafka
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các cấu hình liên quan tới việc consumer bị coi là chết."
+    options:
+      - "`session.timeout.ms`"
+      - "`linger.ms`"
+      - "`max.poll.interval.ms`"
+      - "`compression.type`"
+    answer: [A, C]
+    explanation: "Heartbeat chạy trên luồng nền; vòng poll quá lâu cũng khiến rời nhóm."
+  - id: ex34-06
+    topic: system-design
+    level: basic
+    type: single
+    must_know: false
+    question: "Vì sao nên tách dịch vụ đọc nặng (báo cáo) khỏi database giao dịch chính?"
+    options:
+      - "Để tránh backup"
+      - "Để có nhiều database cho vui"
+      - "Truy vấn báo cáo nặng không làm chậm giao dịch người dùng"
+      - "Vì báo cáo không cần dữ liệu"
+    answer: [C]
+    explanation: "Dùng replica đọc hoặc kho dữ liệu riêng."
+  - id: ex34-07
+    topic: security
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên trả 404 thay vì 403 cho tài nguyên người dùng không có quyền trong một số API?"
+    options:
+      - "404 nhanh hơn"
+      - "Vì trình duyệt yêu cầu"
+      - "Tránh tiết lộ sự tồn tại của tài nguyên (ví dụ đơn hàng của người khác)"
+      - "403 không hợp lệ"
+    answer: [C]
+    explanation: "Cân nhắc tuỳ ngữ cảnh; quan trọng là luôn kiểm tra quyền."
+  - id: ex34-08
+    topic: ai
+    level: expert
+    type: single
+    must_know: false
+    question: "Kỹ thuật \"parent document retrieval\" trong RAG làm gì?"
+    options:
+      - "Tìm kiếm trên chunk nhỏ để chính xác, nhưng đưa đoạn cha lớn hơn vào ngữ cảnh để đủ thông tin"
+      - "Truy hồi theo tên file"
+      - "Xoá chunk nhỏ"
+      - "Chỉ dùng tài liệu gốc không chia nhỏ"
+    answer: [A]
+    explanation: "Cân bằng giữa độ chính xác truy hồi và ngữ cảnh đầy đủ."
+  - id: ex34-09
+    topic: elasticsearch
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao update thường xuyên một document lớn trong Elasticsearch tốn kém?"
+    options:
+      - "Update khoá index"
+      - "Update xoá mapping"
+      - "Elasticsearch không hỗ trợ update"
+      - "Mỗi update tạo document mới và đánh dấu xoá bản cũ, cần merge segment"
+    answer: [D]
+    explanation: "Thiết kế dữ liệu ít thay đổi hoặc tách phần hay đổi."
+  - id: ex34-10
+    topic: redis
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao nên đặt `timeout` hợp lý cho client và tránh lệnh chặn vô hạn như `BLPOP key 0`?"
+    options:
+      - "Vì làm mất dữ liệu"
+      - "Kết nối treo khi mạng lỗi khó phát hiện, chiếm tài nguyên"
+      - "`BLPOP` không hoạt động"
+      - "Redis xoá khoá"
+    answer: [B]
+    explanation: "Dùng timeout hữu hạn và vòng lặp chờ."
+  - id: ex34-11
+    topic: aws
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Cách chạy lệnh trên EC2 không cần mở cổng SSH?"
+    options:
+      - "AWS Systems Manager Session Manager"
+      - "Dùng FTP"
+      - "Mở cổng 22 cho 0.0.0.0/0"
+      - "Gửi email cho máy chủ"
+    answer: [A]
+    explanation: "Session Manager dùng IAM, có log và không cần bastion."
+  - id: ex34-12
+    topic: spring
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Cách tiêm phụ thuộc bắt buộc được khuyến nghị hơn field injection là gì?"
+    options:
+      - "Setter injection cho mọi phụ thuộc"
+      - "`@Autowired` trên trường private"
+      - "Constructor injection với trường `final`"
+      - "Gọi `ApplicationContext.getBean` trong phương thức"
+    answer: [C]
+    explanation: "Constructor injection dễ test và lộ rõ phụ thuộc."
+  - id: ex34-13
+    topic: database
+    level: advanced
+    type: single
+    must_know: false
+    question: "Bảng có 200 cột, phần lớn truy vấn chỉ dùng 5 cột. Thiết kế cải thiện?"
+    options:
+      - "Bỏ khoá chính"
+      - "Gộp thêm cột"
+      - "Thêm chỉ mục cho mọi cột"
+      - "Tách cột ít dùng hoặc lớn sang bảng phụ quan hệ 1-1 (vertical partitioning)"
+    answer: [D]
+    explanation: "Dòng nhỏ hơn giúp nhiều dòng vừa trong trang và cache."
+  - id: ex34-14
+    topic: java
+    level: advanced
+    type: single
+    must_know: false
+    question: "Một lớp bất biến (immutable) cần những điều gì?"
+    options:
+      - "Chỉ cần không có setter"
+      - "Phải kế thừa `Record`"
+      - "Lớp `final`, trường `private final`, không setter, sao chép phòng thủ với trường khả biến"
+      - "Chỉ cần trường `public final`"
+    answer: [C]
+    explanation: "Đối tượng bất biến an toàn luồng tự nhiên."
+  - id: ex34-15
+    topic: system-design
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao thiết kế hệ thống lưu trữ đối tượng (như S3) dùng erasure coding thay vì chỉ sao chép 3 bản?"
+    options:
+      - "Đạt độ bền tương đương hoặc cao hơn với dung lượng lưu trữ thấp hơn"
+      - "Vì sao chép không chịu lỗi"
+      - "Để đọc nhanh hơn"
+      - "Để mã hoá dữ liệu"
+    answer: [A]
+    explanation: "Đổi lại tốn CPU và phức tạp khi khôi phục."
+  - id: ex34-16
+    topic: elasticsearch
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các cách cập nhật một phần document trong Elasticsearch."
+    options:
+      - "`POST /idx/_update/{id}` với `doc`"
+      - "Update bằng `script`"
+      - "`PUT /idx/_mapping`"
+      - "Sửa trực tiếp file Lucene"
+    answer: [A, B]
+    explanation: "Bên dưới vẫn đánh chỉ mục lại toàn bộ document mới."
+  - id: ex34-17
+    topic: elasticsearch
+    level: basic
+    type: single
+    must_know: false
+    question: "`PUT /my-index` (không body) làm gì?"
+    options:
+      - "Đóng index"
+      - "Xoá index"
+      - "Tìm kiếm trong index"
+      - "Tạo index mới với cấu hình mặc định"
+    answer: [D]
+    explanation: "Có thể truyền settings và mappings trong body."
+  - id: ex34-18
+    topic: aws
+    level: basic
+    type: single
+    must_know: false
+    question: "IAM policy được viết bằng định dạng nào?"
+    options:
+      - "XML"
+      - "YAML bắt buộc"
+      - "SQL"
+      - "JSON"
+    answer: [D]
+    explanation: "Gồm `Effect`, `Action`, `Resource`, tuỳ chọn `Condition`."
+  - id: ex34-19
+    topic: spring
+    level: basic
+    type: single
+    must_know: true
+    question: "Lớp `@RestController` trả về đối tượng `User`. Spring làm gì với nó?"
+    options:
+      - "Bỏ qua và trả 204"
+      - "Render template tên `User`"
+      - "Lưu vào database"
+      - "Chuyển thành JSON trong body phản hồi qua Jackson"
+    answer: [D]
+    explanation: "`HttpMessageConverter` chọn định dạng theo header `Accept`."
+  - id: ex34-20
+    topic: database
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Câu `SELECT ... WHERE status IN ('NEW','PAID')` tương đương với gì?"
+    options:
+      - "`status BETWEEN 'NEW' AND 'PAID'`"
+      - "`status = 'NEW' AND status = 'PAID'`"
+      - "`status LIKE 'NEW%PAID'`"
+      - "`status = 'NEW' OR status = 'PAID'`"
+    answer: [D]
+    explanation: "`IN` là cách viết gọn cho nhiều điều kiện OR bằng."
+  - id: ex34-21
+    topic: security
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các thực hành đúng khi lưu khoá API của dịch vụ backend."
+    options:
+      - "Commit vào Git để chia sẻ đội"
+      - "Dùng secrets manager hoặc biến môi trường được bảo vệ"
+      - "Ghi khoá vào log khởi động"
+      - "Xoay vòng khoá định kỳ"
+    answer: [B, D]
+    explanation: "Giới hạn quyền của khoá ở mức tối thiểu."
+  - id: ex34-22
+    topic: solid-clean
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao không nên để tầng domain ném ngoại lệ HTTP như `ResponseStatusException`?"
+    options:
+      - "Vì Java cấm"
+      - "Vì ngoại lệ HTTP chậm"
+      - "Domain không nên biết về giao thức web; ném ngoại lệ miền và ánh xạ ở tầng adapter"
+      - "Để giảm số lớp"
+    answer: [C]
+    explanation: "Cùng logic có thể được gọi từ CLI, message consumer."
+  - id: ex34-23
+    topic: spring
+    level: advanced
+    type: single
+    must_know: false
+    question: "Lỗi `HikariPool - Connection is not available, request timed out after 30000ms` thường do đâu?"
+    options:
+      - "Database sai mật khẩu"
+      - "Thiếu chỉ mục khoá chính"
+      - "Pool cạn: truy vấn chậm, giao dịch dài hoặc rò rỉ kết nối"
+      - "Cổng HTTP bị chiếm"
+    answer: [C]
+    explanation: "Bật `leakDetectionThreshold` và kiểm tra truy vấn chậm."
+  - id: ex34-24
+    topic: database
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên dùng `BIGINT` thay `INT` cho khoá chính bảng tăng trưởng nhanh?"
+    options:
+      - "`INT` không đánh chỉ mục được"
+      - "`INT` giới hạn khoảng 2,1 tỷ, có thể hết giá trị"
+      - "`BIGINT` nhanh hơn"
+      - "`INT` không tự tăng được"
+    answer: [B]
+    explanation: "Đổi kiểu khoá chính trên bảng lớn rất tốn kém."
+  - id: ex34-25
+    topic: devops
+    level: basic
+    type: single
+    must_know: true
+    question: "Lệnh `docker pull nginx` làm gì?"
+    options:
+      - "Tải image `nginx` từ registry về máy"
+      - "Xoá image nginx"
+      - "Build image nginx"
+      - "Chạy container nginx"
+    answer: [A]
+    explanation: "Không chỉ định tag thì mặc định là `latest`."
+  - id: ex34-26
+    topic: redis
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các tình huống phù hợp với Redis Streams."
+    options:
+      - "Lưu trữ dữ liệu phân tích nhiều năm"
+      - "Lưu nhật ký sự kiện ngắn hạn có thể đọc lại"
+      - "Hàng đợi sự kiện nhẹ cần consumer group và ACK"
+      - "Thay thế hoàn toàn Kafka ở quy mô hàng TB"
+    answer: [B, C]
+    explanation: "Streams giới hạn bởi RAM; dùng `MAXLEN` để cắt bớt."
+  - id: ex34-27
+    topic: java
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`Collections.sort(list)` yêu cầu phần tử thoả điều kiện gì?"
+    options:
+      - "Cài `Comparable`, hoặc truyền `Comparator`"
+      - "Là kiểu nguyên thuỷ"
+      - "Có phương thức `sort`"
+      - "Không có điều kiện"
+    answer: [A]
+    explanation: "`List.sort(Comparator)` là cách hiện đại."
+  - id: ex34-28
+    topic: system-design
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các tín hiệu \"golden signals\" khi giám sát dịch vụ."
+    options:
+      - "Errors (tỉ lệ lỗi)"
+      - "Số dòng mã"
+      - "Latency (độ trễ)"
+      - "Màu logo"
+    answer: [A, C]
+    explanation: "Bốn tín hiệu vàng: latency, traffic, errors, saturation."
+  - id: ex34-29
+    topic: security
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao cần bảo vệ endpoint actuator của Spring Boot trên production?"
+    options:
+      - "Không cần bảo vệ"
+      - "Actuator tự xoá dữ liệu"
+      - "Actuator làm chậm ứng dụng"
+      - "Một số endpoint lộ cấu hình, biến môi trường, heap dump chứa bí mật"
+    answer: [D]
+    explanation: "Chỉ mở `health` công khai; các endpoint khác yêu cầu xác thực hoặc tách cổng quản trị."
+  - id: ex34-30
+    topic: design-pattern
+    level: basic
+    type: single
+    must_know: false
+    question: "Ứng dụng muốn dùng chung một đối tượng cấu hình đọc từ file cho toàn bộ chương trình. Mẫu nào thường được nghĩ tới đầu tiên?"
+    options:
+      - "Command"
+      - "Visitor"
+      - "Singleton"
+      - "Bridge"
+    answer: [C]
+    explanation: "Trong Spring, bean singleton do container quản lý là cách tốt hơn tự cài."
+  - id: ex34-31
+    topic: design-pattern
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao \"Retry with exponential backoff\" cần thêm jitter?"
+    options:
+      - "Để giảm số lần thử"
+      - "Để chạy nhanh hơn"
+      - "Tránh nhiều client thử lại đồng loạt cùng thời điểm gây đợt tải mới"
+      - "Vì backoff không hoạt động"
+    answer: [C]
+    explanation: "Jitter phân tán thời điểm thử lại."
+  - id: ex34-32
+    topic: java
+    level: basic
+    type: single
+    must_know: true
+    question: "Trong Java, khối `catch` dùng để làm gì?"
+    options:
+      - "Xử lý ngoại lệ được ném ra từ khối `try`"
+      - "Kết thúc chương trình"
+      - "Khai báo biến"
+      - "Lặp lại mã"
+    answer: [A]
+    explanation: "Có thể có nhiều `catch` cho các loại ngoại lệ khác nhau."
+  - id: ex34-33
+    topic: solid-clean
+    level: intermediate
+    type: single
+    must_know: false
+    question: "\"High cohesion\" (gắn kết cao) trong một lớp nghĩa là gì?"
+    options:
+      - "Lớp phụ thuộc nhiều lớp khác"
+      - "Lớp kế thừa sâu"
+      - "Lớp có nhiều dòng mã"
+      - "Các thành phần của lớp cùng phục vụ một mục đích rõ ràng"
+    answer: [D]
+    explanation: "Gắn kết cao đi đôi với ghép nối thấp."
+  - id: ex34-34
+    topic: system-design
+    level: advanced
+    type: single
+    must_know: false
+    question: "Thiết kế API tìm kiếm có gợi ý khi gõ, mỗi ký tự gửi một request. Kỹ thuật giảm tải phía client?"
+    options:
+      - "Debounce (chờ người dùng dừng gõ ngắn) và huỷ request cũ"
+      - "Tắt cache"
+      - "Tải toàn bộ dữ liệu về client"
+      - "Gửi request mỗi 1 ms"
+    answer: [A]
+    explanation: "Kết hợp cache kết quả theo tiền tố ở server."
+  - id: ex34-35
+    topic: solid-clean
+    level: basic
+    type: single
+    must_know: true
+    question: "Tại sao nên tách mã thành các module/lớp nhỏ?"
+    options:
+      - "Vì trình biên dịch yêu cầu"
+      - "Để chạy nhanh hơn"
+      - "Để có nhiều file hơn"
+      - "Dễ hiểu, dễ test và thay đổi một phần ít ảnh hưởng phần khác"
+    answer: [D]
+    explanation: "Kết hợp ghép nối lỏng, gắn kết cao."
+  - id: ex34-36
+    topic: spring
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao nên dùng `@Transactional(propagation = REQUIRES_NEW)` cẩn thận trong vòng lặp lớn?"
+    options:
+      - "Vì REQUIRES_NEW không commit"
+      - "Giao dịch con tự gộp vào cha"
+      - "Không có ảnh hưởng"
+      - "Mỗi lần mở giao dịch và kết nối mới có thể cạn pool khi giao dịch ngoài vẫn giữ kết nối"
+    answer: [D]
+    explanation: "Giao dịch ngoài bị treo giữ một kết nối trong khi con lấy thêm kết nối."
+  - id: ex34-37
+    topic: ai
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao đầu ra JSON của LLM cần được parse và validate trước khi dùng?"
+    options:
+      - "Mô hình có thể trả JSON sai cú pháp hoặc thiếu trường"
+      - "JSON luôn đúng"
+      - "Để nhanh hơn"
+      - "Vì database yêu cầu"
+    answer: [A]
+    explanation: "Khi lỗi có thể yêu cầu mô hình sửa lại với thông báo lỗi."
+  - id: ex34-38
+    topic: spring
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Cấu hình `spring.jpa.show-sql=true` dùng để làm gì?"
+    options:
+      - "In câu SQL Hibernate sinh ra để gỡ lỗi"
+      - "Tạo bảng tự động"
+      - "Tắt cache"
+      - "Tự tối ưu SQL"
+    answer: [A]
+    explanation: "Production nên dùng logger `org.hibernate.SQL` có kiểm soát thay vì in ra stdout."
+  - id: ex34-39
+    topic: kafka
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên giới hạn kích thước message bằng `max.request.size` và `message.max.bytes` đồng bộ?"
+    options:
+      - "Không quan trọng"
+      - "Để tăng partition"
+      - "Để nén tốt hơn"
+      - "Producer gửi message lớn hơn giới hạn broker sẽ bị từ chối"
+    answer: [D]
+    explanation: "Consumer cũng cần `max.partition.fetch.bytes` đủ lớn."
+  - id: ex34-40
+    topic: kafka
+    level: basic
+    type: single
+    must_know: false
+    question: "Consumer đọc message và commit offset 50. Lần sau đọc tiếp từ offset nào?"
+    options:
+      - "0"
+      - "50 (offset commit là offset của message kế tiếp cần đọc)"
+      - "49"
+      - "51"
+    answer: [B]
+    explanation: "Quy ước: commit offset = offset message cuối đã xử lý + 1."
+  - id: ex34-41
+    topic: security
+    level: basic
+    type: single
+    must_know: false
+    question: "Vì sao nên xác minh địa chỉ email người gửi trước khi mở file đính kèm?"
+    options:
+      - "Để tăng tốc email"
+      - "File đính kèm có thể chứa mã độc từ người gửi giả mạo"
+      - "File đính kèm luôn an toàn"
+      - "Để tiết kiệm dung lượng"
+    answer: [B]
+    explanation: "Cảnh giác với file thực thi, macro Office."
+  - id: ex34-42
+    topic: java
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao chuỗi `\"a\" + b + \"c\"` trong Java 9+ thường được biên dịch thành `invokedynamic`?"
+    options:
+      - "Cho phép JVM chọn chiến lược nối chuỗi tối ưu lúc chạy (`StringConcatFactory`)"
+      - "Để mã hoá chuỗi"
+      - "Để tránh GC"
+      - "Vì `StringBuilder` bị xoá"
+    answer: [A]
+    explanation: "JEP 280 cải thiện hiệu năng nối chuỗi mà không đổi mã nguồn."
+  - id: ex34-43
+    topic: redis
+    level: basic
+    type: single
+    must_know: false
+    question: "`RENAME a b` làm gì?"
+    options:
+      - "Sao chép `a` sang `b`"
+      - "Xoá `a`"
+      - "Đổi kiểu dữ liệu"
+      - "Đổi tên khoá `a` thành `b`, ghi đè `b` nếu đã có"
+    answer: [D]
+    explanation: "`RENAMENX` chỉ đổi khi `b` chưa tồn tại."
+  - id: ex34-44
+    topic: redis
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao Spring Cache với Redis cần chú ý serializer?"
+    options:
+      - "Không cần chú ý"
+      - "Redis không lưu được nhị phân"
+      - "Serializer làm mất TTL"
+      - "Serializer mặc định của JDK tạo dữ liệu nhị phân khó đọc và phụ thuộc lớp; JSON dễ tương thích hơn"
+    answer: [D]
+    explanation: "Thay đổi lớp có thể làm hỏng dữ liệu cache cũ."
+  - id: ex34-45
+    topic: devops
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên định nghĩa `startupProbe` cho ứng dụng Java khởi động chậm trên Kubernetes?"
+    options:
+      - "Để bỏ readiness probe"
+      - "Để tăng CPU"
+      - "Để giảm bộ nhớ"
+      - "Tránh liveness probe giết container trước khi ứng dụng kịp khởi động"
+    answer: [D]
+    explanation: "Liveness chỉ bắt đầu sau khi startup probe thành công."
+  - id: ex34-46
+    topic: database
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao chạy `VACUUM FULL` trên bảng lớn production cần cân nhắc?"
+    options:
+      - "Xoá dữ liệu"
+      - "Ghi lại toàn bộ bảng và giữ khoá độc quyền, chặn đọc ghi trong suốt quá trình"
+      - "Không có tác dụng"
+      - "Chỉ chạy được trên replica"
+    answer: [B]
+    explanation: "Dùng `pg_repack` để làm gọn bảng trực tuyến."
+  - id: ex34-47
+    topic: java
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Bắt `Exception` chung trước `IOException` trong cùng khối `try` dẫn tới gì?"
+    options:
+      - "Lỗi biên dịch vì `catch (IOException)` không bao giờ tới được"
+      - "Chỉ bắt `IOException`"
+      - "Bỏ qua mọi ngoại lệ"
+      - "Chạy bình thường"
+    answer: [A]
+    explanation: "`catch` cụ thể phải đứng trước `catch` tổng quát."
+  - id: ex34-48
+    topic: aws
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên bật MFA cho tài khoản root AWS và không dùng root hằng ngày?"
+    options:
+      - "Vì AWS tính phí root"
+      - "Root chậm hơn"
+      - "Root không truy cập được console"
+      - "Root có toàn quyền không thể giới hạn; lộ root là mất kiểm soát hoàn toàn"
+    answer: [D]
+    explanation: "Tạo người dùng/vai trò quản trị riêng với MFA."
+  - id: ex34-49
+    topic: kafka
+    level: expert
+    type: single
+    must_know: false
+    question: "Mirror topic sang cụm khác bằng MirrorMaker 2 dùng để làm gì?"
+    options:
+      - "Tăng partition trong cùng cụm"
+      - "Sao chép dữ liệu giữa các cụm cho DR, di chuyển hoặc tổng hợp theo vùng"
+      - "Xoá dữ liệu cũ"
+      - "Mã hoá topic"
+    answer: [B]
+    explanation: "Offset ở cụm đích khác cụm nguồn; MM2 có đồng bộ offset nhóm."
+  - id: ex34-50
+    topic: ai
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên lưu trữ cả phiên bản mô hình trong log của ứng dụng LLM?"
+    options:
+      - "Vì nhà cung cấp yêu cầu"
+      - "Để tốn thêm dung lượng"
+      - "Để tăng tốc"
+      - "Khi đổi mô hình, có thể so sánh chất lượng và truy nguyên hành vi lạ"
+    answer: [D]
+    explanation: "Cùng prompt, mô hình khác có thể cho kết quả rất khác."

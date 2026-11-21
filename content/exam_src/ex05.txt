@@ -1,0 +1,47 @@
+spring|basic|s|1|Annotation nào đánh dấu lớp cấu hình khai báo bean bằng phương thức `@Bean`?|`@Configuration`|`@Repository`|`@RequestBody`|`@PathVariable`|Lớp `@Configuration` chứa các phương thức tạo bean.
+database|basic|s|1|Lệnh nào thêm dòng mới vào bảng?|`INSERT`|`UPDATE`|`SELECT`|`DROP`|`INSERT INTO` thêm bản ghi.
+java|intermediate|s|0|`List.of(...)` trả về danh sách thế nào?|Bất biến|Khả biến|Chỉ đọc nhưng cho phép null|Luôn rỗng|Thêm phần tử sẽ ném `UnsupportedOperationException`.
+java|intermediate|s|0|Record trong Java phù hợp để làm gì?|Mang dữ liệu bất biến ngắn gọn|Thay thế mọi lớp|Tạo luồng|Kết nối DB|Tự sinh constructor, getter, equals, hashCode.
+java|advanced|s|0|Virtual threads (Java 21) hữu ích nhất cho tác vụ nào?|I/O chặn với số lượng đồng thời rất lớn|Tính toán CPU nặng|Quản lý bộ nhớ|Biên dịch|Chi phí luồng rất nhỏ khi chờ I/O.
+java|advanced|s|0|Class loading theo mô hình uỷ quyền cha có nghĩa là gì?|Loader hỏi loader cha trước khi tự nạp lớp|Loader con nạp trước|Mọi lớp nạp hai lần|Không nạp lớp|Bảo vệ các lớp lõi khỏi bị thay thế.
+java|advanced|m2|0|Chọn các phát biểu đúng về `Comparable` và `Comparator`.|`Comparable` định nghĩa thứ tự tự nhiên trong chính lớp|`Comparator` cho phép nhiều cách sắp xếp bên ngoài|Hai interface giống hệt nhau|`Comparator` chỉ dùng cho số|Một bên nằm trong lớp, một bên tách rời.
+spring|intermediate|s|0|Bean lifecycle callback `@PostConstruct` chạy khi nào?|Sau khi tiêm phụ thuộc xong|Trước khi tạo|Khi tắt|Mỗi request|Dùng để khởi tạo sau injection.
+spring|intermediate|s|0|`ResponseEntity` cho phép làm gì?|Điều khiển mã trạng thái, header và body|Chỉ trả chuỗi|Gọi DB|Tạo bean|Linh hoạt hơn trả đối tượng thuần.
+spring|advanced|s|0|Spring WebFlux khác MVC ở điểm nào?|Mô hình phản ứng không chặn|Chỉ dùng cho tệp|Không dùng được với HTTP|Giống hệt MVC|Dựa trên Reactor, ít luồng hơn cho I/O.
+spring|advanced|s|0|Circular dependency giữa hai bean constructor-injected xảy ra gì?|Ứng dụng không khởi động được|Chạy bình thường|Bean thứ ba được tạo|Spring tự bỏ qua|Nên tách trách nhiệm hoặc dùng `@Lazy`.
+database|intermediate|s|0|Khoá ngoại (foreign key) bảo đảm điều gì?|Tính toàn vẹn tham chiếu giữa hai bảng|Tốc độ|Tính duy nhất toàn cục|Mã hoá|Giá trị phải tồn tại ở bảng cha.
+database|advanced|s|0|Write-ahead log (WAL) phục vụ mục đích gì?|Bền và khôi phục khi sập bằng cách ghi nhật ký trước|Tăng dung lượng|Nén|Chỉ phục vụ index|Ghi log trước khi áp thay đổi lên trang dữ liệu.
+database|advanced|s|0|Vấn đề lost update xảy ra khi nào?|Hai giao dịch đọc cùng giá trị rồi ghi đè lẫn nhau|Mạng mất|Index hỏng|Bảng bị xoá|Cập nhật của một giao dịch bị mất.
+database|expert|s|0|Vì sao `OFFSET` lớn làm phân trang chậm?|DB vẫn phải quét và bỏ qua các dòng đầu|Do cache|Do index nhỏ|Do khoá ngoại|Keyset pagination tránh vấn đề này.
+redis|intermediate|s|0|`SCAN` khác `KEYS *` ở điểm nào?|`SCAN` duyệt theo con trỏ không chặn lâu|`KEYS` nhanh hơn|Giống hệt|`SCAN` chỉ đếm|`KEYS` có thể chặn server với nhiều khoá.
+redis|advanced|s|0|Lệnh `MULTI`/`EXEC` đảm bảo điều gì?|Các lệnh trong khối chạy tuần tự không bị xen kẽ|Rollback tự động|Phân tán|Mã hoá|Không có rollback như SQL.
+redis|advanced|s|0|Sentinel dùng để làm gì?|Giám sát và tự động failover cho Redis chính phụ|Chia slot|Sao lưu|Mã hoá|Bầu master mới khi master lỗi.
+redis|advanced|m2|0|Chọn các cách tránh khoá nóng (hot key) trong Redis.|Nhân bản khoá với hậu tố ngẫu nhiên|Dùng cache cục bộ phía ứng dụng|Tăng TTL vô hạn|Dồn mọi khoá vào một slot|Phân tán tải đọc ra nhiều bản.
+kafka|basic|s|0|Broker trong Kafka là gì?|Máy chủ lưu và phục vụ message|Ứng dụng gửi|Công cụ giám sát|Tệp cấu hình|Cụm gồm nhiều broker.
+kafka|intermediate|s|0|`auto.offset.reset=earliest` có nghĩa gì?|Bắt đầu từ message cũ nhất khi chưa có offset|Bắt đầu từ mới nhất|Không đọc|Xoá message|Áp dụng khi group mới hoặc offset hết hạn.
+kafka|advanced|s|0|Khi nào có thể chấp nhận `acks=1` thay vì `acks=all`?|Khi chịu được rủi ro mất ít message để giảm độ trễ|Khi cần độ bền cao nhất|Khi cần exactly-once|Khi tắt replication|Chỉ leader xác nhận nên nhanh hơn nhưng có thể mất nếu leader chết.
+kafka|advanced|s|0|ISR là gì?|Tập replica đang theo kịp leader|Tập consumer|Tên topic|Loại schema|Chỉ replica trong ISR đủ điều kiện bầu leader.
+security|basic|s|0|Mật khẩu mạnh nên có đặc điểm nào?|Dài, ngẫu nhiên và không tái sử dụng|Ngắn dễ nhớ|Là ngày sinh|Giống tên đăng nhập|Độ dài và tính ngẫu nhiên quan trọng nhất.
+security|intermediate|s|0|MFA bổ sung điều gì?|Yếu tố xác thực thứ hai ngoài mật khẩu|Mã hoá đĩa|Tường lửa|Cache|Giảm rủi ro khi lộ mật khẩu.
+security|advanced|s|0|SSRF là gì?|Khiến server gửi request tới địa chỉ do kẻ tấn công chọn|Tấn công trình duyệt|Lỗi tràn số|Giả mạo email|Có thể truy cập dịch vụ nội bộ.
+security|advanced|s|0|mTLS khác TLS thường thế nào?|Cả hai phía đều xác thực bằng chứng chỉ|Chỉ server xác thực|Không mã hoá|Chỉ client mã hoá|Dùng nhiều trong giao tiếp dịch vụ.
+system-design|basic|s|0|Độ trễ (latency) đo điều gì?|Thời gian một yêu cầu được xử lý|Số yêu cầu mỗi giây|Dung lượng|Số máy|Khác thông lượng (throughput).
+system-design|intermediate|s|0|Write-through cache làm gì?|Ghi đồng thời vào cache và nguồn dữ liệu|Chỉ ghi cache|Chỉ đọc|Xoá cache|Giữ cache nhất quán nhưng ghi chậm hơn.
+system-design|advanced|s|0|Leader election dùng để làm gì?|Chọn một nút điều phối trong cụm|Mã hoá|Nén|Sao lưu|Thường dựa trên ZooKeeper hoặc Raft.
+system-design|advanced|m2|0|Chọn các kỹ thuật xử lý tải đột biến.|Hàng đợi làm đệm|Giới hạn tốc độ|Tắt giám sát|Tăng timeout vô hạn|Làm mượt và bảo vệ hệ thống.
+design-pattern|intermediate|s|0|Mẫu Command đóng gói điều gì?|Một yêu cầu thành đối tượng|Một instance|Một họ thuật toán|Một cấu trúc cây|Hỗ trợ hàng đợi và hoàn tác.
+design-pattern|intermediate|s|0|Mẫu Iterator cung cấp gì?|Cách duyệt tập hợp mà không lộ cấu trúc bên trong|Sao chép|Bọc|Tạo đối tượng|Duyệt tuần tự phần tử.
+design-pattern|advanced|s|0|Mẫu State phù hợp khi nào?|Hành vi đối tượng thay đổi theo trạng thái|Cần một instance|Cần sao chép|Cần duyệt|Mỗi trạng thái là một lớp.
+solid-clean|intermediate|s|0|Dependency Injection giúp gì?|Giảm ghép nối và dễ kiểm thử|Tăng tốc độ|Nén mã|Mã hoá|Phụ thuộc được cung cấp từ ngoài.
+solid-clean|advanced|s|0|Bounded context trong DDD là gì?|Ranh giới trong đó một mô hình có nghĩa nhất quán|Một bảng|Một lớp|Một máy chủ|Tránh mô hình khổng lồ chung.
+elasticsearch|basic|s|0|Index trong Elasticsearch tương đương khái niệm gì?|Tập hợp các document cùng loại|Một dòng|Một cột|Một khoá|Gần với bảng trong CSDL quan hệ.
+elasticsearch|intermediate|s|0|`bool` query kết hợp các mệnh đề nào?|must, should, must_not, filter|select, from|and, or|get, put|Cho phép tổ hợp điều kiện.
+elasticsearch|advanced|s|0|Scroll hoặc `search_after` dùng cho gì?|Duyệt kết quả lớn hiệu quả|Tạo index|Xoá|Sao lưu|Tránh deep pagination bằng `from`.
+aws|basic|s|0|EC2 là dịch vụ gì?|Máy chủ ảo|Lưu trữ đối tượng|DNS|Hàng đợi|Cung cấp tính toán có thể mở rộng.
+aws|intermediate|s|0|SNS khác SQS thế nào?|SNS là phát tán pub/sub, SQS là hàng đợi|Giống nhau|SNS là hàng đợi|SQS là DNS|SNS đẩy tới nhiều đích.
+aws|advanced|s|0|Vì sao dùng `Application Load Balancer` thay Classic?|Định tuyến lớp 7 theo đường dẫn hoặc host|Chỉ lớp 4|Không hỗ trợ HTTPS|Rẻ nhất luôn|ALB hiểu HTTP.
+devops|intermediate|s|0|Helm dùng để làm gì?|Quản lý gói ứng dụng Kubernetes|Giám sát|Mã hoá|Build image|Template hoá manifest.
+devops|advanced|s|0|GitOps nghĩa là gì?|Git là nguồn sự thật cho trạng thái hạ tầng và ứng dụng|Chỉ lưu mã|Không dùng CI|Triển khai thủ công|Controller đồng bộ cụm theo repo.
+ai|intermediate|s|0|Fine-tuning khác prompting thế nào?|Cập nhật trọng số mô hình, còn prompting chỉ đổi đầu vào|Giống nhau|Prompting đổi trọng số|Fine-tuning không cần dữ liệu|Tốn chi phí huấn luyện hơn.
+ai|advanced|m2|0|Chọn các biện pháp bảo vệ agent trước prompt injection.|Tách dữ liệu không tin cậy khỏi chỉ dẫn hệ thống|Giới hạn quyền công cụ và yêu cầu xác nhận hành động nhạy cảm|Cho phép agent chạy mọi lệnh shell|Tin mọi nội dung web|Giảm bề mặt tấn công và thiệt hại.
+aws|advanced|m2|0|Chọn các lợi ích của kiến trúc đa AZ.|Chịu được sự cố một AZ|Giảm thời gian ngừng dịch vụ|Loại bỏ hoàn toàn độ trễ mạng|Miễn phí truyền dữ liệu giữa AZ|Tăng tính sẵn sàng; truyền giữa AZ vẫn tốn phí nhỏ.

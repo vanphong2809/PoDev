@@ -1,0 +1,654 @@
+id: exam-11
+title: "Đề thi tổng hợp số 11"
+description: "50 câu trắc nghiệm trộn nhiều chủ đề, gồm 5 câu chọn nhiều đáp án và 5 câu kiến thức nền tảng bắt buộc."
+questions:
+  - id: ex11-01
+    topic: system-design
+    level: expert
+    type: single
+    must_know: false
+    question: "Hybrid logical clock (HLC) giải quyết điều gì?"
+    options:
+      - "Gắn dấu thời gian gần với giờ thực mà vẫn giữ quan hệ nhân quả giữa các node"
+      - "Đồng bộ giờ tuyệt đối không sai lệch"
+      - "Thay thế hoàn toàn đồng thuận Raft"
+      - "Mã hoá dấu thời gian"
+    answer: [A]
+    explanation: "HLC kết hợp đồng hồ vật lý và bộ đếm logic, dùng trong CockroachDB để sắp thứ tự sự kiện."
+  - id: ex11-02
+    topic: java
+    level: expert
+    type: single
+    must_know: false
+    question: "Biến cục bộ dùng trong lambda phải thoả điều kiện gì?"
+    options:
+      - "Phải là biến `static`"
+      - "Là `final` hoặc effectively final"
+      - "Phải là biến `volatile`"
+      - "Không có ràng buộc nào"
+    answer: [B]
+    explanation: "Lambda chỉ bắt được biến cục bộ không bị gán lại sau khi khởi tạo (effectively final)."
+  - id: ex11-03
+    topic: system-design
+    level: advanced
+    type: single
+    must_know: false
+    question: "Sticky session ở load balancer có nhược điểm gì?"
+    options:
+      - "Buộc dùng UDP"
+      - "Phân tải không đều và mất phiên khi máy chủ đó chết"
+      - "Làm tăng độ trễ mạng gấp đôi"
+      - "Không tương thích HTTPS"
+    answer: [B]
+    explanation: "Ghim người dùng vào một instance khiến khó scale và mất trạng thái khi instance chết; nên giữ phiên ngoài (Redis)."
+  - id: ex11-04
+    topic: system-design
+    level: basic
+    type: single
+    must_know: true
+    question: "Scale out (mở rộng ngang) nghĩa là gì?"
+    options:
+      - "Nâng CPU và RAM cho một máy"
+      - "Chuyển dữ liệu sang ổ đĩa chậm hơn"
+      - "Thêm nhiều máy để chia tải"
+      - "Giảm số người dùng truy cập"
+    answer: [C]
+    explanation: "Scale out thêm node; scale up nâng cấu hình một node."
+  - id: ex11-05
+    topic: elasticsearch
+    level: basic
+    type: single
+    must_know: false
+    question: "Cluster 3 node, index có 1 replica. Một node chết thì dữ liệu thế nào?"
+    options:
+      - "Mất một nửa document vĩnh viễn"
+      - "Cluster tự xoá index"
+      - "Mất toàn bộ index"
+      - "Vẫn đủ dữ liệu vì bản sao của các shard trên node chết nằm ở node khác"
+    answer: [D]
+    explanation: "Replica được thăng làm primary và Elasticsearch tạo lại replica mới khi đủ node."
+  - id: ex11-06
+    topic: ai
+    level: basic
+    type: single
+    must_know: false
+    question: "LLM là viết tắt của gì?"
+    options:
+      - "Local Language Module"
+      - "Large Language Model"
+      - "Linear Learning Machine"
+      - "Long Logic Memory"
+    answer: [B]
+    explanation: "LLM là mô hình ngôn ngữ lớn được huấn luyện trên lượng văn bản rất lớn để dự đoán token tiếp theo."
+  - id: ex11-07
+    topic: solid-clean
+    level: basic
+    type: single
+    must_know: false
+    question: "YAGNI khuyên điều gì?"
+    options:
+      - "Luôn tối ưu hiệu năng sớm"
+      - "Dùng nhiều tầng trừu tượng nhất có thể"
+      - "Viết lại mã cũ mỗi sprint"
+      - "Không viết tính năng khi chưa thực sự cần"
+    answer: [D]
+    explanation: "You Aren't Gonna Need It: tránh xây trước cho nhu cầu tưởng tượng."
+  - id: ex11-08
+    topic: database
+    level: basic
+    type: single
+    must_know: true
+    question: "Lệnh SQL nào sửa giá trị của các dòng đã có?"
+    options:
+      - "`MODIFY ROW`"
+      - "`INSERT`"
+      - "`UPDATE`"
+      - "`ALTER`"
+    answer: [C]
+    explanation: "`UPDATE ... SET ... WHERE` sửa dữ liệu; `ALTER` sửa cấu trúc bảng."
+  - id: ex11-09
+    topic: spring
+    level: advanced
+    type: single
+    must_know: false
+    question: "`@TransactionalEventListener(phase = AFTER_COMMIT)` hữu ích khi nào?"
+    options:
+      - "Chỉ gửi email hoặc đẩy message khi giao dịch đã commit thành công"
+      - "Rollback giao dịch nếu listener chậm"
+      - "Chạy listener trước khi giao dịch bắt đầu"
+      - "Tự động retry giao dịch thất bại"
+    answer: [A]
+    explanation: "Listener chạy sau commit tránh gửi thông báo cho dữ liệu cuối cùng bị rollback."
+  - id: ex11-10
+    topic: java
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các phát biểu đúng về `ReentrantLock` so với `synchronized`."
+    options:
+      - "Có thể tạo khoá công bằng (fair)"
+      - "Tự động mở khoá khi ra khỏi khối mà không cần `unlock`"
+      - "Hỗ trợ `tryLock` có thời gian chờ"
+      - "Không cho cùng một luồng khoá lại lần hai"
+    answer: [A, C]
+    explanation: "`ReentrantLock` có `tryLock`, `lockInterruptibly`, chế độ fair; nhưng phải `unlock()` trong `finally`, và vẫn cho phép khoá lặp (reentrant)."
+  - id: ex11-11
+    topic: ai
+    level: expert
+    type: single
+    must_know: false
+    question: "Trong vòng lặp agent, giới hạn số bước (max iterations) nhằm mục đích gì?"
+    options:
+      - "Thay thế cho việc kiểm tra quyền của tool"
+      - "Chặn vòng lặp vô hạn và kiểm soát chi phí khi agent không hội tụ"
+      - "Tăng độ sáng tạo của mô hình"
+      - "Giảm số token đầu vào của lần gọi đầu"
+    answer: [B]
+    explanation: "Agent có thể lặp gọi tool mãi; cần ngân sách bước, thời gian và token cùng điều kiện dừng."
+  - id: ex11-12
+    topic: database
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các nguyên nhân khiến PostgreSQL không dùng chỉ mục cho `WHERE lower(email) = ?`."
+    options:
+      - "PostgreSQL không cho dùng hàm trong `WHERE`"
+      - "Chỉ mục được tạo trên `email` chứ không phải trên biểu thức `lower(email)`"
+      - "Planner ước lượng quét tuần tự rẻ hơn vì bảng nhỏ"
+      - "Chỉ mục B-Tree không hỗ trợ so sánh bằng"
+    answer: [B, C]
+    explanation: "Cần expression index `CREATE INDEX ON t (lower(email))`; với bảng nhỏ planner có thể chọn seq scan."
+  - id: ex11-13
+    topic: redis
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`INCR` trên khoá chưa tồn tại cho kết quả gì?"
+    options:
+      - "Báo lỗi khoá không tồn tại"
+      - "Trả về nil"
+      - "Tạo khoá với giá trị 0 rồi tăng thành 1"
+      - "Tạo khoá với giá trị rỗng"
+    answer: [C]
+    explanation: "`INCR` coi khoá thiếu là 0 và tăng nguyên tử, hay dùng làm bộ đếm."
+  - id: ex11-14
+    topic: kafka
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các thành phần cần cho exactly-once kiểu đọc-xử lý-ghi giữa hai topic Kafka."
+    options:
+      - "Topic đặt `cleanup.policy=compact`"
+      - "Producer bật giao dịch với `transactional.id`"
+      - "Consumer bật `enable.auto.commit=true`"
+      - "Consumer đặt `isolation.level=read_committed`"
+    answer: [B, D]
+    explanation: "Offset được gửi vào giao dịch bằng `sendOffsetsToTransaction`, consumer chỉ đọc message đã commit; auto commit và compaction không liên quan."
+  - id: ex11-15
+    topic: design-pattern
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các ví dụ dùng mẫu Decorator trong JDK."
+    options:
+      - "`Runtime.getRuntime()`"
+      - "`Collections.synchronizedList` bọc một `List`"
+      - "`Calendar.getInstance()`"
+      - "`BufferedInputStream` bọc một `InputStream`"
+    answer: [B, D]
+    explanation: "Lớp bọc cùng interface thêm hành vi (đệm, đồng bộ); `getRuntime` là Singleton, `getInstance` là factory."
+  - id: ex11-16
+    topic: kafka
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao consumer có thể không thấy message mà leader vừa ghi xong?"
+    options:
+      - "Message bị nén nên ẩn"
+      - "Consumer chỉ đọc message cũ hơn 1 phút"
+      - "Consumer chỉ đọc tới offset đã được nhân bản đủ cho ISR (high watermark)"
+      - "Leader xoá message mới"
+    answer: [C]
+    explanation: "Chặn đọc dữ liệu có thể mất nếu leader chết trước khi follower bắt kịp."
+  - id: ex11-17
+    topic: spring
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Trong Spring MVC, `@ResponseStatus(HttpStatus.NOT_FOUND)` đặt trên lớp ngoại lệ có tác dụng gì?"
+    options:
+      - "Ngoại lệ bị nuốt và trả 200"
+      - "Khi ngoại lệ ném ra khỏi controller, phản hồi có mã 404"
+      - "Spring tự ghi log ở mức ERROR rồi trả 500"
+      - "Chỉ có tác dụng với WebFlux"
+    answer: [B]
+    explanation: "`@ResponseStatus` trên exception cho `ResponseStatusExceptionResolver` biết mã HTTP cần trả."
+  - id: ex11-18
+    topic: devops
+    level: basic
+    type: single
+    must_know: false
+    question: "Container khác máy ảo (VM) ở điểm nào?"
+    options:
+      - "Container dùng chung kernel của máy chủ nên nhẹ và khởi động nhanh"
+      - "Container chỉ chạy được trên Windows"
+      - "Container không thể giới hạn tài nguyên"
+      - "Container có hệ điều hành riêng đầy đủ"
+    answer: [A]
+    explanation: "Container cô lập bằng namespace và cgroup trên cùng kernel; VM ảo hoá cả phần cứng."
+  - id: ex11-19
+    topic: security
+    level: basic
+    type: single
+    must_know: true
+    question: "Phân quyền (authorization) trả lời câu hỏi nào?"
+    options:
+      - "Máy chủ có chứng chỉ hợp lệ không"
+      - "Mật khẩu có đủ mạnh không"
+      - "Người dùng này là ai"
+      - "Người dùng này được phép làm gì"
+    answer: [D]
+    explanation: "Authentication xác định danh tính; authorization quyết định quyền truy cập."
+  - id: ex11-20
+    topic: java
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`Arrays.asList(...)` trả về danh sách có đặc điểm gì?"
+    options:
+      - "Là một `ArrayList` của `java.util` có thể thêm phần tử"
+      - "Luôn là bản sao độc lập với mảng gốc"
+      - "Kích thước cố định, `add`/`remove` ném `UnsupportedOperationException`"
+      - "Hoàn toàn bất biến, kể cả `set`"
+    answer: [C]
+    explanation: "`Arrays.asList` bọc mảng gốc: cho `set` (ghi xuống mảng) nhưng không đổi kích thước."
+  - id: ex11-21
+    topic: design-pattern
+    level: basic
+    type: single
+    must_know: false
+    question: "Mẫu Factory giúp gì cho mã gọi?"
+    options:
+      - "Bảo đảm chỉ có một đối tượng"
+      - "Lưu trạng thái để hoàn tác"
+      - "Tách mã gọi khỏi việc biết lớp cụ thể cần khởi tạo"
+      - "Ghi log mọi lời gọi"
+    answer: [C]
+    explanation: "Factory đóng gói logic `new`, mã gọi chỉ làm việc với kiểu trừu tượng."
+  - id: ex11-22
+    topic: system-design
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao rút gọn URL thường dùng mã base62 cho ID?"
+    options:
+      - "Để tránh cần database"
+      - "Tạo chuỗi ngắn chỉ gồm chữ và số, an toàn trong URL"
+      - "Vì base62 nén dữ liệu tốt hơn gzip"
+      - "Để mã hoá bảo mật ID"
+    answer: [B]
+    explanation: "Base62 (a-z, A-Z, 0-9) biểu diễn số lớn bằng ít ký tự và không cần escape."
+  - id: ex11-23
+    topic: java
+    level: basic
+    type: single
+    must_know: true
+    question: "Toán tử `==` khi so sánh hai biến kiểu đối tượng kiểm tra điều gì?"
+    options:
+      - "Hai đối tượng có cùng nội dung hay không"
+      - "Hai đối tượng có cùng `hashCode()` hay không"
+      - "Hai đối tượng có cùng lớp hay không"
+      - "Hai biến có trỏ tới cùng một đối tượng hay không"
+    answer: [D]
+    explanation: "Với kiểu tham chiếu, `==` so sánh địa chỉ tham chiếu; so sánh nội dung dùng `equals()`."
+  - id: ex11-24
+    topic: redis
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao `KEYS` và lệnh O(N) lớn nguy hiểm trên Redis production?"
+    options:
+      - "Chúng buộc Redis ghi lại toàn bộ AOF"
+      - "Redis xử lý lệnh trên một luồng nên lệnh dài chặn mọi client khác"
+      - "Chúng xoá dữ liệu ngẫu nhiên"
+      - "Chúng tắt replication"
+    answer: [B]
+    explanation: "Một lệnh chạy lâu làm treo event loop; dùng `SCAN` hoặc thao tác theo lô nhỏ."
+  - id: ex11-25
+    topic: ai
+    level: advanced
+    type: single
+    must_know: false
+    question: "Re-ranking trong RAG làm gì?"
+    options:
+      - "Dùng mô hình chấm điểm lại các đoạn đã truy hồi để chọn đoạn liên quan nhất"
+      - "Xoá tài liệu cũ khỏi vector store"
+      - "Huấn luyện lại embedding mỗi lần truy vấn"
+      - "Sắp xếp token đầu ra theo bảng chữ cái"
+    answer: [A]
+    explanation: "Cross-encoder re-ranker chính xác hơn tìm kiếm vector thô, đặt sau bước truy hồi rộng."
+  - id: ex11-26
+    topic: aws
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Một subnet cần chặn hẳn một dải IP độc hại trước khi tới mọi instance. Dùng gì?"
+    options:
+      - "Quy tắc deny trong Security Group"
+      - "Xoá route mặc định của VPC"
+      - "Đổi AMI của instance"
+      - "Quy tắc deny trong Network ACL của subnet"
+    answer: [D]
+    explanation: "Security Group chỉ có allow; NACL có deny và áp dụng cho cả subnet."
+  - id: ex11-27
+    topic: solid-clean
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Code smell \"Feature Envy\" là gì?"
+    options:
+      - "Tên biến quá dài"
+      - "Một phương thức dùng dữ liệu của lớp khác nhiều hơn của chính nó"
+      - "Hai lớp kế thừa lẫn nhau"
+      - "Một lớp có quá nhiều thuộc tính"
+    answer: [B]
+    explanation: "Gợi ý chuyển phương thức về lớp sở hữu dữ liệu."
+  - id: ex11-28
+    topic: redis
+    level: basic
+    type: single
+    must_know: false
+    question: "Lệnh nào lấy giá trị của một khoá chuỗi?"
+    options:
+      - "`HGETALL`"
+      - "`FETCH`"
+      - "`READ`"
+      - "`GET`"
+    answer: [D]
+    explanation: "`GET key` trả về giá trị chuỗi hoặc nil nếu khoá không tồn tại."
+  - id: ex11-29
+    topic: kafka
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`enable.auto.commit=true` có rủi ro gì?"
+    options:
+      - "Offset có thể được commit trước khi xử lý xong, mất message khi consumer chết"
+      - "Consumer không bao giờ commit offset"
+      - "Broker xoá topic tự động"
+      - "Producer gửi trùng message"
+    answer: [A]
+    explanation: "Auto commit theo chu kỳ không gắn với tiến độ xử lý thật nên có thể mất hoặc trùng."
+  - id: ex11-30
+    topic: database
+    level: expert
+    type: single
+    must_know: false
+    question: "`HOT update` trong PostgreSQL có lợi gì?"
+    options:
+      - "Phiên bản dòng mới nằm cùng trang và không phải cập nhật chỉ mục khi không đổi cột được đánh chỉ mục"
+      - "Cho phép cập nhật không cần khoá"
+      - "Bỏ qua MVCC cho dòng nóng"
+      - "Ghi dữ liệu trực tiếp vào RAM không qua WAL"
+    answer: [A]
+    explanation: "Heap-Only Tuple giảm ghi chỉ mục và bloat; cần còn chỗ trống trong trang (fillfactor)."
+  - id: ex11-31
+    topic: elasticsearch
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao `from + size` sâu (ví dụ trang 10.000) bị giới hạn?"
+    options:
+      - "Do giới hạn của HTTP"
+      - "Mỗi shard phải lấy và sắp `from + size` kết quả, tốn bộ nhớ coordinating node"
+      - "Vì replica không trả kết quả"
+      - "Elasticsearch không lưu quá 10.000 document"
+    answer: [B]
+    explanation: "`index.max_result_window` mặc định 10.000; phân trang sâu nên dùng `search_after`."
+  - id: ex11-32
+    topic: redis
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các cách làm rate limiter bằng Redis."
+    options:
+      - "Dùng `PUBLISH` cho mỗi request rồi đếm subscriber"
+      - "Fixed window với `INCR` và `EXPIRE` theo khoá thời gian"
+      - "Dùng `SAVE` sau mỗi request"
+      - "Sliding window bằng sorted set lưu dấu thời gian request"
+    answer: [B, D]
+    explanation: "`INCR`+TTL đơn giản; sorted set (`ZADD`, `ZREMRANGEBYSCORE`, `ZCARD`) cho cửa sổ trượt chính xác hơn."
+  - id: ex11-33
+    topic: java
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Khối `finally` có chạy khi trong `try` có lệnh `return` không?"
+    options:
+      - "Chỉ chạy khi không có `catch`"
+      - "Có, `finally` chạy trước khi phương thức thực sự trả về"
+      - "Chỉ chạy khi có ngoại lệ"
+      - "Không, `return` bỏ qua `finally`"
+    answer: [B]
+    explanation: "`finally` chạy trong hầu hết trường hợp (trừ `System.exit` hoặc JVM chết), kể cả khi `try` đã `return`."
+  - id: ex11-34
+    topic: spring
+    level: basic
+    type: single
+    must_know: true
+    question: "`@SpringBootApplication` gộp những annotation nào?"
+    options:
+      - "`@EnableWebMvc`, `@EnableJpaRepositories`, `@EnableCaching`"
+      - "`@Configuration`, `@EnableAutoConfiguration`, `@ComponentScan`"
+      - "`@Bean`, `@Value`, `@Autowired`"
+      - "`@Controller`, `@Service`, `@Repository`"
+    answer: [B]
+    explanation: "`@SpringBootApplication` là meta-annotation gồm cấu hình, tự cấu hình và quét component từ package hiện tại."
+  - id: ex11-35
+    topic: spring
+    level: expert
+    type: single
+    must_know: false
+    question: "Spring AOP mặc định (proxy) không chặn được loại lời gọi nào?"
+    options:
+      - "Lời gọi từ controller sang service"
+      - "Lời gọi nội bộ `this.method()` trong cùng bean"
+      - "Lời gọi từ bean khác qua interface"
+      - "Lời gọi phương thức `public` qua proxy CGLIB"
+    answer: [B]
+    explanation: "Proxy chỉ đứng trước bean; gọi `this` đi thẳng vào đối tượng gốc nên advice không chạy."
+  - id: ex11-36
+    topic: kafka
+    level: basic
+    type: single
+    must_know: false
+    question: "Consumer dùng thông tin nào để biết lần sau đọc tiếp từ đâu trong partition?"
+    options:
+      - "Timestamp của broker"
+      - "Số thứ tự của producer"
+      - "Offset đã commit của consumer group"
+      - "Tên topic"
+    answer: [C]
+    explanation: "Offset commit được lưu trong topic nội bộ `__consumer_offsets`."
+  - id: ex11-37
+    topic: devops
+    level: advanced
+    type: single
+    must_know: false
+    question: "`PodDisruptionBudget` trong Kubernetes dùng để làm gì?"
+    options:
+      - "Đặt chi phí tối đa cho cluster"
+      - "Giới hạn CPU của pod"
+      - "Tự khởi động lại pod lỗi"
+      - "Giới hạn số pod bị gián đoạn cùng lúc khi drain node hoặc bảo trì tự nguyện"
+    answer: [D]
+    explanation: "PDB bảo đảm luôn còn đủ bản chạy trong các gián đoạn tự nguyện như nâng cấp node."
+  - id: ex11-38
+    topic: spring
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`@Transactional(readOnly = true)` mang lại lợi ích gì?"
+    options:
+      - "Gợi ý cho Hibernate bỏ dirty checking và driver tối ưu truy vấn chỉ đọc"
+      - "Biến giao dịch thành `SERIALIZABLE`"
+      - "Tự động cache kết quả truy vấn"
+      - "Chặn mọi câu `SELECT` chạy ngoài giao dịch"
+    answer: [A]
+    explanation: "`readOnly` tắt flush/dirty checking của Hibernate và có thể định tuyến sang replica; không phải cơ chế cache."
+  - id: ex11-39
+    topic: design-pattern
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`java.util.Collections.unmodifiableList` là ví dụ của mẫu nào?"
+    options:
+      - "Proxy bảo vệ (protection proxy)"
+      - "Memento"
+      - "Builder"
+      - "Abstract Factory"
+    answer: [A]
+    explanation: "Đối tượng bọc chuyển tiếp đọc và chặn thao tác ghi, đúng tinh thần proxy kiểm soát truy cập."
+  - id: ex11-40
+    topic: elasticsearch
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`multi_match` query dùng khi nào?"
+    options:
+      - "So khớp chính xác giá trị keyword"
+      - "Tìm một chuỗi trên nhiều trường cùng lúc"
+      - "Lọc theo khoảng ngày"
+      - "Đếm số document"
+    answer: [B]
+    explanation: "`multi_match` chạy `match` trên nhiều field, có các kiểu `best_fields`, `most_fields`, `cross_fields`."
+  - id: ex11-41
+    topic: security
+    level: expert
+    type: single
+    must_know: false
+    question: "Tấn công XXE khai thác điều gì?"
+    options:
+      - "Lỗi tràn bộ đệm trong JSON parser"
+      - "Cookie thiếu cờ `Secure`"
+      - "Thiếu header CSP"
+      - "Bộ phân tích XML cho phép thực thể ngoài, đọc file hoặc gọi mạng nội bộ"
+    answer: [D]
+    explanation: "Tắt DTD/external entity trong parser XML (ví dụ `XMLConstants.FEATURE_SECURE_PROCESSING`) để chặn XXE."
+  - id: ex11-42
+    topic: devops
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Multi-stage build trong Dockerfile giúp gì?"
+    options:
+      - "Chạy nhiều container cùng lúc"
+      - "Tách giai đoạn build khỏi image chạy, image cuối nhỏ và ít công cụ thừa"
+      - "Tự động push image lên registry"
+      - "Cho phép dùng nhiều lệnh `CMD`"
+    answer: [B]
+    explanation: "Stage build có JDK/Maven; stage chạy chỉ copy artifact sang base image JRE nhỏ."
+  - id: ex11-43
+    topic: database
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Window function `ROW_NUMBER() OVER (PARTITION BY a ORDER BY b)` làm gì?"
+    options:
+      - "Gộp các dòng cùng `a` thành một dòng"
+      - "Đếm tổng số dòng của bảng"
+      - "Đánh số thứ tự dòng trong từng nhóm `a` theo thứ tự `b`"
+      - "Xoá dòng trùng theo `a`"
+    answer: [C]
+    explanation: "Window function giữ nguyên số dòng, chỉ thêm cột tính trên cửa sổ theo partition."
+  - id: ex11-44
+    topic: database
+    level: intermediate
+    type: single
+    must_know: false
+    question: "CTE (`WITH ... AS`) chủ yếu giúp gì?"
+    options:
+      - "Tự động tạo chỉ mục"
+      - "Tạo bảng vật lý lâu dài"
+      - "Khoá bảng khi đọc"
+      - "Đặt tên cho truy vấn con để câu SQL dễ đọc và có thể đệ quy"
+    answer: [D]
+    explanation: "CTE là truy vấn con có tên, dùng trong câu lệnh hiện tại; `WITH RECURSIVE` cho phép duyệt cây."
+  - id: ex11-45
+    topic: aws
+    level: advanced
+    type: single
+    must_know: false
+    question: "S3 presigned URL dùng để làm gì?"
+    options:
+      - "Mã hoá đối tượng bằng KMS"
+      - "Cho phép tải lên hoặc tải xuống đối tượng trong thời gian giới hạn mà không lộ khoá"
+      - "Công khai vĩnh viễn toàn bộ bucket"
+      - "Tăng tốc truy cập qua CloudFront"
+    answer: [B]
+    explanation: "URL ký bằng quyền của người tạo, có hạn dùng, hợp cho client upload trực tiếp."
+  - id: ex11-46
+    topic: ai
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Top-p (nucleus sampling) điều chỉnh gì?"
+    options:
+      - "Số token tối đa của đầu ra"
+      - "Số tài liệu truy hồi trong RAG"
+      - "Độ dài context window"
+      - "Chỉ lấy mẫu từ tập token có xác suất cộng dồn đạt ngưỡng p"
+    answer: [D]
+    explanation: "Top-p giới hạn lựa chọn vào nhóm token có xác suất cao nhất cộng lại bằng p."
+  - id: ex11-47
+    topic: solid-clean
+    level: advanced
+    type: single
+    must_know: false
+    question: "Use case (interactor) trong Clean Architecture nên phụ thuộc vào gì?"
+    options:
+      - "Vào thư viện JSON"
+      - "Entity và các interface cổng (port) do chính tầng use case định nghĩa"
+      - "Trực tiếp vào lớp Spring Data repository"
+      - "Vào controller REST"
+    answer: [B]
+    explanation: "Use case không biết framework; adapter bên ngoài triển khai port."
+  - id: ex11-48
+    topic: security
+    level: advanced
+    type: single
+    must_know: false
+    question: "Open redirect là lỗ hổng gì?"
+    options:
+      - "Cookie gửi qua HTTP không mã hoá"
+      - "Trình duyệt tự mở tab mới"
+      - "Máy chủ mở cổng không cần thiết"
+      - "Ứng dụng chuyển hướng tới URL do tham số người dùng chỉ định mà không kiểm tra"
+    answer: [D]
+    explanation: "Kẻ tấn công lợi dụng tên miền tin cậy để dẫn nạn nhân tới trang lừa đảo; cần allowlist đích chuyển hướng."
+  - id: ex11-49
+    topic: aws
+    level: basic
+    type: single
+    must_know: false
+    question: "Amazon RDS là dịch vụ gì?"
+    options:
+      - "Lưu trữ đối tượng"
+      - "Cơ sở dữ liệu quan hệ được quản lý"
+      - "Hàng đợi tin nhắn"
+      - "Mạng phân phối nội dung"
+    answer: [B]
+    explanation: "RDS quản lý PostgreSQL, MySQL... gồm sao lưu, vá lỗi, Multi-AZ."
+  - id: ex11-50
+    topic: security
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Salt khi băm mật khẩu dùng để làm gì?"
+    options:
+      - "Rút ngắn thời gian băm"
+      - "Mã hoá mật khẩu để giải ngược được"
+      - "Thay thế cho việc dùng HTTPS"
+      - "Làm hai mật khẩu giống nhau cho ra giá trị băm khác nhau, chống bảng tra sẵn"
+    answer: [D]
+    explanation: "Salt ngẫu nhiên mỗi người dùng vô hiệu hoá rainbow table và lộ mật khẩu trùng."

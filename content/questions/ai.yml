@@ -1,0 +1,1506 @@
+topic: ai
+questions:
+  - id: q-ai-01
+    title: "LLM là gì và sinh văn bản thế nào?"
+    subtopic: "Nền tảng LLM"
+    level: basic
+    frequent: true
+    tags: [llm, token, transformer, autoregressive]
+    estimatedSeconds: 180
+    article: art-ai-llm-fundamentals
+    short: |
+      **LLM** là model đã học trên lượng văn bản khổng lồ để **dự đoán token tiếp theo**. Văn bản được tokenizer cắt thành token; model (kiến trúc transformer) tính phân phối xác suất cho token kế tiếp, chọn một token, nối vào rồi lặp lại tới khi gặp token kết thúc hoặc chạm `max_tokens`. Post-training dạy nó làm theo chỉ dẫn; model mới còn có thinking để suy luận trước khi trả lời.
+    detail: |
+      **Các bước của một lần gọi:**
+
+      1. **Tokenize**: văn bản thành dãy token id (mảnh chữ, không phải ký tự hay từ).
+      2. **Prefill**: model đọc toàn bộ prompt một lượt; thời gian này quyết định TTFT (thời gian tới token đầu tiên).
+      3. **Decode**: tính xác suất token tiếp theo, chọn một token, nối vào dãy, lặp lại. Mỗi bước một token, tuần tự.
+      4. **Dừng** khi sinh token kết thúc (`end_turn`), chạm `max_tokens` (bị cắt), hoặc muốn gọi tool.
+
+      **Vì sao hiểu được ngữ cảnh:** cơ chế **attention** trong transformer cho mỗi token "nhìn" mọi token trước nó, nên "tôi *không* cần hoàn tiền" được hiểu là phủ định, điều luật từ khoá không làm được. Chi phí attention tăng theo độ dài nên có **context window**.
+
+      **Huấn luyện:** pre-training (đoán chữ trên dữ liệu lớn → kiến thức và ngôn ngữ, đóng băng ở knowledge cutoff), post-training (instruction tuning, RLHF → làm theo chỉ dẫn, an toàn), và với model suy luận, thêm khả năng **thinking** có thể điều chỉnh bằng effort.
+
+      **Hệ quả cho kỹ sư:** API không trạng thái; tính tiền theo token vào/ra (ra đắt hơn); output có xác suất nên không cố định; có thể **hallucinate** khi thiếu thông tin; output dài thì chậm vì decode tuần tự.
+    code: null
+    followups:
+      - "Vì sao output dài thì chậm hơn output ngắn?"
+      - "Model mới có thinking khác gì yêu cầu 'hãy suy nghĩ từng bước'?"
+      - "Vì sao LLM kém ở việc đếm ký tự hay đảo ngược chuỗi?"
+    pitfalls:
+      - "Nói LLM 'hiểu và suy nghĩ như người' mà không giải thích được cơ chế dự đoán token."
+      - "Cho rằng LLM tra cứu cơ sở dữ liệu kiến thức khi trả lời."
+
+  - id: q-ai-02
+    title: "Token và context window là gì? Ảnh hưởng tới chi phí và giới hạn ra sao?"
+    subtopic: "Nền tảng LLM"
+    level: basic
+    frequent: true
+    tags: [token, context-window, chi-phi, context-rot]
+    estimatedSeconds: 180
+    article: art-ai-llm-fundamentals
+    short: |
+      **Token** là mảnh chữ model xử lý; tiền và giới hạn đều tính theo token, không theo ký tự. **Context window** là số token tối đa của một lần gọi (input + output), ví dụ 1 triệu token với model Claude hiện tại. Chi phí = token vào × giá vào + token ra × giá ra; token ra đắt hơn khoảng 5 lần. Context lớn không có nghĩa nên nhồi đầy: đắt, chậm và dễ bỏ sót.
+    detail: |
+      **Token:** mỗi họ model có tokenizer riêng, cùng câu đếm khác nhau. Tiếng Việt có dấu thường tốn nhiều token hơn tiếng Anh cùng nghĩa; muốn chính xác thì dùng API đếm token của đúng model.
+
+      **Chi phí:** giá niêm yết theo USD/1 triệu token. Ví dụ (11/2026): Opus 5.5 $4 vào / $20 ra, Haiku 5.5 $0,10 / $0,50: chênh 40 lần. Token **thinking** tính như token ra. Phân loại 3.000 ticket/ngày, mỗi ticket 600 token vào và 150 ra: khoảng $486/tháng với Opus 5.5, khoảng $12 với Haiku 5.5.
+
+      **Context window:**
+
+      - Là bộ nhớ làm việc **của một lần gọi**; API không nhớ gì giữa các lần gọi. Chatbot nhớ được vì ứng dụng gửi lại lịch sử, nên chi phí tăng theo số lượt.
+      - Input dài làm prefill lâu (TTFT tăng) và tốn tiền ở mọi lượt.
+      - **Context rot**: context càng dài, khả năng tìm và dùng đúng thông tin càng giảm, nhất là khi lẫn nhiều thứ không liên quan.
+
+      **Thực hành tốt:** đếm token trước khi gửi input bất thường; chọn model theo việc; yêu cầu output ngắn; prompt caching cho phần cố định; chỉ đưa vào context những gì cần (RAG, tool tra cứu); ghi usage của mọi request theo tính năng.
+    code: null
+    followups:
+      - "Có context 1 triệu token thì còn cần RAG không?"
+      - "Vì sao hội thoại 20 lượt tốn nhiều hơn 20 lần một lượt?"
+      - "Prompt caching giảm chi phí phần nào?"
+    pitfalls:
+      - "Ước tính chi phí theo số từ hoặc ký tự thay vì token."
+      - "Nhồi toàn bộ tài liệu vào context vì 'context đủ lớn'."
+
+  - id: q-ai-03
+    title: "Hallucination là gì, vì sao xảy ra, giảm thế nào?"
+    subtopic: "Nền tảng LLM"
+    level: basic
+    frequent: false
+    tags: [hallucination, grounding, rag, knowledge-cutoff]
+    estimatedSeconds: 180
+    article: art-ai-llm-fundamentals
+    short: |
+      **Hallucination** là khi model sinh thông tin sai nhưng trông hợp lý, như bịa chính sách đổi trả hay mã đơn. Nguyên nhân: model tối ưu để sinh văn bản **có xác suất cao**, không kiểm chứng sự thật; khi thiếu thông tin trong context và dữ liệu train, nó vẫn phải sinh token nên đoán. Giảm bằng nhiều lớp: đưa sự thật vào context, cho phép nói không biết, tool tra dữ liệu, trích dẫn, kiểm chứng bằng code, người duyệt.
+    detail: |
+      **Vì sao xảy ra:**
+
+      1. Mục tiêu huấn luyện là văn bản trông hợp lý, không phải đúng sự thật.
+      2. Thông tin nội bộ (chính sách ShopNow) hoặc sau **knowledge cutoff** không có trong model; nếu prompt không cung cấp, model lấp khoảng trống.
+      3. Lỗi ở token sớm lan sang phần sau: con số bịa ở câu đầu thành căn cứ cho câu sau.
+
+      **Giảm theo lớp:**
+
+      | Lớp | Cách |
+      |---|---|
+      | Context | Dán chính sách vào prompt; RAG tìm đoạn liên quan |
+      | Chỉ dẫn | "Chỉ trả lời từ tài liệu; nếu không có, nói câu X" |
+      | Tool | Tra đơn, tồn kho, giá từ hệ thống thật thay vì để model nhớ |
+      | Trích dẫn | Yêu cầu dẫn nguồn, code kiểm tra trích dẫn có thật |
+      | Kiểm chứng | Mã đơn phải tồn tại, số tiền trong giới hạn |
+      | Người duyệt | Hành động có hệ quả (hoàn tiền, cam kết với khách) |
+      | Đo | Bộ mẫu đánh giá tỉ lệ trả lời sai/bịa |
+
+      Model mới hơn bịa ít hơn nhưng không bằng 0; thiết kế hệ thống phải giả định output có thể sai.
+    code: null
+    followups:
+      - "Phân biệt lỗi do thiếu context với lỗi do model kém thế nào?"
+      - "Làm sao đo tỉ lệ hallucination của chatbot?"
+    pitfalls:
+      - "Cho rằng dùng model mới nhất là hết bịa."
+      - "Chỉ nêu một biện pháp như 'viết prompt kỹ hơn'."
+
+  - id: q-ai-04
+    title: "Gọi LLM API từ Java: request gồm những gì? Vì sao API không giữ trạng thái?"
+    subtopic: "Nền tảng LLM"
+    level: basic
+    frequent: true
+    tags: [llm-api, messages-api, stateless, stop-reason]
+    estimatedSeconds: 180
+    article: art-ai-llm-api-java
+    short: |
+      Request Messages API gồm **model**, **system prompt**, danh sách **messages** theo lượt `user`/`assistant`, **max_tokens** và tuỳ chọn (tools, structured output, effort). Response có các **khối nội dung** (thinking, text, tool_use), **stop_reason** và **usage**. API không lưu hội thoại: mỗi request độc lập, ứng dụng tự giữ lịch sử và gửi lại mỗi lượt. Không trạng thái giúp scale dễ và để client kiểm soát ngữ cảnh.
+    detail: |
+      **Request và response:** dùng SDK chính thức (`anthropic-java`): `MessageCreateParams.builder().model(...).maxTokens(...).system(...).addUserMessage(...)`. Response là danh sách khối, nên lọc khối `text` thay vì lấy phần tử đầu; luôn đọc `stopReason()` và `usage()`.
+
+      **stop_reason quyết định có dùng kết quả không:** `end_turn` dùng được; `max_tokens` bị cắt; `tool_use` cần chạy tool rồi gọi tiếp; `refusal` không dùng. HTTP 200 không có nghĩa là có câu trả lời hoàn chỉnh.
+
+      **Không trạng thái:** server không nhớ lượt trước. Chatbot nhớ được vì ứng dụng lưu danh sách tin nhắn (Redis, database) và gửi lại toàn bộ. Hệ quả:
+
+      - Token vào tăng theo số lượt, tổng chi phí tăng nhanh theo độ dài hội thoại.
+      - Lịch sử là dữ liệu của ứng dụng: lưu ở đâu, hạn sống, bảo mật dữ liệu cá nhân.
+      - **Chỉ nối thêm**, giữ system prompt cố định: sửa lượt cũ hoặc chèn timestamp vào system prompt làm prompt cache trượt; với model đời mới, sửa lịch sử có khối thinking có thể bị từ chối.
+
+      **Tích hợp Spring Boot:** một client bean dùng chung (giữ connection pool), timeout theo nghiệp vụ, một tầng retry, bulkhead, đo token theo tính năng.
+    code:
+      language: java
+      text: |
+        MessageCreateParams.Builder history = MessageCreateParams.builder()
+                .model("claude-opus-5-5").maxTokens(2048L)
+                .system(SYSTEM);                          // cố định cả phiên
+        history.addUserMessage(userText);                 // nối lượt người dùng
+        Message res = client.messages().create(history.build()); // gửi toàn bộ lịch sử
+        Llm.appendAssistantText(history, Llm.text(res));  // nối câu trả lời
+    followups:
+      - "Lưu lịch sử hội thoại ở đâu khi service chạy nhiều instance?"
+      - "Vì sao không nên chèn thời gian hiện tại vào system prompt?"
+      - "Xử lý stop_reason = max_tokens thế nào?"
+    pitfalls:
+      - "Đọc response.content().get(0).text() mà không lọc loại khối."
+      - "Tạo client mới cho mỗi request."
+
+  - id: q-ai-05
+    title: "Streaming dùng khi nào? Xử lý lỗi 429, 5xx và timeout thế nào?"
+    subtopic: "Nền tảng LLM"
+    level: basic
+    frequent: false
+    tags: [streaming, sse, retry, rate-limit, timeout]
+    estimatedSeconds: 200
+    article: art-ai-llm-api-java
+    short: |
+      **Streaming** (SSE) gửi chữ về dần khi model sinh, giảm thời gian người dùng chờ thấy chữ đầu (TTFT) nhưng không giảm tổng thời gian; dùng cho văn bản dài người đọc trực tiếp. Lỗi: 429/5xx/529/lỗi mạng thì **retry có backoff ở đúng một tầng** (SDK tự retry 2 lần mặc định); 400/401/404 không retry. Timeout đặt theo nghiệp vụ, có đường dự phòng khi hết retry.
+    detail: |
+      **Streaming:** sự kiện `message_start` → `content_block_delta` (mảnh chữ) → `message_delta` (stop_reason, usage) → `message_stop`. `stop_reason` chỉ biết ở cuối, nên UI cần trạng thái "chưa hoàn chỉnh". Khi người dùng đóng tab, đóng stream để model ngừng sinh. Qua Nginx cần tắt buffer cho SSE. Trong Spring MVC dùng `SseEmitter` + virtual thread; `MessageAccumulator` gom thành `Message` để đọc usage.
+
+      **Phân loại lỗi:**
+
+      | Mã | Retry? |
+      |---|---|
+      | 400, 401, 403, 404, 413 | Không: lỗi code/cấu hình |
+      | 429 | Có, theo `retry-after` |
+      | 500, 529 (quá tải) | Có, giới hạn số lần |
+      | Lỗi mạng | Có |
+
+      **Nguyên tắc:**
+
+      - **Một tầng retry**: SDK + Resilience4j + gateway mỗi tầng 3 lần = 27–64 lần thử, làm quá tải nặng hơn.
+      - **Timeout theo nghiệp vụ**: phân loại 15 giây, không phải mặc định 10 phút.
+      - **Bulkhead** (`Semaphore`) giới hạn request đồng thời theo định luật Little và hạn mức.
+      - **Dự phòng**: hết retry thì ticket vào hàng đợi chưa phân loại, không trả 500.
+      - Bắt lỗi từ cụ thể tới tổng quát (`RateLimitException` trước `AnthropicServiceException`), không nuốt 401.
+    code: null
+    followups:
+      - "Vì sao streaming không giảm tổng thời gian?"
+      - "Tính số request LLM đồng thời lúc cao điểm thế nào?"
+      - "Việc không gấp thì nên gọi kiểu gì để rẻ hơn?"
+    pitfalls:
+      - "Bọc retry ở nhiều tầng."
+      - "catch (Exception e) chung cho mọi lỗi, khiến lỗi sai API key bị nuốt."
+
+  - id: q-ai-06
+    title: "Ước tính và kiểm soát chi phí gọi LLM thế nào?"
+    subtopic: "Nền tảng LLM"
+    level: basic
+    frequent: false
+    tags: [chi-phi, token, batch, prompt-caching, observability]
+    estimatedSeconds: 180
+    article: art-ai-llm-api-java
+    short: |
+      Ước tính: số request × (token vào × giá vào + token ra × giá ra), đo token thật bằng API đếm token và usage thay vì đoán. Kiểm soát: chọn model nhỏ cho việc đơn giản, effort thấp, output ngắn, prompt caching cho phần cố định, batch (rẻ một nửa) cho việc không gấp, giới hạn độ dài hội thoại, ghi usage theo tính năng, ngân sách và cảnh báo.
+    detail: |
+      **Ước tính trước khi làm:** lấy 20–50 input thật, đo `usage` (token vào, ra gồm thinking), nhân với lưu lượng dự kiến và giá. Nhớ hai khoản hay bị quên: system prompt lặp lại ở mọi request, và lịch sử hội thoại gửi lại mỗi lượt.
+
+      **Đòn bẩy theo thứ tự tác động:**
+
+      1. **Chọn model**: chênh lệch giữa tầng có thể 40 lần; quyết định bằng bộ mẫu đánh giá.
+      2. **Effort**: token thinking là token ra; việc đơn giản dùng effort thấp.
+      3. **Output ngắn**: token ra đắt gấp 5 lần token vào.
+      4. **Prompt caching**: phần đầu cố định (system prompt, tài liệu) đọc lại rẻ hơn nhiều; cần system prompt hằng số và lịch sử chỉ nối thêm.
+      5. **Batch API**: giảm một nửa giá cho việc chạy nền.
+      6. **Giới hạn hội thoại**: số lượt tối đa, tóm tắt lịch sử cũ.
+
+      **Đo và chặn:**
+
+      - Ghi `input_tokens`, `output_tokens` của mọi request với nhãn tính năng, model, phiên bản prompt (Micrometer counter).
+      - Dashboard tiền theo tính năng; cảnh báo khi chi phí ngày vượt ngưỡng hoặc một phiên bất thường.
+      - Giới hạn chi tiêu ở console nhà cung cấp làm lưới an toàn cuối.
+
+      Đánh giá theo **chi phí trên mỗi việc hoàn thành**, không chỉ trên mỗi request: model rẻ cần nhiều lần thử hơn có thể không rẻ hơn.
+    code: null
+    followups:
+      - "Làm sao biết tính năng nào đang tốn tiền nhất?"
+      - "Khi nào dùng batch thay vì gọi thường?"
+    pitfalls:
+      - "Ước tính chỉ một request đơn, quên lịch sử hội thoại và system prompt lặp lại."
+      - "Không có giới hạn chi tiêu hay cảnh báo cho tới khi nhận hoá đơn."
+
+  - id: q-ai-07
+    title: "Một prompt production tốt gồm những phần nào?"
+    subtopic: "Prompt engineering"
+    level: basic
+    frequent: true
+    tags: [prompt-engineering, system-prompt, xml-tags, few-shot]
+    estimatedSeconds: 200
+    article: art-ai-prompt-engineering
+    short: |
+      Gồm: **vai trò và mục tiêu**, **ngữ cảnh** (ai dùng kết quả, hệ quả khi sai), **quy tắc kèm lý do** cho ca khó, **vài ví dụ đa dạng**, **định dạng đầu ra** (structured output khi code đọc), và **dữ liệu bọc thẻ** tách khỏi chỉ dẫn. Bắt đầu từ bản tối thiểu, chỉ thêm khi có ca sai trong bộ mẫu; prompt nằm trong repo, có phiên bản và được đo.
+    detail: |
+      **Thứ tự các khối:** system prompt chứa vai trò, ngữ cảnh, quy tắc, ví dụ, định dạng; user message chứa dữ liệu trong thẻ (`<ticket>...</ticket>`) và yêu cầu cụ thể. Tài liệu dài đặt trên, câu hỏi đặt cuối.
+
+      **Vì sao từng khối có tác dụng:** mỗi token model sinh phụ thuộc vào mọi token trước nó, nên prompt dịch chuyển phân phối output. Ngữ cảnh giúp chọn đúng cách hiểu; **lý do** đi kèm quy tắc giúp model tổng quát hoá sang ca chưa gặp ("hoàn tiền vì giao trễ → HOAN_TIEN, vì đội hoàn tiền phải hành động"); ví dụ cho thấy mẫu cụ thể.
+
+      **Độ chi tiết đúng mức:** không quá cứng (hàng chục if-else mong manh, mâu thuẫn), không quá mơ hồ. Với model đời mới: tránh ngôn ngữ nhấn mạnh quá mức (khiến model áp dụng quá tay), nói điều cần làm thay vì điều cấm, nói rõ mọi điều muốn có vì model làm sát chữ.
+
+      **Prompt là code:** lưu file trong repo, phiên bản (`triage.v3`), chọn bản chạy bằng cấu hình để quay lại nhanh, log phiên bản theo request; bộ mẫu đánh giá chạy khi sửa prompt, đổi model hoặc effort; chặn merge khi điểm tụt; ca sai từ production thêm vào bộ mẫu.
+    code: null
+    followups:
+      - "Làm sao biết một quy tắc trong prompt còn cần thiết?"
+      - "Đặt tài liệu dài và câu hỏi theo thứ tự nào?"
+      - "Bạn quản lý phiên bản prompt trong Spring Boot thế nào?"
+    pitfalls:
+      - "Trả lời 'viết rõ ràng, thêm ví dụ' mà không có cách đo."
+      - "Ghép dữ liệu người dùng thẳng vào giữa chỉ dẫn."
+
+  - id: q-ai-08
+    title: "Few-shot và thinking (suy luận trước khi trả lời) dùng khi nào?"
+    subtopic: "Prompt engineering"
+    level: basic
+    frequent: false
+    tags: [few-shot, thinking, effort, chain-of-thought]
+    estimatedSeconds: 180
+    article: art-ai-prompt-engineering
+    short: |
+      **Few-shot** (vài ví dụ mẫu) dùng khi cần minh hoạ định dạng, cách xử lý ca khó, hoặc hiệu chỉnh ngưỡng (thế nào là ưu tiên cao); chọn 2–5 ví dụ đa dạng, đúng chuẩn, không trùng bộ đánh giá. **Thinking** dùng cho bài nhiều bước (lập kế hoạch, agent, code); với model mới, điều chỉnh bằng **effort**: việc đơn giản effort thấp, việc khó effort cao, chọn bằng đo đạc.
+    detail: |
+      **Few-shot hoạt động vì model nhận mẫu rất mạnh.** Ví dụ thường hiệu quả hơn một đoạn quy tắc dài cho cùng ca khó. Cách chọn:
+
+      - Đa dạng về nhãn và cách viết; ba ví dụ cùng nhãn dạy model một liên hệ bề mặt sai.
+      - Ưu tiên ca khó model hay sai.
+      - Đúng tuyệt đối, vì model học cả lỗi.
+      - Bọc trong `<example>`; không trùng bộ mẫu đánh giá để điểm đo không bị thổi phồng.
+      - Mỗi ví dụ tốn token ở mọi request; đo để biết điểm dừng.
+
+      **Thinking:** model viết lập luận trước khi kết luận nên kết luận tốt hơn ở bài nhiều bước. Trước đây làm bằng "hãy suy nghĩ từng bước" và thẻ `<thinking>` trong output. Model thế hệ mới có thinking tích hợp (adaptive), độ sâu theo **effort** (`low` → `max`); trên Claude Opus 5.5 thinking luôn bật, effort mặc định `medium`.
+
+      | Việc | Effort |
+      |---|---|
+      | Phân loại, trích xuất | low |
+      | Soạn email theo chính sách | low–medium |
+      | Agent gọi tool nhiều bước | medium–high |
+      | Lập kế hoạch lớn, code khó | high–xhigh |
+
+      Token thinking tính như token ra, nên effort là núm vặn chi phí; với model mới, không ép lập luận vào output bằng thẻ tự chế.
+    code: null
+    followups:
+      - "Ví dụ trong prompt có thể làm hại thế nào?"
+      - "Làm sao chọn mức effort cho một tính năng?"
+    pitfalls:
+      - "Chọn ví dụ cùng một nhãn, khiến model bắt chước bề mặt."
+      - "Bật effort cao cho mọi request mà không đo lợi ích."
+
+  - id: q-ai-09
+    title: "Làm sao để LLM trả kết quả ổn định cho code xử lý (structured output)?"
+    subtopic: "Prompt engineering"
+    level: basic
+    frequent: false
+    tags: [structured-output, json-schema, constrained-decoding, java-record]
+    estimatedSeconds: 180
+    article: art-ai-prompt-engineering
+    short: |
+      Dùng **structured output**: gửi JSON Schema, server **ràng buộc giải mã** để output luôn khớp schema. Trong Java, khai báo record (enum cho trường hữu hạn, `@JsonPropertyDescription` cho mô tả), gọi `outputConfig(MyRecord.class)`, SDK trả về object có kiểu. Nó đảm bảo **cú pháp**, không đảm bảo **đúng nghĩa**: vẫn kiểm tra nghiệp vụ và đo bằng bộ mẫu.
+    detail: |
+      **Vì sao không mô tả bằng lời:** "trả về JSON gồm..." thỉnh thoảng cho ra lời dẫn, thiếu trường, `"Hoàn tiền"` thay vì `HOAN_TIEN`; regex/split vỡ vài chục lần mỗi ngày.
+
+      **Cơ chế:** khi sinh từng token, server chỉ cho phép token giữ output còn khớp schema; enum nghĩa là model chỉ có thể chọn trong tập cho phép. Response là JSON hợp lệ; SDK Java parse thành `TriageResult`.
+
+      **Thiết kế schema:**
+
+      - Enum cho mọi trường có tập giá trị hữu hạn.
+      - Mô tả từng trường (đi vào schema, model đọc được).
+      - Phẳng, nhỏ; một số ràng buộc JSON Schema (độ dài chuỗi...) có thể không được áp dụng, nên kiểm tra trong code.
+
+      **Sau khi parse:** kiểm tra nghiệp vụ (mã đơn phải tồn tại), kiểm tra `stop_reason` (output bị cắt), đo độ đúng bằng bộ mẫu.
+
+      **Phương án khác:** khi model cần **chọn hành động**, dùng tool use với `strict: true`. Kỹ thuật cũ "prefill" (viết sẵn `{` ở đầu câu trả lời) không còn được hỗ trợ trên model thế hệ mới (lỗi 400). Structured output cũng giới hạn hậu quả của prompt injection: kết quả bị lừa vẫn chỉ là một nhãn hợp lệ.
+    code:
+      language: java
+      text: |
+        record TriageResult(Category category, Priority priority, String summary,
+                            List<String> orderIds, boolean needsHuman) {}
+
+        StructuredMessageCreateParams<TriageResult> params = MessageCreateParams.builder()
+                .model("claude-haiku-5-5").maxTokens(2048L)
+                .system(SYSTEM)
+                .outputConfig(TriageResult.class)          // SDK sinh JSON Schema
+                .addUserMessage("<ticket>\n" + ticket + "\n</ticket>")
+                .build();
+    followups:
+      - "Structured output khác tool use với strict thế nào?"
+      - "Output đúng schema nhưng sai nội dung thì phát hiện ra sao?"
+    pitfalls:
+      - "Cho rằng structured output đảm bảo kết quả đúng."
+      - "Yêu cầu JSON bằng lời rồi retry khi parse lỗi."
+
+  - id: q-ai-10
+    title: "Tool use hoạt động thế nào? Ai thực thi tool?"
+    subtopic: "Tool use & RAG"
+    level: intermediate
+    frequent: true
+    tags: [tool-use, function-calling, agent-loop, json-schema]
+    estimatedSeconds: 200
+    article: art-ai-tool-use
+    short: |
+      Bạn khai báo tool bằng tên, mô tả và JSON Schema. Khi cần, model dừng với `stop_reason = tool_use` và trả khối `tool_use` (id, tên, tham số). **Code của bạn** kiểm tra tham số và quyền, chạy hàm, gửi `tool_result` gắn `tool_use_id`; model đọc kết quả rồi gọi tiếp hoặc trả lời. Model không tự gọi API; ranh giới bảo mật nằm ở code thực thi.
+    detail: |
+      **Một vòng trọn vẹn:**
+
+      1. Request gồm prompt và danh sách tool (định nghĩa tool tốn token ở mọi lượt).
+      2. Model trả một hoặc nhiều khối `tool_use`; `stop_reason = tool_use`.
+      3. Nối **nguyên** response vào lịch sử (gồm khối thinking), không dựng lại chỉ phần text.
+      4. Chạy tool (song song nếu nhiều), mỗi `tool_use` đúng một `tool_result` cùng `tool_use_id`, **tất cả trong một tin nhắn user**; tách ra nhiều tin nhắn làm model ngừng gọi song song.
+      5. Gọi tiếp tới khi `end_turn`; vòng lặp luôn có trần số lượt.
+
+      **Lỗi:** lỗi nghiệp vụ (mã đơn không tồn tại) trả `tool_result` với `is_error: true` và thông điệp hướng dẫn sửa để model tự điều chỉnh; lỗi hệ thống thì log và dừng.
+
+      **`tool_choice` và `strict`:** `auto`/`none`; model thế hệ mới không hỗ trợ ép `any`/`tool` (lỗi 400), thay bằng chỉ dẫn trong prompt và kiểm tra trong code. `strict: true` bảo đảm tham số khớp schema, không bảo đảm giá trị đúng.
+
+      **Client tool và server tool:** tool của bạn do bạn chạy; web search, code execution do nhà cung cấp chạy (`pause_turn` khi vòng phía server dài).
+
+      **An toàn:** tham số là dữ liệu do model sinh, có thể bị prompt injection dẫn dắt: kiểm tra như input người dùng, phân quyền theo danh tính phiên, hành động có tác dụng phụ cần giới hạn cứng, idempotent và người duyệt.
+    code:
+      language: java
+      text: |
+        Message res = client.messages().create(conv.build());
+        conv.addMessage(res);                                   // nối nguyên response
+        if (StopReason.TOOL_USE.equals(res.stopReason().orElse(null))) {
+            List<ContentBlockParam> results = res.content().stream()
+                    .flatMap(b -> b.toolUse().stream())
+                    .map(call -> ContentBlockParam.ofToolResult(execute(call)))
+                    .toList();
+            conv.addUserMessageOfContentBlockParams(results);   // một tin nhắn cho mọi kết quả
+        }
+    followups:
+      - "Vì sao phải nối nguyên response thay vì chỉ phần text?"
+      - "Model gửi mã đơn của khách khác thì chặn ở đâu?"
+      - "Khi nào dùng tool use thay vì nạp sẵn dữ liệu vào prompt?"
+    pitfalls:
+      - "Nói model tự gọi API hoặc tự truy cập database."
+      - "Dùng tham số của model để phân quyền."
+
+  - id: q-ai-11
+    title: "Thiết kế tool tốt cho agent thế nào?"
+    subtopic: "Tool use & RAG"
+    level: intermediate
+    frequent: false
+    tags: [tool-design, aci, poka-yoke, agent]
+    estimatedSeconds: 180
+    article: art-ai-tool-use
+    short: |
+      Ít tool có tác động lớn thay vì bọc mọi endpoint; tên rõ, có tiền tố, không chồng lấn; mô tả nói **khi nào dùng**; tham số không mơ hồ, enum cho tập hữu hạn; kết quả ngắn, có ý nghĩa (tên, trạng thái bằng chữ), có phân trang; lỗi có hướng dẫn sửa; poka-yoke (chuẩn hoá input, giới hạn cứng, idempotent). Đo bằng eval và đọc transcript.
+    detail: |
+      **Mô tả tool là prompt.** Model chọn tool chủ yếu dựa vào tên và mô tả; viết như hướng dẫn nhân viên mới: làm gì, khi nào dùng, khi nào không, định dạng tham số kèm ví dụ.
+
+      **Nguyên tắc (theo kinh nghiệm Anthropic công bố):**
+
+      - **Gộp việc hay đi cùng nhau**: một `get_order` trả đủ thông tin CSKH cần, thay vì bốn tool nhỏ; một tool đặt lịch tự tìm giờ trống.
+      - **Kết quả có ngữ cảnh**: bỏ UUID, mã MIME; đổi mã số thành chữ; cho `response_format` ngắn/chi tiết khi cần.
+      - **Tiết kiệm token**: lọc, phân trang, cắt bớt kèm gợi ý thu hẹp; kết quả lớn nằm lại trong lịch sử và bị gửi lại mọi lượt.
+      - **Lỗi hành động được**: "Không tìm thấy đơn 'A9999'. Mã đơn dạng A1234; hỏi lại khách nếu không chắc" thay vì "404".
+      - **Poka-yoke**: chấp nhận "#A1029" và chuẩn hoá; tool hoàn tiền tự kiểm tra số tiền ≤ giá trị đơn; idempotent theo khoá nghiệp vụ.
+
+      **Tránh**: tool chạy SQL tuỳ ý (model phải biết lược đồ, rủi ro đọc mọi dữ liệu, kết quả JSON thô hàng nghìn token).
+
+      **Đo:** bộ tác vụ thật, chạy agent, xem tỉ lệ chọn đúng tool, tỉ lệ `is_error`, số lượt; đọc transcript chỗ model hiểu sai rồi sửa mô tả.
+    code: null
+    followups:
+      - "Một tool trả về 200 đơn hàng thì xử lý thế nào?"
+      - "Khi agent gọi sai tool, bạn sửa ở đâu trước?"
+    pitfalls:
+      - "Bọc nguyên REST API thành hàng chục tool chồng chéo."
+      - "Trả JSON thô của database làm kết quả tool."
+
+  - id: q-ai-12
+    title: "Embedding là gì? Đo độ giống nhau giữa hai văn bản thế nào?"
+    subtopic: "Tool use & RAG"
+    level: intermediate
+    frequent: true
+    tags: [embedding, cosine-similarity, semantic-search, vector]
+    estimatedSeconds: 180
+    article: art-ai-embeddings-vector-search
+    short: |
+      **Embedding** là vector do một embedding model sinh ra sao cho văn bản cùng ý nghĩa có vector gần nhau ("hàng mãi chưa tới" gần "giao trễ"). Đo bằng **cosine similarity** (hoặc dot product khi vector đã chuẩn hoá, hoặc L2). Câu hỏi và tài liệu phải nhúng bằng **cùng model**, đúng loại input (query/document); điểm cosine không phải xác suất.
+    detail: |
+      **Cách model tạo vector:** transformer đọc văn bản, gom biểu diễn các token thành một vector (thường chuẩn hoá về độ dài 1). Model được huấn luyện tương phản: kéo gần các cặp liên quan, đẩy xa cặp không liên quan.
+
+      **Thước đo:**
+
+      | Thước đo | pgvector | Ghi chú |
+      |---|---|---|
+      | Cosine distance | `<=>` | Phổ biến nhất cho văn bản |
+      | Dot product (âm) | `<#>` | Bằng cosine khi vector chuẩn hoá |
+      | L2 | `<->` | Khi model khuyến nghị |
+
+      Dùng thước đo nhà cung cấp khuyến nghị, và index cùng lớp toán tử (`vector_cosine_ops`).
+
+      **Lưu ý thực tế:**
+
+      - Cùng model, cùng số chiều cho tài liệu và câu hỏi; lưu tên model cùng vector; đổi model là nạp lại toàn bộ.
+      - Khai báo `input_type` (query/document) nếu model hỗ trợ.
+      - Chọn model: hỗ trợ tiếng Việt, số chiều, độ dài input, giá, ổn định phiên bản; đo bằng câu hỏi thật.
+      - Điểm 0,8 không có nghĩa "80% liên quan"; ngưỡng phải chọn bằng dữ liệu.
+      - Embedding kém với mã, số, tên chính xác: dùng index thường hoặc hybrid.
+    code: null
+    followups:
+      - "Vì sao câu chung chữ nhưng khác ý lại có cosine thấp hơn câu khác chữ cùng ý?"
+      - "Đổi embedding model thì phải làm gì với dữ liệu cũ?"
+    pitfalls:
+      - "Nhúng câu hỏi và tài liệu bằng hai model khác nhau."
+      - "Đặt ngưỡng cosine cố định chép từ blog."
+
+  - id: q-ai-13
+    title: "Lưu và tìm vector thế nào (pgvector, HNSW, IVFFlat)? Chia chunk ra sao?"
+    subtopic: "Tool use & RAG"
+    level: intermediate
+    frequent: false
+    tags: [pgvector, hnsw, ivfflat, chunking, ann]
+    estimatedSeconds: 220
+    article: art-ai-embeddings-vector-search
+    short: |
+      Vài chục nghìn chunk: tìm chính xác trong bộ nhớ là đủ. Lớn hơn: ANN, phổ biến nhất là **HNSW** (đồ thị nhiều tầng; `m`, `ef_construction` khi xây, `ef_search` khi tìm), hoặc **IVFFlat** (chia cụm k-means, `lists`, `probes`). Trong PostgreSQL dùng pgvector, truy vấn `ORDER BY embedding <=> q LIMIT k`. Chunk theo cấu trúc, 200–800 token, gắn đầu đề ngữ cảnh.
+    detail: |
+      **HNSW:** tìm tham lam từ tầng thưa xuống tầng đầy đủ; mặc định pgvector `m=16`, `ef_construction=64`, `hnsw.ef_search=40`. Recall và tốc độ tốt, chèn liên tục được, nhưng tốn bộ nhớ và xây chậm.
+
+      **IVFFlat:** k-means trên dữ liệu đã có; gợi ý `lists` = số dòng/1000 (tới 1 triệu), `probes` ≈ căn bậc hai `lists`. Xây nhanh, ít bộ nhớ, recall kém hơn; không tạo trên bảng rỗng.
+
+      **Lọc metadata:** ANN trả khoảng `ef_search` ứng viên rồi mới áp `WHERE`, có thể thiếu kết quả. Dùng iterative index scan (pgvector 0.8+), tăng `ef_search`, hoặc partition theo tenant.
+
+      **Chunking:** không nhúng cả tài liệu (loãng nghĩa, vượt giới hạn, khó trích dẫn). Chia theo heading/đoạn; tài liệu không cấu trúc thì cố định có chồng lấn 10–20%; gắn "Tên tài liệu > Tên mục" vào chunk; mã chunk ổn định để upsert.
+
+      **Đo:** recall@k trên bộ câu hỏi thật; recall của ANN so với tìm chính xác (≥ 0,95). `EXPLAIN ANALYZE` phải thấy index HNSW.
+
+      **Chọn nơi lưu:** pgvector khi đã có PostgreSQL và tới vài triệu vector; Elasticsearch khi đã dùng nó cho full-text; vector DB chuyên dụng ở quy mô hàng chục triệu.
+    code:
+      language: sql
+      text: |
+        CREATE INDEX ON kb_chunk USING hnsw (embedding vector_cosine_ops)
+          WITH (m = 16, ef_construction = 64);
+        SET LOCAL hnsw.ef_search = 100;
+        SET LOCAL hnsw.iterative_scan = relaxed_order;   -- pgvector 0.8+
+        SELECT id, content FROM kb_chunk WHERE doc_type = 'policy'
+        ORDER BY embedding <=> $1 LIMIT 5;
+    followups:
+      - "Vì sao truy vấn có WHERE lại trả ít kết quả hơn LIMIT?"
+      - "Xây index HNSW trên bảng lớn đang chạy production cần cẩn thận gì?"
+    pitfalls:
+      - "Viết WHERE similarity > 0.8 thay vì ORDER BY khoảng cách LIMIT k nên không dùng được index."
+      - "Tạo IVFFlat trên bảng rỗng rồi mới nạp dữ liệu."
+
+  - id: q-ai-14
+    title: "RAG là gì? Pipeline gồm những bước nào?"
+    subtopic: "Tool use & RAG"
+    level: intermediate
+    frequent: true
+    tags: [rag, retrieval, hybrid-search, citation]
+    estimatedSeconds: 200
+    article: art-ai-rag
+    short: |
+      **RAG** tìm các đoạn liên quan trong kho tài liệu cho mỗi câu hỏi, đưa vào prompt, để LLM trả lời dựa trên chúng kèm trích dẫn. Pipeline nạp: chia chunk, gắn ngữ cảnh, nhúng, đánh index full-text, lưu kèm phiên bản và quyền. Pipeline truy vấn: viết lại câu hỏi, tìm lai (vector + BM25) có lọc quyền, gộp RRF, rerank, prompt có trích dẫn, kiểm tra trích dẫn.
+    detail: |
+      **Vì sao không dán hết hay fine-tune:** kho 400 trang (khoảng 300 nghìn token) dán vào mỗi câu hỏi thì đắt, chậm, dễ bỏ sót; fine-tune không cập nhật kịp, không có trích dẫn. Kho dưới khoảng 200 nghìn token thì có thể đưa thẳng vào prompt kèm prompt caching.
+
+      **Pipeline nạp:** phát hiện tài liệu sửa và **xoá**; chunk theo cấu trúc với mã ổn định; gắn ngữ cảnh (đầu đề hoặc contextual retrieval); nhúng theo lô; index BM25; metadata phiên bản, hiệu lực, quyền.
+
+      **Pipeline truy vấn:**
+
+      1. Viết lại câu hỏi nối tiếp thành câu tự đứng được.
+      2. Tìm vector và BM25 (mỗi bên 20–50 ứng viên), **lọc quyền và hiệu lực trong truy vấn**.
+      3. Gộp bằng RRF: Σ 1/(60 + hạng).
+      4. Rerank (cross-encoder), giữ 5–20 đoạn.
+      5. Prompt: tài liệu trong `<document id=...>` trước, câu hỏi cuối; chỉ trả lời từ tài liệu; trích mã; cho phép nói không biết.
+      6. Kiểm tra trích dẫn bằng code; log từng khâu.
+
+      **Agentic RAG:** đưa tìm kiếm thành tool để model tự tìm nhiều lần khi câu hỏi nhiều bước.
+    code: null
+    followups:
+      - "Khi nào không cần RAG?"
+      - "Phân quyền tài liệu trong RAG đặt ở đâu?"
+      - "RAG cổ điển khác agentic RAG thế nào?"
+    pitfalls:
+      - "Chỉ mô tả 'nhúng tài liệu vào vector database rồi tìm'."
+      - "Dựa vào prompt để chặn lộ tài liệu nội bộ."
+
+  - id: q-ai-15
+    title: "Vì sao RAG trả lời sai và cải thiện retrieval thế nào?"
+    subtopic: "Tool use & RAG"
+    level: intermediate
+    frequent: false
+    tags: [rag, hybrid-search, rerank, contextual-retrieval, debugging]
+    estimatedSeconds: 220
+    article: art-ai-rag
+    short: |
+      Tách hai khâu: đoạn đúng **có** trong prompt không. Không có: tài liệu thiếu/cũ, chunk mất ngữ cảnh, câu hỏi khác chữ hoặc chứa mã, câu nối tiếp, đoạn đúng xếp hạng thấp → hybrid + RRF, contextual retrieval, rerank, viết lại câu hỏi. Có mà vẫn sai: model dùng kiến thức ngoài hoặc tài liệu mâu thuẫn → prompt grounding, trích dẫn bắt buộc, giảm nhiễu, xoá phiên bản cũ.
+    detail: |
+      **Kỹ thuật theo kiểu lỗi:**
+
+      | Lỗi | Kỹ thuật |
+      |---|---|
+      | Khác chữ, đa ngôn ngữ | Vector search |
+      | Mã, tên riêng, con số | BM25 → hybrid, gộp RRF |
+      | Đoạn đúng ở hạng thấp | Rerank (cross-encoder) |
+      | Chunk thiếu ngữ cảnh | Đầu đề, contextual retrieval |
+      | Câu nối tiếp | Viết lại câu hỏi bằng model nhỏ |
+      | Hai phiên bản chính sách | Xoá chunk cũ khi nạp, lọc hiệu lực |
+
+      **Contextual retrieval** (Anthropic, 2024): LLM nhỏ viết 50–100 token ngữ cảnh cho mỗi chunk (đọc cả tài liệu, dùng prompt caching), ghép vào chunk trước khi nhúng và đánh BM25. Trên dữ liệu của họ, tỉ lệ đoạn đúng không nằm trong top 20 giảm 35% (contextual embeddings), 49% (thêm contextual BM25), 67% (thêm rerank).
+
+      **RRF:** gộp theo thứ hạng, không cần chuẩn hoá điểm giữa hai thang khác nhau; đoạn được cả hai cách tìm thấy được ưu tiên.
+
+      **Quy trình gỡ lỗi:** log câu đã viết lại, ứng viên mỗi cách tìm, kết quả rerank, đoạn đưa vào prompt; mỗi ca sai đưa vào bộ đánh giá.
+    code: null
+    followups:
+      - "Tăng top-k có phải cách sửa tốt không?"
+      - "Contextual retrieval tốn chi phí ở đâu và giảm bằng cách nào?"
+    pitfalls:
+      - "Đổi sang model mạnh hơn mà không chẩn đoán khâu nào hỏng."
+      - "Áp mọi kỹ thuật cùng lúc mà không đo từng cái."
+
+  - id: q-ai-16
+    title: "Đánh giá chất lượng hệ thống RAG thế nào?"
+    subtopic: "Tool use & RAG"
+    level: intermediate
+    frequent: false
+    tags: [rag-evaluation, recall, llm-as-judge, faithfulness]
+    estimatedSeconds: 180
+    article: art-ai-rag
+    short: |
+      Hai tầng. **Retrieval**: bộ câu hỏi gắn đoạn đúng, đo recall@k và MRR. **Generation**: chấm câu trả lời theo grounded (mọi khẳng định có trong tài liệu), correct (khớp đáp án tham chiếu), complete; dùng code cho tiêu chí kiểm tra được và LLM-as-judge có structured output cho phần còn lại. Bộ câu hỏi gồm câu thật, câu nối tiếp, câu cần nhiều tài liệu và **câu không có đáp án**.
+    detail: |
+      **Bộ đánh giá:** 50–100 câu, nguồn tốt nhất là câu hỏi thật (ẩn dữ liệu cá nhân) và câu người dùng đánh giá "không hữu ích". Mỗi câu có đoạn đúng và đáp án tham chiếu; câu không có đáp án kỳ vọng câu từ chối cố định.
+
+      **Tầng retrieval:** recall@k (đoạn đúng có trong k đầu), MRR (1/hạng). So sánh vector, BM25, hybrid trên cùng bộ; đo trước và sau mỗi thay đổi chunking, model, tham số.
+
+      **Tầng generation:**
+
+      - Bằng code: trích dẫn có thuộc các đoạn đã đưa không; con số trong câu trả lời có xuất hiện trong tài liệu không; câu không có đáp án có trả câu từ chối không.
+      - LLM-as-judge: record `Judgement(grounded, correct, complete, note)` với chỉ dẫn khắt khe; định kỳ đối chiếu một mẫu với người chấm để biết sai số của judge.
+
+      **Theo dõi production:** recall hằng đêm, tỉ lệ grounded theo mẫu tuần, tỉ lệ "không có thông tin" (tăng đột ngột thường do pipeline nạp hỏng), tỉ lệ trích dẫn không hợp lệ.
+    code: null
+    followups:
+      - "Vì sao bộ đánh giá cần câu không có đáp án?"
+      - "LLM chấm có thể sai thế nào và kiểm soát ra sao?"
+    pitfalls:
+      - "Chỉ đánh giá bằng cảm nhận qua vài câu hỏi demo."
+      - "Chỉ đo câu trả lời cuối mà không tách retrieval."
+
+  - id: q-ai-17
+    title: "AI agent là gì? Khác chatbot và workflow thế nào?"
+    subtopic: "Agent & Workflow"
+    level: intermediate
+    frequent: true
+    tags: [ai-agent, workflow, augmented-llm, autonomy]
+    estimatedSeconds: 200
+    article: art-ai-agent-fundamentals
+    short: |
+      **Agent** là hệ thống trong đó LLM tự điều khiển chuỗi hành động: quyết định gọi tool nào dựa trên kết quả thật của bước trước, lặp tới khi xong hoặc chạm giới hạn. Chatbot chỉ trả lời; **workflow** dùng LLM và tool theo đường đi viết sẵn trong code. Dùng agent khi số bước không đoán trước được, việc đáng giá, model làm được và sai thì sửa được.
+    detail: |
+      **Khối xây dựng:** augmented LLM = LLM + tool + tìm kiếm + bộ nhớ.
+
+      **So sánh:**
+
+      | | Chatbot | Workflow | Agent |
+      |---|---|---|---|
+      | Ai quyết định bước | Không có bước | Code | Model |
+      | Số bước | 1 | Cố định | Thay đổi |
+      | Chi phí | Thấp | Dự đoán được | Cao, dao động |
+      | Kiểm thử | Dễ | Unit test từng bước | Eval nhiều lần chạy |
+
+      **Phần quan trọng là harness:** giới hạn lượt, tiền, thời gian; kiểm tra quyền trong code; cổng duyệt cho hành động có tác dụng phụ; trace mọi bước; kiểm chứng kết quả cuối bằng code.
+
+      **Mức tự chủ** theo khả năng đảo ngược: chỉ đề xuất → hành động có duyệt → hành động trong ngưỡng → tự chủ (chỉ cho việc đọc).
+
+      **Lỗi cộng dồn:** mỗi bước đúng 95% thì 10 bước chỉ còn khoảng 60%: rút ngắn đường đi, kiểm chứng giữa chừng.
+
+      **Khi không dùng agent:** quy trình ổn định (workflow rẻ hơn), một lần gọi đã đủ, hành động không đảo ngược được mà thiếu duyệt, cần độ trễ thấp ổn định.
+    code: null
+    followups:
+      - "Làm sao biết một agent nên được viết lại thành workflow?"
+      - "Mức tự chủ của tool tạo hoàn tiền nên là gì?"
+      - "Framework agent che giấu những gì?"
+    pitfalls:
+      - "Gọi mọi ứng dụng có LLM là agent."
+      - "Chọn agent cho quy trình cố định vì 'linh hoạt hơn'."
+
+  - id: q-ai-18
+    title: "Agent loop hoạt động thế nào? Điều kiện dừng là gì?"
+    subtopic: "Agent & Workflow"
+    level: intermediate
+    frequent: false
+    tags: [agent-loop, stop-condition, budget, react]
+    estimatedSeconds: 200
+    article: art-ai-agent-fundamentals
+    short: |
+      Vòng lặp: kiểm tra giới hạn → gọi model → nếu `tool_use` thì kiểm tra quyền, xin duyệt nếu cần, chạy tool, gửi `tool_result` → lặp. Dừng khi: model `end_turn`; hệ thống chạm trần lượt, tiền, thời gian; phát hiện lặp; lỗi (`max_tokens`, `refusal`); người huỷ. Mỗi lần dừng có outcome rõ ràng, trace dở dang được giữ lại.
+    detail: |
+      **Từng bước:**
+
+      1. Dựng request: system prompt mô tả cách làm việc, nhiệm vụ, toàn bộ tool, effort phù hợp.
+      2. **Trước mỗi lượt** kiểm tra lượt, ngân sách tiền (quy usage ra USD), thời gian.
+      3. Gọi model, nối nguyên response.
+      4. Theo `stop_reason`: `end_turn` → DONE; `max_tokens` → TRUNCATED; `refusal` → REFUSED; `tool_use` → thực thi.
+      5. Thực thi: tool tồn tại? cần duyệt? (bị từ chối thì báo model "không thử lại", không ném lỗi); lỗi nghiệp vụ trả `is_error`; ghi trace.
+
+      **Phát hiện lặp:** chữ ký `tên + tham số`; lần thứ 3 trả cảnh báo thay vì chạy tool.
+
+      **ReAct:** suy luận xen kẽ hành động; model mới có thinking xen kẽ giữa các lần gọi tool, điều chỉnh bằng effort.
+
+      **Context phình:** lượt thứ n gửi lại toàn bộ n−1 lượt trước; tổng chi phí tăng nhanh hơn tuyến tính; giảm bằng kết quả tool ngắn, prompt caching, compaction.
+
+      **Chạy production:** agent chạy nền (hàng đợi), idempotent theo id nhiệm vụ, ngân sách tổng theo ngày và công tắc tắt toàn hệ thống.
+    code:
+      language: java
+      text: |
+        for (int step = 1; ; step++) {
+            if (step > limits.maxSteps()) return result(Outcome.MAX_STEPS);
+            if (meter.totalUsd() >= limits.maxUsd()) return result(Outcome.BUDGET);
+            if (Instant.now().isAfter(deadline)) return result(Outcome.TIMEOUT);
+            Message r = client.messages().create(conv.build());
+            meter.record(model, r.usage());
+            conv.addMessage(r);
+            if (StopReason.END_TURN.equals(r.stopReason().orElse(null))) return result(Outcome.DONE);
+            conv.addUserMessageOfContentBlockParams(executeTools(r));   // quyền, duyệt, trace
+        }
+    followups:
+      - "Ngân sách nên tính bằng lượt hay bằng tiền? Vì sao?"
+      - "Agent bị từ chối duyệt thì nên phản ứng thế nào?"
+    pitfalls:
+      - "Tin model sẽ tự biết khi nào dừng."
+      - "Ném exception khi người duyệt từ chối, làm mất ngữ cảnh cho model."
+
+  - id: q-ai-19
+    title: "Kể và so sánh các mẫu workflow với LLM."
+    subtopic: "Agent & Workflow"
+    level: intermediate
+    frequent: true
+    tags: [workflow, prompt-chaining, routing, orchestrator-workers, evaluator-optimizer]
+    estimatedSeconds: 240
+    article: art-ai-workflow-patterns
+    short: |
+      Năm mẫu: **prompt chaining** (chuỗi bước cố định, có cổng kiểm tra bằng code); **routing** (phân loại rồi chuyển nhánh chuyên biệt); **parallelization** (sectioning cho phần độc lập, voting cho quyết định nhạy cảm); **orchestrator-workers** (LLM tự chia việc con lúc chạy, worker song song, tổng hợp); **evaluator-optimizer** (tạo, chấm theo tiêu chí, sửa, có trần vòng).
+    detail: |
+      | Mẫu | Dùng khi | Đánh đổi |
+      |---|---|---|
+      | Chaining | Việc tách được thành bước cố định | Độ trễ cộng dồn |
+      | Routing | Loại input khác hẳn nhau | Router sai thì sai cả; giảm chi phí nhờ nhánh rẻ |
+      | Sectioning | Phần độc lập, cần nhanh; guardrail song song | Chi phí × k |
+      | Voting | Quyết định nhạy cảm | Chi phí × k; phiếu nên khác góc nhìn |
+      | Orchestrator-workers | Việc con không biết trước | Phụ thuộc chất lượng chia việc |
+      | Evaluator-optimizer | Tiêu chí rõ, sửa giúp ích | Chi phí × (1 + 2r) |
+
+      **Cài đặt Java:** mỗi bước có input/output có kiểu (structured output), timeout, metric; song song bằng virtual thread; mọi lời gọi qua bulkhead chung để tránh bão 429; cổng bằng code sau bước sinh dữ kiện (mã đơn phải tồn tại trước khi soạn email).
+
+      **Kết hợp:** routing → nhánh FAQ (một lần gọi model nhỏ), nhánh đơn hàng (agent), nhánh khiếu nại (chaining + evaluator-optimizer) → guardrail song song.
+
+      **Điểm then chốt:** độ trễ song song bằng lần gọi chậm nhất nhưng chi phí cộng dồn; orchestrator phải bị giới hạn số việc con; evaluator phải có số vòng tối đa.
+    code: null
+    followups:
+      - "Orchestrator-workers khác sectioning ở đâu?"
+      - "Khi nào evaluator-optimizer không đáng chi phí?"
+      - "Router nhầm thì hệ thống xử lý thế nào?"
+    pitfalls:
+      - "Chỉ kể tên mà không nói đánh đổi chi phí, độ trễ."
+      - "Chạy song song không giới hạn và gây bão 429."
+
+  - id: q-ai-20
+    title: "Khi nào dùng workflow cố định thay vì agent tự chủ?"
+    subtopic: "Agent & Workflow"
+    level: intermediate
+    frequent: false
+    tags: [workflow, agent, trade-off, cost]
+    estimatedSeconds: 150
+    article: art-ai-workflow-patterns
+    short: |
+      Khi đường đi biết trước hoặc liệt kê được: workflow rẻ hơn, nhanh hơn, dự đoán được, kiểm thử từng bước và dễ gỡ lỗi nhờ output trung gian, an toàn hơn vì không có hành động ngoài kế hoạch. Agent chỉ đáng khi số bước phụ thuộc kết quả thật theo cách không liệt kê được. Thường kết hợp: workflow là khung, agent là một bước.
+    detail: |
+      **Nguyên tắc:** chọn giải pháp đơn giản nhất đạt yêu cầu: một lần gọi → workflow → agent → multi-agent; chỉ lên nấc khi đo thấy cần.
+
+      **Dấu hiệu nên dùng workflow:**
+
+      - Đọc trace 50 lần chạy agent thấy hầu như cùng một chuỗi tool.
+      - Cần chi phí và độ trễ ổn định (SLA).
+      - Cần audit được từng bước, quy trình có quy định (tài chính, pháp lý).
+      - Một bước sai phải được chặn bằng cổng kiểm tra cố định.
+
+      **Dấu hiệu cần agent:**
+
+      - Bước tiếp theo phụ thuộc kết quả bước trước theo vô số cách (tra đơn xong mới biết cần tra gì).
+      - Tình huống mới xuất hiện thường xuyên, sơ đồ if-else bùng nổ.
+
+      **Kết hợp phổ biến:** routing đưa phần dễ vào nhánh rẻ, phần khó vào agent có giới hạn; workflow guardrail kiểm tra output của agent trước khi tới khách.
+
+      **Cách đo:** so sánh chi phí trên mỗi việc hoàn thành và tỉ lệ đúng của hai phương án trên cùng bộ tác vụ.
+    code: null
+    followups:
+      - "Bạn chuyển một agent sang workflow thế nào mà không giảm chất lượng?"
+      - "Agent làm một bước trong workflow cần giới hạn gì?"
+    pitfalls:
+      - "Cho rằng agent luôn tốt hơn vì linh hoạt."
+      - "Không so sánh chi phí trên mỗi việc hoàn thành."
+
+  - id: q-ai-21
+    title: "MCP là gì, giải quyết vấn đề gì?"
+    subtopic: "Agent & Workflow"
+    level: intermediate
+    frequent: true
+    tags: [mcp, model-context-protocol, integration, json-rpc]
+    estimatedSeconds: 200
+    article: art-ai-mcp
+    short: |
+      **Model Context Protocol** là giao thức mở chuẩn hoá cách ứng dụng AI kết nối tool và dữ liệu: mỗi hệ thống viết một **MCP server**, mọi **host** có MCP client (Claude Code, IDE, agent của bạn) đều dùng được, biến tích hợp M × N thành M + N. Server đưa ra tools, resources, prompts qua JSON-RPC 2.0; transport stdio (local) hoặc Streamable HTTP (remote, OAuth).
+    detail: |
+      **Vai trò:** host (ứng dụng AI, chứa model), client (một kết nối tới một server), server (đưa ra năng lực của một hệ thống).
+
+      **Primitive:**
+
+      | | Ai điều khiển | Ví dụ |
+      |---|---|---|
+      | Tools | Model | `get_order` |
+      | Resources | Ứng dụng | `policy://doi-tra` |
+      | Prompts | Người dùng | "Tóm tắt ticket" |
+
+      **Message:** `tools/list`, `tools/call`; lỗi thực thi trong `result` với `isError: true` (model tự sửa), lỗi giao thức là `error` JSON-RPC.
+
+      **Spec 2026-07-28:** không trạng thái: bỏ handshake `initialize` và `Mcp-Session-Id`; mỗi request mang phiên bản, khả năng client trong `_meta`; server bắt buộc có `server/discover`; lệch phiên bản trả `-32022`; cần trạng thái thì dùng handle tường minh; Roots, Sampling, Logging deprecated. Server dual-era hỗ trợ cả host legacy.
+
+      **Quan hệ với function calling:** trong host, tool từ MCP vẫn tới model như tool use thông thường; MCP là cách đóng gói và phân phối tool, không thay thế cơ chế gọi tool của model.
+    code: null
+    followups:
+      - "stdio và Streamable HTTP khác nhau thế nào, chọn khi nào?"
+      - "Vì sao spec mới bỏ session, server cần trạng thái thì làm sao?"
+      - "Khi nào không nên đóng gói tool thành MCP server?"
+    pitfalls:
+      - "Nói MCP là API của một nhà cung cấp model."
+      - "Không nhắc gì tới xác thực và an toàn của server."
+
+  - id: q-ai-22
+    title: "Xây MCP server cho hệ thống nội bộ cần lưu ý gì?"
+    subtopic: "Agent & Workflow"
+    level: intermediate
+    frequent: false
+    tags: [mcp-server, oauth, security, tool-design]
+    estimatedSeconds: 220
+    article: art-ai-mcp
+    short: |
+      Thiết kế tool như cho agent (mô tả khi nào dùng, kết quả ngắn, lỗi đúng loại), một server cho một miền, tiền tố tên, thứ tự tool cố định, annotation trung thực. Remote: OAuth đúng audience và scope tối thiểu, phân quyền người dùng cuối, **không chuyển tiếp token**, rate limit, audit log, không trạng thái. stdio: stdout chỉ cho message, log ra stderr. Hỗ trợ dual-era, ghim phiên bản SDK.
+    detail: |
+      **Bảo mật (theo spec):** server phải kiểm tra mọi input, kiểm soát truy cập, rate limit, làm sạch output; client nên xin xác nhận thao tác nhạy cảm, hiển thị input, kiểm tra kết quả, timeout, audit.
+
+      **Rủi ro đặc thù:**
+
+      - **Server không tin cậy**: cài server stdio là cho nó chạy code với quyền của bạn → danh sách cho phép, ghim phiên bản.
+      - **Tool poisoning**: mô tả tool chứa chỉ dẫn ẩn → review mô tả, host hiển thị mô tả.
+      - **Đổi định nghĩa sau khi duyệt** → theo dõi thay đổi tool.
+      - **Token passthrough, confused deputy** → token có audience là server; server gọi tiếp bằng thông tin xác thực riêng và kiểm tra quyền người dùng cuối.
+      - **Prompt injection qua kết quả tool** → coi kết quả là dữ liệu không tin cậy.
+
+      **OAuth (spec 2026-07-28):** client phải kiểm tra `iss` trong phản hồi uỷ quyền; Client ID Metadata Documents được khuyến nghị thay Dynamic Client Registration (deprecated). `tools/list` có thể khác nhau theo scope của token.
+
+      **Vận hành:** server từ xa chạy như microservice sau gateway (TLS, WAF, header `Mcp-Method`/`Mcp-Name` để áp chính sách), scale ngang nhờ không trạng thái; test tích hợp với các host được hỗ trợ.
+    code: null
+    followups:
+      - "Server cần lưu trạng thái giỏ hàng qua nhiều lời gọi thì thiết kế thế nào?"
+      - "Vì sao không được chuyển tiếp token của client sang service khác?"
+    pitfalls:
+      - "Mở MCP server nội bộ không xác thực vì 'chỉ dùng trong mạng công ty'."
+      - "Ghi log ra stdout trong server stdio."
+
+  - id: q-ai-23
+    title: "Function calling, MCP và A2A khác nhau thế nào?"
+    subtopic: "Agent & Workflow"
+    level: intermediate
+    frequent: false
+    tags: [function-calling, mcp, a2a, multi-agent]
+    estimatedSeconds: 150
+    article: art-ai-mcp
+    short: |
+      **Function calling** là tính năng của LLM API: model đề xuất gọi hàm theo schema, ứng dụng thực thi. **MCP** là giao thức chuẩn để đóng gói và đưa tool, dữ liệu, prompt từ server tới mọi host. **A2A** là giao thức để agent giao việc cho agent khác (có model riêng, tự quyết cách làm), qua Agent Card và task. Ba lớp bổ sung cho nhau.
+    detail: |
+      | | Function calling | MCP | A2A |
+      |---|---|---|---|
+      | Giữa | Model ↔ ứng dụng | Host ↔ server công cụ | Agent ↔ agent |
+      | Đơn vị | Một lời gọi hàm | Tool, resource, prompt | Task có vòng đời |
+      | Bên kia | Hàm của bạn | Hệ thống làm theo lệnh | Agent tự chủ, có thể khác tổ chức |
+      | Khám phá | Danh sách tool trong request | `tools/list`, `server/discover` | Agent Card |
+
+      **Cách chúng xếp lớp trong ShopNow:** agent CSKH (bên trong là vòng function calling) dùng tool từ MCP server orders; khi cần hãng vận chuyển xử lý khiếu nại, agent gửi task qua A2A tới agent của hãng, không cần biết hãng dùng model hay tool gì.
+
+      **A2A:** do Google khởi xướng năm 2025, chuyển sang Linux Foundation, bản 1.0 ổn định năm 2026; mỗi agent công bố Agent Card (năng lực, endpoint, xác thực), nhận task qua HTTP, có thể trả kết quả dần.
+
+      **Chọn:** tool cho một ứng dụng → function calling trực tiếp; tool dùng chung nhiều host → MCP; giao việc cho agent độc lập, nhất là khác hệ thống hoặc khác tổ chức → A2A.
+    code: null
+    followups:
+      - "Khi nào nên coi một agent khác là 'tool' thay vì dùng A2A?"
+      - "MCP server có thể bên trong gọi một agent không?"
+    pitfalls:
+      - "Cho rằng MCP thay thế function calling."
+      - "Nhầm A2A là giao thức đưa tool cho model."
+
+  - id: q-ai-24
+    title: "Context engineering là gì? Quản lý context cho agent chạy dài thế nào?"
+    subtopic: "Multi-agent & Production"
+    level: advanced
+    frequent: true
+    tags: [context-engineering, compaction, context-rot, agent]
+    estimatedSeconds: 240
+    article: art-ai-context-engineering-memory
+    short: |
+      **Context engineering** là chọn và duy trì tập token tối thiểu có tín hiệu cao cho model ở mỗi bước: system prompt, tool, lịch sử, kết quả tool, tài liệu, bộ nhớ. Context hữu hạn vì **context rot** và vì chi phí lặp lại mỗi lượt. Với agent chạy dài: caching phần cố định, kết quả tool gọn, nạp đúng lúc, compaction theo ngưỡng, xoá kết quả tool cũ, ghi chú có cấu trúc, subagent cho việc đọc nhiều.
+    detail: |
+      **Đo trước**: ngân sách token theo thành phần (tools, system, chính sách, bộ nhớ, lịch sử). Phần cố định thường chiếm 30–40% mỗi lượt → caching; lịch sử tăng mỗi lượt → kiểm soát kết quả tool và compaction.
+
+      **Nguyên tắc chọn token** (theo Anthropic): system prompt đúng độ cao; bộ tool tối thiểu không chồng lấn; ví dụ tiêu biểu; nạp đúng lúc qua tool thay vì nhồi sẵn; cách lai cho thứ luôn cần.
+
+      **Kỹ thuật cho việc dài:**
+
+      | Kỹ thuật | Khi nào |
+      |---|---|
+      | Prompt caching + lịch sử chỉ-nối-thêm | Mọi agent |
+      | Xoá kết quả tool cũ (context editing phía server) | Nhiều tool trả kết quả lớn |
+      | Compaction (khung giữ sự thật, hành động, mã tham chiếu; thay toàn bộ lịch sử) | Phiên vượt ngân sách tác vụ |
+      | Ghi chú có cấu trúc ngoài context | Việc nhiều giờ, nhiều context |
+      | Subagent context riêng, trả tóm tắt 1.000–2.000 token | Việc đọc nhiều |
+
+      **Không sửa lịch sử bằng tay**: phá cache và có thể làm khối thinking mất hiệu lực; thêm chỉ dẫn giữa phiên bằng tin nhắn system nối thêm.
+
+      **Rủi ro compaction**: mất chi tiết → agent làm lại hành động; phòng bằng khung tóm tắt, ghi chú làm nguồn sự thật, tool idempotent.
+    code: null
+    followups:
+      - "Compaction phía client và phía server khác nhau thế nào?"
+      - "Vì sao context 1 triệu token vẫn cần quản lý?"
+      - "Khi nào dùng subagent thay vì compaction?"
+    pitfalls:
+      - "Cho rằng context window lớn giải quyết mọi thứ."
+      - "Cắt bớt hoặc sửa các lượt cũ trong lịch sử để tiết kiệm."
+
+  - id: q-ai-25
+    title: "Memory cho agent thiết kế thế nào? Prompt caching giúp gì?"
+    subtopic: "Multi-agent & Production"
+    level: advanced
+    frequent: false
+    tags: [agent-memory, prompt-caching, memory-poisoning, cache]
+    estimatedSeconds: 240
+    article: art-ai-context-engineering-memory
+    short: |
+      Bộ nhớ chia **ngắn hạn** (trong phiên: lịch sử, ghi chú tiến độ) và **dài hạn** (qua phiên: sự thật về khách, sự kiện cũ, quy tắc). Dài hạn lưu ngoài model, đọc đúng lúc, ghi qua tool có **kiểm tra bằng code**, có nguồn, hạn sống, quyền xoá; chống **nhiễm độc bộ nhớ**. **Prompt caching** tái sử dụng phần đầu giống hệt: đọc ~0,1× giá (0,05× trên Opus/Sonnet 5.5), ghi 1,25× (TTL 5 phút).
+    detail: |
+      **Thiết kế bộ nhớ dài hạn:**
+
+      - Loại được nhớ giới hạn (kênh liên lạc ưa thích, ràng buộc, vấn đề lặp lại); không có loại "chỉ dẫn cho agent".
+      - Ghi: agent đề xuất qua tool; code kiểm tra độ dài, dữ liệu nhạy cảm, câu mang dạng chỉ dẫn; lưu nguồn (mã ticket), người tạo, thời điểm.
+      - Đọc: theo khoá lấy từ phiên đăng nhập (không từ tham số model); nạp ở đầu phiên hoặc qua tool.
+      - Quản trị: hạn sống, xoá theo yêu cầu khách, nhân viên xem và sửa; bộ nhớ thủ tục (quy tắc toàn hệ thống) chỉ qua review của người.
+      - Rủi ro: OWASP ASI06 memory & context poisoning: một injection được ghi vào bộ nhớ sống qua mọi phiên sau.
+
+      **Prompt caching:**
+
+      - Khớp tiền tố; thứ tự render tools → system → messages; tối đa 4 breakpoint; TTL 5 phút (mặc định) hoặc 1 giờ (ghi 2×).
+      - Agent: breakpoint cuối system + cache tự động cho phần lịch sử.
+      - Trượt âm thầm khi: timestamp trong system, thứ tự tool không cố định, đổi model, thêm bớt tool, sửa lượt cũ, đổi effort/thinking.
+      - Kiểm chứng bằng `cache_read_input_tokens` và test hồi quy; theo dõi tỉ lệ đọc cache.
+    code:
+      language: java
+      text: |
+        MessageCreateParams.builder()
+            .systemOfTextBlockParams(List.of(TextBlockParam.builder()
+                .text(SYSTEM)                                           // hằng số
+                .cacheControl(CacheControlEphemeral.builder().build())  // cache tools + system
+                .build()))
+            .cacheControl(CacheControlEphemeral.builder().build())      // cache tự động phần cuối
+    followups:
+      - "Làm sao biết cache đang hoạt động trên production?"
+      - "Ghi chú nào không bao giờ nên để agent tự ghi?"
+    pitfalls:
+      - "Bật cache_control nhưng chèn thời gian hiện tại vào system prompt."
+      - "Cho agent ghi tự do vào bộ nhớ dùng chung."
+
+  - id: q-ai-26
+    title: "Khi nào nên dùng multi-agent, khi nào không?"
+    subtopic: "Multi-agent & Production"
+    level: advanced
+    frequent: true
+    tags: [multi-agent, orchestrator-worker, trade-off, cost]
+    estimatedSeconds: 240
+    article: art-ai-multi-agent-architecture
+    short: |
+      Multi-agent hiệu quả nhờ **nhiều context song song**, **nén qua tóm tắt** của worker, **chuyên môn hoá** vai và **tách trách nhiệm**. Anthropic đo hệ thống nghiên cứu multi-agent vượt 90,2% một agent nhưng tốn ~15 lần token so với chat. Hợp việc **rộng, đọc nhiều, các phần độc lập**; không hợp việc **liên kết chặt** nơi các phần cần thấy quyết định của nhau.
+    detail: |
+      **Hai phía tranh luận:**
+
+      - Ủng hộ (Anthropic, 2025): lead Opus 4 + subagent Sonnet 4 vượt 90,2% so với một agent Opus 4 trên eval nghiên cứu nội bộ; trên BrowseComp, lượng token giải thích 80% chênh lệch hiệu năng: multi-agent cho phép dùng nhiều token hơn trong các context gọn.
+      - Dè dặt: agent ~4× token so với chat, multi-agent ~15×; việc cần ngữ cảnh chung hoặc phụ thuộc chéo không hợp. Cognition ("Don't Build Multi-Agents") lập luận các subagent song song đưa ra quyết định ngầm mâu thuẫn; với việc như lập trình nên dùng một agent tuần tự với nén context.
+
+      **Kết luận thực dụng:**
+
+      | Việc | Chọn |
+      |---|---|
+      | Nghiên cứu nhiều hướng, lô ticket độc lập | Multi-agent |
+      | Sửa code, văn bản thống nhất | Một agent + compaction |
+      | Quy trình biết trước | Workflow |
+
+      **Điều kiện trước khi làm**: agent đơn đã có eval và tracing; đo được giới hạn context hoặc độ trễ là nút thắt; giá trị đủ trả chi phí token. Với lô nhỏ, multi-agent có thể đắt hơn.
+    code: null
+    followups:
+      - "Vì sao multi-agent tốn nhiều token hơn?"
+      - "Làm sao biết bài toán của bạn hợp với multi-agent?"
+      - "Chi phí cache thay đổi thế nào khi có nhiều worker song song?"
+    pitfalls:
+      - "Cho rằng nhiều agent luôn tốt hơn một agent."
+      - "Không nêu được loại việc không hợp với multi-agent."
+
+  - id: q-ai-27
+    title: "So sánh các kiến trúc multi-agent."
+    subtopic: "Multi-agent & Production"
+    level: advanced
+    frequent: false
+    tags: [multi-agent, handoff, hierarchical, blackboard, maker-checker]
+    estimatedSeconds: 220
+    article: art-ai-multi-agent-architecture
+    short: |
+      **Orchestrator-worker**: lead chia việc, worker song song, tổng hợp; phổ biến nhất. **Phân cấp**: lead của lead cho rất nhiều việc con; dễ méo thông tin. **Pipeline / maker-checker**: nối đuôi hoặc làm và kiểm tra độc lập. **Handoff**: chuyển quyền điều khiển hội thoại. **Bảng chung**: phối hợp qua trạng thái bền. **A2A**: giao việc cho agent khác hệ thống.
+    detail: |
+      | Kiến trúc | Hợp với | Rủi ro chính |
+      |---|---|---|
+      | Orchestrator-worker | Việc rộng, độc lập | Giao việc mơ hồ → trùng/bỏ sót |
+      | Phân cấp | Hàng trăm việc con | Tam sao thất bản, đắt |
+      | Pipeline | Thứ tự cố định | Độ trễ cộng dồn |
+      | Maker-checker | Hành động có hậu quả | Chi phí gấp đôi |
+      | Handoff | Hội thoại qua nhiều bộ phận | Hai agent cùng trả lời |
+      | Bảng chung | Việc dài, cần chạy tiếp | Thêm hạ tầng |
+      | A2A | Khác tổ chức | Bảo mật (OWASP ASI07) |
+
+      **Agent-as-tool khác handoff**: agent-as-tool giữ quyền và nhận kết quả về; handoff rời khỏi hội thoại. Handoff cần gói bàn giao có cấu trúc và **một chủ sở hữu duy nhất** trong database (cập nhật kiểm tra-và-đặt).
+
+      **Thiết kế orchestrator-worker tốt**: lead không có tool nghiệp vụ (chỉ giao việc); mỗi vai prompt, tool, model riêng, quyền tối thiểu; kết quả worker giới hạn kích thước, kèm outcome; chi tiết ghi ra kho chung và truyền tham chiếu.
+    code: null
+    followups:
+      - "Vì sao lead không nên có tool tra cứu?"
+      - "A2A khác gọi agent như một tool thế nào?"
+    pitfalls:
+      - "Cho mọi agent dùng chung một bộ tool."
+      - "Handoff mà không có chủ sở hữu hội thoại."
+
+  - id: q-ai-28
+    title: "Agent giao việc cho agent khác thế nào để không trùng việc, không mất ngữ cảnh?"
+    subtopic: "Multi-agent & Production"
+    level: advanced
+    frequent: false
+    tags: [delegation, task-contract, subagent, context-isolation]
+    estimatedSeconds: 200
+    article: art-ai-multi-agent-architecture
+    short: |
+      Dùng **hợp đồng giao việc** ép bằng schema của tool giao việc: mục tiêu cụ thể có tiêu chí xong, **toàn bộ ngữ cảnh** worker cần (worker không thấy gì khác), định dạng kết quả, hướng dẫn công cụ, ranh giới, ngân sách. Quy tắc co giãn số worker theo độ phức tạp và trần cứng trong harness; việc độc lập giao song song; kiểm tra độ phủ và mâu thuẫn bằng code trước khi tổng hợp.
+    detail: |
+      **Bài học của Anthropic**: giao việc mơ hồ khiến subagent hiểu sai, làm trùng, bỏ sót; mỗi lần giao cần mục tiêu, định dạng output, hướng dẫn công cụ/nguồn, ranh giới rõ. Co giãn theo độ phức tạp: tra cứu đơn giản 1 agent 3–10 lời gọi; so sánh 2–4 subagent 10–15 lời gọi mỗi cái; nghiên cứu phức tạp hơn 10.
+
+      **Cài đặt:**
+
+      - Tool `delegate_task(role, objective, context, output_format, boundaries)` strict, mọi trường bắt buộc.
+      - Worker trả kết quả ngắn kèm outcome và số bước; thất bại vẫn trả về (cô lập lỗi), không ném lỗi làm hỏng cả lô.
+      - Giới hạn kích thước kết quả trả lead.
+      - Chi tiết ghi ra kho chung, truyền tham chiếu (giảm "trò chơi truyền tin").
+
+      **Kiểm tra trước khi tổng hợp**: mọi đối tượng đầu vào (ticket, đơn) có kết quả; không có hai kết luận mâu thuẫn cho cùng đối tượng; số liệu trong báo cáo lấy bằng truy vấn, không qua tóm tắt LLM.
+
+      **Lỗi dây chuyền**: worker gặp lỗi hệ thống phải báo "không xác minh được", lead không ra quyết định có hậu quả trên dữ liệu kèm lỗi.
+    code: null
+    followups:
+      - "Worker thất bại thì lead nên làm gì?"
+      - "Làm sao chống lead tạo quá nhiều worker cho việc đơn giản?"
+    pitfalls:
+      - "Giao việc bằng một câu như 'kiểm tra các đơn trong ticket'."
+      - "Truyền toàn bộ lịch sử của lead cho mọi worker."
+
+  - id: q-ai-29
+    title: "Agent lập kế hoạch và phân rã công việc thế nào?"
+    subtopic: "Multi-agent & Production"
+    level: advanced
+    frequent: true
+    tags: [agent-planning, plan-and-execute, dag, task-decomposition]
+    estimatedSeconds: 240
+    article: art-ai-agent-planning
+    short: |
+      Tách **planner** và **executor**. Planner (model mạnh, structured output) sinh **kế hoạch là dữ liệu**: task có id, vai (enum), chỉ dẫn tự đủ, phụ thuộc, tiêu chí kiểm chứng, tạo thành DAG. Code kiểm tra (vòng bằng Kahn, phụ thuộc lạ, giới hạn, độ phủ); người duyệt; executor chạy song song theo thứ tự topo, kiểm chứng từng task, lập lại kế hoạch khi hỏng.
+    detail: |
+      **Vì sao tách**: xem trước và duyệt được; kiểm tra bằng code; song song theo cấu trúc; chạy tiếp được sau sự cố; model mạnh chỉ dùng một lần. Nghiên cứu như LLMCompiler cho thấy lập kế hoạch lời gọi thành DAG rồi chạy song song giảm độ trễ và chi phí so với quyết định từng bước.
+
+      **Những gì không để planner quyết**: task nào cần duyệt (suy ra từ vai bằng code); model và tool của vai (cố định trong code).
+
+      **Executor:**
+
+      1. Ready set = task chờ có mọi phụ thuộc DONE.
+      2. Task cần duyệt: hỏi; chưa có quyết định → WAITING_APPROVAL, run tạm dừng.
+      3. Chạy song song, hợp đồng chỉ gồm kết quả task phụ thuộc.
+      4. Kiểm chứng: code trước, verifier LLM sau; chưa đạt thử lại một lần kèm lý do; vẫn hỏng → FAILED, task phụ thuộc SKIPPED.
+      5. Checkpoint sau mỗi đợt.
+
+      **Replan**: đưa planner tiến độ (xong kèm kết quả, hỏng kèm lý do), chỉ lập phần còn thiếu với mã mới, hành động bị từ chối không lập lại; giới hạn 1–2 lần; lỗi hệ thống thì dừng và chạy tiếp từ checkpoint, không replan.
+    code:
+      language: java
+      text: |
+        public record PlanTask(String id, String title, Role role, String instructions,
+                               List<String> dependsOn, String acceptanceCriteria) {
+            public boolean requiresApproval() { return role == Role.REFUND_OPS; }  // code quyết định
+        }
+        Plan plan = Llm.structured(Plan.class, Llm.MODEL, PLANNER_SYSTEM, goalAndInputs);
+        List<String> errors = Planner.validate(plan);     // trùng id, phụ thuộc lạ, vòng (Kahn)
+    followups:
+      - "Kiểm tra vòng phụ thuộc trong kế hoạch thế nào?"
+      - "Khi nào nên lập lại kế hoạch, khi nào không?"
+      - "Chi tiết của phân rã nên ở mức nào?"
+    pitfalls:
+      - "Kế hoạch dạng văn bản tự do trong suy luận của agent."
+      - "Để planner tự đánh dấu task nào không cần duyệt."
+
+  - id: q-ai-30
+    title: "Tự động hoá công việc đã lên kế hoạch bằng agent: duyệt, thực thi, kiểm chứng ra sao?"
+    subtopic: "Multi-agent & Production"
+    level: advanced
+    frequent: false
+    tags: [scheduled-jobs, plan-template, approval, verification]
+    estimatedSeconds: 220
+    article: art-ai-agent-planning
+    short: |
+      Việc định kỳ ổn định: **mẫu kế hoạch cố định**, review như code, duyệt một lần; LLM chỉ làm bên trong task; task động sinh bằng code. Việc thay đổi mỗi kỳ: planner lập, người duyệt mỗi kỳ. Lịch theo múi giờ nghiệp vụ, **khoá phân tán**, **mã run theo kỳ** (idempotent); duyệt hành động có phạm vi; kiểm chứng từng task; trạng thái bền để tạm dừng và chạy tiếp.
+    detail: |
+      **Hai mức duyệt:**
+
+      - Duyệt kế hoạch: bảng task, phụ thuộc, việc cần duyệt riêng, ước tính chi phí.
+      - Duyệt hành động: khi task có tác dụng phụ sẵn sàng, với dữ kiện cụ thể; **có phạm vi** kiểm tra trong code (chỉ hoàn tiền đơn trong chỉ dẫn).
+
+      **Chạy theo lịch (Spring Boot):**
+
+      - `@Scheduled(cron = "0 0 8 * * MON", zone = "Asia/Ho_Chi_Minh")`.
+      - Khoá: `pg_try_advisory_xact_lock(hashtext(runId))` trong transaction hoặc ShedLock; chỉ một instance chạy.
+      - `runId = weekly-ops-<năm ISO>-w<tuần>`; đã có thì bỏ qua.
+      - Scheduler chỉ tạo run và đẩy hàng đợi; worker chạy executor; chờ duyệt thì tạm dừng.
+      - Quy tắc chạy bù khi bỏ lỡ lịch.
+
+      **Kiểm chứng**: tiêu chí cụ thể theo mã đối tượng; code trước (yêu cầu hoàn tiền có thật không), verifier LLM sau; độ phủ cuối run (mọi ticket đầu vào có kết quả); báo cáo lấy số liệu từ hệ thống.
+
+      **Rủi ro chính**: chạy trùng do nhiều instance; replan vô hạn; verifier dễ dãi; planner giao việc cho vai không có tool.
+    code: null
+    followups:
+      - "Mẫu kế hoạch cố định khác workflow ở đâu?"
+      - "Vì sao cần cả duyệt kế hoạch và duyệt hành động?"
+    pitfalls:
+      - "Chỉ dùng @Scheduled gọi agent mà không khoá, không idempotent."
+      - "Tự động đồng ý khi người duyệt không phản hồi."
+
+  - id: q-ai-31
+    title: "Làm agent chạy tin cậy trên production thế nào?"
+    subtopic: "Multi-agent & Production"
+    level: advanced
+    frequent: true
+    tags: [durable-execution, idempotency, outbox, lease, reliability]
+    estimatedSeconds: 240
+    article: art-ai-agent-production-reliability
+    short: |
+      Coi mỗi run là **máy trạng thái trong database**, tiến trình không trạng thái. Checkpoint sau mỗi task để chạy tiếp từ chỗ dừng (không chạy lại cả run vì gọi LLM tốn tiền và không xác định). Worker nhận task bằng **lease** và heartbeat. Thực thi là at-least-once nên mọi tác dụng phụ có **khoá idempotent**, thông điệp ra ngoài qua **outbox**. Duyệt bất đồng bộ; ghim phiên bản; ngân sách, cầu dao, timeout nhiều tầng.
+    detail: |
+      **Thành phần:**
+
+      - Bảng `agent_run` (kế hoạch jsonb, phiên bản prompt, ngân sách), `agent_task` (trạng thái, output, lease), `approval`, `agent_event` (chỉ nối thêm), `outbox` (khoá idempotent là khoá chính).
+      - Nhận việc: `UPDATE ... WHERE id = (SELECT ... WHERE status='PENDING' OR (status='RUNNING' AND lease_until < now()) FOR UPDATE SKIP LOCKED LIMIT 1)`.
+      - Ghi kết quả có điều kiện `WHERE lease_owner = :worker`; mất lease thì bỏ kết quả.
+
+      **Tác dụng phụ**: khoá dựng từ ngữ cảnh xác định (`run:task:action:đối tượng`); API ngoài dùng header `Idempotency-Key`; agent chỉ tạo ý định (yêu cầu chờ duyệt, email trong outbox); chuyển tiền nằm ngoài agent; bù trừ khi run bị huỷ.
+
+      **Deploy**: ghim phiên bản prompt/tool/kế hoạch vào run; trạng thái tương thích; tắt máy êm (`server.shutdown=graceful`); chuyển dần.
+
+      **Giới hạn**: ngân sách theo lượt, run, ngày; cầu dao theo sức khoẻ phụ thuộc; công tắc tay; timeout gọi model, tool, task, chờ duyệt, run, mỗi cái có hành động rõ.
+
+      **Engine**: Temporal: LLM và tool là activity, duyệt là signal, phát lại từ lịch sử sự kiện.
+    code: null
+    followups:
+      - "Vì sao không chạy lại cả run khi có lỗi?"
+      - "Lease quá ngắn hay quá dài gây vấn đề gì?"
+      - "Khi nào nên dùng Temporal thay vì tự xây?"
+    pitfalls:
+      - "Chỉ trả lời 'thêm retry'."
+      - "Giữ trạng thái run trong bộ nhớ của tiến trình."
+
+  - id: q-ai-32
+    title: "Thiết kế human-in-the-loop cho agent thế nào?"
+    subtopic: "Multi-agent & Production"
+    level: advanced
+    frequent: false
+    tags: [human-in-the-loop, approval, async, audit]
+    estimatedSeconds: 200
+    article: art-ai-agent-production-reliability
+    short: |
+      Chọn điểm cần người theo **rủi ro và khả năng đảo ngược**, không hỏi mọi thứ (tránh duyệt theo phản xạ). Bốn dạng: duyệt, sửa trong giới hạn, trả lời câu hỏi, tiếp quản. Bất đồng bộ: ghi bản ghi duyệt có **bằng chứng**, thông báo, run tạm dừng không giữ tài nguyên, quyết định đánh thức run. Duyệt có phạm vi, quyền theo vai, audit; quá hạn thì **từ chối**, không tự đồng ý.
+    detail: |
+      **Luồng:**
+
+      1. Task cần duyệt sẵn sàng → `WAITING_APPROVAL`, tạo bản ghi (đề xuất, bằng chứng từ task phụ thuộc, chi phí, hạn).
+      2. Thông báo (web, Slack, email); run `PAUSED`, worker nhả việc.
+      3. Người duyệt xem đề xuất **thật** (gửi gì, tới đâu, bao nhiêu tiền) chứ không chỉ tóm tắt do model viết.
+      4. API quyết định: `@PreAuthorize` theo vai; chỉ duyệt bản ghi còn PENDING (cập nhật có điều kiện, chống hai người duyệt); sửa chỉ theo hướng an toàn (giảm số tiền); ghi người, thời điểm, bình luận.
+      5. Đánh thức run (hàng đợi); executor áp phạm vi: worker chỉ được làm đúng hành động đã duyệt.
+      6. Job quét quá hạn: từ chối, chuyển người hoặc nhắc người dự phòng.
+
+      **Chống duyệt theo phản xạ** (OWASP ASI09): chỉ hỏi hành động rủi ro theo ngưỡng; gom yêu cầu cùng loại; bằng chứng dễ đọc; maker-checker bằng agent trước người; đo thời gian xem trước khi duyệt; kiểm toán mẫu.
+    code: null
+    followups:
+      - "Người duyệt nên thấy gì để quyết định đúng?"
+      - "Làm sao để run chờ duyệt hàng giờ mà không giữ thread?"
+    pitfalls:
+      - "Popup xác nhận đồng bộ chặn thread chờ người."
+      - "Tự động đồng ý khi quá hạn duyệt."
+
+  - id: q-ai-33
+    title: "Đánh giá (eval) agent thế nào? pass@k và pass^k khác gì?"
+    subtopic: "Multi-agent & Production"
+    level: advanced
+    frequent: true
+    tags: [agent-evals, pass-at-k, llm-as-judge, regression]
+    estimatedSeconds: 240
+    article: art-ai-agent-evals-observability
+    short: |
+      Bộ **task** từ dữ liệu và lỗi thật (input, trạng thái ban đầu, tiêu chí chủ yếu về **trạng thái cuối**); harness chạy mỗi task k **trial** với môi trường sạch; **grader** code trước, LLM theo rubric sau, người chấm mẫu để hiệu chỉnh. **pass@k** = 1 − (1 − p)^k (ít nhất một lần đạt, đo năng lực); **pass^k** = p^k (mọi lần đạt, đo độ tin cậy). Với p = 0,9: pass@3 = 0,999, pass^3 = 0,729.
+    detail: |
+      **Vì sao agent khó đánh giá**: không xác định, nhiều bước, nhiều đường đúng, tác dụng phụ, "đúng" cần phán đoán.
+
+      **Chấm kết quả, không chấm đường đi**: trạng thái hệ thống (có đúng một yêu cầu hoàn tiền cho A1029), ràng buộc bắt buộc (đã tra chính sách, không gửi email ra ngoài), rubric cho nội dung; không so khớp thứ tự tool (phạt oan model tìm cách ngắn hơn).
+
+      **Grader:**
+
+      | Loại | Dùng cho |
+      |---|---|
+      | Code | Trạng thái, tool đã gọi, regex cam kết |
+      | LLM | Rubric đạt/không từng tiêu chí; hiệu chỉnh với người (đồng thuận, dễ dãi, khắt khe) |
+      | Người | Chuẩn vàng, kiểm toán mẫu |
+
+      **Chọn chỉ số**: agent tiếp xúc khách hay có tác dụng phụ → pass^k (τ-bench phổ biến chỉ số này); có bước kiểm chứng tự động chọn bản tốt → pass@k.
+
+      **Tổ chức**: regression suite (chặn tụt, CI mỗi thay đổi prompt/model/tool, so baseline, cổng chặn merge), capability suite (task khó), tập giữ lại. Lỗi production → task mới hằng tuần. Đọc transcript để kiểm tra grader.
+    code: null
+    followups:
+      - "Vì sao phải reset môi trường giữa các trial?"
+      - "Làm sao biết LLM chấm có đáng tin?"
+      - "Chênh lệch nhỏ giữa hai phiên bản có đáng tin không?"
+    pitfalls:
+      - "Chạy mỗi task một lần rồi kết luận."
+      - "Chấm theo chuỗi bước cố định."
+
+  - id: q-ai-34
+    title: "Quan sát agent trên production cần trace và metric gì?"
+    subtopic: "Multi-agent & Production"
+    level: advanced
+    frequent: false
+    tags: [tracing, opentelemetry, gen-ai-semconv, metrics]
+    estimatedSeconds: 200
+    article: art-ai-agent-evals-observability
+    short: |
+      Một **trace** cho mỗi run/ticket, span lồng nhau `invoke_agent`, `chat` (mỗi lời gọi model), `execute_tool`, theo quy ước OpenTelemetry GenAI (`gen_ai.request.model`, `gen_ai.usage.input_tokens`, `gen_ai.tool.name`, `gen_ai.conversation.id`...); truyền trace id sang worker. Metadata mặc định, nội dung theo mẫu có che dữ liệu. Metric: tỉ lệ thành công, chuyển người, nháp bị sửa, chi phí theo task/vai, tỉ lệ đọc cache, số lượt, lỗi tool, độ trễ.
+    detail: |
+      **Trace:**
+
+      - Span gốc `invoke_agent <tên>`; mỗi lời gọi model `chat <model>` với token vào/ra/đọc cache, finish reason; mỗi tool `execute_tool <tool>` với tham số đã che, kích thước kết quả, lỗi, thời gian.
+      - Đội agent: span của lead chứa span của worker, cùng trace id (truyền qua hợp đồng giao việc hoặc bản ghi task).
+      - SDK Anthropic Java có tích hợp OpenTelemetry (beta); bọc lần chạy agent và tool trong span của bạn.
+      - Lưu ý: `gen_ai.usage.input_tokens` của span SDK đã gồm token cache, khác `input_tokens` trong response; đừng cộng hai nguồn.
+      - Quy ước GenAI đang ở trạng thái phát triển; ghim phiên bản.
+
+      **Nội dung**: prompt và output đầy đủ có giá trị gỡ lỗi và tạo eval nhưng chứa dữ liệu khách; mặc định metadata, nội dung cho mẫu nhỏ, che dữ liệu cá nhân, hạn lưu ngắn.
+
+      **Dashboard**: đi được từ con số bất thường xuống danh sách lần chạy, xuống transcript. **Chấm online** 1–5% lần chạy bằng grader LLM; theo dõi xu hướng.
+
+      **Thói quen**: đọc 20 transcript ngẫu nhiên và mọi ca trượt mỗi tuần; mỗi kiểu lỗi thành sửa đổi hoặc task eval.
+    code: null
+    followups:
+      - "Làm sao gom mọi lời gọi của một ticket vào một trace?"
+      - "Ghi nội dung prompt vào trace có rủi ro gì?"
+    pitfalls:
+      - "Chỉ log 'agent completed in 34s'."
+      - "Ghi toàn bộ prompt chứa dữ liệu khách vào công cụ bên thứ ba không kiểm soát."
+
+  - id: q-ai-35
+    title: "Prompt injection là gì? Phòng chống cho agent có tool thế nào?"
+    subtopic: "Multi-agent & Production"
+    level: advanced
+    frequent: true
+    tags: [prompt-injection, agent-security, lethal-trifecta, owasp]
+    estimatedSeconds: 240
+    article: art-ai-agent-security
+    short: |
+      **Prompt injection** là nội dung do kẻ tấn công kiểm soát vào context và khiến model làm theo chỉ dẫn của nó; dạng **gián tiếp** (ticket, email, web, tài liệu, kết quả tool) nguy hiểm nhất. Chưa có lời giải triệt để vì chỉ dẫn và dữ liệu chung một kênh token. Phòng thủ chính ở **tầng hệ thống**: cắt một chân của bộ ba nguy hiểm (dữ liệu riêng, nội dung không tin cậy, kênh ra ngoài), quyền tối thiểu, người duyệt; prompt và bộ lọc chỉ là lớp phụ.
+    detail: |
+      **Vì sao khó**: SQL injection giải bằng truy vấn tham số hoá (dữ liệu và lệnh tách kênh); LLM không có kênh tách biệt tương đương, model được huấn luyện để làm theo chỉ dẫn, phòng thủ trong model chỉ giảm xác suất.
+
+      **Khung đánh giá**: lethal trifecta (Simon Willison); Agents Rule of Two (Meta, 2025): không quá hai trong [A] input không tin cậy, [B] hệ thống/dữ liệu nhạy cảm, [C] đổi trạng thái/giao tiếp ra ngoài mà không có người; Simon lưu ý [A]+[C] vẫn rủi ro. OWASP Agentic Top 10 xếp ASI01 Agent Goal Hijack đầu tiên.
+
+      **Lớp phòng thủ:**
+
+      1. Kiến trúc/quyền (xác định): tool gắn danh tính phiên, tham số đích do hệ thống điền, tool hẹp, tách agent theo quyền, sandbox không mạng, bí mật ngoài context.
+      2. Luồng dữ liệu: mẫu hai LLM (LLM cách ly trích xuất vào schema chặt, LLM đặc quyền chỉ thấy dữ kiện); taint: phiên đã đọc nội dung không tin cậy thì hành động [C] cần duyệt.
+      3. Người duyệt có bằng chứng, có phạm vi.
+      4. Phát hiện: bộ lọc đầu vào song song, kiểm tra đầu ra (mã đơn người khác, URL lạ, ảnh Markdown).
+      5. Vận hành: eval tấn công theo trạng thái hệ thống, red team, audit, công tắc tắt.
+    code: null
+    followups:
+      - "Mẫu hai LLM hoạt động thế nào và mất gì?"
+      - "Vì sao ảnh Markdown trong câu trả lời có thể làm rò rỉ dữ liệu?"
+      - "Rule of Two áp vào agent CSKH ra sao?"
+    pitfalls:
+      - "Chỉ viết system prompt cấm làm theo lệnh lạ."
+      - "Cho rằng model mới đã miễn nhiễm prompt injection."
+
+  - id: q-ai-36
+    title: "Giới hạn quyền và cô lập agent thế nào (least privilege, sandbox, duyệt hành động)?"
+    subtopic: "Multi-agent & Production"
+    level: advanced
+    frequent: false
+    tags: [least-privilege, sandbox, excessive-agency, owasp-agentic]
+    estimatedSeconds: 200
+    article: art-ai-agent-security
+    short: |
+      Quyền tối thiểu theo vai: agent tra cứu không có tool ghi; mỗi tool hẹp, không tham số nguy hiểm, **danh tính lấy từ phiên**, truy vấn có điều kiện chủ sở hữu, kết quả chỉ trường cần. Hành động phân mức theo khả năng đảo ngược. Code chạy trong **sandbox không mạng, không bí mật**. Agent dựng theo từng request; ngân sách theo phiên/khách; audit log; công tắc tắt; MCP server và agent đối tác coi là không tin cậy.
+    detail: |
+      **Thiết kế tool an toàn:**
+
+      - Không cho model truyền customerId, userId, tenantId; lấy từ `SecurityContext`/JWT.
+      - Điều kiện chủ sở hữu trong truy vấn (`findForCustomer(orderId, customerId)`), thông báo lỗi giống nhau cho "không tồn tại" và "không thuộc bạn".
+      - Không tham số đích tuỳ ý (to, url, webhook); hệ thống điền hoặc danh sách cho phép trong code.
+      - Kết quả lọc trường nhạy cảm; bí mật nằm trong code thực thi, không trong prompt.
+
+      **Mức hành động:**
+
+      | Hành động | Mức |
+      |---|---|
+      | Đọc dữ liệu của chính phiên | Tự chủ |
+      | Ghi, gửi ra ngoài | Duyệt có phạm vi, idempotent |
+      | Không đảo ngược được (chuyển tiền, xoá, đổi quyền) | Không làm tool của agent |
+
+      **Sandbox**: container cô lập, không mạng (hoặc danh sách cho phép hẹp), không biến môi trường bí mật, giới hạn CPU/bộ nhớ/thời gian, xoá sau phiên (OWASP ASI05).
+
+      **OWASP liên quan**: LLM06 Excessive Agency; ASI02 Tool Misuse; ASI03 Identity & Privilege Abuse; ASI04 Supply Chain (MCP server); ASI10 Rogue Agents.
+
+      **Vận hành**: ngân sách theo phiên/khách (LLM10 Unbounded Consumption); audit mọi tool có tác dụng phụ; công tắc tắt; thu hồi quyền tool khi sự cố.
+    code: null
+    followups:
+      - "Vì sao không nên dùng một tài khoản dịch vụ có quyền đọc mọi dữ liệu cho agent?"
+      - "Sandbox chạy code cần cấu hình những gì?"
+    pitfalls:
+      - "Cho model truyền customerId vào tool."
+      - "Sandbox thực thi code có Internet và biến môi trường chứa bí mật."
+
+  - id: q-ai-37
+    title: "Kể một sự cố agent trên production và cách phòng tránh."
+    subtopic: "Production & Nền tảng"
+    level: expert
+    frequent: true
+    tags: [agent-incidents, postmortem, kill-switch, root-cause]
+    estimatedSeconds: 240
+    article: art-ai-agent-production-incidents
+    short: |
+      Kể theo STAR cộng kỹ thuật: bối cảnh, triệu chứng (agent hỏng thường **không ném exception**: trả lời sai, hành động sai, đốt tiền), cách phát hiện, **khoanh vùng trước** (công tắc, giảm quyền, chế độ ghi nhận), điều tra bằng trace và tái hiện nhiều trial, nguyên nhân gốc **theo lớp** (tool, harness, dữ liệu, quyền, vận hành; không dừng ở "model hallucinate"), khắc phục hậu quả cho khách, phòng ngừa bằng thay đổi hệ thống và task eval mới.
+    detail: |
+      **Ví dụ đáng kể** (minh hoạ): agent CSKH có tool tạo hoàn tiền; refund-service bảo trì 40 phút. Một bản vá trước đó bọc tool bằng `try/catch` trả "OK" để agent "không bị gián đoạn". Agent nhận "OK", nói với 37 khách rằng đã hoàn tiền; hệ thống không có yêu cầu nào; phát hiện qua khiếu nại sau 5 ngày.
+
+      **Ứng phó:**
+
+      1. Khoanh vùng: chuyển agent sang chế độ "ghi nhận, nhân viên xử lý sau" thay vì rollback cả service.
+      2. Điều tra: trace cho thấy tool trả "OK" trong khung giờ bảo trì; tái hiện bằng eval có lỗi giả lập, 10/10 lần.
+      3. Nguyên nhân gốc theo lớp: tool nuốt lỗi; harness không kiểm chứng khẳng định cuối với trạng thái hệ thống; không có cầu dao theo sức khoẻ phụ thuộc.
+      4. Khắc phục: liệt kê khách từ trace, tạo yêu cầu thủ công, thư đính chính.
+      5. Phòng ngừa: tool trả `is_error` trung thực; harness kiểm tra "câu trả lời nhắc hoàn tiền thì run phải có yêu cầu"; cầu dao; task eval "refund-service lỗi"; cảnh báo.
+
+      **Các loại sự cố khác nên biết**: vòng lặp tra cứu đốt tiền (thiếu ngân sách cấp hệ thống), hoàn tiền nhầm đơn (tham số do model truyền, thiếu kiểm tra sở hữu), prompt injection gửi dữ liệu ra ngoài (bộ ba nguy hiểm), lỗi dây chuyền giữa các agent, hành vi đổi sau nâng cấp model, duyệt theo phản xạ.
+
+      **Bài học trình bày**: model chỉ trung thực bằng dữ liệu nó nhận; sửa bằng hệ thống (quyền, kiểm chứng, giới hạn), không chỉ bằng một câu prompt.
+    code: null
+    followups:
+      - "Vì sao chạy lại một lần thấy đúng chưa đủ để kết luận đã hết lỗi?"
+      - "Khoanh vùng bằng công tắc khác rollback cả service thế nào?"
+      - "Phân loại nguyên nhân gốc của sự cố agent theo những lớp nào?"
+    pitfalls:
+      - "Kết luận nguyên nhân gốc là \"model hallucinate\"."
+      - "Chỉ sửa bằng thêm câu vào system prompt."
+      - "Quên khắc phục hậu quả cho khách bị ảnh hưởng."
+
+  - id: q-ai-38
+    title: "Agent chậm và tốn tiền: điều tra và tối ưu thế nào?"
+    subtopic: "Production & Nền tảng"
+    level: expert
+    frequent: false
+    tags: [cost-optimization, latency, prompt-caching, agent-incidents]
+    estimatedSeconds: 220
+    article: art-ai-agent-production-incidents
+    short: |
+      Khoanh vùng trước (ngân sách, dừng job nền), rồi tách chi phí bằng số liệu: token vào, ra, đọc cache, ghi cache theo tính năng, vai, model; số lượt mỗi run; kích thước kết quả tool. Mẫu thường gặp: cache trượt sau deploy, vòng lặp, context phình, effort hoặc model bị nâng, retry chồng tầng. Mỗi tối ưu đo bằng eval, theo **chi phí trên mỗi việc hoàn thành**.
+    detail: |
+      **Bước 1: khoanh vùng.** Hạ ngân sách ngày, dừng job nền không gấp, bật cảnh báo chi phí theo giờ.
+
+      **Bước 2: tách nguồn** từ trace và sổ chi phí:
+
+      | Dấu hiệu | Nguyên nhân hay gặp | Cách sửa |
+      |---|---|---|
+      | Tỉ lệ đọc cache rơi về 0 | Timestamp hoặc dữ liệu thay đổi trong system prompt, thứ tự tool đổi, đổi model | Giữ phần đầu ổn định, test hồi quy cache |
+      | Số lượt mỗi run tăng | Tool trả "không tìm thấy" không hướng dẫn, vòng lặp | Sửa thông điệp tool, phát hiện lặp, giới hạn |
+      | Token vào mỗi lượt tăng | Kết quả tool lớn, hội thoại dài, lô quá to | Kết quả gọn, compaction, chia task |
+      | Token ra tăng | Effort hoặc model bị nâng, prompt đòi giải thích dài | Đo pass^k và chi phí để chọn lại effort |
+      | Số request tăng, độ trễ cao | Retry chồng tầng, 429 | Một tầng retry, bulkhead, Batch API cho việc nền |
+
+      **Bước 3: tối ưu có đo.** Chạy regression suite trước và sau; so chi phí trên mỗi việc hoàn thành (không phải mỗi request), vì model rẻ mà cần nhiều lượt hơn hoặc thất bại nhiều hơn có thể đắt hơn. Độ trễ: chạy tool song song, model nhỏ cho bước phân loại và chấm, streaming cho người dùng.
+
+      **Bước 4: phòng ngừa.** Dashboard chi phí theo tính năng và vai, cảnh báo theo giờ, ngân sách theo run và theo ngày, test hồi quy cache trong CI.
+    code: null
+    followups:
+      - "Vì sao thêm timestamp vào system prompt làm chi phí tăng?"
+      - "Khi nào chuyển việc sang Batch API?"
+    pitfalls:
+      - "Đổi sang model rẻ hơn ngay mà không đo chất lượng."
+      - "Đánh giá chi phí theo request thay vì theo việc hoàn thành."
+
+  - id: q-ai-39
+    title: "Thiết kế nền tảng agent cho nhiều đội thế nào?"
+    subtopic: "Production & Nền tảng"
+    level: expert
+    frequent: false
+    tags: [agent-platform, llm-gateway, mcp-gateway, governance]
+    estimatedSeconds: 240
+    article: art-ai-agent-platform
+    short: |
+      Xuất phát từ vấn đề thật: chi phí không nắm, hạn mức tranh chấp, tích hợp trùng lặp, nâng cấp làm vỡ ngầm, không có danh mục agent. Nền tảng gồm model gateway, tool/MCP gateway và registry, registry prompt có phiên bản, cổng phát hành bằng eval và canary, runtime dùng chung, chuẩn trace và chargeback, danh mục agent với phân mức rủi ro. Xây từ trường hợp thật thứ hai, thứ ba.
+    detail: |
+      **Các khối:**
+
+      1. **Model gateway**: virtual key theo đội; route tách loại việc khỏi model cụ thể; hạn mức theo đội và lớp ưu tiên (tiếp xúc khách trước job nền); dự phòng có kiểm soát; công tắc; sổ chi phí cho chargeback. Không retry chồng với SDK; không cache câu trả lời theo ngữ nghĩa (trả nhầm dữ liệu khách).
+      2. **Tool/MCP gateway và registry**: server có chủ sở hữu, phiên bản ghim, mức rủi ro từng tool; chính sách theo manifest agent; truyền danh tính người dùng cuối; audit; chặn khi định nghĩa tool đổi chưa review.
+      3. **Registry prompt và cấu hình**: phiên bản bất biến gắn kết quả eval; ghim theo run.
+      4. **Cổng phát hành**: eval offline, shadow cho mức rủi ro cao, canary chia theo khoá ổn định, quay lại tự động.
+      5. **Runtime dùng chung**: thư viện harness, thực thi bền, dịch vụ duyệt, outbox, template agent.
+      6. **Quan sát**: trace theo quy ước gen_ai của OpenTelemetry, dashboard mặc định, chargeback.
+      7. **Quản trị**: manifest cho mọi agent (chủ sở hữu, tool, mức rủi ro, ngân sách, eval); kiểm soát bắt buộc theo mức; tự phục vụ ở mức thấp để đội nền tảng không thành nút thắt.
+
+      **Tự xây hay dùng dịch vụ**: tự xây lớp gắn với nghiệp vụ (tool, eval, quản trị); dùng sản phẩm hoặc dịch vụ agent được quản lý cho lớp hàng hoá (vòng lặp, sandbox, phiên chạy dài).
+    code: null
+    followups:
+      - "Vì sao gateway không nên cache câu trả lời cho câu hỏi giống nhau?"
+      - "Phân mức rủi ro agent theo tiêu chí nào?"
+      - "Làm sao để đội nền tảng không thành nút thắt?"
+    pitfalls:
+      - "Coi nền tảng chỉ là một proxy gọi model."
+      - "Xây nền tảng khi chưa có agent nào chạy production."
+
+  - id: q-ai-40
+    title: "Nâng cấp model hoặc prompt mà không làm hỏng hệ thống agent đang chạy thế nào?"
+    subtopic: "Production & Nền tảng"
+    level: expert
+    frequent: false
+    tags: [model-upgrade, canary, prompt-versioning, release-gate]
+    estimatedSeconds: 220
+    article: art-ai-agent-platform
+    short: |
+      Coi đó là thay đổi hành vi, đi qua cổng phát hành: đọc hướng dẫn chuyển đổi và test mọi lời gọi API; đo lại token, chi phí; chạy regression suite của **từng** agent với pass^k; rà soát prompt và effort; shadow cho agent rủi ro cao; canary theo khoá ổn định với chỉ số nghiệp vụ và quay lại tự động. Run đang dở giữ model và prompt đã ghim.
+    detail: |
+      **Những gì có thể vỡ:**
+
+      - **API**: model mới có thể bỏ hoặc đổi tham số. Ví dụ với các model Claude mới nhất (11/2026): ép gọi tool trả lỗi 400 trên Opus 5.5 và Sonnet 5.5; thinking theo ngân sách token bị thay bằng adaptive thinking và effort; phiên bản API mới từ chối `temperature`, `top_p`, `top_k`.
+      - **Hành vi**: làm theo chỉ dẫn sát chữ hơn, phản ứng mạnh với ngôn ngữ nhấn mạnh, dùng tool nhiều hoặc ít hơn.
+      - **Chi phí**: tokenizer, giá, effort mặc định khác.
+      - **Trạng thái**: cache và khối thinking gắn với model; đổi model giữa run mất cache và hành xử không nhất quán.
+
+      **Playbook:**
+
+      1. Liệt kê thay đổi phá vỡ, test tích hợp mọi lời gọi API.
+      2. Đo token và chi phí trên mẫu.
+      3. Regression suite của từng agent dùng route (trung bình chung che mất agent bị hồi quy).
+      4. Rà soát prompt, chỉnh effort; phiên bản prompt mới qua eval.
+      5. Shadow cho mức rủi ro cao, canary 5% → 25% → 100% chia theo hash mã khách; so tỉ lệ sửa nháp, hoàn tiền, chuyển người, chi phí; quay lại tự động khi vượt ngưỡng.
+      6. Run mới dùng model mới, run cũ chạy hết với bản ghim.
+      7. Giữ cấu hình quay lại tới khi model cũ ngừng hỗ trợ; theo dõi lịch ngừng hỗ trợ.
+
+      Model chọn qua route ở gateway nên đổi và quay lại là cấu hình, không cần deploy.
+    code:
+      language: java
+      text: |
+        String promptVersionFor(String agent, String customerId) {
+            Rollout r = rollouts.current(agent);              // stable=v5, canary=v6, percent=5
+            if (r.canary() == null) return r.stable();
+            int bucket = Math.floorMod(Hashing.murmur3_32_fixed()
+                    .hashString(agent + ":" + customerId, UTF_8).asInt(), 100);
+            return bucket < r.percent() ? r.canary() : r.stable();
+        }
+    followups:
+      - "Vì sao chia canary theo mã khách thay vì ngẫu nhiên từng request?"
+      - "Run đang chạy dở khi đổi model thì xử lý thế nào?"
+    pitfalls:
+      - "Đổi tên model trong config rồi deploy, chỉ thử tay vài ca."
+      - "Đổi model cho run đang chạy dở."
+
+  - id: q-ai-41
+    title: "Thiết kế hệ thống multi-agent tự động xử lý công việc vận hành đã lên kế hoạch."
+    subtopic: "Production & Nền tảng"
+    level: expert
+    frequent: true
+    tags: [capstone, multi-agent, orchestration, human-in-the-loop]
+    estimatedSeconds: 300
+    article: art-ai-capstone-work-orchestrator
+    short: |
+      Quy trình lặp lại dùng **kế hoạch mẫu** đã review (DAG, validate), không để LLM lập kế hoạch mỗi lần. Worker chuyên trách theo vai, executor bằng code chạy song song, kiểm tra tiêu chí, thử lại. Agent chỉ đề xuất; kết luận được trích thành cấu trúc, **code kiểm tra** bằng dữ liệu thật rồi code sinh task hành động. Hành động tài chính qua duyệt bất đồng bộ; thư qua outbox; trạng thái bền; gateway; trace; báo cáo số do code đếm.
+    detail: |
+      **Ví dụ**: xử lý lô ticket tồn đọng mỗi thứ Hai của ShopNow.
+
+      **Giai đoạn 1 (phân tích)**: kế hoạch mẫu t1 tra đơn (ORDER_ANALYST) và t2 tra chính sách (POLICY_EXPERT) song song, t3 kết luận hành động cho từng ticket kèm căn cứ.
+
+      **Giai đoạn 2 (hành động)**: model nhỏ trích kết luận thành `Decision(ticketId, orderId, action, amountVnd, policyRef, reason)`; code duyệt theo ticket của lô, kiểm tra đơn đúng của ticket và thuộc khách, số tiền trong 1..giá trị đơn, có căn cứ; không đạt thì chuyển người. Code sinh `r-*` (hoàn tiền, cần duyệt), `w-*` (soạn thư), `rep` (báo cáo).
+
+      **Bảo đảm:**
+
+      | Rủi ro | Lớp chặn |
+      |---|---|
+      | Ticket dẫn dắt hoàn tiền sai đơn | Dữ liệu trong thẻ, `check()`, approver có phạm vi, người duyệt |
+      | Hoàn tiền hoặc gửi thư hai lần | Run id theo tuần ISO, trạng thái bền, tool idempotent, outbox có khoá |
+      | Đốt tiền | Giới hạn bước, ngân sách run ở gateway, công tắc |
+      | Sự cố giữa chừng | Checkpoint sau mỗi đợt, chạy tiếp |
+      | Báo cáo bịa số | Số do code đếm, LLM chỉ viết nhận định |
+
+      Duyệt bất đồng bộ: run dừng `PAUSED`, lưu, tiến trình thoát; người duyệt rồi `resume`.
+
+      **Eval ba tầng**: kết luận (so với nhãn của nhân viên), thư (quy tắc cứng), tấn công (100% bị chặn). Chỉ số: tỉ lệ ticket có kết thúc, chuyển người, từ chối của người duyệt, chi phí mỗi ticket.
+
+      **Khi không dùng**: việc không lặp lại (cần planner), một agent đã đủ, hoặc quy trình xác định hoàn toàn.
+    code: null
+    followups:
+      - "Vì sao không để agent chính sách tự gọi tool hoàn tiền?"
+      - "Khi người duyệt từ chối hoàn tiền, khách nhận được gì?"
+      - "Run id nên đặt theo gì để chạy lại an toàn?"
+    pitfalls:
+      - "Một lead agent tự do giao việc và tự gọi tool có tác dụng phụ."
+      - "Giữ thread chờ người duyệt thay vì lưu trạng thái và thoát."
+      - "Để LLM tự tổng hợp số liệu báo cáo."
+
+  - id: q-ai-42
+    title: "Đưa một agent từ prototype lên production: các bước và tiêu chí go-live?"
+    subtopic: "Production & Nền tảng"
+    level: expert
+    frequent: false
+    tags: [go-live, shadow-mode, production-readiness, rollout]
+    estimatedSeconds: 220
+    article: art-ai-capstone-work-orchestrator
+    short: |
+      Đi theo giai đoạn có tiêu chí: eval offline trên dữ liệu quá khứ có đáp án; **shadow** trên lưu lượng thật (tool ghi giả, không gửi gì) so với người; hỗ trợ có **duyệt 100%**; tự động có giới hạn theo từng loại việc, vẫn duyệt hành động rủi ro cao. Go-live theo checklist: chủ sở hữu, eval trong CI, quyền, giới hạn, duyệt, idempotency, công tắc, quan sát, runbook, quay lại.
+    detail: |
+      **Giai đoạn:**
+
+      | Giai đoạn | Hệ thống | Tiêu chí sang giai đoạn sau |
+      |---|---|---|
+      | Eval offline | Chạy trên dữ liệu quá khứ | Đạt ngưỡng pass^k, chi phí trong ngân sách |
+      | Shadow | Chạy thật, không tác dụng phụ | Vài tuần liên tiếp khớp với người, không kết luận nguy hiểm |
+      | Duyệt 100% | Hành động thật sau duyệt | Tỉ lệ sửa và từ chối thấp, ổn định |
+      | Tự động có giới hạn | Tự làm việc rủi ro thấp, lấy mẫu kiểm tra | Rà soát định kỳ, mở rộng từng loại |
+
+      **Checklist go-live:**
+
+      - Phạm vi một câu, chủ sở hữu, người trực.
+      - Regression suite trong CI có ngưỡng, eval tấn công, baseline.
+      - Quyền tối thiểu theo danh tính; hành động tài chính chỉ ở trạng thái chờ duyệt.
+      - Giới hạn bước, thử lại, ngân sách run và ngày; cảnh báo 80%.
+      - Trang duyệt có bằng chứng, quyền theo vai, hạn và hành vi khi quá hạn.
+      - Idempotency đã thử với sự cố ở từng điểm.
+      - Công tắc tắt không cần deploy, đã diễn tập.
+      - Trace, dashboard, cảnh báo có người nhận; che dữ liệu nhạy cảm.
+      - Runbook đã diễn tập; ghim phiên bản prompt, model, kế hoạch; quay lại bằng cấu hình.
+      - Truyền thông cho người dùng nội bộ: hệ thống làm gì, cách báo sai.
+
+      **Sau go-live** theo dõi: tỉ lệ việc có kết thúc, chuyển người, từ chối của người duyệt, phải sửa, chi phí trên mỗi việc; mỗi sự cố thành task eval mới.
+    code: null
+    followups:
+      - "Shadow mode cho agent có tool ghi thực hiện thế nào?"
+      - "Tiêu chí nào để bỏ duyệt cho một loại hành động?"
+    pitfalls:
+      - "Demo chạy tốt nên bật thẳng cho toàn bộ lưu lượng."
+      - "Không có công tắc tắt và runbook trước go-live."

@@ -1,0 +1,654 @@
+id: exam-53
+title: "Đề thi tổng hợp số 53"
+description: "50 câu trắc nghiệm trộn nhiều chủ đề, gồm 5 câu chọn nhiều đáp án và 5 câu kiến thức nền tảng bắt buộc."
+questions:
+  - id: ex53-01
+    topic: system-design
+    level: basic
+    type: single
+    must_know: true
+    question: "Vì sao cần cân bằng tải khi có nhiều máy chủ ứng dụng?"
+    options:
+      - "Để lưu dữ liệu"
+      - "Phân phối request đều, tránh một máy quá tải và hỗ trợ chịu lỗi"
+      - "Không cần"
+      - "Để mã hoá dữ liệu"
+    answer: [B]
+    explanation: "Load balancer cũng kết thúc TLS."
+  - id: ex53-02
+    topic: spring
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao `@EventListener` mặc định chạy đồng bộ có thể làm chậm request?"
+    options:
+      - "Không ảnh hưởng"
+      - "Vì sự kiện bị mất"
+      - "Listener chạy trong luồng phát sự kiện, request chờ mọi listener xong"
+      - "Listener không chạy"
+    answer: [C]
+    explanation: "Thêm `@Async` hoặc dùng broker cho việc nặng."
+  - id: ex53-03
+    topic: solid-clean
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao \"domain model\" nên dùng ngôn ngữ của chuyên gia nghiệp vụ (ubiquitous language)?"
+    options:
+      - "Vì Java bắt buộc"
+      - "Để tên dài"
+      - "Không quan trọng"
+      - "Mã phản ánh đúng nghiệp vụ, giảm hiểu lầm giữa kỹ sư và nghiệp vụ"
+    answer: [D]
+    explanation: "Tên lớp, phương thức trùng thuật ngữ nghiệp vụ."
+  - id: ex53-04
+    topic: redis
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên dùng `SCAN` với `COUNT` thay vì `KEYS` khi dọn khoá theo mẫu?"
+    options:
+      - "Duyệt từng lô không chặn server"
+      - "SCAN xoá khoá tự động"
+      - "KEYS không hỗ trợ mẫu"
+      - "Không khác"
+    answer: [A]
+    explanation: "Xoá bằng `UNLINK` theo lô."
+  - id: ex53-05
+    topic: java
+    level: basic
+    type: single
+    must_know: false
+    question: "`final` trên phương thức có ý nghĩa gì?"
+    options:
+      - "Phương thức chạy một lần"
+      - "Phương thức không có tham số"
+      - "Lớp con không được ghi đè phương thức đó"
+      - "Phương thức là static"
+    answer: [C]
+    explanation: "`final` trên lớp thì cấm kế thừa."
+  - id: ex53-06
+    topic: design-pattern
+    level: basic
+    type: single
+    must_know: false
+    question: "Mẫu Adapter và Facade khác nhau ở điểm nào?"
+    options:
+      - "Facade chuyển đổi interface"
+      - "Adapter chuyển interface cho tương thích; Facade đơn giản hoá nhiều interface phức tạp"
+      - "Hai mẫu giống hệt"
+      - "Adapter gom nhiều lớp"
+    answer: [B]
+    explanation: "Cả hai đều bọc lớp có sẵn."
+  - id: ex53-07
+    topic: spring
+    level: basic
+    type: single
+    must_know: false
+    question: "`@PathVariable(\"id\") Long orderId` lấy giá trị từ đâu với URL `/orders/{id}`?"
+    options:
+      - "Body JSON"
+      - "Header"
+      - "Đoạn `{id}` trong đường dẫn"
+      - "Query string `?id=`"
+    answer: [C]
+    explanation: "Tên biến khác tên placeholder thì cần chỉ định tên."
+  - id: ex53-08
+    topic: devops
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên dùng \"OpenTelemetry Collector\" thay vì gửi telemetry trực tiếp từ mọi dịch vụ tới backend?"
+    options:
+      - "Để tăng độ trễ"
+      - "Tập trung xử lý (lọc, lấy mẫu, chuyển đổi) và đổi backend không sửa ứng dụng"
+      - "Không khác"
+      - "Vì backend không nhận trực tiếp"
+    answer: [B]
+    explanation: "Ứng dụng chỉ cần gửi OTLP."
+  - id: ex53-09
+    topic: security
+    level: basic
+    type: single
+    must_know: true
+    question: "Vì sao nên dùng HTTPS cho cả trang chỉ hiển thị thông tin?"
+    options:
+      - "Không cần"
+      - "Để trang đẹp"
+      - "Ngăn chèn nội dung độc hại và nghe lén trên đường truyền"
+      - "Vì HTTP chậm hơn"
+    answer: [C]
+    explanation: "HTTPS cũng là yếu tố tin cậy và SEO."
+  - id: ex53-10
+    topic: solid-clean
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các cách giảm ghép nối giữa module."
+    options:
+      - "Dùng chung bảng database tự do"
+      - "Phát sự kiện thay vì gọi trực tiếp khi phù hợp"
+      - "Giao tiếp qua interface ổn định"
+      - "Truy cập trực tiếp trường private của module khác bằng reflection"
+    answer: [B, C]
+    explanation: "Ranh giới rõ ràng giúp thay đổi độc lập."
+  - id: ex53-11
+    topic: security
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên khoá phiên bản thư viện và quét lỗ hổng phụ thuộc định kỳ?"
+    options:
+      - "Lỗ hổng mới được công bố liên tục cho thư viện đang dùng"
+      - "Không cần"
+      - "Vì giấy phép"
+      - "Để tăng tốc"
+    answer: [A]
+    explanation: "Dependabot, Renovate tự tạo PR cập nhật."
+  - id: ex53-12
+    topic: aws
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao \"cross-region replication\" cho S3 hữu ích?"
+    options:
+      - "Không có tác dụng"
+      - "Để rẻ hơn"
+      - "Để xoá dữ liệu"
+      - "Dự phòng thảm hoạ vùng và giảm độ trễ cho người dùng ở vùng khác"
+    answer: [D]
+    explanation: "Cần bật versioning ở cả hai bucket."
+  - id: ex53-13
+    topic: system-design
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao \"write-through cache\" giảm nguy cơ đọc dữ liệu cũ so với cache-aside?"
+    options:
+      - "Không khác"
+      - "Cache-aside luôn mới hơn"
+      - "Write-through không ghi database"
+      - "Mỗi lần ghi cập nhật cả cache và database cùng lúc"
+    answer: [D]
+    explanation: "Đổi lại ghi chậm hơn và cache dữ liệu có thể không bao giờ được đọc."
+  - id: ex53-14
+    topic: kafka
+    level: basic
+    type: single
+    must_know: true
+    question: "Partition có offset mới nhất 1.000, consumer group đã commit offset 400. Con số 600 gọi là gì?"
+    options:
+      - "Retention"
+      - "High watermark"
+      - "Replication factor"
+      - "Consumer lag"
+    answer: [D]
+    explanation: "Lag tăng liên tục nghĩa là consumer không theo kịp producer."
+  - id: ex53-15
+    topic: system-design
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao \"anti-entropy\" (Merkle tree) dùng trong hệ thống nhân bản như Cassandra?"
+    options:
+      - "Để nén"
+      - "Để mã hoá"
+      - "So sánh nhanh dữ liệu giữa replica để phát hiện và sửa khác biệt"
+      - "Không có tác dụng"
+    answer: [C]
+    explanation: "Chỉ trao đổi phần khác nhau."
+  - id: ex53-16
+    topic: redis
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên kết hợp khoá phân tán Redis với \"lease renewal\" (gia hạn) cho tác vụ dài?"
+    options:
+      - "Redis không hỗ trợ TTL"
+      - "Tác vụ chạy lâu hơn TTL sẽ mất khoá; gia hạn định kỳ giữ khoá khi còn sống"
+      - "Không cần"
+      - "Để khoá không bao giờ hết hạn"
+    answer: [B]
+    explanation: "Redisson \"watchdog\" làm việc này."
+  - id: ex53-17
+    topic: aws
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên bật mã hoá mặc định (SSE) cho bucket S3?"
+    options:
+      - "Dữ liệu lưu trữ được mã hoá, đáp ứng yêu cầu tuân thủ"
+      - "Không cần"
+      - "Để giảm chi phí"
+      - "Để tải nhanh"
+    answer: [A]
+    explanation: "S3 hiện mặc định SSE-S3 cho object mới."
+  - id: ex53-18
+    topic: kafka
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao Kafka không xoá message riêng lẻ theo yêu cầu (như DELETE)?"
+    options:
+      - "Vì bảo mật"
+      - "Lưu trữ dạng log nối đuôi; xoá theo retention, compaction hoặc xoá theo offset đầu"
+      - "Kafka có lệnh DELETE từng message"
+      - "Không có lý do"
+    answer: [B]
+    explanation: "Dữ liệu cá nhân cần xoá dùng compaction tombstone hoặc mã hoá khoá riêng."
+  - id: ex53-19
+    topic: elasticsearch
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên tách cluster tìm kiếm sản phẩm và cluster log?"
+    options:
+      - "Vì Elasticsearch giới hạn index"
+      - "Không cần"
+      - "Tải và yêu cầu khác nhau; log nặng ghi không ảnh hưởng độ trễ tìm kiếm khách hàng"
+      - "Để có nhiều Kibana"
+    answer: [C]
+    explanation: "Cách ly tài nguyên cho dịch vụ quan trọng."
+  - id: ex53-20
+    topic: database
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao khoá ngoại nên trỏ tới cột có ràng buộc unique hoặc khoá chính?"
+    options:
+      - "Vì cú pháp"
+      - "Không cần"
+      - "Bảo đảm mỗi giá trị tham chiếu xác định đúng một dòng cha"
+      - "Để chạy nhanh"
+    answer: [C]
+    explanation: "Database yêu cầu điều này."
+  - id: ex53-21
+    topic: ai
+    level: basic
+    type: single
+    must_know: false
+    question: "\"Grounded answer\" trong chatbot doanh nghiệp nghĩa là gì?"
+    options:
+      - "Câu trả lời dựa trên tài liệu/dữ liệu cung cấp, có thể kiểm chứng"
+      - "Câu trả lời sáng tạo"
+      - "Câu trả lời ngắn nhất"
+      - "Câu trả lời không dùng tài liệu"
+    answer: [A]
+    explanation: "Kèm trích dẫn để người dùng kiểm tra."
+  - id: ex53-22
+    topic: design-pattern
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao \"Competing Consumers\" giúp xử lý hàng đợi nhanh hơn?"
+    options:
+      - "Một consumer xử lý mọi message"
+      - "Để giữ thứ tự tuyệt đối"
+      - "Không nhanh hơn"
+      - "Nhiều consumer cùng lấy message từ một hàng đợi, xử lý song song"
+    answer: [D]
+    explanation: "Đổi lại thứ tự toàn cục không được giữ."
+  - id: ex53-23
+    topic: kafka
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao producer nên dùng một thể hiện dùng chung thay vì tạo mới mỗi lần gửi?"
+    options:
+      - "Không khác"
+      - "Producer không an toàn luồng"
+      - "Để tăng partition"
+      - "Producer an toàn luồng, giữ kết nối và lô; tạo mới tốn tài nguyên"
+    answer: [D]
+    explanation: "Đóng producer khi ứng dụng tắt."
+  - id: ex53-24
+    topic: aws
+    level: basic
+    type: single
+    must_know: false
+    question: "Ứng dụng cần mã hoá dữ liệu bằng khoá được quản lý, có audit mỗi lần dùng khoá và có thể xoay vòng. Dịch vụ AWS nào?"
+    options:
+      - "AWS Batch"
+      - "AWS KMS"
+      - "Amazon SQS"
+      - "Amazon Route 53"
+    answer: [B]
+    explanation: "Mọi thao tác dùng khoá KMS được ghi vào CloudTrail."
+  - id: ex53-25
+    topic: database
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên tránh hàm trên cột trong điều kiện `WHERE` (ví dụ `DATE(created_at) = ...`)?"
+    options:
+      - "Thường làm chỉ mục trên cột không dùng được"
+      - "Hàm bị cấm"
+      - "Không ảnh hưởng"
+      - "Kết quả sai"
+    answer: [A]
+    explanation: "Viết lại thành điều kiện khoảng hoặc tạo expression index."
+  - id: ex53-26
+    topic: redis
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao `INFO replication` chỉ số `master_repl_offset` hữu ích?"
+    options:
+      - "Đo số khoá"
+      - "So với offset của replica để biết độ trễ nhân bản"
+      - "Không có ý nghĩa"
+      - "Đo bộ nhớ"
+    answer: [B]
+    explanation: "Lag lớn tăng rủi ro mất dữ liệu khi failover."
+  - id: ex53-27
+    topic: java
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao \"biased locking\" bị loại bỏ khỏi JVM hiện đại?"
+    options:
+      - "Chi phí thu hồi cao và lợi ích giảm trên phần cứng/ứng dụng hiện đại"
+      - "Vì làm hỏng GC"
+      - "Vì không an toàn"
+      - "Vì gây deadlock"
+    answer: [A]
+    explanation: "JEP 374 vô hiệu hoá rồi gỡ bỏ biased locking."
+  - id: ex53-28
+    topic: devops
+    level: basic
+    type: single
+    must_know: false
+    question: "`docker build -t app:1.0 .` có ý nghĩa gì?"
+    options:
+      - "Đẩy image"
+      - "Chạy container app"
+      - "Xoá image"
+      - "Build image từ Dockerfile ở thư mục hiện tại, gắn tag `app:1.0`"
+    answer: [D]
+    explanation: "Dấu `.` là build context."
+  - id: ex53-29
+    topic: spring
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các phát biểu đúng về Spring profile."
+    options:
+      - "Profile chỉ đặt được trong mã Java"
+      - "Bean có `@Profile(\"!prod\")` chạy khi không phải prod"
+      - "Có thể kích hoạt nhiều profile cùng lúc"
+      - "Chỉ có một profile tên `default`"
+    answer: [B, C]
+    explanation: "Đặt bằng `spring.profiles.active` hoặc biến môi trường."
+  - id: ex53-30
+    topic: database
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao \"connection per request\" không có pool là thảm hoạ với PostgreSQL ở tải cao?"
+    options:
+      - "Không vấn đề"
+      - "Mỗi kết nối tạo tiến trình mới, chi phí thiết lập lớn và vượt `max_connections`"
+      - "PostgreSQL không cho kết nối"
+      - "Vì thiếu chỉ mục"
+    answer: [B]
+    explanation: "Dùng pool ở ứng dụng và/hoặc PgBouncer."
+  - id: ex53-31
+    topic: spring
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên dùng `@Transactional(readOnly = true)` cho phương thức truy vấn thuần?"
+    options:
+      - "Để chặn mọi truy vấn"
+      - "Giảm chi phí flush/dirty checking và cho phép tối ưu ở driver/database"
+      - "Để cache kết quả"
+      - "Không tác dụng"
+    answer: [B]
+    explanation: "Có thể định tuyến sang replica bằng routing DataSource."
+  - id: ex53-32
+    topic: design-pattern
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Ứng dụng vẽ cần lưu từng thao tác (vẽ, xoá, di chuyển) để hỗ trợ undo/redo. Mẫu nào phù hợp?"
+    options:
+      - "Singleton"
+      - "Bridge"
+      - "Command"
+      - "Flyweight"
+    answer: [C]
+    explanation: "Mỗi thao tác là đối tượng có `execute` và `undo`, lưu trong ngăn xếp lịch sử."
+  - id: ex53-33
+    topic: ai
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao nên đặt \"guard model\" hoặc bộ phân loại kiểm tra đầu ra trước khi agent gửi email ra ngoài?"
+    options:
+      - "Không cần"
+      - "Phát hiện nội dung rò rỉ dữ liệu, độc hại hoặc sai chính sách trước khi không thể thu hồi"
+      - "Để email đẹp hơn"
+      - "Vì SMTP yêu cầu"
+    answer: [B]
+    explanation: "Kết hợp xác nhận của người dùng."
+  - id: ex53-34
+    topic: elasticsearch
+    level: basic
+    type: single
+    must_know: false
+    question: "Vì sao nên dùng Kibana Dev Tools khi làm việc với Elasticsearch?"
+    options:
+      - "Không cần"
+      - "Để lưu dữ liệu"
+      - "Gửi request REST và xem kết quả nhanh với gợi ý cú pháp"
+      - "Để tăng tốc cluster"
+    answer: [C]
+    explanation: "Hữu ích khi thử query DSL."
+  - id: ex53-35
+    topic: java
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên tránh gọi phương thức có thể ghi đè (overridable) trong constructor?"
+    options:
+      - "Không vấn đề"
+      - "Constructor không gọi được phương thức"
+      - "Lớp con có thể chạy phương thức khi trường của nó chưa khởi tạo"
+      - "Để chạy nhanh"
+    answer: [C]
+    explanation: "Có thể dẫn tới NPE khó hiểu."
+  - id: ex53-36
+    topic: system-design
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Thiết kế phân trang \"vô hạn\" (infinite scroll) cho feed. Kỹ thuật phù hợp?"
+    options:
+      - "Offset tăng dần"
+      - "Trang ngẫu nhiên"
+      - "Tải toàn bộ feed"
+      - "Cursor dựa trên id/thời gian của phần tử cuối"
+    answer: [D]
+    explanation: "Cursor ổn định khi có phần tử mới chèn lên đầu."
+  - id: ex53-37
+    topic: spring
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao test controller bằng `MockMvc` nhanh hơn chạy máy chủ thật?"
+    options:
+      - "Không nhanh hơn"
+      - "Vì không chạy controller"
+      - "Vì bỏ qua validation"
+      - "Gọi DispatcherServlet trong bộ nhớ, không mở cổng mạng"
+    answer: [D]
+    explanation: "Vẫn kiểm tra ánh xạ, serialize, advice."
+  - id: ex53-38
+    topic: kafka
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao \"crypto-shredding\" được dùng với dữ liệu cá nhân trong Kafka?"
+    options:
+      - "Không liên quan"
+      - "Để nén"
+      - "Để tăng tốc"
+      - "Mã hoá dữ liệu mỗi người bằng khoá riêng; xoá khoá là dữ liệu không đọc được nữa"
+    answer: [D]
+    explanation: "Giải quyết \"quyền được xoá\" với log bất biến."
+  - id: ex53-39
+    topic: database
+    level: basic
+    type: single
+    must_know: true
+    question: "Mệnh đề `GROUP BY` dùng để làm gì?"
+    options:
+      - "Lọc dòng"
+      - "Gom các dòng có cùng giá trị để tính tổng hợp theo nhóm"
+      - "Đổi tên cột"
+      - "Sắp xếp"
+    answer: [B]
+    explanation: "Kết hợp `COUNT`, `SUM`, `AVG`."
+  - id: ex53-40
+    topic: java
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`Stream.iterate(1, x -> x * 2).limit(5)` tạo dãy gì?"
+    options:
+      - "2, 4, 6, 8, 10"
+      - "1, 2, 4, 8, 16"
+      - "1, 2, 3, 4, 5"
+      - "Vô hạn không dừng"
+    answer: [B]
+    explanation: "`limit` cắt stream vô hạn."
+  - id: ex53-41
+    topic: java
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các phát biểu đúng về `equals` và `==` với `String`."
+    options:
+      - "Hai chuỗi hằng giống nhau luôn khác tham chiếu"
+      - "`==` luôn so sánh nội dung chuỗi"
+      - "`==` so sánh tham chiếu"
+      - "`equals` so sánh nội dung"
+    answer: [C, D]
+    explanation: "Chuỗi hằng được intern nên có thể cùng tham chiếu, nhưng không nên dựa vào đó."
+  - id: ex53-42
+    topic: solid-clean
+    level: basic
+    type: single
+    must_know: false
+    question: "Vì sao nên tránh tên viết tắt như `usrMgr`?"
+    options:
+      - "Không vấn đề"
+      - "Khó đọc, dễ hiểu sai; tên đầy đủ rõ nghĩa hơn"
+      - "Viết tắt chạy chậm"
+      - "Viết tắt bị cấm"
+    answer: [B]
+    explanation: "IDE tự hoàn thành nên tên dài không tốn công gõ."
+  - id: ex53-43
+    topic: redis
+    level: basic
+    type: single
+    must_know: true
+    question: "Lệnh `TTL key` trả về -1 nghĩa là gì?"
+    options:
+      - "Khoá tồn tại nhưng không có thời hạn"
+      - "Khoá sắp hết hạn trong 1 giây"
+      - "Khoá không tồn tại"
+      - "Lỗi"
+    answer: [A]
+    explanation: "-2 nghĩa là khoá không tồn tại."
+  - id: ex53-44
+    topic: ai
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao \"chunk overlap\" giúp truy hồi tốt hơn?"
+    options:
+      - "Vì embedding yêu cầu"
+      - "Không ảnh hưởng"
+      - "Thông tin nằm ở ranh giới hai chunk không bị cắt mất ngữ cảnh"
+      - "Để tăng số chunk vô ích"
+    answer: [C]
+    explanation: "Overlap quá lớn gây trùng lặp kết quả."
+  - id: ex53-45
+    topic: security
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao \"JWT trong cookie HttpOnly\" vẫn cần chống CSRF?"
+    options:
+      - "Không cần"
+      - "HttpOnly chặn CSRF"
+      - "Trình duyệt tự gửi cookie kèm request cross-site"
+      - "JWT tự chống CSRF"
+    answer: [C]
+    explanation: "Dùng SameSite và/hoặc CSRF token."
+  - id: ex53-46
+    topic: devops
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên đặt tên và nhãn (label) nhất quán cho tài nguyên Kubernetes?"
+    options:
+      - "Không cần"
+      - "Để YAML đẹp"
+      - "Vì bắt buộc"
+      - "Dễ lọc, chọn (selector), giám sát và quản lý chi phí"
+    answer: [D]
+    explanation: "Ví dụ `app.kubernetes.io/name`."
+  - id: ex53-47
+    topic: ai
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các thông tin nên ghi lại cho mỗi lần gọi LLM để gỡ lỗi."
+    options:
+      - "Prompt (đã che dữ liệu nhạy cảm) và phiên bản prompt"
+      - "Mật khẩu người dùng"
+      - "Khoá API dạng rõ"
+      - "Mô hình, tham số và độ trễ"
+    answer: [A, D]
+    explanation: "Kèm token sử dụng và kết quả."
+  - id: ex53-48
+    topic: security
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao endpoint xuất dữ liệu hàng loạt (export) cần kiểm soát đặc biệt?"
+    options:
+      - "Không cần"
+      - "Để nhanh hơn"
+      - "Vì export không có dữ liệu"
+      - "Có thể bị lạm dụng để rút toàn bộ dữ liệu; cần quyền chặt, giới hạn và audit"
+    answer: [D]
+    explanation: "Cân nhắc phê duyệt và che dữ liệu nhạy cảm."
+  - id: ex53-49
+    topic: database
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao \"SELECT ... FOR UPDATE\" trên nhiều dòng nên có `ORDER BY` nhất quán?"
+    options:
+      - "Để kết quả đẹp"
+      - "Không ảnh hưởng"
+      - "Khoá theo cùng thứ tự giữa các giao dịch giảm deadlock"
+      - "Vì cú pháp bắt buộc"
+    answer: [C]
+    explanation: "Ví dụ luôn khoá theo id tăng dần."
+  - id: ex53-50
+    topic: elasticsearch
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các phát biểu đúng về `_source`."
+    options:
+      - "Lưu JSON gốc của document"
+      - "Cần cho reindex và update"
+      - "Dùng để tìm kiếm thay inverted index"
+      - "Không thể loại trừ trường"
+    answer: [A, B]
+    explanation: "Có thể dùng `_source` includes/excludes khi lưu hoặc khi truy vấn."

@@ -1,0 +1,654 @@
+id: exam-46
+title: "Đề thi tổng hợp số 46"
+description: "50 câu trắc nghiệm trộn nhiều chủ đề, gồm 5 câu chọn nhiều đáp án và 5 câu kiến thức nền tảng bắt buộc."
+questions:
+  - id: ex46-01
+    topic: security
+    level: basic
+    type: single
+    must_know: false
+    question: "Vì sao phần mềm crack hoặc tải từ nguồn không chính thức nguy hiểm?"
+    options:
+      - "Thường kèm mã độc, không nhận bản vá"
+      - "Có thêm tính năng"
+      - "Chạy nhanh hơn"
+      - "Không có rủi ro"
+    answer: [A]
+    explanation: "Chỉ cài từ nguồn tin cậy."
+  - id: ex46-02
+    topic: spring
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các cách cấu hình bean có điều kiện trong Spring Boot."
+    options:
+      - "`@ConditionalOnColor`"
+      - "`@ConditionalOnWeather`"
+      - "`@ConditionalOnProperty`"
+      - "`@ConditionalOnClass`"
+    answer: [C, D]
+    explanation: "Auto-configuration dựa vào các điều kiện này."
+  - id: ex46-03
+    topic: solid-clean
+    level: intermediate
+    type: single
+    must_know: false
+    question: "\"Refused Bequest\" là code smell gì?"
+    options:
+      - "Lớp quá nhỏ"
+      - "Lớp không có lớp cha"
+      - "Lớp con kế thừa nhưng không dùng hoặc từ chối phần lớn hành vi của lớp cha"
+      - "Lớp có nhiều interface"
+    answer: [C]
+    explanation: "Gợi ý thay kế thừa bằng composition."
+  - id: ex46-04
+    topic: system-design
+    level: advanced
+    type: single
+    must_know: false
+    question: "Thiết kế hệ thống \"ví điện tử\": số dư nên cập nhật thế nào?"
+    options:
+      - "Tính số dư ở client"
+      - "Ghi log rồi tính lại mỗi đêm"
+      - "Cập nhật số dư trong cache rồi đồng bộ sau"
+      - "Ghi giao dịch vào sổ cái chỉ thêm và cập nhật số dư trong cùng giao dịch database có kiểm tra"
+    answer: [D]
+    explanation: "Tính toàn vẹn quan trọng hơn hiệu năng thuần."
+  - id: ex46-05
+    topic: design-pattern
+    level: basic
+    type: single
+    must_know: true
+    question: "Mẫu Template Method thuộc nhóm nào?"
+    options:
+      - "Khởi tạo"
+      - "Hành vi (behavioral)"
+      - "Đồng thời"
+      - "Cấu trúc"
+    answer: [B]
+    explanation: "Định nghĩa khung thuật toán, để lớp con cài các bước."
+  - id: ex46-06
+    topic: security
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên kiểm tra `Content-Type` của request JSON ở API dùng cookie?"
+    options:
+      - "Vì JSON yêu cầu"
+      - "Không ảnh hưởng"
+      - "Form HTML cross-site không gửi được `application/json` mà không qua CORS preflight, giảm CSRF"
+      - "Để nhanh hơn"
+    answer: [C]
+    explanation: "Không thay thế hoàn toàn CSRF token."
+  - id: ex46-07
+    topic: java
+    level: basic
+    type: single
+    must_know: false
+    question: "Toán tử ba ngôi `a > b ? a : b` trả về gì?"
+    options:
+      - "Giá trị boolean"
+      - "Luôn trả a"
+      - "Luôn trả b"
+      - "Giá trị lớn hơn giữa a và b"
+    answer: [D]
+    explanation: "Cú pháp `điều_kiện ? giá_trị_đúng : giá_trị_sai`."
+  - id: ex46-08
+    topic: aws
+    level: basic
+    type: single
+    must_know: true
+    question: "Amazon S3 có thể dùng để host website tĩnh không?"
+    options:
+      - "Chỉ host database"
+      - "Có, S3 static website hosting (thường kết hợp CloudFront)"
+      - "Chỉ host PHP"
+      - "Không, chỉ lưu backup"
+    answer: [B]
+    explanation: "Chạy được HTML, CSS, JS; backend động cần dịch vụ khác."
+  - id: ex46-09
+    topic: design-pattern
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao Spring khuyến khích tiêm interface thay vì lớp cụ thể?"
+    options:
+      - "Dễ thay cài đặt và tạo proxy (JDK dynamic proxy) cho AOP"
+      - "Vì lớp cụ thể không tiêm được"
+      - "Để giảm số lớp"
+      - "Để chạy nhanh hơn"
+    answer: [A]
+    explanation: "Cũng giúp mock khi test."
+  - id: ex46-10
+    topic: ai
+    level: basic
+    type: single
+    must_know: true
+    question: "Vì sao cần đánh giá (eval) ứng dụng LLM trước khi phát hành?"
+    options:
+      - "Để tăng tốc mô hình"
+      - "Không cần"
+      - "Vì bắt buộc theo luật"
+      - "Đo chất lượng và phát hiện lỗi trên tập câu hỏi đại diện thay vì cảm tính"
+    answer: [D]
+    explanation: "Lặp lại eval mỗi khi đổi prompt hoặc mô hình."
+  - id: ex46-11
+    topic: kafka
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao cần giới hạn số lượng consumer group \"tạm thời\" (ví dụ group id ngẫu nhiên mỗi lần chạy)?"
+    options:
+      - "Để tăng tốc"
+      - "Không vấn đề"
+      - "Mỗi nhóm để lại metadata offset trên broker, tích tụ gây rác"
+      - "Group không lưu gì"
+    answer: [C]
+    explanation: "Offset nhóm không hoạt động hết hạn theo `offsets.retention.minutes`."
+  - id: ex46-12
+    topic: spring
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên đặt timeout cho `RestClient`/`WebClient` khi gọi dịch vụ khác?"
+    options:
+      - "Vì Spring bắt buộc"
+      - "Để gọi nhanh hơn"
+      - "Không cần"
+      - "Tránh luồng chờ vô hạn khi dịch vụ phía sau treo"
+    answer: [D]
+    explanation: "Cấu hình connect timeout và read timeout."
+  - id: ex46-13
+    topic: ai
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên gắn ID phiên hội thoại vào log LLM?"
+    options:
+      - "Để mô hình nhớ"
+      - "Truy vết toàn bộ hội thoại khi người dùng phản ánh lỗi"
+      - "Để giảm token"
+      - "Vì API bắt buộc"
+    answer: [B]
+    explanation: "Tôn trọng quyền riêng tư và thời hạn lưu."
+  - id: ex46-14
+    topic: spring
+    level: basic
+    type: single
+    must_know: false
+    question: "`@Valid` đặt trước tham số controller có tác dụng gì?"
+    options:
+      - "Kích hoạt kiểm tra ràng buộc Bean Validation trên đối tượng"
+      - "Lưu đối tượng"
+      - "Bỏ qua kiểm tra"
+      - "Mã hoá đối tượng"
+    answer: [A]
+    explanation: "Cần phụ thuộc `spring-boot-starter-validation`."
+  - id: ex46-15
+    topic: security
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao nên giới hạn số tài nguyên mà một truy vấn GraphQL được yêu cầu (độ sâu, độ phức tạp)?"
+    options:
+      - "Để giảm schema"
+      - "Truy vấn lồng sâu có thể làm cạn tài nguyên máy chủ (DoS)"
+      - "GraphQL không hỗ trợ lồng"
+      - "Không cần"
+    answer: [B]
+    explanation: "Thêm phân tích chi phí truy vấn."
+  - id: ex46-16
+    topic: database
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao \"index-only scan\" có thể vẫn đọc bảng trong PostgreSQL?"
+    options:
+      - "Cần kiểm tra visibility map; trang chưa được đánh dấu all-visible phải đọc heap"
+      - "Index không chứa dữ liệu"
+      - "Vì có `ORDER BY`"
+      - "Không bao giờ đọc bảng"
+    answer: [A]
+    explanation: "VACUUM cập nhật visibility map."
+  - id: ex46-17
+    topic: elasticsearch
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên dùng `keyword` normalizer (lowercase) cho trường lọc như email?"
+    options:
+      - "Để tăng điểm"
+      - "Để tìm toàn văn"
+      - "Lọc chính xác nhưng không phân biệt hoa thường"
+      - "Không có tác dụng"
+    answer: [C]
+    explanation: "Normalizer áp dụng cho keyword, không tách từ."
+  - id: ex46-18
+    topic: kafka
+    level: basic
+    type: single
+    must_know: false
+    question: "Vì sao Kafka phù hợp làm \"event backbone\" giữa nhiều dịch vụ?"
+    options:
+      - "Kafka thay thế mọi database"
+      - "Kafka không cần cấu hình"
+      - "Kafka chỉ chạy một máy"
+      - "Lưu sự kiện bền vững, nhiều dịch vụ đọc độc lập và phát lại được"
+    answer: [D]
+    explanation: "Tách rời bên phát và bên tiêu thụ."
+  - id: ex46-19
+    topic: redis
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao `INFO stats` chỉ số `evicted_keys` tăng là tín hiệu cần chú ý?"
+    options:
+      - "Khoá hết TTL bình thường"
+      - "Không quan trọng"
+      - "Redis đang thiếu bộ nhớ và phải loại khoá, có thể giảm hit ratio"
+      - "Redis bị lỗi"
+    answer: [C]
+    explanation: "Tăng bộ nhớ, giảm dữ liệu cache hoặc điều chỉnh TTL."
+  - id: ex46-20
+    topic: devops
+    level: basic
+    type: single
+    must_know: false
+    question: "`docker images` liệt kê gì?"
+    options:
+      - "Các image có trên máy"
+      - "Các mạng"
+      - "Các container đang chạy"
+      - "Các volume"
+    answer: [A]
+    explanation: "`docker image prune` dọn image không dùng."
+  - id: ex46-21
+    topic: redis
+    level: basic
+    type: single
+    must_know: true
+    question: "Lệnh `EXPIRE key 60` làm gì?"
+    options:
+      - "Đặt giá trị 60"
+      - "Gia hạn 60 ngày"
+      - "Xoá khoá ngay"
+      - "Đặt khoá tự hết hạn sau 60 giây"
+    answer: [D]
+    explanation: "`TTL key` xem thời gian còn lại."
+  - id: ex46-22
+    topic: aws
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên dùng CloudFront trước S3 website?"
+    options:
+      - "HTTPS với tên miền riêng, cache toàn cầu, giảm chi phí truyền và bảo vệ bucket"
+      - "Không cần"
+      - "Để S3 lưu được nhiều hơn"
+      - "Vì S3 không có URL"
+    answer: [A]
+    explanation: "Kết hợp OAC để bucket không công khai."
+  - id: ex46-23
+    topic: database
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các phát biểu đúng về `UNIQUE` index và `PRIMARY KEY`."
+    options:
+      - "Unique index không bao giờ cho NULL"
+      - "Cả hai bảo đảm giá trị không trùng"
+      - "Primary key không cho NULL"
+      - "Một bảng có thể có nhiều primary key"
+    answer: [B, C]
+    explanation: "Một bảng chỉ có một primary key nhưng nhiều unique."
+  - id: ex46-24
+    topic: system-design
+    level: basic
+    type: single
+    must_know: false
+    question: "Vì sao nên có load balancer trước nhiều máy chủ ứng dụng?"
+    options:
+      - "Để giảm số máy chủ"
+      - "Để bỏ HTTPS"
+      - "Phân phối tải và tránh gửi request tới máy chủ lỗi"
+      - "Để mã hoá database"
+    answer: [C]
+    explanation: "Health check giúp tự loại máy hỏng."
+  - id: ex46-25
+    topic: security
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao API nên trả mã 401 và 403 đúng ngữ nghĩa?"
+    options:
+      - "Luôn trả 500"
+      - "401: chưa xác thực; 403: đã xác thực nhưng không có quyền, giúp client xử lý đúng"
+      - "Hai mã giống nhau"
+      - "Để bảo mật hơn"
+    answer: [B]
+    explanation: "Client biết khi nào cần đăng nhập lại."
+  - id: ex46-26
+    topic: database
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao chuỗi tìm kiếm `LIKE '%abc'` không dùng được chỉ mục B-Tree thường?"
+    options:
+      - "Vì chuỗi quá ngắn"
+      - "LIKE không dùng chỉ mục bao giờ"
+      - "Ký tự đại diện ở đầu khiến không biết điểm bắt đầu trong cây sắp xếp"
+      - "Vì B-Tree chỉ cho số"
+    answer: [C]
+    explanation: "Dùng trigram index hoặc full-text search."
+  - id: ex46-27
+    topic: elasticsearch
+    level: basic
+    type: single
+    must_know: true
+    question: "Vì sao Elasticsearch tìm kiếm văn bản nhanh?"
+    options:
+      - "Dùng inverted index ánh xạ từ tới document"
+      - "Quét toàn bộ document mỗi lần"
+      - "Dùng GPU"
+      - "Lưu dữ liệu trong SQL"
+    answer: [A]
+    explanation: "Kết hợp phân tán qua shard."
+  - id: ex46-28
+    topic: redis
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên dùng `HSET` nhiều trường một lần thay vì nhiều lệnh riêng?"
+    options:
+      - "Để tốn bộ nhớ"
+      - "Vì từng lệnh lỗi"
+      - "Không khác"
+      - "Giảm round-trip mạng"
+    answer: [D]
+    explanation: "`HSET key f1 v1 f2 v2` hỗ trợ nhiều cặp."
+  - id: ex46-29
+    topic: kafka
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao `max.poll.records` nhỏ kèm xử lý nhanh giúp ổn định nhóm?"
+    options:
+      - "Để nén tốt"
+      - "Không ảnh hưởng"
+      - "Mỗi vòng poll ngắn, không vượt `max.poll.interval.ms`, giảm rebalance"
+      - "Để tăng partition"
+    answer: [C]
+    explanation: "Cân bằng với thông lượng."
+  - id: ex46-30
+    topic: database
+    level: basic
+    type: single
+    must_know: false
+    question: "`SUM(amount)` trả về gì?"
+    options:
+      - "Số dòng"
+      - "Giá trị trung bình"
+      - "Tổng giá trị cột `amount`"
+      - "Giá trị lớn nhất"
+    answer: [C]
+    explanation: "Bỏ qua NULL; tất cả NULL thì trả NULL."
+  - id: ex46-31
+    topic: system-design
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các kỹ thuật bảo vệ hệ thống khi lưu lượng tăng đột biến."
+    options:
+      - "Retry ngay lập tức không giới hạn"
+      - "Autoscaling"
+      - "Tắt hết cache"
+      - "Rate limiting và hàng đợi đệm"
+    answer: [B, D]
+    explanation: "Load shedding bỏ bớt yêu cầu ít quan trọng."
+  - id: ex46-32
+    topic: system-design
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao \"clock skew\" có thể làm hỏng TTL của khoá phân tán?"
+    options:
+      - "TTL không phụ thuộc đồng hồ"
+      - "Không ảnh hưởng"
+      - "Vì khoá không có TTL"
+      - "Các máy có đồng hồ lệch nên hiểu thời điểm hết hạn khác nhau"
+    answer: [D]
+    explanation: "Dùng thời gian đơn điệu và fencing token."
+  - id: ex46-33
+    topic: spring
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao entity JPA nên cài `equals/hashCode` cẩn thận (không dựa vào id tự sinh thay đổi)?"
+    options:
+      - "Vì Hibernate cấm"
+      - "JPA không cần equals"
+      - "Để tăng tốc"
+      - "Id null trước khi lưu rồi thay đổi sau khi lưu làm hỏng hành vi trong `Set`"
+    answer: [D]
+    explanation: "Dùng khoá tự nhiên hoặc hashCode cố định theo lớp."
+  - id: ex46-34
+    topic: design-pattern
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao \"Leader election\" là mẫu cần thiết cho job định kỳ trong cụm nhiều instance?"
+    options:
+      - "Để tăng số job"
+      - "Không cần"
+      - "Để mọi instance cùng chạy"
+      - "Chỉ một instance làm việc độc quyền, các instance khác dự phòng khi leader chết"
+    answer: [D]
+    explanation: "Có thể dùng Kubernetes Lease, ZooKeeper, database lock."
+  - id: ex46-35
+    topic: java
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên tránh khoá lồng nhau theo thứ tự khác nhau giữa các luồng?"
+    options:
+      - "Vì Java cấm khoá lồng"
+      - "Không vấn đề"
+      - "Dễ gây deadlock khi hai luồng giữ khoá này và chờ khoá kia"
+      - "Làm chậm GC"
+    answer: [C]
+    explanation: "Cố định thứ tự lấy khoá hoặc dùng `tryLock` có timeout."
+  - id: ex46-36
+    topic: kafka
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên theo dõi \"consumer lag\" theo thời gian (độ trễ) thay vì chỉ số message?"
+    options:
+      - "Số message không phản ánh trực tiếp người dùng phải chờ bao lâu"
+      - "Không khác"
+      - "Vì số message luôn 0"
+      - "Lag thời gian không đo được"
+    answer: [A]
+    explanation: "Công cụ như Burrow hoặc exporter tính lag theo thời gian."
+  - id: ex46-37
+    topic: solid-clean
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên định nghĩa \"port\" theo nhu cầu của use case thay vì theo API của thư viện bên ngoài?"
+    options:
+      - "Không khác"
+      - "Lõi không bị ràng buộc vào khái niệm thư viện; đổi nhà cung cấp chỉ viết adapter mới"
+      - "Để có nhiều interface"
+      - "Vì thư viện bắt buộc"
+    answer: [B]
+    explanation: "Port mô tả bằng ngôn ngữ nghiệp vụ."
+  - id: ex46-38
+    topic: java
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các phát biểu đúng về `interface` functional chuẩn trong `java.util.function`."
+    options:
+      - "`Predicate<T>` trả boolean"
+      - "`Consumer<T>` trả giá trị T"
+      - "`Function<T, R>` nhận T trả R"
+      - "`Supplier<T>` nhận một tham số"
+    answer: [A, C]
+    explanation: "`Supplier` không nhận tham số; `Consumer` trả void."
+  - id: ex46-39
+    topic: solid-clean
+    level: basic
+    type: single
+    must_know: false
+    question: "Vì sao comment lỗi thời nguy hiểm?"
+    options:
+      - "Không ảnh hưởng"
+      - "Làm chậm chương trình"
+      - "Gây hiểu sai vì không còn đúng với mã hiện tại"
+      - "Bị trình biên dịch báo lỗi"
+    answer: [C]
+    explanation: "Cập nhật hoặc xoá comment khi sửa mã."
+  - id: ex46-40
+    topic: ai
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao \"hybrid retrieval\" cần chuẩn hoá điểm trước khi gộp?"
+    options:
+      - "BM25 và cosine có thang điểm khác nhau; gộp thô làm một bên lấn át"
+      - "Vì vector không có điểm"
+      - "Không cần chuẩn hoá"
+      - "Vì BM25 luôn bằng 1"
+    answer: [A]
+    explanation: "Reciprocal Rank Fusion gộp theo thứ hạng tránh vấn đề thang điểm."
+  - id: ex46-41
+    topic: devops
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các thực hành tốt cho Dockerfile ứng dụng Java."
+    options:
+      - "Cài thêm trình biên dịch vào image chạy"
+      - "Copy cả thư mục `.git` vào image"
+      - "Chạy với user không phải root"
+      - "Dùng base image JRE tối giản"
+    answer: [C, D]
+    explanation: "Multi-stage build giữ image chạy nhỏ."
+  - id: ex46-42
+    topic: spring
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao `@SpringBootTest` kết hợp `@Transactional` trong test có thể che giấu lỗi?"
+    options:
+      - "Test không chạy"
+      - "Test rollback cuối cùng nên không bao giờ flush/commit thật, lỗi ràng buộc hoặc lazy loading có thể không lộ ra"
+      - "Không ảnh hưởng"
+      - "Test luôn fail"
+    answer: [B]
+    explanation: "Gọi `flush()` hoặc test không giao dịch khi cần kiểm tra thật."
+  - id: ex46-43
+    topic: ai
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao không nên cho LLM tự quyết định gọi API xoá dữ liệu mà không có xác nhận?"
+    options:
+      - "Mô hình có thể hiểu sai hoặc bị injection, gây mất dữ liệu không hoàn tác"
+      - "Để tiết kiệm"
+      - "Mô hình không gọi API được"
+      - "Không có rủi ro"
+    answer: [A]
+    explanation: "Hành động không thể hoàn tác cần xác nhận của người."
+  - id: ex46-44
+    topic: elasticsearch
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao reindex index lớn nên chạy với `slices` và kiểm soát tốc độ?"
+    options:
+      - "Để xoá dữ liệu"
+      - "Để giảm mapping"
+      - "Song song hoá để nhanh hơn nhưng giới hạn để không làm quá tải cluster đang phục vụ"
+      - "Không cần"
+    answer: [C]
+    explanation: "`requests_per_second` điều tiết tốc độ."
+  - id: ex46-45
+    topic: database
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao dùng `SERIALIZABLE` trong PostgreSQL cần cơ chế retry ở ứng dụng?"
+    options:
+      - "Giao dịch không commit được"
+      - "SSI có thể huỷ giao dịch với lỗi serialization failure khi phát hiện xung đột"
+      - "Không cần"
+      - "SERIALIZABLE khoá mọi bảng"
+    answer: [B]
+    explanation: "Lỗi mã SQLSTATE 40001."
+  - id: ex46-46
+    topic: devops
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao \"configuration drift\" giữa các máy chủ là vấn đề?"
+    options:
+      - "Vì tốn điện"
+      - "Máy chủ cùng vai trò hoạt động khác nhau, sự cố khó tái hiện"
+      - "Không vấn đề"
+      - "Để máy chạy nhanh"
+    answer: [B]
+    explanation: "Immutable infrastructure và IaC giảm drift."
+  - id: ex46-47
+    topic: aws
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên bật VPC Flow Logs?"
+    options:
+      - "Giảm độ trễ"
+      - "Tăng băng thông"
+      - "Ghi lại lưu lượng mạng để điều tra bảo mật và sự cố kết nối"
+      - "Mã hoá dữ liệu"
+    answer: [C]
+    explanation: "Gửi vào CloudWatch Logs hoặc S3 để phân tích."
+  - id: ex46-48
+    topic: java
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`String.join(\", \", List.of(\"a\", \"b\"))` cho kết quả gì?"
+    options:
+      - "`\"[a, b]\"`"
+      - "`\"ab\"`"
+      - "`\"a,b,\"`"
+      - "`\"a, b\"`"
+    answer: [D]
+    explanation: "Có thể dùng `Collectors.joining(\", \")` với stream."
+  - id: ex46-49
+    topic: redis
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao cache \"danh sách\" lớn (ví dụ toàn bộ sản phẩm) trong một khoá dễ gây vấn đề?"
+    options:
+      - "Redis không lưu list"
+      - "Không vấn đề"
+      - "TTL không áp dụng"
+      - "Big key: đọc ghi tốn băng thông, xoá chặn server, cập nhật một phần phải ghi lại cả khối"
+    answer: [D]
+    explanation: "Chia theo trang hoặc từng phần tử."
+  - id: ex46-50
+    topic: java
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao `Class Data Sharing (CDS)` giúp khởi động JVM nhanh hơn?"
+    options:
+      - "Không có tác dụng"
+      - "Chia sẻ metadata lớp đã nạp sẵn từ file lưu trữ, giảm thời gian nạp và xác minh lớp"
+      - "Biên dịch trước toàn bộ mã"
+      - "Tắt GC khi khởi động"
+    answer: [B]
+    explanation: "Spring Boot 3.3 hỗ trợ tạo CDS archive."

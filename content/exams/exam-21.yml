@@ -1,0 +1,654 @@
+id: exam-21
+title: "Đề thi tổng hợp số 21"
+description: "50 câu trắc nghiệm trộn nhiều chủ đề, gồm 5 câu chọn nhiều đáp án và 5 câu kiến thức nền tảng bắt buộc."
+questions:
+  - id: ex21-01
+    topic: security
+    level: advanced
+    type: single
+    must_know: false
+    question: "Trang ngân hàng bị nhúng trong iframe trong suốt trên trang lạ để lừa bấm nút. Phòng chống thế nào?"
+    options:
+      - "Đổi sang JWT"
+      - "Header `Content-Security-Policy: frame-ancestors 'none'` (hoặc `X-Frame-Options: DENY`)"
+      - "Dùng cookie HttpOnly"
+      - "Bật HSTS"
+    answer: [B]
+    explanation: "Đây là clickjacking; CSP frame-ancestors là cách hiện đại."
+  - id: ex21-02
+    topic: spring
+    level: advanced
+    type: single
+    must_know: false
+    question: "Ứng dụng dùng `@Async` không cấu hình executor riêng trong Spring Boot. Rủi ro gì cần lưu ý?"
+    options:
+      - "`@Async` chạy đồng bộ"
+      - "Không thể trả `CompletableFuture`"
+      - "Cần kiểm soát kích thước pool và hàng đợi; ngoại lệ phương thức `void` cần `AsyncUncaughtExceptionHandler`"
+      - "Mọi tác vụ dùng chung luồng Tomcat"
+    answer: [C]
+    explanation: "Boot tự cấu hình `ThreadPoolTaskExecutor`, nên điều chỉnh `spring.task.execution.*`."
+  - id: ex21-03
+    topic: spring
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Cần đọc nhóm cấu hình `mail.host`, `mail.port`, `mail.from` thành một đối tượng có kiểm tra hợp lệ. Cách tốt nhất?"
+    options:
+      - "Hard-code trong mã"
+      - "Đọc `System.getenv` thủ công"
+      - "`@ConfigurationProperties(prefix = \"mail\")` kèm `@Validated`"
+      - "Ba trường `@Value` riêng"
+    answer: [C]
+    explanation: "Có kiểu rõ ràng, gợi ý IDE và kiểm tra lúc khởi động."
+  - id: ex21-04
+    topic: system-design
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Dịch vụ upload ảnh cần tạo ảnh thu nhỏ mà không bắt người dùng chờ. Thiết kế hợp lý?"
+    options:
+      - "Tạo thumbnail khi có người xem lần đầu và chặn request"
+      - "Tạo thumbnail đồng bộ trong request"
+      - "Bắt client tự tạo thumbnail"
+      - "Lưu ảnh gốc, phát sự kiện vào hàng đợi, worker tạo thumbnail bất đồng bộ"
+    answer: [D]
+    explanation: "Phản hồi nhanh; worker có thể scale riêng."
+  - id: ex21-05
+    topic: elasticsearch
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Cần tìm document trong khoảng giá 100–500 và còn hàng, không quan tâm điểm. Đặt điều kiện ở đâu?"
+    options:
+      - "Trong `function_score`"
+      - "Trong `bool.should`"
+      - "Trong `bool.filter`"
+      - "Trong `highlight`"
+    answer: [C]
+    explanation: "Filter không tính điểm và được cache."
+  - id: ex21-06
+    topic: design-pattern
+    level: basic
+    type: single
+    must_know: false
+    question: "Mẫu Iterator giúp gì?"
+    options:
+      - "Duyệt phần tử của tập hợp mà không lộ cấu trúc bên trong"
+      - "Chuyển đổi interface"
+      - "Ghi log"
+      - "Tạo đối tượng mới"
+    answer: [A]
+    explanation: "Vòng lặp `for-each` trong Java dựa trên `Iterable`."
+  - id: ex21-07
+    topic: spring
+    level: expert
+    type: single
+    must_know: false
+    question: "Spring Security 6 cấu hình bằng cách nào thay cho `WebSecurityConfigurerAdapter`?"
+    options:
+      - "Khai báo bean `SecurityFilterChain` nhận `HttpSecurity`"
+      - "Đặt `security.enabled=true`"
+      - "Kế thừa `WebMvcConfigurer`"
+      - "Dùng file XML bắt buộc"
+    answer: [A]
+    explanation: "Adapter đã bị gỡ bỏ; cấu hình theo kiểu component bằng lambda DSL."
+  - id: ex21-08
+    topic: devops
+    level: advanced
+    type: single
+    must_know: false
+    question: "Nhóm đặt SLO 99,9% và đã tiêu hết error budget tháng này. Hành động hợp lý?"
+    options:
+      - "Tạm dừng phát hành tính năng rủi ro, ưu tiên độ tin cậy"
+      - "Hạ SLO xuống 90% ngay"
+      - "Tăng tốc phát hành"
+      - "Tắt cảnh báo"
+    answer: [A]
+    explanation: "Error budget cân bằng tốc độ phát triển và độ ổn định."
+  - id: ex21-09
+    topic: database
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Cần tổng doanh thu theo tháng. Mệnh đề nào cần thiết?"
+    options:
+      - "`DISTINCT created_at`"
+      - "`GROUP BY date_trunc('month', created_at)`"
+      - "`ORDER BY created_at` chỉ riêng"
+      - "`LIMIT 12`"
+    answer: [B]
+    explanation: "Hàm tổng hợp `SUM` kết hợp `GROUP BY` theo biểu thức tháng."
+  - id: ex21-10
+    topic: kafka
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Consumer cần đọc lại toàn bộ topic từ đầu cho một nhóm đã tồn tại. Cách làm?"
+    options:
+      - "Xoá topic rồi tạo lại"
+      - "Đặt `auto.offset.reset=earliest` là đủ"
+      - "Tăng số partition"
+      - "Reset offset của nhóm về earliest bằng `kafka-consumer-groups --reset-offsets --to-earliest`"
+    answer: [D]
+    explanation: "`auto.offset.reset` chỉ áp dụng khi nhóm chưa có offset hoặc offset không hợp lệ."
+  - id: ex21-11
+    topic: kafka
+    level: advanced
+    type: single
+    must_know: false
+    question: "Producer gửi 1 triệu sự kiện mỗi phút nhưng thông lượng thấp, CPU rảnh. Điều chỉnh nào thường hiệu quả?"
+    options:
+      - "Gửi đồng bộ từng message với `.get()`"
+      - "Giảm số partition xuống 1"
+      - "Đặt `acks=all` và `max.in.flight=1`"
+      - "Tăng `linger.ms` và `batch.size`, bật nén"
+    answer: [D]
+    explanation: "Gom lô lớn giảm overhead request; `.get()` từng message biến thành tuần tự."
+  - id: ex21-12
+    topic: java
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Cần đọc file văn bản từng dòng với ít mã nhất trong Java hiện đại. Lựa chọn?"
+    options:
+      - "`Files.lines(path)` hoặc `Files.readAllLines(path)`"
+      - "`System.in.read()`"
+      - "`Runtime.exec(\"cat\")`"
+      - "`new FileInputStream` đọc từng byte"
+    answer: [A]
+    explanation: "`Files.lines` trả Stream lười, nhớ đóng bằng try-with-resources."
+  - id: ex21-13
+    topic: ai
+    level: expert
+    type: single
+    must_know: false
+    question: "Agent cần thực thi mã do mô hình sinh ra. Biện pháp an toàn cần thiết?"
+    options:
+      - "Chạy trực tiếp trên máy chủ production"
+      - "Chạy với quyền root để tránh lỗi quyền"
+      - "Không cần biện pháp vì mô hình đáng tin"
+      - "Chạy trong sandbox cô lập, giới hạn mạng, tài nguyên và thời gian"
+    answer: [D]
+    explanation: "Mã sinh ra có thể sai hoặc bị prompt injection điều khiển."
+  - id: ex21-14
+    topic: spring
+    level: basic
+    type: single
+    must_know: true
+    question: "Bean Spring mặc định có scope gì?"
+    options:
+      - "`singleton` (một thể hiện cho mỗi ApplicationContext)"
+      - "`session`"
+      - "`prototype`"
+      - "`request`"
+    answer: [A]
+    explanation: "Vì dùng chung, bean singleton không nên giữ trạng thái thay đổi theo request."
+  - id: ex21-15
+    topic: solid-clean
+    level: basic
+    type: single
+    must_know: true
+    question: "Một tính năng đơn giản được cài bằng 6 tầng trừu tượng và 3 mẫu thiết kế. Nguyên tắc nào bị bỏ qua?"
+    options:
+      - "Open/Closed"
+      - "Law of Demeter"
+      - "KISS (Keep It Simple)"
+      - "Liskov Substitution"
+    answer: [C]
+    explanation: "Thiết kế phức tạp không cần thiết làm mã khó đọc và khó sửa."
+  - id: ex21-16
+    topic: java
+    level: advanced
+    type: single
+    must_know: false
+    question: "Tác vụ chạy trong `ExecutorService` ném ngoại lệ nhưng không thấy log nào. Vì sao?"
+    options:
+      - "Executor tự retry"
+      - "Ngoại lệ bị chuyển thành cảnh báo"
+      - "Ngoại lệ được giữ trong `Future` và chỉ lộ ra khi gọi `get()`"
+      - "JVM nuốt mọi ngoại lệ trong luồng"
+    answer: [C]
+    explanation: "Với `submit`, phải kiểm tra `Future`; `execute` thì ngoại lệ đi tới `UncaughtExceptionHandler`."
+  - id: ex21-17
+    topic: aws
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Cần giữ mật khẩu database và tự xoay vòng định kỳ. Dịch vụ phù hợp?"
+    options:
+      - "Biến môi trường trong mã nguồn"
+      - "AWS Secrets Manager"
+      - "S3 bucket công khai"
+      - "CloudWatch Logs"
+    answer: [B]
+    explanation: "Secrets Manager hỗ trợ rotation bằng Lambda, tích hợp RDS."
+  - id: ex21-18
+    topic: system-design
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các chiến lược chia shard dữ liệu người dùng."
+    options:
+      - "Theo dải giá trị (range) như vùng địa lý hoặc khoảng id"
+      - "Theo phiên bản ứng dụng"
+      - "Theo thứ tự chữ cái tên bảng"
+      - "Theo hash của user id"
+    answer: [A, D]
+    explanation: "Hash phân đều; range thuận truy vấn khoảng nhưng dễ lệch tải."
+  - id: ex21-19
+    topic: solid-clean
+    level: advanced
+    type: single
+    must_know: false
+    question: "Trong DDD, nên sửa trạng thái `Order` qua phương thức nghiệp vụ `order.cancel()` thay vì `setStatus(CANCELLED)`. Vì sao?"
+    options:
+      - "Setter chạy chậm hơn"
+      - "Vì JPA cấm setter"
+      - "Aggregate tự bảo vệ bất biến (ví dụ không huỷ đơn đã giao)"
+      - "Để giảm số dòng mã"
+    answer: [C]
+    explanation: "Logic nghiệp vụ nằm trong domain thay vì rải rác ở service."
+  - id: ex21-20
+    topic: security
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Ứng dụng web cho phép tải file lên và lưu trong thư mục web công khai với tên gốc. Rủi ro lớn nhất?"
+    options:
+      - "Tải lên file thực thi hoặc HTML độc hại rồi truy cập trực tiếp"
+      - "Trình duyệt không hiển thị được"
+      - "File quá lớn"
+      - "Tên file có dấu"
+    answer: [A]
+    explanation: "Kiểm tra loại, đổi tên ngẫu nhiên, lưu ngoài web root hoặc object storage."
+  - id: ex21-21
+    topic: database
+    level: expert
+    type: single
+    must_know: false
+    question: "Bảng có nhiều dòng bị cập nhật liên tục, VACUUM không theo kịp và bảng phình. Điều chỉnh hợp lý?"
+    options:
+      - "Xoá chỉ mục khoá chính"
+      - "Tăng `fillfactor` lên 100"
+      - "Giảm `autovacuum_vacuum_scale_factor` cho bảng đó để autovacuum chạy sớm hơn"
+      - "Tắt autovacuum"
+    answer: [C]
+    explanation: "Có thể đặt tham số autovacuum riêng cho từng bảng nóng."
+  - id: ex21-22
+    topic: kafka
+    level: basic
+    type: single
+    must_know: false
+    question: "Vì sao Kafka chia topic thành nhiều partition?"
+    options:
+      - "Để bỏ qua replication"
+      - "Để lưu nhiều định dạng"
+      - "Để mã hoá dữ liệu"
+      - "Để song song hoá ghi và đọc trên nhiều broker và consumer"
+    answer: [D]
+    explanation: "Thứ tự chỉ được bảo đảm trong từng partition."
+  - id: ex21-23
+    topic: aws
+    level: advanced
+    type: single
+    must_know: false
+    question: "Ứng dụng cần gửi một sự kiện tới nhiều hàng đợi xử lý khác nhau. Mẫu AWS phổ biến?"
+    options:
+      - "Ghi vào S3 rồi các bên tự quét"
+      - "Một SQS queue cho mọi consumer"
+      - "SNS fan-out tới nhiều SQS queue"
+      - "Gọi API từng hệ thống tuần tự"
+    answer: [C]
+    explanation: "Mỗi queue có consumer riêng, lỗi một bên không ảnh hưởng bên khác."
+  - id: ex21-24
+    topic: design-pattern
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Nhiều component giao diện giao tiếp chéo nhau phức tạp. Mẫu nào gom việc điều phối về một chỗ?"
+    options:
+      - "Builder"
+      - "Flyweight"
+      - "Prototype"
+      - "Mediator"
+    answer: [D]
+    explanation: "Component chỉ nói chuyện với mediator thay vì với nhau."
+  - id: ex21-25
+    topic: java
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Đoạn mã `Integer a = 1000, b = 1000; a == b` thường trả về gì?"
+    options:
+      - "Lỗi biên dịch"
+      - "Ném `NullPointerException`"
+      - "`true`, vì giá trị bằng nhau"
+      - "`false`, vì hai đối tượng khác nhau ngoài vùng cache −128..127"
+    answer: [D]
+    explanation: "So sánh giá trị của wrapper phải dùng `equals` hoặc unbox."
+  - id: ex21-26
+    topic: kafka
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao Kafka Streams cần topic changelog cho state store?"
+    options:
+      - "Để nén dữ liệu"
+      - "Để khôi phục trạng thái cục bộ (RocksDB) khi instance chết hoặc chuyển task"
+      - "Để tăng partition tự động"
+      - "Để lưu log ứng dụng"
+    answer: [B]
+    explanation: "Standby replica có thể đọc trước changelog để giảm thời gian khôi phục."
+  - id: ex21-27
+    topic: elasticsearch
+    level: basic
+    type: single
+    must_know: false
+    question: "Thành phần nào của Elastic Stack thu thập và chuyển log vào Elasticsearch?"
+    options:
+      - "Kibana"
+      - "Logstash hoặc Beats (Filebeat)"
+      - "X-Pack"
+      - "Lucene"
+    answer: [B]
+    explanation: "Filebeat nhẹ, đặt trên máy chủ để gửi log."
+  - id: ex21-28
+    topic: spring
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các cách test một `@RestController` trong Spring Boot."
+    options:
+      - "`@WebMvcTest` với `MockMvc`"
+      - "`@DataJpaTest`"
+      - "Gọi trực tiếp `main()` rồi dùng trình duyệt"
+      - "`@SpringBootTest` với `TestRestTemplate` hoặc `WebTestClient`"
+    answer: [A, D]
+    explanation: "`@DataJpaTest` chỉ nạp tầng JPA."
+  - id: ex21-29
+    topic: redis
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các lý do nên đặt tiền tố phiên bản vào khoá cache (ví dụ `v2:user:42`)."
+    options:
+      - "Làm Redis nén khoá tốt hơn"
+      - "Tăng tốc lệnh `GET`"
+      - "Có thể bỏ hiệu lực cả nhóm khoá bằng cách tăng phiên bản"
+      - "Đổi cấu trúc dữ liệu cache mà không đọc nhầm dữ liệu cũ"
+    answer: [C, D]
+    explanation: "Khoá cũ sẽ hết hạn tự nhiên theo TTL."
+  - id: ex21-30
+    topic: redis
+    level: advanced
+    type: single
+    must_know: false
+    question: "Ứng dụng dùng Redis Pub/Sub để gửi sự kiện đơn hàng nhưng mất sự kiện khi consumer khởi động lại. Giải pháp?"
+    options:
+      - "Tăng số subscriber"
+      - "Đặt TTL cho kênh"
+      - "Chuyển sang Redis Streams với consumer group và ACK"
+      - "Dùng `SELECT` database khác"
+    answer: [C]
+    explanation: "Pub/Sub không lưu; Streams lưu message và theo dõi đã xử lý."
+  - id: ex21-31
+    topic: ai
+    level: basic
+    type: single
+    must_know: false
+    question: "Vì sao LLM có \"ngày cắt dữ liệu\" (knowledge cutoff)?"
+    options:
+      - "Do lỗi tokenizer"
+      - "Mô hình tự xoá dữ liệu cũ"
+      - "Mô hình chỉ biết dữ liệu có đến thời điểm huấn luyện"
+      - "Do giới hạn dung lượng ổ cứng"
+    answer: [C]
+    explanation: "Sự kiện mới cần cung cấp qua công cụ tìm kiếm hoặc RAG."
+  - id: ex21-32
+    topic: java
+    level: expert
+    type: single
+    must_know: false
+    question: "Profiler cho thấy nhiều thời gian ở `String.format` trong vòng lặp nóng ghi log debug đã tắt. Cách sửa?"
+    options:
+      - "Dùng placeholder của logger (`log.debug(\"x={}\", x)`) hoặc kiểm tra `isDebugEnabled`"
+      - "Đổi sang `System.out.println`"
+      - "Tăng heap"
+      - "Tắt JIT"
+    answer: [A]
+    explanation: "Chuỗi bị dựng dù log không được ghi; placeholder trì hoãn việc định dạng."
+  - id: ex21-33
+    topic: security
+    level: basic
+    type: single
+    must_know: false
+    question: "Vì sao cần đăng xuất khỏi máy tính dùng chung?"
+    options:
+      - "Để tiết kiệm điện"
+      - "Để máy chạy nhanh hơn"
+      - "Người sau có thể dùng phiên đăng nhập còn hiệu lực của bạn"
+      - "Để xoá virus"
+    answer: [C]
+    explanation: "Ứng dụng cũng nên thu hồi phiên phía server khi đăng xuất."
+  - id: ex21-34
+    topic: redis
+    level: basic
+    type: single
+    must_know: false
+    question: "Lệnh `LRANGE queue 0 -1` trả về gì?"
+    options:
+      - "Xoá list"
+      - "Toàn bộ phần tử của list `queue`"
+      - "Độ dài list"
+      - "Phần tử đầu tiên"
+    answer: [B]
+    explanation: "Chỉ số âm đếm từ cuối; −1 là phần tử cuối."
+  - id: ex21-35
+    topic: aws
+    level: basic
+    type: single
+    must_know: false
+    question: "Dịch vụ AWS nào ghi lại ai đã gọi API nào, khi nào (audit)?"
+    options:
+      - "CloudFront"
+      - "CloudTrail"
+      - "CloudFormation"
+      - "Cloud9"
+    answer: [B]
+    explanation: "CloudTrail phục vụ kiểm toán và điều tra sự cố bảo mật."
+  - id: ex21-36
+    topic: java
+    level: basic
+    type: single
+    must_know: true
+    question: "Vòng lặp `for (int i = 0; i < 3; i++)` chạy thân bao nhiêu lần?"
+    options:
+      - "Vô hạn"
+      - "4"
+      - "2"
+      - "3"
+    answer: [D]
+    explanation: "i nhận 0, 1, 2 rồi điều kiện `i < 3` sai."
+  - id: ex21-37
+    topic: system-design
+    level: basic
+    type: single
+    must_know: false
+    question: "Vì sao đặt cache trước database giúp tăng hiệu năng?"
+    options:
+      - "Dữ liệu đọc nhiều được trả từ bộ nhớ nhanh, giảm truy vấn tới database"
+      - "Cache làm database ghi nhanh hơn"
+      - "Cache thay thế sao lưu"
+      - "Cache luôn chính xác hơn database"
+    answer: [A]
+    explanation: "Cần chiến lược hết hạn và vô hiệu hoá hợp lý."
+  - id: ex21-38
+    topic: ai
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các kỹ thuật giảm độ trễ cảm nhận của chatbot LLM."
+    options:
+      - "Streaming token ra giao diện ngay khi sinh"
+      - "Prompt caching cho phần tiền tố cố định"
+      - "Luôn dùng mô hình lớn nhất cho mọi tác vụ"
+      - "Tăng `max_tokens` lên tối đa"
+    answer: [A, B]
+    explanation: "Có thể định tuyến tác vụ đơn giản sang mô hình nhỏ hơn."
+  - id: ex21-39
+    topic: devops
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Pipeline CI chạy 40 phút làm chậm phản hồi. Cách cải thiện hợp lý?"
+    options:
+      - "Chạy CI trên máy cá nhân"
+      - "Chỉ chạy CI mỗi tuần"
+      - "Cache phụ thuộc, chạy test song song, tách test chậm sang giai đoạn sau"
+      - "Bỏ toàn bộ test"
+    answer: [C]
+    explanation: "Phản hồi nhanh giữ nhịp tích hợp liên tục."
+  - id: ex21-40
+    topic: database
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`LEFT JOIN orders o ON ... WHERE o.status = 'PAID'` vô tình loại bỏ khách không có đơn. Vì sao?"
+    options:
+      - "`WHERE` chạy trước `JOIN`"
+      - "Do thiếu chỉ mục"
+      - "`LEFT JOIN` luôn loại khách không có đơn"
+      - "Điều kiện `WHERE` trên bảng bên phải loại các dòng NULL, biến nó thành inner join"
+    answer: [D]
+    explanation: "Đưa điều kiện vào `ON` để giữ khách không có đơn."
+  - id: ex21-41
+    topic: ai
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Khi gọi LLM bị lỗi 429 (rate limit), xử lý hợp lý là gì?"
+    options:
+      - "Đổi sang prompt ngắn hơn rồi gửi ngay"
+      - "Bỏ qua lỗi"
+      - "Retry với exponential backoff và jitter, tôn trọng header `retry-after`"
+      - "Gửi lại ngay lập tức liên tục"
+    answer: [C]
+    explanation: "Cũng nên có hàng đợi và giới hạn đồng thời phía ứng dụng."
+  - id: ex21-42
+    topic: design-pattern
+    level: advanced
+    type: single
+    must_know: false
+    question: "Dịch vụ cần bọc hệ thống cũ có mô hình dữ liệu lộn xộn để không \"nhiễm\" vào miền mới. Dùng gì?"
+    options:
+      - "Template Method"
+      - "Observer"
+      - "Anti-corruption layer (dùng adapter/facade/translator)"
+      - "Singleton"
+    answer: [C]
+    explanation: "Lớp chuyển đổi giữ mô hình miền mới sạch."
+  - id: ex21-43
+    topic: database
+    level: advanced
+    type: single
+    must_know: false
+    question: "Ứng dụng gặp lỗi \"deadlock detected\" khi hai luồng cập nhật hai dòng theo thứ tự ngược nhau. Cách phòng ngừa?"
+    options:
+      - "Dùng `READ UNCOMMITTED`"
+      - "Tăng timeout giao dịch"
+      - "Luôn khoá hoặc cập nhật các dòng theo cùng một thứ tự (ví dụ theo id tăng)"
+      - "Tắt khoá"
+    answer: [C]
+    explanation: "Thứ tự nhất quán phá điều kiện chờ vòng; vẫn nên retry khi gặp deadlock."
+  - id: ex21-44
+    topic: security
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao nên dùng giao thức OIDC thay vì tự gọi OAuth2 rồi coi access token là bằng chứng đăng nhập?"
+    options:
+      - "Access token dành cho API, không bảo đảm danh tính cho client; OIDC cung cấp ID token đã ký với `aud` là client"
+      - "OIDC nhanh hơn"
+      - "OAuth2 không có token"
+      - "OIDC không cần HTTPS"
+    answer: [A]
+    explanation: "Dùng access token làm xác thực dễ bị tấn công thay token giữa các ứng dụng."
+  - id: ex21-45
+    topic: system-design
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao khi thiết kế hệ thống cho nhiều region, ghi chủ động-chủ động (active-active) khó?"
+    options:
+      - "Vì chi phí lưu trữ gấp đôi là không thể"
+      - "Ghi đồng thời ở hai region cần giải xung đột hoặc đồng thuận xuyên vùng có độ trễ cao"
+      - "Vì DNS không hỗ trợ"
+      - "Vì không thể sao chép dữ liệu qua region"
+    answer: [B]
+    explanation: "Phương án: chia quyền sở hữu dữ liệu theo region, CRDT hoặc chấp nhận last-write-wins."
+  - id: ex21-46
+    topic: elasticsearch
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các nguyên nhân gây \"mapping explosion\"."
+    options:
+      - "Dùng trường `keyword` cho ID"
+      - "Dùng alias cho index"
+      - "Dynamic mapping với khoá JSON do người dùng tự đặt"
+      - "Lưu mỗi thuộc tính động thành một trường riêng"
+    answer: [C, D]
+    explanation: "Giới hạn bằng `index.mapping.total_fields.limit`, dùng `flattened` hoặc cấu trúc key-value."
+  - id: ex21-47
+    topic: solid-clean
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Hàm nhận tham số `boolean isAdmin` rồi xử lý hai nhánh hoàn toàn khác. Cải thiện thế nào?"
+    options:
+      - "Giữ nguyên và thêm comment"
+      - "Tách thành hai hàm có tên rõ ràng"
+      - "Đổi sang `int mode`"
+      - "Thêm một tham số boolean nữa"
+    answer: [B]
+    explanation: "Flag argument là dấu hiệu hàm làm hơn một việc."
+  - id: ex21-48
+    topic: devops
+    level: basic
+    type: single
+    must_know: true
+    question: "Lệnh `git commit` làm gì?"
+    options:
+      - "Tải thay đổi từ máy chủ"
+      - "Đẩy thay đổi lên máy chủ"
+      - "Tạo nhánh mới"
+      - "Lưu ảnh chụp các thay đổi đã stage vào lịch sử cục bộ"
+    answer: [D]
+    explanation: "Cần `git push` để gửi lên remote."
+  - id: ex21-49
+    topic: redis
+    level: expert
+    type: single
+    must_know: false
+    question: "Redis đầy bộ nhớ với chính sách `volatile-lru` nhưng phần lớn khoá không có TTL. Điều gì xảy ra?"
+    options:
+      - "Redis tự tăng bộ nhớ"
+      - "Redis loại ngẫu nhiên mọi khoá"
+      - "Redis chỉ có thể loại khoá có TTL, nên có thể báo lỗi OOM khi ghi"
+      - "Redis chuyển sang ghi đĩa"
+    answer: [C]
+    explanation: "`volatile-*` chỉ xét khoá có hạn; cache thuần nên dùng `allkeys-lru` hoặc `allkeys-lfu`."
+  - id: ex21-50
+    topic: database
+    level: basic
+    type: single
+    must_know: true
+    question: "Bảng `users` có khoá chính `id`. Chèn hai dòng cùng `id = 5` thì sao?"
+    options:
+      - "Database tự đổi id thành 6"
+      - "Dòng thứ hai bị từ chối do vi phạm khoá chính"
+      - "Dòng đầu bị ghi đè"
+      - "Cả hai dòng được lưu"
+    answer: [B]
+    explanation: "Khoá chính bảo đảm duy nhất và không NULL."

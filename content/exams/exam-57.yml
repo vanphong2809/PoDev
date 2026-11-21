@@ -1,0 +1,654 @@
+id: exam-57
+title: "Đề thi tổng hợp số 57"
+description: "50 câu trắc nghiệm trộn nhiều chủ đề, gồm 5 câu chọn nhiều đáp án và 5 câu kiến thức nền tảng bắt buộc."
+questions:
+  - id: ex57-01
+    topic: aws
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên đặt S3 bucket policy từ chối request không dùng TLS?"
+    options:
+      - "Để tăng tốc"
+      - "Bảo đảm dữ liệu chỉ truyền qua kết nối mã hoá"
+      - "Để giảm phí"
+      - "Không cần"
+    answer: [B]
+    explanation: "Dùng điều kiện `aws:SecureTransport`."
+  - id: ex57-02
+    topic: java
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao `LongAdder` nhanh hơn `AtomicLong` khi nhiều luồng cùng tăng?"
+    options:
+      - "AtomicLong không an toàn luồng"
+      - "Chia bộ đếm thành nhiều ô, giảm tranh chấp CAS; cộng lại khi đọc"
+      - "LongAdder dùng khoá toàn cục"
+      - "Không khác"
+    answer: [B]
+    explanation: "Đọc `sum()` không phải ảnh chụp nguyên tử tuyệt đối."
+  - id: ex57-03
+    topic: java
+    level: basic
+    type: single
+    must_know: true
+    question: "Vòng lặp for-each `for (String s : list)` dùng để làm gì?"
+    options:
+      - "Sắp xếp danh sách"
+      - "Duyệt lần lượt từng phần tử của mảng hoặc collection"
+      - "Tạo danh sách mới"
+      - "Xoá phần tử"
+    answer: [B]
+    explanation: "Không cần quản lý chỉ số."
+  - id: ex57-04
+    topic: solid-clean
+    level: basic
+    type: single
+    must_know: true
+    question: "Vì sao nên tách mã thành hàm có tên rõ thay vì viết một khối dài?"
+    options:
+      - "Để có nhiều file"
+      - "Hàm làm chậm chương trình"
+      - "Tên hàm giải thích ý định, dễ đọc và tái sử dụng"
+      - "Không cần"
+    answer: [C]
+    explanation: "Hàm ngắn dễ test."
+  - id: ex57-05
+    topic: spring
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên dùng `@ConfigurationProperties` có `@Validated` cho cấu hình bắt buộc?"
+    options:
+      - "Để cấu hình nhanh"
+      - "Ứng dụng báo lỗi ngay khi khởi động nếu thiếu hoặc sai cấu hình"
+      - "Vì YAML yêu cầu"
+      - "Không cần"
+    answer: [B]
+    explanation: "Fail-fast tốt hơn lỗi lúc chạy."
+  - id: ex57-06
+    topic: database
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các lý do nên dùng khoá ngoại."
+    options:
+      - "Ngăn dữ liệu mồ côi"
+      - "Bảo đảm toàn vẹn tham chiếu"
+      - "Luôn tăng tốc ghi"
+      - "Tự động tạo chỉ mục trong mọi DBMS"
+    answer: [A, B]
+    explanation: "PostgreSQL không tự tạo chỉ mục cho cột khoá ngoại."
+  - id: ex57-07
+    topic: design-pattern
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao \"Transactional Outbox\" cần cơ chế đánh dấu đã phát?"
+    options:
+      - "Không cần"
+      - "Để mã hoá"
+      - "Tránh phát lại toàn bộ sự kiện mỗi lần và cho phép dọn bảng"
+      - "Để tăng partition"
+    answer: [C]
+    explanation: "Vẫn có thể phát trùng nên consumer cần idempotent."
+  - id: ex57-08
+    topic: spring
+    level: basic
+    type: single
+    must_know: false
+    question: "`@GetMapping` trả về `List<Product>` trong `@RestController` cho JSON dạng gì?"
+    options:
+      - "Mảng JSON các đối tượng sản phẩm"
+      - "Không trả gì"
+      - "Một chuỗi văn bản"
+      - "XML mặc định"
+    answer: [A]
+    explanation: "Jackson tuần tự hoá collection thành mảng."
+  - id: ex57-09
+    topic: system-design
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Thiết kế API tìm kiếm sản phẩm theo nhiều tiêu chí, dữ liệu lớn. Lựa chọn lưu trữ cho tìm kiếm?"
+    options:
+      - "Cache toàn bộ trong RAM ứng dụng"
+      - "Truy vấn `LIKE` trên database chính"
+      - "Chỉ mục tìm kiếm như Elasticsearch đồng bộ từ database chính"
+      - "File CSV"
+    answer: [C]
+    explanation: "Database chính vẫn là nguồn sự thật."
+  - id: ex57-10
+    topic: devops
+    level: basic
+    type: single
+    must_know: true
+    question: "Lệnh `docker run` làm gì?"
+    options:
+      - "Đẩy image"
+      - "Xoá image"
+      - "Tạo và khởi chạy container từ một image"
+      - "Build image"
+    answer: [C]
+    explanation: "Tuỳ chọn `-d` chạy nền, `-p` ánh xạ cổng."
+  - id: ex57-11
+    topic: solid-clean
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao test kiến trúc nên kiểm tra \"domain không import Spring\"?"
+    options:
+      - "Vì Spring cấm"
+      - "Giữ lõi độc lập framework, dễ nâng cấp và test"
+      - "Để biên dịch nhanh"
+      - "Không cần"
+    answer: [B]
+    explanation: "ArchUnit viết quy tắc như vậy dễ dàng."
+  - id: ex57-12
+    topic: security
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên tách khoá ký JWT access token và refresh token?"
+    options:
+      - "Không cần"
+      - "Vì JWT bắt buộc"
+      - "Để token ngắn"
+      - "Lộ một khoá không ảnh hưởng loại token kia, kiểm soát vòng đời riêng"
+    answer: [D]
+    explanation: "Refresh token có thể là chuỗi ngẫu nhiên lưu server."
+  - id: ex57-13
+    topic: ai
+    level: basic
+    type: single
+    must_know: false
+    question: "Vì sao kết quả LLM nên được coi là \"bản nháp\" trong tác vụ quan trọng?"
+    options:
+      - "Không cần"
+      - "Để tiết kiệm"
+      - "Có thể sai sót; cần người kiểm tra trước khi dùng"
+      - "Kết quả luôn đúng"
+    answer: [C]
+    explanation: "Áp dụng cho pháp lý, y tế, tài chính."
+  - id: ex57-14
+    topic: spring
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao nên dùng `@Lookup` hoặc `ObjectFactory` khi singleton cần bean scope `request`?"
+    options:
+      - "Không cần"
+      - "Để tăng tốc"
+      - "Vì request scope không tồn tại"
+      - "Để lấy đúng thể hiện theo request hiện tại thay vì một thể hiện cố định"
+    answer: [D]
+    explanation: "Spring cũng có scoped proxy (`proxyMode`)."
+  - id: ex57-15
+    topic: database
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao truy vấn `ORDER BY created_at DESC LIMIT 10` vẫn chậm khi có chỉ mục nhưng thêm `WHERE status = 'X'`?"
+    options:
+      - "Chỉ mục không hoạt động với DESC"
+      - "Không chậm"
+      - "Chỉ mục chỉ trên `created_at` phải quét nhiều dòng để tìm đủ 10 dòng thoả status"
+      - "Vì LIMIT nhỏ"
+    answer: [C]
+    explanation: "Dùng chỉ mục `(status, created_at)`."
+  - id: ex57-16
+    topic: aws
+    level: basic
+    type: single
+    must_know: false
+    question: "AWS Shield Standard cung cấp gì?"
+    options:
+      - "Sao lưu"
+      - "Bảo vệ cơ bản chống DDoS tầng mạng miễn phí"
+      - "Mã hoá dữ liệu"
+      - "WAF đầy đủ"
+    answer: [B]
+    explanation: "Shield Advanced bổ sung bảo vệ và hỗ trợ chuyên sâu."
+  - id: ex57-17
+    topic: database
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên dùng `COUNT(*)` thay vì `COUNT(id)` để đếm dòng?"
+    options:
+      - "Không khác bao giờ"
+      - "`COUNT(*)` đọc mọi cột"
+      - "`COUNT(*)` đếm mọi dòng rõ ý nghĩa; `COUNT(cột)` bỏ NULL"
+      - "`COUNT(id)` nhanh hơn luôn"
+    answer: [C]
+    explanation: "Nếu `id` NOT NULL thì kết quả như nhau."
+  - id: ex57-18
+    topic: redis
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao \"Redis Cluster\" yêu cầu client hỗ trợ cluster?"
+    options:
+      - "Client cần biết bản đồ slot và xử lý chuyển hướng MOVED/ASK"
+      - "Không cần"
+      - "Để mã hoá"
+      - "Cluster dùng giao thức HTTP"
+    answer: [A]
+    explanation: "Lettuce, Jedis đều hỗ trợ chế độ cluster."
+  - id: ex57-19
+    topic: kafka
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao \"producer fencing\" quan trọng trong giao dịch Kafka?"
+    options:
+      - "Để nén"
+      - "Không cần"
+      - "Ngăn producer cũ (zombie) cùng `transactional.id` ghi tiếp sau khi producer mới khởi tạo"
+      - "Để tăng tốc"
+    answer: [C]
+    explanation: "Epoch tăng khi `initTransactions`."
+  - id: ex57-20
+    topic: elasticsearch
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên dùng `filter` cho điều kiện ngày tháng trong tìm kiếm log?"
+    options:
+      - "Không tính điểm, cache được, nhanh hơn"
+      - "Không khác"
+      - "Vì `must` không hỗ trợ ngày"
+      - "Để tăng điểm"
+    answer: [A]
+    explanation: "Điểm không có ý nghĩa với lọc thời gian."
+  - id: ex57-21
+    topic: java
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao \"megamorphic call site\" làm JIT khó tối ưu?"
+    options:
+      - "Lời gọi có quá nhiều kiểu thực tế khác nhau nên không inline được"
+      - "Không ảnh hưởng"
+      - "Vì GC chạy"
+      - "Vì thiếu bộ nhớ"
+    answer: [A]
+    explanation: "Monomorphic/bimorphic call site được inline tốt."
+  - id: ex57-22
+    topic: kafka
+    level: basic
+    type: single
+    must_know: false
+    question: "Vì sao Kafka cần nhiều broker trong production?"
+    options:
+      - "Để tốn chi phí"
+      - "Một broker là đủ an toàn"
+      - "Chịu lỗi và phân tải; replica nằm trên broker khác nhau"
+      - "Vì Kafka không chạy một broker"
+    answer: [C]
+    explanation: "Dev có thể chạy một broker."
+  - id: ex57-23
+    topic: design-pattern
+    level: basic
+    type: single
+    must_know: true
+    question: "Mẫu Adapter thường dùng khi nào?"
+    options:
+      - "Duyệt tập hợp"
+      - "Tích hợp lớp có interface không khớp với interface hệ thống cần"
+      - "Lưu trạng thái"
+      - "Tạo một thể hiện duy nhất"
+    answer: [B]
+    explanation: "Ví dụ bọc thư viện bên thứ ba."
+  - id: ex57-24
+    topic: spring
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao `saveAll()` với 10.000 entity vẫn chậm dù bật batch?"
+    options:
+      - "saveAll không batch được bao giờ"
+      - "Do Jackson"
+      - "Không chậm"
+      - "Có thể do `GenerationType.IDENTITY`, thiếu `order_inserts` hoặc không flush/clear theo lô"
+    answer: [D]
+    explanation: "Kiểm tra log SQL để xác nhận batch."
+  - id: ex57-25
+    topic: system-design
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao \"circuit breaker\" cần trạng thái half-open?"
+    options:
+      - "Để tăng tải"
+      - "Để tắt hẳn dịch vụ"
+      - "Không cần"
+      - "Thử một lượng nhỏ request để xem dịch vụ đã hồi phục chưa trước khi đóng mạch"
+    answer: [D]
+    explanation: "Tránh dồn tải ngay khi dịch vụ vừa hồi phục."
+  - id: ex57-26
+    topic: system-design
+    level: basic
+    type: single
+    must_know: false
+    question: "Vì sao nên có health check cho mỗi dịch vụ?"
+    options:
+      - "Để giảm chi phí"
+      - "Để dịch vụ nhanh"
+      - "Không cần"
+      - "Load balancer và hệ thống điều phối biết dịch vụ còn hoạt động"
+    answer: [D]
+    explanation: "Tách liveness và readiness."
+  - id: ex57-27
+    topic: kafka
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên đặt `max.poll.interval.ms` đủ lớn cho xử lý lô nặng?"
+    options:
+      - "Tránh consumer bị coi là chết khi xử lý một lô mất nhiều thời gian"
+      - "Để giảm retention"
+      - "Không ảnh hưởng"
+      - "Để tăng partition"
+    answer: [A]
+    explanation: "Hoặc giảm `max.poll.records`."
+  - id: ex57-28
+    topic: elasticsearch
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên giới hạn số trường trong một index?"
+    options:
+      - "Mỗi trường tốn metadata và bộ nhớ; quá nhiều trường làm cluster chậm"
+      - "Vì JSON giới hạn"
+      - "Để tăng tốc ghi vô hạn"
+      - "Không ảnh hưởng"
+    answer: [A]
+    explanation: "`index.mapping.total_fields.limit` mặc định 1000."
+  - id: ex57-29
+    topic: ai
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao agent tự động cần \"kill switch\"?"
+    options:
+      - "Vì mô hình yêu cầu"
+      - "Để agent nhanh hơn"
+      - "Dừng ngay toàn bộ agent khi phát hiện hành vi nguy hiểm hoặc chi phí bất thường"
+      - "Không cần"
+    answer: [C]
+    explanation: "Kết hợp giám sát chi phí và hành động."
+  - id: ex57-30
+    topic: security
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các biện pháp bảo vệ endpoint đăng nhập."
+    options:
+      - "Giới hạn tốc độ và khoá tạm"
+      - "Cho phép đăng nhập không giới hạn"
+      - "Thông báo lỗi chung"
+      - "Trả về hash mật khẩu khi sai"
+    answer: [A, C]
+    explanation: "Kết hợp MFA."
+  - id: ex57-31
+    topic: design-pattern
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Lớp `DiscountCalculator` nhận `DiscountStrategy` qua constructor và gọi `apply()`. Thay chiến lược giảm giá theo mùa cần làm gì?"
+    options:
+      - "Copy lớp mới"
+      - "Viết cài đặt `DiscountStrategy` mới và tiêm vào"
+      - "Thêm biến toàn cục"
+      - "Sửa toàn bộ `DiscountCalculator`"
+    answer: [B]
+    explanation: "Đúng tinh thần Strategy và Open/Closed."
+  - id: ex57-32
+    topic: spring
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các cách cấu hình Spring Security cho phép truy cập công khai endpoint đăng nhập."
+    options:
+      - "`requestMatchers(\"/api/auth/**\").permitAll()`"
+      - "Đặt quy tắc permitAll trước `anyRequest().authenticated()`"
+      - "Xoá Spring Security khỏi dự án"
+      - "Ẩn endpoint khỏi tài liệu API"
+    answer: [A, B]
+    explanation: "Thứ tự quy tắc quan trọng: khớp đầu tiên được áp dụng."
+  - id: ex57-33
+    topic: redis
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên dùng \"lazy expiration + active expiration\" thay vì xoá ngay mọi khoá hết hạn?"
+    options:
+      - "Để giữ dữ liệu lâu"
+      - "Không có lý do"
+      - "Redis không xoá khoá"
+      - "Cân bằng giữa giải phóng bộ nhớ và chi phí CPU"
+    answer: [D]
+    explanation: "Khoá hết hạn có thể còn chiếm bộ nhớ ngắn hạn."
+  - id: ex57-34
+    topic: devops
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên có \"error budget policy\" được thống nhất trước?"
+    options:
+      - "Để phạt nhân viên"
+      - "Vì bắt buộc"
+      - "Khi vượt ngân sách lỗi, nhóm đã biết hành động (dừng tính năng, ưu tiên ổn định) không cần tranh cãi"
+      - "Không cần"
+    answer: [C]
+    explanation: "Gắn SLO với quyết định ưu tiên."
+  - id: ex57-35
+    topic: solid-clean
+    level: intermediate
+    type: single
+    must_know: false
+    question: "\"Parallel inheritance hierarchies\" là code smell gì?"
+    options:
+      - "Hai lớp cùng tên"
+      - "Mỗi lần thêm lớp con ở cây này phải thêm lớp con tương ứng ở cây kia"
+      - "Không phải smell"
+      - "Kế thừa song song đa luồng"
+    answer: [B]
+    explanation: "Gộp hoặc dùng composition để loại bỏ."
+  - id: ex57-36
+    topic: ai
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao \"self-consistency\" (lấy mẫu nhiều lần rồi bỏ phiếu) cải thiện suy luận?"
+    options:
+      - "Để giảm chi phí"
+      - "Không cải thiện"
+      - "Vì mô hình nhớ"
+      - "Câu trả lời đúng thường xuất hiện nhất quán qua nhiều lần lấy mẫu"
+    answer: [D]
+    explanation: "Đổi lại tăng chi phí theo số lần."
+  - id: ex57-37
+    topic: database
+    level: basic
+    type: single
+    must_know: false
+    question: "`ALTER TABLE ... DROP COLUMN` làm gì?"
+    options:
+      - "Xoá bảng"
+      - "Thêm cột"
+      - "Đổi tên cột"
+      - "Xoá cột khỏi bảng cùng dữ liệu của cột"
+    answer: [D]
+    explanation: "Cần chắc chắn ứng dụng không còn dùng cột."
+  - id: ex57-38
+    topic: devops
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên dùng \"multi-stage\" và cache phụ thuộc Maven trong CI?"
+    options:
+      - "Để image to hơn"
+      - "Build nhanh hơn nhờ tái sử dụng phụ thuộc đã tải"
+      - "Vì Maven bắt buộc"
+      - "Không cần"
+    answer: [B]
+    explanation: "Cache `~/.m2` giữa các lần chạy."
+  - id: ex57-39
+    topic: redis
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các phát biểu đúng về TTL trong Redis."
+    options:
+      - "`PERSIST` gỡ TTL"
+      - "`SET` không kèm tuỳ chọn giữ nguyên TTL cũ"
+      - "Đọc khoá bằng `GET` gia hạn TTL"
+      - "`EXPIRE` đặt TTL theo giây"
+    answer: [A, D]
+    explanation: "`SET` ghi đè xoá TTL trừ khi `KEEPTTL`."
+  - id: ex57-40
+    topic: security
+    level: basic
+    type: single
+    must_know: false
+    question: "Vì sao nên cẩn thận khi cấp quyền cho tiện ích mở rộng trình duyệt?"
+    options:
+      - "Tiện ích luôn an toàn"
+      - "Không cần"
+      - "Tiện ích có thể đọc và sửa nội dung mọi trang, đánh cắp dữ liệu"
+      - "Để trình duyệt nhanh"
+    answer: [C]
+    explanation: "Chỉ cài từ nguồn tin cậy."
+  - id: ex57-41
+    topic: system-design
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao \"exactly-once\" giữa database và message broker thường dùng outbox thay vì giao dịch phân tán?"
+    options:
+      - "Outbox nhanh hơn mọi thứ"
+      - "Broker không hỗ trợ message"
+      - "Outbox chỉ cần giao dịch cục bộ, đơn giản và chịu lỗi tốt hơn 2PC"
+      - "Không khác"
+    answer: [C]
+    explanation: "Kết hợp consumer idempotent."
+  - id: ex57-42
+    topic: security
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao \"SameSite=None\" bắt buộc kèm `Secure`?"
+    options:
+      - "Vì luật"
+      - "Không bắt buộc"
+      - "Để cookie nhỏ"
+      - "Trình duyệt yêu cầu cookie cross-site chỉ gửi qua HTTPS"
+    answer: [D]
+    explanation: "Dùng cho tích hợp cần cookie cross-site như SSO."
+  - id: ex57-43
+    topic: kafka
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các cách đảm bảo consumer không mất message."
+    options:
+      - "Commit offset sau khi xử lý xong"
+      - "Đặt `auto.offset.reset=latest` cho nhóm mới mọi lúc"
+      - "Tắt auto commit hoặc hiểu rõ thời điểm commit"
+      - "Commit offset trước khi xử lý"
+    answer: [A, C]
+    explanation: "At-least-once là mặc định an toàn hơn."
+  - id: ex57-44
+    topic: ai
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên kiểm tra token đầu vào trước khi gửi tài liệu dài vào LLM?"
+    options:
+      - "Vì token không đếm được"
+      - "Tránh vượt context window gây lỗi hoặc bị cắt"
+      - "Không cần"
+      - "Để tăng temperature"
+    answer: [B]
+    explanation: "Dùng tokenizer của nhà cung cấp để đếm."
+  - id: ex57-45
+    topic: database
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao chạy `REINDEX CONCURRENTLY` hữu ích?"
+    options:
+      - "Để xoá bảng"
+      - "Để tăng tốc ghi vĩnh viễn"
+      - "Dựng lại chỉ mục bị phình hoặc hỏng mà không khoá ghi lâu"
+      - "Không có tác dụng"
+    answer: [C]
+    explanation: "Có từ PostgreSQL 12."
+  - id: ex57-46
+    topic: java
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`String.format(\"%05d\", 42)` cho kết quả gì?"
+    options:
+      - "`\"42\"`"
+      - "`\"42000\"`"
+      - "`\"5:42\"`"
+      - "`\"00042\"`"
+    answer: [D]
+    explanation: "`%05d` đệm số 0 bên trái cho đủ 5 ký tự."
+  - id: ex57-47
+    topic: elasticsearch
+    level: basic
+    type: single
+    must_know: true
+    question: "Vì sao Elasticsearch gọi là \"phân tán\"?"
+    options:
+      - "Không phân tán"
+      - "Dữ liệu và truy vấn được chia trên nhiều node trong cluster"
+      - "Lưu trên nhiều file Excel"
+      - "Chạy trên trình duyệt"
+    answer: [B]
+    explanation: "Shard và replica phân bố trên các node."
+  - id: ex57-48
+    topic: aws
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên dùng \"IAM Access Analyzer\"?"
+    options:
+      - "Phát hiện tài nguyên được chia sẻ ra ngoài tài khoản và quyền không dùng"
+      - "Để tạo người dùng"
+      - "Không cần"
+      - "Để chạy Lambda"
+    answer: [A]
+    explanation: "Giúp áp dụng least privilege."
+  - id: ex57-49
+    topic: redis
+    level: basic
+    type: single
+    must_know: false
+    question: "`LPOP queue` làm gì?"
+    options:
+      - "Lấy và xoá phần tử đầu tiên của list"
+      - "Thêm phần tử"
+      - "Xoá list"
+      - "Đọc không xoá"
+    answer: [A]
+    explanation: "`BLPOP` chờ khi list rỗng."
+  - id: ex57-50
+    topic: java
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao không nên so sánh `double` bằng `==` sau phép tính?"
+    options:
+      - "`==` không dùng được với double"
+      - "Không vấn đề"
+      - "Sai số dấu phẩy động khiến hai giá trị \"bằng\" khác nhau rất nhỏ"
+      - "Double luôn bằng nhau"
+    answer: [C]
+    explanation: "So sánh với ngưỡng epsilon hoặc dùng `BigDecimal`."

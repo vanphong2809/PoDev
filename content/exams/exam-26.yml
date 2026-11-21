@@ -1,0 +1,654 @@
+id: exam-26
+title: "Đề thi tổng hợp số 26"
+description: "50 câu trắc nghiệm trộn nhiều chủ đề, gồm 5 câu chọn nhiều đáp án và 5 câu kiến thức nền tảng bắt buộc."
+questions:
+  - id: ex26-01
+    topic: design-pattern
+    level: advanced
+    type: single
+    must_know: false
+    question: "Bridge pattern phù hợp khi nào?"
+    options:
+      - "Cần lưu lịch sử"
+      - "Cần duyệt cây"
+      - "Cần duy nhất một đối tượng"
+      - "Có hai chiều biến đổi độc lập (ví dụ hình dạng và cách vẽ), tránh bùng nổ lớp con"
+    answer: [D]
+    explanation: "Tách abstraction khỏi implementation để mỗi bên mở rộng riêng."
+  - id: ex26-02
+    topic: devops
+    level: advanced
+    type: single
+    must_know: false
+    question: "Trong Kubernetes, `NetworkPolicy` dùng để làm gì?"
+    options:
+      - "Cấp IP công khai"
+      - "Giới hạn pod nào được kết nối tới pod nào"
+      - "Tăng băng thông"
+      - "Cân bằng tải HTTP"
+    answer: [B]
+    explanation: "Mặc định mọi pod nói chuyện được với nhau; NetworkPolicy áp dụng nguyên tắc tối thiểu."
+  - id: ex26-03
+    topic: elasticsearch
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Cần tìm chính xác mã đơn `ORD-2026-001` trong trường `order_code`. Truy vấn và kiểu trường phù hợp?"
+    options:
+      - "`match` trên trường `text`"
+      - "`fuzzy` trên trường `text`"
+      - "`match_phrase_prefix`"
+      - "`term` trên trường `keyword`"
+    answer: [D]
+    explanation: "Analyzer có thể tách dấu gạch ngang làm sai lệch với trường text."
+  - id: ex26-04
+    topic: security
+    level: advanced
+    type: single
+    must_know: false
+    question: "Tại sao nên vô hiệu hoá mọi phiên khi người dùng đổi mật khẩu?"
+    options:
+      - "Không cần thiết"
+      - "Nếu mật khẩu cũ bị lộ, kẻ tấn công đang đăng nhập sẽ bị đẩy ra"
+      - "Để giảm tải server"
+      - "Để người dùng phải đăng nhập lại cho vui"
+    answer: [B]
+    explanation: "Thu hồi refresh token và phiên trên các thiết bị khác."
+  - id: ex26-05
+    topic: system-design
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các yêu cầu phi chức năng (non-functional) cần làm rõ khi phỏng vấn thiết kế hệ thống."
+    options:
+      - "Màu sắc giao diện"
+      - "Tên biến trong mã"
+      - "Yêu cầu độ trễ và độ sẵn sàng"
+      - "Lượng người dùng, QPS, dung lượng dữ liệu"
+    answer: [C, D]
+    explanation: "Ước lượng quy mô quyết định kiến trúc phù hợp."
+  - id: ex26-06
+    topic: redis
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các phát biểu đúng về RDB snapshot."
+    options:
+      - "Có thể mất dữ liệu kể từ snapshot gần nhất"
+      - "Tạo file nhỏ gọn, khởi động lại nhanh"
+      - "Không cần fork tiến trình"
+      - "Ghi lại từng lệnh như AOF"
+    answer: [A, B]
+    explanation: "RDB phù hợp sao lưu; kết hợp AOF để giảm mất mát."
+  - id: ex26-07
+    topic: security
+    level: intermediate
+    type: single
+    must_know: false
+    question: "API nhận số lượng `quantity = -5` khi đặt hàng và hoàn tiền cho khách. Đây là lỗi gì?"
+    options:
+      - "Lỗi mạng"
+      - "XSS"
+      - "Thiếu kiểm tra logic nghiệp vụ và dữ liệu đầu vào ở server"
+      - "CSRF"
+    answer: [C]
+    explanation: "Luôn kiểm tra miền giá trị hợp lệ ở backend."
+  - id: ex26-08
+    topic: redis
+    level: basic
+    type: single
+    must_know: false
+    question: "Lệnh `INCR page:views` dùng để làm gì?"
+    options:
+      - "Đọc bộ đếm mà không thay đổi"
+      - "Xoá bộ đếm"
+      - "Đặt lượt xem về 0"
+      - "Tăng bộ đếm lượt xem lên 1 một cách nguyên tử"
+    answer: [D]
+    explanation: "Hay dùng cho counter và rate limiter đơn giản."
+  - id: ex26-09
+    topic: spring
+    level: basic
+    type: single
+    must_know: true
+    question: "Spring Boot starter `spring-boot-starter-web` cung cấp gì?"
+    options:
+      - "Bảo mật đăng nhập"
+      - "Kết nối database JPA"
+      - "Hàng đợi tin nhắn"
+      - "Spring MVC, Jackson và máy chủ nhúng Tomcat để xây ứng dụng web/REST"
+    answer: [D]
+    explanation: "Starter gom các phụ thuộc thường dùng kèm phiên bản tương thích."
+  - id: ex26-10
+    topic: design-pattern
+    level: basic
+    type: single
+    must_know: true
+    question: "Mẫu Observer có thành phần nào?"
+    options:
+      - "Builder và Director"
+      - "Invoker và Receiver"
+      - "Client và Adapter"
+      - "Subject (chủ thể) và các Observer đăng ký nhận thông báo"
+    answer: [D]
+    explanation: "Subject thông báo khi trạng thái thay đổi."
+  - id: ex26-11
+    topic: ai
+    level: basic
+    type: single
+    must_know: false
+    question: "Tác vụ nào phù hợp với LLM?"
+    options:
+      - "Lưu trữ giao dịch tài chính"
+      - "Tính toán số học chính xác tuyệt đối với số rất lớn"
+      - "Thay thế database"
+      - "Tóm tắt, phân loại, trích xuất thông tin từ văn bản"
+    answer: [D]
+    explanation: "Phép tính chính xác nên giao cho công cụ (code interpreter, máy tính)."
+  - id: ex26-12
+    topic: kafka
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các cách giữ thứ tự xử lý khi consumer cần song song cao."
+    options:
+      - "Tăng số partition và dùng key theo thực thể"
+      - "Song song trong consumer nhưng tuần tự theo từng key"
+      - "Dùng một partition và 100 consumer"
+      - "Xử lý ngẫu nhiên rồi sắp lại theo timestamp broker"
+    answer: [A, B]
+    explanation: "Thư viện như Confluent Parallel Consumer hỗ trợ song song theo key."
+  - id: ex26-13
+    topic: kafka
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao log compaction không xoá ngay bản ghi cũ của cùng key?"
+    options:
+      - "Compaction chạy nền trên các segment đã đóng, segment đang hoạt động không bị compact"
+      - "Vì compaction bị tắt mặc định ở mọi topic"
+      - "Vì consumer chưa đọc"
+      - "Vì key không được băm"
+    answer: [A]
+    explanation: "`min.cleanable.dirty.ratio` và `segment.ms` ảnh hưởng thời điểm compact."
+  - id: ex26-14
+    topic: aws
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Spot Instance phù hợp cho loại việc nào?"
+    options:
+      - "Database chính cần chạy liên tục"
+      - "Việc chịu được gián đoạn như batch, CI, xử lý dữ liệu"
+      - "Máy chủ thanh toán duy nhất"
+      - "Mọi khối lượng production quan trọng"
+    answer: [B]
+    explanation: "Giá rẻ nhưng AWS có thể thu hồi với thông báo 2 phút."
+  - id: ex26-15
+    topic: aws
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các cách giảm độ trễ đọc DynamoDB cho dữ liệu nóng."
+    options:
+      - "Cache ở ứng dụng (ElastiCache)"
+      - "Dùng `Scan` toàn bảng"
+      - "Tăng kích thước item"
+      - "DynamoDB Accelerator (DAX)"
+    answer: [A, D]
+    explanation: "DAX cho độ trễ micro giây, tương thích API DynamoDB."
+  - id: ex26-16
+    topic: devops
+    level: basic
+    type: single
+    must_know: true
+    question: "Mục đích chính của hệ thống quản lý phiên bản như Git là gì?"
+    options:
+      - "Giám sát hệ thống"
+      - "Biên dịch mã"
+      - "Triển khai lên máy chủ"
+      - "Theo dõi lịch sử thay đổi mã và cho nhiều người làm việc song song"
+    answer: [D]
+    explanation: "Có thể quay lại phiên bản cũ và hợp nhất thay đổi."
+  - id: ex26-17
+    topic: solid-clean
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao Clean Architecture đặt DTO của API ở tầng adapter, không ở tầng domain?"
+    options:
+      - "Vì DTO chạy chậm"
+      - "Để tăng số lớp"
+      - "Vì domain không có lớp"
+      - "Thay đổi định dạng API không được làm ảnh hưởng mô hình nghiệp vụ"
+    answer: [D]
+    explanation: "Chuyển đổi DTO ↔ domain ở ranh giới."
+  - id: ex26-18
+    topic: system-design
+    level: advanced
+    type: single
+    must_know: false
+    question: "Ước lượng: 10 triệu người dùng hoạt động mỗi ngày, mỗi người gửi 20 tin nhắn. QPS ghi trung bình khoảng bao nhiêu?"
+    options:
+      - "Khoảng 23 QPS"
+      - "Khoảng 2,3 triệu QPS"
+      - "Khoảng 230.000 QPS"
+      - "Khoảng 2.300 QPS"
+    answer: [D]
+    explanation: "200 triệu ÷ 86.400 giây ≈ 2.315; giờ cao điểm có thể gấp vài lần."
+  - id: ex26-19
+    topic: spring
+    level: expert
+    type: single
+    must_know: false
+    question: "Spring Modulith giúp gì cho monolith?"
+    options:
+      - "Thay thế Spring Boot"
+      - "Tự tách thành microservice"
+      - "Kiểm tra ranh giới module theo package và hỗ trợ sự kiện giữa module"
+      - "Tăng tốc khởi động"
+    answer: [C]
+    explanation: "Giúp xây \"modular monolith\" có cấu trúc rõ trước khi cần tách dịch vụ."
+  - id: ex26-20
+    topic: kafka
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Message lớn 20 MB bị producer từ chối. Cách thiết kế tốt hơn?"
+    options:
+      - "Tăng mọi giới hạn kích thước lên 1 GB"
+      - "Chia đôi topic"
+      - "Lưu file vào object storage và gửi tham chiếu (claim check) qua Kafka"
+      - "Gửi bằng `acks=0`"
+    answer: [C]
+    explanation: "Kafka tối ưu cho message nhỏ; mẫu claim check giữ hệ thống nhẹ."
+  - id: ex26-21
+    topic: java
+    level: basic
+    type: single
+    must_know: true
+    question: "`System.out.println` dùng để làm gì?"
+    options:
+      - "Đọc dữ liệu từ bàn phím"
+      - "Dừng chương trình"
+      - "In một dòng văn bản ra luồng xuất chuẩn"
+      - "Ghi log vào file tự động"
+    answer: [C]
+    explanation: "Trong ứng dụng thật nên dùng thư viện log như SLF4J."
+  - id: ex26-22
+    topic: system-design
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao nên phân biệt \"control plane\" và \"data plane\" trong hệ thống lớn?"
+    options:
+      - "Để có thêm máy chủ"
+      - "Vì Kubernetes yêu cầu"
+      - "Để mã hoá dữ liệu"
+      - "Data plane xử lý traffic phải rất ổn định; control plane quản lý cấu hình có thể lỗi mà không làm gián đoạn traffic"
+    answer: [D]
+    explanation: "Ví dụ load balancer tiếp tục phục vụ theo cấu hình cũ khi API quản lý sập."
+  - id: ex26-23
+    topic: spring
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`@SpringBootTest(webEnvironment = RANDOM_PORT)` làm gì?"
+    options:
+      - "Chạy trên cổng 80"
+      - "Chỉ nạp controller"
+      - "Không khởi động web"
+      - "Khởi động toàn bộ ứng dụng với máy chủ thật trên cổng ngẫu nhiên để test end-to-end"
+    answer: [D]
+    explanation: "Kết hợp `TestRestTemplate` hoặc `WebTestClient`."
+  - id: ex26-24
+    topic: database
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên đặt tên ràng buộc và chỉ mục rõ ràng (ví dụ `uk_user_email`)?"
+    options:
+      - "Để tiết kiệm bộ nhớ"
+      - "Vì database bắt buộc"
+      - "Để chạy nhanh hơn"
+      - "Thông báo lỗi và migration dễ hiểu, dễ quản lý"
+    answer: [D]
+    explanation: "Ứng dụng có thể dựa vào tên ràng buộc để trả lỗi thân thiện."
+  - id: ex26-25
+    topic: ai
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các thành phần cần có trong một bộ eval cho chatbot hỗ trợ khách hàng."
+    options:
+      - "Tập câu hỏi thực tế kèm đáp án hoặc tiêu chí mong đợi"
+      - "Ca biên: câu hỏi ngoài phạm vi, câu cố tình gây hại"
+      - "Điểm số do chính mô hình tự khen"
+      - "Chỉ một câu hỏi mẫu"
+    answer: [A, B]
+    explanation: "Chấm tự động kết hợp kiểm tra ngẫu nhiên bởi người."
+  - id: ex26-26
+    topic: redis
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Redis Geo (`GEOADD`, `GEOSEARCH`) dùng cho việc gì?"
+    options:
+      - "Vẽ bản đồ"
+      - "Định tuyến đường đi"
+      - "Mã hoá vị trí"
+      - "Lưu toạ độ và tìm các điểm trong bán kính"
+    answer: [D]
+    explanation: "Bên trong dùng sorted set với geohash làm điểm."
+  - id: ex26-27
+    topic: aws
+    level: basic
+    type: single
+    must_know: false
+    question: "EC2 instance type `t3.micro` thuộc dòng nào?"
+    options:
+      - "Tối ưu GPU"
+      - "Burstable (hiệu năng CPU linh hoạt theo credit)"
+      - "Tối ưu lưu trữ"
+      - "Tối ưu bộ nhớ"
+    answer: [B]
+    explanation: "Phù hợp tải nhẹ, không liên tục."
+  - id: ex26-28
+    topic: kafka
+    level: basic
+    type: single
+    must_know: false
+    question: "Kafka Connect source connector làm gì?"
+    options:
+      - "Đọc từ Kafka ghi ra hệ thống ngoài"
+      - "Nén message"
+      - "Đọc dữ liệu từ hệ thống ngoài (database, file) và ghi vào topic Kafka"
+      - "Quản lý consumer group"
+    answer: [C]
+    explanation: "Sink connector làm chiều ngược lại."
+  - id: ex26-29
+    topic: spring
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Cần trả lỗi 404 khi không tìm thấy tài nguyên, gọn trong service. Cách nhanh trong Spring 6?"
+    options:
+      - "Ném `ResponseStatusException(HttpStatus.NOT_FOUND, \"...\")`"
+      - "Ném `RuntimeException` thường"
+      - "Trả `null` từ controller"
+      - "Gọi `System.exit(404)`"
+    answer: [A]
+    explanation: "Hoặc ném ngoại lệ miền và ánh xạ trong `@RestControllerAdvice`."
+  - id: ex26-30
+    topic: elasticsearch
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao aggregation `terms` trên nhiều shard có thể cho số đếm không chính xác?"
+    options:
+      - "Elasticsearch đếm sai do lỗi"
+      - "Vì `keyword` không đếm được"
+      - "Vì replica đếm hai lần"
+      - "Mỗi shard chỉ trả top-N cục bộ nên tổng hợp có thể bỏ sót"
+    answer: [D]
+    explanation: "Tăng `shard_size` để chính xác hơn; có trường `doc_count_error_upper_bound`."
+  - id: ex26-31
+    topic: java
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao `Object.clone()` thường bị khuyên tránh?"
+    options:
+      - "`clone` không chạy với mảng"
+      - "Hợp đồng mơ hồ, sao chép nông mặc định và cần `Cloneable` kỳ quặc; nên dùng copy constructor hoặc factory"
+      - "`clone` bị xoá khỏi Java 17"
+      - "`clone` chậm hơn `new` gấp 100 lần"
+    answer: [B]
+    explanation: "Mảng thì `clone()` vẫn tiện và an toàn."
+  - id: ex26-32
+    topic: database
+    level: expert
+    type: single
+    must_know: false
+    question: "Cần đảm bảo không có hai lịch đặt phòng chồng thời gian cho cùng phòng ở mức database. PostgreSQL có gì?"
+    options:
+      - "Check constraint đơn giản"
+      - "Unique index trên `room_id`"
+      - "Trigger là cách duy nhất"
+      - "Exclusion constraint với kiểu khoảng (`tstzrange`) và toán tử `&&`"
+    answer: [D]
+    explanation: "`EXCLUDE USING gist (room_id WITH =, during WITH &&)`."
+  - id: ex26-33
+    topic: java
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`instanceof` dùng để làm gì?"
+    options:
+      - "So sánh hai đối tượng bằng nội dung"
+      - "Kiểm tra đối tượng có phải là thể hiện của một kiểu hay không"
+      - "Ép kiểu số"
+      - "Tạo đối tượng mới"
+    answer: [B]
+    explanation: "Java 16 có pattern `if (o instanceof String s)` gán biến luôn."
+  - id: ex26-34
+    topic: solid-clean
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Hàm `transfer(String from, String to, double amount, String currency)` dễ bị truyền nhầm thứ tự tham số. Cải thiện theo hướng nào?"
+    options:
+      - "Tạo value object như `AccountNumber`, `Money` để trình biên dịch bắt lỗi và gắn quy tắc kiểm tra"
+      - "Thêm comment nhắc thứ tự"
+      - "Dùng biến toàn cục"
+      - "Đổi mọi tham số sang `Object`"
+    answer: [A]
+    explanation: "Đây là smell \"primitive obsession\"; kiểu riêng làm sai thứ tự không biên dịch được."
+  - id: ex26-35
+    topic: redis
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao Redlock bị Martin Kleppmann phê phán?"
+    options:
+      - "Vì quá chậm"
+      - "Dựa vào giả định thời gian và đồng hồ, không đảm bảo an toàn khi có GC pause hoặc lệch đồng hồ nếu thiếu fencing token"
+      - "Vì cần 100 node"
+      - "Vì không dùng được với Cluster"
+    answer: [B]
+    explanation: "Với tính đúng đắn tuyệt đối nên dùng hệ đồng thuận như ZooKeeper/etcd."
+  - id: ex26-36
+    topic: system-design
+    level: basic
+    type: single
+    must_know: false
+    question: "Vì sao hệ thống nên ghi log và theo dõi chỉ số (metrics)?"
+    options:
+      - "Để tăng tốc xử lý"
+      - "Để giảm chi phí lưu trữ"
+      - "Phát hiện, chẩn đoán sự cố và hiểu hành vi hệ thống"
+      - "Để thay thế kiểm thử"
+    answer: [C]
+    explanation: "Metrics cho xu hướng; log cho chi tiết; trace cho luồng request."
+  - id: ex26-37
+    topic: devops
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`.dockerignore` dùng để làm gì?"
+    options:
+      - "Ẩn container đang chạy"
+      - "Bỏ qua lỗi build"
+      - "Xoá image cũ"
+      - "Loại file không cần thiết khỏi build context, giúp build nhanh và tránh lộ bí mật"
+    answer: [D]
+    explanation: "Ví dụ loại `.git`, `node_modules`, `target`."
+  - id: ex26-38
+    topic: database
+    level: basic
+    type: single
+    must_know: false
+    question: "`BETWEEN 10 AND 20` có bao gồm hai đầu mút không?"
+    options:
+      - "Chỉ bao gồm 20"
+      - "Chỉ bao gồm 10"
+      - "Có, bao gồm cả 10 và 20"
+      - "Không bao gồm cả hai"
+    answer: [C]
+    explanation: "Với thời gian nên dùng `>=` và `<` để tránh lỗi biên."
+  - id: ex26-39
+    topic: ai
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên giới hạn độ dài và kiểm tra đầu vào người dùng trước khi gửi vào LLM?"
+    options:
+      - "Vì API chỉ nhận 100 ký tự"
+      - "Kiểm soát chi phí, tránh vượt context và giảm lạm dụng"
+      - "Để mô hình sáng tạo hơn"
+      - "Vì LLM không đọc câu dài"
+    answer: [B]
+    explanation: "Cũng nên rate limit theo người dùng."
+  - id: ex26-40
+    topic: java
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`HashSet` dựa trên cấu trúc nào bên trong?"
+    options:
+      - "Một mảng đã sắp xếp"
+      - "Một cây đỏ-đen"
+      - "Một danh sách liên kết"
+      - "Một `HashMap` với phần tử là khoá"
+    answer: [D]
+    explanation: "Vì vậy phần tử phải cài đúng `equals` và `hashCode`."
+  - id: ex26-41
+    topic: security
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao nên dùng thư viện template tự escape (Thymeleaf, React) thay vì ghép chuỗi HTML thủ công?"
+    options:
+      - "Để giảm kích thước HTML"
+      - "Escape theo ngữ cảnh mặc định giảm XSS do quên escape"
+      - "Vì ghép chuỗi bị cấm"
+      - "Vì nhanh hơn"
+    answer: [B]
+    explanation: "Cẩn thận với API bỏ escape như `th:utext`, `dangerouslySetInnerHTML`."
+  - id: ex26-42
+    topic: spring
+    level: advanced
+    type: single
+    must_know: false
+    question: "Kafka listener Spring (`@KafkaListener`) ném ngoại lệ liên tục với một message. Cấu hình phổ biến?"
+    options:
+      - "Tăng số partition"
+      - "Đặt `auto.offset.reset=none`"
+      - "Tắt listener"
+      - "`DefaultErrorHandler` với backoff và `DeadLetterPublishingRecoverer`"
+    answer: [D]
+    explanation: "Sau số lần thử, message được đẩy sang topic `.DLT`."
+  - id: ex26-43
+    topic: java
+    level: advanced
+    type: single
+    must_know: false
+    question: "Bạn cần đọc nhiều, ghi hiếm trên một cấu trúc dữ liệu dùng chung. Khoá nào phù hợp?"
+    options:
+      - "Không cần khoá"
+      - "`Thread.sleep` giữa các thao tác"
+      - "`synchronized` cho mọi thao tác"
+      - "`ReentrantReadWriteLock` (hoặc `StampedLock`)"
+    answer: [D]
+    explanation: "Nhiều luồng đọc đồng thời, ghi thì độc quyền."
+  - id: ex26-44
+    topic: ai
+    level: expert
+    type: single
+    must_know: false
+    question: "Kỹ thuật \"query rewriting\" trong RAG làm gì?"
+    options:
+      - "Sửa lỗi chính tả trong tài liệu"
+      - "Nén câu trả lời"
+      - "Dùng LLM viết lại câu hỏi (mở rộng, tách ý, thêm ngữ cảnh hội thoại) trước khi truy hồi"
+      - "Dịch tài liệu sang tiếng Anh"
+    answer: [C]
+    explanation: "Ví dụ \"nó có giá bao nhiêu\" được viết lại kèm tên sản phẩm từ lượt trước."
+  - id: ex26-45
+    topic: elasticsearch
+    level: basic
+    type: single
+    must_know: false
+    question: "Cluster health màu `green` nghĩa là gì?"
+    options:
+      - "Một số replica chưa phân bổ"
+      - "Cluster đang tắt"
+      - "Một số primary chưa phân bổ"
+      - "Mọi primary và replica shard đều đã được phân bổ"
+    answer: [D]
+    explanation: "Yellow: thiếu replica; Red: thiếu primary."
+  - id: ex26-46
+    topic: security
+    level: basic
+    type: single
+    must_know: false
+    question: "Mã độc ransomware làm gì?"
+    options:
+      - "Mã hoá dữ liệu của nạn nhân và đòi tiền chuộc"
+      - "Sao lưu dữ liệu"
+      - "Tăng tốc máy tính"
+      - "Hiển thị quảng cáo vô hại"
+    answer: [A]
+    explanation: "Phòng chống bằng sao lưu ngoại tuyến, vá lỗi và phân quyền tối thiểu."
+  - id: ex26-47
+    topic: database
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao \"N+1 query\" làm chậm hơn một truy vấn join dù mỗi truy vấn nhỏ đều nhanh?"
+    options:
+      - "Chi phí round-trip mạng và phân tích lặp lại cộng dồn theo số lượng truy vấn"
+      - "Vì cache bị xoá"
+      - "Vì database khoá bảng"
+      - "Vì join luôn nhanh hơn mọi thứ"
+    answer: [A]
+    explanation: "100 truy vấn × 2 ms là 200 ms chỉ riêng độ trễ."
+  - id: ex26-48
+    topic: design-pattern
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`Optional.map(...).orElse(...)` thể hiện ý tưởng nào gần với mẫu Null Object?"
+    options:
+      - "Tránh kiểm tra null rải rác bằng giá trị mặc định có hành vi an toàn"
+      - "Visitor"
+      - "Singleton"
+      - "Bridge"
+    answer: [A]
+    explanation: "Null Object cung cấp đối tượng \"không làm gì\" thay cho null."
+  - id: ex26-49
+    topic: database
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`json` và `jsonb` trong PostgreSQL khác nhau thế nào?"
+    options:
+      - "`jsonb` lưu dạng nhị phân đã phân tích, hỗ trợ chỉ mục và truy vấn nhanh hơn"
+      - "`json` hỗ trợ chỉ mục GIN còn `jsonb` thì không"
+      - "`jsonb` giữ nguyên khoảng trắng và thứ tự khoá"
+      - "Hai kiểu giống hệt"
+    answer: [A]
+    explanation: "`json` giữ nguyên văn bản gốc; `jsonb` loại khoá trùng."
+  - id: ex26-50
+    topic: solid-clean
+    level: basic
+    type: single
+    must_know: true
+    question: "Tại sao nên viết mã có thể kiểm thử (testable)?"
+    options:
+      - "Để tốn ít dòng mã"
+      - "Để chạy nhanh hơn trên production"
+      - "Dễ xác minh hành vi đúng và tự tin thay đổi"
+      - "Vì công cụ build yêu cầu"
+    answer: [C]
+    explanation: "Phụ thuộc tiêm qua constructor giúp thay bằng mock."

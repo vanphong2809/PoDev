@@ -1,0 +1,654 @@
+id: exam-47
+title: "Đề thi tổng hợp số 47"
+description: "50 câu trắc nghiệm trộn nhiều chủ đề, gồm 5 câu chọn nhiều đáp án và 5 câu kiến thức nền tảng bắt buộc."
+questions:
+  - id: ex47-01
+    topic: elasticsearch
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các lý do khiến tìm kiếm chậm."
+    options:
+      - "Quá nhiều shard nhỏ"
+      - "Dùng Bulk API khi ghi"
+      - "Dùng `filter` cho điều kiện lọc"
+      - "Truy vấn wildcard hoặc regex tốn kém"
+    answer: [A, D]
+    explanation: "Dùng Profile API để phân tích truy vấn chậm."
+  - id: ex47-02
+    topic: system-design
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao microservice nên có \"contract test\" giữa bên cung cấp và bên tiêu thụ API?"
+    options:
+      - "Không cần"
+      - "Để thay unit test"
+      - "Phát hiện thay đổi phá vỡ hợp đồng trước khi triển khai"
+      - "Để tăng tốc mạng"
+    answer: [C]
+    explanation: "Ví dụ Pact, Spring Cloud Contract."
+  - id: ex47-03
+    topic: solid-clean
+    level: intermediate
+    type: single
+    must_know: false
+    question: "\"Lazy class\" là code smell gì?"
+    options:
+      - "Lớp không có test"
+      - "Lớp có lazy loading"
+      - "Lớp tải chậm"
+      - "Lớp làm quá ít việc để đáng tồn tại riêng"
+    answer: [D]
+    explanation: "Gộp vào lớp khác khi không mang giá trị."
+  - id: ex47-04
+    topic: system-design
+    level: basic
+    type: single
+    must_know: false
+    question: "Vì sao cần sao lưu dữ liệu định kỳ cho hệ thống?"
+    options:
+      - "Không cần"
+      - "Để hệ thống nhanh"
+      - "Khôi phục khi mất dữ liệu do lỗi, xoá nhầm, tấn công"
+      - "Để giảm chi phí"
+    answer: [C]
+    explanation: "Kiểm tra khôi phục định kỳ."
+  - id: ex47-05
+    topic: devops
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao \"dark launch\" hữu ích?"
+    options:
+      - "Để tắt giám sát"
+      - "Chạy mã mới trên traffic thật nhưng ẩn kết quả với người dùng để kiểm tra tải và lỗi"
+      - "Để phát hành không ai biết mãi mãi"
+      - "Để bỏ test"
+    answer: [B]
+    explanation: "Thường kết hợp feature flag."
+  - id: ex47-06
+    topic: database
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`INTERSECT` trả về gì?"
+    options:
+      - "Các dòng xuất hiện trong cả hai kết quả truy vấn"
+      - "Dòng chỉ có ở truy vấn đầu"
+      - "Mọi dòng của hai truy vấn"
+      - "Tích Descartes"
+    answer: [A]
+    explanation: "`EXCEPT` trả dòng có ở truy vấn đầu mà không có ở truy vấn sau."
+  - id: ex47-07
+    topic: design-pattern
+    level: basic
+    type: single
+    must_know: false
+    question: "Mẫu Mediator dùng để làm gì?"
+    options:
+      - "Tạo đối tượng"
+      - "Gom giao tiếp giữa nhiều đối tượng qua một trung gian, giảm phụ thuộc chéo"
+      - "Lưu trạng thái"
+      - "Sao chép đối tượng"
+    answer: [B]
+    explanation: "Ví dụ phòng chat điều phối tin nhắn giữa người dùng."
+  - id: ex47-08
+    topic: elasticsearch
+    level: basic
+    type: single
+    must_know: false
+    question: "`GET /my-index/_doc/1` làm gì?"
+    options:
+      - "Tìm kiếm toàn văn"
+      - "Tạo index"
+      - "Xoá document"
+      - "Lấy document có id 1"
+    answer: [D]
+    explanation: "Đọc theo id là real-time, không cần refresh."
+  - id: ex47-09
+    topic: ai
+    level: basic
+    type: single
+    must_know: false
+    question: "Vì sao chatbot nên thông báo cho người dùng rằng họ đang nói chuyện với AI?"
+    options:
+      - "Minh bạch, người dùng hiểu giới hạn và có thể yêu cầu hỗ trợ người thật"
+      - "Vì AI không trả lời được"
+      - "Để tăng tốc"
+      - "Không cần"
+    answer: [A]
+    explanation: "Nhiều quy định yêu cầu minh bạch."
+  - id: ex47-10
+    topic: solid-clean
+    level: basic
+    type: single
+    must_know: true
+    question: "Open/Closed Principle khuyên gì?"
+    options:
+      - "Mọi lớp phải public"
+      - "Mở rộng hành vi bằng mã mới thay vì sửa mã đã ổn định"
+      - "Đóng mọi interface"
+      - "Không bao giờ sửa lỗi"
+    answer: [B]
+    explanation: "Dùng đa hình và điểm mở rộng."
+  - id: ex47-11
+    topic: java
+    level: advanced
+    type: single
+    must_know: false
+    question: "`Collectors.toMap` ném ngoại lệ khi nào?"
+    options:
+      - "Không bao giờ"
+      - "Khi có hai phần tử cùng khoá mà không truyền hàm gộp (merge function)"
+      - "Khi danh sách rỗng"
+      - "Khi giá trị null luôn luôn"
+    answer: [B]
+    explanation: "Truyền `(a, b) -> a` để giữ giá trị đầu."
+  - id: ex47-12
+    topic: kafka
+    level: basic
+    type: single
+    must_know: false
+    question: "`replication.factor` có thể lớn hơn số broker không?"
+    options:
+      - "Có nếu một partition"
+      - "Có nếu dùng nén"
+      - "Có, tuỳ ý"
+      - "Không, mỗi replica phải nằm trên broker khác nhau"
+    answer: [D]
+    explanation: "Tạo topic sẽ lỗi nếu không đủ broker."
+  - id: ex47-13
+    topic: spring
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao `@Transactional` trên phương thức đọc nhiều bảng vẫn hữu ích dù chỉ đọc?"
+    options:
+      - "Để ghi nhanh hơn"
+      - "Đảm bảo đọc trong cùng snapshot nhất quán và giữ persistence context cho lazy loading"
+      - "Không hữu ích"
+      - "Vì đọc cần khoá"
+    answer: [B]
+    explanation: "Đặt `readOnly = true` để tối ưu."
+  - id: ex47-14
+    topic: spring
+    level: basic
+    type: single
+    must_know: true
+    question: "`application.yml` trong Spring Boot thường đặt ở đâu?"
+    options:
+      - "`src/main/resources`"
+      - "`src/test/java`"
+      - "Trong file JAR thư viện"
+      - "Thư mục gốc hệ điều hành"
+    answer: [A]
+    explanation: "Có thể ghi đè bằng file bên ngoài hoặc biến môi trường."
+  - id: ex47-15
+    topic: spring
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao Spring Boot 3 yêu cầu Jakarta EE thay vì javax?"
+    options:
+      - "Vì javax chậm"
+      - "Không có thay đổi"
+      - "Spring 6 nền tảng Jakarta EE 9+, các package đổi từ `javax.*` sang `jakarta.*`"
+      - "Vì giấy phép Java"
+    answer: [C]
+    explanation: "Nâng cấp cần đổi import và thư viện tương thích."
+  - id: ex47-16
+    topic: design-pattern
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao \"Health Endpoint Monitoring\" là mẫu quan trọng trên đám mây?"
+    options:
+      - "Cho nền tảng và load balancer biết instance khoẻ hay không để định tuyến và khởi động lại"
+      - "Để mã hoá"
+      - "Không quan trọng"
+      - "Để tăng tốc"
+    answer: [A]
+    explanation: "Tách liveness và readiness."
+  - id: ex47-17
+    topic: kafka
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các lý do consumer nhận message trùng."
+    options:
+      - "Producer bật nén"
+      - "Topic có replication factor 3"
+      - "Rebalance trước khi commit offset"
+      - "Consumer chết sau khi xử lý nhưng trước khi commit"
+    answer: [C, D]
+    explanation: "Thiết kế xử lý idempotent."
+  - id: ex47-18
+    topic: devops
+    level: basic
+    type: single
+    must_know: true
+    question: "`git push` làm gì?"
+    options:
+      - "Xoá nhánh"
+      - "Tạo commit mới"
+      - "Đẩy commit cục bộ lên repository từ xa"
+      - "Tải commit về"
+    answer: [C]
+    explanation: "Bị từ chối nếu nhánh từ xa có commit mới chưa tải về."
+  - id: ex47-19
+    topic: redis
+    level: basic
+    type: single
+    must_know: false
+    question: "`ZSCORE leaderboard player1` trả về gì?"
+    options:
+      - "Điểm của `player1` trong sorted set"
+      - "TTL"
+      - "Số phần tử"
+      - "Thứ hạng"
+    answer: [A]
+    explanation: "`ZRANK`/`ZREVRANK` trả thứ hạng."
+  - id: ex47-20
+    topic: database
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao \"write skew\" không bị chặn bởi REPEATABLE READ (snapshot isolation)?"
+    options:
+      - "Vì REPEATABLE READ khoá mọi thứ"
+      - "Vì snapshot không đọc được"
+      - "Hai giao dịch đọc cùng điều kiện rồi ghi dòng khác nhau, không xung đột ghi trực tiếp nhưng phá ràng buộc chung"
+      - "Luôn bị chặn"
+    answer: [C]
+    explanation: "Cần SERIALIZABLE hoặc khoá tường minh."
+  - id: ex47-21
+    topic: database
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên đặt giá trị mặc định `DEFAULT now()` cho cột `created_at`?"
+    options:
+      - "Để cột không thể đọc"
+      - "Để tăng chỉ mục"
+      - "Database tự điền thời điểm tạo, không phụ thuộc ứng dụng nhớ gán"
+      - "Không cần"
+    answer: [C]
+    explanation: "Đồng nhất thời gian theo database."
+  - id: ex47-22
+    topic: solid-clean
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao \"use case\" nên được đặt tên theo hành động nghiệp vụ như `PlaceOrder` thay vì `OrderService`?"
+    options:
+      - "Vì Spring bắt buộc"
+      - "Để tên dài hơn"
+      - "Thể hiện rõ hệ thống làm gì, mỗi use case một trách nhiệm"
+      - "Không khác"
+    answer: [C]
+    explanation: "Tránh service khổng lồ chứa mọi thứ."
+  - id: ex47-23
+    topic: ai
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên phân quyền tài liệu theo người dùng ngay trong truy vấn vector store (metadata filter)?"
+    options:
+      - "Để giảm chiều"
+      - "Không cần"
+      - "Vector store không lọc được"
+      - "Lọc sau khi truy hồi có thể làm mất kết quả hợp lệ và vẫn rủi ro lộ dữ liệu"
+    answer: [D]
+    explanation: "Lọc trước bảo đảm chỉ tài liệu được phép được xét."
+  - id: ex47-24
+    topic: elasticsearch
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên dùng \"rollover\" cho index log theo kích thước thay vì theo ngày cố định?"
+    options:
+      - "Vì theo ngày bị cấm"
+      - "Không khác"
+      - "Shard có kích thước đồng đều dù lưu lượng ngày khác nhau"
+      - "Để có nhiều index hơn"
+    answer: [C]
+    explanation: "Rollover khi đạt dung lượng hoặc tuổi."
+  - id: ex47-25
+    topic: spring
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên dùng DTO cho request thay vì nhận trực tiếp entity?"
+    options:
+      - "Tránh mass assignment và tách hợp đồng API khỏi mô hình lưu trữ"
+      - "Để có nhiều lớp"
+      - "Vì Spring bắt buộc"
+      - "Entity không nhận JSON được"
+    answer: [A]
+    explanation: "Chỉ cho phép trường người dùng được sửa."
+  - id: ex47-26
+    topic: database
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao \"multi-tenant\" dùng chung bảng với cột `tenant_id` cần chính sách bảo vệ thêm?"
+    options:
+      - "Vì bảng sẽ quá nhỏ"
+      - "Vì cột không đánh chỉ mục được"
+      - "Không cần"
+      - "Quên lọc `tenant_id` ở một truy vấn là lộ dữ liệu tenant khác"
+    answer: [D]
+    explanation: "Row-Level Security của PostgreSQL ép lọc ở database."
+  - id: ex47-27
+    topic: system-design
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao hệ thống đặt chỗ thường dùng \"giữ chỗ tạm thời có hạn\" trước khi thanh toán?"
+    options:
+      - "Để giảm số đơn"
+      - "Không cần"
+      - "Tránh bán trùng mà không khoá tài nguyên vĩnh viễn khi người dùng bỏ dở"
+      - "Để tăng giá"
+    answer: [C]
+    explanation: "Hết hạn tự giải phóng chỗ."
+  - id: ex47-28
+    topic: database
+    level: basic
+    type: single
+    must_know: true
+    question: "Lệnh `UPDATE` thiếu `WHERE` sẽ làm gì?"
+    options:
+      - "Không cập nhật gì"
+      - "Chỉ cập nhật dòng đầu"
+      - "Báo lỗi cú pháp"
+      - "Cập nhật mọi dòng trong bảng"
+    answer: [D]
+    explanation: "Luôn kiểm tra điều kiện trước khi chạy."
+  - id: ex47-29
+    topic: security
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các nguyên tắc khi thiết kế phân quyền ứng dụng."
+    options:
+      - "Ẩn nút là đủ bảo vệ"
+      - "Cho mọi người dùng quyền quản trị lúc đầu"
+      - "Kiểm tra quyền ở server cho mọi thao tác"
+      - "Mặc định từ chối (deny by default)"
+    answer: [C, D]
+    explanation: "Ghi audit cho thao tác nhạy cảm."
+  - id: ex47-30
+    topic: aws
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên dùng KMS customer managed key thay key do AWS quản lý cho dữ liệu nhạy cảm?"
+    options:
+      - "Nhanh hơn"
+      - "Rẻ hơn"
+      - "Bắt buộc với S3"
+      - "Kiểm soát chính sách khoá, xoay vòng, audit và có thể vô hiệu hoá khoá"
+    answer: [D]
+    explanation: "Key policy quyết định ai dùng được khoá."
+  - id: ex47-31
+    topic: devops
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên bảo vệ nhánh `main` (branch protection)?"
+    options:
+      - "Không cần"
+      - "Để không ai dùng được"
+      - "Vì Git bắt buộc"
+      - "Bắt buộc review và CI xanh trước khi merge, chặn push trực tiếp"
+    answer: [D]
+    explanation: "Giảm lỗi đưa vào nhánh chính."
+  - id: ex47-32
+    topic: ai
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao nên giới hạn \"fan-out\" khi agent điều phối tạo nhiều agent con song song?"
+    options:
+      - "Không cần"
+      - "Kiểm soát chi phí, rate limit nhà cung cấp và độ phức tạp tổng hợp"
+      - "Để giảm chất lượng"
+      - "Agent con không chạy song song được"
+    answer: [B]
+    explanation: "Đặt số agent tối đa và ngân sách mỗi agent."
+  - id: ex47-33
+    topic: security
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao log bảo mật nên có thời gian đồng bộ (NTP) giữa các máy?"
+    options:
+      - "Để log nhỏ"
+      - "Sắp xếp và đối chiếu sự kiện chính xác khi điều tra sự cố trên nhiều hệ thống"
+      - "Không cần"
+      - "Vì NTP mã hoá log"
+    answer: [B]
+    explanation: "Lệch giờ làm sai dòng thời gian tấn công."
+  - id: ex47-34
+    topic: design-pattern
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Lớp `ReportExporter` có các lớp con `PdfExporter`, `ExcelExporter` cài bước định dạng riêng, lớp cha cố định quy trình. Mẫu nào?"
+    options:
+      - "Adapter"
+      - "Template Method"
+      - "Singleton"
+      - "Flyweight"
+    answer: [B]
+    explanation: "Kế thừa giữ khung, lớp con cài chi tiết."
+  - id: ex47-35
+    topic: java
+    level: basic
+    type: single
+    must_know: true
+    question: "Đối tượng (object) trong Java là gì?"
+    options:
+      - "Một biến nguyên thuỷ"
+      - "Một package"
+      - "Một file `.java`"
+      - "Một thể hiện cụ thể của lớp, có trạng thái và hành vi"
+    answer: [D]
+    explanation: "Lớp là bản thiết kế; đối tượng là thực thể tạo từ lớp."
+  - id: ex47-36
+    topic: spring
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`@Primary` giải quyết vấn đề gì?"
+    options:
+      - "Chọn bean mặc định khi có nhiều bean cùng kiểu"
+      - "Bật giao dịch"
+      - "Tạo bean đầu tiên khi khởi động"
+      - "Đặt bean làm singleton"
+    answer: [A]
+    explanation: "`@Qualifier` chỉ định bean cụ thể tại điểm tiêm."
+  - id: ex47-37
+    topic: java
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`list.forEach(System.out::println)` dùng cú pháp gì?"
+    options:
+      - "Annotation"
+      - "Generic wildcard"
+      - "Method reference"
+      - "Anonymous class"
+    answer: [C]
+    explanation: "Tương đương lambda `x -> System.out.println(x)`."
+  - id: ex47-38
+    topic: redis
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao Redis \"keyspace notifications\" không phù hợp làm hàng đợi sự kiện đáng tin cậy?"
+    options:
+      - "Thông báo qua Pub/Sub, mất nếu không có subscriber và không lưu"
+      - "Không tồn tại tính năng này"
+      - "Quá chậm"
+      - "Luôn đáng tin cậy"
+    answer: [A]
+    explanation: "Thông báo hết hạn còn có thể trễ do xoá lười."
+  - id: ex47-39
+    topic: java
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao `char[]` thường được khuyên dùng hơn `String` để giữ mật khẩu tạm thời?"
+    options:
+      - "`char[]` mã hoá tự động"
+      - "Không khác"
+      - "`String` không chứa ký tự đặc biệt"
+      - "Có thể xoá nội dung mảng sau khi dùng; `String` bất biến nằm trong bộ nhớ tới khi GC"
+    answer: [D]
+    explanation: "Giảm thời gian bí mật tồn tại trong bộ nhớ."
+  - id: ex47-40
+    topic: redis
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên đặt namespace khoá theo dịch vụ khi nhiều dịch vụ dùng chung Redis?"
+    options:
+      - "Tránh đụng khoá và dễ phân quyền, giám sát theo dịch vụ"
+      - "Để nhanh hơn"
+      - "Không cần"
+      - "Vì Redis bắt buộc"
+    answer: [A]
+    explanation: "Tốt hơn nữa là tách instance cho dịch vụ quan trọng."
+  - id: ex47-41
+    topic: redis
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các nguyên nhân khiến hit ratio của cache thấp."
+    options:
+      - "Dữ liệu được đọc lặp lại nhiều"
+      - "Khoá cache sinh không ổn định (chứa tham số ngẫu nhiên)"
+      - "Bộ nhớ đủ lớn"
+      - "TTL quá ngắn"
+    answer: [B, D]
+    explanation: "Còn do eviction vì thiếu bộ nhớ."
+  - id: ex47-42
+    topic: ai
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các thông tin nên có trong một mục eval (test case) cho RAG."
+    options:
+      - "Mật khẩu người dùng"
+      - "Câu trả lời mong đợi hoặc tài liệu liên quan cần truy hồi"
+      - "Câu hỏi đầu vào"
+      - "Khoá API"
+    answer: [B, C]
+    explanation: "Có thể thêm nhãn độ khó, loại câu hỏi."
+  - id: ex47-43
+    topic: system-design
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Thiết kế tính năng \"tải lên avatar\" cần giới hạn gì?"
+    options:
+      - "Không cần giới hạn"
+      - "Chỉ giới hạn màu ảnh"
+      - "Chỉ giới hạn tên file"
+      - "Kích thước file, định dạng cho phép và tốc độ tải lên mỗi người dùng"
+    answer: [D]
+    explanation: "Xử lý lại ảnh để loại metadata và mã độc."
+  - id: ex47-44
+    topic: kafka
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao \"outbox table\" cần dọn dẹp định kỳ?"
+    options:
+      - "Bảng phình to theo mọi sự kiện, làm chậm truy vấn và tốn dung lượng"
+      - "Để tăng partition"
+      - "Outbox tự xoá"
+      - "Không cần"
+    answer: [A]
+    explanation: "Xoá bản ghi đã phát sau một thời gian."
+  - id: ex47-45
+    topic: aws
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên đặt instance ứng dụng trong nhiều subnet ở các AZ khác nhau?"
+    options:
+      - "Để rẻ hơn"
+      - "Không cần"
+      - "Vì subnet chỉ chứa một máy"
+      - "Chịu lỗi một AZ mà ứng dụng vẫn chạy"
+    answer: [D]
+    explanation: "Auto Scaling Group trải đều qua các AZ."
+  - id: ex47-46
+    topic: security
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao cần giới hạn số lần gửi lại OTP?"
+    options:
+      - "Không cần"
+      - "OTP không gửi lại được"
+      - "Tránh lạm dụng chi phí SMS và tấn công làm phiền người dùng"
+      - "Để OTP mạnh hơn"
+    answer: [C]
+    explanation: "Kết hợp giới hạn số lần nhập sai."
+  - id: ex47-47
+    topic: aws
+    level: basic
+    type: single
+    must_know: false
+    question: "AWS Elastic Beanstalk là gì?"
+    options:
+      - "Kho dữ liệu"
+      - "Dịch vụ triển khai ứng dụng web tự quản lý hạ tầng bên dưới (EC2, ALB, Auto Scaling)"
+      - "Dịch vụ DNS"
+      - "Hàng đợi"
+    answer: [B]
+    explanation: "Bạn tải mã lên, Beanstalk lo phần còn lại."
+  - id: ex47-48
+    topic: security
+    level: basic
+    type: single
+    must_know: false
+    question: "Vì sao nên khoá thiết bị di động bằng mã PIN hoặc sinh trắc học?"
+    options:
+      - "Không cần"
+      - "Để pin lâu hơn"
+      - "Để tăng tốc"
+      - "Bảo vệ dữ liệu khi thiết bị bị mất hoặc đánh cắp"
+    answer: [D]
+    explanation: "Kết hợp mã hoá thiết bị và xoá từ xa."
+  - id: ex47-49
+    topic: java
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao `Stream.toList()` (Java 16) khác `collect(Collectors.toList())`?"
+    options:
+      - "`toList()` trả danh sách không sửa được; `Collectors.toList()` không cam kết (thực tế là ArrayList)"
+      - "Hai cách giống hệt"
+      - "`toList()` không cho null"
+      - "`toList()` chậm hơn nhiều"
+    answer: [A]
+    explanation: "Chọn theo nhu cầu sửa danh sách sau đó."
+  - id: ex47-50
+    topic: kafka
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao consumer dùng `seek` để bỏ qua message lỗi cần ghi lại vị trí đó?"
+    options:
+      - "Để nhanh hơn"
+      - "Để có thể điều tra và phát lại message đã bỏ qua sau"
+      - "Vì Kafka bắt buộc"
+      - "Không cần"
+    answer: [B]
+    explanation: "Ghi vào DLT hoặc log có đủ topic/partition/offset."

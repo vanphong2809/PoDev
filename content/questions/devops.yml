@@ -1,0 +1,1561 @@
+topic: devops
+questions:
+  - id: q-devops-01
+    title: "DevOps là gì? Các chỉ số DORA đo điều gì?"
+    subtopic: "Nền tảng"
+    level: basic
+    frequent: true
+    tags: [devops, dora, culture, delivery]
+    estimatedSeconds: 180
+    article: art-devops-fundamentals
+    short: |
+      **DevOps** là văn hoá và tập thực hành giúp đội phát triển và vận hành cùng chịu trách nhiệm đưa thay đổi lên production **nhanh và an toàn**: CI, CD, hạ tầng bằng code, observability, phản hồi nhanh. **DORA** đo hiệu quả bằng bốn chỉ số: **tần suất deploy**, **lead time** từ commit tới production, **tỉ lệ thay đổi gây lỗi**, **thời gian khôi phục** khi có sự cố.
+    detail: |
+      **DevOps không phải một chức danh hay một công cụ.** Nó thay mô hình "dev viết xong ném qua tường cho ops" bằng một đội sở hữu service từ code tới production ("you build it, you run it"), với các thực hành:
+
+      - **CI**: tích hợp nhỏ và thường xuyên, mỗi thay đổi được build và test tự động.
+      - **CD**: artifact đi qua các môi trường bằng pipeline, deploy là việc thường ngày.
+      - **Hạ tầng bằng code**: môi trường tái tạo được, thay đổi được review.
+      - **Observability**: log, metric, trace để biết hệ thống đang ra sao.
+      - **Học từ sự cố**: postmortem không đổ lỗi.
+
+      **Bốn chỉ số DORA:**
+
+      | Chỉ số | Đo | Nhóm |
+      |---|---|---|
+      | Deployment frequency | Bao lâu deploy production một lần | Tốc độ |
+      | Lead time for changes | Từ commit tới chạy trên production | Tốc độ |
+      | Change failure rate | Tỉ lệ deploy gây sự cố hoặc phải rollback | Ổn định |
+      | Time to restore | Thời gian khôi phục sau sự cố | Ổn định |
+
+      Điểm quan trọng: nghiên cứu DORA cho thấy tốc độ và ổn định **không đánh đổi nhau**: đội tốt nhất vừa deploy nhiều vừa ít lỗi, vì thay đổi nhỏ dễ kiểm tra và dễ quay lại. Chỉ số dùng để cải tiến của chính đội, không dùng để so sánh hay chấm điểm cá nhân.
+    code: null
+    followups:
+      - "Vì sao thay đổi nhỏ làm giảm tỉ lệ lỗi?"
+      - "Đo lead time thế nào trong pipeline của bạn?"
+      - "DevOps khác SRE thế nào?"
+    pitfalls:
+      - "Coi DevOps là đổi tên đội ops thành đội DevOps."
+      - "Dùng chỉ số DORA để xếp hạng cá nhân."
+
+  - id: q-devops-02
+    title: "12-factor app là gì? Những nguyên tắc nào quan trọng nhất khi chạy trên container?"
+    subtopic: "Nền tảng"
+    level: basic
+    frequent: false
+    tags: [twelve-factor, config, stateless, container]
+    estimatedSeconds: 180
+    article: art-devops-fundamentals
+    short: |
+      **12-factor** là bộ 12 nguyên tắc thiết kế ứng dụng dễ deploy và co giãn trên cloud. Quan trọng nhất với container: **cấu hình qua môi trường** (không cứng trong image), **process không trạng thái** (trạng thái ở database, cache), **build, release, run tách biệt** (một image cho mọi môi trường), **log ra stdout**, **khởi động nhanh, dừng sạch** (disposability).
+    detail: |
+      **Các nguyên tắc liên quan trực tiếp tới container và Kubernetes:**
+
+      - **Config**: cấu hình khác nhau giữa môi trường (URL database, mật khẩu) đọc từ biến môi trường hoặc file gắn vào, không nằm trong code hay image. Nhờ đó cùng một image chạy ở staging và production.
+      - **Build, release, run**: build tạo artifact bất biến; release = artifact + cấu hình; run là chạy release. Không sửa code trên môi trường đang chạy.
+      - **Processes không trạng thái**: không giữ phiên đăng nhập hay file tải lên trong bộ nhớ hay đĩa cục bộ của container; Pod có thể bị thay bất cứ lúc nào.
+      - **Port binding**: ứng dụng tự lắng nghe trên một cổng (Spring Boot nhúng Tomcat), không cần server ứng dụng bên ngoài.
+      - **Concurrency**: co giãn bằng thêm process (replica), không bằng máy to hơn.
+      - **Disposability**: khởi động nhanh, dừng sạch khi nhận SIGTERM; là điều kiện cho rolling update và autoscaling.
+      - **Dev/prod parity**: môi trường giống nhau về công cụ và phụ thuộc (Docker Compose, Testcontainers).
+      - **Logs**: ghi ra stdout dạng luồng sự kiện, nền tảng thu gom; không tự xoay vòng file log.
+      - **Backing services**: database, broker là tài nguyên gắn qua cấu hình, thay được mà không đổi code.
+
+      Các nguyên tắc còn lại (codebase, dependencies, admin processes) cũng hữu ích nhưng ít gây sự cố trực tiếp trên container.
+    code: null
+    followups:
+      - "Ứng dụng cần lưu file tải lên thì làm thế nào cho đúng 12-factor?"
+      - "Vì sao không nên có profile Spring chứa URL production trong image?"
+    pitfalls:
+      - "Lưu session trong bộ nhớ của một instance."
+      - "Build image riêng cho từng môi trường."
+
+  - id: q-devops-03
+    title: "CI, continuous delivery và continuous deployment khác nhau thế nào?"
+    subtopic: "Nền tảng"
+    level: basic
+    frequent: false
+    tags: [ci, continuous-delivery, continuous-deployment, pipeline]
+    estimatedSeconds: 150
+    article: art-devops-fundamentals
+    short: |
+      **CI**: mọi thay đổi được tích hợp vào nhánh chính thường xuyên, build và test tự động. **Continuous delivery**: mọi thay đổi qua CI đều ở trạng thái **sẵn sàng deploy** lên production, nhưng bước cuối do người bấm. **Continuous deployment**: bước cuối cũng tự động, thay đổi qua mọi kiểm tra là lên production không cần người duyệt.
+    detail: |
+      | | CI | Continuous delivery | Continuous deployment |
+      |---|---|---|---|
+      | Tự động build và test | Có | Có | Có |
+      | Tự động deploy staging | Thường có | Có | Có |
+      | Production | Thủ công, không thường xuyên | Một nút bấm, bất cứ lúc nào | Tự động |
+      | Điều kiện | Test tự động tốt | Pipeline tin cậy, artifact bất biến | Test, canary và rollback tự động rất tốt |
+
+      **CI** không chỉ là "có server chạy build": nghĩa là nhánh sống ngắn, merge vào nhánh chính ít nhất hằng ngày, build đỏ được sửa ngay.
+
+      **Continuous delivery** đòi hỏi build một lần và promote cùng artifact qua môi trường; quyết định deploy production là quyết định kinh doanh (thời điểm), không phải kỹ thuật.
+
+      **Continuous deployment** cần thêm: canary có phân tích tự động, feature flag để tách release khỏi deploy, rollback tự động, và văn hoá chấp nhận rằng mỗi merge là một lần lên production.
+
+      Nhiều tổ chức dừng ở continuous delivery cho service quan trọng (thanh toán) và dùng continuous deployment cho service ít rủi ro.
+    code: null
+    followups:
+      - "Feature flag giúp continuous deployment thế nào?"
+      - "Khi nào bạn chọn dừng ở continuous delivery?"
+    pitfalls:
+      - "Gọi là CI nhưng nhánh tính năng sống nhiều tuần."
+      - "Build lại artifact ở mỗi môi trường."
+
+  - id: q-devops-04
+    title: "Container khác máy ảo thế nào? Namespace và cgroup làm gì?"
+    subtopic: "Nền tảng"
+    level: basic
+    frequent: true
+    tags: [container, vm, namespace, cgroup, docker]
+    estimatedSeconds: 180
+    article: art-docker-fundamentals
+    short: |
+      **Máy ảo** ảo hoá phần cứng, mỗi VM có kernel riêng; **container** chỉ là process trên **chung kernel** của host, được cô lập bằng **namespace** (process thấy PID, mạng, filesystem, hostname riêng) và giới hạn bằng **cgroup** (CPU, bộ nhớ, I/O). Container nhẹ, khởi động trong mili giây đến giây, nhưng cô lập yếu hơn VM.
+    detail: |
+      | | Máy ảo | Container |
+      |---|---|---|
+      | Ảo hoá | Phần cứng (hypervisor) | Hệ điều hành |
+      | Kernel | Riêng mỗi VM | Dùng chung kernel host |
+      | Kích thước | GB | MB |
+      | Khởi động | Chục giây đến phút | Mili giây đến giây |
+      | Cô lập | Mạnh | Yếu hơn (lỗ hổng kernel ảnh hưởng mọi container) |
+
+      **Namespace** quyết định process **thấy gì**:
+      - `pid`: container thấy process của nó bắt đầu từ PID 1.
+      - `net`: card mạng, IP, bảng route, cổng riêng.
+      - `mnt`: cây thư mục riêng (từ image).
+      - `uts`: hostname riêng; `ipc`; `user`: ánh xạ user trong và ngoài container.
+
+      **Cgroup** quyết định process **dùng được bao nhiêu**:
+      - Bộ nhớ: vượt giới hạn thì kernel OOM kill.
+      - CPU: chia tỉ lệ (weight) và giới hạn quota mỗi chu kỳ.
+      - I/O, số PID.
+
+      Docker hay containerd chỉ là công cụ ghép namespace, cgroup và filesystem từ image (overlayfs) lại với nhau. Vì dùng chung kernel, container không chạy được kernel khác (container Linux trên macOS thực chất chạy trong một VM Linux nhỏ). Cần cô lập mạnh hơn cho code không tin cậy thì dùng VM nhẹ (Firecracker, Kata) hoặc sandbox (gVisor).
+    code: null
+    followups:
+      - "Vì sao JVM cũ không nhận đúng giới hạn bộ nhớ của container?"
+      - "Container chạy root có nguy hiểm gì?"
+      - "OverlayFS đóng vai trò gì?"
+    pitfalls:
+      - "Coi container là máy ảo nhẹ có kernel riêng."
+      - "Nghĩ container cô lập đủ để chạy code không tin cậy."
+
+  - id: q-devops-05
+    title: "Image, layer và container là gì? Viết Dockerfile thế nào để tận dụng cache?"
+    subtopic: "Nền tảng"
+    level: basic
+    frequent: false
+    tags: [docker, image, layer, dockerfile, build-cache]
+    estimatedSeconds: 180
+    article: art-docker-fundamentals
+    short: |
+      **Image** là tập **layer** chỉ đọc xếp chồng (mỗi lệnh `RUN`, `COPY` tạo một layer) cùng metadata; **container** là image cộng một layer ghi được, đang chạy. Docker cache từng layer: lệnh và đầu vào không đổi thì dùng lại. Để tận dụng cache, đặt thứ **ít thay đổi lên trước** (cài phụ thuộc), thứ hay đổi (mã nguồn) **sau cùng**.
+    detail: |
+      **Cơ chế cache:** khi build, với mỗi lệnh Docker kiểm tra đã có layer nào được tạo từ cùng layer cha và cùng lệnh chưa (với `COPY`/`ADD` còn so cả checksum file). Trúng thì dùng lại; trượt một lệnh thì **mọi lệnh sau** đều build lại.
+
+      **Thứ tự đúng cho ứng dụng Java Maven:**
+      1. Base image.
+      2. Copy riêng `pom.xml` (và wrapper), tải phụ thuộc: layer này chỉ build lại khi phụ thuộc đổi.
+      3. Copy mã nguồn, build.
+
+      **Thói quen tốt:**
+      - `.dockerignore` loại `target/`, `.git`, file IDE để context nhỏ và không làm trượt cache.
+      - Gộp `apt-get update && apt-get install ... && rm -rf /var/lib/apt/lists/*` trong một `RUN` để không có layer chứa cache gói.
+      - Multi-stage: công cụ build ở giai đoạn đầu, image chạy chỉ có JRE và artifact.
+      - Ghim phiên bản base image (tag cụ thể hoặc digest).
+      - Không đưa bí mật vào layer: xoá ở layer sau vẫn còn trong layer trước; dùng BuildKit secret mount.
+
+      Tag (`order-service:1.4`) có thể bị gán lại; **digest** (`sha256:...`) định danh bất biến nội dung image.
+    code:
+      language: dockerfile
+      text: |
+        FROM maven:3.9-eclipse-temurin-21 AS build
+        WORKDIR /src
+        COPY pom.xml .
+        RUN mvn -B dependency:go-offline        # cache phụ thuộc
+        COPY src ./src
+        RUN mvn -B package -DskipTests
+
+        FROM eclipse-temurin:21-jre
+        COPY --from=build /src/target/app.jar /app/app.jar
+        USER 10001
+        ENTRYPOINT ["java", "-jar", "/app/app.jar"]
+    followups:
+      - "Vì sao xoá file ở layer sau không làm image nhỏ đi?"
+      - "Tag và digest khác nhau thế nào?"
+    pitfalls:
+      - "`COPY . .` trước khi tải phụ thuộc làm mọi thay đổi code build lại từ đầu."
+      - "Đưa bí mật vào `ARG` hoặc `COPY`."
+
+  - id: q-devops-06
+    title: "Port mapping, volume và network trong Docker hoạt động thế nào? Docker Compose dùng khi nào?"
+    subtopic: "Nền tảng"
+    level: basic
+    frequent: false
+    tags: [docker, port, volume, network, compose]
+    estimatedSeconds: 180
+    article: art-docker-fundamentals
+    short: |
+      **Port mapping** (`-p 8080:8080`) chuyển traffic từ cổng của host vào cổng trong network namespace của container. **Volume** lưu dữ liệu ngoài layer ghi được của container nên còn lại khi container bị xoá. **Network** do người dùng tạo cho các container gọi nhau bằng tên qua DNS nội bộ. **Compose** khai báo nhiều container cùng mạng, volume trong một file, dùng cho môi trường dev và test.
+    detail: |
+      **Port:** container có network namespace riêng; ứng dụng lắng nghe `0.0.0.0:8080` bên trong. `-p 8080:8080` tạo luật NAT trên host. Ứng dụng lắng nghe `127.0.0.1` bên trong container thì không truy cập được từ ngoài, lỗi hay gặp.
+
+      **Lưu trữ:**
+      - Layer ghi được của container mất khi container bị xoá.
+      - **Named volume** do Docker quản lý, dùng cho dữ liệu database dev.
+      - **Bind mount** gắn thư mục của host, dùng để sửa code nóng khi dev.
+
+      **Network:**
+      - Mạng `bridge` mặc định không có DNS theo tên container.
+      - Mạng tự tạo (Compose tạo sẵn): container gọi nhau bằng tên service (`postgres:5432`).
+      - `localhost` trong container là chính container đó, không phải host.
+
+      **Docker Compose** dùng khi cần dựng nhiều thành phần cùng lúc ở máy dev hoặc CI: ứng dụng + PostgreSQL + Kafka + Redis, với cổng, biến môi trường, volume, thứ tự khởi động (`depends_on` với `condition: service_healthy`). Không dùng Compose làm nền tảng production nhiều máy; đó là việc của Kubernetes hoặc dịch vụ container của cloud.
+    code:
+      language: yaml
+      text: |
+        services:
+          postgres:
+            image: postgres:16
+            environment: { POSTGRES_PASSWORD: dev }
+            volumes: [ pgdata:/var/lib/postgresql/data ]
+            healthcheck: { test: ["CMD", "pg_isready"], interval: 5s }
+          order-service:
+            build: .
+            ports: [ "8080:8080" ]
+            environment:
+              SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/postgres
+            depends_on: { postgres: { condition: service_healthy } }
+        volumes: { pgdata: {} }
+    followups:
+      - "Vì sao `localhost:5432` trong container không tới được database trên host?"
+      - "Compose khác Kubernetes ở điểm nào?"
+    pitfalls:
+      - "Ứng dụng lắng nghe 127.0.0.1 trong container."
+      - "Lưu dữ liệu database trong layer của container."
+
+  - id: q-devops-07
+    title: "SIGTERM và SIGKILL khác nhau thế nào? Vì sao ứng dụng trong container không dừng sạch khi không phải PID 1?"
+    subtopic: "Nền tảng"
+    level: basic
+    frequent: true
+    tags: [linux, signal, sigterm, pid1, graceful-shutdown]
+    estimatedSeconds: 180
+    article: art-linux-network-basics
+    short: |
+      **SIGTERM** yêu cầu process dừng, process **bắt được** để dọn dẹp (làm nốt request, đóng kết nối). **SIGKILL** giết ngay, **không bắt được**. Docker và Kubernetes gửi SIGTERM tới **PID 1** của container, chờ, rồi SIGKILL. Nếu PID 1 là shell (`sh -c "java ..."`) thì shell không chuyển tiếp tín hiệu, JVM không biết phải dừng và bị SIGKILL khi hết thời gian chờ.
+    detail: |
+      | | SIGTERM (15) | SIGKILL (9) |
+      |---|---|---|
+      | Bắt được | Có | Không |
+      | Mục đích | Dừng sạch | Ép dừng |
+      | Exit code khi chết | 143 (128 + 15) | 137 (128 + 9) |
+
+      **Trình tự dừng container:** `docker stop` hoặc kubelet gửi SIGTERM tới PID 1, chờ (Docker 10 giây, Kubernetes `terminationGracePeriodSeconds` mặc định 30 giây), hết thời gian thì SIGKILL.
+
+      **Vấn đề PID 1:**
+      - Dockerfile dạng **shell form** (`ENTRYPOINT java -jar app.jar`) chạy qua `/bin/sh -c`; shell là PID 1, JVM là process con. Shell mặc định không chuyển tiếp SIGTERM cho con.
+      - PID 1 còn có hành vi đặc biệt: kernel không áp hành động mặc định "chết khi nhận tín hiệu" cho PID 1 nếu nó không tự đăng ký xử lý.
+      - Hệ quả: ứng dụng không chạy shutdown hook, request bị cắt, offset Kafka không commit, container luôn dừng sau đủ thời gian chờ với exit 137.
+
+      **Cách sửa:**
+      - Dùng **exec form**: `ENTRYPOINT ["java", "-jar", "/app/app.jar"]`, JVM là PID 1.
+      - Nếu cần script khởi động, kết thúc bằng `exec java ...` để thay thế shell.
+      - Hoặc dùng init nhỏ (`tini`, `docker run --init`) làm PID 1 chuyển tiếp tín hiệu và thu dọn process zombie.
+    code: null
+    followups:
+      - "Exit code 137 có thể do những nguyên nhân nào?"
+      - "Spring Boot làm gì khi nhận SIGTERM?"
+      - "Process zombie là gì và vì sao PID 1 cần thu dọn?"
+    pitfalls:
+      - "Dùng shell form trong ENTRYPOINT."
+      - "Script khởi động gọi `java` mà không `exec`."
+
+  - id: q-devops-08
+    title: "Một request từ client tới service đi qua những chặng nào? Debug lỗi kết nối bằng công cụ gì?"
+    subtopic: "Nền tảng"
+    level: basic
+    frequent: false
+    tags: [network, dns, tcp, tls, debugging]
+    estimatedSeconds: 210
+    article: art-linux-network-basics
+    short: |
+      Chặng: **DNS** phân giải tên thành IP, **TCP** bắt tay ba bước tới IP và cổng, **TLS** bắt tay và kiểm chứng chỉ, rồi **HTTP** gửi request. Mỗi chặng lỗi một kiểu: không phân giải được tên, `connection refused` (không ai lắng nghe), timeout (bị chặn hoặc mất gói), lỗi chứng chỉ, mã lỗi HTTP. Công cụ: `dig`, `nc`/`curl -v`, `openssl s_client`, `ss`, `tcpdump`.
+    detail: |
+      | Chặng | Lỗi thường gặp | Công cụ kiểm tra |
+      |---|---|---|
+      | DNS | `UnknownHostException`, phân giải chậm | `dig api.example.com`, xem `/etc/resolv.conf` |
+      | TCP | `connection refused` (cổng không có process), timeout (firewall, security group, route) | `nc -vz host 443`, `curl -v` |
+      | TLS | Chứng chỉ hết hạn, sai tên, thiếu CA trung gian | `openssl s_client -connect host:443 -servername host` |
+      | HTTP | 4xx, 5xx, timeout đọc | `curl -v`, log ứng dụng |
+
+      **Đọc lỗi để khoanh vùng:**
+      - **Refused** trả về ngay: tới được máy nhưng không có gì lắng nghe cổng đó (ứng dụng chết, sai cổng, lắng nghe 127.0.0.1).
+      - **Timeout kết nối**: gói tin bị bỏ trên đường (firewall, NetworkPolicy, route sai).
+      - **Timeout đọc**: kết nối được nhưng server xử lý chậm.
+
+      **Trên máy hoặc trong container:**
+      - `ss -tlnp`: process nào lắng nghe cổng nào.
+      - `ss -tan state established`: số kết nối, phát hiện rò rỉ kết nối.
+      - `tcpdump -i any port 5432`: xem gói tin thật sự đi đâu.
+      - `strace -f -e trace=network`: process đang gọi gì.
+
+      Trong Kubernetes, image distroless không có các công cụ này: dùng `kubectl debug` gắn container công cụ dùng chung namespace mạng của Pod.
+    code:
+      language: bash
+      text: |
+        dig +short api.payment-provider.com
+        nc -vz api.payment-provider.com 443
+        curl -sv --max-time 5 https://api.payment-provider.com/health -o /dev/null
+        openssl s_client -connect api.payment-provider.com:443 -servername api.payment-provider.com </dev/null | head
+    followups:
+      - "Connection refused và connection timeout khác nhau thế nào?"
+      - "Debug mạng trong Pod distroless thế nào?"
+    pitfalls:
+      - "Kết luận 'service chết' khi lỗi thực ra là DNS."
+      - "Không đặt timeout kết nối cho client HTTP."
+
+  - id: q-devops-09
+    title: "File descriptor là gì? Lỗi \"too many open files\" xử lý thế nào?"
+    subtopic: "Nền tảng"
+    level: basic
+    frequent: false
+    tags: [linux, file-descriptor, ulimit, sockets]
+    estimatedSeconds: 150
+    article: art-linux-network-basics
+    short: |
+      **File descriptor** là số nguyên process dùng để tham chiếu tài nguyên đang mở: file, **socket**, pipe. Mỗi kết nối mạng tốn một descriptor. Process bị giới hạn bởi `ulimit -n`; vượt giới hạn thì lỗi **"too many open files"**. Xử lý: tìm **rò rỉ** (kết nối, stream không đóng), rồi mới nâng giới hạn cho phù hợp với tải thật.
+    detail: |
+      **Vì sao hay gặp ở backend:** server nhận nghìn kết nối đồng thời, pool kết nối database và HTTP, file log, jar của JVM; mỗi thứ là descriptor. Giới hạn mặc định trên một số hệ thống là 1024, quá thấp cho server.
+
+      **Điều tra:**
+      1. Đếm descriptor đang mở: `ls /proc/<pid>/fd | wc -l` và xem giới hạn trong `/proc/<pid>/limits`.
+      2. Xem loại: `ls -l /proc/<pid>/fd` hoặc `lsof -p <pid>`: phần lớn là socket hay file?
+      3. Socket: `ss -tanp` theo trạng thái; nhiều `CLOSE_WAIT` nghĩa là **ứng dụng không đóng** kết nối mà phía kia đã đóng (rò rỉ trong code).
+      4. Theo dõi theo thời gian: tăng đều không giảm là rò rỉ; tăng theo tải và giảm lại là tải thật.
+
+      **Khắc phục:**
+      - Sửa rò rỉ: `try-with-resources` cho stream, đóng response body của HTTP client, dùng pool thay vì tạo kết nối mới mỗi request.
+      - Nâng giới hạn khi tải thật cần: `ulimit` trong systemd (`LimitNOFILE`), Docker `--ulimit nofile=65536:65536`; container runtime trên Kubernetes thường đã đặt giá trị cao.
+      - JVM có metric `process.files.open` và `process.files.max` qua Micrometer: cảnh báo khi vượt 80%.
+    code: null
+    followups:
+      - "CLOSE_WAIT và TIME_WAIT khác nhau thế nào?"
+      - "Vì sao tăng ulimit không phải cách sửa đầu tiên?"
+    pitfalls:
+      - "Chỉ nâng ulimit mà không tìm rò rỉ."
+      - "Không đóng response body của HTTP client."
+
+  - id: q-devops-10
+    title: "Viết Dockerfile tốt cho ứng dụng Spring Boot thế nào?"
+    subtopic: "Core"
+    level: intermediate
+    frequent: true
+    tags: [docker, spring-boot, multi-stage, layered-jar, distroless]
+    estimatedSeconds: 210
+    article: art-docker-java-images
+    short: |
+      Dùng **multi-stage**: giai đoạn build có JDK và Maven, giai đoạn chạy chỉ có **JRE** (hoặc distroless). Tách **layered jar** của Spring Boot (phụ thuộc, loader, snapshot, application) thành layer riêng để thay đổi code chỉ đổi layer nhỏ. Chạy bằng **user không root**, **exec form** để JVM nhận SIGTERM, ghim base image, quét lỗ hổng; hoặc dùng Buildpacks hay Jib.
+    detail: |
+      **Các quyết định chính:**
+
+      1. **Multi-stage**: image chạy không chứa Maven, JDK, mã nguồn: nhỏ hơn và ít bề mặt tấn công.
+      2. **Layered jar**: `java -Djarmode=tools -jar app.jar extract --layers --launcher` tách jar thành thư mục theo layer; `COPY` lần lượt từ ít đổi tới hay đổi. Một thay đổi code chỉ đẩy layer `application` vài trăm KB thay vì cả jar 80 MB.
+      3. **Base image**: JRE chính thức (`eclipse-temurin:21-jre`) hoặc distroless Java; ghim tag phiên bản cụ thể hoặc digest, cập nhật định kỳ qua PR tự động.
+      4. **User không root**: `USER 10001`; kết hợp `runAsNonRoot` của Kubernetes.
+      5. **Exec form** `ENTRYPOINT ["java", ...]` để JVM là PID 1.
+      6. **Cấu hình JVM** qua `JAVA_TOOL_OPTIONS` (ví dụ `-XX:MaxRAMPercentage=70`), không cứng trong image.
+      7. **Không bí mật** trong image; không `latest`.
+      8. **Quét** (Trivy, Grype) trong CI, chặn lỗ hổng mức cao.
+
+      **Lựa chọn khác:** Cloud Native **Buildpacks** (`mvn spring-boot:build-image`) và **Jib** tạo image tốt mà không cần Dockerfile, tự tách layer và chọn base; hợp khi muốn chuẩn hoá cho nhiều service.
+    code:
+      language: dockerfile
+      text: |
+        FROM eclipse-temurin:21-jdk AS build
+        WORKDIR /src
+        COPY mvnw pom.xml ./
+        COPY .mvn .mvn
+        RUN ./mvnw -B dependency:go-offline
+        COPY src src
+        RUN ./mvnw -B package -DskipTests \
+         && java -Djarmode=tools -jar target/app.jar extract --layers --launcher --destination /layers
+
+        FROM eclipse-temurin:21-jre
+        WORKDIR /app
+        COPY --from=build /layers/dependencies/ ./
+        COPY --from=build /layers/spring-boot-loader/ ./
+        COPY --from=build /layers/snapshot-dependencies/ ./
+        COPY --from=build /layers/application/ ./
+        USER 10001
+        ENTRYPOINT ["java", "org.springframework.boot.loader.launch.JarLauncher"]
+    followups:
+      - "Buildpacks và Dockerfile tự viết khác nhau thế nào?"
+      - "Image distroless có nhược điểm gì khi debug?"
+      - "Vì sao không đặt -Xmx cứng trong image?"
+    pitfalls:
+      - "Một stage duy nhất chứa cả JDK và Maven."
+      - "Chạy bằng root, dùng tag latest."
+
+  - id: q-devops-11
+    title: "JVM chạy trong container cần cấu hình gì? Vì sao Pod Java bị OOMKilled dù heap còn trống?"
+    subtopic: "Core"
+    level: intermediate
+    frequent: false
+    tags: [jvm, container, oomkilled, cgroup, memory]
+    estimatedSeconds: 240
+    article: art-docker-java-images
+    short: |
+      JVM hiện đại đọc **giới hạn cgroup** để tính heap và số CPU. Đặt heap theo phần trăm (`-XX:MaxRAMPercentage`, thường 60–75%) thay vì `-Xmx` cứng. **OOMKilled** xảy ra khi **tổng bộ nhớ process** (heap + metaspace + thread stack + direct buffer + code cache + GC) vượt limit: heap còn trống nhưng phần **ngoài heap** đã đẩy process quá giới hạn, và kernel giết process.
+    detail: |
+      **JVM và cgroup:** từ Java 10 (và bản vá cho 8u191) JVM nhận giới hạn của container. Mặc định `MaxRAMPercentage` là 25%: với limit 2 GiB heap tối đa chỉ 512 MB, thường quá nhỏ. Số CPU khả dụng cũng tính từ cgroup, quyết định số luồng GC và kích thước pool mặc định.
+
+      **Bộ nhớ của một process Java:**
+
+      | Vùng | Ghi chú |
+      |---|---|
+      | Heap | Giới hạn bởi Xmx hoặc MaxRAMPercentage |
+      | Metaspace | Class đã nạp; Spring nhiều class |
+      | Thread stack | Khoảng 1 MB mỗi luồng; 400 luồng là 400 MB |
+      | Direct buffer | Netty, NIO, thư viện nén, PDF |
+      | Code cache, GC, symbol | Vài chục đến vài trăm MB |
+
+      **Vì sao OOMKilled không phải OutOfMemoryError:** `OutOfMemoryError` do JVM ném khi **heap** đầy; OOMKilled do **kernel** giết khi **RSS của cả process** vượt `memory.max` của cgroup, không để lại stack trace, exit code 137.
+
+      **Cấu hình và điều tra:**
+      - `-XX:MaxRAMPercentage=70` (điều chỉnh theo đo đạc), để lại 30% cho phần ngoài heap.
+      - Đo phần ngoài heap bằng **Native Memory Tracking** (`-XX:NativeMemoryTracking=summary`, `jcmd <pid> VM.native_memory summary`).
+      - Giới hạn số luồng (pool Tomcat, executor), `-XX:MaxDirectMemorySize` nếu cần.
+      - `-XX:+ExitOnOutOfMemoryError` để Pod chết rõ ràng khi heap đầy và được khởi động lại.
+      - Theo dõi `container_memory_working_set_bytes` so với limit, không chỉ heap.
+    code:
+      language: yaml
+      text: |
+        env:
+          - name: JAVA_TOOL_OPTIONS
+            value: >-
+              -XX:MaxRAMPercentage=70
+              -XX:+ExitOnOutOfMemoryError
+              -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/dumps
+        resources:
+          requests: { memory: 2Gi, cpu: "1" }
+          limits:   { memory: 2Gi }
+    followups:
+      - "Native Memory Tracking cho bạn biết gì?"
+      - "Vì sao tăng heap có thể làm OOMKilled thường xuyên hơn?"
+      - "Số CPU JVM nhìn thấy ảnh hưởng gì tới GC?"
+    pitfalls:
+      - "Đặt -Xmx bằng đúng memory limit."
+      - "Chỉ theo dõi heap mà không theo dõi RSS."
+
+  - id: q-devops-12
+    title: "Kiến trúc Kubernetes gồm những thành phần nào? Vòng reconcile là gì?"
+    subtopic: "Core"
+    level: intermediate
+    frequent: true
+    tags: [kubernetes, control-plane, kubelet, reconcile, etcd]
+    estimatedSeconds: 210
+    article: art-kubernetes-fundamentals
+    short: |
+      **Control plane**: **API server** (cửa vào duy nhất), **etcd** (lưu trạng thái), **scheduler** (chọn node cho Pod), **controller manager** (các vòng điều khiển). **Node**: **kubelet** (chạy container theo spec Pod), **container runtime**, **kube-proxy** (định tuyến Service). **Vòng reconcile**: mỗi controller liên tục so **trạng thái mong muốn** với **trạng thái thật** và hành động để thu hẹp khoảng cách.
+    detail: |
+      **Luồng khi `kubectl apply` một Deployment:**
+      1. API server xác thực, phân quyền, admission, lưu Deployment vào etcd.
+      2. Deployment controller thấy Deployment mới, tạo ReplicaSet.
+      3. ReplicaSet controller thấy cần 3 Pod mà có 0, tạo 3 Pod (chưa có node).
+      4. Scheduler thấy Pod chưa có node, chọn node theo requests, ràng buộc, rồi ghi `nodeName`.
+      5. Kubelet trên node đó thấy Pod được giao cho mình, gọi runtime kéo image, tạo container, chạy probe, báo trạng thái về API server.
+
+      Mọi thành phần chỉ nói chuyện qua **API server** bằng cơ chế **watch**; không thành phần nào gọi trực tiếp thành phần khác.
+
+      **Mô hình khai báo và reconcile:**
+      - Người dùng khai báo **trạng thái mong muốn** (spec), không ra lệnh từng bước.
+      - Mỗi controller lặp: đọc spec, đọc status thật, nếu khác thì hành động (tạo, xoá, cập nhật), rồi lặp lại.
+      - Nhờ đó hệ thống **tự phục hồi**: Pod chết thì ReplicaSet tạo Pod mới; node chết thì Pod được tạo lại ở node khác.
+      - Hành động phải **idempotent**: chạy lại nhiều lần cho cùng kết quả.
+
+      Cùng mô hình này được mở rộng bằng **operator** (CRD + controller riêng) cho Kafka, database, chứng chỉ.
+    code: null
+    followups:
+      - "Điều gì xảy ra với Pod đang chạy nếu control plane ngừng hoạt động?"
+      - "Scheduler chọn node dựa trên gì?"
+      - "Operator là gì?"
+    pitfalls:
+      - "Nghĩ kubectl ra lệnh trực tiếp cho node."
+      - "Sửa tay tài nguyên do controller quản lý (bị ghi đè)."
+
+  - id: q-devops-13
+    title: "Pod, ReplicaSet, Deployment và Service khác nhau thế nào? Service định tuyến tới Pod ra sao?"
+    subtopic: "Core"
+    level: intermediate
+    frequent: false
+    tags: [kubernetes, pod, deployment, service, kube-proxy]
+    estimatedSeconds: 210
+    article: art-kubernetes-fundamentals
+    short: |
+      **Pod** là đơn vị chạy nhỏ nhất (một hoặc vài container chung mạng, volume), có thể chết bất cứ lúc nào. **ReplicaSet** giữ đúng số Pod giống nhau. **Deployment** quản lý ReplicaSet để cập nhật cuốn chiếu và rollback. **Service** cho tập Pod một tên DNS và IP ổn định; **EndpointSlice** liệt kê IP các Pod **Ready** khớp selector, **kube-proxy** trên mỗi node cài luật chuyển traffic từ IP Service tới một Pod.
+    detail: |
+      | Đối tượng | Vai trò | Ghi chú |
+      |---|---|---|
+      | Pod | Chạy container | IP thay đổi khi Pod được tạo lại |
+      | ReplicaSet | Đảm bảo N Pod | Hiếm khi tạo trực tiếp |
+      | Deployment | Rollout, rollback, lịch sử | Tạo ReplicaSet mới cho mỗi phiên bản template |
+      | Service | Điểm truy cập ổn định | Chọn Pod theo label |
+
+      **Liên kết bằng label và selector:** Deployment gắn label `app=order-service` cho Pod; Service có `selector: app=order-service`. Không có tham chiếu cứng nào; sai label là Service không có endpoint.
+
+      **Định tuyến:**
+      1. Client trong cluster gọi `order-service.shopnow.svc.cluster.local`; CoreDNS trả về **ClusterIP** (IP ảo).
+      2. Gói tin tới ClusterIP; luật iptables hoặc IPVS do **kube-proxy** cài trên node chọn ngẫu nhiên (hoặc theo thuật toán) một IP Pod từ EndpointSlice và DNAT tới đó.
+      3. Chỉ Pod **Ready** (readiness đạt) nằm trong EndpointSlice.
+
+      **Loại Service:** `ClusterIP` (nội bộ, mặc định), `NodePort` (mở cổng trên mọi node), `LoadBalancer` (tạo load balancer của cloud), `Headless` (không ClusterIP, DNS trả thẳng IP Pod, dùng cho StatefulSet). Traffic HTTP từ ngoài vào thường qua Ingress hoặc Gateway API.
+
+      Lưu ý: kube-proxy cân bằng theo **kết nối**, không theo request; client giữ kết nối dài (HTTP/2, gRPC) sẽ dính vào một Pod.
+    code: null
+    followups:
+      - "Vì sao gRPC qua ClusterIP hay mất cân bằng tải?"
+      - "Headless Service dùng khi nào?"
+      - "Pod không Ready thì có nhận traffic không?"
+    pitfalls:
+      - "Sai label giữa template Pod và selector Service."
+      - "Gọi thẳng IP Pod thay vì qua Service."
+
+  - id: q-devops-14
+    title: "Liveness, readiness và startup probe khác nhau thế nào? Cấu hình cho Spring Boot ra sao?"
+    subtopic: "Core"
+    level: intermediate
+    frequent: true
+    tags: [kubernetes, probes, liveness, readiness, actuator]
+    estimatedSeconds: 210
+    article: art-kubernetes-config-probes-resources
+    short: |
+      **Startup** hỏi đã khởi động xong chưa, hoãn hai probe kia tới khi đạt. **Readiness** hỏi có nhận traffic được không; lỗi thì Pod bị **gỡ khỏi Service**, không bị giết. **Liveness** hỏi process có treo không cứu được không; lỗi thì **khởi động lại** container. Liveness không được phụ thuộc bên ngoài. Spring Boot Actuator có sẵn `/actuator/health/liveness` và `/actuator/health/readiness`.
+    detail: |
+      | Probe | Lỗi thì | Nên kiểm tra |
+      |---|---|---|
+      | Startup | Hết ngân sách thì restart | Ứng dụng đã khởi động |
+      | Readiness | Gỡ khỏi EndpointSlice | Ứng dụng + phụ thuộc **bắt buộc** |
+      | Liveness | Restart container | **Chỉ** trạng thái nội tại |
+
+      **Vì sao liveness không được kiểm tra database:** database chậm làm liveness của **mọi** Pod lỗi cùng lúc, mọi Pod restart, restart không sửa được database mà còn dội thêm kết nối mới: sập toàn bộ.
+
+      **Cấu hình cho Spring Boot:**
+      - Bật nhóm probe (tự bật khi chạy trên Kubernetes): liveness gồm `livenessState`, readiness gồm `readinessState` và chỉ những phụ thuộc mà thiếu chúng service không phục vụ được gì.
+      - `readinessState` tự chuyển sang `REFUSING_TRAFFIC` khi shutdown, giúp Pod rời Service.
+      - **Startup probe** với ngân sách đủ cho lần khởi động chậm nhất (ví dụ 5 giây × 36 = 3 phút), thay cho `initialDelaySeconds` lớn.
+      - `timeoutSeconds` 2–3 giây (mặc định 1 giây quá chặt với GC pause).
+      - Liveness khoan dung hơn readiness (`failureThreshold` cao hơn).
+
+      Kiểm chứng: chặn kết nối database trên staging, Pod phải chuyển `0/1 READY` nhưng không restart.
+    code:
+      language: yaml
+      text: |
+        startupProbe:
+          httpGet: { path: /actuator/health/liveness, port: 8080 }
+          periodSeconds: 5
+          failureThreshold: 36
+        readinessProbe:
+          httpGet: { path: /actuator/health/readiness, port: 8080 }
+          periodSeconds: 5
+          timeoutSeconds: 3
+        livenessProbe:
+          httpGet: { path: /actuator/health/liveness, port: 8080 }
+          periodSeconds: 10
+          timeoutSeconds: 3
+          failureThreshold: 6
+    followups:
+      - "Khi nào đưa database vào readiness, khi nào không?"
+      - "Startup probe khác initialDelaySeconds thế nào?"
+      - "Nếu mọi Pod cùng không Ready thì sao?"
+    pitfalls:
+      - "Liveness trỏ tới /actuator/health tổng hợp."
+      - "Không có readiness, Pod nhận traffic khi chưa khởi động xong."
+
+  - id: q-devops-15
+    title: "Requests và limits là gì? QoS class ảnh hưởng gì?"
+    subtopic: "Core"
+    level: intermediate
+    frequent: false
+    tags: [kubernetes, resources, requests, limits, qos]
+    estimatedSeconds: 210
+    article: art-kubernetes-config-probes-resources
+    short: |
+      **Requests** là lượng tài nguyên đảm bảo: scheduler chỉ xếp Pod lên node còn đủ tổng requests, và requests CPU quyết định tỉ lệ chia CPU khi tranh chấp. **Limits** là giới hạn kernel cưỡng chế: vượt bộ nhớ thì **OOMKilled**, vượt CPU thì bị **throttle**. **QoS class** (Guaranteed, Burstable, BestEffort) suy ra từ requests và limits, quyết định thứ tự bị **đuổi** khi node thiếu tài nguyên.
+    detail: |
+      **Scheduler chỉ nhìn requests**, không nhìn mức dùng thật: node có tổng requests bằng allocatable là "đầy" dù CPU thật 20%. Pod không đặt requests được coi như cần 0, dẫn tới dồn quá nhiều Pod lên một node.
+
+      **Limit CPU** thành quota CFS: `500m` là 50 ms CPU mỗi chu kỳ 100 ms, tính trên **tổng các luồng**. JVM nhiều luồng tiêu hết quota sớm rồi bị dừng tới hết chu kỳ: p99 tăng vọt trong khi CPU trung bình thấp. Metric: tỉ lệ `cfs_throttled_periods / cfs_periods`.
+
+      **Limit bộ nhớ** là cứng: vượt thì kernel SIGKILL, exit 137, không có cảnh báo.
+
+      | QoS | Điều kiện | Bị đuổi |
+      |---|---|---|
+      | Guaranteed | requests = limits cho CPU và bộ nhớ ở mọi container | Sau cùng |
+      | Burstable | Có requests hoặc limits, không thoả Guaranteed | Theo mức vượt requests |
+      | BestEffort | Không đặt gì | Đầu tiên |
+
+      **Thực hành phổ biến:**
+      - Requests CPU theo p95 đo được; requests bộ nhớ **bằng** limits bộ nhớ (không bao giờ dùng vượt phần đã hứa).
+      - Cân nhắc **không đặt CPU limit** cho service nhạy độ trễ, theo dõi throttling nếu có.
+      - LimitRange đặt mặc định để không có Pod BestEffort ở production; ResourceQuota chia tài nguyên theo namespace.
+    code:
+      language: yaml
+      text: |
+        resources:
+          requests: { cpu: "1", memory: 1536Mi }
+          limits:   { memory: 1536Mi }   # không CPU limit cho service nhạy độ trễ
+    followups:
+      - "Vì sao CPU limit làm tăng độ trễ dù CPU trung bình thấp?"
+      - "Định cỡ requests thế nào?"
+      - "LimitRange và ResourceQuota khác nhau thế nào?"
+    pitfalls:
+      - "Không đặt requests, Pod thành BestEffort."
+      - "CPU limit chặt cho JVM nhiều luồng."
+
+  - id: q-devops-16
+    title: "ConfigMap và Secret dùng thế nào? Quản lý cấu hình theo môi trường ra sao?"
+    subtopic: "Core"
+    level: intermediate
+    frequent: false
+    tags: [kubernetes, configmap, secret, kustomize, configuration]
+    estimatedSeconds: 180
+    article: art-kubernetes-config-probes-resources
+    short: |
+      **ConfigMap** chứa cấu hình không nhạy cảm, **Secret** chứa bí mật (chỉ base64, **không** mã hoá). Đưa vào container qua **biến môi trường** (đọc một lần lúc khởi động) hoặc **file** qua volume (cập nhật sau một khoảng trễ, ứng dụng phải tự đọc lại). Cùng image cho mọi môi trường; khác nhau ở ConfigMap, Secret do Kustomize overlay hoặc Helm values quản lý; gắn hash cấu hình vào template để đổi cấu hình là một lần rollout.
+    detail: |
+      **Biến môi trường và file:**
+
+      | Cách | Đổi khi đang chạy | Dùng cho |
+      |---|---|---|
+      | `env`, `envFrom` | Không, cần khởi động lại Pod | Phần lớn cấu hình Spring Boot |
+      | Volume | Có, trễ dưới một phút (không với `subPath`) | Chứng chỉ, cấu hình cần đổi nóng |
+
+      **Đổi cấu hình có kiểm soát:** sửa ConfigMap không tác động tới biến môi trường của Pod đang chạy. Helm (annotation `checksum/config`) hoặc Kustomize (`configMapGenerator` sinh tên có hash) làm template Pod đổi theo nội dung cấu hình, Deployment rollout cuốn chiếu, có rollback.
+
+      **Secret an toàn hơn:**
+      - Bật mã hoá etcd at-rest bằng KMS.
+      - RBAC chặt trên `secrets`.
+      - Nguồn sự thật ở secret manager, đồng bộ bằng External Secrets; không commit Secret YAML vào Git.
+
+      **Theo môi trường:** giá trị khác nhau giữa môi trường đặt ở overlay; giá trị giống nhau đặt trong `application.yml` của image; không có `application-prod.yml` chứa URL thật trong image. ConfigMap không bao giờ đổi thì đánh dấu `immutable: true` để giảm tải theo dõi và tránh sửa nhầm.
+    code:
+      language: yaml
+      text: |
+        # kustomization.yaml của overlay production
+        configMapGenerator:
+          - name: order-service-config
+            literals:
+              - SPRING_PROFILES_ACTIVE=prod
+              - APP_PAYMENT_TIMEOUT=5s
+        # Tên sinh ra có hash; đổi giá trị => Deployment rollout
+    followups:
+      - "Vì sao sửa ConfigMap mà ứng dụng không đổi hành vi?"
+      - "Secret base64 có an toàn không?"
+    pitfalls:
+      - "Để mật khẩu trong ConfigMap."
+      - "Chờ ConfigMap 'tự áp dụng' với biến môi trường."
+
+  - id: q-devops-17
+    title: "Thiết kế pipeline CI/CD cho microservice thế nào? GitOps là gì?"
+    subtopic: "Core"
+    level: intermediate
+    frequent: true
+    tags: [cicd, gitops, argocd, pipeline, oidc]
+    estimatedSeconds: 240
+    article: art-cicd-pipeline
+    short: |
+      Trunk-based với PR nhỏ; CI chạy kiểm tra tĩnh, unit test, build, integration test, quét lỗ hổng; trên nhánh chính **build image một lần**, tag bằng commit SHA, ký, đẩy registry; **promote cùng digest** qua staging và production. Bí mật dùng **OIDC** thay khoá cố định. **GitOps**: trạng thái mong muốn của cluster nằm trong Git, agent như Argo CD trong cluster **kéo về và đồng bộ**, tự sửa drift; rollback là `git revert`.
+    detail: |
+      **Các chặng, nhanh và rẻ trước:**
+      1. Lint, format, quét bí mật (giây).
+      2. Unit test (phút).
+      3. Build artifact và image.
+      4. Integration test với Testcontainers.
+      5. Quét image, sinh SBOM, ký image.
+      6. Deploy staging, smoke test, rồi promote production (có duyệt hoặc tự động).
+
+      **Nguyên tắc:**
+      - **Build một lần, promote nhiều lần**: build lại ở mỗi môi trường có thể cho kết quả khác.
+      - Tag bất biến (commit SHA), không `latest`.
+      - **Cache** phụ thuộc và layer Docker để CI dưới 10 phút.
+      - Test chập chờn bị cách ly, có chủ và hạn sửa.
+      - Workflow dùng chung có phiên bản cho nhiều service.
+      - **OIDC**: job xin token ngắn hạn từ cloud với điều kiện repo, nhánh, môi trường; không lưu access key.
+
+      **GitOps (pull) so với CI push:**
+
+      | | CI push (`kubectl apply`) | GitOps (Argo CD, Flux) |
+      |---|---|---|
+      | Quyền vào cluster | CI giữ | Chỉ agent trong cluster |
+      | Drift | Không phát hiện | Phát hiện và tự sửa |
+      | Lịch sử deploy | Log CI | Lịch sử Git |
+      | Rollback | Chạy lại job cũ | Revert commit |
+
+      CI chỉ cập nhật tag image trong repo cấu hình (PR tự merge cho staging, có duyệt cho production).
+    code:
+      language: yaml
+      text: |
+        # Argo CD Application
+        spec:
+          source:
+            repoURL: https://github.com/shopnow/shopnow-deploy
+            path: apps/order-service/overlays/production
+            targetRevision: main
+          syncPolicy:
+            automated: { prune: true, selfHeal: true }
+    followups:
+      - "Vì sao không build lại image cho production?"
+      - "OIDC trong CI hoạt động thế nào?"
+      - "selfHeal có rủi ro gì?"
+    pitfalls:
+      - "Lưu kubeconfig admin trong secret của CI."
+      - "Bấm chạy lại cho test chập chờn xanh."
+
+  - id: q-devops-18
+    title: "Đổi schema database khi deploy không gián đoạn thế nào (expand và contract)?"
+    subtopic: "Core"
+    level: intermediate
+    frequent: false
+    tags: [migration, expand-contract, schema, zero-downtime, database]
+    estimatedSeconds: 210
+    article: art-cicd-pipeline
+    short: |
+      Trong rolling update, **code cũ và mới chạy song song** trên cùng database, nên mọi thay đổi schema phải tương thích với cả hai. **Expand and contract** tách thay đổi phá vỡ thành nhiều release: thêm cấu trúc mới (expand), code ghi cả hai, backfill, code đọc cấu trúc mới, ngừng dùng cấu trúc cũ, cuối cùng xoá nó (contract). Mỗi bước rollback một bước đều an toàn.
+    detail: |
+      **Ví dụ đổi tên cột `customer_name` thành `full_name`:**
+      1. **Expand**: `ADD COLUMN full_name` cho phép null. Code cũ không biết cột mới, vẫn chạy.
+      2. Deploy code **ghi cả hai cột**, vẫn đọc cột cũ.
+      3. **Backfill** theo lô nhỏ: `full_name = customer_name` cho dòng cũ.
+      4. Deploy code **đọc cột mới**, vẫn ghi cả hai (rollback về bước 2 vẫn đúng).
+      5. Deploy code chỉ dùng `full_name`.
+      6. **Contract**: xoá `customer_name` ở release sau khi chắc không cần rollback.
+
+      **Chạy migration ở đâu:**
+
+      | Cách | Nhận xét |
+      |---|---|
+      | Ứng dụng tự chạy Flyway khi khởi động | Nhiều Pod tranh khoá; migration dài làm startup probe lỗi |
+      | Job trước rollout (Argo CD PreSync, Helm hook) | Chạy một lần, thành công mới rollout code |
+      | Bước riêng trong pipeline | Dễ quan sát, pipeline cần đường tới database |
+
+      **Quy tắc kèm theo:**
+      - Lint migration trong CI chặn thao tác khoá bảng lớn (index không `CONCURRENTLY`, đổi kiểu cột trên bảng lớn).
+      - Không dựa vào migration "down" khi rollback: code cũ phải chạy được với schema mới.
+      - Áp dụng tương tự cho API và định dạng sự kiện: thêm trường tuỳ chọn trước, xoá sau.
+    code:
+      language: sql
+      text: |
+        -- release 1 (expand)
+        ALTER TABLE orders ADD COLUMN full_name text;
+        -- job backfill theo lô
+        UPDATE orders SET full_name = customer_name
+         WHERE id IN (SELECT id FROM orders WHERE full_name IS NULL LIMIT 5000);
+        -- release 4 (contract), sau khi code không còn dùng cột cũ
+        ALTER TABLE orders DROP COLUMN customer_name;
+    followups:
+      - "Thêm cột NOT NULL vào bảng lớn an toàn thế nào?"
+      - "Vì sao không chạy migration down khi rollback?"
+    pitfalls:
+      - "Đổi tên cột trong cùng release với code."
+      - "Backfill một câu UPDATE khổng lồ khoá bảng."
+
+  - id: q-devops-19
+    title: "Rolling update, blue-green và canary khác nhau thế nào? Khi nào chọn cái nào?"
+    subtopic: "Core"
+    level: intermediate
+    frequent: true
+    tags: [deployment, rolling-update, blue-green, canary, argo-rollouts]
+    estimatedSeconds: 210
+    article: art-deployment-strategies
+    short: |
+      **Rolling update** thay dần Pod theo `maxSurge`, `maxUnavailable`, chỉ chuyển khi Pod mới Ready; rẻ nhưng chỉ bắt lỗi khởi động, lỗi nghiệp vụ vẫn lên 100%. **Blue-green** dựng đủ bản mới rồi chuyển traffic một lần, rollback tức thì nhưng tốn gấp đôi. **Canary** cho một phần nhỏ traffic dùng bản mới, **phân tích số liệu** rồi tăng dần hoặc tự rollback. Cả ba đòi hai phiên bản liền kề tương thích.
+    detail: |
+      | | Rolling | Blue-green | Canary |
+      |---|---|---|---|
+      | Phạm vi lỗi | Tăng nhanh tới 100% | 100% sau khi chuyển | Theo tỉ lệ (5%, 25%) |
+      | Rollback | Rolling ngược (phút) | Chuyển lại (giây) | Tự động khi phân tích lỗi |
+      | Tài nguyên thêm | `maxSurge` | Gấp đôi lúc chuyển | Ít |
+      | Bắt lỗi nghiệp vụ | Không | Không (chỉ quay nhanh) | Có, nếu có metric nghiệp vụ |
+
+      **Rolling update** cần readiness probe (không có thì Pod mới được coi là sẵn sàng ngay). `maxUnavailable: 0` giữ đủ năng lực; rollout kẹt không tự rollback mà dừng sau `progressDeadlineSeconds`.
+
+      **Canary** (Argo Rollouts, Flagger) cần: đủ traffic để số liệu có ý nghĩa, định tuyến theo trọng số (gateway, mesh) để tỉ lệ chính xác, metric tách theo phiên bản, chỉ số nghiệp vụ (đơn hàng thành công), không chỉ 5xx.
+
+      **Chọn:**
+      - Mặc định: rolling update.
+      - Service quan trọng (thanh toán, giá): canary có phân tích, kèm feature flag.
+      - Thay đổi hạ tầng (nâng cấp database, chuyển cụm Kafka): blue-green ở tầng hạ tầng.
+      - Hai phiên bản không thể chạy cùng lúc: recreate (có gián đoạn), hiếm và nên tránh.
+    code:
+      language: yaml
+      text: |
+        strategy:
+          canary:
+            steps:
+              - setWeight: 5
+              - pause: { duration: 10m }
+              - setWeight: 25
+              - pause: { duration: 10m }
+            analysis:
+              templates: [ { templateName: success-rate } ]
+    followups:
+      - "Canary cho service ít traffic thì làm sao?"
+      - "Canary cho consumer Kafka chia theo gì?"
+      - "Vì sao rolling update không tự rollback?"
+    pitfalls:
+      - "Canary chỉ nhìn 5xx, bỏ qua lỗi nghiệp vụ trả 200."
+      - "Rolling update không có readiness probe."
+
+  - id: q-devops-20
+    title: "Feature flag dùng để làm gì? Rollback an toàn cần những điều kiện gì?"
+    subtopic: "Core"
+    level: intermediate
+    frequent: false
+    tags: [feature-flag, rollback, compatibility, release]
+    estimatedSeconds: 180
+    article: art-deployment-strategies
+    short: |
+      **Feature flag** tách **deploy** (code lên production) khỏi **release** (người dùng thấy tính năng): bật dần theo phần trăm người dùng, tắt trong vài giây không cần deploy, làm kill switch và A/B test. **Rollback an toàn** khi bản cũ đọc được mọi thứ bản mới đã ghi: schema theo expand và contract, sự kiện và cache tương thích, không migration phá huỷ trong cùng release, không tác dụng bên ngoài không bù được.
+    detail: |
+      **Loại flag:**
+      - **Release**: sống ngắn, để ra mắt tính năng; có chủ và ngày hết hạn, dọn sau khi bật 100%.
+      - **Ops (kill switch)**: tắt tính năng nặng khi quá tải.
+      - **Experiment**: A/B test.
+      - **Permission**: tính năng theo gói khách hàng.
+
+      **Quy tắc dùng flag:**
+      - Giá trị mặc định **an toàn** (tắt) khi dịch vụ flag lỗi; SDK cache cục bộ.
+      - Phân bổ ổn định theo id người dùng để một người không nhảy qua lại.
+      - Bọc **mọi** điểm vào của tính năng, kể cả consumer và job nền.
+      - Flag không dọn là nợ: mỗi flag nhân đôi đường đi cần test.
+
+      **Điều kiện rollback code an toàn:**
+      1. Dữ liệu bản mới ghi (cột, trường JSON, khoá cache) bản cũ đọc được.
+      2. Sự kiện đã gửi theo định dạng mới thì consumer cũ đọc được.
+      3. Migration của release không xoá hay đổi gì không đảo ngược.
+      4. Tác dụng bên ngoài (thanh toán, email) có cách bù trừ.
+
+      Không đạt thì **roll forward**: deploy bản vá nhanh, kết hợp script sửa dữ liệu; trong lúc chờ, tắt flag để giảm thiểu. Lỗi nằm sau flag thì tắt flag nhanh hơn rollback.
+    code:
+      language: java
+      text: |
+        var ctx = new MutableContext(order.customerId());
+        boolean installment = flags.getBooleanValue("checkout.installment", false, ctx);
+        return installment ? installmentPayment.pay(order) : cardPayment.pay(order);
+    followups:
+      - "Khi nào roll forward tốt hơn rollback?"
+      - "Quản lý vòng đời flag thế nào để không thành nợ?"
+    pitfalls:
+      - "Flag chỉ bọc giao diện, backend mới vẫn chạy."
+      - "Mặc định bật khi dịch vụ flag không phản hồi."
+
+  - id: q-devops-21
+    title: "Graceful shutdown Spring Boot trên Kubernetes: vì sao deploy vẫn gây lỗi 502 và sửa thế nào?"
+    subtopic: "Nâng cao"
+    level: advanced
+    frequent: true
+    tags: [kubernetes, graceful-shutdown, prestop, sigterm, zero-downtime]
+    estimatedSeconds: 240
+    article: art-kubernetes-zero-downtime
+    short: |
+      Khi Pod bị xoá, Kubernetes **song song** gỡ Pod khỏi EndpointSlice (lan tới kube-proxy mọi node, ingress, load balancer, mất vài giây) và gửi **SIGTERM**. SIGTERM tới trước thì ứng dụng đóng cổng trong khi vẫn có nơi gửi kết nối mới: 502. Sửa: **preStop sleep** 5–10 giây để trì hoãn SIGTERM, **graceful shutdown** của Spring Boot, JVM nhận được tín hiệu, **grace period** lớn hơn preStop cộng thời gian dừng.
+    detail: |
+      **Trình tự dừng Pod:**
+      1. API server ghi `deletionTimestamp`.
+      2. Song song: EndpointSlice controller đánh dấu Pod terminating, mọi kube-proxy và ingress cập nhật (trễ); kubelet chạy `preStop` rồi gửi SIGTERM.
+      3. Hết `terminationGracePeriodSeconds` (tính cả preStop) thì SIGKILL.
+
+      **Bốn điều kiện để không rơi request:**
+      - **preStop**: `sleep: { seconds: 10 }` (hành động có sẵn của kubelet từ 1.30, không cần binary `sleep` trong image distroless) hoặc `exec sleep`. Pod vẫn phục vụ request còn tới trong lúc đó.
+      - **Graceful shutdown**: `server.shutdown=graceful` (mặc định từ Spring Boot 3.4), `spring.lifecycle.timeout-per-shutdown-phase`; readiness chuyển sang từ chối; listener Kafka dừng poll và commit offset.
+      - **Tín hiệu tới JVM**: exec form trong Dockerfile.
+      - **Ngân sách**: grace period ≥ preStop + timeout shutdown + dự phòng, ví dụ 10 + 30 + 5 = 45 giây.
+
+      **Kết nối giữ lâu**: gỡ endpoint chỉ chặn kết nối mới; keep-alive, HTTP/2, WebSocket cần đóng có trật tự và client retry request idempotent. Load balancer trỏ thẳng tới Pod cần preStop dài hơn thời gian deregistration và dùng readiness gate.
+
+      **Kiểm chứng**: rollout dưới tải đều, tiêu chí 0 lỗi 5xx ở phía client; exit code của Pod dừng phải là 0 hoặc 143, không phải 137.
+    code:
+      language: yaml
+      text: |
+        spec:
+          terminationGracePeriodSeconds: 45
+          containers:
+            - name: order-service
+              lifecycle:
+                preStop:
+                  sleep: { seconds: 10 }
+        # application.yml
+        # server.shutdown: graceful
+        # spring.lifecycle.timeout-per-shutdown-phase: 30s
+    followups:
+      - "Vì sao preStop lỗi trên image distroless?"
+      - "Request dài 60 giây thì xử lý thế nào khi deploy?"
+      - "Consumer Kafka cần gì khi Pod dừng?"
+    pitfalls:
+      - "Grace period 30 giây với preStop 10 giây và timeout shutdown 30 giây."
+      - "Nghĩ readiness probe đủ để deploy không lỗi."
+
+  - id: q-devops-22
+    title: "PodDisruptionBudget là gì? Drain node và nâng cấp cluster không gián đoạn ra sao?"
+    subtopic: "Nâng cao"
+    level: advanced
+    frequent: false
+    tags: [kubernetes, pdb, drain, upgrade, eviction]
+    estimatedSeconds: 210
+    article: art-kubernetes-zero-downtime
+    short: |
+      **PDB** giới hạn số Pod của một nhóm bị **gián đoạn tự nguyện** cùng lúc. Drain và autoscaler đuổi Pod qua **Eviction API**; vượt ngân sách thì API server trả 429, bên gọi chờ Pod thay thế Ready rồi thử lại. PDB **không** áp cho rolling update hay node chết. Nâng cấp: control plane trước, node sau; tạo node mới, drain node cũ từng cái, theo dõi lỗi.
+    detail: |
+      **Cấu hình đúng:**
+      - `maxUnavailable: 1` (hoặc phần trăm cho service lớn); tránh `minAvailable` bằng số replica hay `maxUnavailable: 0`, drain sẽ treo vô hạn.
+      - `unhealthyPodEvictionPolicy: AlwaysAllow`: Pod đang CrashLoopBackOff không giữ ngân sách làm kẹt drain.
+      - Kết hợp **topology spread** theo node và zone: nếu mọi Pod nằm trên một node, PDB chỉ làm drain chậm lại, và node chết thì service sập.
+      - Service một replica: PDB không cứu được, cần ít nhất 2.
+
+      **Drain** = cordon (không nhận Pod mới) + đuổi lần lượt qua Eviction API; Pod bị đuổi đi qua đủ trình tự dừng (preStop, SIGTERM).
+
+      **Nâng cấp cluster:**
+      1. Quét manifest đã render tìm API bị gỡ ở phiên bản đích (kubent, pluto); nâng addon tương thích.
+      2. Staging trước.
+      3. Control plane (kubelet được cũ hơn API server vài phiên bản minor, không được mới hơn).
+      4. Node pool: thêm node mới (surge), drain node cũ từng node, chờ Pod Ready nơi khác rồi đi tiếp; dừng ngay khi tỉ lệ lỗi tăng.
+      5. Xoá node cũ.
+
+      Dịch vụ Kubernetes quản lý tự động hoá bước 4 và tôn trọng PDB, nhưng có thể ép đuổi sau thời gian chờ nếu PDB chặn mãi.
+    code:
+      language: yaml
+      text: |
+        apiVersion: policy/v1
+        kind: PodDisruptionBudget
+        metadata: { name: payment-gateway }
+        spec:
+          maxUnavailable: 1
+          unhealthyPodEvictionPolicy: AlwaysAllow
+          selector: { matchLabels: { app.kubernetes.io/name: payment-gateway } }
+    followups:
+      - "PDB có bảo vệ khi rolling update không?"
+      - "Spot instance bị thu hồi thì xử lý ra sao?"
+    pitfalls:
+      - "PDB chặn tuyệt đối làm drain treo."
+      - "Không rải Pod theo node nên drain một node mất hết Pod."
+
+  - id: q-devops-23
+    title: "HPA hoạt động thế nào? Vì sao ứng dụng JVM scale chậm hoặc dao động?"
+    subtopic: "Nâng cao"
+    level: advanced
+    frequent: true
+    tags: [kubernetes, hpa, autoscaling, jvm, warm-up]
+    estimatedSeconds: 240
+    article: art-kubernetes-autoscaling
+    short: |
+      Mỗi 15 giây HPA tính `desired = ceil(current × giá trị hiện tại / mục tiêu)`, bỏ qua nếu trong **tolerance** 10%, lấy max nếu nhiều metric, áp **behavior** (cửa sổ ổn định, chính sách tốc độ). CPU tính theo **phần trăm requests**. JVM khởi động và JIT tốn CPU, Pod mới chậm vài phút đầu: CPU trung bình tăng **do chính Pod mới**, gây scale thêm rồi giảm, và tổng độ trễ (metric, chờ node, khởi động, warm-up) lên tới vài phút.
+    detail: |
+      **Thuật toán chi tiết:**
+      - Pod chưa Ready hoặc thiếu metric được xử lý thận trọng (coi như 0% khi tính scale up).
+      - Scale down mặc định có cửa sổ ổn định 300 giây: chỉ giảm khi suốt 5 phút đều đề xuất thấp hơn; scale up mặc định không chờ.
+      - `behavior.policies` giới hạn tốc độ (ví dụ tối đa gấp đôi mỗi phút).
+
+      **Vì sao JVM khó:**
+      1. Khởi động Spring Boot và JIT ăn nhiều CPU; HPA thấy CPU tăng, thêm Pod, Pod mới lại tốn CPU: dao động.
+      2. Pod mới phục vụ chậm vài phút đầu trong khi tải đã cao.
+      3. Chuỗi độ trễ: metric (15–60 giây) + HPA + chờ node mới (1–5 phút) + kéo image + khởi động + warm-up.
+
+      **Cách xử lý:**
+      - Scale theo **request mỗi giây mỗi Pod** hoặc request đang xử lý (custom metric qua Prometheus Adapter) cùng với CPU; HPA lấy giá trị lớn hơn.
+      - **Requests đúng** (HPA theo CPU sai nếu requests sai) và không CPU limit để giai đoạn khởi động dùng CPU dư.
+      - **Warm-up trước Ready**: gọi các đường xử lý chính khi khởi động, chỉ Ready sau đó.
+      - Scale down chậm (cửa sổ 10 phút, giảm 10% mỗi 2 phút).
+      - **Overprovisioning** bằng Pod ưu tiên thấp và **scale theo lịch** trước sự kiện.
+      - Không đặt `replicas` trong manifest Git khi có HPA.
+      - Bộ nhớ JVM không phải metric scale tốt: heap không giảm khi tải giảm.
+    code:
+      language: yaml
+      text: |
+        metrics:
+          - type: Resource
+            resource: { name: cpu, target: { type: Utilization, averageUtilization: 65 } }
+          - type: Pods
+            pods:
+              metric: { name: http_server_requests_per_second }
+              target: { type: AverageValue, averageValue: "120" }
+        behavior:
+          scaleDown:
+            stabilizationWindowSeconds: 600
+            policies: [ { type: Percent, value: 10, periodSeconds: 120 } ]
+    followups:
+      - "Vì sao HPA theo bộ nhớ không scale down?"
+      - "HPA và VPA dùng cùng lúc được không?"
+      - "Overprovisioning hoạt động thế nào?"
+    pitfalls:
+      - "HPA theo CPU khi requests đặt sai."
+      - "GitOps ghi đè số replica mỗi lần đồng bộ."
+
+  - id: q-devops-24
+    title: "Scale consumer theo lag hàng đợi (KEDA) và tự thêm node (Cluster Autoscaler, Karpenter) thế nào?"
+    subtopic: "Nâng cao"
+    level: advanced
+    frequent: false
+    tags: [keda, kafka, cluster-autoscaler, karpenter, autoscaling]
+    estimatedSeconds: 240
+    article: art-kubernetes-autoscaling
+    short: |
+      **KEDA** khai báo `ScaledObject` với scaler (Kafka, SQS, cron...): lag của consumer group chia `lagThreshold` ra số replica; KEDA cấp metric cho một HPA bên dưới và có thể co về **0**. Số consumer hữu ích **không vượt số partition**. Pod không xếp được thì Pending: **Cluster Autoscaler** tăng node group định sẵn, **Karpenter** chọn loại máy phù hợp và tạo node trực tiếp, gom node khi rảnh.
+    detail: |
+      **KEDA cho Kafka:**
+      - `maxReplicaCount` bằng số partition; muốn hơn phải tăng partition (quyết định cấu trúc, ảnh hưởng thứ tự theo khoá).
+      - Mỗi lần thêm bớt Pod là một **rebalance**: dùng cooperative sticky assignor, `cooldownPeriod` đủ dài.
+      - Điểm nghẽn là database thì thêm consumer làm tệ hơn: trần theo sức chịu của database.
+      - Lag theo giây (tuổi message cũ nhất) phản ánh trải nghiệm tốt hơn số message khi chi phí xử lý không đều.
+
+      **Autoscaler node:**
+
+      | | Cluster Autoscaler | Karpenter |
+      |---|---|---|
+      | Mô hình | Tăng giảm node group định sẵn | Tạo node theo yêu cầu của Pod pending |
+      | Chọn máy | Loại máy của node group | Chọn từ danh sách cho phép |
+      | Thu node | Node dưới ngưỡng dùng (theo requests) đủ lâu | Consolidation liên tục |
+      | Tốc độ | Vài phút | Thường nhanh hơn |
+
+      Cả hai tôn trọng PDB khi thu node; ứng dụng phải dừng sạch vì Pod bị di chuyển thường xuyên hơn. Đặt **trần** (`limits` của NodePool, kích thước tối đa node group) để lỗi requests không tạo ra hàng chục máy.
+
+      **Chuỗi khi lag tăng**: KEDA tăng replica, một phần Pod Pending, autoscaler tạo node (khoảng 1–3 phút), Pod khởi động, tham gia group, rebalance, lag giảm, cooldown, giảm Pod, node rảnh bị gom. Đợt tăng nhanh cần **overprovisioning** để Pod đầu tiên không chờ node.
+    code:
+      language: yaml
+      text: |
+        apiVersion: keda.sh/v1alpha1
+        kind: ScaledObject
+        metadata: { name: inventory-consumer }
+        spec:
+          scaleTargetRef: { name: inventory-consumer }
+          minReplicaCount: 2
+          maxReplicaCount: 12            # bằng số partition
+          cooldownPeriod: 300
+          triggers:
+            - type: kafka
+              metadata:
+                bootstrapServers: kafka:9092
+                consumerGroup: inventory-service
+                topic: stock-events
+                lagThreshold: "2000"
+    followups:
+      - "Vì sao consumer thứ 13 của topic 12 partition ngồi không?"
+      - "Scale về 0 có phù hợp với service HTTP không?"
+      - "Pod Pending mãi dù có autoscaler thì kiểm tra gì?"
+    pitfalls:
+      - "maxReplicaCount lớn hơn số partition."
+      - "Không đặt trần cho autoscaler node."
+
+  - id: q-devops-25
+    title: "Terraform state, plan, apply hoạt động thế nào? Xử lý drift ra sao?"
+    subtopic: "Nâng cao"
+    level: advanced
+    frequent: true
+    tags: [terraform, iac, state, drift, plan]
+    estimatedSeconds: 240
+    article: art-infrastructure-as-code
+    short: |
+      **State** ánh xạ resource trong code với đối tượng thật, giúp Terraform biết cái gì cần sửa hay xoá; nó chứa dữ liệu nhạy cảm nên lưu ở **backend từ xa** có mã hoá, versioning và **khoá**. **Plan** refresh trạng thái thật, so với code theo đồ thị phụ thuộc, phân loại tạo, sửa, xoá, **thay thế**; **apply** thực hiện đúng plan đã lưu. **Drift** là hạ tầng bị sửa ngoài Terraform: phát hiện bằng plan định kỳ, xử lý bằng hoàn tác hoặc đưa vào code.
+    detail: |
+      **Ba bên:** code (đích), state (những gì Terraform tin đã tạo), hạ tầng thật. Sự cố lớn đến từ một bên lệch mà không ai biết.
+
+      **Plan và apply an toàn:**
+      - `plan -out=plan.bin`, review, `apply plan.bin`; state đổi trong lúc chờ thì apply từ chối, phải plan lại.
+      - Dòng `-/+` (`forces replacement`) trên resource có dữ liệu là nguy hiểm nhất: đổi một thuộc tính có thể xoá database và tạo cái mới. Chặn bằng `lifecycle { prevent_destroy = true }`, `deletion_protection` phía cloud, và chính sách (Conftest trên plan JSON).
+      - Ghim phiên bản Terraform, provider, module; commit lock file.
+
+      **Remote state:** S3 hoặc GCS có versioning, mã hoá KMS, khoá (S3 hỗ trợ khoá bằng file từ Terraform 1.10; trước đó dùng bảng DynamoDB). Chỉ pipeline được ghi. Chia state theo lớp (mạng, dữ liệu, cluster) và môi trường để plan nhanh, phạm vi lỗi nhỏ, quyền tách được.
+
+      **Drift:**
+      1. Job hằng ngày `terraform plan -detailed-exitcode` (exit 2 là có chênh lệch), cảnh báo kèm diff.
+      2. Hoàn tác bằng apply, hoặc sửa code cho khớp nếu thay đổi cần giữ; không để lâu, lần apply sau sẽ hoàn tác bất ngờ.
+      3. Thuộc tính do hệ thống khác điều khiển (số node của autoscaler) dùng `ignore_changes`.
+      4. Quyền sửa console chỉ qua break-glass có ghi log.
+
+      **Đưa resource có sẵn vào quản lý:** khối `import` (1.5+) với `-generate-config-out`; đổi địa chỉ trong code dùng `moved`; ngừng quản lý không xoá dùng `removed`.
+    code:
+      language: hcl
+      text: |
+        resource "aws_db_instance" "orders" {
+          identifier          = "orders-prod"
+          deletion_protection = true
+          lifecycle { prevent_destroy = true }
+        }
+
+        moved {
+          from = aws_db_instance.orders
+          to   = module.orders_db.aws_db_instance.this
+        }
+    followups:
+      - "Vì sao state phải được bảo vệ như bí mật?"
+      - "Workspace và thư mục riêng cho môi trường khác nhau thế nào?"
+      - "Tách một state lớn thế nào mà không tạo lại resource?"
+    pitfalls:
+      - "Đọc lướt plan, bỏ qua dòng thay thế database."
+      - "State cục bộ không khoá, hai người apply cùng lúc."
+
+  - id: q-devops-26
+    title: "Helm và Kustomize khác nhau thế nào? Quản lý manifest nhiều môi trường ra sao?"
+    subtopic: "Nâng cao"
+    level: advanced
+    frequent: false
+    tags: [helm, kustomize, manifests, gitops, environments]
+    estimatedSeconds: 180
+    article: art-infrastructure-as-code
+    short: |
+      **Helm** dùng template Go với `values`, đóng gói thành chart, có release và rollback; mạnh cho phần mềm phân phối và chart dùng chung, nhưng template khó đọc. **Kustomize** không template: **base** là YAML hợp lệ, **overlay** vá theo môi trường, sinh ConfigMap có hash; dễ đoán, diff rõ, không có logic điều kiện. Thực tế: Kustomize cho ứng dụng nội bộ, Helm cho phần mềm bên thứ ba, cả hai render qua GitOps.
+    detail: |
+      | | Helm | Kustomize |
+      |---|---|---|
+      | Cơ chế | Template + values | Base + patch |
+      | Logic | Điều kiện, vòng lặp, hàm | Không |
+      | Phân phối | Chart repository, OCI | Thư mục Git |
+      | Lịch sử | Release, `helm rollback` | Nhờ Git (GitOps) |
+      | Đọc hiểu | Khó khi template lớn | YAML thuần |
+      | Tích hợp | CLI riêng | Có sẵn trong `kubectl apply -k` |
+
+      **Nhiều môi trường:**
+      - Cùng image, khác cấu hình: số replica, tài nguyên, ConfigMap, tên miền.
+      - Kustomize: `base/` chung, `overlays/staging`, `overlays/production` đổi image tag, replicas, patch tài nguyên.
+      - Helm: `values.yaml` mặc định, `values-production.yaml` ghi đè.
+      - Khác biệt nên là cấu hình và quy mô, không phải cấu trúc (staging thiếu NetworkPolicy là chỗ sự cố không được thấy trước).
+
+      **Kiểm tra trong CI:** render mọi môi trường (`helm template`, `kustomize build`), kiểm tra schema (kubeconform), chính sách (Conftest, Kyverno CLI), quét API bị gỡ; đăng **diff manifest đã render** lên PR để người review thấy kết quả chứ không chỉ thay đổi template.
+
+      Với GitOps, Argo CD render cả hai; release Helm khi đó do Argo CD quản lý, không chạy `helm upgrade` bằng tay. Chart nội bộ dùng chung (ví dụ `java-service`) là một phần của golden path cho nhiều đội.
+    code:
+      language: yaml
+      text: |
+        # overlays/production/kustomization.yaml
+        resources: [ ../../base ]
+        images:
+          - name: ghcr.io/shopnow/order-service
+            newTag: sha-3f2a1c4
+        replicas:
+          - name: order-service
+            count: 6
+        patches:
+          - path: resources-patch.yaml
+    followups:
+      - "Khi nào nên viết chart nội bộ thay vì Kustomize?"
+      - "Vì sao cần đăng diff manifest đã render lên PR?"
+    pitfalls:
+      - "Chép tay manifest giữa môi trường."
+      - "Logic phức tạp trong template Helm không ai đọc được."
+
+  - id: q-devops-27
+    title: "Bảo mật Kubernetes gồm những lớp nào (RBAC, ServiceAccount, NetworkPolicy, Pod Security)?"
+    subtopic: "Nâng cao"
+    level: advanced
+    frequent: false
+    tags: [kubernetes, security, rbac, networkpolicy, pod-security]
+    estimatedSeconds: 240
+    article: art-kubernetes-security
+    short: |
+      Giả định một Pod bị chiếm và cắt từng hướng đi. **RBAC** quyền tối thiểu cho người, pipeline, ServiceAccount; **ServiceAccount** riêng mỗi service, tắt automount token khi không cần. **Workload identity** để Pod gọi cloud bằng thông tin ngắn hạn, chặn metadata endpoint của node. **NetworkPolicy** default-deny cả vào và ra. **Pod Security** mức restricted: không root, không leo thang, bỏ capability. Thêm chỉ chạy image đã ký, audit log.
+    detail: |
+      **API server:** xác thực (SSO cho người, token có hạn cho Pod), **RBAC** (chỉ cho phép, mặc định từ chối), **admission** (Pod Security Admission, Kyverno, ValidatingAdmissionPolicy).
+
+      **Quyền RBAC nguy hiểm:** đọc `secrets` (list trả cả nội dung), `create pods` (chạy Pod với bất kỳ ServiceAccount nào, tương đương mọi quyền namespace), `pods/exec`, `escalate`, `bind`, `impersonate`, ký tự `*`. Production: người chỉ đọc, Argo CD là danh tính duy nhất ghi; exec qua break-glass có hạn.
+
+      **Workload identity** (IRSA, EKS Pod Identity, GKE Workload Identity): token ServiceAccount do cluster ký được cloud tin qua OIDC, đổi lấy role riêng của service, hạn khoảng một giờ. Không access key trong Secret, không dùng quyền của node.
+
+      **NetworkPolicy:** Pod bị một policy chọn thì chỉ traffic khớp luật được phép. Default-deny ingress và egress, cho phép DNS, cho phép đúng luồng cần (ingress controller vào, database và Kafka ra). Cần CNI hỗ trợ (Calico, Cilium); không hỗ trợ thì policy không có tác dụng mà không báo lỗi.
+
+      **Pod Security Standards:** privileged, baseline, restricted, áp theo nhãn namespace (`enforce`, `audit`, `warn`). securityContext: `runAsNonRoot`, `allowPrivilegeEscalation: false`, `capabilities.drop: [ALL]`, `seccompProfile: RuntimeDefault`, `readOnlyRootFilesystem` (Java cần `/tmp` ghi được).
+
+      **Chuỗi cung ứng:** chỉ registry tin cậy, chỉ image ký bởi pipeline (cosign, Kyverno verifyImages). **Phát hiện:** audit log, Falco.
+    code:
+      language: yaml
+      text: |
+        apiVersion: networking.k8s.io/v1
+        kind: NetworkPolicy
+        metadata: { name: default-deny, namespace: shopnow-orders }
+        spec:
+          podSelector: {}
+          policyTypes: [Ingress, Egress]
+        # kèm policy cho phép DNS và luồng riêng của từng service
+    followups:
+      - "Vì sao quyền create pods nguy hiểm như đọc secrets?"
+      - "Pod lấy được quyền của node bằng cách nào và chặn ra sao?"
+      - "NetworkPolicy khác mTLS của service mesh thế nào?"
+    pitfalls:
+      - "Áp default-deny egress mà quên DNS."
+      - "CNI không hỗ trợ NetworkPolicy nhưng tưởng đã được bảo vệ."
+
+  - id: q-devops-28
+    title: "Quản lý bí mật trên Kubernetes thế nào cho an toàn?"
+    subtopic: "Nâng cao"
+    level: advanced
+    frequent: false
+    tags: [kubernetes, secrets, external-secrets, kms, vault]
+    estimatedSeconds: 210
+    article: art-kubernetes-security
+    short: |
+      Secret của Kubernetes chỉ là **base64** trong etcd: bật **mã hoá at-rest bằng KMS**, RBAC chặt trên `secrets`. Nguồn sự thật đặt ở **secret manager** (Vault, AWS Secrets Manager) có audit và xoay vòng; đồng bộ vào cluster bằng **External Secrets**, hoặc gắn file bằng **Secrets Store CSI**, hoặc **Sealed Secrets** nếu phải lưu trong Git. Không bí mật trong image, ConfigMap, Git dạng rõ, log.
+    detail: |
+      **Các lớp bảo vệ:**
+      1. **etcd**: mã hoá envelope bằng KMS (khoá dữ liệu mã hoá Secret, khoá KMS mã hoá khoá dữ liệu); etcd chỉ control plane truy cập.
+      2. **RBAC**: chỉ ServiceAccount cần dùng được đọc; không ai có `list secrets` rộng; cảnh báo khi danh tính lạ đọc Secret.
+      3. **Nguồn ngoài cluster**: đường dẫn theo quy ước `env/service/name`, quyền theo namespace.
+
+      | Cách phân phối | Ưu | Nhược |
+      |---|---|---|
+      | External Secrets | Ứng dụng dùng Secret như thường | Bí mật vẫn nằm trong etcd |
+      | Secrets Store CSI | Không cần Secret trong etcd | Chỉ dạng file, phụ thuộc driver |
+      | Sealed Secrets | Mã hoá trong Git | Khoá controller quan trọng, xoay vòng thủ công |
+      | Ứng dụng đọc thẳng secret manager | Bí mật động | Code phụ thuộc nhà cung cấp |
+
+      **Xoay vòng:** secret manager đổi giá trị, External Secrets cập nhật Secret theo `refreshInterval`, Deployment rollout có kiểm soát (annotation hash, Reloader); database hỗ trợ hai mật khẩu song song trong lúc chuyển.
+
+      **Truy cập cloud** không dùng bí mật: workload identity. **Bí mật lỡ lộ** (commit vào Git, in ra log): xoay vòng ngay; xoá khỏi lịch sử Git là không đủ.
+    code:
+      language: yaml
+      text: |
+        apiVersion: external-secrets.io/v1
+        kind: ExternalSecret
+        metadata: { name: order-db, namespace: shopnow-orders }
+        spec:
+          refreshInterval: 1h
+          secretStoreRef: { kind: ClusterSecretStore, name: aws-secrets-manager }
+          target: { name: order-db }
+          data:
+            - secretKey: password
+              remoteRef: { key: prod/orders/db, property: password }
+    followups:
+      - "Ứng dụng nhận mật khẩu mới sau khi xoay vòng thế nào?"
+      - "Vì sao base64 không phải mã hoá?"
+    pitfalls:
+      - "Commit Secret YAML vào Git."
+      - "Đọc bí mật qua biến môi trường rồi in toàn bộ env ra log."
+
+  - id: q-devops-29
+    title: "SLI, SLO và error budget là gì? Dùng error budget để ra quyết định thế nào?"
+    subtopic: "Nâng cao"
+    level: advanced
+    frequent: true
+    tags: [sre, sli, slo, error-budget, reliability]
+    estimatedSeconds: 210
+    article: art-sre-slo-incident
+    short: |
+      **SLI** là tỉ lệ sự kiện tốt trên sự kiện hợp lệ, đo trải nghiệm người dùng ở gần họ nhất (availability, latency dưới ngưỡng, freshness). **SLO** là mục tiêu cho SLI trong một cửa sổ (99,9% trong 28 ngày). **Error budget** = 1 − SLO, phần được phép không tốt, tiêu cho rủi ro deploy và thử nghiệm. Kèm **chính sách** cùng ký: hết ngân sách thì dừng tính năng, dồn sức cho độ tin cậy.
+    detail: |
+      **Chọn SLI:**
+      - Dạng tỉ lệ: `good / valid`.
+      - Đo ở load balancer hoặc gateway, không chỉ ở ứng dụng (502 không bao giờ tới ứng dụng); kiểm tra tổng hợp cho luồng ít traffic.
+      - Loại bỏ lỗi do client, health check, bot khỏi sự kiện hợp lệ.
+      - Theo **hành trình người dùng** (đặt hàng) hơn là từng endpoint.
+
+      **Đặt SLO:**
+      - Từ lịch sử và nhu cầu, không phải 100% (mỗi số 9 đắt gấp nhiều lần, người dùng không phân biệt được).
+      - Chặt hơn SLA để có cảnh báo trước khi vi phạm hợp đồng.
+      - Không cao hơn phụ thuộc nếu không có dự phòng.
+
+      | SLO (30 ngày) | Error budget |
+      |---|---|
+      | 99% | khoảng 7 giờ 12 phút |
+      | 99,9% | khoảng 43 phút |
+      | 99,99% | khoảng 4 phút |
+
+      **Chính sách error budget:**
+      - Còn nhiều: deploy nhanh, được thử nghiệm.
+      - Sắp hết: canary dài hơn, ưu tiên sửa vấn đề đã biết.
+      - Hết: dừng tính năng mới trừ sửa lỗi và cải tiến độ tin cậy; postmortem bắt buộc cho sự cố lớn.
+      - Luôn dư nhiều: SLO quá lỏng hoặc đội quá thận trọng.
+
+      Ý nghĩa: một con số chung thay cho tranh cãi "ra tính năng" và "đừng deploy nữa" giữa sản phẩm và vận hành.
+    code: null
+    followups:
+      - "SLO khác SLA thế nào?"
+      - "Đo SLI cho hệ thống bất đồng bộ (consumer) thế nào?"
+      - "Phụ thuộc bên ngoài tiêu error budget thì sao?"
+    pitfalls:
+      - "Đặt SLO 100%."
+      - "Có SLO nhưng không có chính sách, hết ngân sách vẫn deploy như thường."
+
+  - id: q-devops-30
+    title: "Cảnh báo theo burn rate là gì? Vì sao tốt hơn cảnh báo theo ngưỡng?"
+    subtopic: "Nâng cao"
+    level: advanced
+    frequent: false
+    tags: [sre, burn-rate, alerting, prometheus, slo]
+    estimatedSeconds: 210
+    article: art-sre-slo-incident
+    short: |
+      **Burn rate** = tỉ lệ lỗi hiện tại / tỉ lệ lỗi được phép (1 − SLO). Burn rate 1 hết ngân sách đúng cuối cửa sổ; **14,4** trong 1 giờ tiêu **2%** ngân sách 30 ngày. Ngưỡng cố định kêu với đợt lỗi ngắn vô hại và bỏ sót lỗi nhỏ kéo dài; burn rate gắn cảnh báo với hệ quả cho người dùng. Dùng **nhiều cửa sổ**: cửa sổ dài cho mức độ đáng kể, cửa sổ ngắn để cảnh báo tự tắt khi đã sửa.
+    detail: |
+      **Mẫu phổ biến cho SLO 30 ngày:**
+
+      | Mức | Cửa sổ dài | Cửa sổ ngắn | Burn rate | Ngân sách tiêu | Hành động |
+      |---|---|---|---|---|---|
+      | Nhanh | 1 giờ | 5 phút | 14,4 | 2% | Page |
+      | Vừa | 6 giờ | 30 phút | 6 | 5% | Page |
+      | Chậm | 3 ngày | 6 giờ | 1 | 10% | Ticket |
+
+      Cảnh báo kêu khi **cả hai** cửa sổ vượt ngưỡng:
+      - Chỉ cửa sổ ngắn: kêu vì mọi đợt nhiễu vài phút.
+      - Chỉ cửa sổ dài: kêu chậm, và tiếp tục kêu cả giờ sau khi đã sửa vì cửa sổ còn chứa lỗi cũ.
+      - Kết hợp: kêu nhanh khi lỗi nghiêm trọng đang diễn ra, tự tắt khi cửa sổ ngắn tụt xuống.
+
+      **So sánh với ngưỡng cố định "lỗi > 1% trong 5 phút":** đợt 3 phút lỗi 2% tiêu rất ít ngân sách nhưng vẫn page lúc 3 giờ sáng; lỗi 0,5% suốt 3 ngày tiêu hết ngân sách mà không bao giờ kêu.
+
+      **Triển khai:**
+      - Recording rule tính tỉ lệ lỗi theo từng cửa sổ; công cụ như Sloth, Pyrra sinh quy tắc từ khai báo SLO.
+      - Mỗi cảnh báo page có runbook và dashboard.
+      - Luồng ít traffic: thêm điều kiện số request tối thiểu hoặc dùng kiểm tra tổng hợp.
+      - Cảnh báo nguyên nhân (CPU, bộ nhớ) chuyển thành dashboard hoặc ticket; chỉ giữ cảnh báo dự báo cạn tài nguyên chắc chắn.
+    code:
+      language: yaml
+      text: |
+        - alert: CheckoutErrorBudgetBurnFast
+          expr: |
+            slo:checkout_errors:ratio_rate1h > (14.4 * 0.0005)
+            and slo:checkout_errors:ratio_rate5m > (14.4 * 0.0005)
+          labels: { severity: page }
+          annotations:
+            runbook: https://runbooks.shopnow.internal/checkout/error-budget-burn
+    followups:
+      - "Vì sao burn rate 14,4 tương đương 2% ngân sách trong 1 giờ?"
+      - "Xử lý service rất ít traffic thế nào?"
+    pitfalls:
+      - "Page cho mọi cảnh báo, người trực tắt chuông."
+      - "Cảnh báo không có runbook."
+
+  - id: q-devops-31
+    title: "Quy trình xử lý sự cố và postmortem không đổ lỗi gồm những gì?"
+    subtopic: "Nâng cao"
+    level: advanced
+    frequent: false
+    tags: [incident, postmortem, on-call, incident-commander, sre]
+    estimatedSeconds: 210
+    article: art-sre-slo-incident
+    short: |
+      **Tuyên bố sự cố sớm** với mức độ theo ảnh hưởng người dùng, mở **một kênh duy nhất**, tách **vai trò**: Incident Commander điều phối và quyết định, người điều tra sửa, người liên lạc cập nhật đều đặn, người ghi chép dòng thời gian. **Giảm thiểu trước** (rollback, tắt flag), tìm nguyên nhân sau. **Postmortem không đổ lỗi**: dòng thời gian, nguyên nhân và yếu tố góp phần, hành động thay đổi hệ thống có chủ và hạn.
+    detail: |
+      **Trong sự cố:**
+      1. Người trực xác nhận ảnh hưởng, tuyên bố SEV và mở kênh; ban đầu tự làm IC.
+      2. IC giao vai trò, gọi thêm người theo nhu cầu cụ thể, không gọi tất cả.
+      3. Mọi thay đổi production được IC đồng ý, một thay đổi tại một thời điểm, ghi vào kênh kèm giờ.
+      4. Ưu tiên giảm thiểu: rollback ngay cả khi chưa chắc deploy là nguyên nhân (nếu rollback an toàn), tắt flag, chuyển traffic, giảm tải.
+      5. Liên lạc theo nhịp (ví dụ 30 phút), trang trạng thái cho khách hàng với ngôn ngữ đơn giản.
+      6. Tuyên bố khôi phục khi SLI ổn định, giao người viết postmortem và hạn.
+
+      **Postmortem:**
+      - Tóm tắt, ảnh hưởng (người dùng, thời gian, error budget tiêu).
+      - Dòng thời gian: phát hiện sau bao lâu, mất bao lâu để giảm thiểu.
+      - Nguyên nhân **và yếu tố góp phần** (thường nhiều, không một nguyên nhân duy nhất).
+      - Điều đã tốt, điều may mắn.
+      - Hành động ưu tiên thay đổi hệ thống (chặn bằng công cụ, cảnh báo sớm hơn, tự động hoá) hơn "cẩn thận hơn".
+
+      **Vì sao không đổ lỗi:** con người luôn mắc lỗi; nếu một lệnh gõ nhầm xoá được production thì vấn đề là hệ thống cho phép điều đó. Đổ lỗi làm mọi người giấu thông tin và postmortem mất giá trị. Hành động được theo dõi tới khi xong; postmortem được chia sẻ giữa các đội.
+    code: null
+    followups:
+      - "Vì sao IC không nên tự tay sửa?"
+      - "Khi nào nên tuyên bố sự cố?"
+      - "Làm sao đảm bảo hành động postmortem được thực hiện?"
+    pitfalls:
+      - "Mười người cùng thử sửa, không ai quyết định."
+      - "Postmortem kết luận 'lỗi do con người'."
+
+  - id: q-devops-32
+    title: "Pod bị OOMKilled, CrashLoopBackOff hoặc CPU throttling: điều tra thế nào?"
+    subtopic: "Chuyên gia"
+    level: expert
+    frequent: true
+    tags: [kubernetes, troubleshooting, oomkilled, crashloopbackoff, throttling]
+    estimatedSeconds: 270
+    article: art-kubernetes-production-incidents
+    short: |
+      Đi theo **tầng**: ứng dụng (lỗi gì, từ khi nào, có thay đổi nào), container (`lastState`, exit code, `logs --previous`), Pod và node (Pod lỗi có chung node không, node condition), cluster (event, quota, DNS). **OOMKilled** với Java: so RSS với limit, đo phần ngoài heap bằng NMT. **CrashLoopBackOff** là trạng thái chờ, nguyên nhân ở lần chạy trước. **Throttling**: CPU trung bình che giấu, xem tỉ lệ chu kỳ bị throttle.
+    detail: |
+      **OOMKilled (exit 137, `reason: OOMKilled`):**
+      - Không có `OutOfMemoryError`, không log cuối: kernel giết process khi RSS vượt limit.
+      - Xem `container_memory_working_set_bytes` so với limit theo thời gian: tăng đều (rò rỉ) hay nhảy theo tải (request lớn).
+      - Java: heap tối đa (MaxRAMPercentage × limit) cộng thread stack, metaspace, direct buffer. Bật NMT trên một Pod để đo; giảm phần trăm heap, giới hạn luồng, hoặc tăng limit có lý do.
+
+      **CrashLoopBackOff:**
+      - `kubectl logs --previous` cho lỗi khởi động (cấu hình sai, thiếu Secret, không kết nối được phụ thuộc).
+      - Exit 137 không phải OOM: liveness giết Pod (event `Unhealthy`) hoặc hết grace period.
+      - Exit 1: lỗi ứng dụng. Nhiều Pod cùng lỗi sau một thay đổi: rollback trước, điều tra sau.
+
+      **CPU throttling:**
+      - Triệu chứng: p99 cao, CPU trung bình thấp so với limit.
+      - Metric: `rate(container_cpu_cfs_throttled_periods_total) / rate(container_cpu_cfs_periods_total)`.
+      - JVM nhiều luồng tiêu hết quota trong vài mili giây đầu chu kỳ; GC pause bị kéo dài, có thể kéo theo liveness timeout.
+      - Sửa: bỏ hoặc nâng CPU limit, requests theo p95.
+
+      **Nguyên tắc điều tra:** giữ lại một Pod lỗi (gỡ nhãn khỏi selector) thay vì xoá; dùng `kubectl debug` với ephemeral container cho image distroless; kiểm tra Pod lỗi có tập trung trên một node không (nhiễu cấp node: hàng xóm ăn bộ nhớ, đầy đĩa, conntrack); đặt dòng thời gian thay đổi cạnh đồ thị lỗi.
+    code:
+      language: bash
+      text: |
+        kubectl get pod <pod> -o jsonpath='{.status.containerStatuses[0].lastState}'
+        kubectl logs <pod> --previous --tail=100
+        kubectl get events --field-selector involvedObject.name=<pod> --sort-by=.lastTimestamp
+        kubectl get pod -l app=order-service -o wide          # chung node?
+        kubectl describe node <node> | sed -n '/Conditions/,/Allocated/p'
+        kubectl debug -it <pod> --image=nicolaka/netshoot --target=order-service
+    followups:
+      - "Exit code 137 có những nguyên nhân nào?"
+      - "Vì sao tăng limit không phải bản sửa cuối cùng?"
+      - "Event bị mất sau một giờ thì điều tra sự cố đêm qua thế nào?"
+    pitfalls:
+      - "Xoá Pod lỗi trước khi thu thập bằng chứng."
+      - "Nhìn CPU trung bình để kết luận không có vấn đề CPU."
+
+  - id: q-devops-33
+    title: "Kể một sự cố Kubernetes trên production và cách phòng tránh."
+    subtopic: "Chuyên gia"
+    level: expert
+    frequent: false
+    tags: [kubernetes, incident, postmortem, liveness, dns]
+    estimatedSeconds: 240
+    article: art-kubernetes-production-incidents
+    short: |
+      Kể theo khuôn post-mortem: **tác động**, **dòng thời gian**, **nguyên nhân và yếu tố góp phần**, **phòng ngừa**, kèm **bài học tổng quát**. Ví dụ: liveness gọi `/actuator/health` có kiểm tra database; database chậm, mọi Pod restart cùng lúc, Pod khởi động lại dội kết nối mới, CrashLoopBackOff, sập 22 phút. Phòng ngừa: liveness chỉ kiểm tra trạng thái nội tại, phụ thuộc thuộc về readiness.
+    detail: |
+      **Ví dụ 1: liveness gây restart dây chuyền.**
+      - Tác động: `order-service` không phục vụ 22 phút.
+      - Diễn biến: truy vấn báo cáo khoá bảng, database chậm; liveness timeout 1 giây ở cả 8 Pod; kubelet restart tất cả trong 40 giây; 8 × 10 kết nối mới làm database chậm hơn; CrashLoopBackOff; hồi phục khi truy vấn bị huỷ và Pod thoát backoff.
+      - Mẫu cơ chế: **khuếch đại do đồng loạt** (cùng cấu hình ở mọi replica) và **vòng phản hồi dương** (cơ chế tự phục hồi làm tệ hơn).
+      - Phòng ngừa: liveness `/actuator/health/liveness`, timeout probe 3 giây, báo cáo chạy trên bản sao đọc, chính sách admission cảnh báo liveness trỏ tới health tổng hợp.
+
+      **Ví dụ 2: DNS làm timeout 5 giây ngẫu nhiên.**
+      - `ndots: 5` mặc định khiến gọi `api.payment-provider.com` thử mọi search domain trước: khoảng 10 truy vấn (A và AAAA) mỗi lần phân giải.
+      - Tranh chấp conntrack với truy vấn UDP song song làm mất gói, resolver chờ hết timeout 5 giây.
+      - Sửa: tên miền có dấu chấm cuối hoặc `ndots` thấp cho Pod gọi ra ngoài, NodeLocal DNSCache, metric độ trễ DNS.
+
+      **Ví dụ 3: deploy cạn kết nối database.** `(replicas + maxSurge) × pool` vượt `max_connections` dùng chung; phòng ngừa bằng ngân sách kết nối, pool nhỏ hơn, proxy kết nối.
+
+      **Bài học nên nói trong phỏng vấn:** nhiều replica không bảo vệ trước lỗi cấu hình đồng loạt; giới hạn cứng cắt không báo trước; điều tra theo tầng; mọi sự cố kết thúc bằng thay đổi template hoặc chính sách để các service khác không gặp lại.
+    code: null
+    followups:
+      - "Bạn phát hiện sự cố sau bao lâu và làm sao rút ngắn?"
+      - "Thay đổi nào ở template hoặc chính sách ngăn tái diễn?"
+      - "Vì sao thêm replica không giúp trong sự cố này?"
+    pitfalls:
+      - "Kể sự cố mà không có nguyên nhân gốc và phòng ngừa."
+      - "Kết luận bằng 'lần sau cẩn thận hơn'."
+
+  - id: q-devops-34
+    title: "Thiết kế nền tảng triển khai cho nhiều đội (golden path, GitOps nhiều cluster) thế nào?"
+    subtopic: "Chuyên gia"
+    level: expert
+    frequent: false
+    tags: [platform-engineering, golden-path, gitops, argocd, multi-cluster]
+    estimatedSeconds: 270
+    article: art-platform-engineering
+    short: |
+      Coi nền tảng là **sản phẩm** có khách hàng là đội ứng dụng, bắt đầu từ con đường phổ biến nhất. **Golden path** gói template service, Dockerfile, pipeline dùng chung, khai báo deploy ngắn sinh probe, tài nguyên, PDB, HPA, NetworkPolicy, phụ thuộc hạ tầng qua Terraform, dashboard và SLO mặc định. Mọi thứ là **code trong Git**. GitOps nhiều cluster bằng Argo CD **ApplicationSet**, thay đổi nền tảng đi qua cluster canary.
+    detail: |
+      **Nguyên tắc sản phẩm:**
+      - Phỏng vấn và đo nỗi đau của đội ứng dụng; phát hành sớm cho một đội khách hàng đầu tiên.
+      - **Tự nguyện trước**: golden path phải nhanh và dễ hơn tự làm; chỉ chính sách an toàn tối thiểu (image ký, Pod Security) là bắt buộc.
+      - **Trừu tượng hoá vừa đủ**: che chi tiết Argo CD, NetworkPolicy; vẫn để đội thấy tài nguyên, probe, SLO để vận hành khi có sự cố.
+      - **Lối thoát có kiểm soát** cho nhu cầu đặc biệt; đội tự chịu phần đó.
+      - Phiên bản và PR nâng cấp tự động.
+
+      **Thành phần golden path:** portal (Backstage) tạo repo từ template, đăng ký danh mục với chủ sở hữu; PR Terraform cho database, topic, ServiceAccount và role; chart `java-service`; workflow CI dùng chung; quy tắc SLO và cảnh báo burn rate sinh tự động. Portal chỉ là giao diện; Git và pipeline là nguồn sự thật.
+
+      **GitOps nhiều cluster:**
+      - Hub and spoke (một Argo CD điều khiển nhiều cluster) hoặc mỗi cluster một Argo CD.
+      - ApplicationSet với generator **cluster** (nhãn `env=production`), **Git directory** (mỗi thư mục overlay), **matrix** (service × cluster).
+      - Tách lớp nền tảng và lớp ứng dụng, quyền merge khác nhau; **sync wave** cho thứ tự CRD, controller, ứng dụng.
+      - Thay đổi nền tảng đi qua cluster canary, không áp đồng thời; chặn PR xoá hàng loạt khi bật `prune`.
+
+      **Đo:** thời gian tới service đầu tiên trên production, tỉ lệ dùng golden path, ticket gửi đội nền tảng, DORA, khảo sát hài lòng của lập trình viên.
+    code:
+      language: yaml
+      text: |
+        generators:
+          - matrix:
+              generators:
+                - clusters: { selector: { matchLabels: { env: production } } }
+                - git:
+                    repoURL: https://github.com/shopnow/shopnow-deploy
+                    revision: main
+                    directories: [ { path: "apps/*/overlays/production" } ]
+    followups:
+      - "Làm sao để đội tự chọn golden path thay vì bị ép?"
+      - "Hub and spoke có rủi ro gì?"
+      - "Ranh giới trách nhiệm giữa đội nền tảng và đội ứng dụng?"
+    pitfalls:
+      - "Xây portal và 12 template trước khi có người dùng."
+      - "Trừu tượng hoá đến mức đội không tự xử lý được sự cố."
+
+  - id: q-devops-35
+    title: "Backup và khôi phục thảm hoạ cho Kubernetes cluster thế nào?"
+    subtopic: "Chuyên gia"
+    level: expert
+    frequent: false
+    tags: [disaster-recovery, velero, backup, gitops, multi-cluster]
+    estimatedSeconds: 240
+    article: art-platform-engineering
+    short: |
+      Coi cluster là **gia súc**: hạ tầng dựng lại từ **Terraform**, manifest từ **Git** qua Argo CD, bí mật từ **secret manager** ngoài cluster, phần lọt khe (tài nguyên tạo lúc chạy, volume) bằng **Velero**. Dữ liệu quan trọng đặt ở dịch vụ quản lý **ngoài cluster** có nhân bản và backup riêng. Đặt **RPO, RTO**, chọn mô hình (dựng lại, warm standby, active-active) và **diễn tập** định kỳ để đo RTO thật.
+    detail: |
+      **Cái gì khôi phục từ đâu:**
+
+      | Thứ | Nguồn |
+      |---|---|
+      | VPC, node pool, IAM | Terraform |
+      | Addon và ứng dụng | Git qua Argo CD |
+      | Bí mật | Secret manager qua External Secrets |
+      | Tài nguyên ngoài Git, volume | Velero (backup tài nguyên và snapshot volume) |
+      | Database, Kafka, object storage | Cơ chế backup và nhân bản riêng |
+
+      **Snapshot etcd** chỉ cần khi tự quản control plane; với dịch vụ quản lý, nhà cung cấp lo control plane nhưng không bảo vệ trước việc xoá nhầm tài nguyên: GitOps và Velero mới làm được.
+
+      **Mô hình:**
+      - **Dựng lại khi cần**: RTO vài giờ, rẻ.
+      - **Warm standby**: cluster dự phòng chạy sẵn quy mô nhỏ, RTO vài chục phút.
+      - **Active-active** sau load balancer toàn cục: RTO vài phút; mỗi cluster phải gánh được 100% sau khi co giãn.
+
+      **Runbook mất một cluster:** load balancer rút cluster lỗi theo health check; cluster còn lại co giãn (kiểm tra quota vCPU); Terraform dựng cluster mới; đăng ký với Argo CD, ApplicationSet sinh mọi ứng dụng theo sync wave; External Secrets kéo bí mật; Velero khôi phục phần ngoài Git; smoke test; đưa vào traffic dần.
+
+      **Diễn tập** thường lộ ra: CRD thiếu thứ tự đồng bộ, bí mật tạo tay, quota vùng dự phòng thấp, IP egress mới chưa được đối tác cho phép, webhook trỏ vào cluster cũ, bản ghi DNS và chứng chỉ. Mỗi phát hiện thành code hoặc bước runbook.
+    code: null
+    followups:
+      - "Vì sao không nên giữ dữ liệu quan trọng trong volume của cluster?"
+      - "RPO và RTO khác nhau thế nào?"
+      - "Diễn tập DR trên production mà không gây sự cố thế nào?"
+    pitfalls:
+      - "Có runbook DR nhưng chưa từng chạy."
+      - "Dựa vào snapshot etcd thay cho GitOps."
+
+  - id: q-devops-36
+    title: "Giảm chi phí chạy Kubernetes mà không ảnh hưởng độ tin cậy thế nào?"
+    subtopic: "Chuyên gia"
+    level: expert
+    frequent: false
+    tags: [finops, cost, rightsizing, spot, bin-packing]
+    estimatedSeconds: 240
+    article: art-platform-engineering
+    short: |
+      **Hiển thị chi phí** theo đội trước (OpenCost, phân bổ theo requests). Lãng phí lớn nhất thường là **requests thừa**: định cỡ theo p95 dùng thực từ VPA khuyến nghị qua PR có duyệt. Rồi **bin packing** (consolidation, đa dạng loại máy), **giá đơn vị** (spot cho workload chịu gián đoạn, ARM, cam kết dài hạn), và chi phí **ngoài compute** (log, metric, traffic giữa zone). Mọi thay đổi gắn với **SLO**, giữ dư địa có chủ đích.
+    detail: |
+      **Ba tầng lãng phí compute:**
+      1. **Requests so với dùng thực**: Pod xin 2 CPU, dùng 0,3; scheduler giữ chỗ 2 CPU.
+      2. **Requests so với dung lượng node**: node không được lấp đầy vì Pod lớn không vừa chỗ trống, ràng buộc spread, DaemonSet nặng.
+      3. **Giá đơn vị**: on-demand so với spot, x86 so với ARM, không cam kết.
+
+      **Lộ trình hay dùng:**
+      - **Showback**: mỗi đội thấy chi phí của mình; riêng việc nhìn thấy đã giảm đáng kể.
+      - **Định cỡ**: VPA ở chế độ `Off` đưa khuyến nghị; PR tự động cho service lệch nhiều; requests bộ nhớ vẫn bằng limits; với JVM đối chiếu cấu hình heap.
+      - **Bin packing**: Karpenter consolidation với disruption budget, nhiều loại máy; gộp agent log và metric.
+      - **Spot**: preview, staging, worker bất đồng bộ, một phần replica web không trạng thái; giữ tối thiểu on-demand cho tải nền; cần graceful shutdown, PDB, xử lý thông báo thu hồi.
+      - **ARM**: image đa kiến trúc từ pipeline dùng chung; đo hiệu năng từng service.
+      - **Ngoài compute**: log DEBUG không gửi đi, giảm metric số chiều cao, định tuyến ưu tiên cùng zone, xoá volume và load balancer mồ côi.
+      - **Môi trường không phải production**: scale về 0 ngoài giờ, giới hạn preview.
+
+      **Không đánh đổi độ tin cậy:** theo dõi SLO của service liên quan sau mỗi thay đổi; dư địa có chủ đích (overprovisioning, `minReplicas` đủ mất một zone) là chi phí của độ tin cậy; báo cáo chi phí đặt cạnh error budget.
+    code: null
+    followups:
+      - "Phân bổ chi phí theo requests hay theo dùng thực?"
+      - "Workload nào không nên chạy trên spot?"
+      - "Consolidation có rủi ro gì cho ứng dụng?"
+    pitfalls:
+      - "Cắt dư địa và chuyển hết sang spot để báo cáo đẹp."
+      - "Giảm requests mà không theo dõi p99 và OOMKilled."

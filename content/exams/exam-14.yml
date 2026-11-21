@@ -1,0 +1,654 @@
+id: exam-14
+title: "Đề thi tổng hợp số 14"
+description: "50 câu trắc nghiệm trộn nhiều chủ đề, gồm 5 câu chọn nhiều đáp án và 5 câu kiến thức nền tảng bắt buộc."
+questions:
+  - id: ex14-01
+    topic: security
+    level: basic
+    type: single
+    must_know: true
+    question: "Giao thức nào mã hoá kết nối web giữa trình duyệt và máy chủ?"
+    options:
+      - "FTP"
+      - "Telnet"
+      - "TLS (qua HTTPS)"
+      - "SMTP"
+    answer: [C]
+    explanation: "HTTPS là HTTP chạy trên TLS."
+  - id: ex14-02
+    topic: database
+    level: advanced
+    type: single
+    must_know: false
+    question: "Keyset (seek) pagination hoạt động thế nào?"
+    options:
+      - "Tải toàn bộ rồi cắt ở ứng dụng"
+      - "Lọc `WHERE id > :id_cuoi ORDER BY id LIMIT n` thay vì dùng `OFFSET`"
+      - "Dùng `OFFSET` với chỉ mục hash"
+      - "Chia bảng thành nhiều bảng nhỏ"
+    answer: [B]
+    explanation: "Chi phí không tăng theo số trang; cần cột sắp xếp duy nhất và có chỉ mục."
+  - id: ex14-03
+    topic: redis
+    level: basic
+    type: single
+    must_know: true
+    question: "Kiểu dữ liệu nào của Redis lưu cặp trường-giá trị như một đối tượng?"
+    options:
+      - "HyperLogLog"
+      - "Hash"
+      - "List"
+      - "Set"
+    answer: [B]
+    explanation: "`HSET user:1 name An age 30` lưu đối tượng gọn hơn nhiều khoá chuỗi."
+  - id: ex14-04
+    topic: database
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên lưu tiền bằng `NUMERIC/DECIMAL` thay vì `FLOAT`?"
+    options:
+      - "`FLOAT` sai số nhị phân, không biểu diễn chính xác số thập phân như 0,1"
+      - "`DECIMAL` nhanh hơn trong mọi phép tính"
+      - "`FLOAT` không lưu được số âm"
+      - "`FLOAT` chiếm nhiều bộ nhớ hơn"
+    answer: [A]
+    explanation: "Trong Java dùng `BigDecimal` hoặc lưu đơn vị nhỏ nhất bằng số nguyên."
+  - id: ex14-05
+    topic: ai
+    level: expert
+    type: single
+    must_know: false
+    question: "LLM-as-a-judge trong đánh giá có rủi ro gì?"
+    options:
+      - "Không thể chấm văn bản tiếng Việt"
+      - "Luôn cho điểm tối đa"
+      - "Không chạy được tự động"
+      - "Mô hình chấm có thiên lệch (thích câu dài, thích đáp án của chính nó) nên cần hiệu chỉnh với nhãn người"
+    answer: [D]
+    explanation: "Nên có rubric rõ, so sánh với tập nhãn người và kiểm tra độ đồng thuận."
+  - id: ex14-06
+    topic: ai
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Prompt caching giúp gì?"
+    options:
+      - "Bảo đảm câu trả lời giống hệt nhau"
+      - "Tái sử dụng phần đầu prompt lặp lại để giảm chi phí và độ trễ"
+      - "Lưu câu trả lời để không bao giờ gọi lại mô hình"
+      - "Tăng context window"
+    answer: [B]
+    explanation: "Đặt phần tĩnh (system prompt, tài liệu) ở đầu để được cache."
+  - id: ex14-07
+    topic: database
+    level: basic
+    type: single
+    must_know: true
+    question: "Lệnh nào tạo bảng mới?"
+    options:
+      - "`MAKE TABLE`"
+      - "`NEW TABLE`"
+      - "`INSERT TABLE`"
+      - "`CREATE TABLE`"
+    answer: [D]
+    explanation: "`CREATE TABLE ten (cot kieu, ...)` là lệnh DDL."
+  - id: ex14-08
+    topic: elasticsearch
+    level: basic
+    type: single
+    must_know: false
+    question: "Node master trong Elasticsearch chịu trách nhiệm gì?"
+    options:
+      - "Lưu toàn bộ dữ liệu"
+      - "Chỉ chạy ingest pipeline"
+      - "Chỉ trả kết quả tìm kiếm"
+      - "Quản lý trạng thái cluster: tạo index, phân bổ shard, theo dõi node"
+    answer: [D]
+    explanation: "Nên có 3 node đủ điều kiện master để tránh split brain."
+  - id: ex14-09
+    topic: solid-clean
+    level: advanced
+    type: single
+    must_know: false
+    question: "Repository trong DDD nên làm việc với đơn vị nào?"
+    options:
+      - "Từng cột của bảng"
+      - "Aggregate root, tải và lưu toàn bộ aggregate"
+      - "Từng bảng riêng lẻ"
+      - "DTO của tầng web"
+    answer: [B]
+    explanation: "Mỗi aggregate có một repository; không truy cập trực tiếp entity con bên trong."
+  - id: ex14-10
+    topic: solid-clean
+    level: basic
+    type: single
+    must_know: false
+    question: "Chữ D trong SOLID là gì?"
+    options:
+      - "Dependency Inversion Principle"
+      - "Domain-Driven Design"
+      - "Don't Repeat Yourself"
+      - "Data Isolation"
+    answer: [A]
+    explanation: "Mô-đun cấp cao và cấp thấp đều phụ thuộc vào trừu tượng."
+  - id: ex14-11
+    topic: kafka
+    level: expert
+    type: single
+    must_know: false
+    question: "Producer `max.in.flight.requests.per.connection > 1` khi tắt idempotence có rủi ro gì?"
+    options:
+      - "Retry có thể làm đảo thứ tự message trong partition"
+      - "Message bị mã hoá hai lần"
+      - "Mất kết nối tới broker"
+      - "Consumer không đọc được"
+    answer: [A]
+    explanation: "Bật `enable.idempotence=true` cho phép tới 5 in-flight mà vẫn giữ thứ tự."
+  - id: ex14-12
+    topic: java
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`Objects.requireNonNull(x)` dùng để làm gì?"
+    options:
+      - "Chuyển null thành chuỗi rỗng"
+      - "Ném `NullPointerException` sớm với thông báo rõ nếu `x` là null"
+      - "Tạo `Optional` từ `x`"
+      - "Bỏ qua null một cách im lặng"
+    answer: [B]
+    explanation: "Fail-fast ở đầu phương thức hoặc constructor giúp lỗi rõ ràng."
+  - id: ex14-13
+    topic: redis
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`EXPIRE` bị mất khi nào?"
+    options:
+      - "Khi khoá bị ghi đè bằng `SET` không kèm tuỳ chọn giữ TTL"
+      - "Khi Redis ghi snapshot"
+      - "Khi đọc khoá bằng `GET`"
+      - "Khi tăng giá trị bằng `INCR`"
+    answer: [A]
+    explanation: "`SET` mặc định xoá TTL; dùng `KEEPTTL` để giữ."
+  - id: ex14-14
+    topic: devops
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên đưa log ra stdout thay vì ghi file trong container?"
+    options:
+      - "Nền tảng thu thập log từ stdout tập trung; file trong container mất khi container bị thay"
+      - "Stdout nhanh hơn mọi loại đĩa"
+      - "Để log không bị lưu lại"
+      - "Ghi file bị Docker cấm"
+    answer: [A]
+    explanation: "Theo 12-factor app: log là luồng sự kiện, việc lưu trữ do nền tảng đảm nhiệm."
+  - id: ex14-15
+    topic: spring
+    level: expert
+    type: multiple
+    must_know: false
+    question: "Chọn các cách tránh N+1 khi trả danh sách đơn hàng kèm dòng hàng với Spring Data JPA."
+    options:
+      - "Dùng `JOIN FETCH` trong câu JPQL"
+      - "Gọi `size()` trên từng collection trong vòng lặp"
+      - "Đổi `@OneToMany` sang `FetchType.EAGER` toàn cục"
+      - "Dùng `@EntityGraph(attributePaths = \"items\")` trên phương thức repository"
+    answer: [A, D]
+    explanation: "EntityGraph và JOIN FETCH tải trong một truy vấn; EAGER toàn cục gây tải thừa ở nơi khác."
+  - id: ex14-16
+    topic: java
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các phát biểu đúng về `ForkJoinPool.commonPool()`."
+    options:
+      - "Được dùng mặc định bởi `parallelStream`"
+      - "Được dùng mặc định bởi `CompletableFuture.supplyAsync` khi không truyền executor"
+      - "Chạy tác vụ I/O chặn lâu trong đó có thể làm nghẽn các tác vụ khác"
+      - "Có số luồng không giới hạn"
+    answer: [A, B, C]
+    explanation: "Pool chung có số luồng gần bằng số lõi − 1; tác vụ chặn nên chạy trên executor riêng."
+  - id: ex14-17
+    topic: java
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`String.intern()` làm gì?"
+    options:
+      - "Chuyển chuỗi thành mảng byte"
+      - "Mã hoá chuỗi"
+      - "Trả về bản chuỗi trong string pool, tạo mới nếu chưa có"
+      - "Đảo ngược chuỗi"
+    answer: [C]
+    explanation: "Hai chuỗi intern cùng nội dung sẽ cùng tham chiếu."
+  - id: ex14-18
+    topic: java
+    level: basic
+    type: single
+    must_know: false
+    question: "Kiểu `char` trong Java lưu gì?"
+    options:
+      - "Một chuỗi ký tự"
+      - "Một byte ASCII 8 bit"
+      - "Một đơn vị mã UTF-16 (16 bit)"
+      - "Một số nguyên 64 bit"
+    answer: [C]
+    explanation: "Ký tự ngoài BMP (như emoji) cần hai `char` (surrogate pair)."
+  - id: ex14-19
+    topic: kafka
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên chọn key theo thực thể (ví dụ `orderId`)?"
+    options:
+      - "Mọi sự kiện của cùng thực thể vào cùng partition nên giữ đúng thứ tự"
+      - "Để Kafka tự xoá message cũ"
+      - "Để nén tốt hơn"
+      - "Để consumer đọc nhanh hơn"
+    answer: [A]
+    explanation: "Key xác định partition qua hàm băm; cùng key, cùng partition."
+  - id: ex14-20
+    topic: solid-clean
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Magic number trong mã là gì và nên xử lý thế nào?"
+    options:
+      - "Số phiên bản phần mềm"
+      - "Số xuất hiện không giải thích; nên đặt thành hằng số có tên"
+      - "Số ngẫu nhiên do máy sinh ra"
+      - "Số nguyên tố dùng trong mã hoá"
+    answer: [B]
+    explanation: "Ví dụ `if (status == 3)` nên thành `if (status == SHIPPED)`."
+  - id: ex14-21
+    topic: design-pattern
+    level: advanced
+    type: single
+    must_know: false
+    question: "Double-checked locking cho Singleton trong Java cần điều kiện gì để đúng?"
+    options:
+      - "Không cần điều kiện gì"
+      - "Constructor phải `public`"
+      - "Phương thức phải `static synchronized` toàn bộ"
+      - "Biến instance phải là `volatile`"
+    answer: [D]
+    explanation: "Thiếu `volatile`, luồng khác có thể thấy đối tượng khởi tạo dở; cách gọn hơn là holder class hoặc `enum`."
+  - id: ex14-22
+    topic: spring
+    level: basic
+    type: single
+    must_know: false
+    question: "Annotation nào đánh dấu lớp truy cập dữ liệu để Spring dịch ngoại lệ persistence?"
+    options:
+      - "`@Aspect`"
+      - "`@Controller`"
+      - "`@Repository`"
+      - "`@Configuration`"
+    answer: [C]
+    explanation: "`@Repository` kích hoạt dịch ngoại lệ sang `DataAccessException`."
+  - id: ex14-23
+    topic: elasticsearch
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các phát biểu đúng về `doc_values`."
+    options:
+      - "Bật mặc định cho trường `keyword` và số"
+      - "Bật mặc định cho trường `text`"
+      - "Là nơi lưu văn bản gốc để hiển thị"
+      - "Lưu dữ liệu dạng cột trên đĩa để sắp xếp và tổng hợp"
+    answer: [A, D]
+    explanation: "Trường `text` không có doc_values (cần `fielddata`, tốn heap); văn bản gốc nằm ở `_source`."
+  - id: ex14-24
+    topic: devops
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Readiness probe thất bại thì Kubernetes làm gì?"
+    options:
+      - "Khởi động lại container ngay"
+      - "Tăng số replica"
+      - "Gỡ pod khỏi danh sách endpoint của Service nhưng không khởi động lại"
+      - "Xoá Deployment"
+    answer: [C]
+    explanation: "Pod chưa sẵn sàng không nhận traffic; liveness thất bại mới khởi động lại."
+  - id: ex14-25
+    topic: redis
+    level: expert
+    type: multiple
+    must_know: false
+    question: "Chọn các phát biểu đúng về Redis Sentinel."
+    options:
+      - "Giám sát master và tự động failover khi master chết"
+      - "Cung cấp cho client địa chỉ master hiện tại"
+      - "Bảo đảm không mất bất kỳ lệnh ghi nào khi failover"
+      - "Tự chia dữ liệu ra nhiều shard"
+    answer: [A, B]
+    explanation: "Sentinel lo HA cho một bộ master-replica; phân mảnh là việc của Cluster; replication bất đồng bộ vẫn có thể mất ghi."
+  - id: ex14-26
+    topic: ai
+    level: basic
+    type: single
+    must_know: false
+    question: "Tokenizer của LLM làm gì?"
+    options:
+      - "Mã hoá dữ liệu bảo mật"
+      - "Dịch văn bản sang tiếng Anh"
+      - "Chia văn bản thành các token để mô hình xử lý"
+      - "Đếm số từ tiếng Việt"
+    answer: [C]
+    explanation: "Một từ có thể gồm nhiều token; tiếng Việt thường tốn nhiều token hơn tiếng Anh."
+  - id: ex14-27
+    topic: aws
+    level: advanced
+    type: single
+    must_know: false
+    question: "AWS Organizations SCP (Service Control Policy) dùng để làm gì?"
+    options:
+      - "Theo dõi chi phí"
+      - "Mã hoá dữ liệu S3"
+      - "Đặt giới hạn quyền tối đa cho các tài khoản trong tổ chức"
+      - "Cấp quyền trực tiếp cho người dùng"
+    answer: [C]
+    explanation: "SCP không cấp quyền; nó chặn những gì IAM trong tài khoản có thể cho phép."
+  - id: ex14-28
+    topic: security
+    level: expert
+    type: single
+    must_know: false
+    question: "Refresh token reuse detection hoạt động thế nào?"
+    options:
+      - "Nếu một refresh token đã xoay vòng bị dùng lại, huỷ cả họ token vì có thể đã bị đánh cắp"
+      - "Gia hạn access token mà không cần refresh"
+      - "Chặn người dùng đăng nhập vĩnh viễn"
+      - "Cho phép dùng lại refresh token vô hạn"
+    answer: [A]
+    explanation: "Mỗi refresh cấp token mới; token cũ xuất hiện lại là dấu hiệu bị lộ."
+  - id: ex14-29
+    topic: spring
+    level: advanced
+    type: single
+    must_know: false
+    question: "`@Retryable` của Spring Retry nên dùng cẩn thận với thao tác nào?"
+    options:
+      - "Tính toán thuần"
+      - "Gọi API GET chỉ đọc"
+      - "Thao tác không idempotent như tạo đơn hoặc trừ tiền"
+      - "Đọc dữ liệu từ cache"
+    answer: [C]
+    explanation: "Retry có thể lặp tác dụng phụ; cần idempotency key hoặc chỉ retry lỗi an toàn."
+  - id: ex14-30
+    topic: aws
+    level: basic
+    type: single
+    must_know: false
+    question: "Amazon SQS là gì?"
+    options:
+      - "Dịch vụ hàng đợi tin nhắn được quản lý"
+      - "Dịch vụ lưu trữ khối"
+      - "Cơ sở dữ liệu quan hệ"
+      - "Dịch vụ email"
+    answer: [A]
+    explanation: "SQS giúp tách rời bên gửi và bên xử lý."
+  - id: ex14-31
+    topic: database
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`UPSERT` trong PostgreSQL viết thế nào?"
+    options:
+      - "`INSERT OR MERGE`"
+      - "`REPLACE INTO`"
+      - "`UPDATE ... IF NOT EXISTS INSERT`"
+      - "`INSERT ... ON CONFLICT (cot) DO UPDATE SET ...`"
+    answer: [D]
+    explanation: "`ON CONFLICT` cần chỉ mục unique hoặc ràng buộc trên cột xung đột."
+  - id: ex14-32
+    topic: kafka
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`max.poll.records` ảnh hưởng gì?"
+    options:
+      - "Số message tối đa trả về trong một lần `poll()`"
+      - "Thời gian giữ message"
+      - "Kích thước lô của producer"
+      - "Số partition tối đa của consumer"
+    answer: [A]
+    explanation: "Giảm giá trị giúp mỗi vòng xử lý nhanh hơn, tránh vượt `max.poll.interval.ms`."
+  - id: ex14-33
+    topic: database
+    level: expert
+    type: single
+    must_know: false
+    question: "Lock escalation (một số DBMS như SQL Server) là gì?"
+    options:
+      - "Tự huỷ giao dịch giữ khoá lâu"
+      - "Nâng mức cô lập giao dịch"
+      - "Chuyển nhiều khoá dòng thành một khoá bảng để tiết kiệm bộ nhớ khoá"
+      - "Chuyển khoá từ primary sang replica"
+    answer: [C]
+    explanation: "Có thể làm giảm đồng thời bất ngờ; PostgreSQL không leo thang khoá dòng."
+  - id: ex14-34
+    topic: design-pattern
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`HandlerInterceptor` và `Filter` trong Spring thể hiện mẫu nào?"
+    options:
+      - "Flyweight"
+      - "Chain of Responsibility"
+      - "Singleton"
+      - "Prototype"
+    answer: [B]
+    explanation: "Request đi qua chuỗi xử lý, mỗi mắt xích có thể xử lý hoặc chuyển tiếp."
+  - id: ex14-35
+    topic: spring
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Flyway đặt tên file migration theo quy ước nào?"
+    options:
+      - "`V<phiên bản>__<mô tả>.sql`, chạy theo thứ tự phiên bản"
+      - "Chỉ một file `schema.sql`"
+      - "`migration-<ngày>.xml`"
+      - "Tên tuỳ ý, chạy theo thời gian sửa file"
+    answer: [A]
+    explanation: "Flyway lưu checksum trong `flyway_schema_history`; sửa file đã chạy sẽ báo lỗi."
+  - id: ex14-36
+    topic: aws
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Visibility timeout của SQS là gì?"
+    options:
+      - "Độ trễ trước khi message xuất hiện lần đầu"
+      - "Thời gian message bị ẩn khỏi consumer khác sau khi được nhận"
+      - "Thời gian message được lưu tối đa"
+      - "Thời gian kết nối tối đa"
+    answer: [B]
+    explanation: "Nếu không xoá message trước khi hết timeout, message hiện lại để xử lý lại."
+  - id: ex14-37
+    topic: redis
+    level: advanced
+    type: single
+    must_know: false
+    question: "Redis dùng cơ chế nào để xoá khoá hết hạn?"
+    options:
+      - "Một luồng quét toàn bộ khoá mỗi giây"
+      - "Xoá khi khởi động lại"
+      - "Kết hợp xoá lười khi truy cập và quét ngẫu nhiên định kỳ"
+      - "Chỉ xoá khi đầy bộ nhớ"
+    answer: [C]
+    explanation: "Vì vậy khoá hết hạn có thể còn chiếm bộ nhớ một thời gian ngắn."
+  - id: ex14-38
+    topic: security
+    level: advanced
+    type: single
+    must_know: false
+    question: "Mass assignment là lỗ hổng gì?"
+    options:
+      - "Tải nhiều file cùng lúc"
+      - "Tạo nhiều tài khoản cùng lúc"
+      - "Ứng dụng gán thẳng mọi trường từ request vào đối tượng, cho phép sửa trường không được phép như `role`"
+      - "Gửi email hàng loạt"
+    answer: [C]
+    explanation: "Dùng DTO chỉ chứa trường được phép thay vì bind thẳng entity."
+  - id: ex14-39
+    topic: kafka
+    level: basic
+    type: single
+    must_know: true
+    question: "Một topic Kafka có thể có bao nhiêu partition?"
+    options:
+      - "Một hoặc nhiều, cấu hình khi tạo và có thể tăng sau"
+      - "Đúng ba partition"
+      - "Bằng số consumer"
+      - "Đúng một partition"
+    answer: [A]
+    explanation: "Partition cho phép song song hoá; chỉ tăng được, không giảm."
+  - id: ex14-40
+    topic: security
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao không nên tự viết thuật toán mã hoá?"
+    options:
+      - "Vì luôn chậm hơn"
+      - "Vì bị cấm theo luật"
+      - "Thuật toán tự chế dễ có lỗ hổng; nên dùng thư viện chuẩn đã được kiểm chứng"
+      - "Vì Java không hỗ trợ"
+    answer: [C]
+    explanation: "\"Don't roll your own crypto\": dùng AES-GCM, libsodium, JCA với cấu hình chuẩn."
+  - id: ex14-41
+    topic: java
+    level: expert
+    type: single
+    must_know: false
+    question: "`VarHandle` (Java 9) cung cấp gì?"
+    options:
+      - "Thay thế cho reflection đọc annotation"
+      - "Biến cục bộ kiểu động"
+      - "Một kiểu tập hợp mới"
+      - "Truy cập biến với các chế độ bộ nhớ (volatile, acquire/release) và phép CAS mà không cần `Unsafe`"
+    answer: [D]
+    explanation: "VarHandle là API chuẩn cho thao tác nguyên tử mức thấp trên trường và phần tử mảng."
+  - id: ex14-42
+    topic: system-design
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao hệ thống chat dùng sequence ID theo cuộc hội thoại thay vì dấu thời gian toàn cục?"
+    options:
+      - "Bảo đảm thứ tự tin nhắn trong mỗi hội thoại mà không cần đồng hồ đồng bộ giữa máy"
+      - "Để tin nhắn ngắn hơn"
+      - "Vì dấu thời gian không lưu được trong database"
+      - "Để mã hoá đầu cuối"
+    answer: [A]
+    explanation: "Sequence tăng dần trong phạm vi hội thoại đủ cho thứ tự hiển thị và đồng bộ."
+  - id: ex14-43
+    topic: system-design
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao thiết kế upload file lớn nên cho client tải thẳng lên object storage?"
+    options:
+      - "Vì máy chủ ứng dụng không nhận được file"
+      - "Để bỏ qua xác thực"
+      - "Giảm tải băng thông và bộ nhớ của máy chủ ứng dụng"
+      - "Để file không bị mã hoá"
+    answer: [C]
+    explanation: "Máy chủ cấp presigned URL; có thể dùng multipart upload cho file rất lớn."
+  - id: ex14-44
+    topic: system-design
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các kỹ thuật bảo đảm xử lý đơn hàng không bị trùng khi client gửi lại."
+    options:
+      - "Tắt retry ở mọi tầng"
+      - "Tăng timeout của load balancer"
+      - "Idempotency key do client tạo, lưu kèm kết quả phản hồi"
+      - "Ràng buộc unique trong database trên khoá nghiệp vụ"
+    answer: [C, D]
+    explanation: "Lưu kết quả theo khoá để trả lại phản hồi cũ; unique constraint là chốt chặn cuối."
+  - id: ex14-45
+    topic: system-design
+    level: basic
+    type: single
+    must_know: true
+    question: "Load balancer kiểu round robin phân phối request thế nào?"
+    options:
+      - "Theo địa chỉ IP người dùng"
+      - "Gửi ngẫu nhiên cho một máy duy nhất"
+      - "Lần lượt xoay vòng qua từng máy chủ"
+      - "Gửi hết vào máy chủ khoẻ nhất"
+    answer: [C]
+    explanation: "Least connections hay IP hash là các thuật toán khác."
+  - id: ex14-46
+    topic: ai
+    level: advanced
+    type: single
+    must_know: false
+    question: "Indirect prompt injection là gì?"
+    options:
+      - "Chỉ dẫn độc hại nằm trong dữ liệu agent đọc (trang web, email, tài liệu) chứ không do người dùng gõ"
+      - "Lỗi mạng khi gọi API"
+      - "Mô hình bị huấn luyện sai"
+      - "Người dùng gõ sai chính tả trong prompt"
+    answer: [A]
+    explanation: "Dữ liệu từ công cụ phải được coi là dữ liệu, không phải lệnh."
+  - id: ex14-47
+    topic: design-pattern
+    level: basic
+    type: single
+    must_know: false
+    question: "Mẫu Adapter thuộc nhóm nào?"
+    options:
+      - "Đồng thời (concurrency)"
+      - "Khởi tạo (creational)"
+      - "Hành vi (behavioral)"
+      - "Cấu trúc (structural)"
+    answer: [D]
+    explanation: "Adapter chuyển interface của lớp có sẵn sang interface mà client cần."
+  - id: ex14-48
+    topic: devops
+    level: basic
+    type: single
+    must_know: false
+    question: "`git pull` thực hiện gì?"
+    options:
+      - "`git fetch` rồi hợp nhất (merge hoặc rebase) nhánh từ xa vào nhánh hiện tại"
+      - "Tạo nhánh mới"
+      - "Đẩy commit lên máy chủ"
+      - "Xoá thay đổi cục bộ"
+    answer: [A]
+    explanation: "`git fetch` chỉ tải về mà không thay đổi nhánh làm việc."
+  - id: ex14-49
+    topic: elasticsearch
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Index template dùng để làm gì?"
+    options:
+      - "Đổi tên index"
+      - "Sao lưu index"
+      - "Tự áp mapping và settings cho index mới có tên khớp mẫu"
+      - "Sắp xếp kết quả"
+    answer: [C]
+    explanation: "Hữu ích cho index theo thời gian như `logs-2026.11.20`."
+  - id: ex14-50
+    topic: spring
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`spring.jpa.hibernate.ddl-auto=update` có rủi ro gì trong production?"
+    options:
+      - "Xoá toàn bộ dữ liệu mỗi lần chạy"
+      - "Không có rủi ro"
+      - "Tắt kết nối database"
+      - "Hibernate tự sửa schema không kiểm soát, có thể sai hoặc không đổi được những thay đổi phức tạp"
+    answer: [D]
+    explanation: "Production nên đặt `validate` hoặc `none` và quản lý schema bằng Flyway/Liquibase."

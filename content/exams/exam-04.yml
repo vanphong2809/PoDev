@@ -1,0 +1,657 @@
+id: exam-04
+title: "Đề thi tổng hợp số 4"
+description: "50 câu trắc nghiệm trộn nhiều chủ đề, gồm 5 câu chọn nhiều đáp án và 5 câu kiến thức nền tảng bắt buộc."
+questions:
+  - id: ex04-01
+    topic: aws
+    level: advanced
+    type: single
+    must_know: false
+    question: "DynamoDB phân vùng dữ liệu dựa trên gì?"
+    options:
+      - "Partition key"
+      - "Thời gian"
+      - "Tên bảng"
+      - "Kích thước item"
+    answer: [A]
+    explanation: "Phân bố khoá ảnh hưởng nút nóng."
+  - id: ex04-02
+    topic: security
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các lỗ hổng thuộc nhóm OWASP Top 10."
+    options:
+      - "Màu giao diện"
+      - "Broken Access Control"
+      - "Injection"
+      - "Đặt tên biến sai"
+    answer: [B, C]
+    explanation: "Hai nhóm đầu thuộc danh sách phổ biến."
+  - id: ex04-03
+    topic: aws
+    level: advanced
+    type: single
+    must_know: false
+    question: "CloudFront khác Route 53 thế nào?"
+    options:
+      - "CloudFront là CDN, Route 53 là DNS"
+      - "CloudFront là DNS"
+      - "Route 53 là CDN"
+      - "Giống nhau"
+    answer: [A]
+    explanation: "Hai dịch vụ bổ trợ nhau."
+  - id: ex04-04
+    topic: security
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên đặt `SameSite=Lax` hoặc `Strict` cho cookie phiên?"
+    options:
+      - "Tăng tốc tải trang"
+      - "Mã hoá nội dung cookie"
+      - "Kéo dài thời hạn phiên"
+      - "Giảm việc gửi cookie trong yêu cầu chéo trang, hạn chế CSRF"
+    answer: [D]
+    explanation: "Trình duyệt không đính kèm cookie ở nhiều yêu cầu chéo site."
+  - id: ex04-05
+    topic: redis
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các lý do Redis single-thread vẫn nhanh."
+    options:
+      - "Thao tác trong bộ nhớ"
+      - "Không tốn chi phí chuyển ngữ cảnh khoá"
+      - "Dùng đĩa tuần tự cho mọi lệnh"
+      - "Chạy mỗi lệnh trên một luồng riêng"
+    answer: [A, B]
+    explanation: "Không khoá và dữ liệu ở RAM."
+  - id: ex04-06
+    topic: design-pattern
+    level: basic
+    type: single
+    must_know: true
+    source_quiz: qz-design-pattern-13
+    question: "Trong Template Method, thành phần nào cố định thứ tự các bước của thuật toán?"
+    options:
+      - "Một đối tượng strategy được truyền vào lúc chạy"
+      - "Mỗi lớp con tự quyết định toàn bộ thứ tự"
+      - "Phương thức template ở lớp cha (thường `final`) gọi các bước, trong đó có các bước lớp con override"
+      - "Một registry lưu danh sách bước"
+    answer: [C]
+    explanation: "Lớp cha định nghĩa **khung thuật toán** trong một method (đặt `final` để lớp con không đổi thứ tự) và để một số bước là `abstract` hoặc hook cho lớp con điền vào. Đây là nguyên tắc Hollywood (\"đừng gọi chúng tôi, chúng tôi sẽ gọi bạn\"). Khác với Strategy dùng composition, Template Method dùng **kế thừa**."
+  - id: ex04-07
+    topic: ai
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vector database tối ưu cho thao tác nào?"
+    options:
+      - "Tìm kiếm láng giềng gần nhất theo độ tương đồng"
+      - "Join bảng"
+      - "Giao dịch ACID"
+      - "Sắp xếp chuỗi"
+    answer: [A]
+    explanation: "Lập chỉ mục như HNSW."
+  - id: ex04-08
+    topic: database
+    level: basic
+    type: single
+    must_know: true
+    source_quiz: qz-database-10
+    question: "WAL (write-ahead log) giúp database không mất dữ liệu đã commit khi sập đột ngột như thế nào?"
+    options:
+      - "Sao chép dữ liệu ra internet"
+      - "Ghi mọi dữ liệu vào RAM và bỏ đĩa"
+      - "Thay đổi được ghi tuần tự vào log và flush xuống đĩa trước khi báo COMMIT; sau sự cố database phát lại log để khôi phục"
+      - "Chỉ ghi log khi người dùng yêu cầu"
+    answer: [C]
+    explanation: "Ghi log tuần tự rẻ hơn nhiều so với ghi ngẫu nhiên các page dữ liệu, nên database chỉ cần đảm bảo log tới đĩa lúc commit (tính **Durability**), còn page dữ liệu được ghi sau (checkpoint). Khi khởi động lại, WAL được phát lại để dựng lại các thay đổi chưa kịp ghi vào page. WAL cũng là nền tảng của streaming replication."
+  - id: ex04-09
+    topic: devops
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Dockerfile `COPY` khác `ADD` thế nào?"
+    options:
+      - "`ADD` chỉ cho thư mục"
+      - "`ADD` có thêm giải nén và URL, `COPY` đơn giản"
+      - "`COPY` giải nén tar"
+      - "Giống nhau"
+    answer: [B]
+    explanation: "Nên ưu tiên COPY cho rõ ràng."
+  - id: ex04-10
+    topic: devops
+    level: advanced
+    type: single
+    must_know: false
+    question: "Horizontal Pod Autoscaler dựa vào gì?"
+    options:
+      - "Dung lượng đĩa"
+      - "Tên namespace"
+      - "Số node"
+      - "Chỉ số như CPU để đổi số Pod"
+    answer: [D]
+    explanation: "Tự co giãn số bản sao theo tải."
+  - id: ex04-11
+    topic: spring
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`@Scheduled(cron = \"...\")` dùng để làm gì?"
+    options:
+      - "Gọi REST"
+      - "Chạy tác vụ theo lịch"
+      - "Chạy tác vụ khi lỗi"
+      - "Tạo bean"
+    answer: [B]
+    explanation: "Cần `@EnableScheduling`."
+  - id: ex04-12
+    topic: redis
+    level: basic
+    type: single
+    must_know: false
+    question: "Redis chủ yếu lưu dữ liệu ở đâu?"
+    options:
+      - "Bộ nhớ RAM"
+      - "Trình duyệt"
+      - "Ổ cứng quay"
+      - "Đám mây công cộng"
+    answer: [A]
+    explanation: "Lưu in-memory, có thể bền hoá ra đĩa."
+  - id: ex04-13
+    topic: solid-clean
+    level: advanced
+    type: single
+    must_know: false
+    question: "Anemic Domain Model là gì?"
+    options:
+      - "Mô hình không có lớp"
+      - "Mô hình miền chỉ có dữ liệu, logic nằm ở service"
+      - "Mô hình bất biến"
+      - "Mô hình có nhiều hành vi"
+    answer: [B]
+    explanation: "Thường bị xem là phản mẫu khi logic rải ngoài đối tượng."
+  - id: ex04-14
+    topic: design-pattern
+    level: advanced
+    type: single
+    must_know: false
+    question: "Mẫu Chain of Responsibility phù hợp với tình huống nào?"
+    options:
+      - "Một instance duy nhất"
+      - "Tạo họ đối tượng"
+      - "Sao chép sâu"
+      - "Request đi qua chuỗi handler, mỗi handler quyết định xử lý hoặc chuyển tiếp"
+    answer: [D]
+    explanation: "Ví dụ chuỗi filter servlet."
+  - id: ex04-15
+    topic: elasticsearch
+    level: advanced
+    type: single
+    must_know: false
+    question: "Aggregation dùng để làm gì?"
+    options:
+      - "Xoá dữ liệu"
+      - "Tính thống kê và nhóm dữ liệu"
+      - "Tạo mapping"
+      - "Sao lưu"
+    answer: [B]
+    explanation: "Ví dụ đếm theo danh mục."
+  - id: ex04-16
+    topic: database
+    level: advanced
+    type: single
+    must_know: false
+    question: "`EXPLAIN` dùng để làm gì?"
+    options:
+      - "Sao lưu"
+      - "Tạo index"
+      - "Xoá dữ liệu"
+      - "Xem kế hoạch thực thi của truy vấn"
+    answer: [D]
+    explanation: "Giúp phát hiện quét toàn bảng."
+  - id: ex04-17
+    topic: database
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Giao dịch ACID gồm tính chất \"I\" là gì?"
+    options:
+      - "Inheritance"
+      - "Isolation (cô lập)"
+      - "Integration"
+      - "Indexing"
+    answer: [B]
+    explanation: "Các giao dịch đồng thời không thấy trạng thái dở dang của nhau."
+  - id: ex04-18
+    topic: java
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`StringBuilder` khác `String` ở điểm nào?"
+    options:
+      - "An toàn luồng tuyệt đối"
+      - "Chỉ dùng cho số"
+      - "Bất biến"
+      - "Có thể thay đổi nội dung mà không tạo đối tượng mới mỗi lần"
+    answer: [D]
+    explanation: "`String` bất biến; `StringBuilder` khả biến."
+  - id: ex04-19
+    topic: solid-clean
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Hexagonal Architecture đặt nghiệp vụ ở đâu?"
+    options:
+      - "Ở lõi, giao tiếp ngoài qua port và adapter"
+      - "Ở lớp giao diện"
+      - "Trong framework"
+      - "Trong DB"
+    answer: [A]
+    explanation: "Lõi độc lập hạ tầng."
+  - id: ex04-20
+    topic: devops
+    level: basic
+    type: single
+    must_know: false
+    question: "Git branch dùng để làm gì?"
+    options:
+      - "Triển khai"
+      - "Nén mã"
+      - "Xoá lịch sử"
+      - "Phát triển song song tách biệt"
+    answer: [D]
+    explanation: "Mỗi nhánh là dòng phát triển độc lập."
+  - id: ex04-21
+    topic: ai
+    level: advanced
+    type: single
+    must_know: false
+    question: "Prompt injection là gì?"
+    options:
+      - "Nén prompt"
+      - "Lỗi cú pháp"
+      - "Nội dung đầu vào cố ghi đè chỉ dẫn của hệ thống"
+      - "Tăng tốc"
+    answer: [C]
+    explanation: "Rủi ro bảo mật với agent đọc dữ liệu không tin cậy."
+  - id: ex04-22
+    topic: ai
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Chunking trong RAG là gì?"
+    options:
+      - "Mã hoá"
+      - "Dịch"
+      - "Nén mô hình"
+      - "Chia tài liệu thành đoạn nhỏ để lập chỉ mục"
+    answer: [D]
+    explanation: "Kích thước đoạn ảnh hưởng chất lượng truy xuất."
+  - id: ex04-23
+    topic: design-pattern
+    level: basic
+    type: single
+    must_know: false
+    question: "Mẫu Prototype tạo đối tượng bằng cách nào?"
+    options:
+      - "Dùng interface"
+      - "Sao chép một đối tượng mẫu"
+      - "Dùng từ khoá `new` mới"
+      - "Dùng enum"
+    answer: [B]
+    explanation: "Clone đối tượng có sẵn."
+  - id: ex04-24
+    topic: system-design
+    level: advanced
+    type: single
+    must_know: false
+    question: "Consistent hashing mang lại lợi ích gì?"
+    options:
+      - "Mã hoá khoá"
+      - "Khi thêm bớt nút chỉ di chuyển một phần nhỏ khoá"
+      - "Mọi khoá đổi chỗ"
+      - "Không cần băm"
+    answer: [B]
+    explanation: "Giảm xáo trộn khi mở rộng cluster."
+  - id: ex04-25
+    topic: design-pattern
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Mẫu Facade làm gì?"
+    options:
+      - "Hoán đổi thuật toán"
+      - "Cung cấp giao diện đơn giản cho hệ thống con phức tạp"
+      - "Thông báo"
+      - "Sao chép"
+    answer: [B]
+    explanation: "Che giấu chi tiết bên dưới."
+  - id: ex04-26
+    topic: security
+    level: intermediate
+    type: single
+    must_know: false
+    question: "CORS giải quyết vấn đề gì?"
+    options:
+      - "Tăng tốc"
+      - "Mã hoá dữ liệu"
+      - "Cho phép trình duyệt gọi API khác nguồn có kiểm soát"
+      - "Chống SQL injection"
+    answer: [C]
+    explanation: "Same-origin policy chặn mặc định."
+  - id: ex04-27
+    topic: java
+    level: basic
+    type: single
+    must_know: true
+    question: "Phương thức `main` của ứng dụng Java có chữ ký chuẩn nào?"
+    options:
+      - "`public static void main(String[] args)`"
+      - "`static int main(String args)`"
+      - "`private static main()`"
+      - "`public void main()`"
+    answer: [A]
+    explanation: "JVM tìm phương thức public static void main nhận mảng `String`."
+  - id: ex04-28
+    topic: aws
+    level: basic
+    type: single
+    must_know: true
+    source_quiz: qz-aws-01
+    question: "Availability Zone (AZ) của AWS là gì?"
+    options:
+      - "Một hoặc nhiều trung tâm dữ liệu riêng biệt trong một Region, có điện, mạng và làm mát độc lập để cô lập lỗi; thiết kế chịu lỗi thường trải trên nhiều AZ"
+      - "Một quốc gia"
+      - "Một loại máy chủ ảo"
+      - "Một gói giá"
+    answer: [A]
+    explanation: "Mỗi Region gồm nhiều AZ (thường từ 3 trở lên) nối với nhau bằng mạng độ trễ thấp nhưng tách biệt về hạ tầng vật lý. Chạy ứng dụng ở ít nhất hai AZ giúp sống sót khi một AZ gặp sự cố. Lưu ý lưu lượng giữa các AZ có tính phí truyền dữ liệu."
+  - id: ex04-29
+    topic: spring
+    level: advanced
+    type: single
+    must_know: false
+    question: "Spring Security chain xử lý request thế nào?"
+    options:
+      - "Sau controller"
+      - "Qua chuỗi filter theo thứ tự trước khi vào controller"
+      - "Không dùng filter"
+      - "Chỉ ở tầng DB"
+    answer: [B]
+    explanation: "SecurityFilterChain áp dụng xác thực và phân quyền."
+  - id: ex04-30
+    topic: aws
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Lambda tính phí theo điều gì?"
+    options:
+      - "Dung lượng đĩa"
+      - "Số instance"
+      - "Số lần gọi và thời gian chạy"
+      - "Số người dùng"
+    answer: [C]
+    explanation: "Mô hình trả theo mức sử dụng."
+  - id: ex04-31
+    topic: system-design
+    level: expert
+    type: single
+    must_know: false
+    question: "Backpressure là gì?"
+    options:
+      - "Mã hoá"
+      - "Xoá hàng đợi"
+      - "Cơ chế báo bên gửi chậm lại khi bên nhận quá tải"
+      - "Tăng tốc gửi"
+    answer: [C]
+    explanation: "Tránh tràn bộ đệm và sập hệ thống."
+  - id: ex04-32
+    topic: database
+    level: advanced
+    type: single
+    must_know: false
+    question: "Optimistic locking dựa trên gì?"
+    options:
+      - "Khoá bảng"
+      - "Khoá dòng ngay khi đọc"
+      - "Tắt giao dịch"
+      - "Cột phiên bản kiểm tra xung đột khi cập nhật"
+    answer: [D]
+    explanation: "Cập nhật thất bại nếu version đã đổi."
+  - id: ex04-33
+    topic: kafka
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Consumer lag là gì?"
+    options:
+      - "Số topic"
+      - "Chênh lệch giữa offset mới nhất và offset đã xử lý"
+      - "Dung lượng đĩa"
+      - "Thời gian khởi động"
+    answer: [B]
+    explanation: "Lag cao nghĩa là consumer xử lý chậm."
+  - id: ex04-34
+    topic: system-design
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Read replica giúp gì?"
+    options:
+      - "Tăng tốc ghi"
+      - "Phân tải đọc khỏi primary"
+      - "Mã hoá"
+      - "Sao lưu offline"
+    answer: [B]
+    explanation: "Replica lag có thể gây đọc dữ liệu cũ."
+  - id: ex04-35
+    topic: elasticsearch
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Inverted index lưu gì?"
+    options:
+      - "Ánh xạ tài liệu tới thứ tự"
+      - "Khoá ngoại"
+      - "Ánh xạ từ thuật ngữ tới các tài liệu chứa nó"
+      - "Ảnh chụp đĩa"
+    answer: [C]
+    explanation: "Nền tảng tìm kiếm toàn văn."
+  - id: ex04-36
+    topic: redis
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`HINCRBY` thực hiện điều gì?"
+    options:
+      - "Đổi tên hash"
+      - "Tăng nguyên tử một trường số trong hash"
+      - "Xoá hash"
+      - "Sao chép hash"
+    answer: [B]
+    explanation: "Thao tác đơn lệnh nên an toàn đồng thời."
+  - id: ex04-37
+    topic: java
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Interface hàm (functional interface) có đặc điểm gì?"
+    options:
+      - "Không có phương thức"
+      - "Luôn có hai phương thức"
+      - "Chỉ có một phương thức trừu tượng"
+      - "Phải là lớp"
+    answer: [C]
+    explanation: "Dùng được với lambda, ví dụ `Runnable`."
+  - id: ex04-38
+    topic: kafka
+    level: advanced
+    type: single
+    must_know: false
+    question: "Exactly-once trong Kafka cần gì?"
+    options:
+      - "Idempotent producer và transaction"
+      - "Tắt replica"
+      - "Chỉ tăng partition"
+      - "Dùng nhiều topic"
+    answer: [A]
+    explanation: "EOS trong phạm vi Kafka dùng transaction."
+  - id: ex04-39
+    topic: elasticsearch
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các cách giảm độ trễ tìm kiếm."
+    options:
+      - "Tăng `refresh_interval` về 0"
+      - "Chọn số shard phù hợp kích thước dữ liệu"
+      - "Lưu mọi trường là `text`"
+      - "Dùng filter thay vì query khi không cần điểm"
+    answer: [B, D]
+    explanation: "Filter cache và shard hợp lý giúp nhanh."
+  - id: ex04-40
+    topic: spring
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các nguyên nhân có thể khiến `@Transactional` không rollback khi có lỗi."
+    options:
+      - "Ngoại lệ là `RuntimeException` ném ra ngoài"
+      - "Lỗi bị bắt và nuốt trong phương thức"
+      - "Ngoại lệ checked không cấu hình `rollbackFor`"
+      - "Phương thức public được gọi qua proxy"
+    answer: [B, C]
+    explanation: "Mặc định chỉ rollback với unchecked; nuốt lỗi cũng làm Spring không thấy."
+  - id: ex04-41
+    topic: security
+    level: basic
+    type: single
+    must_know: true
+    question: "Xác thực (authentication) trả lời câu hỏi nào?"
+    options:
+      - "Bạn ở đâu"
+      - "Bạn là ai"
+      - "Bạn dùng thiết bị nào"
+      - "Bạn được làm gì"
+    answer: [B]
+    explanation: "Xác thực định danh; phân quyền quyết định hành động được phép."
+  - id: ex04-42
+    topic: java
+    level: advanced
+    type: single
+    must_know: false
+    question: "Tại sao `ThreadLocal` có thể gây rò rỉ bộ nhớ trong thread pool?"
+    options:
+      - "Nó khoá heap"
+      - "Nó tạo luồng mới liên tục"
+      - "Nó tắt GC"
+      - "Giá trị tồn tại cùng luồng tái sử dụng nếu không `remove()`"
+    answer: [D]
+    explanation: "Luồng pool sống lâu nên giữ tham chiếu."
+  - id: ex04-43
+    topic: java
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các điều kiện cần cho deadlock."
+    options:
+      - "Chờ vòng tròn giữa các luồng"
+      - "Chỉ có một luồng"
+      - "Giữ khoá này trong khi chờ khoá khác"
+      - "Mọi khoá đều được nhả ngay"
+    answer: [A, C]
+    explanation: "Giữ và chờ cùng chờ vòng tròn là điều kiện Coffman."
+  - id: ex04-44
+    topic: spring
+    level: advanced
+    type: single
+    must_know: false
+    question: "Kiểu tải mặc định của `@OneToMany` là gì?"
+    options:
+      - "`LAZY`"
+      - "`NONE`"
+      - "`IMMEDIATE`"
+      - "`EAGER`"
+    answer: [A]
+    explanation: "Quan hệ tập hợp mặc định lazy; `@ManyToOne` mặc định eager."
+  - id: ex04-45
+    topic: solid-clean
+    level: basic
+    type: single
+    must_know: false
+    question: "DRY viết tắt của gì?"
+    options:
+      - "Data Rarely Yields"
+      - "Don't Repeat Yourself"
+      - "Direct Resource Yield"
+      - "Do Run Yearly"
+    answer: [B]
+    explanation: "Tránh lặp lại tri thức trong mã."
+  - id: ex04-46
+    topic: system-design
+    level: advanced
+    type: single
+    must_know: false
+    question: "Outbox pattern giải quyết vấn đề gì?"
+    options:
+      - "Nén sự kiện"
+      - "Ghi DB và phát sự kiện nhất quán không cần transaction phân tán"
+      - "Mã hoá"
+      - "Cân bằng tải"
+    answer: [B]
+    explanation: "Lưu sự kiện trong cùng transaction rồi gửi sau."
+  - id: ex04-47
+    topic: database
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`TRUNCATE` khác `DELETE` thế nào?"
+    options:
+      - "`DELETE` nhanh hơn luôn"
+      - "`TRUNCATE` xoá nhanh toàn bộ bảng, ít ghi log hơn"
+      - "Giống hệt"
+      - "`TRUNCATE` chỉ xoá một dòng"
+    answer: [B]
+    explanation: "`DELETE` có thể kèm điều kiện WHERE."
+  - id: ex04-48
+    topic: spring
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Actuator của Spring Boot cung cấp gì?"
+    options:
+      - "Trình biên dịch"
+      - "Endpoint giám sát như health và metrics"
+      - "Giao diện người dùng"
+      - "Cơ sở dữ liệu"
+    answer: [B]
+    explanation: "Cho phép kiểm tra tình trạng ứng dụng."
+  - id: ex04-49
+    topic: kafka
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao tăng số partition có thể phá thứ tự?"
+    options:
+      - "Offset bị xoá"
+      - "Consumer bị tắt"
+      - "Khoá băm tới partition khác khi số partition đổi"
+      - "Broker đổi tên"
+    answer: [C]
+    explanation: "Ánh xạ khoá đến partition thay đổi."
+  - id: ex04-50
+    topic: redis
+    level: advanced
+    type: single
+    must_know: false
+    question: "Redis Streams khác Pub/Sub ở điểm nào?"
+    options:
+      - "Lưu bền message và hỗ trợ consumer group"
+      - "Chỉ một subscriber"
+      - "Không lưu"
+      - "Không có thứ tự"
+    answer: [A]
+    explanation: "Stream giữ lịch sử và theo dõi tiến độ đọc."

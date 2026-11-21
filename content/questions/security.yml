@@ -1,0 +1,1354 @@
+topic: security
+questions:
+  - id: q-security-01
+    title: "Lưu mật khẩu an toàn thế nào? bcrypt, scrypt, Argon2 và salt/pepper là gì?"
+    subtopic: "Authentication"
+    level: basic
+    frequent: true
+    tags: [password-hashing, bcrypt, argon2, salt, pepper]
+    estimatedSeconds: 150
+    article: art-password-storage
+    short: |
+      Không lưu mật khẩu thô hay băm nhanh (MD5/SHA-256 đơn thuần). Dùng hàm băm **chậm, có salt** được thiết kế cho mật khẩu: **Argon2id** (ưu tiên), **bcrypt** hoặc **scrypt**. **Salt** ngẫu nhiên riêng cho mỗi mật khẩu chống rainbow table; **pepper** là bí mật chung lưu ngoài DB. Tăng chi phí (cost) theo thời gian khi phần cứng mạnh lên.
+    detail: |
+      **Vì sao băm nhanh là sai:** GPU thử hàng tỷ hash SHA-256 mỗi giây, nên kẻ tấn công vét cạn nhanh khi DB bị lộ. Hàm chuyên dụng cố tình **tốn thời gian** (và bộ nhớ với scrypt/Argon2) để làm chậm kẻ tấn công.
+
+      **Salt:** chuỗi ngẫu nhiên duy nhất cho từng người dùng, lưu cùng hash. Hai người cùng mật khẩu cho hai hash khác nhau, vô hiệu hoá bảng tra sẵn. Thư viện hiện đại (bcrypt, Argon2) tự sinh và nhúng salt vào chuỗi kết quả.
+
+      **Pepper:** khoá bí mật dùng chung (HMAC trước khi băm), lưu ở KMS/HSM hoặc biến môi trường, không nằm trong DB. Lộ DB mà không lộ pepper thì khó bẻ.
+
+      **Chọn thuật toán:** Argon2id (memory-hard) là khuyến nghị hiện nay; bcrypt vẫn đáng tin cậy nhưng **giới hạn 72 byte** đầu vào và chỉ tốn CPU. Chọn tham số theo khuyến nghị OWASP hiện hành và đo để mỗi lần băm mất vài chục đến vài trăm mili giây trên server thật.
+
+      **Spring Security:** `PasswordEncoder` (`DelegatingPasswordEncoder`) cho phép nâng cấp thuật toán dần, mã hoá lại khi người dùng đăng nhập (`upgradeEncoding`).
+    code:
+      language: java
+      text: |
+        @Bean
+        PasswordEncoder passwordEncoder() {
+            // Hỗ trợ nhiều thuật toán, mặc định bcrypt; có thể nâng cấp dần
+            return PasswordEncoderFactories.createDelegatingPasswordEncoder();
+        }
+
+        // Argon2 (cần bouncycastle)
+        // new Argon2PasswordEncoder(16, 32, 1, 1 << 16, 3);
+    followups:
+      - "Vì sao SHA-256 có salt vẫn chưa đủ tốt để lưu mật khẩu?"
+      - "Bạn nâng cấp thuật toán băm cho hàng triệu người dùng cũ ra sao?"
+      - "Làm sao chống brute-force ở tầng đăng nhập (rate limit, lockout, MFA)?"
+    pitfalls:
+      - "Dùng MD5/SHA-1/SHA-256 đơn thuần."
+      - "Dùng salt cố định cho mọi người dùng."
+      - "Tự chế thuật toán băm hoặc cắt ngắn mật khẩu vô tình (giới hạn 72 byte của bcrypt)."
+
+  - id: q-security-02
+    title: "JWT stateless có nhược điểm gì? Làm sao thu hồi (revoke) token?"
+    subtopic: "Authentication"
+    level: intermediate
+    frequent: true
+    tags: [jwt, revoke, refresh-token, denylist, stateless]
+    estimatedSeconds: 210
+    article: art-jwt-token-auth
+    short: |
+      JWT tự chứa nên server không phải tra DB, nhưng cũng nghĩa là **không thu hồi tức thì** được trước khi hết hạn. Cách xử lý: access token **sống ngắn** (5–15 phút) + **refresh token xoay vòng** có thu hồi được; hoặc **denylist** theo `jti`; hoặc phiên bản token theo người dùng; hoặc **opaque token** có introspection khi cần thu hồi tức thì.
+    detail: |
+      **Nhược điểm của JWT:**
+      - Không thu hồi tức thì; đổi quyền/khoá tài khoản chỉ có hiệu lực khi token hết hạn.
+      - Kích thước lớn hơn session id, gửi trong mỗi request.
+      - Claim là snapshot, có thể lỗi thời.
+      - Sai cấu hình chữ ký: chấp nhận `alg=none`, nhầm lẫn thuật toán (HS256 với khoá công khai RSA).
+      - Lưu ở `localStorage` dễ bị XSS đánh cắp.
+
+      **Chiến lược thu hồi:**
+      1. **TTL ngắn + refresh token**: refresh token lưu phía server (hash), xoay vòng mỗi lần dùng; phát hiện dùng lại (reuse detection) thì huỷ cả chuỗi.
+      2. **Denylist**: lưu `jti` bị thu hồi vào Redis tới khi token hết hạn tự nhiên; mỗi request tốn một tra cứu (đánh đổi tính stateless).
+      3. **Token version / `sessionId`**: kiểm tra phiên bản người dùng trong cache.
+      4. **Opaque token + introspection**: server cấp phát giữ trạng thái, thu hồi tức thì, phụ thuộc authorization server.
+
+      **Chọn:** hệ thống thông thường dùng (1); yêu cầu thu hồi tức thì (ngân hàng, admin) thêm (2) hoặc dùng opaque. Với trình duyệt, nên dùng cookie `HttpOnly; Secure; SameSite` qua BFF thay vì để JS giữ token.
+    code:
+      language: java
+      text: |
+        @Bean
+        SecurityFilterChain api(HttpSecurity http) throws Exception {
+            return http
+                .oauth2ResourceServer(o -> o.jwt(Customizer.withDefaults()))
+                .authorizeHttpRequests(a -> a.anyRequest().authenticated())
+                .build();
+        }
+
+        @Bean
+        OAuth2TokenValidator<Jwt> denylistValidator(RedisTemplate<String, String> redis) {
+            return jwt -> Boolean.TRUE.equals(redis.hasKey("jwt:revoked:" + jwt.getId()))
+                ? OAuth2TokenValidatorResult.failure(new OAuth2Error("revoked"))
+                : OAuth2TokenValidatorResult.success();
+        }
+    followups:
+      - "Refresh token rotation và reuse detection hoạt động thế nào?"
+      - "Khi nào dùng opaque token thay vì JWT?"
+      - "Khác nhau giữa HS256 và RS256/ES256, dịch vụ nào cần khoá gì?"
+      - "Lưu token ở đâu trên trình duyệt để an toàn nhất?"
+    pitfalls:
+      - "Nói JWT 'không thể revoke' mà không đưa ra phương án."
+      - "Đặt TTL access token hàng ngày/hàng tuần."
+      - "Không kiểm tra `iss`, `aud`, `exp` và thuật toán khi xác thực."
+
+  - id: q-security-03
+    title: "OAuth2 Authorization Code + PKCE hoạt động thế nào và vì sao thay thế Implicit flow?"
+    subtopic: "OAuth2 / OIDC"
+    level: intermediate
+    frequent: true
+    tags: [oauth2, pkce, authorization-code, oidc, spa]
+    estimatedSeconds: 240
+    article: art-oauth2-pkce
+    short: |
+      Client tạo `code_verifier` ngẫu nhiên, gửi `code_challenge = BASE64URL(SHA256(verifier))` lúc chuyển hướng tới authorization server. Sau khi người dùng đồng ý, client nhận **authorization code** và đổi lấy token bằng cách gửi kèm `code_verifier`; server kiểm tra khớp challenge. Kẻ chặn được code không đổi được token vì thiếu verifier. PKCE thay Implicit vì token không còn lộ qua URL.
+    detail: |
+      **Các bước:**
+      1. Client sinh `code_verifier` (43–128 ký tự ngẫu nhiên) và `code_challenge` (S256).
+      2. Chuyển hướng `/authorize?response_type=code&client_id&redirect_uri&scope&state&code_challenge&code_challenge_method=S256`.
+      3. Người dùng đăng nhập và đồng ý, server chuyển hướng về `redirect_uri?code=...&state=...`.
+      4. Client kiểm tra `state` (chống CSRF), gọi `/token` với `code` và `code_verifier`.
+      5. Server tính lại hash, so khớp, trả `access_token` (và `id_token` với OIDC, `refresh_token`).
+
+      **Vì sao cần:** client công khai (SPA, mobile) không giữ được `client_secret`. Không có PKCE, một ứng dụng độc hại cùng đăng ký custom scheme có thể chặn code rồi đổi token. PKCE buộc người đổi code phải là bên đã khởi tạo yêu cầu.
+
+      **Implicit flow bị bỏ** vì access token nằm ngay trong URL fragment (lộ qua history, log, referrer) và không có cách ràng buộc với client. OAuth 2.1 gộp khuyến nghị: Authorization Code + PKCE cho mọi client, và `redirect_uri` so khớp chính xác.
+
+      **Thực hành:** dùng `state` và `nonce` (OIDC), `redirect_uri` đăng ký chính xác, refresh token xoay vòng, với SPA ưu tiên mô hình BFF.
+    code:
+      language: javascript
+      text: |
+        async function pkce() {
+          const bytes = crypto.getRandomValues(new Uint8Array(32));
+          const verifier = base64url(bytes);
+          const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
+          const challenge = base64url(new Uint8Array(digest));
+          return { verifier, challenge };
+        }
+    followups:
+      - "`state` và `nonce` bảo vệ khỏi tấn công nào?"
+      - "Vì sao `redirect_uri` phải được so khớp chính xác?"
+      - "BFF pattern cho SPA là gì, ưu điểm so với giữ token trong trình duyệt?"
+      - "Khác biệt giữa OAuth2 và OpenID Connect?"
+    pitfalls:
+      - "Dùng `plain` thay vì S256 hoặc verifier có thể đoán."
+      - "Bỏ qua kiểm tra `state`."
+      - "Nhúng `client_secret` trong ứng dụng mobile/SPA."
+
+  - id: q-security-04
+    title: "CSRF, XSS và CORS khác nhau thế nào? Phòng chống từng loại ra sao?"
+    subtopic: "Web security"
+    level: advanced
+    frequent: true
+    tags: [csrf, xss, cors, samesite, csp]
+    estimatedSeconds: 270
+    article: art-web-security-xss-csrf-cors
+    short: |
+      **XSS**: kẻ tấn công chèn script chạy trong trang của bạn, chống bằng **escape theo ngữ cảnh** và **CSP**. **CSRF**: trang độc hại khiến trình duyệt của nạn nhân gửi request kèm cookie tới site bạn, chống bằng `SameSite`, **CSRF token**, kiểm tra `Origin`. **CORS** không phải biện pháp bảo vệ mà là cơ chế **nới lỏng** same-origin policy; cấu hình sai thì mở toang.
+    detail: |
+      **XSS (stored, reflected, DOM):** script độc lấy cookie/token, thực hiện hành động thay người dùng. Phòng:
+      - Escape đầu ra theo ngữ cảnh (HTML, attribute, JS, URL); dùng framework tự escape; tránh `innerHTML`, `dangerouslySetInnerHTML`.
+      - **CSP** (`script-src 'self'` + nonce) giảm thiệt hại.
+      - Cookie `HttpOnly` để script không đọc được.
+
+      **CSRF:** chỉ có hại khi xác thực bằng **cookie tự động gửi kèm**. Phòng: `SameSite=Lax/Strict`, token CSRF đồng bộ hoặc double-submit, kiểm tra `Origin/Referer`, yêu cầu header tuỳ biến. API dùng `Authorization: Bearer` do JS gắn thì ít bị CSRF (nhưng lại phải bảo vệ khỏi XSS).
+
+      **CORS:** trình duyệt chặn JS của origin A đọc phản hồi từ origin B trừ khi B cho phép bằng header `Access-Control-Allow-Origin`. Preflight `OPTIONS` cho request không đơn giản. Sai lầm điển hình: phản chiếu `Origin` tuỳ ý kèm `Allow-Credentials: true`, hoặc dùng `*` với credentials (bị cấm). CORS **không** ngăn request đến server hay bảo vệ API khỏi curl; nó chỉ hạn chế trình duyệt.
+
+      **Ghi nhớ:** XSS phá được mọi biện pháp chống CSRF (script chạy cùng origin), nên XSS thường nguy hiểm hơn.
+    code:
+      language: java
+      text: |
+        @Bean
+        CorsConfigurationSource cors() {
+            var c = new CorsConfiguration();
+            c.setAllowedOrigins(List.of("https://app.example.com"));   // liệt kê cụ thể
+            c.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE"));
+            c.setAllowedHeaders(List.of("Authorization", "Content-Type"));
+            c.setAllowCredentials(true);
+            var src = new UrlBasedCorsConfigurationSource();
+            src.registerCorsConfiguration("/api/**", c);
+            return src;
+        }
+    followups:
+      - "Vì sao API dùng Bearer token trong header thường không cần CSRF token?"
+      - "`SameSite=Lax` bảo vệ được và không bảo vệ được trường hợp nào?"
+      - "Preflight request là gì, khi nào xảy ra?"
+      - "CSP nonce hoạt động ra sao?"
+    pitfalls:
+      - "Coi CORS là cơ chế bảo mật phía server."
+      - "Phản chiếu mọi `Origin` kèm credentials."
+      - "Tắt CSRF cho ứng dụng dùng cookie session 'cho tiện'."
+
+  - id: q-security-05
+    title: "Chống SQL injection khi dùng JPA/Hibernate. Có chỗ nào vẫn bị tiêm?"
+    subtopic: "Injection"
+    level: advanced
+    frequent: true
+    tags: [sql-injection, jpa, parameter-binding, native-query, order-by]
+    estimatedSeconds: 210
+    article: art-owasp-injection-ssrf
+    short: |
+      Dùng **tham số ràng buộc** (named/positional parameters, Spring Data derived query, Criteria API); không bao giờ ghép chuỗi từ input vào JPQL/SQL. JPA không tự miễn nhiễm: vẫn bị tiêm khi **nối chuỗi vào `@Query`/native query**, và đặc biệt ở phần **không tham số hoá được** như tên cột, `ORDER BY`, tên bảng, khi đó phải dùng **allowlist**.
+    detail: |
+      **Đúng:** `@Query("select u from User u where u.email = :email")` với `@Param`. Spring Data derived method `findByEmail`. `EntityManager.createQuery(...).setParameter(...)`.
+
+      **Sai:** `"select u from User u where u.name = '" + name + "'"` (JPQL injection), hoặc native query ghép chuỗi. Hibernate chuyển HQL/JPQL thành SQL nên tiêm ở tầng HQL vẫn nguy hiểm.
+
+      **Chỗ khó tham số hoá:**
+      - `ORDER BY ?`, tên cột, hướng sắp xếp, tên bảng: không dùng được tham số ràng buộc. Giải pháp: **allowlist** (map từ khoá người dùng sang cột thật), hoặc `Sort` của Spring Data với kiểm tra thuộc tính.
+      - `LIKE`: tham số hoá giá trị, và escape `%`, `_` nếu cần tìm theo nghĩa đen.
+      - Danh sách `IN`: dùng `IN :ids` với collection.
+      - **Tiêm bậc hai (second-order):** dữ liệu độc đã lưu trong DB rồi bị ghép vào truy vấn sau.
+
+      **Lớp phòng thủ thêm:** tài khoản DB quyền tối thiểu (không có DDL), validation đầu vào, WAF, không lộ lỗi SQL ra client, quét SAST/DAST. Dùng `Specification`/Criteria khi xây truy vấn động.
+    code:
+      language: java
+      text: |
+        // SAI: tên cột lấy thẳng từ request
+        em.createNativeQuery("SELECT * FROM users ORDER BY " + sortParam, User.class);
+
+        // ĐÚNG: allowlist cho phần không tham số hoá được
+        private static final Map<String, String> SORTABLE = Map.of(
+            "name", "name", "created", "created_at");
+
+        List<User> list(String sortKey) {
+            String col = SORTABLE.getOrDefault(sortKey, "created_at");
+            return em.createNativeQuery(
+                "SELECT * FROM users ORDER BY " + col, User.class).getResultList();
+        }
+    followups:
+      - "Vì sao `PreparedStatement` ngăn được injection ở mức giao thức?"
+      - "Làm sao xử lý sắp xếp và lọc động an toàn?"
+      - "Second-order SQL injection là gì?"
+    pitfalls:
+      - "Tin rằng dùng JPA là tự động an toàn."
+      - "Escape thủ công ký tự `'` thay vì ràng buộc tham số."
+      - "Nhận tên cột/`ORDER BY` thẳng từ request."
+
+  - id: q-security-06
+    title: "Bảo mật service-to-service: mTLS và workload identity (SPIFFE) hoạt động thế nào?"
+    subtopic: "Zero trust"
+    level: expert
+    frequent: false
+    tags: [mtls, spiffe, service-mesh, zero-trust, workload-identity]
+    estimatedSeconds: 270
+    article: art-service-to-service-security
+    short: |
+      Trong mạng nội bộ không nên tin vào vị trí mạng. **mTLS** cho hai phía cùng xuất trình chứng chỉ: mã hoá đường truyền và **xác thực hai chiều**. Danh tính dịch vụ (workload identity, ví dụ **SPIFFE ID**) được cấp tự động qua chứng chỉ ngắn hạn xoay vòng (SPIRE, service mesh như Istio/Linkerd), sau đó **authorization** quyết định dịch vụ nào được gọi dịch vụ nào.
+    detail: |
+      **Vấn đề:** IP và tường lửa không đủ; kẻ chiếm một pod có thể gọi mọi dịch vụ ("lateral movement"). Zero trust: mỗi lời gọi đều phải xác thực và được phép.
+
+      **mTLS:** thêm bước client trình chứng chỉ trong TLS handshake, server xác minh bằng CA tin cậy. Cho ta: mã hoá, xác thực cả hai phía, chống nghe lén/giả mạo.
+
+      **Workload identity:** chứng chỉ gắn với **danh tính dịch vụ** (`spiffe://prod/ns/orders/sa/orders-api`), không gắn với IP/host. Hệ thống như **SPIRE** xác thực workload (qua attestation của Kubernetes/cloud) rồi cấp **SVID** ngắn hạn (vài giờ) và tự xoay vòng, tránh quản lý thủ công chứng chỉ dài hạn.
+
+      **Service mesh:** sidecar/ambient (Envoy) tự làm mTLS và chính sách, ứng dụng không phải sửa code. Chính sách ví dụ `AuthorizationPolicy`: chỉ `payments` được gọi `POST /charge` của dịch vụ `ledger`.
+
+      **Các lớp bổ sung:** mTLS chỉ chứng minh *ai gọi*, còn *được phép làm gì* cần authorization; vẫn truyền danh tính người dùng cuối (JWT) cho nghiệp vụ; rotation, thu hồi, giám sát hết hạn chứng chỉ; cấp phép theo nguyên tắc tối thiểu quyền.
+
+      **Chi phí:** độ phức tạp vận hành, độ trễ handshake (giảm nhờ tái sử dụng kết nối), gỡ lỗi khó hơn.
+    code:
+      language: yaml
+      text: |
+        apiVersion: security.istio.io/v1
+        kind: AuthorizationPolicy
+        metadata: { name: ledger-allow-payments, namespace: finance }
+        spec:
+          selector: { matchLabels: { app: ledger } }
+          action: ALLOW
+          rules:
+            - from:
+                - source:
+                    principals: ["cluster.local/ns/payments/sa/payments-api"]
+              to:
+                - operation: { methods: ["POST"], paths: ["/charge"] }
+    followups:
+      - "mTLS khác TLS thường ở đâu; ai cấp và xác minh chứng chỉ?"
+      - "Chứng chỉ ngắn hạn xoay vòng giải quyết rủi ro nào so với chứng chỉ dài hạn?"
+      - "Làm sao truyền danh tính người dùng cuối qua nhiều dịch vụ (token propagation)?"
+      - "Service mesh có nhược điểm gì?"
+    pitfalls:
+      - "Coi mTLS là đủ, bỏ qua authorization cấp dịch vụ."
+      - "Tin tưởng traffic nội bộ chỉ vì ở trong VPC/cluster."
+      - "Không theo dõi hạn chứng chỉ, dẫn đến sự cố diện rộng khi hết hạn."
+
+  - id: q-security-07
+    title: "Authentication và authorization khác nhau thế nào? CIA là gì?"
+    subtopic: "Nền tảng"
+    level: basic
+    frequent: true
+    tags: [authentication, authorization, cia, idor]
+    estimatedSeconds: 120
+    article: art-security-fundamentals
+    short: |
+      **Authentication** xác minh *bạn là ai* (mật khẩu, token), thất bại trả **401**. **Authorization** quyết định *bạn được làm gì* với tài nguyên nào, thất bại trả **403** (hoặc 404 để không lộ tài nguyên). **CIA** là ba mục tiêu bảo mật: **Confidentiality** (chỉ người được phép đọc), **Integrity** (không bị sửa trái phép), **Availability** (truy cập được khi cần).
+    detail: |
+      **Thứ tự trên mỗi request:** xác thực trước (bằng chứng danh tính hợp lệ, chưa hết hạn, chưa bị thu hồi), rồi phân quyền.
+
+      **Phân quyền có hai mức:**
+      - *Chức năng*: vai trò `CUSTOMER` được gọi `GET /api/orders/{id}`, chỉ `ADMIN` được gọi `/api/admin/**`.
+      - *Đối tượng*: khách 42 chỉ xem được **đơn của khách 42**. Thiếu mức này là **IDOR**, lỗ hổng đứng đầu OWASP API Security; nó phụ thuộc dữ liệu nên phải kiểm tra ở mỗi endpoint, thường ngay trong truy vấn (`WHERE id = ? AND customer_id = ?`).
+
+      **CIA áp dụng khi thiết kế endpoint:**
+
+      | Thuộc tính | Câu hỏi | Mối đe doạ | Biện pháp |
+      |---|---|---|---|
+      | Confidentiality | Ai đọc được? | Đọc đơn người khác, nghe lén | Phân quyền, TLS, mã hoá khi lưu |
+      | Integrity | Ai sửa được? | Sửa giá trong request | Tính ở server, chữ ký, ràng buộc DB |
+      | Availability | Gọi 10.000 lần/giây thì sao? | Làm sập dịch vụ | Rate limit, giới hạn kích thước, timeout |
+
+      Mã 401 có tên "Unauthorized" nhưng thực chất nghĩa là "chưa xác thực"; đây là chỗ hay bị hỏi lại.
+    code: null
+    followups:
+      - "Vì sao trả 404 thay vì 403 khi người dùng truy cập đơn hàng của người khác?"
+      - "Kiểm tra quyền mức đối tượng nên đặt ở tầng nào?"
+      - "Ngoài CIA còn những thuộc tính nào (xác thực nguồn gốc, chống chối bỏ)?"
+    pitfalls:
+      - "Chỉ kiểm tra 'đã đăng nhập' mà không kiểm tra quyền trên đối tượng."
+      - "Nhầm 401 và 403."
+
+  - id: q-security-08
+    title: "Phòng thủ nhiều lớp và quyền tối thiểu áp dụng cho một backend Spring Boot thế nào?"
+    subtopic: "Nền tảng"
+    level: basic
+    frequent: false
+    tags: [defense-in-depth, least-privilege, secure-by-default, spring-boot]
+    estimatedSeconds: 150
+    article: art-security-fundamentals
+    short: |
+      **Phòng thủ nhiều lớp**: nhiều cơ chế độc lập (mạng nội bộ cho DB, TLS, rate limit, xác thực và phân quyền trong service, tham số hoá SQL, quyền DB tối thiểu, mã hoá, nhật ký) để một lớp thất bại không mất tất cả. **Quyền tối thiểu**: mỗi chủ thể chỉ có đúng quyền cần thiết; kết hợp **từ chối mặc định**.
+    detail: |
+      **Các lớp điển hình:**
+      1. Mạng: database, Redis, Kafka chỉ nghe nội bộ.
+      2. Đường truyền: TLS.
+      3. Biên: WAF, rate limit, giới hạn kích thước.
+      4. Xác thực và phân quyền trong service (không chỉ ở gateway).
+      5. Kiểm tra đầu vào, tham số hoá câu SQL.
+      6. Quyền tối thiểu cho tài khoản DB, role cloud, container.
+      7. Mã hoá khi lưu, băm mật khẩu.
+      8. Nhật ký kiểm toán, cảnh báo.
+
+      **Ví dụ một lớp thất bại:** trang báo cáo có SQL injection, nhưng tài khoản `report_ro` chỉ đọc được view thống kê, lỗi trả thông báo chung, log "permission denied" kích hoạt cảnh báo: không dữ liệu nào bị lộ.
+
+      **Quyền tối thiểu trong Spring Boot:**
+      - Tài khoản DB của ứng dụng chỉ `SELECT, INSERT, UPDATE` trên schema của mình; Flyway chạy bằng tài khoản riêng.
+      - Actuator chỉ mở `health` (mặc định), cổng quản trị riêng.
+      - Container chạy user không phải root.
+
+      **Từ chối mặc định:** `anyRequest().authenticated()` đứng cuối `authorizeHttpRequests`, endpoint công khai được liệt kê tường minh; endpoint mới quên cấu hình sẽ không bị mở.
+    code:
+      language: java
+      text: |
+        http.authorizeHttpRequests(auth -> auth
+                .requestMatchers(HttpMethod.GET, "/api/products/**").permitAll()
+                .requestMatchers("/api/admin/**").hasRole("ADMIN")
+                .anyRequest().authenticated());   // mặc định: phải đăng nhập
+    followups:
+      - "Vì sao service vẫn phải kiểm tra token dù gateway đã kiểm tra?"
+      - "Tách tài khoản migration và tài khoản ứng dụng có lợi gì?"
+      - "Mặc định nào của Spring Boot là 'secure by default'?"
+    pitfalls:
+      - "Lý luận 'lớp này đã có lớp kia bảo vệ' để bỏ một lớp."
+      - "Cấu hình 'chặn /admin, còn lại cho qua'."
+
+  - id: q-security-09
+    title: "Hash, mã hoá và encoding khác nhau thế nào? Vì sao không \"mã hoá\" mật khẩu?"
+    subtopic: "Authentication"
+    level: basic
+    frequent: false
+    tags: [hashing, encryption, encoding, password]
+    estimatedSeconds: 120
+    article: art-password-storage
+    short: |
+      **Encoding** (Base64) chỉ đổi cách biểu diễn, ai cũng đảo được. **Mã hoá** (AES) đảo được bằng khoá. **Hash** một chiều, chỉ kiểm tra bằng cách băm lại. Server chỉ cần **kiểm tra** mật khẩu, không cần đọc lại, nên giữ khả năng giải mã chỉ tạo thêm một "chìa khoá vạn năng" có thể bị lộ cùng máy chủ.
+    detail: |
+      | | Encoding | Mã hoá | Hash |
+      |---|---|---|---|
+      | Đảo ngược | Ai cũng làm được | Người có khoá | Không (chỉ đoán rồi so) |
+      | Bí mật | Không | Khoá | Không (salt không bí mật) |
+      | Mục đích | Truyền đúng định dạng | Giữ bí mật, cần đọc lại | Kiểm tra |
+      | Ví dụ | Base64 ảnh | Số tài khoản ngân hàng | Mật khẩu |
+
+      **Vì sao không mã hoá mật khẩu:** khoá giải mã thường nằm cùng máy chủ ứng dụng; chiếm máy chủ là lấy được mọi mật khẩu dạng thô, và mật khẩu hay được dùng lại ở nơi khác.
+
+      **Hash cho mật khẩu phải là hash chậm có salt** (Argon2id, bcrypt), không phải SHA-256: hash nhanh bị GPU thử hàng tỉ lần mỗi giây.
+
+      **Dấu hiệu lưu sai:** chức năng "quên mật khẩu" gửi lại được mật khẩu cũ. Cách đúng là gửi liên kết đặt lại có hạn, dùng một lần.
+
+      **Ngược lại**, dữ liệu cần đọc lại (số tài khoản để chi trả, token của bên thứ ba) thì mã hoá, không băm.
+    code: null
+    followups:
+      - "Base64 có phải là bảo mật không? Kubernetes Secret thì sao?"
+      - "Khi nào cần mã hoá thay vì băm?"
+      - "Vì sao SHA-256 có salt vẫn chưa đủ cho mật khẩu?"
+    pitfalls:
+      - "Gọi Base64 là 'mã hoá'."
+      - "Lưu mật khẩu bằng AES để 'hỗ trợ khách quên mật khẩu'."
+
+  - id: q-security-14
+    title: "Brute force và credential stuffing là gì? Bảo vệ endpoint đăng nhập thế nào?"
+    subtopic: "Authentication"
+    level: basic
+    frequent: false
+    tags: [brute-force, credential-stuffing, rate-limiting, mfa, login]
+    estimatedSeconds: 150
+    article: art-password-storage
+    short: |
+      **Brute force** thử nhiều mật khẩu cho một tài khoản; **password spraying** thử vài mật khẩu phổ biến cho nhiều tài khoản; **credential stuffing** dùng cặp email/mật khẩu bị lộ từ nơi khác, phân tán qua nhiều IP. Bảo vệ bằng nhiều lớp: giới hạn theo tài khoản và IP với thời gian chờ tăng dần, lỗi chung, kiểm tra mật khẩu đã lộ, CAPTCHA khi bất thường, MFA.
+    detail: |
+      **Từng kiểu và biện pháp:**
+      - *Brute force một tài khoản*: giới hạn số lần sai theo tài khoản.
+      - *Spraying*: giới hạn theo IP, theo thiết bị; cấm mật khẩu phổ biến khi đăng ký.
+      - *Credential stuffing*: mỗi tài khoản thường chỉ bị thử một lần nên giới hạn theo tài khoản không bắt được; cần kiểm tra mật khẩu đã lộ (Have I Been Pwned theo k-anonymity: chỉ gửi 5 ký tự đầu SHA-1), phát hiện bất thường (thiết bị, quốc gia mới), MFA.
+
+      **Không khoá cứng tài khoản:** kẻ tấn công có thể cố ý nhập sai để khoá tài khoản người khác. Dùng **trì hoãn tăng dần** (lần sai thứ 5 chờ 30 giây, thứ 10 chờ 5 phút) hoặc CAPTCHA.
+
+      **Chi tiết hay bị bỏ qua:**
+      - Thông báo lỗi giống nhau cho sai email và sai mật khẩu; thời gian phản hồi như nhau (Spring `DaoAuthenticationProvider` băm mật khẩu giả khi không tìm thấy người dùng).
+      - Kiểm tra giới hạn **trước** khi băm để không tốn CPU.
+      - Lấy IP thật đúng cách khi sau load balancer (chỉ tin `X-Forwarded-For` từ proxy tin cậy).
+      - Thông báo email khi đăng nhập từ thiết bị mới.
+
+      Spring Security 6.3+ có `CompromisedPasswordChecker` với `HaveIBeenPwnedRestApiPasswordChecker`.
+    code: null
+    followups:
+      - "Vì sao khoá cứng tài khoản sau N lần sai có thể là lỗ hổng?"
+      - "k-anonymity của Have I Been Pwned hoạt động thế nào?"
+      - "Lưu bộ đếm lần sai ở đâu khi có nhiều instance?"
+    pitfalls:
+      - "Thông báo khác nhau cho 'email không tồn tại' và 'sai mật khẩu'."
+      - "Chỉ giới hạn theo tài khoản, bỏ sót credential stuffing."
+
+  - id: q-security-10
+    title: "Xác thực bằng session cookie hoạt động thế nào? HttpOnly, Secure, SameSite để làm gì?"
+    subtopic: "Authentication"
+    level: basic
+    frequent: true
+    tags: [session, cookie, httponly, samesite, spring-session]
+    estimatedSeconds: 150
+    article: art-session-authentication
+    short: |
+      Sau khi đăng nhập, server tạo **session** phía server và gửi **session id** ngẫu nhiên trong cookie; trình duyệt tự gửi lại cookie, server tra session để biết người dùng. `HttpOnly` chặn JavaScript đọc cookie, `Secure` chỉ gửi qua HTTPS, `SameSite=Lax/Strict` không gửi cookie trong `POST` từ trang khác (giảm CSRF).
+    detail: |
+      **Luồng trong Spring Security 6:** xác thực thành công → đổi session id (chống session fixation) → `SecurityContext` được lưu vào `HttpSession` qua `HttpSessionSecurityContextRepository`. Request sau: `SecurityContextHolderFilter` đọc context từ session.
+
+      **Thuộc tính cookie:**
+      - `HttpOnly`: script XSS không đọc được id để mang đi nơi khác (nhưng XSS vẫn gửi request kèm cookie ngay trên trình duyệt nạn nhân).
+      - `Secure`: không lộ trên HTTP.
+      - `SameSite`: `Strict` không bao giờ gửi cross-site; `Lax` (mặc định của Chromium khi không khai báo) gửi khi bấm liên kết `GET`, không gửi trong `POST`, `fetch`, iframe cross-site; `None` cần `Secure`.
+      - Không đặt `Domain` để cookie chỉ thuộc đúng host; cân nhắc tiền tố `__Host-`.
+
+      **Nhiều instance:** session trong heap chỉ ở một instance; dùng **Spring Session trên Redis** thay vì sticky session.
+
+      **Kết thúc phiên:** idle timeout (`server.servlet.session.timeout`, mặc định 30 phút), absolute timeout tự cài, đăng xuất huỷ session phía server, đổi mật khẩu thì huỷ mọi phiên (cần kho session có chỉ mục theo người dùng).
+
+      **Lưu ý:** xác thực bằng cookie thì phải bật CSRF.
+    code:
+      language: yaml
+      text: |
+        server:
+          servlet:
+            session:
+              timeout: 20m
+              cookie:
+                http-only: true
+                secure: true
+                same-site: lax
+    followups:
+      - "Session khác JWT ở điểm nào, khi nào chọn cái nào?"
+      - "Spring Security 6 thay đổi gì về việc lưu SecurityContext?"
+      - "Làm sao đăng xuất mọi thiết bị khi người dùng đổi mật khẩu?"
+    pitfalls:
+      - "Chỉ xoá cookie ở trình duyệt khi đăng xuất."
+      - "Tắt CSRF dù xác thực bằng cookie."
+      - "Đặt session id trong URL."
+
+  - id: q-security-11
+    title: "Session fixation là gì và chống ra sao?"
+    subtopic: "Authentication"
+    level: basic
+    frequent: false
+    tags: [session-fixation, session, spring-security]
+    estimatedSeconds: 120
+    article: art-session-authentication
+    short: |
+      Kẻ tấn công lấy một session id chưa đăng nhập, ép nạn nhân dùng id đó (cookie đặt từ tên miền con, id trong URL ở hệ thống cũ), chờ nạn nhân đăng nhập rồi dùng chính id đó để vào tài khoản. Chống bằng cách **đổi session id ngay khi đăng nhập thành công**; Spring Security mặc định dùng `changeSessionId()`.
+    detail: |
+      **Các bước tấn công:**
+      1. Kẻ tấn công mở trang, nhận session id A.
+      2. Ép trình duyệt nạn nhân dùng id A.
+      3. Nạn nhân đăng nhập; hệ thống lỗi gắn danh tính vào session A.
+      4. Kẻ tấn công gửi request với id A, đăng nhập dưới danh tính nạn nhân.
+
+      **Phòng thủ:**
+      - Đổi session id khi đăng nhập, và nói chung mỗi khi mức đặc quyền thay đổi (sau MFA, khi vào chế độ quản trị).
+      - Không nhận session id qua URL (Spring Boot 3 mặc định chỉ theo dõi bằng cookie).
+      - Cookie `__Host-` để tên miền con không ghi đè được.
+
+      **Chế độ của Spring Security** (`sessionManagement().sessionFixation()`): `changeSessionId()` (mặc định, API Servlet 3.1), `migrateSession()`, `newSession()`, `none()` (không dùng).
+
+      **Bẫy Spring Security 6:** endpoint đăng nhập JSON **tự viết** không được áp dụng chiến lược tự động; phải gọi `request.changeSessionId()` và `securityContextRepository.saveContext(...)` thủ công, kèm test kiểm tra id đã đổi.
+    code:
+      language: java
+      text: |
+        Authentication auth = authenticationManager.authenticate(token);
+        request.getSession(true);
+        request.changeSessionId();                       // chống session fixation
+        SecurityContext ctx = SecurityContextHolder.createEmptyContext();
+        ctx.setAuthentication(auth);
+        contextRepository.saveContext(ctx, request, response);
+    followups:
+      - "Vì sao đặt session id trong URL nguy hiểm?"
+      - "Session hijacking khác session fixation thế nào?"
+      - "Viết test kiểm tra session id thay đổi sau đăng nhập ra sao?"
+    pitfalls:
+      - "Tự viết endpoint đăng nhập mà quên đổi session id."
+      - "Cấu hình `sessionFixation().none()`."
+
+  - id: q-security-12
+    title: "HTTPS bảo vệ được gì và không bảo vệ được gì? Tóm tắt bắt tay TLS."
+    subtopic: "TLS"
+    level: basic
+    frequent: true
+    tags: [https, tls, handshake, forward-secrecy]
+    estimatedSeconds: 180
+    article: art-https-tls-basics
+    short: |
+      HTTPS là HTTP trên **TLS**: bảo đảm **bí mật**, **toàn vẹn** trên đường truyền và **xác thực server** qua chứng chỉ. Không bảo vệ dữ liệu tại server (SQL injection, IDOR), lỗi phía client (XSS), siêu dữ liệu (IP, kích thước, thường cả tên miền qua SNI), và không chứng minh trang đáng tin. TLS 1.3 bắt tay trong một vòng khứ hồi với ECDHE.
+    detail: |
+      **Bắt tay TLS 1.3:**
+      1. **ClientHello**: phiên bản, bộ mã, `key_share` (khoá tạm X25519), SNI.
+      2. **ServerHello** với `key_share`; hai bên tính bí mật chung; từ đây mọi thứ được mã hoá.
+      3. Server gửi **Certificate** (leaf + intermediate), **CertificateVerify** (chữ ký trên toàn bộ bắt tay), **Finished**.
+      4. Client kiểm tra chuỗi chứng chỉ, tên miền, hạn, chữ ký; gửi **Finished**.
+      5. Dữ liệu ứng dụng mã hoá bằng AEAD (AES-GCM, ChaCha20-Poly1305).
+
+      **Forward secrecy:** khoá tạm ECDHE bị huỷ sau kết nối, nên lộ khoá riêng của server sau này không giải mã được lưu lượng đã ghi. TLS 1.3 bỏ hẳn trao đổi khoá RSA tĩnh.
+
+      **Khác TLS 1.2:** 1-RTT thay vì 2-RTT; chứng chỉ được gửi đã mã hoá; chỉ giữ bộ mã an toàn.
+
+      **0-RTT** khi tiếp tục phiên nhanh hơn nhưng dữ liệu có thể bị **phát lại**; chỉ dùng cho request an toàn khi lặp lại.
+
+      **Thực tế:** bắt tay tốn vòng khứ hồi và phép tính bất đối xứng, nên giữ kết nối lâu (keep-alive, connection pool); bật TLS 1.3 và 1.2; không bao giờ tắt kiểm tra chứng chỉ.
+    code: null
+    followups:
+      - "Forward secrecy là gì và vì sao quan trọng?"
+      - "Vì sao 0-RTT có rủi ro replay?"
+      - "TLS kết thúc ở load balancer thì lưu lượng nội bộ có được bảo vệ không?"
+    pitfalls:
+      - "Cho rằng HTTPS chống được SQL injection hay XSS."
+      - "Nói 'TLS dùng RSA để mã hoá dữ liệu'."
+
+  - id: q-security-13
+    title: "Chứng chỉ số và chuỗi CA được kiểm tra thế nào? HSTS để làm gì?"
+    subtopic: "TLS"
+    level: basic
+    frequent: false
+    tags: [certificate, ca, trust-store, hsts, pkix]
+    estimatedSeconds: 150
+    article: art-https-tls-basics
+    short: |
+      Chứng chỉ X.509 gắn khoá công khai với tên miền (SAN), có CA ký. Client dựng chuỗi **leaf → intermediate → root** có trong trust store, kiểm tra từng chữ ký, thời hạn, tên miền khớp SAN, mục đích sử dụng, có thể kiểm tra thu hồi. **HSTS** buộc trình duyệt chỉ dùng HTTPS cho tên miền trong `max-age`, chặn tấn công hạ cấp (SSL stripping).
+    detail: |
+      **Kiểm tra chứng chỉ theo thứ tự:**
+      1. Dựng chuỗi tới một root trong trust store (`cacerts` của JDK, kho của hệ điều hành); kiểm tra chữ ký từng mắt xích.
+      2. Thời gian hiện tại nằm trong hiệu lực của mọi chứng chỉ.
+      3. Tên đang kết nối khớp SAN của leaf (`*.shopnow.vn` chỉ khớp một cấp).
+      4. Mục đích: server authentication; intermediate được phép ký.
+      5. Thu hồi qua OCSP/CRL (thực tế nhiều client kiểm tra hạn chế; chứng chỉ ngắn hạn giảm rủi ro).
+
+      **Kẻ đứng giữa** không có khoá riêng của chứng chỉ thật nên lộ ở bước 1 hoặc 3. Vì vậy **không bao giờ tắt kiểm tra** (`TrustManager` chấp nhận mọi thứ, `curl -k`).
+
+      **Lỗi `PKIX path building failed`** ở client Java: server thiếu intermediate, hoặc dùng CA riêng. Sửa bằng cách server gửi đủ chuỗi, hoặc client dùng trust store riêng chứa đúng CA (Spring Boot SSL bundle).
+
+      **HSTS:** `Strict-Transport-Security: max-age=31536000; includeSubDomains`. Trình duyệt tự đổi sang HTTPS trước khi gửi, không cho bỏ qua lỗi chứng chỉ. Lần đầu vẫn hở trừ khi đăng ký **preload** (rất khó gỡ). HSTS chỉ áp dụng cho trình duyệt.
+    code:
+      language: bash
+      text: |
+        openssl s_client -connect api.shopnow.vn:443 -servername api.shopnow.vn -showcerts </dev/null
+        curl -sI https://shopnow.vn | grep -i strict-transport-security
+    followups:
+      - "Vì sao trình duyệt chạy được mà client Java báo lỗi chứng chỉ?"
+      - "OCSP stapling là gì?"
+      - "Rủi ro của việc đăng ký HSTS preload?"
+    pitfalls:
+      - "Tắt kiểm tra chứng chỉ để sửa lỗi PKIX."
+      - "Quên giám sát hạn chứng chỉ."
+
+  - id: q-security-15
+    title: "Cấu trúc JWT, HS256 và RS256 khác nhau ra sao? Resource server phải kiểm tra những gì?"
+    subtopic: "Authentication"
+    level: intermediate
+    frequent: true
+    tags: [jwt, hs256, rs256, jwks, resource-server]
+    estimatedSeconds: 210
+    article: art-jwt-token-auth
+    short: |
+      JWT là `header.payload.signature` mã hoá Base64URL (payload **đọc được**, không bí mật). **HS256** dùng một khoá bí mật chung để ký và kiểm tra: ai kiểm tra được thì cũng ký được. **RS256/ES256** ký bằng khoá riêng, kiểm tra bằng khoá công khai công bố qua **JWKS**. Resource server kiểm tra: `alg` thuộc danh sách cho phép, chữ ký, `exp`/`nbf`, `iss`, `aud`, rồi chuyển scope thành quyền.
+    detail: |
+      **Claim chuẩn:** `iss` (ai phát), `sub` (người dùng), `aud` (dành cho API nào), `exp`, `nbf`, `iat`, `jti` (mã duy nhất); thêm `scope`, vai trò.
+
+      **Chọn thuật toán:** nhiều service cùng kiểm tra token thì dùng RS256 hoặc ES256 với JWKS và `kid` để xoay khoá (công bố khoá mới trước, ký bằng khoá mới sau, gỡ khoá cũ khi token cũ hết hạn). HS256 chỉ khi bên ký và bên kiểm tra là một ứng dụng; khoá phải ngẫu nhiên ≥ 256 bit.
+
+      **Thứ tự kiểm tra:**
+      1. `alg` thuộc danh sách cấu hình ở server; **không để header quyết định**. Đây là gốc của lỗ hổng `alg: none` và *algorithm confusion* (dùng khoá công khai RSA làm khoá HMAC).
+      2. Chọn khoá theo `kid` từ JWKS đã cache.
+      3. Chữ ký.
+      4. `exp`, `nbf` với lệch đồng hồ nhỏ (Spring mặc định 60 giây).
+      5. `iss`, `aud` (service chỉ nhận token có `aud` của mình).
+      6. Kiểm tra bổ sung: thu hồi, phiên bản token.
+      7. Chuyển `scope` thành `SCOPE_*`.
+
+      **Spring:** `spring.security.oauth2.resourceserver.jwt.issuer-uri` và `jws-algorithms`; thêm validator audience.
+    code:
+      language: java
+      text: |
+        NimbusJwtDecoder decoder = JwtDecoders.fromIssuerLocation(issuer);
+        OAuth2TokenValidator<Jwt> audience = new JwtClaimValidator<List<String>>(
+                JwtClaimNames.AUD, aud -> aud != null && aud.contains("orders-api"));
+        decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(
+                JwtValidators.createDefaultWithIssuer(issuer), audience));
+    followups:
+      - "Tấn công algorithm confusion diễn ra thế nào?"
+      - "Xoay khoá ký mà không làm hỏng token đang lưu hành ra sao?"
+      - "Vì sao không đặt email hay số điện thoại vào JWT?"
+    pitfalls:
+      - "Tự viết hàm kiểm tra JWT."
+      - "Không kiểm tra `aud`."
+      - "Dùng chung khoá HS256 giữa nhiều service."
+
+  - id: q-security-16
+    title: "Access token và refresh token: vì sao tách hai loại, xoay vòng refresh token, lưu ở đâu trên trình duyệt?"
+    subtopic: "Authentication"
+    level: intermediate
+    frequent: false
+    tags: [access-token, refresh-token, rotation, bff, token-storage]
+    estimatedSeconds: 210
+    article: art-jwt-token-auth
+    short: |
+      **Access token** ngắn hạn (5–15 phút), tự chứa, gửi tới mọi API. **Refresh token** dài hạn, chỉ gửi tới authorization server và luôn được tra database, nên khoá tài khoản có hiệu lực chậm nhất bằng thời hạn access token. **Xoay vòng**: mỗi lần làm mới phát refresh token mới; token cũ bị dùng lại thì thu hồi cả họ. Trên trình duyệt: tránh `localStorage`; tốt nhất là **BFF**.
+    detail: |
+      | | Access token | Refresh token |
+      |---|---|---|
+      | Gửi tới | Mọi API | Endpoint token |
+      | Thời hạn | Phút | Ngày, tuần |
+      | Kiểm tra | Tự chứa | Tra database |
+      | Thu hồi | Khó | Dễ |
+
+      **Xoay vòng và phát hiện dùng lại:**
+      1. Mỗi lần làm mới, đánh dấu token cũ đã dùng, phát token mới cùng **họ**.
+      2. Token đã dùng xuất hiện lần nữa nghĩa là có hai bên giữ nó; không biết ai là chủ thật nên thu hồi cả họ, yêu cầu đăng nhập lại.
+      3. Lưu **hash** của refresh token; khoá dòng (`FOR UPDATE`) khi làm mới để hai request đồng thời không cùng thắng; cho phép khoảng ân hạn vài giây cho ứng dụng gửi trùng.
+
+      **Lưu token phía client:**
+      - `localStorage`: XSS đọc được, mang đi dùng ở máy khác.
+      - Bộ nhớ JavaScript: mất khi tải lại trang.
+      - Cookie `HttpOnly`: chống XSS đọc, nhưng phải chống CSRF.
+      - **BFF**: backend cùng tên miền giữ token phía server, trình duyệt chỉ có cookie session; khuyến nghị hiện nay.
+      - Mobile: Keychain/Keystore.
+
+      Tiêu chuẩn bảo mật OAuth2 hiện hành yêu cầu refresh token của client công khai phải xoay vòng hoặc ràng buộc với khoá của client.
+    code: null
+    followups:
+      - "Xử lý hai request làm mới đồng thời từ cùng ứng dụng thế nào?"
+      - "BFF chống CSRF ra sao khi dùng cookie?"
+      - "Spring Authorization Server cấu hình xoay vòng refresh token thế nào?"
+    pitfalls:
+      - "Lưu refresh token dạng thô trong database."
+      - "Access token sống nhiều ngày."
+
+  - id: q-security-17
+    title: "Spring Security filter chain hoạt động thế nào từ lúc request tới controller?"
+    subtopic: "Spring Security"
+    level: intermediate
+    frequent: true
+    tags: [spring-security, filter-chain, security-context, authentication-manager]
+    estimatedSeconds: 240
+    article: art-spring-security-architecture
+    short: |
+      Container gọi `DelegatingFilterProxy` (Boot đăng ký, thứ tự -100), chuyển cho bean `FilterChainProxy`; nó chọn **`SecurityFilterChain` đầu tiên** có `securityMatcher` khớp và chạy các filter theo thứ tự cố định: nạp context, header, CORS, CSRF, logout, các filter xác thực (gọi `AuthenticationManager` → provider), anonymous, `ExceptionTranslationFilter`, `AuthorizationFilter`, rồi tới `DispatcherServlet`.
+    detail: |
+      **Các thành phần:**
+      - `DelegatingFilterProxy`: filter Servlet, chuyển tiếp sang bean `springSecurityFilterChain`.
+      - `FilterChainProxy`: chọn đúng một chuỗi cho request; firewall đường dẫn; luôn xoá `SecurityContextHolder` khi kết thúc.
+      - `SecurityFilterChain`: tạo từ `HttpSecurity`.
+
+      **Thứ tự filter chính (Spring Security 6):** `SecurityContextHolderFilter` → `HeaderWriterFilter` → `CorsFilter` → `CsrfFilter` → `LogoutFilter` → `UsernamePasswordAuthenticationFilter` / `BearerTokenAuthenticationFilter` → `AnonymousAuthenticationFilter` → `ExceptionTranslationFilter` → `AuthorizationFilter`. Thứ tự cố định, không phụ thuộc thứ tự gọi method trong cấu hình.
+
+      **Xác thực:** filter trích thông tin thành `Authentication` chưa xác thực → `ProviderManager` chọn `AuthenticationProvider` hỗ trợ (`DaoAuthenticationProvider`, `JwtAuthenticationProvider`) → kết quả vào `SecurityContextHolder` (`ThreadLocal`).
+
+      **Hệ quả thực tế:**
+      - Nhiều chuỗi: mỗi chuỗi trừ chuỗi cuối phải có `securityMatcher`, đặt `@Order`.
+      - Filter tự viết chèn bằng `addFilterBefore/After`, **không** đánh dấu `@Component` (Boot sẽ đăng ký thêm vào chuỗi Servlet, filter chạy hai lần).
+      - Sang thread khác thì mất context; cần `DelegatingSecurityContextExecutor` hoặc `TaskDecorator`.
+      - Gỡ lỗi: `logging.level.org.springframework.security=TRACE`.
+    code: null
+    followups:
+      - "Hai SecurityFilterChain cho API JWT và trang quản trị form login cấu hình thế nào?"
+      - "Vì sao filter tự viết chạy hai lần?"
+      - "Spring Security 6 khác 5 ở chỗ nào về SecurityContext?"
+    pitfalls:
+      - "Chuỗi không có securityMatcher đứng đầu."
+      - "Lưu Authentication vào biến tĩnh hay bean singleton."
+
+  - id: q-security-18
+    title: "401 và 403 khác nhau thế nào? Spring Security sinh ra chúng ở đâu?"
+    subtopic: "Spring Security"
+    level: intermediate
+    frequent: false
+    tags: [spring-security, exception-translation-filter, authentication-entry-point, access-denied]
+    estimatedSeconds: 150
+    article: art-spring-security-architecture
+    short: |
+      **401**: chưa xác thực hoặc xác thực thất bại. **403**: đã xác thực nhưng thiếu quyền. `ExceptionTranslationFilter` bắt `AuthenticationException` và gọi `AuthenticationEntryPoint` (401, hoặc chuyển hướng trang đăng nhập); bắt `AccessDeniedException`: nếu người dùng đang **ẩn danh** thì vẫn gọi entry point (401), nếu đã xác thực thì gọi `AccessDeniedHandler` (403).
+    detail: |
+      **Luồng:**
+      1. Request không có token: `AnonymousAuthenticationFilter` đặt người dùng ẩn danh; `AuthorizationFilter` ném `AccessDeniedException`; `ExceptionTranslationFilter` thấy ẩn danh nên gọi entry point: **401** kèm `WWW-Authenticate: Bearer`.
+      2. Token hợp lệ nhưng thiếu quyền: `AccessDeniedHandler`: **403**.
+      3. Token sai hoặc hết hạn: `BearerTokenAuthenticationFilter` tự xử lý qua cùng entry point: **401** `invalid_token`.
+
+      **Entry point theo kiểu xác thực:** `BearerTokenAuthenticationEntryPoint` cho resource server; `LoginUrlAuthenticationEntryPoint` (chuyển hướng) cho form login; `HttpStatusEntryPoint(401)` cho SPA.
+
+      **Tuỳ biến body JSON:** cài `AuthenticationEntryPoint` và `AccessDeniedHandler` trả `ProblemDetail`, gắn ở cả `oauth2ResourceServer(...)` lẫn `exceptionHandling(...)`. Lỗi trong filter **không** tới `@ControllerAdvice`.
+
+      **Bẫy:** filter tự viết bắt lỗi giải mã token rồi đi tiếp làm request chạy như ẩn danh hoặc lệch kết quả (403 thay vì 401). Spring Security 6 kiểm tra mọi loại dispatch, nên trang `/error` không `permitAll` có thể biến lỗi 500 thành 401.
+    code:
+      language: java
+      text: |
+        http.oauth2ResourceServer(rs -> rs.jwt(Customizer.withDefaults())
+                .authenticationEntryPoint(problemHandlers))
+            .exceptionHandling(e -> e
+                .authenticationEntryPoint(problemHandlers)
+                .accessDeniedHandler(problemHandlers));
+    followups:
+      - "Vì sao `@ExceptionHandler` không bắt được lỗi bảo mật?"
+      - "API bị chuyển hướng sang trang /login thay vì 401: nguyên nhân?"
+      - "Khi nào nên trả 404 thay vì 403?"
+    pitfalls:
+      - "Filter tự viết nuốt AuthenticationException."
+      - "Quên permitAll cho /error."
+
+  - id: q-security-19
+    title: "@PreAuthorize hoạt động thế nào? Vì sao gọi nội bộ trong cùng class không được kiểm tra?"
+    subtopic: "Spring Security"
+    level: intermediate
+    frequent: false
+    tags: [method-security, preauthorize, aop, self-invocation]
+    estimatedSeconds: 150
+    article: art-spring-security-architecture
+    short: |
+      `@EnableMethodSecurity` tạo **AOP proxy** cho bean; `AuthorizationManagerBeforeMethodInterceptor` đánh giá biểu thức SpEL với `authentication` và tham số method **trước** khi gọi, sai thì ném `AccessDeniedException`. Lời gọi `this.method()` trong cùng class **không đi qua proxy** nên không bị kiểm tra, giống `@Transactional`.
+    detail: |
+      **Cơ chế:**
+      1. Spring tạo proxy (JDK hoặc CGLIB) cho bean có method được đánh dấu.
+      2. Lời gọi từ bean khác đi qua proxy; interceptor đánh giá `@PreAuthorize("@orderAccess.canCancel(authentication, #orderId)")`.
+      3. `@PostAuthorize` chạy sau, kiểm tra `returnObject`; `@PreFilter`, `@PostFilter` lọc collection.
+      4. Trong request web, `AccessDeniedException` được `ExceptionTranslationFilter` chuyển thành 403 (hoặc 401 nếu ẩn danh).
+
+      **Spring Security 6:** `@EnableMethodSecurity` thay `@EnableGlobalMethodSecurity`, bật sẵn pre/post; `@Secured`, `@RolesAllowed` bật bằng thuộc tính.
+
+      **Self-invocation:** `cancelExpired()` gọi `this.cancel()` thì kiểm tra bị bỏ qua. Cách sửa: tách sang bean khác, hoặc gọi qua proxy được tiêm. Job chạy nền không có request nên phải đặt danh tính hệ thống tường minh.
+
+      **Thực hành tốt:** logic quyền trong bean có tên, gọi từ SpEL; test bằng unit test thường. Tên tham số `#orderId` cần `-parameters` lúc biên dịch (Boot đã cấu hình) hoặc `@P`.
+    code:
+      language: java
+      text: |
+        @PreAuthorize("@orderAccess.canCancel(authentication, #orderId)")
+        @Transactional
+        public void cancel(long orderId, String reason) { /* ... */ }
+    followups:
+      - "Đặt @PreAuthorize ở controller hay service?"
+      - "Kiểm thử method security với @WithMockUser thế nào?"
+      - "Method private có được kiểm tra không?"
+    pitfalls:
+      - "Gọi method có @PreAuthorize từ method khác trong cùng class."
+      - "Viết logic quyền dài trực tiếp trong chuỗi SpEL."
+
+  - id: q-security-20
+    title: "Các grant type của OAuth2: khi nào dùng client credentials, device code? Vì sao bỏ password grant?"
+    subtopic: "OAuth2 / OIDC"
+    level: intermediate
+    frequent: false
+    tags: [oauth2, grant-type, client-credentials, device-code, password-grant]
+    estimatedSeconds: 180
+    article: art-oauth2-pkce
+    short: |
+      **Authorization code + PKCE** cho ứng dụng có người dùng. **Client credentials** cho máy với máy: client tự xác thực, nhận token mang danh tính của chính nó, không có người dùng. **Device authorization** cho thiết bị không bàn phím: người dùng xác nhận trên điện thoại. **Refresh token** để làm mới. **Implicit** và **password** đã bị loại bỏ.
+    detail: |
+      | Grant | Ai dùng | Ghi chú |
+      |---|---|---|
+      | Authorization code + PKCE | SPA, mobile, web | Khuyến nghị cho mọi client có người dùng |
+      | Client credentials | Service, job, đối tác gọi bằng danh tính riêng | Xác thực client bằng `private_key_jwt` hoặc mTLS tốt hơn `client_secret` |
+      | Device authorization (RFC 8628) | TV, máy POS | Thiết bị hiển thị mã, hỏi định kỳ |
+      | Refresh token | Client đã có refresh token | Xoay vòng cho client công khai |
+      | Implicit | — | Bị loại bỏ |
+      | Resource owner password | — | Bị loại bỏ |
+
+      **Vì sao bỏ password grant:**
+      - Client thấy mật khẩu, trái mục đích của OAuth2.
+      - Không hỗ trợ MFA, đăng nhập liên kết (Google), màn hình đồng ý.
+      - Tập cho người dùng gõ mật khẩu vào ứng dụng bất kỳ, tạo điều kiện lừa đảo.
+
+      **Vì sao bỏ implicit:** token trong URL lộ qua lịch sử, `Referer`, script; không có refresh token an toàn.
+
+      **Client credentials trong Spring:** registration với `authorization-grant-type: client_credentials`; `OAuth2AuthorizedClientManager` cache token và làm mới; ngoài request web dùng `AuthorizedClientServiceOAuth2AuthorizedClientManager`.
+    code: null
+    followups:
+      - "Client credentials có người dùng không? Resource server phân quyền thế nào?"
+      - "private_key_jwt khác client_secret_basic ở đâu?"
+      - "OAuth 2.1 thay đổi gì so với OAuth 2.0?"
+    pitfalls:
+      - "Dùng password grant cho ứng dụng của chính mình 'cho đơn giản'."
+      - "Dùng client credentials khi cần hành động thay người dùng."
+
+  - id: q-security-21
+    title: "RBAC, ABAC, ReBAC khác nhau thế nào? IDOR là gì và chống ra sao?"
+    subtopic: "Authorization"
+    level: intermediate
+    frequent: true
+    tags: [rbac, abac, rebac, idor, authorization]
+    estimatedSeconds: 210
+    article: art-authorization-models
+    short: |
+      **RBAC** gán quyền cho vai trò; đơn giản nhưng phạm vi và điều kiện làm **bùng nổ vai trò**. **ABAC** quyết định bằng quy tắc trên thuộc tính của chủ thể, tài nguyên, ngữ cảnh (hạn mức, giờ, MFA). **ReBAC** dùng đồ thị quan hệ (Zanzibar, OpenFGA). **IDOR**: đổi id để truy cập đối tượng của người khác vì chỉ kiểm tra vai trò; chống bằng điều kiện quyền trong truy vấn.
+    detail: |
+      **So sánh:**
+      - RBAC: `SELLER_STAFF` có `order:read`. Tốt cho quyền theo chức năng; kiểm tra theo permission chứ không theo tên vai trò; `RoleHierarchy` cho phân cấp.
+      - ABAC: hoàn tiền nếu có `order:refund`, số tiền ≤ hạn mức, trong giờ làm, MFA trong 15 phút. Linh hoạt; khó trả lời "ai có thể làm X". Engine: OPA (Rego), Cedar.
+      - ReBAC: "người dùng xem được đơn nếu là thành viên của cửa hàng sở hữu đơn"; hợp cấu trúc lồng nhau, chia sẻ; cần đồng bộ dữ liệu quan hệ.
+
+      **Thực tế:** kết hợp RBAC cho chức năng, quan hệ trong dữ liệu cho phạm vi, ABAC cho thao tác nhạy cảm.
+
+      **Chống IDOR:**
+      - Điều kiện quyền trong truy vấn (`findByIdAndCustomerId`, `exists` thành viên cửa hàng).
+      - Kiểm tra cả tài nguyên lồng nhau: `/stores/12/products/9050` phải xác nhận sản phẩm thuộc cửa hàng 12.
+      - Kiểm tra id trong body (`addressId`), thao tác hàng loạt, endpoint phụ (tải PDF).
+      - Trả 404, ghi log từ chối.
+      - UUID chỉ là lớp phụ, không thay kiểm tra.
+      - Ma trận kiểm thử: người dùng khác tenant cho mọi endpoint có id.
+    code:
+      language: java
+      text: |
+        @PreAuthorize("@storeAccess.isAdmin(authentication, #storeId)")
+        @PutMapping("/api/stores/{storeId}/products/{productId}")
+        public ProductView update(@PathVariable long storeId, @PathVariable long productId, @RequestBody UpdateProductRequest req) {
+            Product p = products.findByIdAndStoreId(productId, storeId)
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+            /* ... */
+        }
+    followups:
+      - "Bùng nổ vai trò là gì và xử lý ra sao?"
+      - "PEP và PDP là gì?"
+      - "Viết test phát hiện IDOR thế nào?"
+    pitfalls:
+      - "Chỉ kiểm tra vai trò."
+      - "Tin rằng id khó đoán là đủ."
+
+  - id: q-security-22
+    title: "Cô lập dữ liệu giữa các tenant trong hệ thống nhiều khách hàng thế nào?"
+    subtopic: "Authorization"
+    level: intermediate
+    frequent: false
+    tags: [multi-tenant, tenant-isolation, row-level-security, hibernate]
+    estimatedSeconds: 210
+    article: art-authorization-models
+    short: |
+      Chọn mô hình lưu trữ: **database riêng**, **schema riêng**, hoặc **bảng chung có cột tenant** (rẻ, phổ biến, rủi ro nhất). Với bảng chung, xếp lớp: tenant lấy từ danh tính đã xác thực, ứng dụng tự thêm điều kiện (Hibernate 6 `@TenantId`), database tự lọc bằng **row-level security**, và mọi kho phụ (cache, file, chỉ mục, message) đều mang tenant.
+    detail: |
+      **Mô hình:**
+
+      | Mô hình | Cô lập | Chi phí |
+      |---|---|---|
+      | Database riêng | Mạnh nhất | Cao |
+      | Schema riêng | Khá | Migration nhân theo số schema |
+      | Bảng chung + `tenant_id` | Phụ thuộc kỷ luật | Thấp |
+
+      **Lớp bảo vệ cho bảng chung:**
+      1. Tenant id từ token hoặc quan hệ thành viên đã kiểm tra, **không** từ header client gửi.
+      2. Hibernate 6 `@TenantId` trên entity với `CurrentTenantIdentifierResolver`: JPQL và Criteria tự có điều kiện, tự gán khi lưu. Không áp dụng cho SQL native.
+      3. PostgreSQL RLS: `CREATE POLICY ... USING (store_id = current_setting('app.store_id', true)::bigint)`, `FORCE ROW LEVEL SECURITY`, tài khoản ứng dụng không phải superuser; đặt giá trị bằng `set_config('app.store_id', ?, true)` **trong phạm vi transaction** để connection về pool không mang tenant cũ. Quên đặt thì truy vấn trả rỗng chứ không trả dữ liệu mọi tenant.
+      4. Khoá cache, đường dẫn file, bộ lọc tìm kiếm, khoá message có tenant.
+      5. Job nền đặt tenant tường minh cho từng đơn vị công việc.
+
+      **Kiểm chứng:** test tích hợp tạo dữ liệu hai tenant, chạy truy vấn native thiếu điều kiện, kỳ vọng chỉ thấy dữ liệu tenant hiện tại.
+    code:
+      language: sql
+      text: |
+        ALTER TABLE products ENABLE ROW LEVEL SECURITY;
+        ALTER TABLE products FORCE ROW LEVEL SECURITY;
+        CREATE POLICY store_isolation ON products
+            USING (store_id = current_setting('app.store_id', true)::bigint)
+            WITH CHECK (store_id = current_setting('app.store_id', true)::bigint);
+    followups:
+      - "Vì sao set_config phải dùng tham số is_local = true?"
+      - "Superuser và BYPASSRLS ảnh hưởng thế nào tới RLS?"
+      - "Cache bị rò rỉ giữa tenant xảy ra thế nào?"
+    pitfalls:
+      - "Lấy tenant id từ header do client gửi."
+      - "Khoá cache không có tenant."
+
+  - id: q-security-23
+    title: "CORS hoạt động thế nào? Preflight là gì, cấu hình sai nào nguy hiểm?"
+    subtopic: "Web security"
+    level: intermediate
+    frequent: false
+    tags: [cors, preflight, same-origin-policy, spring-security]
+    estimatedSeconds: 180
+    article: art-web-security-xss-csrf-cors
+    short: |
+      Trình duyệt gửi `Origin`; server trả `Access-Control-Allow-Origin` để cho phép JavaScript của origin đó **đọc** response. Request không đơn giản (JSON, `PUT`, `DELETE`, header `Authorization`) kéo theo **preflight** `OPTIONS`; chỉ khi preflight thành công request thật mới được gửi. Nguy hiểm: phản chiếu mọi `Origin` kèm `Allow-Credentials: true`, cho phép `null`, so khớp hậu tố lỏng.
+    detail: |
+      **Request đơn giản** (`GET`, `HEAD`, `POST` với vài `Content-Type` cơ bản, không header tuỳ chỉnh): gửi luôn, chỉ đọc được response nếu có header cho phép.
+
+      **Preflight:** `OPTIONS` với `Access-Control-Request-Method`, `Access-Control-Request-Headers`; server trả `Allow-Origin`, `Allow-Methods`, `Allow-Headers`, `Max-Age` (cache kết quả).
+
+      **Header quan trọng:**
+      - `Access-Control-Allow-Origin`: origin cụ thể hoặc `*`; `*` không đi với credentials.
+      - `Access-Control-Allow-Credentials: true`: chỉ khi xác thực bằng cookie qua origin khác (khi đó phải bật CSRF).
+      - `Vary: Origin` khi giá trị phụ thuộc request.
+      - `Access-Control-Expose-Headers` cho header ngoài danh sách cơ bản.
+
+      **Spring Security:** `http.cors(Customizer.withDefaults())` dùng bean `CorsConfigurationSource`, đặt `CorsFilter` trước xác thực để preflight (không mang token) không bị 401. Không cấu hình CORS ở hai nơi (MVC và gateway) vì header bị lặp.
+
+      **CORS không phải bảo vệ server:** `curl` bỏ qua nó, và request đơn giản vẫn tới server; bảo vệ server là việc của xác thực, phân quyền, CSRF.
+    code:
+      language: java
+      text: |
+        CorsConfiguration api = new CorsConfiguration();
+        api.setAllowedOrigins(List.of("https://app.shopnow.vn", "https://seller.shopnow.vn"));
+        api.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE"));
+        api.setAllowedHeaders(List.of("Authorization", "Content-Type"));
+        api.setAllowCredentials(false);
+        api.setMaxAge(Duration.ofHours(1));
+    followups:
+      - "Vì sao CORS không chống được CSRF?"
+      - "setAllowedOriginPatterns khác setAllowedOrigins thế nào?"
+      - "Preflight bị 401 thì nguyên nhân thường là gì?"
+    pitfalls:
+      - "Phản chiếu Origin kèm credentials."
+      - "Coi CORS là biện pháp bảo vệ API."
+
+  - id: q-security-24
+    title: "OpenID Connect khác OAuth2 ở đâu? ID token và access token dùng vào việc gì?"
+    subtopic: "OAuth2 / OIDC"
+    level: advanced
+    frequent: true
+    tags: [oidc, id-token, access-token, nonce, oauth2]
+    estimatedSeconds: 210
+    article: art-oidc-sso
+    short: |
+      OAuth2 là **uỷ quyền**: access token cho API biết client được làm gì. OIDC thêm lớp **danh tính**: với scope `openid`, client nhận thêm **ID token** (JWT do IdP ký) khẳng định người dùng nào vừa xác thực, dành cho chính client (`aud` = `client_id`). Client kiểm tra ID token rồi tạo phiên của mình; API nhận access token, không nhận ID token.
+    detail: |
+      **ID token chứa:** `iss`, `sub`, `aud`, `azp`, `exp`, `iat`, `auth_time`, `nonce`, `acr`, `amr`, `sid`, và claim hồ sơ.
+
+      **Client kiểm tra:** chữ ký qua JWKS (thuật toán cho phép), `iss` chính xác, `aud` chứa `client_id` (có nhiều audience thì `azp` là client), `exp`, `nonce` khớp giá trị đã gửi, `auth_time` nếu yêu cầu `max_age`, `acr` nếu yêu cầu `acr_values`.
+
+      **Danh tính ổn định là `(iss, sub)`**, không phải email: email đổi được, trùng giữa IdP, có thể chưa xác minh.
+
+      **Lỗ hổng kinh điển:** dùng access token của nhà cung cấp ngoài (Google) để đăng nhập bằng cách gọi UserInfo. Ứng dụng khác cũng có access token Google của người dùng và đem tới được. ID token có `aud` là client của bạn thì ứng dụng khác không có.
+
+      **Khác:** discovery (`/.well-known/openid-configuration`), UserInfo, `prompt`, `max_age`, `acr_values` cho xác thực tăng cường.
+
+      **Spring:** `oauth2Login()` kiểm tra ID token bằng `OidcIdTokenDecoderFactory`; principal là `OidcUser`.
+    code: null
+    followups:
+      - "nonce bảo vệ khỏi tấn công nào?"
+      - "Ứng dụng mobile đăng nhập Google rồi gửi gì lên backend?"
+      - "Xác thực tăng cường bằng max_age và acr_values hoạt động thế nào?"
+    pitfalls:
+      - "Gửi ID token tới API."
+      - "Liên kết tài khoản theo email."
+
+  - id: q-security-25
+    title: "SSO hoạt động thế nào qua nhiều ứng dụng? Đăng xuất toàn bộ (back-channel logout) ra sao?"
+    subtopic: "OAuth2 / OIDC"
+    level: advanced
+    frequent: false
+    tags: [sso, logout, back-channel-logout, oidc, keycloak]
+    estimatedSeconds: 210
+    article: art-oidc-sso
+    short: |
+      IdP giữ **phiên riêng** bằng cookie trên tên miền của nó; ứng dụng thứ hai chuyển hướng tới IdP, IdP thấy phiên còn và phát mã ngay, ứng dụng nhận ID token riêng (cùng `sub`, `sid`). Đăng xuất phải chấm dứt **cả phiên IdP và phiên ở mọi ứng dụng**: RP-initiated logout huỷ phiên IdP; **back-channel logout** để IdP gọi server tới server tới từng ứng dụng với logout token.
+    detail: |
+      **Hai tầng phiên:** phiên IdP (cookie `auth.shopnow.vn`) và phiên của từng RP (cookie của ứng dụng), độ dài cấu hình riêng. Khoá tài khoản ở IdP chặn đăng nhập mới, nhưng phiên RP đang có vẫn sống nếu không có đăng xuất lan truyền.
+
+      **Bốn mức đăng xuất:**
+      1. Cục bộ: huỷ phiên RP; mở lại thì tự đăng nhập nhờ phiên IdP.
+      2. RP-initiated: chuyển hướng tới `end_session_endpoint` với `id_token_hint`, `post_logout_redirect_uri` (đã đăng ký).
+      3. Front-channel: IdP dùng iframe gọi từng RP; phụ thuộc cookie bên thứ ba, ngày càng không tin cậy.
+      4. Back-channel: IdP `POST` logout token (JWT có `iss`, `aud`, `sid`/`sub`, `events`) tới endpoint của RP; RP kiểm tra chữ ký và huỷ phiên khớp.
+
+      **Spring Security 6.2+:** `http.oidcLogout(l -> l.backChannel(Customizer.withDefaults()))`, endpoint `/logout/connect/back-channel/{registrationId}`; `OidcSessionRegistry` mặc định trong bộ nhớ, nhiều instance cần sổ đăng ký dùng chung (Redis) cùng kho session dùng chung.
+
+      **Vận hành:** IdP là phụ thuộc của mọi lần đăng nhập; giám sát back-channel thất bại (phiên không bị huỷ).
+    code:
+      language: java
+      text: |
+        OidcClientInitiatedLogoutSuccessHandler toIdp = new OidcClientInitiatedLogoutSuccessHandler(registrations);
+        toIdp.setPostLogoutRedirectUri("{baseUrl}/goodbye");
+        http.logout(l -> l.logoutSuccessHandler(toIdp))
+            .oidcLogout(l -> l.backChannel(Customizer.withDefaults()));
+    followups:
+      - "Vì sao front-channel logout ngày càng không đáng tin?"
+      - "Nhân viên nghỉ việc: làm sao huỷ mọi phiên ngay?"
+      - "Lỗi nonce không khớp khi chạy nhiều instance do đâu?"
+    pitfalls:
+      - "Chỉ đăng xuất cục bộ."
+      - "Sổ đăng ký phiên trong bộ nhớ khi có nhiều instance."
+
+  - id: q-security-26
+    title: "SSRF là gì? Vì sao nguy hiểm trên cloud và chống thế nào?"
+    subtopic: "Injection"
+    level: advanced
+    frequent: false
+    tags: [ssrf, cloud-metadata, imdsv2, egress, owasp]
+    estimatedSeconds: 210
+    article: art-owasp-injection-ssrf
+    short: |
+      **SSRF**: kẻ tấn công khiến **server** gửi request tới đích họ chọn (tính năng nhập URL ảnh, webhook, xem trước liên kết), tận dụng vị trí mạng của server: **metadata cloud** `169.254.169.254` trả thông tin đăng nhập tạm thời của role, dịch vụ nội bộ không xác thực. Chống nhiều lớp: tránh tải URL người dùng, danh sách tên miền, kiểm tra IP sau phân giải, không theo chuyển hướng, egress proxy, IMDSv2.
+    detail: |
+      **Cách vượt kiểm tra đơn giản:**
+      - Cách viết IP khác: thập phân, hex, IPv6 nhúng IPv4, tên miền kiểu `nip.io`.
+      - Chuyển hướng `302` từ URL công khai sang địa chỉ nội bộ.
+      - DNS rebinding: IP đổi giữa lúc kiểm tra và lúc kết nối.
+      - Khác biệt bộ phân tích URL (`http://a@169.254.169.254/`).
+
+      **Phòng thủ:**
+      1. Không tải URL do người dùng đưa nếu có thể (cho upload file thay thế).
+      2. Danh sách tên miền cho phép.
+      3. Chỉ `https`, cổng chuẩn, không `userinfo`.
+      4. Phân giải DNS, kiểm tra **mọi** IP: chặn loopback, link-local, private, CGNAT, IPv6 unique local, multicast.
+      5. `followRedirects(NEVER)`; nếu cần thì kiểm tra lại từ đầu cho mỗi chuyển hướng.
+      6. Giới hạn kích thước, thời gian, loại nội dung.
+      7. **Egress proxy** kiểm tra IP tại thời điểm kết nối (kháng DNS rebinding).
+      8. **IMDSv2** bắt buộc (`HttpTokens=required`, hop limit 1 cho container): `GET` thường không lấy được credentials.
+      9. Network policy giới hạn đích đi ra.
+    code: null
+    followups:
+      - "Vì sao kiểm tra trong ứng dụng vẫn có khe DNS rebinding?"
+      - "IMDSv2 chặn SSRF bằng cơ chế gì?"
+      - "Webhook do đối tác đăng ký URL có phải là SSRF không?"
+    pitfalls:
+      - "Danh sách chặn theo chuỗi '169.254.169.254' và 'localhost'."
+      - "HTTP client tự đi theo chuyển hướng."
+
+  - id: q-security-27
+    title: "Deserialization không an toàn, mass assignment, path traversal: nhận diện và phòng tránh trong Java."
+    subtopic: "Injection"
+    level: advanced
+    frequent: false
+    tags: [deserialization, mass-assignment, path-traversal, xxe, owasp]
+    estimatedSeconds: 210
+    article: art-owasp-injection-ssrf
+    short: |
+      **Deserialization**: `ObjectInputStream` tạo đối tượng theo tên lớp trong dữ liệu, gadget chain trên classpath dẫn tới thực thi lệnh; không dùng Java serialization cho dữ liệu ngoài. **Mass assignment**: bind request vào entity cho phép sửa trường đặc quyền; dùng DTO theo thao tác. **Path traversal**: tên file từ request với `../` thoát khỏi thư mục; lưu theo khoá do server sinh.
+    detail: |
+      **Deserialization không an toàn:**
+      - Gadget chain chạy ngay trong `readObject`, trước khi code kiểm tra kiểu.
+      - Dùng JSON, Protobuf với schema; nếu buộc phải dùng Java serialization, cấu hình `ObjectInputFilter` (JEP 290) chỉ cho phép danh sách lớp, giới hạn độ sâu.
+      - Jackson: không `activateDefaultTyping` cho dữ liệu không tin cậy, không `@JsonTypeInfo(use = Id.CLASS)` với kiểu rộng; dùng `Id.NAME` + `@JsonSubTypes`.
+
+      **Mass assignment:**
+      - `@RequestBody Seller` (entity) cho phép gửi `"verified": true`.
+      - DTO chỉ chứa trường được sửa, ánh xạ tường minh; với form binding dùng `setAllowedFields`. Quy tắc review: không có entity làm `@RequestBody`.
+
+      **Path traversal:**
+      - `../`, `%2e%2e/`, đường dẫn tuyệt đối (`base.resolve("/etc/passwd")` trả `/etc/passwd`).
+      - Lưu file theo UUID do server sinh; nếu buộc dùng tên: `normalize()` rồi `startsWith(base)` trên `Path`; kiểm tra quyền trên đối tượng; zip slip khi giải nén.
+
+      **XXE** (cùng nhóm "bộ phân tích làm nhiều hơn bạn nghĩ"): cấm DTD bằng `disallow-doctype-decl`.
+    code:
+      language: java
+      text: |
+        Path base = Path.of("/data/invoices").toRealPath();
+        Path file = base.resolve(invoice.getStorageKey() + ".pdf").normalize();
+        if (!file.startsWith(base)) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+    followups:
+      - "Gadget chain là gì? Log4Shell có liên quan không?"
+      - "ObjectInputFilter cấu hình thế nào?"
+      - "Upload file cần kiểm tra những gì?"
+    pitfalls:
+      - "Kiểm tra loại file bằng phần mở rộng hay Content-Type client gửi."
+      - "Dùng entity JPA làm @RequestBody."
+
+  - id: q-security-28
+    title: "Mã hoá đối xứng và bất đối xứng khác nhau thế nào? Vì sao dùng AES-GCM, nonce dùng lại gây hậu quả gì?"
+    subtopic: "Cryptography"
+    level: advanced
+    frequent: false
+    tags: [aes-gcm, symmetric, asymmetric, nonce, aead]
+    estimatedSeconds: 210
+    article: art-cryptography-secrets
+    short: |
+      **Đối xứng** (AES) một khoá cho mã hoá và giải mã, nhanh, dùng cho dữ liệu. **Bất đối xứng** (RSA, ECDH, Ed25519) cặp khoá, chậm, dùng để trao đổi khoá và ký; thực tế dùng **dạng lai**. **AES-GCM** là AEAD: vừa bí mật vừa phát hiện sửa đổi, hỗ trợ AAD. **Nonce** 96 bit không được lặp với cùng khoá: lặp lại lộ XOR của hai bản rõ và cho phép giả mạo.
+    detail: |
+      **AES-GCM:**
+      - Khoá 256 bit, nonce 12 byte ngẫu nhiên mỗi lần, thẻ 128 bit, AAD (ví dụ id bản ghi để bản mã không chép được sang dòng khác).
+      - Sửa một bit: giải mã thất bại `AEADBadTagException`.
+      - Nonce ngẫu nhiên an toàn tới khoảng `2^32` lần mã hoá mỗi khoá (khuyến nghị NIST); nhiều hơn thì xoay khoá hoặc dùng DEK riêng.
+      - Java: `Cipher.getInstance("AES/GCM/NoPadding")`, `GCMParameterSpec(128, nonce)`; `"AES"` không ghi chế độ thường ra ECB.
+
+      **Chế độ cần tránh:** ECB (khối giống nhau cho bản mã giống nhau, lộ cấu trúc), CBC không MAC (không phát hiện sửa, padding oracle).
+
+      **Bất đối xứng:** RSA-2048 OAEP chỉ mã hoá khoảng 190 byte, nên mã hoá DEK rồi DEK mã hoá dữ liệu (TLS, JWE, envelope). Chữ ký (Ed25519, ECDSA, RSA-PSS): toàn vẹn, nguồn gốc, chống chối bỏ, không che nội dung.
+
+      **Chọn công cụ:** giữ bí mật: AES-GCM; xác thực giữa hai bên: HMAC; nhiều bên kiểm tra: chữ ký; mật khẩu: Argon2id. Thư viện như Google Tink đóng gói các quyết định này.
+    code:
+      language: java
+      text: |
+        byte[] nonce = new byte[12];
+        secureRandom.nextBytes(nonce);
+        Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
+        c.init(Cipher.ENCRYPT_MODE, key, new GCMParameterSpec(128, nonce));
+        c.updateAAD(recordId.getBytes(StandardCharsets.UTF_8));
+        byte[] ct = c.doFinal(plaintext);              // lưu kèm nonce và id khoá
+    followups:
+      - "AAD dùng để làm gì?"
+      - "Vì sao Cipher không nên dùng chung giữa các thread?"
+      - "HMAC khác chữ ký số ở điểm nào?"
+    pitfalls:
+      - "Nonce cố định hoặc từ Random có seed cố định."
+      - "Dùng AES/ECB."
+
+  - id: q-security-29
+    title: "Envelope encryption và KMS hoạt động thế nào? Xoay khoá ra sao?"
+    subtopic: "Cryptography"
+    level: advanced
+    frequent: false
+    tags: [envelope-encryption, kms, key-rotation, dek, kek]
+    estimatedSeconds: 210
+    article: art-cryptography-secrets
+    short: |
+      **KEK** nằm trong KMS (HSM), không rời khỏi đó. Ứng dụng gọi `GenerateDataKey` nhận **DEK** dạng rõ và DEK đã bọc, mã hoá dữ liệu bằng DEK (AES-GCM), lưu DEK đã bọc cạnh dữ liệu, xoá DEK rõ. Đọc lại thì gọi `Decrypt` để mở DEK. Xoay KEK rẻ: KMS giữ phiên bản cũ để giải mã; muốn loại bỏ phiên bản cũ chỉ cần **bọc lại DEK**.
+    detail: |
+      **Vì sao không mã hoá trực tiếp bằng một khoá:** khoá phải nằm trong bộ nhớ ứng dụng, xoay khoá đòi mã hoá lại mọi dữ liệu, mọi dữ liệu chung một khoá.
+
+      **Lợi ích của envelope:**
+      - Lộ database không lộ dữ liệu: cần quyền IAM gọi KMS, mỗi lần gọi ghi vào nhật ký (CloudTrail).
+      - **Encryption context** (ví dụ `sellerId`) ràng buộc DEK với ngữ cảnh, xuất hiện trong nhật ký.
+      - Phạm vi khoá nhỏ: DEK theo bản ghi, theo tenant, theo ngày.
+      - **Crypto-shredding**: xoá DEK là dữ liệu trong mọi bản sao lưu không giải mã được.
+      - Tách quyền: người quản trị database không có `kms:Decrypt`.
+
+      **Chi phí:** mỗi lần mở DEK là một lời gọi mạng (độ trễ, giới hạn tần suất, phí); cache DEK ngắn hạn với giới hạn số lần dùng.
+
+      **Xoay khoá:**
+      - Bật xoay tự động KEK (thường hằng năm); dữ liệu không cần đụng tới.
+      - Loại bỏ phiên bản cũ: bọc lại DEK (vài trăm byte mỗi bản ghi).
+      - Xoay DEK: mã hoá lại dữ liệu, chỉ khi DEK nghi bị lộ.
+      - Đặt thời gian chờ trước khi xoá khoá KMS (7–30 ngày) để tránh mất dữ liệu do nhầm.
+    code:
+      language: java
+      text: |
+        GenerateDataKeyResponse dk = kms.generateDataKey(GenerateDataKeyRequest.builder()
+                .keyId(kekArn).keySpec(DataKeySpec.AES_256)
+                .encryptionContext(Map.of("sellerId", "12")).build());
+        byte[] dek = dk.plaintext().asByteArray();          // dùng rồi xoá
+        byte[] wrapped = dk.ciphertextBlob().asByteArray(); // lưu cạnh dữ liệu
+    followups:
+      - "Encryption context khác AAD thế nào?"
+      - "Crypto-shredding áp dụng cho yêu cầu xoá dữ liệu cá nhân ra sao?"
+      - "Mã hoá ở ứng dụng khác TDE của database ở đâu?"
+    pitfalls:
+      - "Lưu DEK dạng rõ trong database."
+      - "Cho người quản trị database quyền giải mã KMS."
+
+  - id: q-security-30
+    title: "Quản lý bí mật (mật khẩu database, API key) trong ứng dụng Spring Boot thế nào cho an toàn?"
+    subtopic: "Cryptography"
+    level: advanced
+    frequent: true
+    tags: [secrets-management, vault, dynamic-secrets, spring-cloud-vault]
+    estimatedSeconds: 210
+    article: art-cryptography-secrets
+    short: |
+      Không để bí mật trong git, image hay file cấu hình. Lưu ở **kho bí mật** (Vault, Secrets Manager); ứng dụng xác thực với kho bằng **danh tính của nó** (service account Kubernetes, role IAM). Tốt hơn nữa là **bí mật động**: Vault tạo tài khoản database riêng cho mỗi instance với lease, tự gia hạn, tự huỷ. Kèm phân quyền, nhật ký, xoay, quét bí mật trong CI.
+    detail: |
+      **Vòng đời bí mật:** tạo, lưu, phân phối, sử dụng, xoay, thu hồi, kiểm toán.
+
+      **Spring Cloud Vault:**
+      - `spring.config.import: vault://`, `spring.cloud.vault.authentication: KUBERNETES`: không có bí mật ban đầu nào trong cấu hình.
+      - `spring.cloud.vault.database.enabled: true` với role: thông tin đăng nhập động đặt vào `spring.datasource.*`, lease tự gia hạn.
+      - HikariCP `max-lifetime` ngắn hơn lease; khi lease đạt thời hạn tối đa phải làm mới pool.
+
+      **Thay thế:** Secrets Manager của cloud; file mount đọc qua `spring.config.import=configtree:/run/secrets/`.
+
+      **Đường lộ phổ biến:** commit vào git (nằm mãi trong lịch sử), biến môi trường bị in ra log, chia sẻ qua chat, image chứa file cấu hình, dev dùng bí mật production. Actuator `env` che giá trị mặc định từ Boot 3.
+
+      **Phòng ngừa:** gitleaks hoặc secret scanning trước commit và trong CI; mỗi service một bí mật; kiểm toán ai đọc bí mật nào.
+
+      **Bí mật đã lên git là đã lộ:** xoay ngay, dọn lịch sử sau.
+    code:
+      language: yaml
+      text: |
+        spring:
+          config:
+            import: vault://
+          cloud:
+            vault:
+              uri: https://vault.internal:8200
+              authentication: KUBERNETES
+              kubernetes:
+                role: order-service
+              database:
+                enabled: true
+                role: order-app
+    followups:
+      - "Bí mật động có nhược điểm gì?"
+      - "Làm sao CI deploy lên cloud mà không cần access key tĩnh?"
+      - "Kubernetes Secret có phải là mã hoá không?"
+    pitfalls:
+      - "Xoá bí mật khỏi git mà không xoay."
+      - "Dùng một bí mật để lấy bí mật khác ('secret zero')."
+
+  - id: q-security-31
+    title: "Zero trust là gì? Truyền danh tính người dùng qua nhiều service thế nào (token exchange)?"
+    subtopic: "Zero trust"
+    level: expert
+    frequent: false
+    tags: [zero-trust, token-exchange, rfc8693, act-claim, microservices]
+    estimatedSeconds: 240
+    article: art-service-to-service-security
+    short: |
+      **Zero trust**: vị trí mạng không cấp quyền; mọi request được xác thực bằng danh tính mạnh, ngắn hạn, phân quyền theo chính sách, mã hoá, ghi nhận. Mỗi lời gọi nội bộ mang **danh tính service** và **ngữ cảnh người dùng**. **Token exchange** (RFC 8693) đổi token người dùng lấy token mới có `aud` là đúng service đích, scope hẹp, hạn ngắn, claim `act` ghi service đang hành động thay.
+    detail: |
+      **Bốn cách truyền người dùng:**
+      1. Header tin cậy (`X-User-Id`): ai gọi được service là giả được.
+      2. Chuyển tiếp nguyên token: không giả được, nhưng quyền rộng và `aud` cũ đi qua mọi chặng; lộ ở một service là dùng được ở mọi API; tiền đề của **confused deputy**.
+      3. Token nội bộ do gateway phát: tốt hơn header.
+      4. **Token exchange**: thu hẹp dần quyền qua từng chặng.
+
+      **Token exchange:**
+      - Service gửi `grant_type=urn:ietf:params:oauth:grant-type:token-exchange`, `subject_token` (token người dùng), `audience`/`resource`, `scope`, tự xác thực bằng danh tính của nó.
+      - Authorization server kiểm tra token gốc còn hạn, scope xin nằm trong scope gốc, client được phép đổi lấy audience đó.
+      - Token mới: `sub` là người dùng, `aud` là service đích, `act: {sub: order-service}`.
+      - Service đích kiểm tra `aud`, scope, `act.sub` thuộc danh sách, cộng mTLS và phân quyền theo đối tượng; nhật ký ghi cả `sub` lẫn `act`.
+
+      **Chi phí:** thêm lời gọi tới authorization server (cache được); dùng cho lời gọi tới service nhạy cảm.
+
+      **Spring:** Spring Security 6.3 có `TokenExchangeOAuth2AuthorizedClientProvider`; Spring Authorization Server 1.3 hỗ trợ grant này.
+    code: null
+    followups:
+      - "Confused deputy là gì?"
+      - "Lời gọi qua Kafka mang danh tính người dùng thế nào?"
+      - "Khi nào không cần token exchange?"
+    pitfalls:
+      - "Tin header danh tính không có chữ ký."
+      - "Chuyển tiếp token đầy đủ quyền tới mọi service."
+
+  - id: q-security-32
+    title: "Kiểm tra token ở API gateway hay ở từng service? Thiết kế xác thực cho hệ thống microservice."
+    subtopic: "Zero trust"
+    level: expert
+    frequent: false
+    tags: [api-gateway, microservices, authentication, service-mesh, defense-in-depth]
+    estimatedSeconds: 240
+    article: art-service-to-service-security
+    short: |
+      **Cả hai, vai trò khác nhau.** Gateway lọc thô: xác thực token từ bên ngoài, rate limit, kích thước, xoá header nội bộ giả. Mesh hoặc mTLS kiểm soát **service nào gọi service nào** (chặn di chuyển ngang). Từng service kiểm tra lại token với **`aud` của chính nó**, scope theo endpoint, phân quyền theo đối tượng.
+    detail: |
+      **Vì sao service vẫn kiểm tra:** có đường vào không qua gateway (service khác, job, công cụ gỡ lỗi); cấu hình gateway có thể sai; phân quyền theo đối tượng chỉ service làm được. Kiểm tra JWT tại chỗ rẻ (khoá công khai đã cache).
+
+      **Thiết kế tổng thể:**
+      - **IdP / authorization server** trung tâm (OIDC, OAuth2).
+      - **Người dùng:** access token ngắn hạn, refresh token xoay vòng, BFF cho SPA.
+      - **Danh tính service:** mỗi service một service account; mTLS với chứng chỉ ngắn hạn tự xoay (SPIFFE/SPIRE hoặc service mesh); client credentials với `private_key_jwt` khi cần token.
+      - **Truyền người dùng:** token exchange cho lời gọi tới service nhạy cảm.
+      - **Chính sách:** từ chối mặc định (Istio `AuthorizationPolicy` theo principal), quản lý như code, thử ở chế độ kiểm toán trước.
+      - **Message bus:** mTLS hoặc SASL tới broker, ACL theo topic; ngữ cảnh người dùng trong sự kiện là dữ liệu, consumer tự kiểm tra lại nghiệp vụ.
+      - **Quan sát:** nhật ký có `sub` và `act`, metric từ chối theo nguồn và đích, giám sát hạn chứng chỉ.
+      - **Ứng phó:** cô lập workload bị chiếm (gỡ đăng ký SPIRE, thu hồi client), chính sách từ chối khẩn cấp.
+    code:
+      language: yaml
+      text: |
+        apiVersion: security.istio.io/v1
+        kind: AuthorizationPolicy
+        metadata: { name: payout-create, namespace: payments }
+        spec:
+          selector: { matchLabels: { app: payout-service } }
+          action: ALLOW
+          rules:
+          - from: [{ source: { principals: ["cluster.local/ns/orders/sa/order-service"] } }]
+            to: [{ operation: { methods: ["POST"], paths: ["/internal/payouts/*"] } }]
+    followups:
+      - "Service mesh có nhược điểm gì?"
+      - "Gateway có nên đổi token người dùng thành header X-User-Id?"
+      - "Workload bị chiếm thì cô lập thế nào?"
+    pitfalls:
+      - "Chỉ kiểm tra token ở gateway."
+      - "Để mesh ở chế độ PERMISSIVE sau giai đoạn chuyển đổi."
+
+  - id: q-security-33
+    title: "Thực hiện threat modeling (STRIDE) cho luồng thanh toán thế nào?"
+    subtopic: "Secure SDLC"
+    level: expert
+    frequent: true
+    tags: [threat-modeling, stride, dfd, abuse-case, payment]
+    estimatedSeconds: 270
+    article: art-threat-modeling-secure-sdlc
+    short: |
+      Theo bốn câu hỏi: **đang xây gì** (vẽ sơ đồ luồng dữ liệu, đánh dấu ranh giới tin cậy), **điều gì có thể sai** (STRIDE cho từng luồng cắt ranh giới, cộng câu hỏi nghiệp vụ), **sẽ làm gì** (giảm thiểu, tránh, chuyển giao, chấp nhận có người đứng tên), **đã làm tốt chưa** (mỗi biện pháp có test abuse case, tài liệu sống cùng code).
+    detail: |
+      **DFD:** thực thể ngoài (khách, cổng thanh toán, nhân viên), tiến trình (API thanh toán), kho dữ liệu (DB ví, nhật ký), luồng, ranh giới tin cậy.
+
+      **STRIDE trên luồng thanh toán:**
+      - **S**poofing: token bị đánh cắp, webhook giả: MFA cho số tiền lớn, token ngắn hạn, HMAC trên webhook.
+      - **T**ampering: số tiền do client gửi, tiêu gấp đôi: tính ở server, `UPDATE ... WHERE balance >= :amount`, idempotency, chống phát lại webhook.
+      - **R**epudiation: chối đã thanh toán hay điều chỉnh: nhật ký kiểm toán append-only, chuỗi băm.
+      - **I**nformation disclosure: lỗi lộ số dư, dữ liệu thẻ: lỗi chung, không tự lưu thẻ (trang thanh toán của cổng).
+      - **D**enial of service: spam thanh toán: rate limit theo người dùng và ví.
+      - **E**levation of privilege: thanh toán đơn hay dùng ví của người khác: kiểm tra sở hữu.
+
+      **Câu hỏi nghiệp vụ:** hoàn tiền đi về đâu (tránh: luôn về phương thức gốc), giá trị âm, làm tròn, lạm dụng khuyến mãi, người bên trong (phê duyệt hai người).
+
+      **Kết quả:** bảng mối đe doạ có trạng thái và người phụ trách, ticket, test abuse case (request đồng thời không tiêu quá số dư, webhook phát lại chỉ cộng một lần). Làm 60–90 phút cho mỗi tính năng chạm ranh giới tin cậy; xem lại khi thiết kế đổi hoặc sau sự cố.
+    code: null
+    followups:
+      - "STRIDE khác attack tree, PASTA thế nào?"
+      - "Biến một mối đe doạ thành test ra sao?"
+      - "Khi nào chấp nhận rủi ro là hợp lý?"
+    pitfalls:
+      - "Làm threat model một lần rồi để đó."
+      - "Chỉ hỏi câu kỹ thuật, bỏ qua lạm dụng nghiệp vụ."
+
+  - id: q-security-34
+    title: "Khoá API bị lộ lên git công khai: bạn xử lý thế nào? Bảo vệ chuỗi cung ứng phần mềm ra sao?"
+    subtopic: "Secure SDLC"
+    level: expert
+    frequent: false
+    tags: [incident-response, leaked-secret, supply-chain, sbom, ci-cd]
+    estimatedSeconds: 270
+    article: art-threat-modeling-secure-sdlc
+    short: |
+      Coi khoá **đã bị dùng** (bot quét git công khai trong vài phút): **xoay và thu hồi ngay** theo runbook, rồi mới điều tra phạm vi qua nhật ký của nhà cung cấp, dọn lịch sử git (không thay cho xoay), đánh giá nghĩa vụ thông báo, postmortem và phòng ngừa. Chuỗi cung ứng: SCA và SLA vá, ghim phiên bản, CI quyền tối thiểu với OIDC, ký artifact, SBOM.
+    detail: |
+      **Runbook lộ khoá:**
+      1. Xác nhận, mở sự cố, chỉ định người chỉ huy.
+      2. Tạo khoá mới, ghi vào kho bí mật, làm mới service, thu hồi khoá cũ (thứ tự tuỳ nhà cung cấp có cho hai khoá cùng lúc không).
+      3. Xác định phạm vi: nhật ký API của nhà cung cấp theo khoá cũ từ lúc lộ tới lúc thu hồi; nhật ký kiểm toán.
+      4. Dọn: `git filter-repo`, rà soát bí mật khác trong repository.
+      5. Thông báo: pháp chế đánh giá nghĩa vụ (ví dụ GDPR: 72 giờ), đối tác.
+      6. Postmortem: vì sao khoá nằm ở đó; chặn đẩy bí mật, OIDC cho CI.
+
+      **Chuỗi cung ứng:**
+      - SCA (Dependency-Check, Dependabot), SLA vá theo mức nghiêm trọng.
+      - Chống gói độc: lockfile, ghim phiên bản, registry trung gian, đánh giá thư viện mới.
+      - Image tối thiểu ghim digest, quét bằng Trivy.
+      - CI: `permissions` tối thiểu, action ghim commit hash, **OIDC federation** thay access key tĩnh, không chạy job có quyền với code từ fork.
+      - Ký image và provenance (cosign, SLSA), admission controller chỉ chạy image có chữ ký.
+      - **SBOM** (CycloneDX) để trả lời trong vài phút "có bị ảnh hưởng không" khi có CVE mới như Log4Shell.
+    code:
+      language: bash
+      text: |
+        vault kv put secret/payment-service/gateway api_key="$NEW_KEY"
+        kubectl -n payments rollout restart deployment/payment-service
+        kubectl -n payments rollout status deployment/payment-service --timeout=5m
+        # sau khi xác nhận ổn định: thu hồi khoá cũ trên dashboard nhà cung cấp
+    followups:
+      - "Vì sao 'xoay trước, điều tra sau'?"
+      - "OIDC federation cho CI hoạt động thế nào?"
+      - "SBOM giúp gì khi có CVE nghiêm trọng mới?"
+    pitfalls:
+      - "Chỉ xoá commit chứa khoá mà không xoay."
+      - "CI giữ access key cloud có quyền production."

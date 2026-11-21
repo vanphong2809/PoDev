@@ -1,0 +1,654 @@
+id: exam-37
+title: "Đề thi tổng hợp số 37"
+description: "50 câu trắc nghiệm trộn nhiều chủ đề, gồm 5 câu chọn nhiều đáp án và 5 câu kiến thức nền tảng bắt buộc."
+questions:
+  - id: ex37-01
+    topic: java
+    level: advanced
+    type: single
+    must_know: false
+    question: "Tác vụ CPU nặng nên chạy trên loại executor nào?"
+    options:
+      - "Một luồng duy nhất"
+      - "Cached thread pool không giới hạn"
+      - "Thread pool cố định kích thước gần bằng số lõi CPU"
+      - "Virtual thread cho mỗi tác vụ"
+    answer: [C]
+    explanation: "Virtual thread hợp I/O; CPU-bound nhiều luồng hơn số lõi không nhanh hơn."
+  - id: ex37-02
+    topic: design-pattern
+    level: basic
+    type: single
+    must_know: false
+    question: "Ví dụ thực tế nào gần với mẫu Observer?"
+    options:
+      - "Đăng ký nhận thông báo khi có bài viết mới"
+      - "Ổ cắm chuyển đổi"
+      - "Lắp ráp máy tính từng bước"
+      - "Sao chép tài liệu"
+    answer: [A]
+    explanation: "Người đăng ký nhận cập nhật từ nguồn."
+  - id: ex37-03
+    topic: kafka
+    level: basic
+    type: single
+    must_know: false
+    question: "Trong Kafka, consumer group coordinator do ai đảm nhận?"
+    options:
+      - "Một broker trong cụm"
+      - "Client tự quyết định"
+      - "Schema Registry"
+      - "Producer"
+    answer: [A]
+    explanation: "Coordinator quản lý thành viên nhóm và offset commit."
+  - id: ex37-04
+    topic: database
+    level: basic
+    type: single
+    must_know: true
+    question: "Bảng là gì trong cơ sở dữ liệu quan hệ?"
+    options:
+      - "Một chỉ mục"
+      - "Một chương trình"
+      - "Một file ảnh"
+      - "Tập hợp dữ liệu tổ chức theo dòng và cột"
+    answer: [D]
+    explanation: "Mỗi dòng là một bản ghi."
+  - id: ex37-05
+    topic: spring
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`server.servlet.context-path=/api` làm gì?"
+    options:
+      - "Đổi thư mục log"
+      - "Thêm tiền tố `/api` cho mọi đường dẫn của ứng dụng"
+      - "Bật HTTPS"
+      - "Đổi cổng"
+    answer: [B]
+    explanation: "Ví dụ `/users` thành `/api/users`."
+  - id: ex37-06
+    topic: java
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao `volatile long` cần thiết trên JVM 32 bit cũ khi nhiều luồng đọc ghi?"
+    options:
+      - "Vì long không lưu được"
+      - "Ghi `long`/`double` không volatile có thể bị tách thành hai lần ghi 32 bit (word tearing)"
+      - "Không cần thiết"
+      - "Để tăng tốc"
+    answer: [B]
+    explanation: "JLS cho phép tách ghi 64 bit nếu không volatile."
+  - id: ex37-07
+    topic: kafka
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao \"poison pill\" (message không giải mã được) cần ErrorHandlingDeserializer trong Spring Kafka?"
+    options:
+      - "Để tăng partition"
+      - "Lỗi deserialize xảy ra trước listener, không xử lý thì consumer lặp lỗi mãi ở offset đó"
+      - "Để nén tốt hơn"
+      - "Không cần thiết"
+    answer: [B]
+    explanation: "Bọc deserializer để chuyển message lỗi sang DLT."
+  - id: ex37-08
+    topic: database
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên giới hạn `statement_timeout` cho ứng dụng web?"
+    options:
+      - "Để tự tạo chỉ mục"
+      - "Vì bắt buộc"
+      - "Để truy vấn nhanh hơn"
+      - "Ngăn truy vấn chạy quá lâu giữ tài nguyên khi có lỗi hoặc dữ liệu bất thường"
+    answer: [D]
+    explanation: "Truy vấn báo cáo có thể dùng timeout khác."
+  - id: ex37-09
+    topic: solid-clean
+    level: basic
+    type: single
+    must_know: false
+    question: "Một lớp có tên `OrderValidator` nên chứa logic gì?"
+    options:
+      - "Kết nối máy in"
+      - "Vẽ giao diện"
+      - "Gửi email marketing"
+      - "Kiểm tra tính hợp lệ của đơn hàng"
+    answer: [D]
+    explanation: "Tên lớp nên phản ánh trách nhiệm duy nhất."
+  - id: ex37-10
+    topic: database
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao chỉ mục hash trong PostgreSQL (trước bản 10) ít được dùng?"
+    options:
+      - "Luôn chậm hơn B-Tree"
+      - "Không ghi WAL nên không an toàn khi sập và không nhân bản được"
+      - "Không hỗ trợ so sánh bằng"
+      - "Quá lớn"
+    answer: [B]
+    explanation: "Từ PostgreSQL 10 hash index đã ghi WAL."
+  - id: ex37-11
+    topic: kafka
+    level: expert
+    type: single
+    must_know: false
+    question: "Cụm Kafka mất controller liên tục làm chậm metadata. Với KRaft, thành phần nào cần giám sát?"
+    options:
+      - "Schema Registry"
+      - "Consumer"
+      - "Kafka Connect"
+      - "Quorum controller (các node vai trò controller) và độ trễ metadata log"
+    answer: [D]
+    explanation: "Controller nên chạy trên node riêng ở cụm lớn."
+  - id: ex37-12
+    topic: java
+    level: basic
+    type: single
+    must_know: true
+    question: "Phương thức `public static void main(String[] args)` có vai trò gì?"
+    options:
+      - "Hàm kiểm thử"
+      - "Điểm bắt đầu khi chạy một chương trình Java"
+      - "Hàm dọn dẹp bộ nhớ"
+      - "Hàm khởi tạo đối tượng"
+    answer: [B]
+    explanation: "`args` chứa tham số dòng lệnh."
+  - id: ex37-13
+    topic: system-design
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Dịch vụ cần gửi webhook cho đối tác và đối tác có thể chết vài giờ. Thiết kế bền vững?"
+    options:
+      - "Gửi liên tục mỗi giây không giới hạn"
+      - "Lưu sự kiện, gửi bất đồng bộ với retry backoff dài và DLQ, cho phép đối tác gọi lại lấy sự kiện"
+      - "Gửi một lần rồi bỏ qua"
+      - "Gửi đồng bộ chặn người dùng"
+    answer: [B]
+    explanation: "Kèm chữ ký và id sự kiện để đối tác khử trùng."
+  - id: ex37-14
+    topic: system-design
+    level: basic
+    type: single
+    must_know: true
+    question: "Vì sao cần giới hạn tốc độ (rate limiting) cho API?"
+    options:
+      - "Bảo vệ hệ thống khỏi quá tải và lạm dụng"
+      - "Để giảm bảo mật"
+      - "Để không cần xác thực"
+      - "Để API nhanh hơn"
+    answer: [A]
+    explanation: "Trả 429 Too Many Requests khi vượt hạn mức."
+  - id: ex37-15
+    topic: spring
+    level: advanced
+    type: single
+    must_know: false
+    question: "Ứng dụng gặp lỗi khi hai request đồng thời cùng tạo người dùng với một email, dù đã kiểm tra `existsByEmail` trước. Vì sao?"
+    options:
+      - "Do JSON"
+      - "Thiếu `@Async`"
+      - "Kiểm tra rồi chèn không nguyên tử; cần unique constraint và xử lý lỗi vi phạm"
+      - "Spring cache sai"
+    answer: [C]
+    explanation: "Race condition check-then-act."
+  - id: ex37-16
+    topic: aws
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên dùng nhiều tài khoản AWS (prod, staging, dev) trong AWS Organizations?"
+    options:
+      - "Để tốn thêm phí"
+      - "Cô lập ranh giới bảo mật, chi phí và giới hạn dịch vụ giữa môi trường"
+      - "Vì IAM không hỗ trợ nhiều người dùng"
+      - "Vì một tài khoản chỉ có một region"
+    answer: [B]
+    explanation: "Sự cố ở dev không ảnh hưởng prod."
+  - id: ex37-17
+    topic: solid-clean
+    level: intermediate
+    type: single
+    must_know: false
+    question: "\"Inappropriate intimacy\" giữa hai lớp là gì?"
+    options:
+      - "Hai lớp có tên giống nhau"
+      - "Hai lớp truy cập quá sâu vào chi tiết riêng của nhau"
+      - "Hai lớp cùng package"
+      - "Hai lớp cùng interface"
+    answer: [B]
+    explanation: "Giảm bằng cách di chuyển phương thức hoặc tách trách nhiệm."
+  - id: ex37-18
+    topic: kafka
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các cách giảm consumer lag."
+    options:
+      - "Thêm consumer (nếu còn partition chưa giao)"
+      - "Giảm số partition"
+      - "Tăng `retention.ms`"
+      - "Tối ưu thời gian xử lý mỗi message"
+    answer: [A, D]
+    explanation: "Tăng partition kèm thêm consumer nếu cần song song nhiều hơn."
+  - id: ex37-19
+    topic: aws
+    level: basic
+    type: single
+    must_know: false
+    question: "Amazon ECR dùng để làm gì?"
+    options:
+      - "Lưu trữ image container (registry)"
+      - "Cân bằng tải"
+      - "Chạy container"
+      - "Lưu log"
+    answer: [A]
+    explanation: "Tích hợp với ECS, EKS và quét lỗ hổng image."
+  - id: ex37-20
+    topic: ai
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao nên dùng \"structured tool results\" (JSON rõ trường) thay vì văn bản tự do khi trả kết quả tool cho mô hình?"
+    options:
+      - "Để tốn nhiều token hơn"
+      - "Vì mô hình không đọc văn bản"
+      - "Để giấu lỗi"
+      - "Mô hình hiểu chính xác hơn, ít diễn giải sai và dễ kiểm tra"
+    answer: [D]
+    explanation: "Bao gồm trạng thái lỗi rõ ràng để mô hình xử lý."
+  - id: ex37-21
+    topic: database
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`CASE WHEN amount > 1000 THEN 'VIP' ELSE 'NORMAL' END` dùng để làm gì?"
+    options:
+      - "Tạo bảng tạm"
+      - "Khoá dòng"
+      - "Tạo giá trị theo điều kiện trong câu truy vấn"
+      - "Tạo chỉ mục"
+    answer: [C]
+    explanation: "Có thể dùng trong `SELECT`, `ORDER BY`, `UPDATE`."
+  - id: ex37-22
+    topic: ai
+    level: basic
+    type: single
+    must_know: false
+    question: "Mục đích của \"system prompt\" trong ứng dụng chat là gì?"
+    options:
+      - "Đặt vai trò, quy tắc và phong cách cho mô hình trong suốt hội thoại"
+      - "Mã hoá câu trả lời"
+      - "Huấn luyện lại mô hình"
+      - "Lưu lịch sử người dùng"
+    answer: [A]
+    explanation: "Người dùng thường không thấy system prompt."
+  - id: ex37-23
+    topic: system-design
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao \"leader-follower replication\" có thể mất dữ liệu khi failover?"
+    options:
+      - "Follower chưa nhận hết thay đổi bất đồng bộ từ leader trước khi leader chết"
+      - "Failover xoá dữ liệu"
+      - "Follower luôn có dữ liệu mới hơn"
+      - "Không thể mất dữ liệu"
+    answer: [A]
+    explanation: "Replication đồng bộ hoặc quorum giảm rủi ro."
+  - id: ex37-24
+    topic: aws
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Cần phân phối tải TCP/UDP hiệu năng rất cao, IP tĩnh. Loại load balancer nào?"
+    options:
+      - "Application Load Balancer"
+      - "CloudFront"
+      - "Classic Load Balancer"
+      - "Network Load Balancer"
+    answer: [D]
+    explanation: "NLB hoạt động ở tầng 4, độ trễ thấp."
+  - id: ex37-25
+    topic: database
+    level: advanced
+    type: single
+    must_know: false
+    question: "Cần lưu cây danh mục và truy vấn toàn bộ con cháu nhanh. Kỹ thuật phổ biến?"
+    options:
+      - "Join lặp lại thủ công 10 lần"
+      - "Recursive CTE, hoặc lưu đường dẫn (materialized path, `ltree`)"
+      - "Không thể trong SQL"
+      - "Lưu cây trong một cột text tự do"
+    answer: [B]
+    explanation: "Closure table cũng là lựa chọn."
+  - id: ex37-26
+    topic: devops
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các cách giảm thời gian khôi phục (MTTR) khi sự cố."
+    options:
+      - "Rollback tự động hoặc nhanh"
+      - "Giám sát và cảnh báo tốt để phát hiện sớm"
+      - "Triển khai thủ công không ghi chép"
+      - "Tắt log để giảm nhiễu"
+    answer: [A, B]
+    explanation: "Runbook và observability rút ngắn chẩn đoán."
+  - id: ex37-27
+    topic: java
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Kết quả của `10 / 0` (số nguyên) và `10.0 / 0` (số thực) là gì?"
+    options:
+      - "Ném `ArithmeticException` và cho `Infinity`"
+      - "Cả hai ném ngoại lệ"
+      - "Cả hai cho 0"
+      - "Cả hai cho `Infinity`"
+    answer: [A]
+    explanation: "Phép chia số thực theo IEEE 754 không ném ngoại lệ."
+  - id: ex37-28
+    topic: redis
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao `MONITOR` không nên chạy lâu trên Redis production?"
+    options:
+      - "Ghi lại mọi lệnh, giảm thông lượng đáng kể và có thể lộ dữ liệu"
+      - "Khởi động lại server"
+      - "Không ảnh hưởng"
+      - "Xoá dữ liệu"
+    answer: [A]
+    explanation: "Chỉ dùng ngắn khi gỡ lỗi; ưu tiên `SLOWLOG`."
+  - id: ex37-29
+    topic: solid-clean
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao \"Open/Closed\" không có nghĩa là không bao giờ sửa mã cũ?"
+    options:
+      - "Nguyên lý hướng tới thiết kế điểm mở rộng cho thay đổi dự đoán được; sửa lỗi và refactor vẫn cần thiết"
+      - "Vì phải viết lại mọi thứ"
+      - "Java cấm sửa lớp"
+      - "Mã cũ bị khoá"
+    answer: [A]
+    explanation: "Không nên trừu tượng hoá quá mức cho thay đổi không chắc xảy ra."
+  - id: ex37-30
+    topic: redis
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên tránh lưu đối tượng JSON lớn rồi sửa một trường bằng cách đọc-sửa-ghi toàn bộ?"
+    options:
+      - "Không có vấn đề"
+      - "Redis chặn"
+      - "JSON không lưu được"
+      - "Tốn băng thông và có race condition khi nhiều client sửa cùng lúc"
+    answer: [D]
+    explanation: "Dùng Hash, hoặc module RedisJSON với lệnh sửa từng đường dẫn."
+  - id: ex37-31
+    topic: security
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao OAuth2 implicit flow không còn được khuyến nghị cho ứng dụng trình duyệt?"
+    options:
+      - "Vì không hỗ trợ JSON"
+      - "Vì cần mật khẩu"
+      - "Vì quá chậm"
+      - "Access token trả qua URL fragment dễ bị lộ; thay bằng authorization code + PKCE"
+    answer: [D]
+    explanation: "OAuth 2.1 loại bỏ implicit flow."
+  - id: ex37-32
+    topic: spring
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao Spring Data JPA `deleteAll()` trên bảng lớn chậm?"
+    options:
+      - "Khoá database"
+      - "Không xoá gì"
+      - "Xoá cả bảng bằng `TRUNCATE`"
+      - "Tải mọi entity rồi xoá từng cái để chạy lifecycle callback"
+    answer: [D]
+    explanation: "Dùng `deleteAllInBatch()` hoặc câu `DELETE` trực tiếp khi không cần callback."
+  - id: ex37-33
+    topic: devops
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên dùng `PriorityClass` trong Kubernetes?"
+    options:
+      - "Giảm image"
+      - "Đổi namespace"
+      - "Tăng tốc mạng"
+      - "Pod quan trọng được ưu tiên xếp lịch và có thể đẩy pod ít quan trọng khi thiếu tài nguyên"
+    answer: [D]
+    explanation: "Hữu ích cho thành phần hệ thống và dịch vụ cốt lõi."
+  - id: ex37-34
+    topic: security
+    level: basic
+    type: single
+    must_know: true
+    question: "\"Least privilege\" áp dụng cho tài khoản nhân viên thế nào?"
+    options:
+      - "Không bao giờ thu hồi quyền"
+      - "Cấp quyền quản trị cho mọi người cho tiện"
+      - "Dùng chung một tài khoản"
+      - "Chỉ cấp quyền cần thiết cho công việc, thu hồi khi không còn cần"
+    answer: [D]
+    explanation: "Rà soát quyền định kỳ."
+  - id: ex37-35
+    topic: redis
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các cấu trúc Redis có thể lưu dữ liệu sắp xếp hoặc có thứ tự."
+    options:
+      - "List"
+      - "Sorted Set"
+      - "Set"
+      - "HyperLogLog"
+    answer: [A, B]
+    explanation: "List giữ thứ tự chèn; Sorted Set sắp theo điểm."
+  - id: ex37-36
+    topic: system-design
+    level: expert
+    type: single
+    must_know: false
+    question: "Hệ thống cần ID có thể sắp xếp theo thời gian, sinh phân tán không phối hợp. Lựa chọn?"
+    options:
+      - "UUID v4"
+      - "ULID hoặc UUID v7"
+      - "ID tự tăng của một database"
+      - "Số ngẫu nhiên 32 bit"
+    answer: [B]
+    explanation: "Phần đầu là timestamp giúp chỉ mục B-Tree chèn tuần tự."
+  - id: ex37-37
+    topic: security
+    level: advanced
+    type: single
+    must_know: false
+    question: "Ứng dụng xác thực bằng so sánh `token.equals(expected)`. Vì sao nên đổi sang `MessageDigest.isEqual`?"
+    options:
+      - "So sánh thời gian hằng tránh tấn công đo thời gian"
+      - "Để mã hoá token"
+      - "Vì `equals` không chạy với chuỗi"
+      - "Nhanh hơn"
+    answer: [A]
+    explanation: "`equals` dừng sớm ở ký tự khác đầu tiên."
+  - id: ex37-38
+    topic: spring
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên dùng `@Validated` trên lớp service và `@NotNull` trên tham số?"
+    options:
+      - "Để bỏ kiểm tra ở controller"
+      - "Vì JPA yêu cầu"
+      - "Kiểm tra hợp lệ ở ranh giới service (method validation) không chỉ ở controller"
+      - "Để chạy nhanh hơn"
+    answer: [C]
+    explanation: "Ném `ConstraintViolationException` khi vi phạm."
+  - id: ex37-39
+    topic: ai
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các biện pháp kiểm soát chi phí agent tự động."
+    options:
+      - "Cho agent chạy không giới hạn"
+      - "Giới hạn số bước và token mỗi tác vụ"
+      - "Gửi toàn bộ lịch sử ở mọi bước dù không cần"
+      - "Dùng mô hình nhỏ cho bước đơn giản"
+    answer: [B, D]
+    explanation: "Giám sát chi phí theo tác vụ để phát hiện bất thường."
+  - id: ex37-40
+    topic: security
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên đặt `Referrer-Policy` cho ứng dụng web?"
+    options:
+      - "Để mã hoá cookie"
+      - "Hạn chế lộ URL (có thể chứa token, id) cho trang bên ngoài qua header Referer"
+      - "Để chặn XSS"
+      - "Để tăng tốc"
+    answer: [B]
+    explanation: "Ví dụ `strict-origin-when-cross-origin`."
+  - id: ex37-41
+    topic: redis
+    level: basic
+    type: single
+    must_know: false
+    question: "`APPEND key \"abc\"` làm gì?"
+    options:
+      - "Thêm trường vào hash"
+      - "Nối chuỗi \"abc\" vào cuối giá trị hiện có"
+      - "Ghi đè giá trị"
+      - "Thêm phần tử vào list"
+    answer: [B]
+    explanation: "Nếu khoá chưa tồn tại thì tạo mới."
+  - id: ex37-42
+    topic: devops
+    level: basic
+    type: single
+    must_know: false
+    question: "`git merge` khác `git rebase` thế nào (nói chung)?"
+    options:
+      - "Hai lệnh giống nhau"
+      - "Rebase xoá nhánh"
+      - "Merge xoá commit"
+      - "Merge tạo commit hợp nhất giữ nguyên lịch sử; rebase viết lại commit lên nền mới cho lịch sử thẳng"
+    answer: [D]
+    explanation: "Không rebase nhánh đã chia sẻ cho người khác."
+  - id: ex37-43
+    topic: java
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`Iterator` và vòng `for-each` liên hệ thế nào?"
+    options:
+      - "Không liên quan"
+      - "`for-each` trên collection được biên dịch thành dùng `Iterator`"
+      - "`Iterator` chỉ dùng cho mảng"
+      - "`for-each` dùng chỉ số"
+    answer: [B]
+    explanation: "Lớp cài `Iterable` dùng được với for-each."
+  - id: ex37-44
+    topic: ai
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên chuẩn hoá (làm sạch) tài liệu trước khi đánh embedding?"
+    options:
+      - "Loại bỏ nhiễu như header/footer lặp, mã HTML giúp truy hồi chính xác hơn"
+      - "Vì embedding không đọc được chữ"
+      - "Để giảm chiều vector"
+      - "Để tăng số chunk"
+    answer: [A]
+    explanation: "Chất lượng đầu vào quyết định chất lượng truy hồi."
+  - id: ex37-45
+    topic: elasticsearch
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao \"deep pagination\" bằng `scroll` không phù hợp cho người dùng cuối duyệt trang?"
+    options:
+      - "Scroll quá nhanh"
+      - "Scroll không sắp xếp được"
+      - "Scroll không trả document"
+      - "Scroll giữ ngữ cảnh tìm kiếm tốn tài nguyên, dành cho xuất dữ liệu hàng loạt"
+    answer: [D]
+    explanation: "Người dùng nên dùng `search_after`."
+  - id: ex37-46
+    topic: design-pattern
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Lớp `PaymentProcessor` bọc thêm kiểm tra gian lận rồi gọi processor thật, cùng interface. Mẫu nào?"
+    options:
+      - "Memento"
+      - "Builder"
+      - "Decorator (hoặc Proxy)"
+      - "Iterator"
+    answer: [C]
+    explanation: "Có thể xếp lớp bọc: log → gian lận → thật."
+  - id: ex37-47
+    topic: elasticsearch
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các thành phần trong ingest pipeline."
+    options:
+      - "Processor xoá index"
+      - "Processor `grok` để tách log"
+      - "Processor tạo cluster mới"
+      - "Processor `date` để chuẩn hoá thời gian"
+    answer: [B, D]
+    explanation: "Pipeline xử lý document trước khi đánh chỉ mục."
+  - id: ex37-48
+    topic: spring
+    level: basic
+    type: single
+    must_know: true
+    question: "`@Component` dùng để làm gì?"
+    options:
+      - "Đánh dấu lớp để Spring tự phát hiện và đăng ký thành bean"
+      - "Ánh xạ URL"
+      - "Tạo bảng database"
+      - "Bật giao dịch"
+    answer: [A]
+    explanation: "`@Service`, `@Repository`, `@Controller` là biến thể của nó."
+  - id: ex37-49
+    topic: elasticsearch
+    level: basic
+    type: single
+    must_know: false
+    question: "Mỗi document trong Elasticsearch thuộc về đâu?"
+    options:
+      - "Một bucket S3"
+      - "Một index"
+      - "Một topic"
+      - "Một bảng SQL"
+    answer: [B]
+    explanation: "Từ bản 7, mỗi index chỉ có một type `_doc`."
+  - id: ex37-50
+    topic: design-pattern
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao event-driven architecture cần \"idempotent consumer\"?"
+    options:
+      - "Để xử lý nhanh hơn"
+      - "Broker thường giao at-least-once nên sự kiện có thể đến nhiều lần"
+      - "Vì sự kiện không có id"
+      - "Để giảm số sự kiện"
+    answer: [B]
+    explanation: "Lưu id sự kiện đã xử lý hoặc dùng thao tác tự nhiên idempotent."

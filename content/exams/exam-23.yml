@@ -1,0 +1,654 @@
+id: exam-23
+title: "Đề thi tổng hợp số 23"
+description: "50 câu trắc nghiệm trộn nhiều chủ đề, gồm 5 câu chọn nhiều đáp án và 5 câu kiến thức nền tảng bắt buộc."
+questions:
+  - id: ex23-01
+    topic: redis
+    level: expert
+    type: single
+    must_know: false
+    question: "Redis Cluster đang di chuyển slot. Client nhận phản hồi `ASK` nghĩa là gì?"
+    options:
+      - "Khoá bị xoá"
+      - "Node bị lỗi"
+      - "Khoá tạm thời nằm ở node đích, gửi lại lệnh kèm `ASKING` chỉ cho lần này"
+      - "Slot đã chuyển hẳn, cập nhật bảng định tuyến"
+    answer: [C]
+    explanation: "`MOVED` mới là chuyển vĩnh viễn và client cập nhật bản đồ slot."
+  - id: ex23-02
+    topic: database
+    level: basic
+    type: single
+    must_know: false
+    question: "`ALTER TABLE users ADD COLUMN phone VARCHAR(20)` làm gì?"
+    options:
+      - "Thêm một dòng mới"
+      - "Thêm cột `phone` vào bảng `users`"
+      - "Xoá cột `phone`"
+      - "Đổi tên bảng"
+    answer: [B]
+    explanation: "`ALTER TABLE` sửa cấu trúc bảng."
+  - id: ex23-03
+    topic: security
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao \"SBOM\" (software bill of materials) quan trọng trong bảo mật chuỗi cung ứng?"
+    options:
+      - "Để tăng tốc build"
+      - "Để mã hoá mã nguồn"
+      - "Để thay thế kiểm thử"
+      - "Liệt kê đầy đủ thành phần phụ thuộc để nhanh chóng biết hệ thống nào bị ảnh hưởng khi có CVE mới"
+    answer: [D]
+    explanation: "Ví dụ khi Log4Shell xuất hiện, SBOM giúp xác định nơi cần vá."
+  - id: ex23-04
+    topic: elasticsearch
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`date_histogram` aggregation dùng để làm gì?"
+    options:
+      - "Xoá dữ liệu cũ"
+      - "Sắp xếp theo ngày"
+      - "Chia document theo khoảng thời gian (giờ, ngày, tháng) và đếm"
+      - "Đổi múi giờ"
+    answer: [C]
+    explanation: "Phổ biến cho biểu đồ log theo thời gian."
+  - id: ex23-05
+    topic: spring
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Spring Data repository có phương thức `findByEmailIgnoreCase(String email)`. Spring sinh truy vấn gì?"
+    options:
+      - "Tìm theo email không phân biệt hoa thường"
+      - "Tìm email chứa chuỗi"
+      - "Lỗi khởi động"
+      - "Xoá theo email"
+    answer: [A]
+    explanation: "Tên phương thức được phân tích thành truy vấn theo quy ước."
+  - id: ex23-06
+    topic: java
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao gọi `stream.parallel()` trên `LinkedList` thường không hiệu quả?"
+    options:
+      - "Parallel stream chỉ dùng cho mảng"
+      - "Luôn ném ngoại lệ"
+      - "`LinkedList` không có Stream"
+      - "Khó chia đôi (split) danh sách liên kết nên phân việc kém"
+    answer: [D]
+    explanation: "`ArrayList`, mảng và `IntStream.range` chia tách tốt hơn."
+  - id: ex23-07
+    topic: aws
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Lambda cần truy cập RDS trong VPC với hàng nghìn lần gọi đồng thời. Vấn đề và giải pháp?"
+    options:
+      - "Tăng bộ nhớ Lambda là đủ"
+      - "Cạn kết nối database; dùng RDS Proxy để gộp kết nối"
+      - "Lambda không vào được VPC"
+      - "RDS không hỗ trợ Lambda"
+    answer: [B]
+    explanation: "Mỗi môi trường Lambda mở kết nối riêng; proxy chia sẻ pool."
+  - id: ex23-08
+    topic: solid-clean
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Lớp chỉ có getter/setter còn mọi logic nằm ở service. Đây là gì theo DDD?"
+    options:
+      - "Rich domain model"
+      - "Aggregate root"
+      - "Anemic domain model"
+      - "Value object"
+    answer: [C]
+    explanation: "Không phải lúc nào cũng sai, nhưng mất khả năng tự bảo vệ bất biến."
+  - id: ex23-09
+    topic: ai
+    level: expert
+    type: single
+    must_know: false
+    question: "\"Model routing\" trong hệ thống LLM là gì?"
+    options:
+      - "Huấn luyện nhiều mô hình cùng lúc"
+      - "Định tuyến gói tin mạng tới GPU"
+      - "Chia mô hình thành nhiều phần"
+      - "Chọn mô hình phù hợp cho từng yêu cầu theo độ khó, chi phí và độ trễ"
+    answer: [D]
+    explanation: "Câu dễ dùng mô hình nhỏ rẻ, câu khó chuyển lên mô hình mạnh."
+  - id: ex23-10
+    topic: java
+    level: expert
+    type: single
+    must_know: false
+    question: "Ứng dụng có `OutOfMemoryError: unable to create native thread`. Nguyên nhân thường gặp?"
+    options:
+      - "Metaspace đầy"
+      - "Tạo quá nhiều luồng nền tảng, chạm giới hạn của hệ điều hành hoặc bộ nhớ ngoài heap"
+      - "Chuỗi `String` quá dài"
+      - "Heap quá nhỏ"
+    answer: [B]
+    explanation: "Dùng thread pool có giới hạn hoặc virtual thread cho tác vụ I/O."
+  - id: ex23-11
+    topic: elasticsearch
+    level: basic
+    type: single
+    must_know: true
+    question: "Inverted index giúp Elasticsearch tìm kiếm nhanh vì sao?"
+    options:
+      - "Nén dữ liệu bằng gzip"
+      - "Lưu toàn bộ dữ liệu trong RAM"
+      - "Lưu document theo thứ tự thời gian"
+      - "Ánh xạ từng từ tới danh sách document chứa nó, không cần quét toàn bộ văn bản"
+    answer: [D]
+    explanation: "Giống mục lục ở cuối sách."
+  - id: ex23-12
+    topic: design-pattern
+    level: basic
+    type: single
+    must_know: true
+    question: "Cần thêm nén rồi mã hoá cho luồng dữ liệu, tuỳ cấu hình bật một hoặc cả hai. Mẫu nào tránh tạo lớp con cho mọi tổ hợp?"
+    options:
+      - "Singleton"
+      - "Factory Method"
+      - "Decorator"
+      - "Memento"
+    answer: [C]
+    explanation: "Các lớp bọc cùng interface có thể lồng nhau theo thứ tự tuỳ ý lúc chạy."
+  - id: ex23-13
+    topic: spring
+    level: expert
+    type: single
+    must_know: false
+    question: "Ứng dụng Spring Boot chạy trên Kubernetes bị kill khi đang xử lý request lúc rolling update. Cấu hình nào giúp?"
+    options:
+      - "Tắt liveness probe"
+      - "`server.shutdown=graceful` kèm `spring.lifecycle.timeout-per-shutdown-phase`"
+      - "`spring.main.lazy-initialization=true`"
+      - "Tăng `server.port`"
+    answer: [B]
+    explanation: "Ngừng nhận request mới và chờ request đang chạy xong trước khi tắt."
+  - id: ex23-14
+    topic: redis
+    level: advanced
+    type: single
+    must_know: false
+    question: "Dữ liệu tồn kho thay đổi thường xuyên, cache bị lệch với database do hai luồng ghi xen kẽ. Kỹ thuật phổ biến giảm lệch?"
+    options:
+      - "Cache vĩnh viễn"
+      - "Không đặt TTL"
+      - "Xoá cache sau khi ghi database, có thể xoá trễ thêm lần nữa (delayed double delete)"
+      - "Ghi cache trước rồi mới ghi database"
+    answer: [C]
+    explanation: "Hoặc lấy CDC từ database để vô hiệu hoá cache."
+  - id: ex23-15
+    topic: devops
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên quét lỗ hổng image (ví dụ Trivy) trong pipeline?"
+    options:
+      - "Để tự viết lại Dockerfile"
+      - "Phát hiện gói có CVE trước khi đưa lên production"
+      - "Để build nhanh hơn"
+      - "Để image nhỏ hơn"
+    answer: [B]
+    explanation: "Kết hợp base image tối giản (distroless) giảm bề mặt tấn công."
+  - id: ex23-16
+    topic: devops
+    level: basic
+    type: single
+    must_know: true
+    question: "Image Docker và container khác nhau thế nào?"
+    options:
+      - "Hai khái niệm giống nhau"
+      - "Image là khuôn mẫu chỉ đọc; container là thể hiện đang chạy của image"
+      - "Container là file trên đĩa, image là tiến trình"
+      - "Image chỉ chạy trên Linux còn container chạy mọi nơi"
+    answer: [B]
+    explanation: "Một image có thể chạy nhiều container."
+  - id: ex23-17
+    topic: solid-clean
+    level: basic
+    type: single
+    must_know: true
+    question: "Composition over inheritance khuyên gì?"
+    options:
+      - "Luôn dùng lớp trừu tượng"
+      - "Không bao giờ dùng interface"
+      - "Ưu tiên ghép đối tượng có sẵn để tái dùng hành vi thay vì tạo cây kế thừa sâu"
+      - "Mọi lớp phải kế thừa một lớp cha"
+    answer: [C]
+    explanation: "Ghép nối lỏng hơn và linh hoạt thay đổi lúc chạy."
+  - id: ex23-18
+    topic: kafka
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các chỉ số cần giám sát cho cụm Kafka."
+    options:
+      - "Consumer lag theo nhóm"
+      - "Số dòng mã của producer"
+      - "Under-replicated partitions"
+      - "Màu giao diện Kafka UI"
+    answer: [A, C]
+    explanation: "Thêm request latency, ISR shrink/expand, dung lượng đĩa."
+  - id: ex23-19
+    topic: design-pattern
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Bộ lọc xét duyệt khoản vay gồm nhiều bước kiểm tra, mỗi bước có thể từ chối hoặc chuyển tiếp. Mẫu nào?"
+    options:
+      - "Prototype"
+      - "Flyweight"
+      - "Singleton"
+      - "Chain of Responsibility"
+    answer: [D]
+    explanation: "Dễ thêm, bớt, sắp lại các bước kiểm tra."
+  - id: ex23-20
+    topic: ai
+    level: basic
+    type: single
+    must_know: false
+    question: "Vector database lưu gì là chính?"
+    options:
+      - "Embedding kèm metadata để tìm kiếm theo độ tương đồng"
+      - "Video và ảnh gốc"
+      - "Log hệ thống"
+      - "Bảng quan hệ có khoá ngoại"
+    answer: [A]
+    explanation: "Ví dụ pgvector, Qdrant, Milvus."
+  - id: ex23-21
+    topic: ai
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên gắn metadata (nguồn, ngày, quyền) cho mỗi chunk trong RAG?"
+    options:
+      - "Vì vector store bắt buộc"
+      - "Để giảm số chunk"
+      - "Để lọc theo quyền truy cập và thời gian, và trích dẫn nguồn"
+      - "Để embedding chính xác hơn"
+    answer: [C]
+    explanation: "Lọc theo quyền tránh lộ tài liệu người dùng không được xem."
+  - id: ex23-22
+    topic: database
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Cần lấy đơn hàng mới nhất của mỗi khách. Cách phổ biến trong PostgreSQL?"
+    options:
+      - "`LIMIT 1` cho toàn bảng"
+      - "`DISTINCT ON (customer_id) ... ORDER BY customer_id, created_at DESC`"
+      - "`MAX(*)`"
+      - "`GROUP BY customer_id` rồi chọn mọi cột"
+    answer: [B]
+    explanation: "Hoặc dùng `ROW_NUMBER() OVER (PARTITION BY customer_id ORDER BY created_at DESC) = 1`."
+  - id: ex23-23
+    topic: design-pattern
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao Service Locator thường bị coi là anti-pattern so với Dependency Injection?"
+    options:
+      - "Vì tạo quá nhiều đối tượng"
+      - "Vì chậm hơn"
+      - "Phụ thuộc bị ẩn bên trong mã, khó thấy và khó test"
+      - "Vì không chạy được trong Java"
+    answer: [C]
+    explanation: "DI lộ phụ thuộc qua constructor nên rõ ràng và dễ thay mock."
+  - id: ex23-24
+    topic: redis
+    level: basic
+    type: single
+    must_know: false
+    question: "Muốn tăng một trường số trong hash Redis lên 5, dùng lệnh nào?"
+    options:
+      - "`HSET key field +5`"
+      - "`ZINCRBY key 5 field`"
+      - "`HINCRBY key field 5`"
+      - "`INCR key 5`"
+    answer: [C]
+    explanation: "Thao tác nguyên tử trên trường của hash."
+  - id: ex23-25
+    topic: kafka
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Ứng dụng cần xử lý message theo thứ tự tuyệt đối cho toàn bộ topic. Đánh đổi bắt buộc?"
+    options:
+      - "Dùng một partition duy nhất nên mất khả năng song song"
+      - "Tăng replication factor"
+      - "Bật nén"
+      - "Dùng nhiều consumer group"
+    answer: [A]
+    explanation: "Thường chỉ cần thứ tự theo key, dùng nhiều partition."
+  - id: ex23-26
+    topic: system-design
+    level: intermediate
+    type: single
+    must_know: false
+    question: "RTO và RPO khác nhau thế nào?"
+    options:
+      - "RTO là thời gian khôi phục dịch vụ; RPO là lượng dữ liệu tối đa chấp nhận mất tính theo thời gian"
+      - "Hai khái niệm giống nhau"
+      - "RPO là thời gian phản hồi API"
+      - "RTO là số request mỗi giây"
+    answer: [A]
+    explanation: "RPO 5 phút nghĩa là có thể mất tối đa 5 phút dữ liệu."
+  - id: ex23-27
+    topic: aws
+    level: basic
+    type: single
+    must_know: true
+    question: "AWS tính phí S3 chủ yếu dựa trên gì?"
+    options:
+      - "Số bucket"
+      - "Số region đã bật"
+      - "Số người dùng IAM"
+      - "Dung lượng lưu trữ, số request và lưu lượng truyền ra"
+    answer: [D]
+    explanation: "Truyền dữ liệu vào S3 thường miễn phí."
+  - id: ex23-28
+    topic: database
+    level: advanced
+    type: single
+    must_know: false
+    question: "Cần đảm bảo mỗi người dùng chỉ có một địa chỉ mặc định. Ràng buộc nào phù hợp?"
+    options:
+      - "Unique partial index `(user_id) WHERE is_default`"
+      - "Khoá ngoại tới bảng user"
+      - "Unique trên `is_default`"
+      - "Check constraint `is_default = true`"
+    answer: [A]
+    explanation: "Chỉ mục một phần chỉ áp dụng cho dòng thoả điều kiện."
+  - id: ex23-29
+    topic: system-design
+    level: basic
+    type: single
+    must_know: false
+    question: "Tại sao cần sao lưu (backup) dù đã có replication?"
+    options:
+      - "Backup làm database nhanh hơn"
+      - "Replication sao chép cả thao tác xoá nhầm hay dữ liệu hỏng; backup cho phép khôi phục về thời điểm trước"
+      - "Không cần backup"
+      - "Replication không lưu dữ liệu"
+    answer: [B]
+    explanation: "Kết hợp point-in-time recovery với WAL archive."
+  - id: ex23-30
+    topic: elasticsearch
+    level: advanced
+    type: single
+    must_know: false
+    question: "Kết quả tìm kiếm khác nhau mỗi lần do request rơi vào replica khác nhau. Cách giữ ổn định?"
+    options:
+      - "Tắt replica"
+      - "Xoá điểm `_score`"
+      - "Dùng tham số `preference` (ví dụ theo session) để định tuyến cùng shard copy"
+      - "Tăng số primary"
+    answer: [C]
+    explanation: "Thống kê tần suất từ khác nhau giữa các bản sao làm điểm hơi lệch."
+  - id: ex23-31
+    topic: java
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các thao tác trung gian (intermediate) của Stream API."
+    options:
+      - "`filter`"
+      - "`collect`"
+      - "`forEach`"
+      - "`map`"
+    answer: [A, D]
+    explanation: "Thao tác trung gian lười và trả về Stream; `collect`, `forEach` là thao tác kết thúc."
+  - id: ex23-32
+    topic: spring
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các cách cấu hình CORS cho API Spring Boot."
+    options:
+      - "Đặt `server.cors=true`"
+      - "Thêm `@EnableCors` vào entity"
+      - "`@CrossOrigin` trên controller"
+      - "Bean `WebMvcConfigurer` với `addCorsMappings`"
+    answer: [C, D]
+    explanation: "Khi có Spring Security, cấu hình qua `CorsConfigurationSource` và bật `cors()`."
+  - id: ex23-33
+    topic: devops
+    level: advanced
+    type: single
+    must_know: false
+    question: "Cần mở rộng pod theo số message chờ trong hàng đợi Kafka thay vì CPU. Công cụ phù hợp?"
+    options:
+      - "HPA chỉ với CPU"
+      - "KEDA dùng scaler theo consumer lag"
+      - "Cron job xoá message"
+      - "Tăng replica thủ công mỗi giờ"
+    answer: [B]
+    explanation: "KEDA hỗ trợ mở rộng theo nguồn sự kiện, kể cả về 0."
+  - id: ex23-34
+    topic: security
+    level: advanced
+    type: single
+    must_know: false
+    question: "Ứng dụng xác thực webhook từ nhà cung cấp thanh toán thế nào cho an toàn?"
+    options:
+      - "Kiểm tra chữ ký HMAC trên body bằng khoá bí mật chung và dấu thời gian chống phát lại"
+      - "Kiểm tra User-Agent"
+      - "Tin mọi request tới URL bí mật"
+      - "Chỉ kiểm tra IP nguồn bằng header `X-Forwarded-For`"
+    answer: [A]
+    explanation: "So sánh chữ ký bằng hàm thời gian hằng."
+  - id: ex23-35
+    topic: database
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao bảng có khoá chính `BIGSERIAL` vẫn có \"lỗ hổng\" số id?"
+    options:
+      - "Sequence không rollback khi giao dịch thất bại và có thể cache giá trị"
+      - "Do lỗi database"
+      - "Do VACUUM xoá id"
+      - "Do chỉ mục bị hỏng"
+    answer: [A]
+    explanation: "Không nên dựa vào id liên tục cho nghiệp vụ như số hoá đơn."
+  - id: ex23-36
+    topic: java
+    level: basic
+    type: single
+    must_know: false
+    question: "Phương thức `length()` dùng cho kiểu nào để lấy độ dài?"
+    options:
+      - "`HashMap`"
+      - "`ArrayList`"
+      - "Mảng"
+      - "`String`"
+    answer: [D]
+    explanation: "Mảng dùng thuộc tính `length`; collection dùng `size()`."
+  - id: ex23-37
+    topic: security
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các thuật toán phù hợp để băm mật khẩu."
+    options:
+      - "SHA-256 một lần không salt"
+      - "bcrypt"
+      - "MD5"
+      - "Argon2id"
+    answer: [B, D]
+    explanation: "Thuật toán chậm có tham số chi phí chống brute force bằng GPU."
+  - id: ex23-38
+    topic: system-design
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các kỹ thuật giảm độ trễ cho người dùng toàn cầu."
+    options:
+      - "Tăng kích thước gói tin"
+      - "Triển khai nhiều region và định tuyến theo vị trí"
+      - "Gộp mọi dịch vụ vào một máy chủ duy nhất"
+      - "CDN cho nội dung tĩnh và có thể cache API"
+    answer: [B, D]
+    explanation: "Giảm khoảng cách vật lý là yếu tố chính vì tốc độ ánh sáng có giới hạn."
+  - id: ex23-39
+    topic: database
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên dùng `TIMESTAMPTZ` thay `TIMESTAMP` cho thời điểm sự kiện trong PostgreSQL?"
+    options:
+      - "Lưu thời điểm tuyệt đối (quy về UTC) và chuyển đổi đúng theo múi giờ khi hiển thị"
+      - "Nhanh hơn khi sắp xếp"
+      - "Không cần múi giờ khi nhập"
+      - "Tốn ít bộ nhớ hơn"
+    answer: [A]
+    explanation: "`TIMESTAMP` không mang múi giờ nên dễ hiểu sai khi máy chủ khác múi giờ."
+  - id: ex23-40
+    topic: spring
+    level: advanced
+    type: single
+    must_know: false
+    question: "Endpoint đọc `List<Order>` rồi truy cập `order.getCustomer().getName()` gây hàng trăm truy vấn. Tên vấn đề?"
+    options:
+      - "Deadlock"
+      - "Lost update"
+      - "N+1 query"
+      - "Dirty read"
+    answer: [C]
+    explanation: "Mỗi khách hàng lazy được tải bằng một truy vấn riêng."
+  - id: ex23-41
+    topic: kafka
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao xử lý mỗi message bằng lời gọi HTTP đồng bộ chậm có thể khiến consumer bị đá khỏi nhóm?"
+    options:
+      - "Do thiếu nén"
+      - "Vòng `poll` không được gọi lại trong `max.poll.interval.ms`"
+      - "HTTP làm mất offset"
+      - "Broker chặn HTTP"
+    answer: [B]
+    explanation: "Giảm lô, xử lý song song có kiểm soát, hoặc tách hàng đợi việc."
+  - id: ex23-42
+    topic: ai
+    level: advanced
+    type: single
+    must_know: false
+    question: "Agent cần chọn giữa 50 tool, mô hình hay chọn nhầm. Cách cải thiện?"
+    options:
+      - "Tăng temperature"
+      - "Nhóm tool theo nhiệm vụ, chỉ đưa tool liên quan vào từng bước, mô tả rõ ràng và khác biệt"
+      - "Đưa thêm 50 tool nữa"
+      - "Xoá mô tả tool"
+    answer: [B]
+    explanation: "Ít tool, tên và mô tả phân biệt rõ giúp mô hình chọn chính xác."
+  - id: ex23-43
+    topic: redis
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên đặt TTL cho hầu hết khoá cache?"
+    options:
+      - "Để khoá được sao chép sang replica"
+      - "Để khoá không bị xoá"
+      - "Dữ liệu cũ tự hết hạn và bộ nhớ không tăng vô hạn"
+      - "Để Redis chạy nhanh hơn mỗi lệnh"
+    answer: [C]
+    explanation: "TTL là lưới an toàn khi quên vô hiệu hoá."
+  - id: ex23-44
+    topic: security
+    level: basic
+    type: single
+    must_know: false
+    question: "Vì sao không nên lưu mật khẩu trong mã nguồn Git?"
+    options:
+      - "Mật khẩu làm repo chậm"
+      - "Git không lưu được ký tự đặc biệt"
+      - "Ai có quyền đọc repo (kể cả lịch sử) đều thấy và khó thu hồi"
+      - "Vì Git tự xoá"
+    answer: [C]
+    explanation: "Dùng biến môi trường, secrets manager; nếu lộ phải xoay khoá ngay."
+  - id: ex23-45
+    topic: kafka
+    level: basic
+    type: single
+    must_know: false
+    question: "Leader replica của partition làm gì?"
+    options:
+      - "Nhận mọi lệnh ghi và phục vụ đọc mặc định cho partition"
+      - "Quản lý consumer group"
+      - "Chỉ lưu bản sao dự phòng"
+      - "Lưu schema"
+    answer: [A]
+    explanation: "Follower sao chép từ leader; leader chết thì một ISR được bầu lên."
+  - id: ex23-46
+    topic: aws
+    level: advanced
+    type: single
+    must_know: false
+    question: "Cần phân tích chi phí AWS theo dự án. Thực hành cơ bản?"
+    options:
+      - "Gắn cost allocation tag cho tài nguyên và xem trong Cost Explorer"
+      - "Tắt CloudTrail"
+      - "Tạo một tài khoản cho mỗi dịch vụ"
+      - "Đổi region rẻ nhất cho mọi thứ"
+    answer: [A]
+    explanation: "Kết hợp AWS Budgets để cảnh báo vượt ngân sách."
+  - id: ex23-47
+    topic: java
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Interface `Runnable` khác `Callable` thế nào?"
+    options:
+      - "Hai interface giống nhau"
+      - "`Callable` trả về kết quả và có thể ném checked exception; `Runnable` thì không"
+      - "`Runnable` trả về kết quả"
+      - "`Callable` không chạy được trong executor"
+    answer: [B]
+    explanation: "`submit(Callable)` trả `Future<T>` chứa kết quả."
+  - id: ex23-48
+    topic: spring
+    level: basic
+    type: single
+    must_know: false
+    question: "`@GetMapping(\"/users/{id}\")` cùng `@PathVariable Long id` lấy `id` từ đâu?"
+    options:
+      - "Từ body JSON"
+      - "Từ query string"
+      - "Từ đoạn đường dẫn URL"
+      - "Từ cookie"
+    answer: [C]
+    explanation: "`/users/42` cho `id = 42`."
+  - id: ex23-49
+    topic: system-design
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao \"exactly-once delivery\" qua mạng gần như không thể, còn hệ thống thực tế dùng \"exactly-once processing\"?"
+    options:
+      - "Mất ack khiến bên gửi không biết đã giao chưa; giải pháp là gửi lại kèm xử lý idempotent hoặc giao dịch"
+      - "Mạng luôn mất gói"
+      - "Vì giao thức TCP không có ack"
+      - "Vì CPU không đủ nhanh"
+    answer: [A]
+    explanation: "At-least-once + khử trùng tạo hiệu ứng exactly-once."
+  - id: ex23-50
+    topic: solid-clean
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên viết test cho use case mà không cần khởi động Spring hay database?"
+    options:
+      - "Vì Spring không chạy được trong test"
+      - "Test nhanh, xác định và chứng tỏ lõi nghiệp vụ độc lập với hạ tầng"
+      - "Vì test tích hợp bị cấm"
+      - "Vì database luôn sai"
+    answer: [B]
+    explanation: "Dùng fake/in-memory adapter cho port; test tích hợp riêng cho adapter."

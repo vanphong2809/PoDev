@@ -1,0 +1,654 @@
+id: exam-24
+title: "Đề thi tổng hợp số 24"
+description: "50 câu trắc nghiệm trộn nhiều chủ đề, gồm 5 câu chọn nhiều đáp án và 5 câu kiến thức nền tảng bắt buộc."
+questions:
+  - id: ex24-01
+    topic: elasticsearch
+    level: basic
+    type: single
+    must_know: false
+    question: "Elasticsearch giao tiếp với client chủ yếu qua giao thức nào?"
+    options:
+      - "SQL qua JDBC duy nhất"
+      - "SMTP"
+      - "REST API qua HTTP với JSON"
+      - "FTP"
+    answer: [C]
+    explanation: "Có thêm SQL API nhưng giao tiếp chính là REST."
+  - id: ex24-02
+    topic: system-design
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao trong thiết kế thanh toán nên lưu trạng thái giao dịch dạng máy trạng thái (state machine)?"
+    options:
+      - "Để giảm số bảng"
+      - "Để không cần log"
+      - "Chỉ cho phép chuyển trạng thái hợp lệ và xử lý đúng khi nhận callback trùng hoặc lộn xộn"
+      - "Để chạy nhanh hơn"
+    answer: [C]
+    explanation: "Ví dụ không thể từ `REFUNDED` quay về `PENDING`."
+  - id: ex24-03
+    topic: spring
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Trả về `ResponseEntity.created(uri).body(dto)` cho endpoint tạo mới mang ý nghĩa gì?"
+    options:
+      - "Mã 302 chuyển hướng"
+      - "Mã 201 kèm header `Location` trỏ tới tài nguyên vừa tạo"
+      - "Mã 200 không header"
+      - "Mã 204 không body"
+    answer: [B]
+    explanation: "Đúng ngữ nghĩa REST cho `POST` tạo tài nguyên."
+  - id: ex24-04
+    topic: aws
+    level: basic
+    type: single
+    must_know: false
+    question: "Amazon VPC là gì?"
+    options:
+      - "Mạng ảo riêng, cô lập logic của bạn trên AWS"
+      - "Một dịch vụ email"
+      - "Một cơ sở dữ liệu"
+      - "Một máy ảo"
+    answer: [A]
+    explanation: "Bạn định nghĩa dải IP, subnet, bảng định tuyến, gateway."
+  - id: ex24-05
+    topic: kafka
+    level: expert
+    type: single
+    must_know: false
+    question: "Kafka Streams `KTable` khác `KStream` thế nào?"
+    options:
+      - "Hai kiểu giống nhau"
+      - "`KTable` biểu diễn trạng thái mới nhất theo key (changelog), `KStream` là chuỗi sự kiện độc lập"
+      - "`KStream` chỉ đọc một lần"
+      - "`KTable` lưu trong database quan hệ"
+    answer: [B]
+    explanation: "Join stream-table hay dùng để làm giàu sự kiện bằng dữ liệu tham chiếu."
+  - id: ex24-06
+    topic: elasticsearch
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Tìm sản phẩm theo tên nhưng muốn sản phẩm còn hàng được xếp cao hơn mà không loại sản phẩm hết hàng. Dùng gì?"
+    options:
+      - "`filter` còn hàng"
+      - "`post_filter`"
+      - "`must_not` hết hàng"
+      - "`should` với điều kiện còn hàng để cộng điểm"
+    answer: [D]
+    explanation: "`should` trong `bool` có `must` chỉ cộng điểm, không bắt buộc khớp."
+  - id: ex24-07
+    topic: system-design
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Thiết kế hệ thống \"đếm like\" cho bài viết cực hot. Cách giảm ghi trực tiếp vào database?"
+    options:
+      - "Lưu like trong cookie"
+      - "Tăng bộ đếm trong Redis rồi định kỳ đồng bộ xuống database"
+      - "Mỗi like một giao dịch `SERIALIZABLE`"
+      - "Khoá bảng bài viết"
+    answer: [B]
+    explanation: "Chấp nhận số hiển thị trễ vài giây."
+  - id: ex24-08
+    topic: solid-clean
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao test \"giòn\" (brittle) gây hại?"
+    options:
+      - "Phát hiện quá nhiều lỗi"
+      - "Chạy quá nhanh"
+      - "Vỡ khi refactor dù hành vi không đổi, khiến nhóm ngại cải tiến mã"
+      - "Không có hại"
+    answer: [C]
+    explanation: "Giảm phụ thuộc vào chi tiết nội bộ, kiểm tra kết quả quan sát được."
+  - id: ex24-09
+    topic: security
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao nên ký request giữa các dịch vụ nội bộ hoặc dùng mTLS thay vì tin vào mạng nội bộ?"
+    options:
+      - "Để tăng băng thông"
+      - "Mạng nội bộ chậm"
+      - "Zero trust: kẻ tấn công vào được mạng nội bộ vẫn không gọi được dịch vụ nếu không có danh tính hợp lệ"
+      - "Vì HTTP nội bộ bị cấm"
+    answer: [C]
+    explanation: "Service mesh như Istio tự cấp chứng chỉ và mTLS."
+  - id: ex24-10
+    topic: java
+    level: expert
+    type: single
+    must_know: false
+    question: "Pattern matching cho `switch` (Java 21) cho phép gì?"
+    options:
+      - "Rẽ nhánh theo kiểu của đối tượng và gán biến, kèm điều kiện `when`"
+      - "Thay thế vòng lặp"
+      - "Chỉ so sánh chuỗi"
+      - "Chỉ dùng với enum"
+    answer: [A]
+    explanation: "Ví dụ `case Circle c when c.r() > 10 ->`; kết hợp sealed để kiểm tra đủ trường hợp."
+  - id: ex24-11
+    topic: redis
+    level: advanced
+    type: single
+    must_know: false
+    question: "Redis replica bị ngắt kết nối lâu rồi nối lại và phải đồng bộ toàn bộ. Tham số nào giúp đồng bộ một phần?"
+    options:
+      - "Tăng `repl-backlog-size`"
+      - "Tăng `databases`"
+      - "Tắt AOF"
+      - "Giảm `maxmemory`"
+    answer: [A]
+    explanation: "Backlog đủ lớn cho phép replica chỉ nhận phần thiếu (PSYNC)."
+  - id: ex24-12
+    topic: design-pattern
+    level: advanced
+    type: single
+    must_know: false
+    question: "Mẫu Bulkhead trong hệ thống phân tán bắt nguồn từ ý tưởng nào?"
+    options:
+      - "Cầu nối giữa hai hệ thống"
+      - "Cửa sổ trượt"
+      - "Vách ngăn tàu thuỷ: chia tài nguyên thành khoang riêng để sự cố một khoang không làm chìm cả tàu"
+      - "Đèn giao thông"
+    answer: [C]
+    explanation: "Ví dụ thread pool riêng cho mỗi phụ thuộc."
+  - id: ex24-13
+    topic: kafka
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các phát biểu đúng về consumer group rebalance kiểu eager."
+    options:
+      - "Chỉ partition bị ảnh hưởng mới được trả lại"
+      - "Gây gián đoạn \"stop-the-world\" cho nhóm"
+      - "Không bao giờ xảy ra khi thêm consumer"
+      - "Mọi consumer tạm dừng và trả lại toàn bộ partition"
+    answer: [B, D]
+    explanation: "Cooperative rebalancing chỉ di chuyển partition cần thiết."
+  - id: ex24-14
+    topic: java
+    level: advanced
+    type: single
+    must_know: false
+    question: "`wait()` phải được gọi trong điều kiện nào?"
+    options:
+      - "Khi luồng đang giữ monitor của đối tượng (trong khối `synchronized`) và nên đặt trong vòng `while` kiểm tra điều kiện"
+      - "Chỉ khi luồng là daemon"
+      - "Ở bất kỳ đâu"
+      - "Chỉ trong phương thức `static`"
+    answer: [A]
+    explanation: "Vòng `while` chống spurious wakeup; ngoài monitor sẽ ném `IllegalMonitorStateException`."
+  - id: ex24-15
+    topic: solid-clean
+    level: basic
+    type: single
+    must_know: false
+    question: "Mã \"dễ đọc\" quan trọng vì sao?"
+    options:
+      - "Để chạy nhanh hơn"
+      - "Để trình biên dịch tối ưu"
+      - "Để file nhỏ hơn"
+      - "Mã được đọc nhiều hơn viết rất nhiều lần, dễ đọc giúp bảo trì nhanh và ít lỗi"
+    answer: [D]
+    explanation: "Đặt tên tốt, hàm ngắn và cấu trúc rõ ràng."
+  - id: ex24-16
+    topic: ai
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao đầu ra của LLM dùng để gọi SQL cần lớp kiểm tra trước khi chạy?"
+    options:
+      - "Mô hình có thể sinh câu lệnh sai hoặc nguy hiểm (xoá dữ liệu, đọc bảng không được phép)"
+      - "SQL do LLM sinh luôn chậm"
+      - "Để tiết kiệm token"
+      - "Database không nhận SQL từ LLM"
+    answer: [A]
+    explanation: "Dùng tài khoản chỉ đọc, allowlist bảng và kiểm tra cú pháp."
+  - id: ex24-17
+    topic: devops
+    level: advanced
+    type: single
+    must_know: false
+    question: "StatefulSet trong Kubernetes khác Deployment ở điểm nào?"
+    options:
+      - "Pod có tên và lưu trữ ổn định, khởi động theo thứ tự, phù hợp database"
+      - "StatefulSet không có replica"
+      - "StatefulSet không dùng container"
+      - "Deployment luôn có volume riêng cho từng pod"
+    answer: [A]
+    explanation: "Mỗi pod có PVC riêng theo `volumeClaimTemplates`."
+  - id: ex24-18
+    topic: solid-clean
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Thêm phương thức thanh toán mới buộc sửa lớp `PaymentService` có `if` cho từng loại. Vi phạm nguyên lý nào?"
+    options:
+      - "Liskov Substitution"
+      - "Open/Closed"
+      - "Interface Segregation"
+      - "DRY"
+    answer: [B]
+    explanation: "Dùng interface `PaymentMethod` và thêm cài đặt mới thay vì sửa lớp cũ."
+  - id: ex24-19
+    topic: redis
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao nên dùng `SCAN` với `COUNT` vừa phải và chấp nhận kết quả có thể trùng?"
+    options:
+      - "`SCAN` không chặn server, nhưng chỉ đảm bảo trả mọi khoá tồn tại suốt quá trình, có thể trả lặp"
+      - "`SCAN` khoá toàn bộ keyspace"
+      - "`SCAN` luôn trả chính xác một lần"
+      - "`COUNT` giới hạn kết quả tuyệt đối"
+    answer: [A]
+    explanation: "Ứng dụng cần tự khử trùng nếu cần."
+  - id: ex24-20
+    topic: ai
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Few-shot example trong prompt nên được chọn thế nào?"
+    options:
+      - "Không quan trọng"
+      - "Càng giống nhau càng tốt"
+      - "Đa dạng, sát với dạng đầu vào thực tế và có định dạng đầu ra đúng mong muốn"
+      - "Chọn ví dụ sai để mô hình học tránh"
+    answer: [C]
+    explanation: "Ví dụ lệch làm mô hình bắt chước sai khuôn mẫu."
+  - id: ex24-21
+    topic: design-pattern
+    level: basic
+    type: single
+    must_know: false
+    question: "Mẫu Factory Method để lớp con quyết định điều gì?"
+    options:
+      - "Thứ tự gọi phương thức"
+      - "Giao diện người dùng"
+      - "Cách lưu trữ dữ liệu"
+      - "Lớp cụ thể nào được khởi tạo"
+    answer: [D]
+    explanation: "Lớp cha định nghĩa phương thức tạo; lớp con trả về sản phẩm cụ thể."
+  - id: ex24-22
+    topic: kafka
+    level: basic
+    type: single
+    must_know: false
+    question: "Retention mặc định của topic Kafka là bao lâu?"
+    options:
+      - "1 giờ"
+      - "7 ngày"
+      - "30 phút"
+      - "Vĩnh viễn"
+    answer: [B]
+    explanation: "`log.retention.hours=168`; có thể đặt theo topic với `retention.ms`."
+  - id: ex24-23
+    topic: spring
+    level: advanced
+    type: single
+    must_know: false
+    question: "Trong Spring Data JPA, `save()` trên entity có id đã gán thủ công thường gây gì?"
+    options:
+      - "Hibernate coi là entity cũ và gọi `merge`, phát sinh câu `SELECT` trước khi `INSERT`"
+      - "Bỏ qua lệnh lưu"
+      - "Luôn lỗi"
+      - "Xoá entity cũ"
+    answer: [A]
+    explanation: "Cài `Persistable` với `isNew()` hoặc dùng `@Version` để Spring biết entity mới."
+  - id: ex24-24
+    topic: aws
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các thành phần cần để instance trong public subnet truy cập Internet."
+    options:
+      - "Internet Gateway gắn vào VPC"
+      - "VPC endpoint cho S3"
+      - "Route `0.0.0.0/0` tới Internet Gateway trong route table của subnet"
+      - "NAT Gateway trong chính subnet đó"
+    answer: [A, C]
+    explanation: "Instance cũng cần IP công khai và Security Group cho phép."
+  - id: ex24-25
+    topic: java
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Cần nối 10.000 chuỗi trong vòng lặp. Cách hiệu quả?"
+    options:
+      - "Dùng `StringBuilder` rồi `toString()` một lần"
+      - "Dùng `+=` trên `String`"
+      - "Dùng `String.concat` trong vòng lặp"
+      - "Dùng `StringBuffer` tạo mới mỗi vòng"
+    answer: [A]
+    explanation: "`String` bất biến nên `+=` tạo đối tượng mới mỗi lần."
+  - id: ex24-26
+    topic: system-design
+    level: basic
+    type: single
+    must_know: true
+    question: "Microservice nên giao tiếp với nhau bằng cách nào?"
+    options:
+      - "Đọc trực tiếp bảng của dịch vụ khác"
+      - "Qua API (HTTP/gRPC) hoặc message bất đồng bộ, không truy cập thẳng database của nhau"
+      - "Qua file trên ổ đĩa chung"
+      - "Chia sẻ biến toàn cục"
+    answer: [B]
+    explanation: "Giữ ranh giới dữ liệu rõ ràng giúp triển khai độc lập."
+  - id: ex24-27
+    topic: elasticsearch
+    level: advanced
+    type: single
+    must_know: false
+    question: "Index dữ liệu thời gian thực có ILM với các pha hot-warm-cold. Lợi ích chính?"
+    options:
+      - "Bỏ nhu cầu snapshot"
+      - "Tăng tốc tìm kiếm dữ liệu cũ"
+      - "Tự chuyển dữ liệu cũ sang node rẻ hơn, giảm replica, rồi xoá theo chính sách"
+      - "Tăng số shard tự động"
+    answer: [C]
+    explanation: "Tối ưu chi phí lưu trữ theo vòng đời dữ liệu."
+  - id: ex24-28
+    topic: kafka
+    level: advanced
+    type: single
+    must_know: false
+    question: "Bạn cần một topic sự kiện thanh toán không mất dữ liệu khi một broker hỏng ổ đĩa. Cấu hình tối thiểu hợp lý?"
+    options:
+      - "`replication.factor=1`, `acks=0`"
+      - "`replication.factor=2`, `acks=0`"
+      - "`replication.factor=3`, `min.insync.replicas=2`, producer `acks=all`"
+      - "`replication.factor=3`, `acks=1`, `unclean.leader.election.enable=true`"
+    answer: [C]
+    explanation: "Bộ ba này là cấu hình phổ biến cho dữ liệu quan trọng."
+  - id: ex24-29
+    topic: database
+    level: expert
+    type: single
+    must_know: false
+    question: "Cột `status` với vài giá trị được truy vấn nhiều ở giá trị hiếm `PENDING`. Chỉ mục tối ưu?"
+    options:
+      - "Không có cách nào"
+      - "Chỉ mục hash trên `status`"
+      - "Partial index `WHERE status = 'PENDING'`"
+      - "Chỉ mục B-Tree đầy đủ trên `status`"
+    answer: [C]
+    explanation: "Chỉ mục nhỏ, chỉ chứa dòng cần tìm và cập nhật ít."
+  - id: ex24-30
+    topic: security
+    level: basic
+    type: single
+    must_know: true
+    question: "Vì sao nên dùng HTTPS cả cho trang đăng nhập lẫn các trang khác?"
+    options:
+      - "Chỉ trang đăng nhập cần"
+      - "HTTPS làm SEO tệ hơn"
+      - "Mọi request mang cookie phiên đều có thể bị nghe lén nếu không mã hoá"
+      - "HTTPS chỉ cần cho ảnh"
+    answer: [C]
+    explanation: "Cookie đặt cờ `Secure` và bật HSTS cho toàn tên miền."
+  - id: ex24-31
+    topic: redis
+    level: basic
+    type: single
+    must_know: false
+    question: "Lệnh `ZADD scores 100 an` làm gì?"
+    options:
+      - "Cộng 100 vào khoá `an`"
+      - "Tạo list 100 phần tử"
+      - "Đặt TTL 100 giây"
+      - "Thêm thành viên `an` với điểm 100 vào sorted set `scores`"
+    answer: [D]
+    explanation: "Nếu thành viên đã có, điểm được cập nhật."
+  - id: ex24-32
+    topic: ai
+    level: basic
+    type: single
+    must_know: false
+    question: "Token trong LLM thường tương ứng với gì?"
+    options:
+      - "Một câu hoàn chỉnh"
+      - "Một đoạn văn"
+      - "Một byte nhị phân luôn luôn"
+      - "Một mảnh từ (subword), có thể là cả từ, một phần từ hoặc dấu câu"
+    answer: [D]
+    explanation: "Chi phí và giới hạn context tính theo token."
+  - id: ex24-33
+    topic: design-pattern
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các mẫu thường dùng trong Spring Framework."
+    options:
+      - "Template Method (`JdbcTemplate`, `RestTemplate`)"
+      - "Memento (lưu trạng thái bean)"
+      - "Proxy (AOP, `@Transactional`)"
+      - "Flyweight cho mọi controller"
+    answer: [A, C]
+    explanation: "Spring còn dùng Singleton (scope bean), Factory (`BeanFactory`), Observer (event)."
+  - id: ex24-34
+    topic: ai
+    level: advanced
+    type: single
+    must_know: false
+    question: "Planner-executor trong agent là gì?"
+    options:
+      - "Cơ chế cache prompt"
+      - "Một bước lập kế hoạch các nhiệm vụ con, sau đó các bước thực thi từng nhiệm vụ và có thể lập lại kế hoạch"
+      - "Hai mô hình huấn luyện song song"
+      - "Lịch chạy cron cho agent"
+    answer: [B]
+    explanation: "Tách lập kế hoạch giúp tác vụ dài có cấu trúc và dễ theo dõi."
+  - id: ex24-35
+    topic: java
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`static` trên một trường nghĩa là gì?"
+    options:
+      - "Trường được lưu trên đĩa"
+      - "Trường chỉ đọc từ lớp con"
+      - "Trường thuộc về lớp, dùng chung cho mọi đối tượng của lớp"
+      - "Trường không đổi được giá trị"
+    answer: [C]
+    explanation: "Không đổi giá trị là `final`; `static final` thường dùng cho hằng số."
+  - id: ex24-36
+    topic: spring
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`@Transactional` mặc định rollback với loại ngoại lệ nào?"
+    options:
+      - "Không rollback ngoại lệ nào"
+      - "Mọi `Exception` kể cả checked"
+      - "Chỉ `SQLException`"
+      - "`RuntimeException` và `Error`"
+    answer: [D]
+    explanation: "Muốn rollback cả checked exception dùng `rollbackFor = Exception.class`."
+  - id: ex24-37
+    topic: security
+    level: advanced
+    type: single
+    must_know: false
+    question: "Ứng dụng dùng `Math.random()` để sinh token đặt lại mật khẩu. Vấn đề?"
+    options:
+      - "Bộ sinh không an toàn mật mã, giá trị có thể bị đoán"
+      - "Không có vấn đề"
+      - "Token quá dài"
+      - "Token chứa chữ cái"
+    answer: [A]
+    explanation: "Dùng `SecureRandom` và đủ độ dài (≥128 bit), token dùng một lần có hạn."
+  - id: ex24-38
+    topic: security
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Tham số truy vấn `?redirect=https://evil.com` được dùng để chuyển hướng sau đăng nhập. Cách phòng?"
+    options:
+      - "Chỉ cho chuyển hướng tới đường dẫn tương đối hoặc tên miền trong allowlist"
+      - "Mã hoá URL bằng base64"
+      - "Kiểm tra URL có chữ `https`"
+      - "Không làm gì"
+    answer: [A]
+    explanation: "Ngăn lỗ hổng open redirect bị dùng cho phishing."
+  - id: ex24-39
+    topic: java
+    level: basic
+    type: single
+    must_know: true
+    question: "Kiểu `boolean` trong Java nhận những giá trị nào?"
+    options:
+      - "0 và 1"
+      - "`true` và `false`"
+      - "`yes` và `no`"
+      - "Bất kỳ số nguyên nào"
+    answer: [B]
+    explanation: "Java không tự chuyển số sang boolean như C."
+  - id: ex24-40
+    topic: system-design
+    level: expert
+    type: single
+    must_know: false
+    question: "Hai luồng: A đọc giá trị cũ từ database (cache trống), B cập nhật database rồi xoá cache, sau đó A ghi giá trị cũ vào cache. Kỹ thuật nào giảm khả năng này?"
+    options:
+      - "Tăng TTL lên vô hạn"
+      - "Bỏ chỉ mục database"
+      - "Ghi cache có điều kiện theo phiên bản dữ liệu, hoặc xoá cache trễ thêm một lần sau khi ghi"
+      - "Đọc cache bằng nhiều luồng hơn"
+    answer: [C]
+    explanation: "Race đọc-ghi kinh điển của cache-aside; TTL ngắn là lưới an toàn."
+  - id: ex24-41
+    topic: spring
+    level: expert
+    type: single
+    must_know: false
+    question: "Dùng Testcontainers trong test Spring Boot mang lại gì?"
+    options:
+      - "Mock toàn bộ hạ tầng"
+      - "Thay thế unit test"
+      - "Chạy database/Kafka thật trong container khi test, sát môi trường thật hơn H2"
+      - "Tăng tốc test lên gấp 10"
+    answer: [C]
+    explanation: "Boot 3.1+ có `@ServiceConnection` tự cấu hình kết nối."
+  - id: ex24-42
+    topic: spring
+    level: basic
+    type: single
+    must_know: true
+    question: "IoC container của Spring làm gì?"
+    options:
+      - "Tạo, cấu hình và quản lý vòng đời các bean cùng phụ thuộc của chúng"
+      - "Quản lý cơ sở dữ liệu"
+      - "Biên dịch mã Java"
+      - "Chạy trình duyệt"
+    answer: [A]
+    explanation: "Đối tượng không tự tạo phụ thuộc mà nhận từ container (Inversion of Control)."
+  - id: ex24-43
+    topic: devops
+    level: basic
+    type: single
+    must_know: false
+    question: "Mục đích của pull request (merge request) là gì?"
+    options:
+      - "Triển khai thẳng lên production"
+      - "Đề xuất thay đổi để được review và chạy kiểm tra trước khi hợp nhất"
+      - "Xoá nhánh chính"
+      - "Tải mã về máy"
+    answer: [B]
+    explanation: "PR là điểm kiểm soát chất lượng và chia sẻ kiến thức."
+  - id: ex24-44
+    topic: database
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao `SELECT ... ORDER BY random() LIMIT 1` chậm trên bảng lớn?"
+    options:
+      - "Vì `LIMIT` bị bỏ qua"
+      - "Vì khoá bảng"
+      - "Phải tạo giá trị ngẫu nhiên và sắp xếp toàn bộ bảng"
+      - "Vì `random()` gọi mạng"
+    answer: [C]
+    explanation: "Có thể dùng `TABLESAMPLE` hoặc chọn id ngẫu nhiên trong khoảng."
+  - id: ex24-45
+    topic: database
+    level: basic
+    type: single
+    must_know: true
+    question: "Chỉ mục (index) giúp gì cho truy vấn?"
+    options:
+      - "Tìm dòng nhanh hơn mà không cần quét toàn bảng"
+      - "Mã hoá dữ liệu"
+      - "Giảm dung lượng bảng"
+      - "Lưu bản sao dữ liệu dự phòng"
+    answer: [A]
+    explanation: "Đổi lại ghi chậm hơn và tốn thêm bộ nhớ."
+  - id: ex24-46
+    topic: database
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao không nên bọc mọi truy vấn chỉ đọc đơn lẻ trong giao dịch dài `SERIALIZABLE`?"
+    options:
+      - "Đọc sẽ sai dữ liệu"
+      - "Giao dịch đọc không được commit"
+      - "Vì `SELECT` không chạy trong giao dịch"
+      - "Tăng chi phí theo dõi xung đột và nguy cơ phải retry không cần thiết"
+    answer: [D]
+    explanation: "Chọn mức cô lập theo nhu cầu nghiệp vụ."
+  - id: ex24-47
+    topic: database
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`ON DELETE CASCADE` trên khoá ngoại có tác dụng gì?"
+    options:
+      - "Xoá dòng cha thì các dòng con tham chiếu cũng bị xoá theo"
+      - "Chặn xoá dòng cha"
+      - "Đặt khoá ngoại thành NULL"
+      - "Sao chép dòng cha"
+    answer: [A]
+    explanation: "Cần cân nhắc vì có thể xoá dây chuyền nhiều dữ liệu."
+  - id: ex24-48
+    topic: aws
+    level: advanced
+    type: single
+    must_know: false
+    question: "S3 Object Lock dùng để làm gì?"
+    options:
+      - "Tăng tốc đọc"
+      - "Ngăn xoá hoặc ghi đè object trong thời gian lưu giữ (WORM), phục vụ tuân thủ và chống ransomware"
+      - "Khoá bucket không cho đọc"
+      - "Mã hoá object"
+    answer: [B]
+    explanation: "Có chế độ governance và compliance."
+  - id: ex24-49
+    topic: redis
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các trường hợp nên dùng Redis Hash thay vì nhiều khoá String."
+    options:
+      - "Cần đọc hoặc sửa từng thuộc tính riêng"
+      - "Cần đặt TTL khác nhau cho từng thuộc tính (trước Redis 7.4)"
+      - "Cần sắp xếp theo điểm"
+      - "Lưu đối tượng có nhiều thuộc tính như hồ sơ người dùng"
+    answer: [A, D]
+    explanation: "Hash nhỏ được mã hoá gọn (listpack) tiết kiệm bộ nhớ; TTL theo trường chỉ có từ 7.4."
+  - id: ex24-50
+    topic: devops
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các thông tin nên có trong log ứng dụng để dễ điều tra sự cố."
+    options:
+      - "Toàn bộ số thẻ tín dụng"
+      - "Trace id hoặc request id"
+      - "Mật khẩu người dùng"
+      - "Mức độ (level) và thời điểm"
+    answer: [B, D]
+    explanation: "Log có cấu trúc (JSON) dễ tìm kiếm; không ghi dữ liệu nhạy cảm."

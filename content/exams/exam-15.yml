@@ -1,0 +1,654 @@
+id: exam-15
+title: "Đề thi tổng hợp số 15"
+description: "50 câu trắc nghiệm trộn nhiều chủ đề, gồm 5 câu chọn nhiều đáp án và 5 câu kiến thức nền tảng bắt buộc."
+questions:
+  - id: ex15-01
+    topic: ai
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao nên lưu \"trace\" đầy đủ của agent khi chạy production?"
+    options:
+      - "Để giảm chi phí token"
+      - "Để gỡ lỗi, đánh giá và phát hiện hành vi bất thường từ chuỗi suy luận và lời gọi tool"
+      - "Vì mô hình yêu cầu"
+      - "Để tăng tốc phản hồi"
+    answer: [B]
+    explanation: "Trace (prompt, tool call, kết quả, độ trễ, chi phí) là nền của observability cho LLM."
+  - id: ex15-02
+    topic: devops
+    level: advanced
+    type: single
+    must_know: false
+    question: "SLI là gì?"
+    options:
+      - "Chỉ số đo được phản ánh chất lượng dịch vụ như tỉ lệ request thành công"
+      - "Thoả thuận pháp lý với khách hàng"
+      - "Công cụ giám sát"
+      - "Mục tiêu nội bộ cho chỉ số"
+    answer: [A]
+    explanation: "SLI là chỉ số; SLO là mục tiêu cho SLI; SLA là cam kết có hậu quả."
+  - id: ex15-03
+    topic: java
+    level: expert
+    type: single
+    must_know: false
+    question: "Thread pinning với virtual thread xảy ra khi nào (trước Java 24)?"
+    options:
+      - "Virtual thread tạo đối tượng mới"
+      - "Virtual thread đọc socket"
+      - "Virtual thread chặn bên trong khối `synchronized`, giữ chặt carrier thread"
+      - "Virtual thread gọi `Thread.sleep`"
+    answer: [C]
+    explanation: "Java 24 (JEP 491) gỡ phần lớn trường hợp pinning do `synchronized`; trước đó nên dùng `ReentrantLock`."
+  - id: ex15-04
+    topic: spring
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao `@Transactional` trên phương thức gọi API bên ngoài chậm là không tốt?"
+    options:
+      - "Spring không cho gọi HTTP trong giao dịch"
+      - "API bên ngoài sẽ bị rollback"
+      - "Giữ kết nối database và khoá trong suốt thời gian chờ mạng"
+      - "Làm mất dữ liệu đã commit"
+    answer: [C]
+    explanation: "Tách gọi bên ngoài ra khỏi giao dịch hoặc dùng outbox để tránh cạn pool."
+  - id: ex15-05
+    topic: security
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các thông tin không nên đưa vào payload JWT."
+    options:
+      - "Mật khẩu hoặc mã bí mật"
+      - "Dữ liệu cá nhân nhạy cảm như số CMND"
+      - "ID người dùng (`sub`)"
+      - "Thời điểm hết hạn (`exp`)"
+    answer: [A, B]
+    explanation: "Payload JWT chỉ được mã hoá base64, ai có token đều đọc được."
+  - id: ex15-06
+    topic: solid-clean
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Code smell \"Long Parameter List\" nên xử lý thế nào?"
+    options:
+      - "Thêm tham số boolean"
+      - "Gom tham số liên quan thành đối tượng (parameter object)"
+      - "Chuyển sang biến toàn cục"
+      - "Dùng `Object...` cho mọi tham số"
+    answer: [B]
+    explanation: "Parameter object giúp đặt tên cho khái niệm và dễ mở rộng."
+  - id: ex15-07
+    topic: design-pattern
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Mẫu Proxy ảo (virtual proxy) dùng để làm gì?"
+    options:
+      - "Trì hoãn tạo đối tượng tốn kém cho tới khi thật sự cần"
+      - "Chuyển đổi định dạng dữ liệu"
+      - "Đếm số đối tượng"
+      - "Ghi log mọi lời gọi"
+    answer: [A]
+    explanation: "Hibernate lazy loading là ví dụ proxy ảo."
+  - id: ex15-08
+    topic: redis
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`ZRANGEBYSCORE` dùng để làm gì?"
+    options:
+      - "Đếm khoá theo mẫu"
+      - "Sắp xếp list"
+      - "Xoá phần tử theo index"
+      - "Lấy các phần tử sorted set có điểm trong khoảng cho trước"
+    answer: [D]
+    explanation: "Hữu ích cho truy vấn theo thời gian khi điểm là timestamp."
+  - id: ex15-09
+    topic: redis
+    level: expert
+    type: single
+    must_know: false
+    question: "Client-side caching (tracking) của Redis 6 hoạt động thế nào?"
+    options:
+      - "Client cache vĩnh viễn không cần thông báo"
+      - "Client tự chạy một Redis thu nhỏ"
+      - "Server ghi nhớ khoá client đã đọc và gửi thông báo vô hiệu khi khoá đổi"
+      - "Server đẩy toàn bộ dữ liệu xuống client"
+    answer: [C]
+    explanation: "Giảm round-trip cho khoá nóng mà vẫn giữ nhất quán gần đúng."
+  - id: ex15-10
+    topic: database
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Trigger trong database là gì?"
+    options:
+      - "Thủ tục tự chạy khi có sự kiện `INSERT/UPDATE/DELETE` trên bảng"
+      - "Chỉ mục đặc biệt"
+      - "Lịch chạy định kỳ"
+      - "Kết nối tới database khác"
+    answer: [A]
+    explanation: "Trigger hữu ích cho audit nhưng làm logic khó thấy từ ứng dụng."
+  - id: ex15-11
+    topic: aws
+    level: advanced
+    type: single
+    must_know: false
+    question: "EventBridge dùng để làm gì?"
+    options:
+      - "Chạy container"
+      - "Lưu trữ log"
+      - "Định tuyến sự kiện giữa dịch vụ AWS, SaaS và ứng dụng theo quy tắc"
+      - "Cân bằng tải TCP"
+    answer: [C]
+    explanation: "EventBridge có bus sự kiện, rule lọc và lịch chạy (scheduler)."
+  - id: ex15-12
+    topic: spring
+    level: basic
+    type: single
+    must_know: false
+    question: "Annotation nào ánh xạ request HTTP POST?"
+    options:
+      - "`@GetMapping`"
+      - "`@PutBody`"
+      - "`@PostMapping`"
+      - "`@SendMapping`"
+    answer: [C]
+    explanation: "Tương đương `@RequestMapping(method = POST)`."
+  - id: ex15-13
+    topic: ai
+    level: basic
+    type: single
+    must_know: true
+    question: "Hallucination của LLM là gì?"
+    options:
+      - "Mô hình sinh thông tin nghe hợp lý nhưng sai hoặc bịa"
+      - "Mô hình trả lời chậm"
+      - "Mô hình từ chối trả lời"
+      - "Mô hình lặp lại câu hỏi"
+    answer: [A]
+    explanation: "Giảm bằng RAG, trích dẫn nguồn và kiểm tra kết quả."
+  - id: ex15-14
+    topic: kafka
+    level: basic
+    type: single
+    must_know: false
+    question: "Kafka thường được dùng làm gì?"
+    options:
+      - "Máy chủ web"
+      - "Bộ nhớ đệm khoá-giá trị"
+      - "Cơ sở dữ liệu quan hệ"
+      - "Nền tảng truyền và lưu luồng sự kiện phân tán"
+    answer: [D]
+    explanation: "Dùng cho event streaming, tích hợp hệ thống, xử lý log."
+  - id: ex15-15
+    topic: design-pattern
+    level: advanced
+    type: single
+    must_know: false
+    question: "Event Sourcing kết hợp với CQRS thường thế nào?"
+    options:
+      - "Hai mẫu loại trừ nhau"
+      - "Event sourcing lưu trạng thái mới nhất duy nhất"
+      - "Phía ghi lưu chuỗi sự kiện; phía đọc dựng các view tối ưu từ sự kiện"
+      - "CQRS bắt buộc dùng event sourcing"
+    answer: [C]
+    explanation: "Projection đọc sự kiện để cập nhật read model, chấp nhận nhất quán cuối cùng."
+  - id: ex15-16
+    topic: elasticsearch
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`range` query dùng để làm gì?"
+    options:
+      - "Tìm theo cụm từ"
+      - "Tìm từ gần đúng"
+      - "Lọc giá trị trong khoảng như ngày hoặc giá"
+      - "Đếm số shard"
+    answer: [C]
+    explanation: "Dùng `gte`, `lte`; thường đặt trong `filter`."
+  - id: ex15-17
+    topic: kafka
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`acks=0` nghĩa là gì?"
+    options:
+      - "Producer không chờ xác nhận nào từ broker"
+      - "Chờ leader xác nhận"
+      - "Không gửi message"
+      - "Chờ mọi replica xác nhận"
+    answer: [A]
+    explanation: "Nhanh nhất nhưng có thể mất message mà không biết."
+  - id: ex15-18
+    topic: database
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao `SELECT ... FOR UPDATE SKIP LOCKED` hữu ích cho hàng đợi việc trong database?"
+    options:
+      - "Bỏ qua chỉ mục để đọc nhanh"
+      - "Khoá toàn bộ bảng"
+      - "Nhiều worker lấy các dòng khác nhau mà không chờ dòng đang bị khoá"
+      - "Đọc dữ liệu chưa commit"
+    answer: [C]
+    explanation: "Mỗi worker khoá lô việc riêng; dòng đang xử lý bị bỏ qua thay vì chặn."
+  - id: ex15-19
+    topic: system-design
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao rate limiter phân tán thường dùng Redis với Lua script?"
+    options:
+      - "Redis tự giới hạn tốc độ không cần mã"
+      - "Lua nhanh hơn Java"
+      - "Kiểm tra và cập nhật bộ đếm nguyên tử trong một bước, dùng chung cho mọi instance"
+      - "Để lưu log request"
+    answer: [C]
+    explanation: "Gộp đọc-so sánh-ghi trong script tránh race condition giữa các instance."
+  - id: ex15-20
+    topic: elasticsearch
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên dùng `keyword` cho trường ID hoặc trạng thái?"
+    options:
+      - "Giữ nguyên giá trị để lọc chính xác, sắp xếp và tổng hợp"
+      - "Để tăng điểm `_score`"
+      - "Để phân tách từ"
+      - "Để tìm kiếm mờ tốt hơn"
+    answer: [A]
+    explanation: "Trường `text` bị phân tích thành token nên không lọc chính xác được."
+  - id: ex15-21
+    topic: solid-clean
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao kiểm thử nên tránh phụ thuộc `LocalDateTime.now()` trực tiếp?"
+    options:
+      - "Vì `now()` chậm"
+      - "Kết quả thay đổi theo thời gian chạy; nên tiêm `Clock` để cố định thời gian khi test"
+      - "Vì sai múi giờ"
+      - "Vì `now()` không chạy được trong JUnit"
+    answer: [B]
+    explanation: "Tiêm `Clock` là ví dụ Dependency Inversion giúp test xác định."
+  - id: ex15-22
+    topic: ai
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`max_tokens` trong lời gọi LLM giới hạn gì?"
+    options:
+      - "Số lần gọi mỗi phút"
+      - "Số token của prompt đầu vào"
+      - "Số tool agent được dùng"
+      - "Số token tối đa mô hình được sinh ra trong câu trả lời"
+    answer: [D]
+    explanation: "Đặt quá thấp khiến câu trả lời bị cắt giữa chừng."
+  - id: ex15-23
+    topic: design-pattern
+    level: basic
+    type: single
+    must_know: true
+    question: "Mẫu Builder giải quyết vấn đề gì?"
+    options:
+      - "Tạo đối tượng có nhiều tham số tuỳ chọn một cách dễ đọc"
+      - "Thông báo thay đổi cho nhiều đối tượng"
+      - "Bảo đảm chỉ có một đối tượng"
+      - "Chuyển đổi interface"
+    answer: [A]
+    explanation: "Tránh constructor nhiều tham số (telescoping constructor)."
+  - id: ex15-24
+    topic: security
+    level: expert
+    type: single
+    must_know: false
+    question: "Deserialization không an toàn trong Java nguy hiểm vì sao?"
+    options:
+      - "Gây lỗi định dạng ngày"
+      - "Làm file JSON lớn hơn"
+      - "Làm chậm GC"
+      - "Dữ liệu độc có thể tạo chuỗi gadget thực thi mã khi giải tuần tự"
+    answer: [D]
+    explanation: "Không giải tuần tự dữ liệu không tin cậy bằng `ObjectInputStream`; dùng allowlist (`ObjectInputFilter`)."
+  - id: ex15-25
+    topic: devops
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`requests` và `limits` CPU trong Kubernetes khác nhau thế nào?"
+    options:
+      - "Hai giá trị giống nhau"
+      - "`requests` dùng để xếp lịch pod; `limits` là trần tối đa, vượt thì bị bóp (throttle)"
+      - "`requests` là trần, `limits` là sàn"
+      - "Chỉ dùng cho bộ nhớ"
+    answer: [B]
+    explanation: "Vượt limit bộ nhớ thì bị OOMKilled; vượt CPU thì bị throttle."
+  - id: ex15-26
+    topic: solid-clean
+    level: basic
+    type: single
+    must_know: false
+    question: "Chữ I trong SOLID là gì?"
+    options:
+      - "Immutability Principle"
+      - "Interface Segregation Principle"
+      - "Inversion of Control"
+      - "Information Hiding"
+    answer: [B]
+    explanation: "Client không nên phụ thuộc vào phương thức nó không dùng."
+  - id: ex15-27
+    topic: database
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Materialized view khác view thường thế nào?"
+    options:
+      - "Lưu kết quả truy vấn vật lý và cần làm mới; view thường chạy lại truy vấn mỗi lần"
+      - "View thường lưu dữ liệu vật lý"
+      - "Hai loại giống nhau"
+      - "Materialized view luôn cập nhật tức thì"
+    answer: [A]
+    explanation: "PostgreSQL dùng `REFRESH MATERIALIZED VIEW [CONCURRENTLY]`."
+  - id: ex15-28
+    topic: spring
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`@ConditionalOnProperty` dùng để làm gì?"
+    options:
+      - "Bật giao dịch khi có thuộc tính"
+      - "Kiểm tra giá trị đầu vào request"
+      - "Đọc thuộc tính từ database"
+      - "Chỉ tạo bean khi một thuộc tính cấu hình có giá trị phù hợp"
+    answer: [D]
+    explanation: "Cơ chế cốt lõi của auto-configuration và feature toggle cấu hình."
+  - id: ex15-29
+    topic: security
+    level: basic
+    type: single
+    must_know: false
+    question: "Mật khẩu một lần (OTP) có đặc điểm gì?"
+    options:
+      - "Chỉ dùng được một lần hoặc trong thời gian ngắn"
+      - "Luôn gửi kèm mật khẩu chính trong một ô"
+      - "Không cần thiết bị nào"
+      - "Dùng mãi mãi"
+    answer: [A]
+    explanation: "TOTP sinh mã theo thời gian từ khoá bí mật chung."
+  - id: ex15-30
+    topic: aws
+    level: intermediate
+    type: single
+    must_know: false
+    question: "S3 lifecycle rule dùng để làm gì?"
+    options:
+      - "Đổi region của bucket"
+      - "Mã hoá object"
+      - "Tự chuyển object sang lớp lưu trữ rẻ hơn hoặc xoá sau một thời gian"
+      - "Tăng tốc tải lên"
+    answer: [C]
+    explanation: "Ví dụ sau 30 ngày chuyển sang IA, sau 180 ngày sang Glacier."
+  - id: ex15-31
+    topic: elasticsearch
+    level: basic
+    type: single
+    must_know: true
+    question: "Một document trong Elasticsearch có định dạng gì?"
+    options:
+      - "CSV"
+      - "JSON"
+      - "XML"
+      - "Nhị phân tuỳ ý"
+    answer: [B]
+    explanation: "Document JSON được đánh chỉ mục trong một index."
+  - id: ex15-32
+    topic: aws
+    level: basic
+    type: single
+    must_know: true
+    question: "Amazon S3 lưu dữ liệu theo đơn vị nào?"
+    options:
+      - "File trong ổ đĩa khối"
+      - "Object trong bucket"
+      - "Message trong hàng đợi"
+      - "Dòng trong bảng"
+    answer: [B]
+    explanation: "Mỗi object có key, dữ liệu và metadata."
+  - id: ex15-33
+    topic: system-design
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên đặt timeout cho mọi lời gọi mạng?"
+    options:
+      - "Để tăng thông lượng mạng"
+      - "Vì HTTP bắt buộc"
+      - "Tránh luồng bị treo vô hạn khi dịch vụ phía sau chậm, gây cạn tài nguyên dây chuyền"
+      - "Để mã hoá kết nối"
+    answer: [C]
+    explanation: "Không có timeout, một dịch vụ chậm kéo sập cả chuỗi gọi."
+  - id: ex15-34
+    topic: redis
+    level: advanced
+    type: single
+    must_know: false
+    question: "Write-behind (write-back) cache có rủi ro gì?"
+    options:
+      - "Database bị ghi trùng mỗi lần đọc"
+      - "Đọc luôn chậm hơn"
+      - "Không thể dùng TTL"
+      - "Dữ liệu ghi vào cache chưa kịp xuống database có thể mất khi cache sập"
+    answer: [D]
+    explanation: "Đổi lại ghi rất nhanh; cần cơ chế bền vững cho hàng đợi ghi."
+  - id: ex15-35
+    topic: system-design
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các chiến lược retry đúng đắn."
+    options:
+      - "Retry cả lỗi 400 do dữ liệu sai"
+      - "Giới hạn số lần thử và chỉ retry lỗi tạm thời"
+      - "Exponential backoff kèm jitter ngẫu nhiên"
+      - "Retry ngay lập tức không giới hạn"
+    answer: [B, C]
+    explanation: "Backoff + jitter tránh dồn tải đồng loạt; lỗi do client không nên retry."
+  - id: ex15-36
+    topic: kafka
+    level: expert
+    type: single
+    must_know: false
+    question: "Tiered storage trong Kafka mang lại lợi ích gì?"
+    options:
+      - "Mã hoá message"
+      - "Thay thế replication"
+      - "Tăng số partition tối đa"
+      - "Đẩy segment cũ sang object storage rẻ, giữ retention dài mà không cần nhiều đĩa broker"
+    answer: [D]
+    explanation: "Broker giữ dữ liệu nóng cục bộ; dữ liệu cũ đọc từ S3 hoặc tương đương."
+  - id: ex15-37
+    topic: security
+    level: advanced
+    type: single
+    must_know: false
+    question: "Subresource Integrity (SRI) dùng để làm gì?"
+    options:
+      - "Bảo đảm file script tải từ CDN không bị sửa, bằng mã băm trong thuộc tính `integrity`"
+      - "Mã hoá cookie"
+      - "Chặn iframe"
+      - "Kiểm tra chứng chỉ TLS"
+    answer: [A]
+    explanation: "Trình duyệt từ chối chạy file có băm không khớp."
+  - id: ex15-38
+    topic: kafka
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các phát biểu đúng về consumer lag tăng liên tục."
+    options:
+      - "Luôn do broker hết dung lượng đĩa"
+      - "Thêm consumer vượt số partition sẽ tăng tốc tiếp"
+      - "Có thể giải quyết bằng thêm consumer nếu còn partition chưa được chia"
+      - "Consumer xử lý chậm hơn tốc độ producer ghi"
+    answer: [C, D]
+    explanation: "Song song tối đa bằng số partition; consumer thừa sẽ ngồi không."
+  - id: ex15-39
+    topic: spring
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`@Lazy` trên một bean có tác dụng gì?"
+    options:
+      - "Bean không bao giờ được tạo"
+      - "Bean chạy trên luồng khác"
+      - "Bean được tạo lại mỗi request"
+      - "Bean chỉ được tạo khi lần đầu cần dùng thay vì lúc khởi động"
+    answer: [D]
+    explanation: "Giảm thời gian khởi động nhưng lỗi cấu hình phát hiện muộn hơn."
+  - id: ex15-40
+    topic: devops
+    level: basic
+    type: single
+    must_know: true
+    question: "Lệnh nào tạo image từ Dockerfile?"
+    options:
+      - "`docker exec`"
+      - "`docker build`"
+      - "`docker push`"
+      - "`docker run`"
+    answer: [B]
+    explanation: "`docker build -t ten:tag .`"
+  - id: ex15-41
+    topic: redis
+    level: basic
+    type: single
+    must_know: false
+    question: "Redis là viết tắt của gì?"
+    options:
+      - "Remote Dictionary Server"
+      - "Real-time Data Interface Service"
+      - "Relational Data Index System"
+      - "Rapid Disk Storage"
+    answer: [A]
+    explanation: "Redis là kho dữ liệu khoá-giá trị trong bộ nhớ."
+  - id: ex15-42
+    topic: spring
+    level: expert
+    type: single
+    must_know: false
+    question: "`Propagation.NESTED` khác `REQUIRES_NEW` ở điểm nào?"
+    options:
+      - "Hai loại giống nhau"
+      - "`NESTED` dùng savepoint trong cùng giao dịch vật lý; `REQUIRES_NEW` mở giao dịch độc lập"
+      - "`REQUIRES_NEW` dùng savepoint"
+      - "`NESTED` luôn commit riêng"
+    answer: [B]
+    explanation: "Rollback `NESTED` chỉ về savepoint; giao dịch ngoài rollback thì phần nested cũng mất."
+  - id: ex15-43
+    topic: java
+    level: advanced
+    type: single
+    must_know: false
+    question: "`ConcurrentHashMap.computeIfAbsent` hữu ích vì sao?"
+    options:
+      - "Khoá toàn bộ map khi đọc"
+      - "Tính và chèn giá trị nguyên tử cho khoá chưa có, tránh kiểm tra rồi chèn bị tranh chấp"
+      - "Trả về bản sao của map"
+      - "Xoá khoá khi giá trị null"
+    answer: [B]
+    explanation: "Hàm tính không nên chạy lâu hoặc sửa chính map đó."
+  - id: ex15-44
+    topic: java
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`LinkedHashMap` với `accessOrder = true` thường dùng để làm gì?"
+    options:
+      - "Xây cache LRU, kết hợp ghi đè `removeEldestEntry`"
+      - "Lưu khoá trùng"
+      - "Sắp xếp khoá theo bảng chữ cái"
+      - "Bảo đảm an toàn luồng"
+    answer: [A]
+    explanation: "Thứ tự truy cập gần nhất đưa phần tử về cuối; phần tử đầu là ít dùng nhất."
+  - id: ex15-45
+    topic: system-design
+    level: basic
+    type: single
+    must_know: false
+    question: "Độ sẵn sàng 99,9% tương đương thời gian ngừng tối đa khoảng bao nhiêu mỗi tháng?"
+    options:
+      - "Khoảng 3 ngày"
+      - "Khoảng 7 giờ"
+      - "Khoảng 4 phút"
+      - "Khoảng 43 phút"
+    answer: [D]
+    explanation: "0,1% của 30 ngày ≈ 43,2 phút; 99,99% ≈ 4,3 phút."
+  - id: ex15-46
+    topic: database
+    level: basic
+    type: single
+    must_know: false
+    question: "Ký tự đại diện nào dùng với `LIKE` để khớp chuỗi bất kỳ?"
+    options:
+      - "`%`"
+      - "`?`"
+      - "`#`"
+      - "`*`"
+    answer: [A]
+    explanation: "`_` khớp đúng một ký tự; `LIKE 'abc%'` tìm chuỗi bắt đầu bằng abc."
+  - id: ex15-47
+    topic: java
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các phát biểu đúng về `equals` của `record`."
+    options:
+      - "So sánh theo địa chỉ tham chiếu như `Object.equals`"
+      - "Phải tự viết, nếu không sẽ lỗi biên dịch"
+      - "Được sinh tự động, so sánh tất cả thành phần"
+      - "Hai record cùng giá trị thành phần thì `equals` trả `true`"
+    answer: [C, D]
+    explanation: "Record sinh `equals`, `hashCode`, `toString` dựa trên các thành phần."
+  - id: ex15-48
+    topic: ai
+    level: advanced
+    type: single
+    must_know: false
+    question: "Multi-agent kiểu orchestrator-worker là gì?"
+    options:
+      - "Hai mô hình huấn luyện lẫn nhau"
+      - "Một agent chạy trên nhiều GPU"
+      - "Một agent điều phối chia việc cho các agent con chuyên trách rồi tổng hợp kết quả"
+      - "Nhiều agent cùng trả lời một câu rồi bỏ phiếu ngẫu nhiên"
+    answer: [C]
+    explanation: "Agent con có ngữ cảnh riêng, giảm tràn context; điều phối viên giữ mục tiêu chung."
+  - id: ex15-49
+    topic: java
+    level: basic
+    type: single
+    must_know: false
+    question: "Từ khoá `this` trong phương thức thể hiện tham chiếu tới gì?"
+    options:
+      - "Lớp cha của đối tượng"
+      - "Luồng đang chạy"
+      - "Đối tượng hiện tại đang gọi phương thức"
+      - "Lớp chứa phương thức `main`"
+    answer: [C]
+    explanation: "`this` dùng để phân biệt trường với tham số cùng tên hoặc gọi constructor khác."
+  - id: ex15-50
+    topic: database
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các cách giảm tranh chấp khi nhiều giao dịch cùng cập nhật một dòng đếm."
+    options:
+      - "Gom thay đổi và cập nhật theo lô"
+      - "Chia bộ đếm thành nhiều dòng con rồi cộng khi đọc"
+      - "Tăng mức cô lập lên `SERIALIZABLE`"
+      - "Thêm nhiều chỉ mục trên cột đếm"
+    answer: [A, B]
+    explanation: "Sharded counter và batching giảm hot row; SERIALIZABLE tăng xung đột."

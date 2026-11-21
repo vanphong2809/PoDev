@@ -1,0 +1,657 @@
+id: exam-10
+title: "Đề thi tổng hợp số 10"
+description: "50 câu trắc nghiệm trộn nhiều chủ đề, gồm 5 câu chọn nhiều đáp án và 5 câu kiến thức nền tảng bắt buộc."
+questions:
+  - id: ex10-01
+    topic: aws
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao dùng Parameter Store hoặc Secrets Manager?"
+    options:
+      - "Quản lý cấu hình và bí mật tập trung"
+      - "Nén"
+      - "Giảm RAM"
+      - "Tăng tốc"
+    answer: [A]
+    explanation: "Không đặt bí mật trong mã."
+  - id: ex10-02
+    topic: redis
+    level: advanced
+    type: single
+    must_know: false
+    question: "Tại sao dùng khoá có tiền tố theo miền (namespace)?"
+    options:
+      - "Mã hoá"
+      - "Dễ quản lý, tránh va chạm và xoá theo nhóm"
+      - "Tăng tốc"
+      - "Giảm RAM"
+    answer: [B]
+    explanation: "Ví dụ `user:42:profile`."
+  - id: ex10-03
+    topic: elasticsearch
+    level: advanced
+    type: single
+    must_know: false
+    question: "Phân tích tiếng Việt cần lưu ý gì?"
+    options:
+      - "Không cần"
+      - "Bỏ dấu hoặc dùng bộ tách từ phù hợp"
+      - "Mã hoá"
+      - "Chỉ tiếng Anh"
+    answer: [B]
+    explanation: "Ảnh hưởng chất lượng tìm kiếm."
+  - id: ex10-04
+    topic: ai
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các lợi ích của MCP khi xây agent."
+    options:
+      - "Loại bỏ hoàn toàn nhu cầu bảo mật"
+      - "Chuẩn hoá kết nối tới công cụ và dữ liệu"
+      - "Giúp mô hình tự huấn luyện"
+      - "Dễ thay thế hoặc thêm công cụ không sửa mô hình"
+    answer: [B, D]
+    explanation: "Giao thức chung giảm tích hợp riêng lẻ."
+  - id: ex10-05
+    topic: devops
+    level: advanced
+    type: single
+    must_know: false
+    question: "Error budget dùng để làm gì?"
+    options:
+      - "Tính chi phí"
+      - "Mã hoá"
+      - "Giảm RAM"
+      - "Cân bằng giữa độ tin cậy và tốc độ phát hành"
+    answer: [D]
+    explanation: "Dựa trên SLO."
+  - id: ex10-06
+    topic: aws
+    level: advanced
+    type: single
+    must_know: false
+    question: "Step Functions dùng để làm gì?"
+    options:
+      - "Lưu tệp"
+      - "Điều phối quy trình nhiều bước"
+      - "Mã hoá"
+      - "DNS"
+    answer: [B]
+    explanation: "Máy trạng thái trực quan."
+  - id: ex10-07
+    topic: kafka
+    level: basic
+    type: single
+    must_know: true
+    question: "Partition trong Kafka đảm bảo thứ tự ở phạm vi nào?"
+    options:
+      - "Toàn cụm"
+      - "Toàn topic"
+      - "Giữa mọi consumer"
+      - "Trong cùng một partition"
+    answer: [D]
+    explanation: "Thứ tự chỉ đảm bảo trong từng partition."
+  - id: ex10-08
+    topic: kafka
+    level: advanced
+    type: single
+    must_know: false
+    question: "Mirror giữa các cụm Kafka thường dùng công cụ nào?"
+    options:
+      - "Spring"
+      - "MirrorMaker"
+      - "Git"
+      - "Docker"
+    answer: [B]
+    explanation: "Sao chép topic liên cụm."
+  - id: ex10-09
+    topic: ai
+    level: advanced
+    type: single
+    must_know: false
+    question: "MCP (Model Context Protocol) nhằm mục đích gì?"
+    options:
+      - "Mã hoá"
+      - "Nén"
+      - "Huấn luyện"
+      - "Chuẩn hoá cách mô hình kết nối công cụ và dữ liệu"
+    answer: [D]
+    explanation: "Giao thức mở cho tích hợp."
+  - id: ex10-10
+    topic: java
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các thực hành tốt khi dùng `ExecutorService`."
+    options:
+      - "Tạo pool mới cho mỗi request"
+      - "Bỏ qua ngoại lệ trong tác vụ"
+      - "Đặt tên luồng và giới hạn kích thước hàng đợi"
+      - "Gọi `shutdown()` khi không còn dùng"
+    answer: [C, D]
+    explanation: "Quản lý vòng đời và tài nguyên."
+  - id: ex10-11
+    topic: redis
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các lý do nên dùng Redis Cluster."
+    options:
+      - "Mở rộng dung lượng bằng phân mảnh"
+      - "Thay thế giao dịch nhiều khoá tuỳ ý"
+      - "Tăng sẵn sàng bằng replica"
+      - "Loại bỏ nhu cầu hash tag"
+    answer: [A, C]
+    explanation: "Cluster phân slot; giao dịch đa khoá bị hạn chế."
+  - id: ex10-12
+    topic: spring
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`@Autowired` trên constructor có bắt buộc từ Spring 4.3?"
+    options:
+      - "Không bắt buộc nếu chỉ có một constructor"
+      - "Chỉ cho field"
+      - "Không dùng được"
+      - "Luôn bắt buộc"
+    answer: [A]
+    explanation: "Spring tự tiêm."
+  - id: ex10-13
+    topic: java
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`switch` expression (Java 14+) có ưu điểm gì?"
+    options:
+      - "Chỉ cho chuỗi"
+      - "Trả về giá trị và không cần `break`"
+      - "Không dùng enum"
+      - "Chậm hơn"
+    answer: [B]
+    explanation: "Cú pháp `->` gọn và an toàn."
+  - id: ex10-14
+    topic: security
+    level: advanced
+    type: single
+    must_know: false
+    question: "Tấn công replay là gì?"
+    options:
+      - "XSS"
+      - "Chèn SQL"
+      - "Phá mật khẩu"
+      - "Gửi lại yêu cầu hợp lệ đã bắt được"
+    answer: [D]
+    explanation: "Dùng nonce và thời hạn để chống."
+  - id: ex10-15
+    topic: security
+    level: advanced
+    type: single
+    must_know: false
+    question: "RBAC khác ABAC thế nào?"
+    options:
+      - "Giống nhau"
+      - "RBAC theo thuộc tính"
+      - "RBAC theo vai trò, ABAC theo thuộc tính ngữ cảnh"
+      - "ABAC theo vai trò"
+    answer: [C]
+    explanation: "ABAC linh hoạt hơn."
+  - id: ex10-16
+    topic: elasticsearch
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Highlighting dùng để làm gì?"
+    options:
+      - "Làm nổi bật đoạn khớp trong kết quả"
+      - "Xoá"
+      - "Sao lưu"
+      - "Sắp xếp"
+    answer: [A]
+    explanation: "Hiển thị đoạn trích."
+  - id: ex10-17
+    topic: system-design
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao cần distributed tracing?"
+    options:
+      - "Nén"
+      - "Theo dõi một request qua nhiều dịch vụ"
+      - "Mã hoá"
+      - "Sao lưu"
+    answer: [B]
+    explanation: "Phát hiện nghẽn cổ chai."
+  - id: ex10-18
+    topic: security
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các biện pháp bảo vệ API công khai."
+    options:
+      - "Giới hạn tốc độ"
+      - "Bỏ qua kiểm tra đầu vào"
+      - "Trả stack trace chi tiết cho client"
+      - "Xác thực và phân quyền"
+    answer: [A, D]
+    explanation: "Che lỗi nội bộ và kiểm tra đầu vào."
+  - id: ex10-19
+    topic: design-pattern
+    level: advanced
+    type: single
+    must_know: false
+    question: "Mẫu Strategy kết hợp Spring thường thể hiện bằng cách nào?"
+    options:
+      - "Biến static"
+      - "Nhiều bean cùng interface và chọn theo khoá"
+      - "Một bean"
+      - "Tệp XML"
+    answer: [B]
+    explanation: "Inject `Map<String, Strategy>`."
+  - id: ex10-20
+    topic: java
+    level: advanced
+    type: single
+    must_know: false
+    question: "Mô hình bộ nhớ Java và `final` field có đảm bảo gì?"
+    options:
+      - "Tắt GC"
+      - "Chỉ cho static"
+      - "Không gì"
+      - "Hiển thị đúng sau khi xây dựng xong nếu không thoát `this`"
+    answer: [D]
+    explanation: "An toàn khởi tạo cho đối tượng bất biến."
+  - id: ex10-21
+    topic: database
+    level: advanced
+    type: single
+    must_know: false
+    question: "Gap lock trong InnoDB dùng để làm gì?"
+    options:
+      - "Tăng tốc"
+      - "Ngăn chèn vào khoảng, giảm phantom"
+      - "Mã hoá"
+      - "Tạo index"
+    answer: [B]
+    explanation: "Ở mức `REPEATABLE READ`."
+  - id: ex10-22
+    topic: spring
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`@ExceptionHandler` dùng để làm gì?"
+    options:
+      - "Cấu hình"
+      - "Xử lý ngoại lệ cụ thể trong controller"
+      - "Tạo bean"
+      - "Lập lịch"
+    answer: [B]
+    explanation: "Có thể đặt trong advice."
+  - id: ex10-23
+    topic: kafka
+    level: advanced
+    type: single
+    must_know: false
+    question: "Consumer static membership giúp gì?"
+    options:
+      - "Giảm rebalance khi khởi động lại ngắn"
+      - "Tăng tốc ghi"
+      - "Giảm đĩa"
+      - "Mã hoá"
+    answer: [A]
+    explanation: "Dùng `group.instance.id`."
+  - id: ex10-24
+    topic: spring
+    level: advanced
+    type: single
+    must_know: false
+    question: "Thứ tự `@Transactional` và `@Async` cùng trên một phương thức gây gì?"
+    options:
+      - "Hoạt động bình thường"
+      - "Tăng tốc"
+      - "Transaction không chuyển sang luồng mới"
+      - "Lỗi biên dịch"
+    answer: [C]
+    explanation: "Ngữ cảnh giao dịch gắn với luồng."
+  - id: ex10-25
+    topic: system-design
+    level: advanced
+    type: multiple
+    must_know: false
+    question: "Chọn các lợi ích của kiến trúc hướng sự kiện."
+    options:
+      - "Giảm ghép nối giữa dịch vụ"
+      - "Dễ mở rộng thêm bên tiêu thụ"
+      - "Luôn đảm bảo nhất quán tức thì"
+      - "Không cần giám sát"
+    answer: [A, B]
+    explanation: "Bất đồng bộ tách rời nhưng thường là nhất quán cuối cùng."
+  - id: ex10-26
+    topic: database
+    level: advanced
+    type: single
+    must_know: false
+    question: "Lợi ích của prepared statement ngoài bảo mật?"
+    options:
+      - "Nén"
+      - "Mã hoá"
+      - "Tái sử dụng kế hoạch thực thi"
+      - "Giảm đĩa"
+    answer: [C]
+    explanation: "Giảm phân tích cú pháp lặp."
+  - id: ex10-27
+    topic: database
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`COUNT(*)` khác `COUNT(cột)` thế nào?"
+    options:
+      - "`COUNT(cột)` bỏ qua NULL"
+      - "Giống nhau"
+      - "`COUNT(cột)` đếm dòng"
+      - "`COUNT(*)` bỏ qua NULL"
+    answer: [A]
+    explanation: "`COUNT(*)` đếm mọi dòng."
+  - id: ex10-28
+    topic: kafka
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`linger.ms` ảnh hưởng gì?"
+    options:
+      - "Retention"
+      - "Thời gian producer chờ gom batch"
+      - "Số partition"
+      - "Mã hoá"
+    answer: [B]
+    explanation: "Đổi độ trễ lấy thông lượng."
+  - id: ex10-29
+    topic: solid-clean
+    level: advanced
+    type: single
+    must_know: false
+    question: "Aggregate trong DDD là gì?"
+    options:
+      - "Một API"
+      - "Một bảng"
+      - "Cụm đối tượng được xem là một đơn vị nhất quán"
+      - "Một cache"
+    answer: [C]
+    explanation: "Truy cập qua aggregate root."
+  - id: ex10-30
+    topic: kafka
+    level: basic
+    type: single
+    must_know: true
+    source_quiz: qz-kafka-03
+    question: "Trong cùng một consumer group, mỗi partition được đọc bởi bao nhiêu consumer tại một thời điểm?"
+    options:
+      - "Tối đa một consumer"
+      - "Tất cả consumer cùng đọc"
+      - "Hai consumer luôn luôn"
+      - "Tuỳ ý, không có quy tắc"
+    answer: [A]
+    explanation: "Kafka gán mỗi partition cho **đúng một** consumer trong group để giữ thứ tự và tránh xử lý trùng. Một consumer có thể giữ nhiều partition. Vì vậy số partition là giới hạn trên của mức song song trong một group."
+  - id: ex10-31
+    topic: ai
+    level: basic
+    type: single
+    must_know: false
+    question: "Mô hình sinh (generative) tạo ra gì?"
+    options:
+      - "Chỉ lưu"
+      - "Chỉ phân loại"
+      - "Chỉ nén"
+      - "Nội dung mới như văn bản hoặc ảnh"
+    answer: [D]
+    explanation: "LLM là mô hình sinh văn bản."
+  - id: ex10-32
+    topic: aws
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Elastic IP dùng để làm gì?"
+    options:
+      - "DNS"
+      - "Mã hoá"
+      - "Hàng đợi"
+      - "Địa chỉ IP tĩnh công khai gắn vào tài nguyên"
+    answer: [D]
+    explanation: "Giữ địa chỉ khi khởi động lại."
+  - id: ex10-33
+    topic: security
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao dùng HTTPS cho cả nội bộ?"
+    options:
+      - "Tăng tốc"
+      - "Giảm RAM"
+      - "Không cần"
+      - "Ngăn nghe lén và giả mạo trong mạng"
+    answer: [D]
+    explanation: "Zero trust."
+  - id: ex10-34
+    topic: redis
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`ZADD` làm gì?"
+    options:
+      - "Xoá khoá"
+      - "Thêm phần tử kèm điểm vào sorted set"
+      - "Thêm vào list"
+      - "Đặt TTL"
+    answer: [B]
+    explanation: "Cập nhật nếu đã tồn tại."
+  - id: ex10-35
+    topic: java
+    level: advanced
+    type: single
+    must_know: false
+    question: "Tại sao `String` là bất biến giúp ích?"
+    options:
+      - "An toàn luồng, cache hash và dùng làm khoá map"
+      - "Chậm hơn"
+      - "Tăng RAM"
+      - "Không lợi"
+    answer: [A]
+    explanation: "Cho phép chia sẻ an toàn."
+  - id: ex10-36
+    topic: kafka
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao message lớn nên được tránh trong Kafka?"
+    options:
+      - "Ảnh hưởng thông lượng và bộ nhớ"
+      - "Quá nhanh"
+      - "Mã hoá"
+      - "Bị cấm"
+    answer: [A]
+    explanation: "Lưu tệp lớn ở nơi khác, gửi tham chiếu."
+  - id: ex10-37
+    topic: devops
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Sidecar container là gì?"
+    options:
+      - "Container phụ chạy cùng Pod hỗ trợ container chính"
+      - "Một cluster"
+      - "Một node"
+      - "Một image"
+    answer: [A]
+    explanation: "Ví dụ proxy hoặc log shipper."
+  - id: ex10-38
+    topic: solid-clean
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao hạn chế tham số của hàm?"
+    options:
+      - "Cấm"
+      - "Dễ đọc, dễ kiểm thử"
+      - "Không lợi"
+      - "Chậm hơn"
+    answer: [B]
+    explanation: "Gom thành đối tượng khi quá nhiều."
+  - id: ex10-39
+    topic: redis
+    level: basic
+    type: single
+    must_know: true
+    source_quiz: qz-redis-10
+    question: "Với Spring Cache dùng Redis, mặc định entry cache có hết hạn (TTL) không?"
+    options:
+      - "Có, mặc định 1 giờ"
+      - "Có, mặc định 10 phút"
+      - "Có, mặc định 24 giờ"
+      - "Không, mặc định không hết hạn; cần cấu hình `entryTtl` trong `RedisCacheConfiguration`"
+    answer: [D]
+    explanation: "Nếu không đặt TTL, dữ liệu cache sống mãi (đến khi bị xoá tường minh hay bị evict), làm bộ nhớ phình và dữ liệu cũ tồn tại lâu. Hãy đặt TTL phù hợp cho từng cache (ví dụ theo `RedisCacheManager.withCacheConfiguration`) và đặt tiền tố key để dễ quản lý."
+  - id: ex10-40
+    topic: spring
+    level: advanced
+    type: single
+    must_know: false
+    question: "Spring Boot starter là gì?"
+    options:
+      - "Một lớp"
+      - "Tập phụ thuộc gom sẵn cho một chức năng"
+      - "Một CSDL"
+      - "Một test"
+    answer: [B]
+    explanation: "Ví dụ `spring-boot-starter-web`."
+  - id: ex10-41
+    topic: redis
+    level: advanced
+    type: single
+    must_know: false
+    question: "Chiến lược cache \"refresh-ahead\" làm gì?"
+    options:
+      - "Làm mới trước khi hết hạn"
+      - "Ghi hai lần"
+      - "Tắt cache"
+      - "Xoá sớm"
+    answer: [A]
+    explanation: "Giảm miss do hết hạn."
+  - id: ex10-42
+    topic: design-pattern
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Mẫu Singleton dễ gây vấn đề gì trong kiểm thử?"
+    options:
+      - "Mã hoá"
+      - "Quá nhanh"
+      - "Không"
+      - "Trạng thái toàn cục khó cô lập"
+    answer: [D]
+    explanation: "Ưu tiên DI scope singleton."
+  - id: ex10-43
+    topic: system-design
+    level: advanced
+    type: single
+    must_know: false
+    question: "Chiến lược cache invalidation khó vì sao?"
+    options:
+      - "Bị cấm"
+      - "Quá nhanh"
+      - "Phải giữ dữ liệu cache nhất quán với nguồn"
+      - "Mã hoá"
+    answer: [C]
+    explanation: "Nổi tiếng là bài toán khó."
+  - id: ex10-44
+    topic: database
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên tránh giao dịch dài?"
+    options:
+      - "Quá nhanh"
+      - "Mã hoá"
+      - "Giảm RAM"
+      - "Giữ khoá và phiên bản lâu gây chặn và phình"
+    answer: [D]
+    explanation: "Chia nhỏ thao tác."
+  - id: ex10-45
+    topic: spring
+    level: basic
+    type: single
+    must_know: true
+    question: "Annotation nào đánh dấu lớp là controller trả dữ liệu REST?"
+    options:
+      - "`@Table`"
+      - "`@Entity`"
+      - "`@RestController`"
+      - "`@Service`"
+    answer: [C]
+    explanation: "`@RestController` kết hợp `@Controller` và `@ResponseBody`."
+  - id: ex10-46
+    topic: security
+    level: basic
+    type: single
+    must_know: true
+    source_quiz: qz-security-02
+    question: "Authentication và authorization khác nhau thế nào?"
+    options:
+      - "Authentication xác minh bạn là ai; authorization quyết định bạn được làm gì"
+      - "Authentication quyết định bạn được làm gì; authorization xác minh bạn là ai"
+      - "Hai khái niệm giống hệt nhau"
+      - "Authentication chỉ dùng cho mật khẩu, authorization chỉ dùng cho token"
+    answer: [A]
+    explanation: "Xác thực (authentication, authN) trả lời \"bạn là ai\" bằng mật khẩu, mã OTP, chứng chỉ, token. Phân quyền (authorization, authZ) trả lời \"bạn có được phép thực hiện hành động này trên tài nguyên này không\". Trong HTTP, thất bại ở bước đầu là 401, ở bước sau là 403."
+  - id: ex10-47
+    topic: system-design
+    level: advanced
+    type: single
+    must_know: false
+    question: "Tại sao cần idempotency key cho thanh toán?"
+    options:
+      - "Tránh trừ tiền hai lần khi client gửi lại"
+      - "Mã hoá"
+      - "Giảm RAM"
+      - "Tăng tốc"
+    answer: [A]
+    explanation: "Server nhận biết yêu cầu trùng."
+  - id: ex10-48
+    topic: system-design
+    level: basic
+    type: single
+    must_know: false
+    question: "Microservice khác monolith thế nào?"
+    options:
+      - "Không dùng mạng"
+      - "Chia thành dịch vụ nhỏ triển khai độc lập"
+      - "Chỉ một DB"
+      - "Một khối duy nhất"
+    answer: [B]
+    explanation: "Đổi độ phức tạp vận hành lấy linh hoạt."
+  - id: ex10-49
+    topic: java
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`Collections.unmodifiableList` khác `List.of` thế nào?"
+    options:
+      - "Giống hệt"
+      - "Nó mã hoá"
+      - "Nó sao chép sâu"
+      - "Chỉ là khung nhìn không sửa được, danh sách gốc vẫn có thể đổi"
+    answer: [D]
+    explanation: "`List.of` bất biến thật sự."
+  - id: ex10-50
+    topic: elasticsearch
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao cần ILM (index lifecycle management)?"
+    options:
+      - "Mã hoá"
+      - "Tăng tốc"
+      - "Tự động chuyển và xoá index theo vòng đời"
+      - "Giảm node"
+    answer: [C]
+    explanation: "Hot-warm-cold."

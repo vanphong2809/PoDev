@@ -1,0 +1,654 @@
+id: exam-59
+title: "Đề thi tổng hợp số 59"
+description: "50 câu trắc nghiệm trộn nhiều chủ đề, gồm 5 câu chọn nhiều đáp án và 5 câu kiến thức nền tảng bắt buộc."
+questions:
+  - id: ex59-01
+    topic: kafka
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao nên theo dõi \"ISR shrink rate\"?"
+    options:
+      - "ISR co lại thường xuyên báo hiệu broker hoặc mạng chậm, nguy cơ mất độ bền"
+      - "Không có ý nghĩa"
+      - "Vì consumer cần"
+      - "Để tăng topic"
+    answer: [A]
+    explanation: "Điều tra đĩa, mạng, GC của broker."
+  - id: ex59-02
+    topic: aws
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên bật \"S3 Event Notifications\" tới SQS thay vì trực tiếp Lambda khi lưu lượng lớn?"
+    options:
+      - "Lambda không nhận sự kiện S3"
+      - "Hàng đợi đệm và kiểm soát tốc độ xử lý, có DLQ"
+      - "Không khác"
+      - "Để giảm độ bền"
+    answer: [B]
+    explanation: "Lambda có thể đọc từ SQS theo lô."
+  - id: ex59-03
+    topic: database
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên dùng `ON DELETE SET NULL` cho khoá ngoại tuỳ chọn?"
+    options:
+      - "Không có tác dụng"
+      - "Để xoá dữ liệu con"
+      - "Để chặn xoá"
+      - "Xoá dòng cha thì dòng con giữ lại với tham chiếu rỗng thay vì bị xoá theo"
+    answer: [D]
+    explanation: "Ví dụ bài viết giữ lại khi tác giả bị xoá."
+  - id: ex59-04
+    topic: java
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao \"String deduplication\" của G1 giúp tiết kiệm heap?"
+    options:
+      - "Gộp các mảng ký tự trùng nội dung của nhiều đối tượng String"
+      - "Xoá chuỗi không dùng"
+      - "Nén chuỗi bằng gzip"
+      - "Không tiết kiệm"
+    answer: [A]
+    explanation: "Bật bằng `-XX:+UseStringDeduplication`."
+  - id: ex59-05
+    topic: elasticsearch
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên tránh `script` trong truy vấn tìm kiếm tần suất cao?"
+    options:
+      - "Không ảnh hưởng"
+      - "Script chạy trên từng document, chậm và tốn CPU"
+      - "Script không chạy"
+      - "Vì bảo mật tuyệt đối"
+    answer: [B]
+    explanation: "Tính sẵn giá trị lúc đánh chỉ mục nếu có thể."
+  - id: ex59-06
+    topic: security
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao không nên dùng chung khoá bí mật giữa môi trường dev và production?"
+    options:
+      - "Vì bắt buộc"
+      - "Lộ khoá ở môi trường kém bảo vệ ảnh hưởng production"
+      - "Không vấn đề"
+      - "Để dễ quản lý"
+    answer: [B]
+    explanation: "Mỗi môi trường khoá riêng."
+  - id: ex59-07
+    topic: system-design
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao \"stale-while-revalidate\" cải thiện trải nghiệm?"
+    options:
+      - "Trả ngay dữ liệu cache hơi cũ trong lúc làm mới ngầm"
+      - "Không cải thiện"
+      - "Để xoá cache"
+      - "Luôn trả dữ liệu mới nhất"
+    answer: [A]
+    explanation: "Giảm độ trễ khi cache vừa hết hạn."
+  - id: ex59-08
+    topic: system-design
+    level: basic
+    type: single
+    must_know: false
+    question: "Vì sao cần ghi log có cấu trúc (JSON)?"
+    options:
+      - "Dễ tìm kiếm, lọc và phân tích tự động"
+      - "Không cần"
+      - "Vì máy không đọc văn bản"
+      - "Để log đẹp"
+    answer: [A]
+    explanation: "Kèm trace id để liên kết request."
+  - id: ex59-09
+    topic: solid-clean
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các lợi ích của việc viết test trước (TDD)."
+    options:
+      - "Thiết kế API từ góc nhìn người dùng mã"
+      - "Loại bỏ mọi lỗi"
+      - "Không cần chạy test"
+      - "Có bộ test bảo vệ refactor"
+    answer: [A, D]
+    explanation: "Chu trình red-green-refactor."
+  - id: ex59-10
+    topic: redis
+    level: basic
+    type: single
+    must_know: true
+    question: "Lệnh `INCR counter` làm gì?"
+    options:
+      - "Đặt giá trị bằng 1 luôn"
+      - "Xoá khoá"
+      - "Giảm giá trị"
+      - "Tăng giá trị số của khoá lên 1 nguyên tử"
+    answer: [D]
+    explanation: "Khoá chưa tồn tại được coi là 0."
+  - id: ex59-11
+    topic: database
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao \"N+1\" có thể xảy ra cả với SQL thuần (JDBC)?"
+    options:
+      - "Vòng lặp chạy truy vấn con cho mỗi dòng của truy vấn đầu"
+      - "Chỉ ORM mới bị"
+      - "Không xảy ra"
+      - "Vì JDBC không hỗ trợ join"
+    answer: [A]
+    explanation: "Gộp bằng join hoặc truy vấn `IN`."
+  - id: ex59-12
+    topic: solid-clean
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên giữ use case độc lập với giao diện người dùng?"
+    options:
+      - "Vì UI không gọi được"
+      - "Cùng nghiệp vụ dùng cho web, mobile, API mà không lặp lại"
+      - "Để có nhiều lớp"
+      - "Không cần"
+    answer: [B]
+    explanation: "Clean Architecture đặt UI ở vòng ngoài."
+  - id: ex59-13
+    topic: devops
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao \"flaky test\" nguy hiểm?"
+    options:
+      - "Vì tăng coverage"
+      - "Làm CI nhanh"
+      - "Không nguy hiểm"
+      - "Nhóm mất niềm tin vào CI và bỏ qua lỗi thật"
+    answer: [D]
+    explanation: "Cách ly và sửa test chập chờn sớm."
+  - id: ex59-14
+    topic: system-design
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Thiết kế dịch vụ tạo báo cáo PDF tốn tài nguyên. Cách cô lập để không ảnh hưởng API chính?"
+    options:
+      - "Tạo PDF trên database"
+      - "Tạo PDF trong luồng request API"
+      - "Không cần cô lập"
+      - "Chạy worker riêng nhận việc qua hàng đợi, scale độc lập"
+    answer: [D]
+    explanation: "Bulkhead theo dịch vụ."
+  - id: ex59-15
+    topic: redis
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao `OBJECT IDLETIME` hữu ích khi dọn dẹp?"
+    options:
+      - "Không có tác dụng"
+      - "Xoá khoá"
+      - "Đặt TTL"
+      - "Cho biết khoá không được truy cập bao lâu để tìm dữ liệu không dùng"
+    answer: [D]
+    explanation: "Không chính xác khi dùng LFU."
+  - id: ex59-16
+    topic: security
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các header bảo mật hữu ích cho ứng dụng web."
+    options:
+      - "`Content-Security-Policy`"
+      - "`X-Powered-By` tiết lộ công nghệ"
+      - "`Server` kèm phiên bản chi tiết"
+      - "`Strict-Transport-Security`"
+    answer: [A, D]
+    explanation: "Ẩn thông tin phiên bản để giảm dò lỗ hổng."
+  - id: ex59-17
+    topic: redis
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên phân biệt cache \"bắt buộc nhất quán\" và \"chấp nhận cũ\" khi thiết kế TTL?"
+    options:
+      - "Không cần"
+      - "Dữ liệu quan trọng cần vô hiệu hoá chủ động; dữ liệu ít quan trọng chỉ cần TTL"
+      - "Mọi dữ liệu như nhau"
+      - "Redis tự biết"
+    answer: [B]
+    explanation: "Ví dụ giá thanh toán khác số lượt xem."
+  - id: ex59-18
+    topic: devops
+    level: basic
+    type: single
+    must_know: false
+    question: "`kubectl get svc` liệt kê gì?"
+    options:
+      - "Các secret"
+      - "Các node"
+      - "Các Service trong namespace"
+      - "Các image"
+    answer: [C]
+    explanation: "Kèm loại service và cổng."
+  - id: ex59-19
+    topic: ai
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên thử prompt trên cả câu hỏi \"khó\" và câu hỏi \"bẫy\" (ngoài phạm vi)?"
+    options:
+      - "Để tăng điểm"
+      - "Đảm bảo mô hình từ chối hoặc xử lý đúng khi không nên trả lời"
+      - "Vì mô hình nhớ"
+      - "Không cần"
+    answer: [B]
+    explanation: "Eval cần đa dạng tình huống."
+  - id: ex59-20
+    topic: aws
+    level: basic
+    type: single
+    must_know: true
+    question: "AWS CloudFormation template viết bằng định dạng nào?"
+    options:
+      - "XML"
+      - "SQL"
+      - "JSON hoặc YAML"
+      - "CSV"
+    answer: [C]
+    explanation: "AWS CDK sinh template từ ngôn ngữ lập trình."
+  - id: ex59-21
+    topic: system-design
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao cần thiết kế \"backfill\" khi thêm read model mới trong CQRS?"
+    options:
+      - "Không cần"
+      - "Read model mới phải dựng lại từ dữ liệu/sự kiện lịch sử trước khi phục vụ"
+      - "Vì database tự sao chép"
+      - "Read model tự có dữ liệu"
+    answer: [B]
+    explanation: "Phát lại sự kiện hoặc ETL từ nguồn."
+  - id: ex59-22
+    topic: elasticsearch
+    level: basic
+    type: single
+    must_know: true
+    question: "Lệnh nào kiểm tra tình trạng cluster Elasticsearch?"
+    options:
+      - "`POST /_bulk`"
+      - "`DELETE /_all`"
+      - "`PUT /index`"
+      - "`GET /_cluster/health`"
+    answer: [D]
+    explanation: "Trả về trạng thái green/yellow/red."
+  - id: ex59-23
+    topic: spring
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các thành phần thường có trong dự án Spring Boot phân tầng."
+    options:
+      - "Controller nhận request"
+      - "Service chứa nghiệp vụ"
+      - "Entity chứa logic HTTP"
+      - "Repository chứa HTML"
+    answer: [A, B]
+    explanation: "Repository truy cập dữ liệu; DTO trao đổi dữ liệu."
+  - id: ex59-24
+    topic: security
+    level: basic
+    type: single
+    must_know: false
+    question: "Vì sao nên cảnh giác với cuộc gọi tự xưng hỗ trợ kỹ thuật yêu cầu cài phần mềm điều khiển từ xa?"
+    options:
+      - "Luôn là hỗ trợ thật"
+      - "Để máy nhanh"
+      - "Không cần"
+      - "Kẻ lừa đảo có thể chiếm quyền máy và đánh cắp dữ liệu"
+    answer: [D]
+    explanation: "Xác minh qua kênh chính thức."
+  - id: ex59-25
+    topic: java
+    level: intermediate
+    type: single
+    must_know: false
+    question: "`Thread.join()` dùng để làm gì?"
+    options:
+      - "Gộp hai luồng"
+      - "Khởi động luồng"
+      - "Chờ luồng đó kết thúc trước khi tiếp tục"
+      - "Dừng luồng ngay"
+    answer: [C]
+    explanation: "Có phiên bản kèm timeout."
+  - id: ex59-26
+    topic: spring
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao `spring.main.lazy-initialization=true` có thể che giấu lỗi cấu hình?"
+    options:
+      - "Không ảnh hưởng"
+      - "Vì tắt DI"
+      - "Vì khởi động chậm"
+      - "Bean chỉ tạo khi dùng lần đầu nên lỗi xuất hiện lúc chạy thay vì lúc khởi động"
+    answer: [D]
+    explanation: "Cân nhắc cho dev; production nên fail-fast."
+  - id: ex59-27
+    topic: aws
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên dùng \"launch template\" cho Auto Scaling Group?"
+    options:
+      - "Định nghĩa cấu hình instance có phiên bản, dễ cập nhật và rollback"
+      - "Vì EC2 bắt buộc"
+      - "Để chạy Lambda"
+      - "Không cần"
+    answer: [A]
+    explanation: "Thay launch configuration cũ."
+  - id: ex59-28
+    topic: design-pattern
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Lớp `EventBus` cho phép module đăng ký nhận sự kiện theo loại. Mẫu chủ đạo?"
+    options:
+      - "Builder"
+      - "Bridge"
+      - "Prototype"
+      - "Observer / Publish-Subscribe"
+    answer: [D]
+    explanation: "Giảm ghép nối giữa module phát và nhận."
+  - id: ex59-29
+    topic: kafka
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên đặt `enable.idempotence=true` (mặc định từ Kafka 3) cho producer?"
+    options:
+      - "Để tăng partition"
+      - "Để nén"
+      - "Không cần"
+      - "Tránh message trùng do retry mà vẫn giữ thứ tự"
+    answer: [D]
+    explanation: "Chi phí rất nhỏ."
+  - id: ex59-30
+    topic: ai
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên đặt giới hạn rate cho người dùng gọi tính năng AI?"
+    options:
+      - "Để chậm"
+      - "Không cần"
+      - "AI miễn phí"
+      - "Kiểm soát chi phí và chống lạm dụng"
+    answer: [D]
+    explanation: "Áp quota theo gói."
+  - id: ex59-31
+    topic: java
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao `Executors.newSingleThreadExecutor()` hữu ích?"
+    options:
+      - "Để chạy song song tối đa"
+      - "Đảm bảo tác vụ chạy tuần tự theo thứ tự gửi trên một luồng"
+      - "Không có tác dụng"
+      - "Không tái sử dụng luồng"
+    answer: [B]
+    explanation: "Hợp với xử lý cần thứ tự."
+  - id: ex59-32
+    topic: spring
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao `@GeneratedValue(strategy = SEQUENCE)` thường tốt hơn `IDENTITY` với Hibernate?"
+    options:
+      - "Không khác"
+      - "SEQUENCE nhanh tuyệt đối"
+      - "Cho phép batch insert và cấp id trước khi chèn"
+      - "IDENTITY không chạy với PostgreSQL"
+    answer: [C]
+    explanation: "Kết hợp `allocationSize` để giảm truy vấn sequence."
+  - id: ex59-33
+    topic: database
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các phát biểu đúng về giao dịch trong PostgreSQL."
+    options:
+      - "Lỗi trong giao dịch khiến các lệnh sau bị từ chối tới khi rollback"
+      - "Không thể rollback `INSERT`"
+      - "Mỗi câu lệnh luôn tự commit kể cả trong `BEGIN`"
+      - "DDL như `CREATE TABLE` có thể nằm trong giao dịch và rollback"
+    answer: [A, D]
+    explanation: "Savepoint giúp phục hồi một phần."
+  - id: ex59-34
+    topic: kafka
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao xử lý sự kiện \"thanh toán\" cần kiểm tra trạng thái hiện tại trước khi áp dụng?"
+    options:
+      - "Kafka luôn đúng thứ tự toàn cục"
+      - "Không cần"
+      - "Sự kiện có thể đến trùng hoặc lộn thứ tự; tránh chuyển trạng thái sai"
+      - "Để nhanh hơn"
+    answer: [C]
+    explanation: "Máy trạng thái chỉ cho chuyển hợp lệ."
+  - id: ex59-35
+    topic: database
+    level: basic
+    type: single
+    must_know: false
+    question: "`CREATE DATABASE shop;` làm gì?"
+    options:
+      - "Tạo cơ sở dữ liệu mới tên shop"
+      - "Kết nối database"
+      - "Xoá database"
+      - "Tạo bảng shop"
+    answer: [A]
+    explanation: "Trong PostgreSQL, mỗi database có schema riêng."
+  - id: ex59-36
+    topic: design-pattern
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao \"Rate Limiter\" thường được xem là mẫu bảo vệ tài nguyên?"
+    options:
+      - "Để tăng tốc request"
+      - "Không phải mẫu"
+      - "Để mã hoá"
+      - "Giới hạn tốc độ request để dịch vụ không bị quá tải hoặc lạm dụng"
+    answer: [D]
+    explanation: "Thuật toán token bucket, leaky bucket."
+  - id: ex59-37
+    topic: ai
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao \"context window\" lớn vẫn cần thứ tự sắp xếp tài liệu hợp lý?"
+    options:
+      - "Mô hình thường chú ý tốt phần đầu và cuối hơn phần giữa ngữ cảnh dài"
+      - "Thứ tự không ảnh hưởng"
+      - "Không cần"
+      - "Vì token đắt"
+    answer: [A]
+    explanation: "Đặt thông tin quan trọng ở vị trí dễ chú ý."
+  - id: ex59-38
+    topic: solid-clean
+    level: basic
+    type: single
+    must_know: false
+    question: "Vì sao nên tránh lặp lại cùng một khối mã ở nhiều nơi?"
+    options:
+      - "Không vấn đề"
+      - "Java cấm"
+      - "Chạy chậm"
+      - "Khó bảo trì, sửa một chỗ dễ quên chỗ khác"
+    answer: [D]
+    explanation: "Áp dụng DRY."
+  - id: ex59-39
+    topic: redis
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao `SET key value NX` hữu ích?"
+    options:
+      - "Đặt TTL"
+      - "Xoá khoá"
+      - "Chỉ đặt khi khoá chưa tồn tại, dùng cho khoá hoặc khởi tạo một lần"
+      - "Ghi đè luôn"
+    answer: [C]
+    explanation: "Kết hợp `EX` để khoá tự hết hạn."
+  - id: ex59-40
+    topic: ai
+    level: basic
+    type: single
+    must_know: true
+    question: "Vì sao LLM cần được cung cấp ngữ cảnh khi hỏi về dữ liệu nội bộ công ty?"
+    options:
+      - "Mô hình không biết dữ liệu riêng không có trong huấn luyện"
+      - "Không cần"
+      - "Để tăng tốc"
+      - "Mô hình biết mọi dữ liệu"
+    answer: [A]
+    explanation: "RAG hoặc tool truy vấn cung cấp ngữ cảnh."
+  - id: ex59-41
+    topic: java
+    level: basic
+    type: single
+    must_know: false
+    question: "`\"abc\".toUpperCase()` trả về gì?"
+    options:
+      - "Lỗi"
+      - "`\"ABC\"`"
+      - "`\"Abc\"`"
+      - "`\"abc\"`"
+    answer: [B]
+    explanation: "Chuỗi gốc không đổi vì String bất biến."
+  - id: ex59-42
+    topic: elasticsearch
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên dùng Kibana Index Lifecycle cho log?"
+    options:
+      - "Tự động chuyển pha, rollover và xoá theo chính sách"
+      - "Không cần"
+      - "Để tăng tốc tìm"
+      - "Để tạo mapping"
+    answer: [A]
+    explanation: "Giảm công vận hành."
+  - id: ex59-43
+    topic: devops
+    level: intermediate
+    type: single
+    must_know: false
+    question: "Vì sao nên lưu kết quả test (report) trong CI?"
+    options:
+      - "Để tốn dung lượng"
+      - "Không cần"
+      - "Xem lại lỗi, theo dõi test chập chờn và xu hướng"
+      - "Vì bắt buộc"
+    answer: [C]
+    explanation: "JUnit XML tích hợp với hầu hết CI."
+  - id: ex59-44
+    topic: kafka
+    level: basic
+    type: single
+    must_know: false
+    question: "`kafka-topics --describe --topic orders` cho biết gì?"
+    options:
+      - "Offset consumer"
+      - "Mật khẩu broker"
+      - "Số partition, leader, replica, ISR của topic"
+      - "Nội dung message"
+    answer: [C]
+    explanation: "Dùng để kiểm tra sức khoẻ topic."
+  - id: ex59-45
+    topic: spring
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao nên tránh dùng `@Transactional` trên phương thức chỉ gọi API ngoài không truy cập database?"
+    options:
+      - "Không ảnh hưởng"
+      - "Vì API ngoài rollback được"
+      - "Vì Spring cấm"
+      - "Mở giao dịch và giữ kết nối vô ích"
+    answer: [D]
+    explanation: "Giao dịch chỉ cho thao tác database cần nhất quán."
+  - id: ex59-46
+    topic: java
+    level: intermediate
+    type: multiple
+    must_know: false
+    question: "Chọn các phát biểu đúng về `HashSet`."
+    options:
+      - "Sắp xếp phần tử tự động"
+      - "Không đảm bảo thứ tự duyệt"
+      - "Không chứa phần tử trùng"
+      - "Giữ thứ tự chèn"
+    answer: [B, C]
+    explanation: "`LinkedHashSet` giữ thứ tự chèn; `TreeSet` sắp xếp."
+  - id: ex59-47
+    topic: security
+    level: advanced
+    type: single
+    must_know: false
+    question: "Vì sao kiểm tra chữ ký webhook nên kèm dấu thời gian?"
+    options:
+      - "Để webhook nhanh"
+      - "Không cần"
+      - "Vì JSON yêu cầu"
+      - "Chống phát lại request cũ hợp lệ"
+    answer: [D]
+    explanation: "Từ chối request quá cũ."
+  - id: ex59-48
+    topic: design-pattern
+    level: basic
+    type: single
+    must_know: true
+    question: "Mẫu Builder thuộc nhóm nào?"
+    options:
+      - "Cấu trúc"
+      - "Khởi tạo (creational)"
+      - "Hành vi"
+      - "Đồng thời"
+    answer: [B]
+    explanation: "Tách quá trình tạo đối tượng phức tạp khỏi biểu diễn."
+  - id: ex59-49
+    topic: spring
+    level: basic
+    type: single
+    must_know: false
+    question: "`@Configuration` + `@EnableScheduling` dùng để làm gì?"
+    options:
+      - "Bật giao dịch"
+      - "Bật xử lý các phương thức `@Scheduled`"
+      - "Bật bảo mật"
+      - "Bật cache"
+    answer: [B]
+    explanation: "Cần thêm khoá phân tán nếu chạy nhiều instance."
+  - id: ex59-50
+    topic: database
+    level: expert
+    type: single
+    must_know: false
+    question: "Vì sao chỉ mục GiST phù hợp dữ liệu không gian và khoảng?"
+    options:
+      - "Vì nhanh với bằng"
+      - "Vì GiST nhỏ nhất"
+      - "Hỗ trợ toán tử chồng lấn, chứa, gần nhất mà B-Tree không làm được"
+      - "Không phù hợp"
+    answer: [C]
+    explanation: "Dùng cho PostGIS, `tstzrange`, exclusion constraint."
