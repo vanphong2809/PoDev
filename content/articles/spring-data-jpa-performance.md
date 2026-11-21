@@ -10,7 +10,7 @@ readTimeMin: 22
 tags: [jpa, hibernate, n-plus-one, lazy-loading, open-session-in-view, entitygraph, pagination, projection]
 updatedAt: 2026-11-12
 relatedQuestions: [q-spring-22, q-spring-23, q-spring-24]
-relatedArticles: [spring-data-jpa-basics, spring-transactional]
+relatedArticles: [spring-data-jpa-basics, spring-transactional, spring-data-jpa-relationships, spring-data-jpa-queries, spring-batch]
 ---
 
 Phần lớn sự cố hiệu năng của service dùng JPA không nằm ở database chậm, mà ở **số lượng và hình dạng** câu SQL mà Hibernate sinh ra: một màn hình gọi 201 câu `SELECT`, một trang danh sách tải cả bảng vào bộ nhớ để phân trang, một request giữ connection suốt quá trình render JSON. Senior cần đọc được SQL do JPA sinh, biết vì sao nó sinh ra như vậy, và chọn đúng công cụ để sửa.

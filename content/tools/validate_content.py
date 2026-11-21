@@ -26,7 +26,7 @@ CALLOUTS = {"tip", "pitfall", "interview"}
 LEVEL_QUOTA = {"basic": 6, "intermediate": 8, "advanced": 7, "expert": 4}
 TOPIC_LEVEL_QUOTA = {
     "java": {"basic": 10, "intermediate": 12, "advanced": 7, "expert": 4},
-    "spring": {"basic": 8, "intermediate": 10, "advanced": 8, "expert": 4},
+    "spring": {"basic": 12, "intermediate": 16, "advanced": 14, "expert": 8},
     "design-pattern": {"basic": 13, "intermediate": 27, "advanced": 17, "expert": 4},
     "database": {"basic": 9, "intermediate": 11, "advanced": 9, "expert": 5},
     "solid-clean": {"basic": 8, "intermediate": 10, "advanced": 8, "expert": 4},

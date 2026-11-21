@@ -1317,3 +1317,768 @@ questions:
     pitfalls:
       - "Phơi mọi endpoint Actuator trên cổng ứng dụng ra internet."
       - "Đưa health check database vào liveness probe."
+
+  - id: q-spring-31
+    title: "Spring Boot ghi log bằng gì (SLF4J, Logback)? Đặt log level theo package và đổi level lúc đang chạy thế nào?"
+    subtopic: "Spring Boot"
+    level: basic
+    frequent: false
+    tags: [logging, slf4j, logback, log-level, actuator]
+    estimatedSeconds: 120
+    article: art-spring-boot-logging
+    short: |
+      Code gọi API **SLF4J**, còn **Logback** là cài đặt mặc định do `spring-boot-starter-logging` kéo theo; các cầu nối đưa log của Tomcat, Hibernate về cùng một đường. Level đặt theo tên package bằng `logging.level.<package>`, logger con thừa hưởng level của cha, và `logging.group` gom nhiều package. Đổi level lúc chạy bằng endpoint `/actuator/loggers`: chỉ áp dụng cho instance được gọi và mất khi restart.
+    detail: |
+      **Một lời gọi log đi qua đâu:** logger mang tên class → tìm level hiệu lực (leo lên package cha tới `ROOT`) → thấp hơn level thì bỏ qua ngay → đủ mức thì tạo sự kiện (kèm MDC) → gửi tới appender (console, file) → encoder định dạng.
+
+      **Cấu hình hay dùng:**
+      - `logging.level.root=INFO`, `logging.level.com.shopnow.payment=DEBUG`.
+      - Nhóm có sẵn: `web`, `sql`; tự định nghĩa bằng `logging.group.payment=...`.
+      - Biến môi trường: `LOGGING_LEVEL_COM_SHOPNOW_PAYMENT=DEBUG`.
+      - Ghi file: `logging.file.name` và `logging.logback.rollingpolicy.*` (nhớ `total-size-cap`).
+      - Cấu hình nâng cao: `logback-spring.xml` (không phải `logback.xml`) để dùng `<springProfile>`.
+
+      **Đổi level lúc chạy:** mở `loggers` trong `management.endpoints.web.exposure.include`, rồi `POST /actuator/loggers/com.shopnow.payment` với `{"configuredLevel":"DEBUG"}`; gửi `null` để trả về thừa hưởng. Phải gọi trên mọi instance và bảo vệ endpoint vì nó đổi được hành vi ứng dụng.
+
+      **Viết log đúng:** dùng `{}` thay vì nối chuỗi để log bị tắt gần như không tốn gì; truyền exception ở tham số cuối để có stack trace; lỗi 4xx của client không phải `ERROR`.
+    code:
+      language: yaml
+      text: |
+        logging:
+          level:
+            root: INFO
+            com.shopnow.payment: DEBUG
+          group:
+            payment: com.shopnow.payment, org.apache.hc.client5.http
+        management:
+          endpoints:
+            web:
+              exposure:
+                include: health, loggers
+    followups:
+      - "Vì sao `log.debug(\"x: \" + obj)` vẫn tốn CPU dù DEBUG đang tắt?"
+      - "Vì sao nên đặt tên file là `logback-spring.xml`?"
+      - "Bật `sql: DEBUG` trên production có rủi ro gì?"
+    pitfalls:
+      - "Sửa `application.yml` rồi deploy lại chỉ để bật DEBUG tạm thời."
+      - "Mở `/actuator/loggers` ra Internet không có xác thực."
+
+  - id: q-spring-32
+    title: "MDC là gì? Gắn requestId vào mọi dòng log trong Spring Boot thế nào và vì sao nên ghi log dạng JSON?"
+    subtopic: "Spring Boot"
+    level: basic
+    frequent: false
+    tags: [mdc, logging, request-id, structured-logging, observability]
+    estimatedSeconds: 150
+    article: art-spring-boot-logging
+    short: |
+      **MDC** là bảng key-value gắn với thread hiện tại (ThreadLocal), được tự in vào mọi dòng log trên thread đó. Một filter đặt `requestId` vào MDC ở đầu request, trả nó cho client qua header và xoá trong `finally` vì thread được tái sử dụng. Log JSON (Boot 3.4+: `logging.structured.format.console`) biến `requestId`, `orderId` thành trường để hệ thống log tập trung lọc chính xác.
+    detail: |
+      **Cài đặt:**
+      - `OncePerRequestFilter` có `@Order(HIGHEST_PRECEDENCE)`: lấy `X-Request-Id` (kiểm tra định dạng, không tin giá trị tuỳ ý) hoặc sinh UUID → `MDC.put("requestId", id)` → `res.setHeader("X-Request-Id", id)` → `chain.doFilter` → `finally MDC.remove(...)`.
+      - Đưa vào pattern: `logging.pattern.level=%5p [%X{requestId:-}]`.
+      - Có Micrometer Tracing thì Boot tự đặt `traceId`, `spanId` vào MDC; từ Boot 3.2 pattern mặc định đã in chúng.
+
+      **MDC không tự đi sang thread khác:** `@Async`, `CompletableFuture`, executor cần `TaskDecorator` chép MDC và dọn sau khi chạy.
+
+      **Vì sao JSON:** 6 instance ghi log dạng văn bản thì muốn tìm "mọi dòng của đơn ORD-1001" phải tìm chuỗi tự do. Với JSON, `orderId` là một trường: lọc chính xác, nhanh, dựng cảnh báo được. Boot 3.4+ hỗ trợ sẵn `ecs`, `logstash`, `gelf`; bản cũ hơn dùng `logstash-logback-encoder`. Thường để log chữ khi chạy local, bật JSON ở môi trường thật bằng biến môi trường.
+
+      **Không** đưa mật khẩu, token, dữ liệu cá nhân vào MDC hay log.
+    code:
+      language: java
+      text: |
+        MDC.put("requestId", requestId);
+        res.setHeader("X-Request-Id", requestId);
+        try {
+            chain.doFilter(req, res);
+        } finally {
+            MDC.remove("requestId");   // thread sẽ phục vụ request khác
+        }
+    followups:
+      - "Quên xoá MDC thì chuyện gì xảy ra?"
+      - "Truyền requestId sang service khác thế nào?"
+    pitfalls:
+      - "Đặt MDC mà không xoá trong `finally`, log của request sau mang mã của request trước."
+      - "Nghĩ MDC tự đi theo sang `@Async`."
+
+  - id: q-spring-33
+    title: "Gọi REST API khác từ Spring Boot: RestTemplate, WebClient và RestClient khác nhau thế nào? Chọn cái nào?"
+    subtopic: "Spring MVC"
+    level: basic
+    frequent: true
+    tags: [restclient, resttemplate, webclient, http-interface, http-client]
+    estimatedSeconds: 150
+    article: art-spring-rest-client
+    short: |
+      `RestTemplate` gọi đồng bộ, API kiểu cũ, đang ở chế độ bảo trì. `WebClient` là reactive, thuộc WebFlux, hợp ứng dụng WebFlux và streaming. `RestClient` (Spring 6.1, Boot 3.2+) gọi đồng bộ với API fluent hiện đại, là lựa chọn Spring khuyên dùng cho ứng dụng Spring MVC mới, thường kèm HTTP interface (`@GetExchange`) cho API có nhiều endpoint.
+    detail: |
+      **So sánh nhanh:**
+      - `RestTemplate`: quen thuộc, nhiều overload; không nhận tính năng mới.
+      - `WebClient`: non-blocking, cần Reactor; gọi đồng bộ trong MVC phải `block()`, mất ý nghĩa.
+      - `RestClient`: dùng chung `ClientHttpRequestFactory`, message converter với `RestTemplate`; `get().uri(...).retrieve().body(T.class)`.
+      - HTTP interface: khai báo interface, `HttpServiceProxyFactory` sinh proxy dựa trên `RestClient` hoặc `WebClient`; gọn, dễ mock.
+
+      **Dù chọn gì, ba quy tắc:**
+      - Tạo client một lần dạng bean (từ `RestClient.Builder` của Boot, có sẵn Jackson và observation), không tạo mới mỗi request.
+      - Luôn đặt connect timeout và read timeout.
+      - Chuyển lỗi 4xx/5xx thành exception nghiệp vụ bằng `defaultStatusHandler`.
+
+      **Trong WebFlux** không gọi `RestClient`/`RestTemplate` vì chặn event loop; dùng `WebClient`.
+
+      **Test:** `MockRestServiceServer.bindTo(builder)` hoặc `@RestClientTest`; không test được timeout, cần WireMock.
+    code:
+      language: java
+      text: |
+        ShippingFee fee = rest.get()
+            .uri(b -> b.path("/fees")
+                .queryParam("province", province)
+                .queryParam("weight", weightGram).build())
+            .retrieve()
+            .body(ShippingFee.class);
+    followups:
+      - "HTTP interface hoạt động thế nào bên dưới?"
+      - "Vì sao không nên tạo `RestClient` mới trong mỗi request?"
+      - "Gọi 3 API song song trong một request MVC thì làm thế nào?"
+    pitfalls:
+      - "Nói 'WebClient luôn nhanh hơn' rồi dùng `block()` trong ứng dụng MVC."
+      - "Không nhắc tới timeout."
+
+  - id: q-spring-34
+    title: "Vì sao mọi lời gọi HTTP ra ngoài phải có timeout? Đặt timeout và xử lý lỗi 4xx/5xx với RestClient thế nào?"
+    subtopic: "Spring MVC"
+    level: basic
+    frequent: false
+    tags: [timeout, restclient, error-handling, retry, idempotency]
+    estimatedSeconds: 180
+    article: art-spring-rest-client
+    short: |
+      Không có timeout, một API chậm giữ thread chờ vô hạn; 200 thread Tomcat cạn dần và mọi endpoint, kể cả không liên quan, đều treo. Connect timeout canh việc mở kết nối, read timeout canh khoảng chờ dữ liệu; đặt trên `ClientHttpRequestFactory` của client. Lỗi 4xx/5xx nên được chuyển thành exception nghiệp vụ trong client, và chỉ retry lời gọi idempotent.
+    detail: |
+      **Vì sao cạn thread:** `RestClient` đồng bộ, thread bị chặn suốt lời gọi. `new RestTemplate()` dùng `HttpURLConnection` với timeout 0, tức chờ mãi. Với read timeout 3 giây, mỗi request giữ thread tối đa khoảng 3 giây: vẫn chậm nhưng service còn sống và trả lỗi rõ ràng.
+
+      **Hai loại timeout:**
+      - Connect: ngắn (1–3 giây), lộ ra server tắt hoặc bị chặn.
+      - Read: theo p99 bình thường của API cộng biên an toàn. Không phải tổng thời gian; cần deadline ở tầng trên nếu muốn giới hạn tổng.
+      - Boot 3.4+ có `spring.http.client.connect-timeout`, `read-timeout` làm mặc định.
+
+      **Lỗi:** mặc định 4xx ném `HttpClientErrorException`, 5xx ném `HttpServerErrorException`, timeout ném `ResourceAccessException`. Dùng `defaultStatusHandler` chuyển thành `ProvinceNotSupportedException`, `ShippingUnavailableException`.
+
+      **Retry:** chỉ với 5xx, 429, lỗi mạng, và chỉ khi lời gọi idempotent. POST trừ tiền bị timeout có thể đã thành công phía đối tác: dùng idempotency key hoặc tra trạng thái trước. Kết hợp bulkhead, circuit breaker cho API quan trọng.
+    code:
+      language: java
+      text: |
+        HttpClient jdk = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(2)).build();
+        JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(jdk);
+        factory.setReadTimeout(Duration.ofSeconds(3));
+        RestClient rest = builder.baseUrl(baseUrl).requestFactory(factory)
+            .defaultStatusHandler(HttpStatusCode::is5xxServerError, (req, res) -> {
+                throw new ShippingUnavailableException("API vận chuyển lỗi " + res.getStatusCode());
+            })
+            .build();
+    followups:
+      - "Read timeout có giới hạn tổng thời gian lời gọi không?"
+      - "API thanh toán timeout khi trừ tiền, bạn có retry không?"
+    pitfalls:
+      - "Retry mọi lỗi kể cả 400 và POST không idempotent."
+      - "Dùng `new RestTemplate()` mặc định trên production."
+
+  - id: q-spring-35
+    title: "Owning side và `mappedBy` trong quan hệ hai chiều là gì? Vì sao thêm item vào `order.getItems()` rồi lưu mà khoá ngoại vẫn NULL?"
+    subtopic: "Data JPA"
+    level: intermediate
+    frequent: true
+    tags: [jpa, owning-side, mappedby, onetomany, manytoone]
+    estimatedSeconds: 180
+    article: art-spring-data-jpa-relationships
+    short: |
+      Trong quan hệ hai chiều, cùng một khoá ngoại được biểu diễn ở hai field. JPA chỉ đọc **owning side** (field có `@JoinColumn`, với `@OneToMany`/`@ManyToOne` luôn là phía `@ManyToOne`) để ghi khoá ngoại; phía `mappedBy` chỉ để đọc. Chỉ thêm vào list mà không gán `item.order` thì `order_id` lấy từ field đang `null`. Sửa bằng method `addItem` ở phía cha cập nhật cả hai phía.
+    detail: |
+      **Vì sao cần owning side:** `OrderItem.order` và `Order.items` có thể mâu thuẫn (item nằm trong list đơn A nhưng field trỏ đơn B). JPA quy định chỉ một phía quyết định để không phải đoán.
+
+      **Diễn biến lỗi:** `order.getItems().add(item)` → cascade PERSIST trên `items` khiến Hibernate lưu item → câu `INSERT INTO order_items` lấy `order_id` từ `item.order` → `null` → cột NULL hoặc lỗi NOT NULL.
+
+      **Ngược lại:** chỉ gán `item.setOrder(order)` thì database đúng, nhưng trong cùng persistence context `order.getItems()` chưa thấy item mới.
+
+      **Cách viết đúng:**
+      - Phía con: `@ManyToOne(fetch = LAZY, optional = false) @JoinColumn(name = "order_id")`.
+      - Phía cha: `@OneToMany(mappedBy = "order", cascade = ALL, orphanRemoval = true)`.
+      - Method `addItem`/`removeItem` cập nhật cả hai phía; `getItems()` trả danh sách chỉ đọc.
+      - Không có setter thay cả collection (lỗi "collection was no longer referenced" khi có orphanRemoval).
+
+      **Kiểm tra:** bật log SQL trong test, xem giá trị khoá ngoại; test repository với database thật.
+    code:
+      language: java
+      text: |
+        @OneToMany(mappedBy = "order", cascade = CascadeType.ALL, orphanRemoval = true)
+        private List<OrderItem> items = new ArrayList<>();
+
+        public void addItem(Product product, int qty) {
+            items.add(new OrderItem(this, product, qty));   // constructor gán item.order = this
+        }
+    followups:
+      - "Trong `@ManyToMany`, phía nào là owning side?"
+      - "Vì sao nên trả `Collections.unmodifiableList(items)`?"
+    pitfalls:
+      - "Trả lời 'phải gọi `save()` cho từng item'."
+      - "Nghĩ rằng đổi sang EAGER sẽ sửa được lỗi."
+
+  - id: q-spring-36
+    title: "`cascade` và `orphanRemoval` khác nhau thế nào? Vì sao `CascadeType.ALL` trên `@ManyToOne` hay `@ManyToMany` nguy hiểm?"
+    subtopic: "Data JPA"
+    level: intermediate
+    frequent: false
+    tags: [jpa, cascade, orphan-removal, manytomany, entity-lifecycle]
+    estimatedSeconds: 180
+    article: art-spring-data-jpa-relationships
+    short: |
+      Cascade lặp lại thao tác (persist, merge, remove...) từ entity nguồn sang entity đích theo chiều của field. `CascadeType.REMOVE` chỉ xoá con khi xoá cha; `orphanRemoval = true` còn xoá con khi nó bị bỏ khỏi collection hoặc bị thay trong `@OneToOne`. Cascade chỉ đặt từ cha xuống con cùng vòng đời; đặt lên `@ManyToOne` tới sản phẩm nghĩa là xoá dòng đơn thì xoá luôn sản phẩm.
+    detail: |
+      **Bảng hành vi:**
+      - `em.remove(order)`: cả hai cách đều xoá mọi item.
+      - `order.getItems().remove(item)`: chỉ `orphanRemoval` sinh `DELETE`; cascade REMOVE không làm gì.
+
+      **Khi nào dùng:** aggregate thật sự (dòng đơn không tồn tại nếu không có đơn) dùng `cascade = ALL, orphanRemoval = true` ở phía cha.
+
+      **Vì sao nguy hiểm trên quan hệ dùng chung:**
+      - `@ManyToOne(cascade = ALL) Product product` trong `OrderItem`: xoá dòng đơn kéo theo xoá sản phẩm, hoặc lỗi khoá ngoại nếu sản phẩm còn ở đơn khác.
+      - Cascade MERGE từ đơn sang khách hàng: lưu đơn có thể ghi đè dữ liệu khách hàng bằng bản cũ.
+      - `@ManyToMany(cascade = REMOVE)`: xoá một sản phẩm xoá luôn danh mục mà sản phẩm khác đang dùng.
+
+      **Xoá số lượng lớn:** cascade REMOVE tải mọi con rồi xoá từng dòng; job dọn dữ liệu nên dùng `@Modifying @Query("delete ...")` theo lô hoặc `ON DELETE CASCADE` ở database, ghi rõ trong code.
+
+      **Thêm:** `@ManyToMany` nên dùng `Set` (với `List` Hibernate xoá hết liên kết rồi chèn lại); bảng nối có thêm cột thì chuyển sang entity trung gian.
+    code: null
+    followups:
+      - "Vì sao `@ManyToMany` với `List` sinh nhiều SQL thừa?"
+      - "Xoá một đơn có 10.000 dòng bằng cascade có vấn đề gì?"
+    pitfalls:
+      - "Nói hai tuỳ chọn như nhau."
+      - "Đặt `CascadeType.ALL` mọi nơi 'cho chắc'."
+
+  - id: q-spring-37
+    title: "Spring Data JPA có những cách viết truy vấn nào (derived query, `@Query` JPQL, native, Specification)? Khi nào dùng cái nào?"
+    subtopic: "Data JPA"
+    level: intermediate
+    frequent: true
+    tags: [spring-data-jpa, derived-query, jpql, native-query, specification]
+    estimatedSeconds: 180
+    article: art-spring-data-jpa-queries
+    short: |
+      Derived query (Spring đọc tên method) cho 1–2 điều kiện đơn giản. `@Query` JPQL cho truy vấn cố định có join, trả DTO bằng constructor expression khi chỉ hiển thị. Native SQL khi cần tính năng riêng của database, chấp nhận gắn với database đó. Specification (hoặc Querydsl) cho bộ lọc động. `@Modifying` cho cập nhật, xoá hàng loạt. Mọi giá trị đều đi qua tham số được bind.
+    detail: |
+      **Khi nào lỗi được phát hiện:** derived query và JPQL được phân tích lúc khởi động, sai tên field là ứng dụng không chạy; native query chỉ lỗi khi gọi lần đầu, nên phải test với database thật (Testcontainers).
+
+      **Derived query:** `findTop10ByCustomerIdOrderByCreatedAtDesc`, `existsBy...`, `countBy...`. Từ 3 điều kiện trở lên tên khó đọc, chuyển sang `@Query`.
+
+      **`@Query` JPQL:** named parameter, `join fetch` để tránh N+1; `select new ...OrderRow(...)` trả record, không vào persistence context.
+
+      **Native:** `generate_series`, JSONB, hàm cửa sổ; trả interface projection, alias khớp tên getter.
+
+      **Specification:** mỗi bộ lọc là một mảnh, chỉ ghép khi được điền; SQL cuối gọn, chọn được index.
+
+      **`@Modifying`:** một câu `UPDATE`/`DELETE`; bỏ qua persistence context, callback, `@Version`; dùng `clearAutomatically`.
+
+      **Phân trang:** `Page` chạy thêm câu `count`, `Slice` thì không.
+
+      **Khi nào bỏ JPA:** báo cáo rất nặng, ETL: `JdbcClient`, jOOQ hoặc kho dữ liệu phân tích.
+    code:
+      language: java
+      text: |
+        @Query("""
+               select new com.shopnow.order.OrderRow(o.id, o.code, c.email, o.total)
+               from Order o join o.customer c
+               where o.customer.id = :customerId
+               """)
+        Page<OrderRow> findRowsByCustomer(@Param("customerId") Long customerId, Pageable pageable);
+    followups:
+      - "`deleteByCreatedAtBefore` của Spring Data hoạt động thế nào với một triệu dòng?"
+      - "Khi nào nên dùng `Slice` thay cho `Page`?"
+    pitfalls:
+      - "Chỉ biết derived query, viết tên method dài cả dòng."
+      - "Nối chuỗi giá trị người dùng nhập vào JPQL."
+
+  - id: q-spring-38
+    title: "Làm màn hình tìm kiếm đơn hàng có nhiều bộ lọc tuỳ chọn: bạn viết truy vấn động thế nào cho an toàn và hiệu quả?"
+    subtopic: "Data JPA"
+    level: intermediate
+    frequent: false
+    tags: [specification, dynamic-query, sql-injection, pagination, querydsl]
+    estimatedSeconds: 240
+    article: art-spring-data-jpa-queries
+    short: |
+      Dùng Specification (hoặc Querydsl): mỗi bộ lọc là một mảnh điều kiện nhỏ, chỉ ghép vào khi người dùng điền, nên câu SQL chỉ chứa điều kiện cần thiết và database chọn được index. Mọi giá trị được bind; cột sắp xếp lấy từ danh sách cho phép; kích thước trang có giới hạn. Tránh một câu `@Query` kiểu `(:x is null or ...)` cho mọi field và tránh `like '%x%'` trên bảng lớn.
+    detail: |
+      **Cài đặt:**
+      - Repository kế thừa `JpaSpecificationExecutor<Order>`.
+      - `OrderSpecs.hasStatus(...)`, `createdBetween(...)`, `customerEmailStartsWith(...)`: mỗi method trả một `Specification`.
+      - Service: bắt đầu từ điều kiện luôn đúng, `spec = spec.and(...)` khi bộ lọc khác rỗng, rồi `findAll(spec, pageable)`.
+
+      **An toàn:**
+      - Giá trị đi qua Criteria API, không nối chuỗi; thoát `%`, `_` trong từ khoá `LIKE`.
+      - `Sort` từ request là đầu vào người dùng: chỉ cho phép vài cột có index.
+      - Giới hạn `size` (ví dụ tối đa 100).
+
+      **Hiệu quả:**
+      - `(:status is null or o.status = :status)` khiến database lập một kế hoạch chung cho mọi tổ hợp, thường là quét toàn bảng.
+      - `like '%x%'` và `lower(...)` không dùng được index B-tree; đổi sang "bắt đầu bằng" với index phù hợp, `pg_trgm`, hoặc Elasticsearch cho tìm kiếm toàn văn.
+      - `Page` chạy câu `count` có thể chậm hơn câu lấy dữ liệu; dùng `Slice` hoặc `countQuery` gọn.
+      - Tạo index cho các tổ hợp lọc phổ biến dựa trên thống kê thật.
+
+      Querydsl đáng thêm khi có nhiều màn hình tìm kiếm phức tạp; Query by Example chỉ hợp so khớp bằng.
+    code:
+      language: java
+      text: |
+        Specification<Order> spec = (root, q, cb) -> cb.conjunction();
+        if (f.status() != null) spec = spec.and(OrderSpecs.hasStatus(f.status()));
+        if (f.from() != null && f.to() != null) spec = spec.and(OrderSpecs.createdBetween(f.from(), f.to()));
+        if (StringUtils.hasText(f.email())) spec = spec.and(OrderSpecs.customerEmailStartsWith(f.email()));
+        return orderRepository.findAll(spec, PageRequest.of(page, Math.min(size, 100), sort));
+    followups:
+      - "Vì sao câu `(:x is null or ...)` chậm dù mọi cột đều có index?"
+      - "Khi nào bạn đề xuất Elasticsearch thay cho truy vấn database?"
+    pitfalls:
+      - "Nhận nguyên `Pageable` từ request, cho sắp theo mọi field."
+      - "Nối chuỗi SQL theo từng bộ lọc."
+
+  - id: q-spring-39
+    title: "Đẩy dữ liệu realtime từ server Spring tới trình duyệt: polling, Server-Sent Events hay WebSocket? Chọn thế nào?"
+    subtopic: "Spring MVC"
+    level: intermediate
+    frequent: true
+    tags: [sse, websocket, polling, realtime, sseemitter]
+    estimatedSeconds: 180
+    article: art-spring-realtime-sse-websocket
+    short: |
+      Polling đơn giản nhưng trễ bằng chu kỳ và tốn tài nguyên khi nhiều client. **SSE** là một response HTTP không kết thúc, server đẩy sự kiện một chiều, trình duyệt tự kết nối lại với `Last-Event-ID`; hợp trạng thái đơn, thông báo, stream kết quả LLM. **WebSocket** là kênh hai chiều sau handshake `101`; chỉ cần khi client gửi dữ liệu liên tục như chat, cộng tác.
+    detail: |
+      **SSE trong Spring MVC:** controller trả `SseEmitter`; request chuyển sang Servlet async nên thread Tomcat trở về pool, kết nối mở chỉ tốn bộ nhớ và file descriptor. Gửi bằng `emitter.send(SseEmitter.event().id(...).name(...).data(...))` từ bất kỳ thread nào. WebFlux trả `Flux<ServerSentEvent<T>>`.
+
+      **Bắt buộc với SSE:**
+      - Dọn emitter khi `onCompletion`, `onTimeout`, `onError`; đóng emitter khi `send` lỗi.
+      - Heartbeat (comment `: ping`) mỗi 15–30 giây vì load balancer, nginx cắt kết nối im lặng (mặc định thường 60 giây).
+      - Proxy không được buffer: `X-Accel-Buffering: no` hoặc `proxy_buffering off`.
+      - Gửi trạng thái hiện tại ngay khi kết nối để không lỡ cập nhật.
+      - HTTP/1.1 giới hạn khoảng 6 kết nối mỗi domain; dùng HTTP/2 hoặc gộp sự kiện vào một kết nối.
+
+      **WebSocket + STOMP:** `@EnableWebSocketMessageBroker`, `/app` vào `@MessageMapping`, `/topic`, `/queue` vào broker, `convertAndSendToUser` cho từng người. Xác thực ở handshake, giới hạn origin.
+
+      **Không cần realtime** khi dữ liệu đổi hiếm, hoặc người nhận không mở ứng dụng (dùng push notification, email).
+    code:
+      language: java
+      text: |
+        @GetMapping(path = "/orders/{id}/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+        public SseEmitter stream(@PathVariable String id) throws IOException {
+            SseEmitter emitter = registry.register(id);   // đăng ký kèm onCompletion/onTimeout/onError
+            emitter.send(SseEmitter.event().name("order-status").data(orders.status(id)));
+            return emitter;
+        }
+    followups:
+      - "Vì sao `SseEmitter` không chiếm thread Tomcat trong lúc chờ?"
+      - "Sự kiện SSE tới trễ khi đi qua nginx, vì sao?"
+    pitfalls:
+      - "Dùng WebSocket cho mọi nhu cầu realtime một chiều."
+      - "Không dọn emitter, bộ nhớ tăng dần theo ngày."
+
+  - id: q-spring-40
+    title: "Chạy nhiều instance Spring Boot sau load balancer thì SSE/WebSocket gặp vấn đề gì? Gửi thông báo tới đúng người dùng ra sao?"
+    subtopic: "Spring MVC"
+    level: intermediate
+    frequent: false
+    tags: [websocket, sse, scale-out, redis-pubsub, stomp-broker-relay]
+    estimatedSeconds: 240
+    article: art-spring-realtime-sse-websocket
+    short: |
+      Kết nối của người dùng chỉ nằm ở một instance, còn sự kiện có thể phát sinh ở instance khác, nên instance phát sự kiện không tìm thấy kết nối và thông báo bị mất với xác suất khoảng (n−1)/n. Cần kênh fan-out: Redis Pub/Sub, Kafka (mỗi instance một consumer group) hoặc broker relay RabbitMQ cho STOMP; mọi instance nhận, instance giữ kết nối thì gửi. Sticky session không giải quyết được.
+    detail: |
+      **Tách hai nửa:**
+      - Nửa kết nối: registry `SseEmitter` (hoặc phiên WebSocket) trong bộ nhớ của từng instance.
+      - Nửa phân phối: khi trạng thái đơn đổi ở instance 5, `redis.convertAndSend("order-status", json)`; `RedisMessageListenerContainer` trên cả 6 instance nhận và gọi `registry.publishLocal(orderId, event)`.
+
+      **STOMP:** simple broker chỉ giữ subscriber của instance đó; dùng `enableStompBrokerRelay` tới RabbitMQ (plugin STOMP) để `/topic` và `/user/...` hoạt động trên nhiều instance.
+
+      **Chọn kênh:**
+      - Redis Pub/Sub: không lưu message, instance khởi động lại sẽ lỡ sự kiện; chấp nhận được nếu client lấy lại trạng thái hiện tại khi kết nối lại.
+      - Redis Streams, Kafka: lưu được, gửi bù được.
+
+      **Chi tiết đúng:**
+      - Phát sự kiện sau khi transaction đã commit (`@TransactionalEventListener`) để không thông báo trạng thái bị rollback.
+      - Deploy làm hàng nghìn client kết nối lại cùng lúc: dùng trường `retry:` ngẫu nhiên, cache trạng thái hiện tại, rolling deploy.
+      - Luôn test với ít nhất hai instance: lỗi này không xuất hiện khi chạy local một instance.
+    code: null
+    followups:
+      - "Vì sao sticky session không giải quyết được vấn đề này?"
+      - "Redis Pub/Sub mất message khi nào, và có sao không?"
+    pitfalls:
+      - "Trả lời 'bật sticky session là xong'."
+      - "Dùng simple broker của STOMP trên nhiều instance."
+
+  - id: q-spring-41
+    title: "`ApplicationContext.refresh()` làm những bước gì? `BeanFactoryPostProcessor` khác `BeanPostProcessor` thế nào?"
+    subtopic: "IoC/DI"
+    level: advanced
+    frequent: true
+    tags: [application-context, bean-post-processor, bean-factory-post-processor, bean-definition, spring-internals]
+    estimatedSeconds: 240
+    article: art-spring-application-context-internals
+    short: |
+      `refresh()` có hai pha. Pha bản vẽ: `ConfigurationClassPostProcessor` quét component, xử lý `@Configuration`, `@Import`, auto-configuration để đăng ký BeanDefinition, rồi các BFPP sửa bản vẽ (thay `${...}`); sau đó container tạo các BPP. Pha sản xuất: tạo singleton, mỗi bean qua constructor, tiêm phụ thuộc, Aware, BPP before (`@PostConstruct`), init, BPP after (tạo proxy AOP). BFPP làm việc với bản vẽ; BPP làm việc với từng instance và có thể trả proxy.
+    detail: |
+      **Các bước chính:** `prepareRefresh` → `obtainFreshBeanFactory` → `prepareBeanFactory` → `invokeBeanFactoryPostProcessors` (đăng ký toàn bộ BeanDefinition) → `registerBeanPostProcessors` (tạo instance BPP, xếp theo `PriorityOrdered`, `Ordered`) → message source, event multicaster → `onRefresh` (Boot tạo Tomcat) → `finishBeanFactoryInitialization` (tạo singleton không lazy) → `finishRefresh` (SmartLifecycle start, Boot mở cổng, `ContextRefreshedEvent`). Sau đó Boot chạy `ApplicationRunner` và phát `ApplicationReadyEvent`.
+
+      **Hệ quả quan trọng:**
+      - Bean tạo trước bước `registerBeanPostProcessors` (vì một BPP hoặc BFPP phụ thuộc nó) không bao giờ được bọc proxy: mất `@Transactional`, `@Async`. Log INFO "is not eligible for getting processed by all BeanPostProcessors" là dấu hiệu.
+      - `@PostConstruct` chạy trước khi proxy được tạo.
+      - BPP có thể nhận vào proxy: đọc annotation trên `AopUtils.getTargetClass(bean)`.
+      - Method `@Bean` trả BFPP phải `static`, nếu không class cấu hình bị tạo sớm và `@Value` của nó hỏng.
+
+      **Viết BPP an toàn:** khai báo `@Bean static`, phụ thuộc qua `ObjectProvider`, ưu tiên Advisor dùng auto-proxy sẵn có. Đăng ký bean động theo cấu hình bằng `BeanDefinitionRegistryPostProcessor` đọc `Binder`.
+    code: null
+    followups:
+      - "Vì sao method `@Bean` trả về BeanFactoryPostProcessor nên là `static`?"
+      - "Làm sao biết bean nào làm khởi động chậm?"
+    pitfalls:
+      - "Không phân biệt được BFPP và BPP."
+      - "Coi log 'not eligible for getting processed' là vô hại."
+
+  - id: q-spring-42
+    title: "Spring giải phụ thuộc vòng tròn thế nào (cache ba tầng)? Vì sao Spring Boot 2.6+ cấm mặc định và constructor injection không giải được?"
+    subtopic: "IoC/DI"
+    level: advanced
+    frequent: false
+    tags: [circular-dependency, three-level-cache, early-reference, constructor-injection, spring-internals]
+    estimatedSeconds: 240
+    article: art-spring-application-context-internals
+    short: |
+      Với singleton dùng field hoặc setter injection, container tạo A, đặt vào cache tầng 3 một factory sinh tham chiếu sớm, rồi tiêm phụ thuộc. B cần A thì nhận tham chiếu sớm qua `getEarlyBeanReference` (đúng proxy nếu A cần AOP), đưa vào tầng 2; A hoàn chỉnh thì vào tầng 1. Constructor injection và prototype không có instance để tham chiếu sớm. Boot 2.6+ cấm mặc định vì vòng phụ thuộc là dấu hiệu thiết kế sai.
+    detail: |
+      **Ba tầng của `DefaultSingletonBeanRegistry`:**
+      - `singletonObjects`: bean hoàn chỉnh.
+      - `earlySingletonObjects`: tham chiếu sớm đã sinh.
+      - `singletonFactories`: factory sinh tham chiếu sớm.
+
+      **Vì sao cần tầng 3:** nếu A có `@Transactional`, B phải nhận proxy chứ không phải object thô. Factory gọi `getEarlyBeanReference` của các BPP tạo proxy sớm. Nếu một BPP khác lại bọc A lần nữa ở after-initialization, bean cuối khác thứ B đã nhận và Spring báo `BeanCurrentlyInCreationException` ("injected into other beans in its raw version").
+
+      **Không giải được:** `new A(b)` cần B hoàn chỉnh, B cần A; prototype không có cache.
+
+      **Boot 2.6+:** `spring.main.allow-circular-references=false` mặc định. Thông báo lỗi khởi động vẽ sẵn vòng.
+
+      **Cách sửa theo thứ tự ưu tiên:**
+      - Sửa thiết kế: phát sự kiện (`PaymentCompleted`) thay vì gọi ngược.
+      - Tách phần dùng chung ra bean thứ ba.
+      - `@Lazy` ở một điểm tiêm như giải pháp tạm.
+
+      Bật lại `allow-circular-references=true` chỉ che lỗi; vòng sẽ hỏng khi ai đó chuyển sang constructor injection.
+    code: null
+    followups:
+      - "Vì sao field injection 'che giấu' phụ thuộc vòng?"
+      - "`@Lazy` phá vòng bằng cách nào?"
+    pitfalls:
+      - "Sửa bằng cách bật `allow-circular-references=true`."
+      - "Đổi sang field injection để ứng dụng chạy được."
+
+  - id: q-spring-43
+    title: "Spring Batch xử lý theo chunk thế nào? Job lỗi giữa chừng thì chạy lại từ đâu và nhờ đâu?"
+    subtopic: "Spring Batch"
+    level: advanced
+    frequent: true
+    tags: [spring-batch, chunk, job-repository, restart, idempotency]
+    estimatedSeconds: 240
+    article: art-spring-batch
+    short: |
+      Step chunk mở transaction, đọc và xử lý từng bản ghi tới đủ N, ghi cả nhóm, lưu vị trí đọc vào ExecutionContext trong JobRepository rồi commit; dữ liệu và vị trí đọc commit cùng nhau. JobInstance xác định bởi tên job và tham số identifying; chạy lại với cùng tham số tạo execution mới, bỏ qua step đã hoàn tất, mở reader từ vị trí đã lưu. Điều kiện: reader có thứ tự ổn định và writer idempotent.
+    detail: |
+      **Khái niệm:** Job gồm nhiều Step; JobInstance là "lần chạy logic" (ví dụ đối soát ngày 21/11); JobExecution là một lần thử; JobRepository là các bảng `BATCH_JOB_INSTANCE`, `BATCH_JOB_EXECUTION`, `BATCH_STEP_EXECUTION`, `..._EXECUTION_CONTEXT`.
+
+      **Vòng chunk:** đọc N → xử lý (trả `null` để lọc) → `write(Chunk<T>)` → cập nhật số đếm và ExecutionContext → commit. 10 triệu bản ghi với chunk 1.000 là 10.000 transaction ngắn; lỗi chỉ rollback chunk hiện tại.
+
+      **Restart:**
+      - Cùng tham số identifying → cùng instance → step `COMPLETED` bỏ qua, step `FAILED` đọc tiếp từ vị trí đã lưu (`FlatFileItemReader` lưu số dòng).
+      - Instance đã `COMPLETED` không chạy lại được với cùng tham số (`JobInstanceAlreadyCompleteException`).
+
+      **Điều kiện để restart đúng:**
+      - File đầu vào không đổi; reader phân trang sắp theo khoá duy nhất (id).
+      - Writer idempotent (upsert, ràng buộc duy nhất), vì chunk đang dở lúc lỗi sẽ chạy lại; hành động ra ngoài cần idempotency key.
+
+      **Vận hành:** pod bị kill để lại execution `STARTED`, chạy lại báo `JobExecutionAlreadyRunningException`; cần quy trình đánh dấu `FAILED` rồi restart. Boot 3 không dùng `@EnableBatchProcessing`.
+    code:
+      language: java
+      text: |
+        return new StepBuilder("reconcile", jobRepository)
+            .<GatewayTxn, Reconciliation>chunk(1000, transactionManager)
+            .reader(reader)
+            .processor(processor)
+            .writer(writer)   // upsert theo (settlement_date, gateway_txn_id)
+            .build();
+    followups:
+      - "Muốn chạy lại một job đã COMPLETED thì làm thế nào?"
+      - "Vì sao reader sắp theo `created_at` có thể làm restart sai?"
+    pitfalls:
+      - "Trả lời 'chạy lại từ đầu'."
+      - "Không nhắc tới writer idempotent."
+
+  - id: q-spring-44
+    title: "Job batch xử lý 10 triệu bản ghi vừa chậm vừa hay dừng vì vài bản ghi lỗi: bạn dùng skip/retry, partitioning thế nào?"
+    subtopic: "Spring Batch"
+    level: advanced
+    frequent: false
+    tags: [spring-batch, skip, retry, partitioning, performance]
+    estimatedSeconds: 300
+    article: art-spring-batch
+    short: |
+      Về lỗi: bật `faultTolerant()`, skip exception dữ liệu hỏng với `skipLimit` làm chốt an toàn, retry lỗi tạm thời của database, ghi bản ghi bị bỏ qua qua `SkipListener`; kiểm tra dữ liệu ở processor vì skip khi ghi buộc xử lý lại cả chunk từng bản ghi. Về tốc độ: đo trước, thường thủ phạm là tra cứu từng bản ghi hoặc writer JPA; chuyển sang JDBC batch, truy vấn theo lô, rồi mới partition theo khoảng id.
+    detail: |
+      **Skip, retry:**
+      - Lỗi khi đọc (`FlatFileParseException`): bỏ bản ghi, `onSkipInRead`.
+      - Lỗi khi xử lý: retry tới `retryLimit`, hết lượt hoặc lỗi skip thì bỏ.
+      - Lỗi khi ghi: rollback chunk, xử lý lại từng bản ghi trong transaction riêng (scan) để tìm bản ghi hỏng; rất chậm nếu xảy ra thường xuyên.
+      - Vượt `skipLimit` thì step `FAILED`: 50.000 dòng hỏng nghĩa là file sai, không nên bỏ qua.
+
+      **Tốc độ:**
+      - Metric `spring.batch.step`, `spring.batch.item.read`, `spring.batch.chunk.write` cho biết thời gian nằm ở đâu.
+      - Tra `payments` từng bản ghi là 10 triệu câu truy vấn: nạp vào staging rồi `JOIN` theo lô, hoặc tra cả chunk bằng `IN (...)`.
+      - `JdbcBatchItemWriter` nhanh hơn nhiều so với JPA `saveAll`.
+      - Chunk khoảng 500–2.000, đo rồi chỉnh.
+
+      **Song song:**
+      - Partitioning: `Partitioner` chia khoảng id, mỗi partition là một StepExecution có ExecutionContext riêng, restart riêng; reader `@StepScope` đọc `minId`, `maxId`.
+      - Multi-threaded step: reader phải thread-safe, thường mất restart chính xác.
+      - Pool kết nối ≥ gridSize + phần cho JobRepository; giới hạn thường là database.
+    code:
+      language: java
+      text: |
+        .faultTolerant()
+        .skip(FlatFileParseException.class)
+        .skip(InvalidGatewayRecordException.class)
+        .skipLimit(500)
+        .retry(TransientDataAccessException.class)
+        .retryLimit(3)
+        .listener(skippedRecordListener)
+    followups:
+      - "Vì sao skip khi ghi tốn kém hơn skip khi xử lý?"
+      - "Partitioning khác multi-threaded step ở điểm nào về restart?"
+    pitfalls:
+      - "Tăng số thread mà không đo xem thời gian nằm ở đâu."
+      - "Bắt `Exception` rồi bỏ qua không giới hạn."
+
+  - id: q-spring-45
+    title: "Spring Cloud giải quyết những bài toán gì của microservice (config, discovery, load balancing, gateway)? Trên Kubernetes còn cần không?"
+    subtopic: "Spring Cloud"
+    level: advanced
+    frequent: true
+    tags: [spring-cloud, service-discovery, config-server, spring-cloud-gateway, kubernetes]
+    estimatedSeconds: 240
+    article: art-spring-cloud-microservices
+    short: |
+      Config Server phục vụ cấu hình tập trung từ Git và refresh lúc chạy; Eureka hoặc Consul cho service discovery; Spring Cloud LoadBalancer chọn instance phía client; Gateway làm cổng vào với định tuyến, xác thực, giới hạn tần suất; CircuitBreaker bọc Resilience4j. Trên Kubernetes, Service + DNS đã làm discovery và phân tải, ConfigMap làm cấu hình, nên bỏ Eureka; Config Server và Gateway chỉ giữ khi mang lại giá trị rõ ràng.
+    detail: |
+      **Độ trễ là bản chất:** registry dựa trên heartbeat. Mặc định Eureka: heartbeat 30 giây, xoá sau 90 giây, client làm mới 30 giây, cache LoadBalancer thêm khoảng 35 giây. Instance chết đột ngột có thể còn trong danh sách 2–3 phút, nên lời gọi giữa service luôn cần timeout ngắn, retry sang instance khác cho lời gọi idempotent, circuit breaker.
+
+      **`@LoadBalanced RestClient.Builder`:** gọi `http://inventory-service/...`, interceptor chọn instance (round robin) và viết lại URL. OpenFeign đã ở trạng thái feature complete; code mới dùng HTTP interface.
+
+      **Gateway:** bản truyền thống chạy WebFlux/Netty, không được chặn event loop trong filter; có Gateway Server MVC từ 2023.0. Service phía sau vẫn phải tự kiểm tra quyền.
+
+      **Kubernetes:**
+      - Discovery, phân tải: Service (kube-proxy). Dùng Eureka song song tạo hai nguồn sự thật, lệch nhau khi pod tạo lại.
+      - Cấu hình: ConfigMap/Secret, `spring.config.import=configtree:`; Config Server vẫn hữu ích nếu cần Git có review và refresh.
+      - Cổng vào: Ingress/Gateway API cho định tuyến đơn giản, Spring Cloud Gateway sau Ingress khi cần logic Java.
+
+      **Phiên bản:** nhập BOM `spring-cloud-dependencies` theo release train khớp với Boot; không tắt compatibility verifier.
+    code: null
+    followups:
+      - "Một instance chết đột ngột, bao lâu thì client ngừng gọi vào nó?"
+      - "Vì sao không nên chạy Eureka trên Kubernetes?"
+    pitfalls:
+      - "Cho rằng microservice nào cũng phải dùng Spring Cloud."
+      - "Coi registry là nguồn sự thật tức thì."
+
+  - id: q-spring-46
+    title: "Spring Cloud Config refresh cấu hình lúc chạy thế nào (`@RefreshScope`, Spring Cloud Bus)? Rủi ro là gì?"
+    subtopic: "Spring Cloud"
+    level: advanced
+    frequent: false
+    tags: [spring-cloud-config, refresh-scope, spring-cloud-bus, configuration-properties, runtime-config]
+    estimatedSeconds: 240
+    article: art-spring-cloud-microservices
+    short: |
+      Sau khi đổi trong Git, gọi `/actuator/refresh` (một instance) hoặc `/actuator/busrefresh` (mọi instance qua RabbitMQ/Kafka). Instance đọc lại cấu hình, phát `EnvironmentChangeEvent`, rebind `@ConfigurationProperties` dạng JavaBean và huỷ bean `@RefreshScope` để lần gọi sau tạo lại. Rủi ro: `@Value` trong singleton và record ngoài `@RefreshScope` giữ giá trị cũ, các instance đổi không đồng thời, một số cấu hình không nên đổi lúc chạy.
+    detail: |
+      **Nạp cấu hình:** từ release train 2020.0 dùng `spring.config.import=configserver:...` (không còn `bootstrap.yml` mặc định). Config Server ghép `order-service-prod.yml` > `order-service.yml` > `application-prod.yml` > `application.yml`. Không có `optional:` và bật `fail-fast` (kèm `spring-retry`) thì không khởi động bằng cấu hình sai.
+
+      **Refresh bên trong một instance:**
+      - `ContextRefresher` đọc lại nguồn, tìm khoá đổi.
+      - Rebind `@ConfigurationProperties` có setter; record (constructor binding) không sửa tại chỗ được.
+      - Huỷ bean `@RefreshScope`; nơi tiêm giữ proxy nên lần gọi sau tạo bean mới.
+
+      **Rủi ro và cách giảm:**
+      - Gọi `/refresh` qua load balancer chỉ đổi một instance; dùng Bus.
+      - Giai đoạn lẫn lộn giá trị giữa các instance: không đổi bằng refresh những cấu hình cần đồng nhất (định dạng message).
+      - Pool kết nối, bean đã khởi tạo không đổi; cần deploy lại.
+      - Bí mật không để văn bản thường trong Git: `{cipher}`, Vault.
+      - Kiểm tra `/actuator/configprops` trên mọi instance; có test tích hợp cho cơ chế refresh; thay đổi đi qua pull request và có đường revert.
+
+      Với cờ tính năng quan trọng, cân nhắc hệ thống feature flag chuyên dụng.
+    code:
+      language: yaml
+      text: |
+        spring:
+          config:
+            import: "configserver:http://config.shopnow.internal:8888"
+          cloud:
+            config:
+              fail-fast: true
+        management:
+          endpoints:
+            web:
+              exposure:
+                include: health, refresh, busrefresh
+    followups:
+      - "Vì sao bean dùng `@Value` không nhận giá trị mới sau refresh?"
+      - "Config Server sập đúng lúc deploy thì chuyện gì xảy ra?"
+    pitfalls:
+      - "Nghĩ rằng đổi trong Git là service tự nhận."
+      - "Gọi `/actuator/refresh` qua load balancer và tưởng mọi instance đã đổi."
+
+  - id: q-spring-47
+    title: "Thiết kế multi-tenant cho SaaS: database riêng, schema riêng hay cột tenant_id? Trade-off của từng cách?"
+    subtopic: "Data JPA"
+    level: expert
+    frequent: true
+    tags: [multi-tenancy, saas, database-design, tenant-isolation, hibernate]
+    estimatedSeconds: 300
+    article: art-spring-multi-tenancy
+    short: |
+      Database riêng cách ly tốt nhất, sao lưu và xoá theo tenant dễ, nhưng migration và pool kết nối nhân theo số tenant, hợp vài chục tenant. Schema riêng ở giữa, khó khi tới hàng trăm schema. Bảng chung với `tenant_id` rẻ, một lần migration, hợp hàng nghìn tenant nhỏ, nhưng cách ly dựa vào phần mềm nên cần `@TenantId` và RLS. Thực tế thường chọn mô hình lai: bảng chung cho gói thường, database riêng cho khách doanh nghiệp.
+    detail: |
+      **Câu hỏi trước khi chọn:** số tenant, độ chênh kích thước, yêu cầu tuân thủ (tách vật lý, khoá mã hoá riêng), sao lưu và xoá theo tenant, báo cáo xuyên tenant.
+
+      **So sánh:**
+      - Rủi ro rò rỉ do lỗi code: thấp nhất ở database riêng, cao nhất ở bảng chung (giảm mạnh nhờ RLS).
+      - Xoá một tenant: `DROP DATABASE`, `DROP SCHEMA`, hay `DELETE` trên mọi bảng (dễ sót).
+      - Kết nối: database riêng cần pool riêng; 20 tenant × pool 10 × số instance là con số phải tính trước.
+      - Noisy neighbor: bảng chung chia sẻ mọi tài nguyên.
+
+      **Cài đặt mô hình lai trong Spring/Hibernate 6:**
+      - `CurrentTenantIdentifierResolver` trả tenant từ context.
+      - `MultiTenantConnectionProvider` tra thư mục tenant: gói thường lấy kết nối từ pool chung và đặt `app.tenant_id` cho RLS; gói doanh nghiệp lấy từ `DataSource` riêng.
+      - Cùng một bộ code, cùng entity có `@TenantId`.
+      - Migration chạy cho mọi database, tương thích ngược.
+
+      **Bảng chung:** ràng buộc duy nhất và index có `tenant_id` đứng đầu (`unique(tenant_id, code)`).
+    code: null
+    followups:
+      - "Chuyển một tenant từ bảng chung sang database riêng thế nào?"
+      - "Vì sao `unique(code)` là sai trong bảng chung?"
+    pitfalls:
+      - "Chọn ngay một mô hình mà không hỏi yêu cầu."
+      - "Cho rằng thêm `where tenant_id` vào mọi query là đủ."
+
+  - id: q-spring-48
+    title: "Làm sao đảm bảo tenant A không bao giờ đọc được dữ liệu tenant B trong Spring Boot (tenant context, Hibernate, RLS, async, cache)?"
+    subtopic: "Data JPA"
+    level: expert
+    frequent: false
+    tags: [multi-tenancy, row-level-security, tenant-context, data-isolation, defense-in-depth]
+    estimatedSeconds: 300
+    article: art-spring-multi-tenancy
+    short: |
+      Nhiều lớp độc lập. Xác định tenant từ claim trong token đã ký, kiểm tra thành viên, đặt vào context có dọn dẹp trong `finally`. Tầng dữ liệu: `@TenantId` của Hibernate tự lọc, tự gán; PostgreSQL RLS với role không phải owner, `FORCE ROW LEVEL SECURITY`, biến phiên đặt khi lấy kết nối và xoá khi trả. Ngoài database: khoá cache có tenant, message có header tenant, job nền đặt tenant tường minh, `TaskDecorator` cho async. Có test cách ly tự động.
+    detail: |
+      **Vì sao một lớp không đủ:** `@TenantId` không lọc native SQL; `JdbcTemplate` không đi qua Hibernate; RLS không bảo vệ cache, file, chỉ mục tìm kiếm; kiểm tra trong code phụ thuộc lập trình viên nhớ.
+
+      **RLS đúng cách:**
+      - `ENABLE` + `FORCE ROW LEVEL SECURITY`; policy `USING` và `WITH CHECK` theo `current_setting('app.tenant_id', true)`.
+      - Ứng dụng kết nối bằng role không phải owner, không `BYPASSRLS`; migration dùng role owner.
+      - Thiếu tenant thì `current_setting` trả `NULL`, không thấy dòng nào: đóng khi lỗi.
+      - `MultiTenantConnectionProvider`: `set_config` khi lấy, `reset` khi trả kết nối về pool.
+
+      **Tenant context bị mất hoặc dính:**
+      - ThreadLocal không dọn: thread mang tenant cũ, đọc và ghi nhầm tenant (`WITH CHECK` chặn ghi).
+      - `@Async`, executor: `TaskDecorator` chép và dọn.
+      - Kafka: đọc tenant từ header, kiểm tra, xử lý trong `runAs`.
+      - `@Scheduled`: lặp từng tenant, đặt context cho từng vòng.
+      - Cache: key generator mặc định có tenant, `require()` ném lỗi khi thiếu.
+
+      **Khác:** trả 404 thay vì 403; log có tenant trong MDC; test cách ly chạy trên PostgreSQL thật với role thật cho mọi repository.
+    code:
+      language: sql
+      text: |
+        alter table orders enable row level security;
+        alter table orders force row level security;
+        create policy tenant_isolation on orders
+          using (tenant_id = current_setting('app.tenant_id', true))
+          with check (tenant_id = current_setting('app.tenant_id', true));
+    followups:
+      - "Vì sao role của ứng dụng không được là owner của bảng?"
+      - "Cache gây rò rỉ dữ liệu giữa tenant như thế nào?"
+    pitfalls:
+      - "Chỉ dựa vào filter ở controller."
+      - "Quên job nền, thread pool và cache."
+
+  - id: q-spring-49
+    title: "Nâng Spring Boot 2.7 lên 3.x: cần xử lý những thay đổi phá vỡ nào (Java 17, Jakarta, Security 6, Hibernate 6)?"
+    subtopic: "Spring Boot"
+    level: expert
+    frequent: true
+    tags: [spring-boot-3, migration, jakarta-ee, spring-security-6, hibernate-6]
+    estimatedSeconds: 300
+    article: art-spring-boot-3-migration
+    short: |
+      Java 17 là tối thiểu, nâng trước trên Boot 2.7. `javax.*` thành `jakarta.*` cho API Java EE (trừ phần thuộc JDK như `javax.sql`), và thư viện bên thứ ba phải có bản Jakarta. Security 6 xoá `WebSecurityConfigurerAdapter`, `antMatchers`; chuyển trước trên 5.8. Hibernate 6 đổi tên sequence mặc định, HQL chặt hơn. Thay đổi im lặng: dấu `/` cuối URL, Micrometer Tracing (W3C), định dạng log, thuộc tính đổi tên, `spring.factories`.
+    detail: |
+      **Nhóm ồn ào (lỗi biên dịch, không khởi động):**
+      - Gói `jakarta.persistence`, `jakarta.servlet`, `jakarta.validation`, `jakarta.annotation`.
+      - Springfox không hỗ trợ: chuyển springdoc-openapi 2.x; Apache HttpClient 4 → 5; kiểu Hibernate tuỳ chỉnh phải viết lại.
+      - `SecurityFilterChain`, `authorizeHttpRequests`, `requestMatchers`, `@EnableMethodSecurity`.
+      - `PagingAndSortingRepository` không còn kế thừa `CrudRepository`.
+
+      **Nhóm im lặng (chạy được nhưng sai):**
+      - Hibernate 6 dùng sequence `<entity>_SEQ` bước 50: lỗi bước nhảy hoặc id trùng; `db_structure_naming_strategy=legacy` trong giai đoạn chuyển, sau đó `@SequenceGenerator` tường minh.
+      - `GET /orders/` không còn khớp `/orders`.
+      - Security 6 không tự lưu `SecurityContext` từ filter tự viết.
+      - `spring.redis.*` → `spring.data.redis.*` bị bỏ qua im lặng.
+      - Auto-configuration qua `spring.factories` không còn được nạp.
+      - Sleuth → Micrometer Tracing mặc định W3C: trace đứt với service cũ dùng B3.
+      - Log dùng ISO-8601: regex phân tích log hỏng.
+
+      **Công cụ:** OpenRewrite (`UpgradeSpringBoot_3_0`), `spring-boot-properties-migrator`, `/actuator/conditions`, test tích hợp trên schema giống production.
+    code: null
+    followups:
+      - "Vì sao nên chuyển cấu hình bảo mật sang API mới khi còn ở Security 5.8?"
+      - "Thay đổi nào sẽ không bị phát hiện bởi trình biên dịch?"
+    pitfalls:
+      - "Chỉ đổi số phiên bản rồi sửa lỗi biên dịch."
+      - "Tìm-và-thay mọi `javax` thành `jakarta`, làm hỏng `javax.sql`."
+
+  - id: q-spring-50
+    title: "Bạn lên kế hoạch và rollout nâng cấp Spring Boot cho 40 service đang chạy production thế nào để không gây sự cố?"
+    subtopic: "Spring Boot"
+    level: expert
+    frequent: false
+    tags: [migration, rollout, canary, platform-library, risk-management]
+    estimatedSeconds: 300
+    article: art-spring-boot-3-migration
+    short: |
+      Kiểm kê trước (phiên bản, thư viện, API cũ, độ phủ test, số liệu nền). Nâng thư viện nền tảng trước và phát hành song song hai bản; nâng Java cho mọi service trên Boot 2.7. Làm 1–2 service mẫu, viết hướng dẫn, rồi chia đợt theo rủi ro, thanh toán sau cùng. Mỗi service đi theo bậc, mỗi bậc có canary và so sánh số liệu; giữ tương thích hai chiều trong giai đoạn lẫn phiên bản và luôn có đường quay lui.
+    detail: |
+      **Các đợt:**
+      - Đợt 0: Java 17 cho cả 40 service; thư viện nền tảng bản Boot 2.7 và bản Boot 3 (auto-configuration qua `AutoConfiguration.imports`).
+      - Đợt 1: 2 service mẫu ít rủi ro, rút kinh nghiệm.
+      - Đợt 2–3: các service còn lại theo rủi ro, ưu tiên service tiếp xúc Internet, nhiều CVE.
+      - Đợt 4: thanh toán, đặt hàng với canary 5% → 25% → 100% trong nhiều ngày.
+      - Đợt 5: dọn chuyển tiếp (bỏ B3, filter tương thích, cấu hình legacy).
+
+      **Mỗi service:** 2.7 mới nhất + dọn deprecation → Security API mới trên 5.8 → OpenRewrite lên 3.0 + properties migrator → xử lý Hibernate 6 và thay đổi im lặng → các bản 3.x tiếp theo. Mỗi bước một lần deploy.
+
+      **Tiêu chí canary không chỉ 5xx:** tỉ lệ 404 theo endpoint, độ trễ p99, thời gian khởi động, bộ nhớ, thời gian truy vấn chính, số dòng log được phân tích, trace hoàn chỉnh qua ranh giới service.
+
+      **Tương thích hai chiều:** tracing nhận cả B3 và W3C; schema chỉ thêm không xoá; cấu hình ngoài repo (Helm, ConfigMap, Config Server) đổi cùng lúc.
+
+      **Quay lui:** giữ bản Boot 2.7 deploy lại được bằng một thao tác; không dọn chuyển tiếp khi còn khả năng quay lui.
+    code: null
+    followups:
+      - "Canary không có lỗi 5xx nhưng ứng dụng di động cũ lỗi, bạn bỏ sót gì?"
+      - "Vì sao thư viện nền tảng phải nâng trước các service?"
+    pitfalls:
+      - "Kế hoạch 'nâng tất cả trong một sprint'."
+      - "Không có kế hoạch quay lui."

@@ -10,7 +10,7 @@ readTimeMin: 33
 tags: [ddd, aggregate, domain-event, eventual-consistency, optimistic-locking, outbox, saga]
 updatedAt: 2026-11-13
 relatedQuestions: [q-solid-clean-06, q-solid-clean-28]
-relatedArticles: [ddd-building-blocks, ddd-strategic-design, modular-monolith-spring-modulith, state-pattern]
+relatedArticles: [ddd-building-blocks, ddd-strategic-design, modular-monolith-spring-modulith, state-pattern, spring-data-jpa-relationships]
 ---
 
 Aggregate là khái niệm quan trọng nhất và khó nhất của DDD tactical. Nó trả lời một câu hỏi tưởng đơn giản: **những dữ liệu nào phải luôn nhất quán với nhau ngay lập tức**, và vì vậy phải được thay đổi cùng nhau trong một transaction? Chọn ranh giới quá rộng, hệ thống nghẽn khoá dưới tải; quá hẹp, bất biến bị phá. Domain event là nửa còn lại: cách các aggregate phản ứng với nhau khi chúng không còn chung một transaction. Phỏng vấn Senior+ hay hỏi "anemic hay rich, aggregate là gì, ranh giới transaction ở đâu" và "cập nhật nhiều aggregate thế nào"; câu trả lời tốt có ví dụ về tranh chấp dữ liệu thật, không chỉ định nghĩa.

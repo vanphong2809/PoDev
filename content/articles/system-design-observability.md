@@ -10,7 +10,7 @@ readTimeMin: 32
 tags: [observability, logging, metrics, tracing, opentelemetry, slo, error-budget, burn-rate]
 updatedAt: 2026-11-13
 relatedQuestions: [q-system-design-27, q-system-design-28]
-relatedArticles: [system-design-communication, system-design-resilience, system-design-interview-approach]
+relatedArticles: [system-design-communication, system-design-resilience, system-design-interview-approach, spring-boot-logging]
 ---
 
 Khi hệ thống là một ứng dụng, đọc log của nó là đủ để biết chuyện gì xảy ra. Khi một request đặt hàng đi qua gateway, năm service, Kafka và ba database, câu hỏi "vì sao đơn này mất 4 giây" không còn trả lời được bằng cách mở từng file log. Observability là khả năng trả lời những câu hỏi như vậy từ dữ liệu hệ thống tự phát ra, kể cả những câu hỏi bạn chưa nghĩ tới khi viết code. Bài này đi qua ba loại tín hiệu, cách chúng nối với nhau, và cách biến chúng thành mục tiêu và cảnh báo có ý nghĩa.

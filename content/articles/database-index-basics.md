@@ -10,7 +10,7 @@ readTimeMin: 24
 tags: [index, b-tree, composite-index, leftmost-prefix, seq-scan, selectivity]
 updatedAt: 2026-11-13
 relatedQuestions: [q-database-01, q-database-12]
-relatedArticles: [database-query-execution-basics, database-index-advanced]
+relatedArticles: [database-query-execution-basics, database-index-advanced, spring-data-jpa-queries]
 ---
 
 Index là công cụ tối ưu hiệu năng database được dùng nhiều nhất: một index đúng biến truy vấn 2 giây thành 2 mili giây. Nhưng index cũng là nơi nhiều người "tạo rồi mà không chạy": tạo index trên `email` rồi vẫn thấy database đọc cả bảng, tạo index hai cột rồi truy vấn theo cột thứ hai vẫn chậm. Hiểu index B-Tree hoạt động thế nào sẽ trả lời được những trường hợp đó mà không cần học thuộc.

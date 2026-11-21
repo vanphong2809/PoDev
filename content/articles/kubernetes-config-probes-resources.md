@@ -10,7 +10,7 @@ readTimeMin: 26
 tags: [kubernetes, probes, resources, qos, configmap, secret, ingress]
 updatedAt: 2026-11-14
 relatedQuestions: [q-devops-14, q-devops-15, q-devops-16]
-relatedArticles: [kubernetes-fundamentals, docker-java-images, kubernetes-zero-downtime, kubernetes-autoscaling, kubernetes-production-incidents]
+relatedArticles: [kubernetes-fundamentals, docker-java-images, kubernetes-zero-downtime, kubernetes-autoscaling, kubernetes-production-incidents, spring-cloud-microservices]
 ---
 
 Một Deployment chỉ có `image` và `replicas` là chạy được. Nó cũng là nguồn của phần lớn sự cố Kubernetes ở production: Pod nhận traffic khi Spring Boot chưa khởi động xong, liveness probe giết Pod đang bận xử lý, một service không đặt giới hạn bộ nhớ làm cả node bị đuổi Pod, một service khác đặt giới hạn CPU quá chặt nên độ trễ tăng gấp mười dù CPU "chỉ dùng 30%". Bốn nhóm cấu hình (cấu hình ứng dụng, probe, tài nguyên, đường vào từ bên ngoài) quyết định ứng dụng có chạy **đúng** hay chỉ chạy **được**. Bài này giải thích cơ chế bên dưới mỗi nhóm và cấu hình chuẩn ShopNow dùng cho mọi service Spring Boot.

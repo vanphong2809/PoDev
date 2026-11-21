@@ -10,7 +10,7 @@ readTimeMin: 19
 tags: [spring, bean-scope, singleton, prototype, lifecycle, postconstruct, thread-safety]
 updatedAt: 2026-11-12
 relatedQuestions: [q-spring-04, q-spring-05]
-relatedArticles: [spring-ioc-di, spring-aop-proxy]
+relatedArticles: [spring-ioc-di, spring-aop-proxy, spring-application-context-internals]
 ---
 
 Mỗi bean trong Spring có một **scope** (bao nhiêu instance, sống bao lâu) và một **vòng đời** (được tạo, khởi tạo, bọc proxy, huỷ theo thứ tự nào). Hai điều này quyết định một bug rất phổ biến: lưu dữ liệu của request vào field của bean singleton, và dữ liệu của người dùng này lọt sang người dùng khác. Chúng cũng giải thích vì sao `@Transactional` không chạy trong `@PostConstruct`.

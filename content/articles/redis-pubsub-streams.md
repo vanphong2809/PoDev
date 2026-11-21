@@ -10,7 +10,7 @@ readTimeMin: 25
 tags: [redis, pubsub, streams, consumer-group, xack, xautoclaim, keyspace-notifications]
 updatedAt: 2026-11-13
 relatedQuestions: [q-redis-20, q-redis-21, q-redis-22]
-relatedArticles: [redis-data-structures, redis-memory-eviction, redis-real-world-problems, kafka-fundamentals]
+relatedArticles: [redis-data-structures, redis-memory-eviction, redis-real-world-problems, kafka-fundamentals, spring-realtime-sse-websocket]
 ---
 
 Redis có hai cơ chế truyền message trông giống nhau nhưng bảo đảm hoàn toàn khác: Pub/Sub gửi rồi quên, Streams lưu lại và chờ xác nhận. Nhầm hai thứ này là nguồn của nhiều sự cố "thỉnh thoảng thông báo không tới" mà không có dòng log lỗi nào. Bài này giải thích từng cơ chế, cách dùng Streams như một hàng đợi tin cậy với Spring, và ranh giới mà ở đó Kafka là lựa chọn đúng hơn.

@@ -10,7 +10,7 @@ readTimeMin: 16
 tags: [spring-boot, auto-configuration, conditional, starter, conditions-report]
 updatedAt: 2026-11-12
 relatedQuestions: [q-spring-14, q-spring-15]
-relatedArticles: [spring-boot-basics, spring-aop-proxy]
+relatedArticles: [spring-boot-basics, spring-aop-proxy, spring-application-context-internals, spring-cloud-microservices, spring-boot-3-migration]
 ---
 
 Thêm `spring-boot-starter-data-jpa` và một dòng `spring.datasource.url` là có ngay `DataSource`, connection pool, `EntityManagerFactory`, transaction manager. Không có phép màu nào: đó là vài trăm class cấu hình bình thường, mỗi class kèm điều kiện "chỉ áp dụng khi...". Hiểu cơ chế này giúp bạn biết vì sao một bean tự xuất hiện, vì sao bean của bạn thay thế được bean của Boot, và đọc được lỗi khởi động liên quan tới cấu hình tự động.

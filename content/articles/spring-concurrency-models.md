@@ -10,7 +10,7 @@ readTimeMin: 23
 tags: [spring-mvc, webflux, virtual-threads, async, executor, context-propagation]
 updatedAt: 2026-11-12
 relatedQuestions: [q-spring-25, q-spring-26]
-relatedArticles: [spring-mvc-rest-basics, spring-boot-production]
+relatedArticles: [spring-mvc-rest-basics, spring-boot-production, spring-realtime-sse-websocket, spring-multi-tenancy]
 ---
 
 Một service Spring Boot phục vụ được bao nhiêu request đồng thời, và chuyện gì xảy ra khi một hệ thống phía sau chậm lại, phụ thuộc vào **mô hình đồng thời** bạn chọn: mỗi request một platform thread (Spring MVC truyền thống), vài thread event loop (WebFlux), hay mỗi request một virtual thread (Spring MVC trên Java 21). Cùng nhóm câu hỏi này là `@Async`: một annotation trông đơn giản nhưng hay làm mất exception, mất thông tin đăng nhập và mất dấu log khi chuyển việc sang thread khác.

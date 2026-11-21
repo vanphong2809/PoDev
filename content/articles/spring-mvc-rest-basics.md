@@ -10,7 +10,7 @@ readTimeMin: 19
 tags: [spring-mvc, rest, dispatcherservlet, validation, dto, controlleradvice]
 updatedAt: 2026-11-12
 relatedQuestions: [q-spring-08, q-spring-09]
-relatedArticles: [spring-boot-basics, spring-boot-testing, spring-concurrency-models]
+relatedArticles: [spring-boot-basics, spring-boot-testing, spring-concurrency-models, spring-rest-client, spring-realtime-sse-websocket]
 ---
 
 Phần lớn service backend Java là REST API viết bằng Spring MVC. Viết một endpoint trả JSON thì dễ; viết đúng mã HTTP, chặn dữ liệu sai ngay từ cửa, trả lỗi nhất quán và không lộ cấu trúc database ra ngoài mới là việc phân biệt API chất lượng. Câu "một request đi qua Spring MVC thế nào" cũng là câu phỏng vấn kinh điển, vì nó cho thấy bạn hiểu chỗ nào có thể chen vào xử lý.

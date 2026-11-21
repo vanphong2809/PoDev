@@ -10,7 +10,7 @@ readTimeMin: 19
 tags: [spring-boot, starter, application-yml, profile, configuration-properties, embedded-server]
 updatedAt: 2026-11-12
 relatedQuestions: [q-spring-06, q-spring-07]
-relatedArticles: [spring-ioc-di, spring-mvc-rest-basics, spring-boot-autoconfiguration]
+relatedArticles: [spring-ioc-di, spring-mvc-rest-basics, spring-boot-autoconfiguration, spring-boot-logging]
 ---
 
 Spring Framework cho bạn IoC, MVC, transaction, nhưng trước Spring Boot, một project mới mất cả ngày để chọn phiên bản thư viện, viết cấu hình XML và cài server. Spring Boot biến việc đó thành vài dòng: thêm starter, viết `application.yml`, chạy `java -jar`. Hiểu Boot làm gì bên dưới giúp bạn cấu hình đúng cho từng môi trường và không bị bất ngờ khi một giá trị cấu hình "không ăn".

@@ -10,7 +10,7 @@ readTimeMin: 25
 tags: [spring-boot, production, startup, cds, hikaricp, connection-pool, actuator, micrometer]
 updatedAt: 2026-11-12
 relatedQuestions: [q-spring-27, q-spring-28, q-spring-29, q-spring-30]
-relatedArticles: [spring-transactional, spring-concurrency-models, database-connections-and-pooling]
+relatedArticles: [spring-transactional, spring-concurrency-models, database-connections-and-pooling, spring-boot-logging, spring-batch, spring-boot-3-migration]
 ---
 
 Một service Spring Boot chạy tốt trên máy lập trình viên có thể gặp ba loại sự cố rất khác khi lên production: khởi động quá chậm nên bị Kubernetes giết trước khi kịp sẵn sàng, request treo hàng loạt vì cạn connection database dù database vẫn khoẻ, và không đủ dữ liệu để biết chuyện gì đang xảy ra. Bài này là runbook cho cả ba, ở mức Senior+ được kỳ vọng: đo trước, hiểu cơ chế, rồi mới chỉnh.

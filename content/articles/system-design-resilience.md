@@ -10,7 +10,7 @@ readTimeMin: 27
 tags: [resilience, retry, backoff, jitter, circuit-breaker, bulkhead, fallback, resilience4j]
 updatedAt: 2026-11-13
 relatedQuestions: [q-system-design-19, q-system-design-20, q-system-design-21]
-relatedArticles: [system-design-communication, system-design-idempotency, distributed-rate-limiter, system-design-observability]
+relatedArticles: [system-design-communication, system-design-idempotency, distributed-rate-limiter, system-design-observability, spring-rest-client, spring-cloud-microservices]
 ---
 
 Timeout ngăn một lời gọi chờ mãi (bài [Giao tiếp giữa các service](system-design-communication)), nhưng chưa trả lời câu hỏi tiếp theo: hết thời gian rồi thì làm gì. Thử lại có thể cứu một lỗi thoáng qua, cũng có thể nhân tải lên gấp nhiều lần và dìm chết một service vừa kịp hồi phục. Bài này đi qua bốn công cụ giữ hệ thống sống khi phụ thuộc gặp sự cố, cách chúng phối hợp, và những con số cấu hình cụ thể.

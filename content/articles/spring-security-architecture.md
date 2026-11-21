@@ -10,7 +10,7 @@ readTimeMin: 25
 tags: [spring-security, filter-chain, authentication-manager, security-context, method-security, preauthorize]
 updatedAt: 2026-11-13
 relatedQuestions: [q-security-17, q-security-18, q-security-19]
-relatedArticles: [jwt-token-auth, session-authentication, authorization-models, web-security-xss-csrf-cors, oauth2-pkce]
+relatedArticles: [jwt-token-auth, session-authentication, authorization-models, web-security-xss-csrf-cors, oauth2-pkce, spring-boot-3-migration]
 ---
 
 Spring Security thường được dùng bằng cách chép một `SecurityFilterChain` từ đâu đó rồi sửa tới khi chạy. Cách đó ổn cho tới ngày có câu hỏi không trả lời được: vì sao request không có token trả 401 còn token thiếu quyền trả 403, vì sao `@PreAuthorize` không chạy khi gọi từ method khác trong cùng class, vì sao filter tự viết chạy hai lần. Tất cả đều có câu trả lời rõ ràng khi hiểu Spring Security là một chuỗi filter Servlet với vài thành phần cộng tác. Bài này đi qua chuỗi đó với Spring Security 6 và Spring Boot 3.

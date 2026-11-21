@@ -10,7 +10,7 @@ readTimeMin: 20
 tags: [jpa, hibernate, spring-data-jpa, persistence-context, dirty-checking, entity-state]
 updatedAt: 2026-11-12
 relatedQuestions: [q-spring-10, q-spring-11]
-relatedArticles: [spring-transactional, spring-data-jpa-performance, spring-boot-testing]
+relatedArticles: [spring-transactional, spring-data-jpa-performance, spring-boot-testing, spring-data-jpa-relationships, spring-data-jpa-queries]
 ---
 
 Spring Data JPA cho phép đọc ghi database mà gần như không viết SQL: khai báo một interface repository là có `save`, `findById`, phân trang. Sự tiện lợi đó đi kèm những hành vi bất ngờ: dữ liệu được ghi xuống dù không gọi `save()`, một lần `save()` lại sinh thêm câu `SELECT`, hai object đại diện cùng một dòng nhưng `==` khác nhau. Tất cả đều quy về một khái niệm: **persistence context**.

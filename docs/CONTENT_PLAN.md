@@ -415,7 +415,7 @@ Câu q-java-01 → 06 giữ nguyên id (không đánh số lại để không l�
 
 ## 16. Chi tiết chủ đề Spring (đã duyệt và viết xong 2026-11-12)
 
-> **Hiện trạng:** 12 bài và 30 câu hỏi đã có trong `content/`; chủ đề `spring` đã thêm vào backend, web, mobile, validator và SPEC. Một số bài ngắn hơn mức tối thiểu khuyến nghị: `spring-boot-autoconfiguration` (~2.340 từ, intermediate), ba bài advanced (~3.230–3.340 từ, khuyến nghị từ 3.500), `spring-boot-production` (~3.900 từ, expert, khuyến nghị từ 4.000).
+> **Hiện trạng:** 22 bài và 50 câu hỏi đã có trong `content/` (12 bài, 30 câu đợt đầu; thêm 10 bài, 20 câu ngày 2026-11-22, xem mục 16.4); chủ đề `spring` đã thêm vào backend, web, mobile, validator và SPEC. Một số bài ngắn hơn mức tối thiểu khuyến nghị: `spring-boot-autoconfiguration` (~2.340 từ, intermediate), ba bài advanced (~3.230–3.340 từ, khuyến nghị từ 3.500), `spring-boot-production` (~3.900 từ, expert, khuyến nghị từ 4.000).
 
 ### 16.0 Việc kỹ thuật trước khi viết
 
@@ -524,6 +524,25 @@ So với kế hoạch ban đầu (7 bài): tách IoC thành 1.1 + 1.2, thêm 3 b
 ### 16.3 Trùng lặp với chủ đề khác
 
 - `q-database-03` (N+1 trong JPA) và `q-design-pattern-03` (Spring AOP proxy, `@Transactional` không chạy) trùng một phần với q-spring-13 và bài 3.2. Đề xuất: giữ nguyên id (để không mất tiến độ học), khi tới lượt chủ đề Database và Design Pattern sẽ chỉnh hai câu đó tập trung vào góc nhìn riêng (SQL/index cho N+1; mẫu Proxy nói chung) và trỏ sang bài Spring.
+
+### 16.4 Đợt mở rộng 2026-11-22: 10 bài, 20 câu
+
+Yêu cầu: 2 bài cơ bản, 3 trung cấp, 3 nâng cao, 2 chuyên gia, không trùng bài đang có (kể cả bài Spring nằm ở chủ đề khác: Spring Security, Spring Kafka, Spring Data Redis, Modulith, Observer/sự kiện Spring, Flyway, `@Version`, `@ConfigurationProperties`, starter nội bộ, `@Scheduled`/ShedLock). Hạn mức câu hỏi Spring tăng lên 50 = 12 / 16 / 14 / 8 (validator và SPEC đã cập nhật).
+
+| # | slug | Nội dung | level | Nên đọc trước | Câu hỏi |
+|---|---|---|---|---|---|
+| 1.5 | `spring-boot-logging` | SLF4J, Logback, log level theo package và nhóm, đổi level qua `/actuator/loggers`, MDC và requestId, log JSON (Boot 3.4+) | basic | 1.3 | 31, 32 |
+| 1.6 | `spring-rest-client` | `RestTemplate`/`WebClient`/`RestClient`, HTTP interface, connect/read timeout, xử lý 4xx/5xx, retry và idempotency, test client | basic | 1.4 | 33, 34 |
+| 2.5 | `spring-data-jpa-relationships` | Owning side, `mappedBy`, method giữ hai phía đồng bộ, cascade và orphanRemoval, `@ManyToMany` với `Set`, `@OneToOne` + `@MapsId` | intermediate | 2.1 | 35, 36 |
+| 2.6 | `spring-data-jpa-queries` | Derived query, `@Query` JPQL, DTO, native query, Specification cho tìm kiếm động, phân trang, `@Modifying`, SQL injection | intermediate | 2.1, 2.5 | 37, 38 |
+| 2.7 | `spring-realtime-sse-websocket` | Polling, SSE (`SseEmitter`), WebSocket + STOMP, heartbeat, proxy, fan-out nhiều instance qua Redis/broker relay | intermediate | 1.4 | 39, 40 |
+| 3.4 | `spring-application-context-internals` | `refresh()`, BeanDefinition, BFPP và BPP, chỗ tạo proxy, bean bị tạo sớm, cache ba tầng và phụ thuộc vòng, chẩn đoán khởi động | advanced | 1.1, 1.2, 2.2, 2.3 | 41, 42 |
+| 3.5 | `spring-batch` | Chunk và transaction, JobRepository, restart, skip/retry, writer idempotent, partitioning, vận hành job | advanced | 3.1, 3.2 | 43, 44 |
+| 3.6 | `spring-cloud-microservices` | Config Server và refresh, Eureka và độ trễ registry, `@LoadBalanced`, Spring Cloud Gateway, so sánh với Kubernetes | advanced | 1.6, 2.3 | 45, 46 |
+| 4.2 | `spring-multi-tenancy` | Database/schema/bảng chung, tenant context, `@TenantId`, `MultiTenantConnectionProvider`, RLS PostgreSQL, async/cache/job, test cách ly | expert | 2.6, 3.1, 3.3 | 47, 48 |
+| 4.3 | `spring-boot-3-migration` | Nâng Boot 2.7 lên 3.x: Java 17, Jakarta, Security 6, Hibernate 6, thay đổi im lặng, OpenRewrite, rollout 40 service | expert | 2.3, 4.1 | 49, 50 |
+
+Câu hỏi: q-spring-31 → q-spring-50 (4 basic, 6 intermediate, 6 advanced, 4 expert), mỗi câu trỏ về đúng bài ở bảng trên; ⭐ cho 33, 35, 37, 39, 41, 43, 45, 47, 49.
 
 ---
 

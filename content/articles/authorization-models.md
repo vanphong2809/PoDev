@@ -10,7 +10,7 @@ readTimeMin: 25
 tags: [authorization, rbac, abac, rebac, idor, multi-tenant, row-level-security, spring-security]
 updatedAt: 2026-11-13
 relatedQuestions: [q-security-21, q-security-22]
-relatedArticles: [security-fundamentals, spring-security-architecture, owasp-injection-ssrf]
+relatedArticles: [security-fundamentals, spring-security-architecture, owasp-injection-ssrf, spring-multi-tenancy]
 ---
 
 Xác thực trả lời "bạn là ai" và thường được làm một lần cho cả ứng dụng. Phân quyền trả lời "bạn được làm gì với cái này", và phải được trả lời ở mỗi endpoint, với mỗi đối tượng. Không ngạc nhiên khi lỗi phân quyền, đặc biệt là IDOR (đổi id trong URL để đọc dữ liệu người khác), đứng đầu danh sách OWASP API Security nhiều năm liền. Bài này đi qua các mô hình phân quyền, cách chọn, và cách cài đặt để lỗi khó xảy ra ngay từ cấu trúc code.
