@@ -298,7 +298,7 @@ public class AdminService {
         if (me.roleEnum() != Role.SUPER_ADMIN) throw ApiException.forbidden("Chỉ Super Admin được chỉnh cấu hình AI");
         SettingsService.AiSettings before = settings.ai();
         settings.updateAi(enabled, dailyLimit, me.getId());
-        audit.log(me, AuditService.UPDATE_AI_SETTINGS, null, "Ôn tập với AI: " + onOff(before.enabled()) + " → " + onOff(enabled)
+        audit.log(me, AuditService.UPDATE_AI_SETTINGS, null, "Luyện tự luận với AI: " + onOff(before.enabled()) + " → " + onOff(enabled)
             + ", hạn mức/ngày: " + before.dailyLimit() + " → " + dailyLimit);
         return aiSettings(actorId);
     }

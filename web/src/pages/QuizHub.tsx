@@ -14,7 +14,7 @@ export default function QuizHub() {
 
   return (
     <>
-      <PageHeader title="Trắc nghiệm" subtitle="Chọn 1 hoặc nhiều đáp án đúng, chấm ngay và có giải thích sau mỗi câu." />
+      <PageHeader title="Trắc nghiệm theo chủ đề" subtitle="Chọn 1 hoặc nhiều đáp án đúng, chấm ngay và có giải thích sau mỗi câu." />
 
       {topics.isLoading && <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-28 w-full" />)}</div>}
 

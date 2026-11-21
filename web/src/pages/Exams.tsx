@@ -35,7 +35,7 @@ export default function Exams() {
 
   return (
     <div className="flex w-full flex-col gap-6">
-      <PageHeader className="" title="Bài thi trắc nghiệm" subtitle={exams.data ? `${exams.data.length} đề tổng hợp nhiều chủ đề, mỗi đề 50 câu.` : 'Đề tổng hợp nhiều chủ đề, mỗi đề 50 câu.'} />
+      <PageHeader className="" title="Đề thi tổng hợp" subtitle={exams.data ? `${exams.data.length} đề tổng hợp nhiều chủ đề, mỗi đề 50 câu.` : 'Đề tổng hợp nhiều chủ đề, mỗi đề 50 câu.'} />
       <div className="rounded-lg border border-brand-200 bg-brand-50 px-5 py-4 text-body text-default-font">
         <div className="mb-1 text-body-bold text-brand-700">Thể lệ</div>
         <ul className="list-disc space-y-1 pl-5">

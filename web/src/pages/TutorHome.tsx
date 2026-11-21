@@ -33,7 +33,7 @@ export default function TutorHome() {
 
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-6">
-      <PageHeader title="Ôn tập với AI" subtitle="AI hỏi ngẫu nhiên câu tự luận ở mọi chủ đề, chấm câu trả lời và gợi ý khi bạn chưa trả lời được." />
+      <PageHeader title="Luyện tự luận với AI" subtitle="AI hỏi ngẫu nhiên câu tự luận ở mọi chủ đề, chấm câu trả lời và gợi ý khi bạn chưa trả lời được." />
 
       <Card className="flex flex-col gap-4 p-5">
         <ul className="list-disc space-y-1 pl-5 text-body text-default-font">

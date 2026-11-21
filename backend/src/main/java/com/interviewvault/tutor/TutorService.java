@@ -318,7 +318,7 @@ public class TutorService {
 
     private void requireEnabled() {
         if (!settings.ai().enabled()) {
-            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "Tính năng Ôn tập với AI đang tạm tắt. Vui lòng quay lại sau.");
+            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "Tính năng Luyện tự luận với AI đang tạm tắt. Vui lòng quay lại sau.");
         }
     }
 

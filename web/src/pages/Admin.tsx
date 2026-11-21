@@ -84,7 +84,7 @@ export default function Admin() {
   return (
     <div className="flex w-full flex-col gap-6">
       <div className="flex w-full flex-col gap-4">
-        <PageHeader className="mb-0" title="Quản trị" subtitle="Theo dõi hệ thống, quản lý tài khoản và cấu hình tính năng AI."
+        <PageHeader className="mb-0" title="Quản trị hệ thống" subtitle="Theo dõi hệ thống, quản lý tài khoản và cấu hình tính năng AI."
           actions={
             <div className="flex items-center gap-2 rounded-md border border-neutral-border bg-subtle-background px-3 py-1.5">
               <span className="text-caption text-subtext-color">Vai trò của bạn</span>
@@ -166,7 +166,7 @@ function Overview() {
                 <Stat label="Lượt AI hôm nay" value={num(s.aiCallsToday)}
                   hint={`${num(s.aiCalls7d)} lượt trong 7 ngày · ${num(s.aiTokensToday)} token`} />
                 <Stat label="Buổi ôn với AI hôm nay" value={num(s.tutorSessionsToday)}
-                  hint={ai.data ? (ai.data.enabled ? 'Ôn tập với AI đang bật' : 'Ôn tập với AI đang tạm tắt') : undefined} />
+                  hint={ai.data ? (ai.data.enabled ? 'Luyện tự luận với AI đang bật' : 'Luyện tự luận với AI đang tạm tắt') : undefined} />
                 <Stat label="Bài thi đã nộp (7 ngày)" value={num(s.examsSubmitted7d)}
                   hint={content.data ? `Trên ${num(content.data.exams)} đề hiện có` : undefined} />
                 <Stat label="Báo cáo câu hỏi AI chờ xử lý" value={num(s.openReports)} tone={s.openReports > 0 ? 'warning' : undefined}
@@ -220,7 +220,7 @@ function Overview() {
 
         <section className={cx(CARD, 'flex w-96 flex-none flex-col gap-4 px-6 py-5 mobile:w-full mobile:px-4')} aria-labelledby="adm-ai">
           <div className="flex w-full items-center justify-between gap-4">
-            <h2 id="adm-ai" className="text-subheader text-default-font">Ôn tập với AI</h2>
+            <h2 id="adm-ai" className="text-subheader text-default-font">Luyện tự luận với AI</h2>
             {ai.data && (ai.data.enabled ? <Pill tone="success">Đang bật</Pill> : <Pill tone="neutral">Đang tắt</Pill>)}
           </div>
           <Async q={ai} rows={1}>
@@ -543,7 +543,7 @@ function AiSettings() {
           <div className="flex w-full items-start gap-6 mobile:flex-col">
             <section className={cx(CARD, 'flex min-w-0 flex-1 flex-col overflow-hidden mobile:w-full')} aria-labelledby="ai-form">
               <div className="flex flex-col gap-1 border-b border-neutral-border px-6 py-5 mobile:px-4">
-                <h2 id="ai-form" className="text-subheader text-default-font">Ôn tập với AI</h2>
+                <h2 id="ai-form" className="text-subheader text-default-font">Luyện tự luận với AI</h2>
                 <span className="text-caption text-subtext-color">Thay đổi có hiệu lực ngay, không cần khởi động lại.</span>
               </div>
               <div className="flex items-center justify-between gap-6 border-b border-neutral-border px-6 py-5 mobile:px-4">

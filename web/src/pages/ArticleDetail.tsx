@@ -101,7 +101,7 @@ export default function ArticleDetail() {
 
   return (
     <>
-      <div className="fixed inset-x-0 top-0 z-30 h-0.5 md:left-60" aria-hidden>
+      <div className="fixed inset-x-0 top-0 z-30 h-0.5 md:left-64" aria-hidden>
         <div className="h-full bg-brand-600 transition-[width] duration-100" style={{ width: `${progress * 100}%` }} />
       </div>
 

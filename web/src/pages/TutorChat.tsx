@@ -77,7 +77,7 @@ export default function TutorChat() {
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-4">
       <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-heading-2 text-default-font">Ôn tập với AI</h1>
+        <h1 className="text-heading-2 text-default-font">Luyện tự luận với AI</h1>
         <span className="text-body text-subtext-color">
           {ended ? `${s.questionCount} câu đã làm` : s.questions.length > 0 ? `Câu ${s.questions.length}` : 'Chưa có câu hỏi'} · Đạt {s.passedCount}/{s.questionCount}
         </span>
