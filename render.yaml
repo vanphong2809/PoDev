@@ -69,6 +69,10 @@ services:
       # Đổi về "false" nếu chỉ mở web qua HTTP.
       - key: REFRESH_COOKIE_SECURE
         value: "true"
+      # Origin trình duyệt dùng để mở web. Thiếu biến này, mọi POST (đăng nhập, đăng ký)
+      # bị Spring trả 403 vì CORS. Nhiều địa chỉ thì ngăn cách bằng dấu phẩy.
+      - key: CORS_ORIGINS
+        value: "https://porender-server.tail7c6a6a.ts.net:8443"
       - key: JAVA_OPTS
         value: "-XX:MaxRAMPercentage=75"
 
