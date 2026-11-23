@@ -137,6 +137,8 @@ public class RoleService {
         Set<Permission> initial = EnumSet.noneOf(Permission.class);
         if (copyFrom != null && !copyFrom.isBlank()) {
             if (!exists(copyFrom)) throw ApiException.badRequest("Vai trò để chép quyền không tồn tại");
+            // Không chép "toàn quyền" của Super Admin sang vai trò khác: hệ thống chỉ có một Super Admin.
+            if (RolePermissions.SUPER_ADMIN.equals(copyFrom)) throw ApiException.badRequest("Không chép được quyền của Super Admin");
             initial = rolePerms.of(copyFrom);
             if (!RolePermissions.SUPER_ADMIN.equals(me.getRole())) initial.retainAll(rolePerms.of(me.getRole()));
         }

@@ -47,13 +47,26 @@ class AdminPolicyTest {
 
     @Test
     void assigningRolesCannotEscalate() {
-        assertThat(AdminPolicy.canAssignRole(SA, all, SA, all)).isTrue();
+        assertThat(AdminPolicy.canAssignRole(SA, all, ADMIN, admin)).isTrue();
         assertThat(AdminPolicy.canAssignRole(SA, all, "GUEST", Set.of())).isFalse();
         Set<Permission> roleAssigner = EnumSet.of(ADMIN_USERS_ROLE, ADMIN_USERS_LOCK);
         assertThat(AdminPolicy.canAssignRole(ADMIN, roleAssigner, DEV, dev)).isTrue();
         assertThat(AdminPolicy.canAssignRole(ADMIN, roleAssigner, ADMIN, admin)).isTrue();
         assertThat(AdminPolicy.canAssignRole(ADMIN, roleAssigner, SA, all)).isFalse();
         assertThat(AdminPolicy.canAssignRole(ADMIN, roleAssigner, "ROLE_MANAGER", EnumSet.of(ADMIN_ROLES_MANAGE))).isFalse();
+    }
+
+    @Test
+    void onlyOneSuperAdminEver() {
+        // Không ai gán được vai trò Super Admin, kể cả chính Super Admin
+        assertThat(AdminPolicy.canAssignRole(SA, all, SA, all)).isFalse();
+        assertThat(AdminPolicy.canAssignRole(ADMIN, all, SA, all)).isFalse();
+        // và vai trò của Super Admin không đổi được
+        assertThat(AdminPolicy.canChangeRoleOf(SA)).isFalse();
+        assertThat(AdminPolicy.canChangeRoleOf(DEV)).isTrue();
+        // người khác không thao tác được với Super Admin; Super Admin không tự thao tác với mình
+        assertThat(AdminPolicy.canManageAccount(ADMIN, all, me, SA, all, other)).isFalse();
+        assertThat(AdminPolicy.canManageAccount(SA, all, me, SA, all, me)).isFalse();
     }
 
     @Test

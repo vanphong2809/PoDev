@@ -10,7 +10,8 @@ import java.util.UUID;
  * người dùng được làm việc gì; lớp này quyết định được làm việc đó với tài khoản nào:
  * <ul>
  *   <li>Không ai tự khoá, tự đổi vai trò của chính mình.</li>
- *   <li>Chỉ Super Admin thao tác được với Super Admin khác và gán vai trò Super Admin.</li>
+ *   <li>Hệ thống chỉ có <b>một</b> Super Admin (tài khoản ADMIN_EMAIL): không ai gán được vai trò Super Admin,
+ *       và vai trò của Super Admin không đổi được. Database chặn thêm bằng unique index (V9).</li>
  *   <li>Người khác chỉ thao tác được với tài khoản (hoặc gán vai trò) không có quyền nhạy cảm nào mà mình không có,
  *       để không ai dùng quyền thấp hơn tác động lên người quyền cao hơn.</li>
  *   <li>Không được hạ quyền hoặc khoá Super Admin cuối cùng còn hoạt động.</li>
@@ -28,12 +29,19 @@ public final class AdminPolicy {
         return coversSensitive(actorPerms, targetPerms);
     }
 
-    /** Có được gán vai trò {@code newRole} (có các quyền {@code newRolePerms}) cho người khác không. */
+    /**
+     * Có được gán vai trò {@code newRole} (có các quyền {@code newRolePerms}) cho người khác không.
+     * Không ai gán được Super Admin (kể cả Super Admin) và Khách.
+     */
     public static boolean canAssignRole(String actorRole, Set<Permission> actorPerms, String newRole, Set<Permission> newRolePerms) {
-        if (RolePermissions.GUEST.equals(newRole)) return false;
+        if (RolePermissions.GUEST.equals(newRole) || isSuperAdmin(newRole)) return false;
         if (isSuperAdmin(actorRole)) return true;
-        if (isSuperAdmin(newRole)) return false;
         return coversSensitive(actorPerms, newRolePerms);
+    }
+
+    /** Vai trò của người đang là Super Admin không đổi được: hệ thống luôn giữ đúng một Super Admin. */
+    public static boolean canChangeRoleOf(String targetRole) {
+        return !isSuperAdmin(targetRole);
     }
 
     /**

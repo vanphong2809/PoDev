@@ -19,7 +19,7 @@ Vai trò "vào được" một nhóm (mục menu hiện, route vào được) kh
 
 | Vai trò | Là ai | Sửa được không |
 |---|---|---|
-| **Super Admin** | Quản trị cao nhất; email `ADMIN_EMAIL` nhận vai trò này khi đăng ký | Luôn đủ quyền, không sửa |
+| **Super Admin** | Quản trị cao nhất. **Chỉ có đúng một**: tài khoản đăng ký bằng email `ADMIN_EMAIL` khi hệ thống chưa có Super Admin | Luôn đủ quyền, không sửa |
 | **Admin** | Quản trị nội dung và người học | Sửa quyền được, không đổi tên/xoá |
 | **Developer** | Người học tự đăng ký (mặc định) | Sửa quyền được, không đổi tên/xoá |
 | **Khách** | Người chưa đăng nhập | Chỉ bật/tắt được chức năng dành cho khách (đọc bài, trắc nghiệm) |
@@ -30,12 +30,13 @@ Quyền mặc định của từng vai trò: xem bảng trong [PERMISSION_MATRIX
 ## Quy tắc an toàn (có test)
 
 - Super Admin luôn đủ quyền; cột Super Admin trên ma trận bị khoá.
+- **Chỉ một Super Admin:** không ai (kể cả Super Admin) gán được vai trò Super Admin; vai trò của Super Admin không đổi được; đăng ký bằng `ADMIN_EMAIL` chỉ nhận Super Admin khi chưa có Super Admin nào; không chép được quyền của Super Admin sang vai trò mới. Database chặn thêm bằng unique index (`V9__single_super_admin.sql`). Lúc khởi động, log cảnh báo nếu Super Admin không khớp `ADMIN_EMAIL`.
 - Khách chỉ nhận được chức năng `guestAllowed`; mọi chức năng khác cần đăng nhập.
 - Người không phải Super Admin chỉ cấp/thu được chức năng mà chính mình có, và không tự bỏ quyền quản lý phân quyền khỏi vai trò của mình.
 - Sửa ma trận kèm `version` của vai trò: người khác đã sửa trước → 409, phải tải lại.
 - **Ai được thao tác với ai** (`admin/AdminPolicy.java`):
   - Không ai tự khoá, tự đổi vai trò của chính mình.
-  - Chỉ Super Admin thao tác được với Super Admin khác và gán vai trò Super Admin.
+  - Không ai thao tác được với tài khoản Super Admin (khoá, đặt lại lượt AI, đổi vai trò), kể cả chính Super Admin.
   - Người khác chỉ thao tác được với tài khoản (và chỉ gán vai trò) **không có chức năng nhạy cảm nào mà mình không có**. Chức năng nhạy cảm: khoá tài khoản, gán vai trò, sửa cài đặt AI, sửa phân quyền.
   - Không được hạ quyền hoặc khoá Super Admin cuối cùng còn hoạt động.
 - Đổi vai trò, khoá tài khoản, sửa ma trận đều có hiệu lực trong vòng 30 giây: quyền mỗi request đọc từ database (cache 30 giây, xoá ngay khi sửa). Đổi vai trò/khoá còn thu hồi mọi phiên refresh của người đó.

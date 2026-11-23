@@ -168,8 +168,13 @@ public class AdminService {
         String newRole = roleCode.strip();
         String newName = roles.name(newRole).orElseThrow(() -> ApiException.badRequest("Vai trò không tồn tại"));
         requireManage(me, target);
+        if (!AdminPolicy.canChangeRoleOf(target.getRole())) {
+            throw ApiException.forbidden("Không đổi được vai trò của Super Admin: hệ thống chỉ có một Super Admin");
+        }
         if (!AdminPolicy.canAssignRole(me.getRole(), rolePerms.of(me.getRole()), newRole, rolePerms.of(newRole))) {
-            throw ApiException.forbidden(RolePermissions.GUEST.equals(newRole) ? "Không gán được vai trò Khách cho tài khoản"
+            throw ApiException.forbidden(RolePermissions.SUPER_ADMIN.equals(newRole)
+                ? "Hệ thống chỉ có một Super Admin, không gán thêm được"
+                : RolePermissions.GUEST.equals(newRole) ? "Không gán được vai trò Khách cho tài khoản"
                 : "Bạn không thể gán vai trò có quyền nhạy cảm mà chính bạn không có");
         }
         String old = target.getRole();
@@ -343,7 +348,7 @@ public class AdminService {
         return new UserRow(u.getId(), u.getEmail(), u.getDisplayName(), u.getRole(),
             roles.name(u.getRole()).orElse(u.getRole()), u.isLocked(), u.getLockedReason(),
             u.getLockedAt(), u.getCreatedAt(), u.getLastLoginAt(), aiUsed, manage,
-            manage && rolePerms.has(me.getRole(), Permission.ADMIN_USERS_ROLE));
+            manage && rolePerms.has(me.getRole(), Permission.ADMIN_USERS_ROLE) && AdminPolicy.canChangeRoleOf(u.getRole()));
     }
 
     /** Lượt AI đã dùng hôm nay (giờ Việt Nam), tính từ lần đặt lại hạn mức nếu có. */

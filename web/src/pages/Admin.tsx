@@ -282,7 +282,9 @@ const COL = { role: 'w-28 flex-none', status: 'w-28 flex-none', login: 'w-36 fle
 function Users() {
   const { user, can } = useAuth();
   const roles = useRoles();
-  const assignable = (roles.data ?? []).filter((r) => r.code !== 'GUEST');
+  const listed = (roles.data ?? []).filter((r) => r.code !== 'GUEST');
+  // Hệ thống chỉ có một Super Admin: không gán được vai trò này cho ai.
+  const assignable = listed.filter((r) => r.code !== 'SUPER_ADMIN');
   const [q, setQ] = useState('');
   const [role, setRole] = useState('');
   const [locked, setLocked] = useState(false);
@@ -302,7 +304,7 @@ function Users() {
             aria-label="Tìm người dùng" className={cx(INPUT, 'w-80 mobile:w-full')} />
           <div className="flex flex-wrap items-center gap-2">
             <FilterChip active={role === ''} onClick={() => reset(() => setRole(''))}>Mọi vai trò</FilterChip>
-            {assignable.map((r) => <FilterChip key={r.code} active={role === r.code} onClick={() => reset(() => setRole(r.code))}>{r.name}</FilterChip>)}
+            {listed.map((r) => <FilterChip key={r.code} active={role === r.code} onClick={() => reset(() => setRole(r.code))}>{r.name}</FilterChip>)}
           </div>
           <span aria-hidden className="h-6 w-px flex-none bg-neutral-border mobile:hidden" />
           <FilterChip active={locked} onClick={() => reset(() => setLocked(!locked))}>Đang bị khoá</FilterChip>

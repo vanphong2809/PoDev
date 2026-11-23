@@ -165,8 +165,10 @@ public class AuthService {
 
     private String roleFor(String email) {
         String admin = props.auth().bootstrapAdminEmail();
-        // Email cấu hình ADMIN_EMAIL nhận Super Admin; mọi người tự đăng ký khác là Developer.
-        return admin != null && !admin.isBlank() && admin.strip().equalsIgnoreCase(email) ? RolePermissions.SUPER_ADMIN : RolePermissions.DEVELOPER;
+        // Email cấu hình ADMIN_EMAIL nhận Super Admin, nhưng chỉ khi hệ thống chưa có Super Admin nào: luôn đúng một
+        // Super Admin (đổi ADMIN_EMAIL sau này không tạo thêm Super Admin). Mọi người tự đăng ký khác là Developer.
+        boolean isAdminEmail = admin != null && !admin.isBlank() && admin.strip().equalsIgnoreCase(email);
+        return isAdminEmail && users.countByRole(RolePermissions.SUPER_ADMIN) == 0 ? RolePermissions.SUPER_ADMIN : RolePermissions.DEVELOPER;
     }
 
     private static ApiException lockedAccount() {

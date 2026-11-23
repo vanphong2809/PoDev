@@ -325,7 +325,7 @@ function CreateRoleDialog({ roles, onClose, onCreated }: { roles: RoleInfo[]; on
   const [description, setDescription] = useState('');
   const [copyFrom, setCopyFrom] = useState('DEVELOPER');
   const create = useMutation({ mutationFn: () => api.adminCreateRole(name.trim(), description.trim(), copyFrom || null), onSuccess: onCreated });
-  const sources = roles.filter((r) => r.code !== GUEST);
+  const sources = roles.filter((r) => r.code !== GUEST && r.code !== SA);
   return (
     <Dialog label="Thêm vai trò" onClose={onClose}>
       <DialogHead title="Thêm vai trò" text="Vai trò mới xuất hiện thành một cột trong ma trận. Sau khi tạo, gán người dùng ở tab Người dùng." />
