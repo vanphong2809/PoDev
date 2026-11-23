@@ -91,9 +91,11 @@ services:
       cpu: 0.25
       healthTimeoutSeconds: 60
     envVars:
-      # Internal address của service api, dạng http://pr-svc-<service-id>:10000
+      # Internal address của service api (http://pr-svc-<service-id>:10000). Ghi thẳng giá trị:
+      # với sync: false, mỗi lần đồng bộ Blueprint lại áp giá trị nhập lúc apply (http://pending)
+      # và web trả 502. Địa chỉ giữ nguyên qua các lần deploy; xoá và tạo lại api thì phải sửa.
       - key: API_UPSTREAM
-        sync: false
+        value: "http://pr-svc-da5c0828-4ab3-4d56-9e19-779c4489d446:10000"
 
 databases:
   - name: interviewvault-db
