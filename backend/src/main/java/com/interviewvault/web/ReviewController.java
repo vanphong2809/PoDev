@@ -10,6 +10,7 @@ import com.interviewvault.web.dto.ReviewDtos.StartSessionRequest;
 import jakarta.validation.Valid;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -28,6 +29,7 @@ public class ReviewController {
         this.reviews = reviews;
     }
 
+    @PreAuthorize("@perm.has('review.run')")
     @GetMapping("/queue")
     public ReviewQueue queue(
             @RequestParam(required = false) String topic,
@@ -38,17 +40,20 @@ public class ReviewController {
     }
 
     /** Bắt đầu hoặc tiếp tục phiên ôn tập (flashcard). */
+    @PreAuthorize("@perm.has('review.run')")
     @PostMapping("/sessions")
     public ReviewSessionView startSession(@RequestBody(required = false) StartSessionRequest req,
                                           @AuthenticationPrincipal Jwt jwt) {
         return reviews.startSession(CurrentUser.id(jwt), req == null ? null : req.topic());
     }
 
+    @PreAuthorize("@perm.has('review.run')")
     @GetMapping("/{questionId}/preview")
     public GradePreview preview(@PathVariable String questionId, @AuthenticationPrincipal Jwt jwt) {
         return reviews.preview(CurrentUser.id(jwt), questionId);
     }
 
+    @PreAuthorize("@perm.has('review.run')")
     @PostMapping("/{questionId}")
     public GradeResult grade(@PathVariable String questionId, @Valid @RequestBody GradeRequest req,
                              @AuthenticationPrincipal Jwt jwt) {

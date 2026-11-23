@@ -4,7 +4,7 @@ import com.interviewvault.common.ApiException;
 import com.interviewvault.config.AppProperties;
 import com.interviewvault.domain.AppUser;
 import com.interviewvault.domain.RefreshToken;
-import com.interviewvault.domain.Role;
+import com.interviewvault.security.RolePermissions;
 import com.interviewvault.repo.RefreshTokenRepository;
 import com.interviewvault.repo.UserRepository;
 import com.interviewvault.web.dto.AuthDtos.LoginRequest;
@@ -166,7 +166,7 @@ public class AuthService {
     private String roleFor(String email) {
         String admin = props.auth().bootstrapAdminEmail();
         // Email cấu hình ADMIN_EMAIL nhận Super Admin; mọi người tự đăng ký khác là Developer.
-        return admin != null && !admin.isBlank() && admin.strip().equalsIgnoreCase(email) ? Role.SUPER_ADMIN.name() : Role.DEVELOPER.name();
+        return admin != null && !admin.isBlank() && admin.strip().equalsIgnoreCase(email) ? RolePermissions.SUPER_ADMIN : RolePermissions.DEVELOPER;
     }
 
     private static ApiException lockedAccount() {

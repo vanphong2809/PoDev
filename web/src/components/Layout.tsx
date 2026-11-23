@@ -5,7 +5,7 @@ import { api } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { useDashboard } from '../lib/hooks';
 import { initials } from '../lib/greeting';
-import { isStaff, roleLabel } from '../lib/roles';
+import { P, type GroupCode } from '../lib/permissions';
 import { useTheme } from '../lib/useTheme';
 import { CommandPalette } from './CommandPalette';
 import { StudyTimeTracker } from './StudyTimeTracker';
@@ -45,20 +45,21 @@ function Svg({ d, size = 16, className }: { d: string; size?: number; className?
 
 // ------------------------------------------------------------------ cấu trúc menu (một nguồn cho desktop + mobile)
 
-type Item = { to: string; icon: IconName; label: string; end?: boolean; badge?: 'due' | 'reports' };
+/** `group`: nhóm chức năng trong ma trận phân quyền; mục chỉ hiện khi vai trò có ít nhất một quyền trong nhóm. */
+type Item = { to: string; icon: IconName; label: string; end?: boolean; badge?: 'due' | 'reports'; group?: GroupCode };
 type Group = { label: string; items: Item[] };
 
 const HOME: Item = { to: '/', icon: 'home', label: 'Trang chủ', end: true };
-const ARTICLES: Item = { to: '/articles', icon: 'articles', label: 'Bài viết chuyên sâu' };
-const QUESTIONS: Item = { to: '/questions', icon: 'questions', label: 'Bộ câu hỏi phỏng vấn' };
-const QUIZ: Item = { to: '/quiz', icon: 'quiz', label: 'Trắc nghiệm theo chủ đề' };
-const EXAMS: Item = { to: '/exams', icon: 'exam', label: 'Đề thi tổng hợp' };
-const MOCK: Item = { to: '/mock', icon: 'mock', label: 'Phỏng vấn thử' };
-const TUTOR: Item = { to: '/tutor', icon: 'ai', label: 'Luyện tự luận với AI' };
-const REVIEW: Item = { to: '/review', icon: 'review', label: 'Ôn thẻ đến hạn', badge: 'due' };
-const PROGRESS: Item = { to: '/progress', icon: 'progress', label: 'Tiến độ' };
-const SAVED: Item = { to: '/saved', icon: 'saved', label: 'Đã lưu' };
-const ADMIN: Item = { to: '/admin', icon: 'admin', label: 'Quản trị hệ thống', badge: 'reports' };
+const ARTICLES: Item = { to: '/articles', icon: 'articles', label: 'Bài viết chuyên sâu', group: 'ARTICLES' };
+const QUESTIONS: Item = { to: '/questions', icon: 'questions', label: 'Bộ câu hỏi phỏng vấn', group: 'QUESTIONS' };
+const QUIZ: Item = { to: '/quiz', icon: 'quiz', label: 'Trắc nghiệm theo chủ đề', group: 'QUIZ' };
+const EXAMS: Item = { to: '/exams', icon: 'exam', label: 'Đề thi tổng hợp', group: 'EXAMS' };
+const MOCK: Item = { to: '/mock', icon: 'mock', label: 'Phỏng vấn thử', group: 'MOCK' };
+const TUTOR: Item = { to: '/tutor', icon: 'ai', label: 'Luyện tự luận với AI', group: 'TUTOR' };
+const REVIEW: Item = { to: '/review', icon: 'review', label: 'Ôn thẻ đến hạn', badge: 'due', group: 'REVIEW' };
+const PROGRESS: Item = { to: '/progress', icon: 'progress', label: 'Tiến độ', group: 'PROGRESS' };
+const SAVED: Item = { to: '/saved', icon: 'saved', label: 'Đã lưu', group: 'SAVED' };
+const ADMIN: Item = { to: '/admin', icon: 'admin', label: 'Quản trị hệ thống', badge: 'reports', group: 'ADMIN' };
 const SETTINGS: Item = { to: '/settings', icon: 'settings', label: 'Cài đặt' };
 
 const USER_GROUPS: Group[] = [
@@ -67,6 +68,14 @@ const USER_GROUPS: Group[] = [
   { label: 'Ôn và theo dõi', items: [REVIEW, PROGRESS, SAVED] },
 ];
 const GUEST_GROUPS: Group[] = [{ label: 'Học và luyện tập', items: [ARTICLES, QUIZ] }];
+
+/** Lọc mục menu theo ma trận phân quyền; bỏ nhóm menu không còn mục nào. */
+function useMenuFilter() {
+  const { canGroup } = useAuth();
+  const show = (it: { group?: GroupCode }) => !it.group || canGroup(it.group);
+  const groups = (gs: Group[]) => gs.map((g) => ({ ...g, items: g.items.filter(show) })).filter((g) => g.items.length > 0);
+  return { show, groups };
+}
 
 /** Tiêu đề thanh trên = nhãn menu của trang đang mở. */
 const TITLES: [RegExp, string][] = [
@@ -77,13 +86,12 @@ const TITLES: [RegExp, string][] = [
 ];
 const titleOf = (path: string) => TITLES.find(([re]) => re.test(path))?.[1] ?? '';
 
-/** Số hiện cạnh mục: thẻ đến hạn (mọi người dùng) và báo cáo câu hỏi AI chờ xử lý (chỉ Super Admin/Admin). */
+/** Số hiện cạnh mục: thẻ đến hạn và báo cáo câu hỏi AI chờ xử lý (theo quyền của vai trò). */
 function useBadges(): Record<NonNullable<Item['badge']>, number> {
-  const { user } = useAuth();
-  const staff = isStaff(user?.role);
+  const { user, can } = useAuth();
   const d = useDashboard();
-  const stats = useQuery({ queryKey: ['admin-stats'], queryFn: api.adminStats, enabled: staff, staleTime: 60_000 });
-  return { due: d.data?.dueCount ?? 0, reports: staff ? stats.data?.openReports ?? 0 : 0 };
+  const stats = useQuery({ queryKey: ['admin-stats'], queryFn: api.adminStats, enabled: !!user && can(P.ADMIN_OVERVIEW), staleTime: 60_000 });
+  return { due: d.data?.dueCount ?? 0, reports: can(P.ADMIN_REPORTS_RESOLVE) ? stats.data?.openReports ?? 0 : 0 };
 }
 
 function Badge({ kind, n, small }: { kind: 'due' | 'reports'; n: number; small?: boolean }) {
@@ -135,7 +143,7 @@ function useDismiss(open: boolean, close: () => void, ref: RefObject<HTMLElement
 
 /** Thẻ tài khoản cuối sidebar: bấm mở menu đổi giao diện / đăng xuất (mở lên trên). */
 function AccountButton() {
-  const { user, logout } = useAuth();
+  const { user, logout, roleName } = useAuth();
   const { isDark, setMode } = useTheme();
   const nav = useNavigate();
   const [open, setOpen] = useState(false);
@@ -149,7 +157,7 @@ function AccountButton() {
         <span className="flex h-8 w-8 flex-none items-center justify-center rounded-full bg-brand-100 text-caption-bold text-brand-700">{initials(user.displayName)}</span>
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="truncate text-body-bold text-default-font">{user.displayName}</span>
-          <span className="truncate text-caption text-tertiary-font">{roleLabel(user.role)}</span>
+          <span className="truncate text-caption text-tertiary-font">{roleName}</span>
         </span>
         <Svg d={PATH.chevrons} size={14} className="text-subtext-color" />
       </button>
@@ -191,7 +199,7 @@ function GuestInvite() {
 function Sidebar() {
   const { user } = useAuth();
   const badges = useBadges();
-  const staff = isStaff(user?.role);
+  const menu = useMenuFilter();
   return (
     <aside className="fixed inset-y-0 left-0 z-20 hidden w-64 flex-col justify-between border-r border-neutral-border bg-subtle-background px-3 py-4 md:flex">
       <nav aria-label="Điều hướng chính" className="flex min-h-0 w-full flex-col items-start gap-5 overflow-y-auto">
@@ -203,8 +211,8 @@ function Sidebar() {
           </span>
         </Link>
         <SideItem item={HOME} />
-        {(user ? USER_GROUPS : GUEST_GROUPS).map((g) => <SideGroup key={g.label} group={g} badges={badges} />)}
-        {user && staff && <SideGroup group={{ label: 'Quản trị', items: [ADMIN] }} badges={badges} divided />}
+        {menu.groups(user ? USER_GROUPS : GUEST_GROUPS).map((g) => <SideGroup key={g.label} group={g} badges={badges} />)}
+        {user && menu.show(ADMIN) && <SideGroup group={{ label: 'Quản trị', items: [ADMIN] }} badges={badges} divided />}
         {!user && <GuestInvite />}
       </nav>
       <div className="flex w-full flex-col gap-1 border-t border-neutral-border pt-3">
@@ -255,24 +263,25 @@ function Topbar({ title, onSearch }: { title: string; onSearch: () => void }) {
 
 // ------------------------------------------------------------------- mobile
 
-type Tab = { to: string; icon: IconName; label: string; end?: boolean; badge?: 'due' };
+type Tab = { to: string; icon: IconName; label: string; end?: boolean; badge?: 'due'; group?: GroupCode };
 const TABS_USER: Tab[] = [
-  { to: '/', icon: 'home', label: 'Trang chủ', end: true }, { to: '/articles', icon: 'articles', label: 'Bài viết' },
-  { to: '/questions', icon: 'questions', label: 'Câu hỏi' }, { to: '/review', icon: 'review', label: 'Ôn thẻ', badge: 'due' },
+  { to: '/', icon: 'home', label: 'Trang chủ', end: true }, { to: '/articles', icon: 'articles', label: 'Bài viết', group: 'ARTICLES' },
+  { to: '/questions', icon: 'questions', label: 'Câu hỏi', group: 'QUESTIONS' }, { to: '/review', icon: 'review', label: 'Ôn thẻ', badge: 'due', group: 'REVIEW' },
 ];
 const TABS_GUEST: Tab[] = [
-  { to: '/', icon: 'home', label: 'Trang chủ', end: true }, { to: '/articles', icon: 'articles', label: 'Bài viết' },
-  { to: '/quiz', icon: 'quiz', label: 'Trắc nghiệm' },
+  { to: '/', icon: 'home', label: 'Trang chủ', end: true }, { to: '/articles', icon: 'articles', label: 'Bài viết', group: 'ARTICLES' },
+  { to: '/quiz', icon: 'quiz', label: 'Trắc nghiệm', group: 'QUIZ' },
 ];
 const tabCls = (active: boolean) => cx('relative flex flex-1 flex-col items-center gap-1 py-1.5 text-caption',
   active ? 'font-semibold text-brand-700' : 'text-subtext-color');
 
 /** Ngăn "Thêm": các mục không nằm trên thanh dưới + tài khoản. */
 function MoreSheet({ onClose }: { onClose: () => void }) {
-  const { user, logout } = useAuth();
+  const { user, logout, roleName } = useAuth();
   const { isDark, setMode } = useTheme();
   const d = useDashboard();
   const badges = useBadges();
+  const menu = useMenuFilter();
   const nav = useNavigate();
   const panel = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -283,7 +292,8 @@ function MoreSheet({ onClose }: { onClose: () => void }) {
     return () => { document.removeEventListener('keydown', onKey); document.body.style.overflow = prev; };
   }, [onClose]);
   if (!user) return null;
-  const rest: Item[] = [PROGRESS, SAVED, ...(isStaff(user.role) ? [ADMIN] : []), SETTINGS];
+  const rest: Item[] = [PROGRESS, SAVED, ADMIN, SETTINGS].filter(menu.show);
+  const practice = [QUIZ, EXAMS, MOCK, TUTOR].filter(menu.show);
   return (
     <div className="fixed inset-0 z-40 flex flex-col justify-end bg-black/40 md:hidden" onClick={onClose}>
       <div ref={panel} role="dialog" aria-modal="true" aria-label="Thêm" tabIndex={-1} onClick={(e) => e.stopPropagation()}
@@ -294,15 +304,15 @@ function MoreSheet({ onClose }: { onClose: () => void }) {
           <span className="flex min-w-0 flex-1 flex-col">
             <span className="truncate text-body-bold text-default-font">{user.displayName}</span>
             <span className="truncate text-caption text-tertiary-font">
-              {roleLabel(user.role)}{d.data ? ` · ${d.data.streakDays} ngày liên tiếp` : ''}
+              {roleName}{d.data ? ` · ${d.data.streakDays} ngày liên tiếp` : ''}
             </span>
           </span>
           <Button size="sm" variant="ghost" onClick={onClose}>Đóng</Button>
         </div>
-        <section className="flex flex-col gap-2" aria-label="Luyện tập">
+        {practice.length > 0 && <section className="flex flex-col gap-2" aria-label="Luyện tập">
           <span className="text-caption-bold text-tertiary-font">Luyện tập</span>
           <div className="grid grid-cols-2 gap-2">
-            {[QUIZ, EXAMS, MOCK, TUTOR].map((it) => (
+            {practice.map((it) => (
               <NavLink key={it.to} to={it.to} onClick={onClose}
                 className={({ isActive }) => cx('flex flex-col items-start gap-2 rounded-lg border p-3',
                   isActive ? 'border-brand-200 bg-brand-50' : 'border-neutral-border')}>
@@ -311,7 +321,7 @@ function MoreSheet({ onClose }: { onClose: () => void }) {
               </NavLink>
             ))}
           </div>
-        </section>
+        </section>}
         <section className="flex flex-col gap-1" aria-label="Theo dõi và tài khoản">
           <span className="pb-1 text-caption-bold text-tertiary-font">Theo dõi và tài khoản</span>
           {rest.map((it) => (
@@ -365,7 +375,8 @@ function TabBar({ onMore, moreOpen }: { onMore: () => void; moreOpen: boolean })
   const { user } = useAuth();
   const { pathname } = useLocation();
   const badges = useBadges();
-  const tabs = user ? TABS_USER : TABS_GUEST;
+  const { show } = useMenuFilter();
+  const tabs = (user ? TABS_USER : TABS_GUEST).filter(show);
   return (
     <nav aria-label="Điều hướng" className="fixed inset-x-0 bottom-0 z-30 flex border-t border-neutral-border bg-default-background pb-[env(safe-area-inset-bottom)] pt-1 md:hidden">
       {tabs.map((t) => (

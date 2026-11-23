@@ -2,46 +2,51 @@
 
 **Xác thực:** chỉ email + mật khẩu (JWT + refresh token). Không OAuth/SSO.
 
-## 4 vai trò
+**Phân quyền:** ma trận theo chức năng, sửa trên giao diện (Quản trị → **Phân quyền**). Thiết kế và lý do: [PERMISSION_MATRIX_PLAN.md](PERMISSION_MATRIX_PLAN.md); bản ma trận đã duyệt: [PERMISSION_MATRIX.xlsx](PERMISSION_MATRIX.xlsx).
 
-| Vai trò | Là ai | Có được bằng cách nào |
+## Khái niệm
+
+| Khái niệm | Là gì | Nằm ở đâu |
 |---|---|---|
-| **Guest** (Khách) | Người chưa đăng nhập | — |
-| **Developer** | Người học đã đăng ký | Mặc định khi tự đăng ký |
-| **Admin** | Quản trị nội dung và người học | Super Admin cấp |
-| **Super Admin** | Quản trị cao nhất | Email đặt ở `ADMIN_EMAIL` khi đăng ký, hoặc Super Admin khác cấp |
+| **Nhóm chức năng** | Một mục trên menu (Bộ câu hỏi, Quản trị hệ thống...) | Code: `security/PermissionGroup.java` |
+| **Chức năng** | Một việc cụ thể, có mã cố định (`questions.answer`) | Code: `security/Permission.java` |
+| **Vai trò** | Tập chức năng được bật | Database: `app_role`, `role_permission` |
+| **Người dùng** | Mang đúng **một** vai trò | `app_user.role` (khoá ngoại tới `app_role`) |
 
-## Ma trận chức năng
+Vai trò "vào được" một nhóm (mục menu hiện, route vào được) khi có **ít nhất một** chức năng trong nhóm.
 
-✅ được · ❌ không · ⚠️ có giới hạn
+## Vai trò
 
-| Chức năng | Super Admin | Admin | Developer | Guest |
-|---|:-:|:-:|:-:|:-:|
-| Xem bài viết, trang chủ đề, tìm kiếm, trắc nghiệm theo chủ đề | ✅ | ✅ | ✅ | ✅ |
-| Học tập cá nhân: bộ câu hỏi, ôn tập SRS/flashcard, phỏng vấn thử, bài thi, Ôn tập với AI, dashboard, tiến độ, đã lưu, onboarding, cài đặt cá nhân | ✅ | ✅ | ✅ | ❌ |
-| Nạp lại nội dung, xem trạng thái nội dung | ✅ | ✅ | ❌ | ❌ |
-| Xử lý báo cáo "câu hỏi AI sai" | ✅ | ✅ | ❌ | ❌ |
-| Xem danh sách người dùng, thống kê | ✅ | ✅ | ❌ | ❌ |
-| Khoá/mở khoá, đặt lại lượt AI trong ngày | ✅ | ⚠️ chỉ tài khoản Developer | ❌ | ❌ |
-| Gán/thu hồi Admin, Super Admin | ✅ | ❌ | ❌ | ❌ |
-| Cài đặt AI (bật/tắt, hạn mức mặc định) | ✅ | ❌ (chỉ xem) | ❌ | ❌ |
-| Nhật ký thao tác quản trị | ✅ tất cả | ⚠️ chỉ của mình | ❌ | ❌ |
+| Vai trò | Là ai | Sửa được không |
+|---|---|---|
+| **Super Admin** | Quản trị cao nhất; email `ADMIN_EMAIL` nhận vai trò này khi đăng ký | Luôn đủ quyền, không sửa |
+| **Admin** | Quản trị nội dung và người học | Sửa quyền được, không đổi tên/xoá |
+| **Developer** | Người học tự đăng ký (mặc định) | Sửa quyền được, không đổi tên/xoá |
+| **Khách** | Người chưa đăng nhập | Chỉ bật/tắt được chức năng dành cho khách (đọc bài, trắc nghiệm) |
+| Vai trò tự tạo | Ví dụ "Biên tập viên" | Đổi tên, sửa quyền; xoá được khi không còn người dùng |
 
-**Quy tắc thêm** (cài trong `admin/AdminPolicy.java`, có test):
-- Không ai tự khoá, tự đổi vai trò của chính mình.
-- Không được hạ quyền hoặc khoá Super Admin cuối cùng còn hoạt động.
-- Khoá hoặc đổi vai trò có hiệu lực **ngay**: quyền mỗi request đọc từ database (`config/DbBackedJwtConverter`, cache 30 giây, xoá cache khi đổi) và mọi phiên refresh của người đó bị thu hồi.
+Quyền mặc định của từng vai trò: xem bảng trong [PERMISSION_MATRIX_PLAN.md](PERMISSION_MATRIX_PLAN.md) mục 4 và migration `V8__permissions.sql`. Theo bản đã duyệt: Developer **không** có Luyện tự luận với AI; Admin **không** nạp lại nội dung và **không** đặt lại lượt AI.
+
+## Quy tắc an toàn (có test)
+
+- Super Admin luôn đủ quyền; cột Super Admin trên ma trận bị khoá.
+- Khách chỉ nhận được chức năng `guestAllowed`; mọi chức năng khác cần đăng nhập.
+- Người không phải Super Admin chỉ cấp/thu được chức năng mà chính mình có, và không tự bỏ quyền quản lý phân quyền khỏi vai trò của mình.
+- Sửa ma trận kèm `version` của vai trò: người khác đã sửa trước → 409, phải tải lại.
+- **Ai được thao tác với ai** (`admin/AdminPolicy.java`):
+  - Không ai tự khoá, tự đổi vai trò của chính mình.
+  - Chỉ Super Admin thao tác được với Super Admin khác và gán vai trò Super Admin.
+  - Người khác chỉ thao tác được với tài khoản (và chỉ gán vai trò) **không có chức năng nhạy cảm nào mà mình không có**. Chức năng nhạy cảm: khoá tài khoản, gán vai trò, sửa cài đặt AI, sửa phân quyền.
+  - Không được hạ quyền hoặc khoá Super Admin cuối cùng còn hoạt động.
+- Đổi vai trò, khoá tài khoản, sửa ma trận đều có hiệu lực trong vòng 30 giây: quyền mỗi request đọc từ database (cache 30 giây, xoá ngay khi sửa). Đổi vai trò/khoá còn thu hồi mọi phiên refresh của người đó.
 - Tài khoản bị khoá: đăng nhập nhận 403 "Tài khoản đã bị khoá", token đang dùng nhận 401.
-- Mọi thao tác quản trị ghi vào `admin_audit_log`.
+- Mọi thao tác quản trị (kể cả sửa ma trận, thêm/sửa/xoá vai trò) ghi vào `admin_audit_log`.
 
-## Khi thêm tính năng mới: mặc định chặn khách, ở cả hai tầng
+## Khi thêm tính năng mới
 
-1. **Backend** — đừng thêm đường dẫn vào `permitAll()` ở `SecurityConfig`; `anyRequest().authenticated()` sẽ chặn khách.
-   Chức năng quản trị đặt dưới `/api/admin/**` (chỉ Super Admin, Admin); việc chỉ Super Admin làm được thêm
-   `@PreAuthorize("hasRole('SUPER_ADMIN')")`; quy tắc trên từng tài khoản đặt trong `AdminPolicy`.
-   Nếu endpoint công khai trả lẫn dữ liệu bị chặn (như bài viết/tìm kiếm), chỉ trả phần đó khi `userId != null`.
-2. **Web** — bọc route bằng `<RequireAuth>` (người đã đăng nhập) hoặc `<RequireStaff>` (khu Quản trị) trong `App.tsx`;
-   mục menu cho khách chỉ khi nằm trong `GUEST_PATHS` (`Layout.tsx`); mục "Quản trị" chỉ hiện với `isStaff(role)` (`lib/roles.ts`).
-3. **Kiểm tra** — gọi API không token phải trả 401; Developer gọi `/api/admin/**` phải trả 403; vào route bị chặn trên web khi chưa đăng nhập phải chuyển sang `/login`.
+1. **Chọn hoặc thêm mã chức năng** trong `security/Permission.java` (thuộc nhóm nào, có nhạy cảm không, khách dùng được không). Thêm mã mới thì kèm một migration Flyway seed quyền mặc định cho các vai trò (Super Admin không cần).
+2. **Backend:** gắn `@PreAuthorize("@perm.has('mã')")` lên **mọi** endpoint. Test `PermissionCatalogTest` sẽ báo lỗi nếu có endpoint thiếu mã, dùng mã không tồn tại, hoặc có mã không chặn endpoint nào. Endpoint khách được gọi thì thêm đường dẫn vào danh sách `permitAll` trong `SecurityConfig`; việc khách có được dùng hay không vẫn do vai trò Khách trong ma trận quyết định.
+3. **Web:** thêm mã vào `P` trong `lib/permissions.ts`; bọc route bằng `<RequirePermission perm={P.X}>` (hoặc `group="..."`) trong `App.tsx`; ẩn nút/khối bằng `can(P.X)` từ `useAuth()`; gắn `group` cho mục menu trong `Layout.tsx`; tắt query khi thiếu quyền (`enabled: !!user && can(P.X)`).
+4. **Kiểm tra:** khách gọi API cần đăng nhập → 401; người đã đăng nhập thiếu quyền → 403; route thiếu quyền trên web → trang đăng nhập (khách) hoặc trang 403.
 
-Mobile: chưa áp dụng quy tắc này.
+Mobile: chưa áp dụng ma trận (Q5 trong kế hoạch).

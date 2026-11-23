@@ -3,6 +3,7 @@ import { useLocation } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
+import { P } from '../lib/permissions';
 
 /** Trang tính là "đang học": đọc bài, câu hỏi, ôn tập, phỏng vấn thử, trắc nghiệm, ôn tập với AI. */
 const LEARNING = [/^\/articles\/[^/]+$/, /^\/questions\/[^/]+$/, /^\/review$/, /^\/mock\/[^/]+$/, /^\/topics\/[^/]+\/quiz$/, /^\/tutor\/[^/]+$/];
@@ -14,7 +15,9 @@ const FLUSH_SECONDS = 30; // gửi lên máy chủ mỗi 30 giây học thực t
  * (chuột/bàn phím/cuộn) trong 60 giây gần nhất. Chỉ chạy khi đã đăng nhập.
  */
 export function StudyTimeTracker() {
-  const { user } = useAuth();
+  const { user: signedIn, can } = useAuth();
+  // Thời gian học thuộc chức năng "Đặt mục tiêu, ghi thời gian học" (dashboard.goal).
+  const user = signedIn && can(P.DASHBOARD_GOAL) ? signedIn : null;
   const { pathname } = useLocation();
   const qc = useQueryClient();
   const learning = LEARNING.some((r) => r.test(pathname));

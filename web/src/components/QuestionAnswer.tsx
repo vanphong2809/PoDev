@@ -88,10 +88,17 @@ export function QuestionAnswer({ q, preview, onGrade, grading, resultMessage, on
   const hasExtras = q.pitfalls.length > 0 || q.followups.length > 0 || !!q.article;
   return (
     <>
+      {q.shortAnswer === null ? (
+        <div className="flex w-full flex-col items-start gap-1 rounded-xl border border-solid border-neutral-border bg-subtle-background px-6 py-5">
+          <span className="text-body-bold text-default-font">Bạn chưa được xem đáp án mẫu</span>
+          <span className="text-body text-subtext-color">Vai trò của bạn chưa có chức năng "Xem đáp án mẫu". Hãy liên hệ quản trị viên nếu bạn cần dùng.</span>
+        </div>
+      ) : (
       <div className="flex w-full flex-col items-start gap-2 rounded-xl border border-solid border-brand-200 bg-brand-50 px-6 py-5">
         <span className="text-caption-bold uppercase text-brand-700">Trả lời ngắn ({q.estimatedSeconds} giây)</span>
         <div className="w-full"><Markdown source={q.shortAnswer} /></div>
       </div>
+      )}
 
       {hasDetail && (
         <div className="flex w-full flex-col items-start gap-4">

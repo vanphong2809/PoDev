@@ -76,7 +76,7 @@ export function AnswerPanel({ q, onGrade, grading, gradedLabel, hotkeys, showArt
     <div className="flex flex-col gap-4">
       <Card className="border-l-4 border-l-brand-500 p-5">
         <div className="mb-2 text-caption-bold uppercase tracking-wide text-tertiary-font">Trả lời ngắn</div>
-        <MarkdownInline source={q.shortAnswer} />
+        <MarkdownInline source={q.shortAnswer ?? ""} />
       </Card>
 
       {stage >= 2 && q.detail?.trim() && <Card className="p-5"><div className="mb-2 text-caption-bold uppercase tracking-wide text-tertiary-font">Giải thích chi tiết</div><MarkdownInline source={q.detail} /></Card>}

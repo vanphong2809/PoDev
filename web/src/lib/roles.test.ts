@@ -1,16 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { isStaff, isSuperAdmin, roleLabel } from './roles';
+import { isSuperAdmin, roleLabel } from './roles';
 
 describe('roles', () => {
-  it('chỉ Super Admin và Admin vào được khu Quản trị', () => {
-    expect(isStaff('SUPER_ADMIN')).toBe(true);
-    expect(isStaff('ADMIN')).toBe(true);
-    expect(isStaff('DEVELOPER')).toBe(false);
-    expect(isStaff(undefined)).toBe(false);
-  });
-  it('nhãn vai trò', () => {
+  it('nhãn vai trò: tên từ API, rồi tên hệ thống, rồi mã', () => {
     expect(roleLabel('DEVELOPER')).toBe('Developer');
+    expect(roleLabel('BIEN_TAP_VIEN', 'Biên tập viên')).toBe('Biên tập viên');
+    expect(roleLabel('BIEN_TAP_VIEN')).toBe('BIEN_TAP_VIEN');
     expect(roleLabel(null)).toBe('Khách');
+  });
+  it('Super Admin', () => {
+    expect(isSuperAdmin('SUPER_ADMIN')).toBe(true);
     expect(isSuperAdmin('ADMIN')).toBe(false);
   });
 });

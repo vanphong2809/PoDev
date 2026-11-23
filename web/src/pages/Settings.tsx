@@ -3,7 +3,7 @@ import { useAuth } from '../auth/AuthContext';
 import { useTheme, type ThemeMode } from '../lib/useTheme';
 import { useDashboard, usePrefs } from '../lib/hooks';
 import { LEVELS } from '../lib/labels';
-import { isStaff, roleLabel } from '../lib/roles';
+
 import { Button, Card, LinkButton, PageHeader, cx } from '../components/ui';
 import { useQueryClient } from '@tanstack/react-query';
 import { api, ApiError, request } from '../api/client';
@@ -49,7 +49,7 @@ function GoalsCard() {
 }
 
 export default function Settings() {
-  const { user, logout } = useAuth();
+  const { user, logout, roleName, canGroup } = useAuth();
   const { mode, setMode } = useTheme();
   const [prefs, setPrefs] = usePrefs();
 
@@ -71,10 +71,10 @@ export default function Settings() {
         {user ? (
           <Card className="p-5">
             <div className="mb-3 text-body-bold text-default-font">Tài khoản</div>
-            <div className="text-body text-default-font">{user.displayName}</div><div className="mb-4 text-caption text-tertiary-font">{user.email} · {roleLabel(user.role)}</div>
+            <div className="text-body text-default-font">{user.displayName}</div><div className="mb-4 text-caption text-tertiary-font">{user.email} · {roleName}</div>
             <div className="flex flex-wrap gap-2">
               <Button onClick={() => logout()}>Đăng xuất</Button>
-              {isStaff(user.role) && <LinkButton to="/admin" variant="secondary">Vào khu Quản trị</LinkButton>}
+              {canGroup('ADMIN') && <LinkButton to="/admin" variant="secondary">Vào khu Quản trị</LinkButton>}
             </div>
           </Card>
         ) : <LinkButton to="/login" variant="primary" className="self-start">Đăng nhập</LinkButton>}

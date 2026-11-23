@@ -85,8 +85,7 @@ Lịch ôn: Quên → 10 phút; Mơ hồ ×1,2; Nhớ 1 → 3 → ×ease ngày; 
 
 ## Quản trị
 
-`POST /api/admin/content/reload` (ROLE_ADMIN) — nhập lại `content/`; trả `{ articlesTotal, articlesChanged, articlesPruned, questionsTotal, questionsPruned, millis }`.
-Tài khoản đăng ký bằng email trùng `ADMIN_EMAIL` sẽ có role ADMIN.
+Xem mục "Quản trị" và "Phân quyền theo chức năng" bên dưới. Tài khoản đăng ký bằng email trùng `ADMIN_EMAIL` có vai trò Super Admin.
 
 | `POST /api/review/sessions` | **Cần đăng nhập.** body `{ topic? }`. Bắt đầu hoặc tiếp tục phiên ôn tập (cùng chủ đề, chưa xong, trong 6 giờ): `{ id, total, answered, forgot, hard, good, easy, cards[] }` với `cards` là các thẻ còn lại (tối đa 20, tối đa 10 câu mới). Không có thẻ nào → `id: null, total: 0` |
 | `GET /api/review/{questionId}/preview` | **Cần đăng nhập.** `{ forgotSeconds, hardSeconds, goodSeconds, easySeconds }`: khoảng ôn dự kiến (giây) nếu chấm từng mức ngay bây giờ, theo trạng thái SRS hiện tại |
@@ -128,25 +127,39 @@ AI tự soạn câu hỏi tự luận ngẫu nhiên (mọi chủ đề), chấm,
 
 Lỗi: 401 khách; 404 buổi của người khác; 409 buổi đã kết thúc / đang xử lý yêu cầu trước; 429 hết lượt AI trong ngày; 503 AI chưa cấu hình khoá hoặc model lỗi/quá tải sau 3 lần thử.
 
-## Quản trị (Super Admin, Admin)
+## Phân quyền theo chức năng
 
-Tất cả `/api/admin/**` yêu cầu Super Admin hoặc Admin (Developer nhận 403, khách 401). Quy tắc chi tiết: `docs/AUTH_ACCESS.md`. Mọi thao tác thay đổi được ghi nhật ký.
+Mỗi endpoint cần một mã chức năng trong ma trận phân quyền (`docs/AUTH_ACCESS.md`). Thiếu quyền: khách nhận 401, người đã đăng nhập nhận 403.
+Riêng `GET /api/questions/{id}`: thiếu `questions.answer` thì vẫn trả 200 nhưng `shortAnswer`, `detail`, `code` là `null`, `followups`, `pitfalls` rỗng.
 
-| Endpoint | Ai | Mô tả |
+| Endpoint | Quyền | Mô tả |
 |---|---|---|
-| `GET /api/admin/permissions` | SA, Admin | `{ role, canManageUsers, canChangeRoles, canEditAiSettings, seesAllAudit }` |
-| `GET /api/admin/stats` | SA, Admin | Người dùng theo vai trò, bị khoá, đăng ký mới 7 ngày, đăng nhập hôm nay/7 ngày, lượt AI hôm nay/7 ngày, token AI hôm nay, buổi ôn AI hôm nay, bài thi đã nộp 7 ngày, báo cáo chờ xử lý |
-| `GET /api/admin/users?q=&role=&locked=&page=&size=` | SA, Admin | Trang người dùng; mỗi dòng có `canManage`, `canChangeRole` theo người đang xem, `aiUsedToday` |
-| `POST /api/admin/users/{id}/lock` | SA; Admin với Developer | body `{ reason }` — khoá, thu hồi phiên |
-| `POST /api/admin/users/{id}/unlock` | SA; Admin với Developer | Mở khoá |
-| `POST /api/admin/users/{id}/reset-ai-quota` | SA; Admin với Developer | Đặt lại lượt AI trong ngày |
-| `PUT /api/admin/users/{id}/role` | SA | body `{ role: SUPER_ADMIN\|ADMIN\|DEVELOPER }` — thu hồi phiên của người đó |
-| `GET /api/admin/content` | SA, Admin | Số bài viết/câu hỏi/trắc nghiệm/bài thi và lần nạp gần nhất |
-| `POST /api/admin/content/reload` | SA, Admin | Nạp lại nội dung và bài thi từ `content/` |
-| `GET /api/admin/tutor-reports?status=OPEN\|RESOLVED\|DISMISSED\|ALL` | SA, Admin | Báo cáo câu hỏi AI sai kèm câu hỏi và đáp án mẫu |
-| `POST /api/admin/tutor-reports/{id}/resolve` | SA, Admin | body `{ status: RESOLVED\|DISMISSED, note }`; 204 |
-| `GET /api/admin/settings/ai` | SA, Admin | `{ enabled, dailyLimit, providers, primaryModel, editable }` |
-| `PUT /api/admin/settings/ai` | SA | body `{ enabled, dailyLimit: 0..10000 }` |
-| `GET /api/admin/audit?page=` | SA (tất cả), Admin (của mình) | Nhật ký thao tác quản trị |
+| `GET /api/permissions` | Ai cũng gọi được (khách: vai trò Khách) | `{ role, roleName, signedIn, permissions[], groups[] }`; `groups` là danh mục nhóm (mục menu) kèm chức năng, để web dựng menu |
+| `GET /api/admin/permission-matrix` | `admin.roles.view` | `{ groups[], roles[] }`; mỗi vai trò `{ code, name, description, system, editable, version, userCount, permissions[] }` |
+| `GET /api/admin/roles` | `admin.users.view` hoặc `admin.roles.view` | Danh sách vai trò (cho bộ lọc, ô đổi vai trò) |
+| `PUT /api/admin/roles/{code}/permissions` | `admin.roles.manage` | body `{ version, add[], remove[] }`; 409 nếu `version` cũ; 400 nếu sửa Super Admin hoặc cấp cho Khách quyền cần đăng nhập; 403 nếu cấp/thu quyền mình không có |
+| `POST /api/admin/roles` | `admin.roles.manage` | body `{ name, description?, copyFrom? }`; mã vai trò tự sinh từ tên; 201 |
+| `PATCH /api/admin/roles/{code}` | `admin.roles.manage` | body `{ version, name, description? }`; vai trò hệ thống không đổi tên được |
+| `DELETE /api/admin/roles/{code}` | `admin.roles.manage` | 204; 400 vai trò hệ thống; 409 còn người dùng |
+
+## Quản trị
+
+Quy tắc ai được thao tác với ai: `docs/AUTH_ACCESS.md`. Mọi thao tác thay đổi được ghi nhật ký.
+
+| Endpoint | Quyền | Mô tả |
+|---|---|---|
+| `GET /api/admin/stats` | `admin.overview` | Người dùng theo vai trò, bị khoá, đăng ký mới 7 ngày, đăng nhập hôm nay/7 ngày, lượt AI hôm nay/7 ngày, token AI hôm nay, buổi ôn AI hôm nay, bài thi đã nộp 7 ngày, báo cáo chờ xử lý |
+| `GET /api/admin/users?q=&role=&locked=&page=&size=` | `admin.users.view` | Trang người dùng; mỗi dòng có `role`, `roleName`, `canManage`, `canChangeRole` theo người đang xem, `aiUsedToday` |
+| `POST /api/admin/users/{id}/lock` | `admin.users.lock` | body `{ reason }`: khoá, thu hồi phiên |
+| `POST /api/admin/users/{id}/unlock` | `admin.users.lock` | Mở khoá |
+| `POST /api/admin/users/{id}/reset-ai-quota` | `admin.users.quota` | Đặt lại lượt AI trong ngày |
+| `PUT /api/admin/users/{id}/role` | `admin.users.role` | body `{ role: <mã vai trò> }` (không nhận `GUEST`); thu hồi phiên của người đó |
+| `GET /api/admin/content` | `admin.overview` | Số bài viết/câu hỏi/trắc nghiệm/bài thi và lần nạp gần nhất |
+| `POST /api/admin/content/reload` | `admin.content.reload` | Nạp lại nội dung và bài thi từ `content/` |
+| `GET /api/admin/tutor-reports?status=OPEN\|RESOLVED\|DISMISSED\|ALL` | `admin.reports.resolve` | Báo cáo câu hỏi AI sai kèm câu hỏi và đáp án mẫu |
+| `POST /api/admin/tutor-reports/{id}/resolve` | `admin.reports.resolve` | body `{ status: RESOLVED\|DISMISSED, note }`; 204 |
+| `GET /api/admin/settings/ai` | `admin.ai.view` | `{ enabled, dailyLimit, providers, primaryModel, editable }` |
+| `PUT /api/admin/settings/ai` | `admin.ai.edit` | body `{ enabled, dailyLimit: 0..10000 }` |
+| `GET /api/admin/audit?page=` | `admin.audit.own` (của mình) hoặc `admin.audit.all` (tất cả) | Nhật ký thao tác quản trị |
 
 Lỗi: 403 thiếu quyền hoặc thao tác trên chính mình; 409 khoá Super Admin cuối cùng / tài khoản đã khoá. Đăng nhập tài khoản bị khoá: 403.

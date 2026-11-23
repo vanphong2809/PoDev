@@ -7,6 +7,7 @@ import { callName, greeting } from '../lib/greeting';
 import { QuestionBarRow } from '../components/Cards';
 import { Async, Card, LevelBadge, LinkButton, PageHeader, ProgressBar, ProgressRing, Skeleton, cx } from '../components/ui';
 import { IconFlame } from '../components/icons';
+import { P } from '../lib/permissions';
 
 // ------------------------------------------------------------------ khách
 
@@ -196,10 +197,11 @@ function UserDashboard({ d, name }: { d: DashboardData; name: string }) {
 }
 
 export default function Dashboard() {
-  const { user } = useAuth();
+  const { user, can, permsReady } = useAuth();
   const [prefs] = usePrefs();
   const q = useDashboard();
-  if (!user) return <GuestDashboard />;
+  // Vai trò không có "Xem trang chủ cá nhân" thì thấy trang chủ như khách.
+  if (!user || (permsReady && !can(P.DASHBOARD_VIEW))) return <GuestDashboard />;
   return (
     <>
       {!prefs.onboarded && (

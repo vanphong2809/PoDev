@@ -76,7 +76,6 @@ public class AppUser {
     public String getLockedReason() { return lockedReason; }
     public Instant getLastLoginAt() { return lastLoginAt; }
     public Instant getAiQuotaResetAt() { return aiQuotaResetAt; }
-    public Role roleEnum() { return Role.parse(role).orElse(Role.DEVELOPER); }
 
     public void lock(String reason, Instant now) {
         this.locked = true;
@@ -90,7 +89,8 @@ public class AppUser {
         this.lockedReason = null;
     }
 
-    public void changeRole(Role r) { this.role = r.name(); }
+    /** Mã vai trò trong bảng app_role (kiểm tra tồn tại ở tầng service). */
+    public void changeRole(String roleCode) { this.role = roleCode; }
 
     public void touchLogin(Instant now) { this.lastLoginAt = now; }
 

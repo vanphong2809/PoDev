@@ -34,7 +34,8 @@ export interface ArticleDetail extends ArticleSummary {
 }
 export interface CodeBlock { language: string; text: string }
 export interface QuestionDetail extends QuestionSummary {
-  shortAnswer: string; detail: string; code: CodeBlock | null; followups: string[]; pitfalls: string[];
+  /** null khi vai trò không có quyền questions.answer (backend bỏ đáp án). */
+  shortAnswer: string | null; detail: string | null; code: CodeBlock | null; followups: string[]; pitfalls: string[];
 }
 /** Câu trắc nghiệm 4 phương án; `answers` là chỉ số (0–3) các phương án đúng, client tự chấm. */
 export type QuizType = 'single' | 'multiple';
@@ -136,9 +137,8 @@ export interface TutorSessionView {
 export interface TutorSessionSummary { id: string; status: 'ACTIVE' | 'ENDED'; startedAt: string; endedAt: string | null; questionCount: number; passedCount: number }
 
 // ---------------- Quản trị ----------------
-export interface AdminPermissions { role: string; canManageUsers: boolean; canChangeRoles: boolean; canEditAiSettings: boolean; seesAllAudit: boolean }
 export interface AdminUserRow {
-  id: string; email: string; displayName: string; role: 'SUPER_ADMIN' | 'ADMIN' | 'DEVELOPER'; locked: boolean; lockedReason: string | null;
+  id: string; email: string; displayName: string; role: string; roleName: string; locked: boolean; lockedReason: string | null;
   lockedAt: string | null; createdAt: string; lastLoginAt: string | null; aiUsedToday: number; canManage: boolean; canChangeRole: boolean;
 }
 export interface AdminStats {
@@ -155,3 +155,14 @@ export interface AdminReportRow {
 }
 export interface AdminAiSettings { enabled: boolean; dailyLimit: number; providers: string[]; primaryModel: string; editable: boolean }
 export interface AdminAuditRow { id: string; actorEmail: string; actorRole: string; action: string; targetEmail: string | null; detail: string | null; createdAt: string }
+
+// ---------------- Phân quyền (docs/PERMISSION_MATRIX_PLAN.md) ----------------
+export interface PermissionInfo { code: string; label: string; sensitive: boolean; guestAllowed: boolean }
+/** Nhóm chức năng = mục menu. */
+export interface PermissionGroupInfo { code: string; label: string; menuPath: string; permissions: PermissionInfo[] }
+export interface MyPermissions { role: string; roleName: string; signedIn: boolean; permissions: string[]; groups: PermissionGroupInfo[] }
+export interface RoleInfo {
+  code: string; name: string; description: string | null; system: boolean; editable: boolean;
+  version: number; userCount: number; permissions: string[];
+}
+export interface PermissionMatrix { groups: PermissionGroupInfo[]; roles: RoleInfo[] }

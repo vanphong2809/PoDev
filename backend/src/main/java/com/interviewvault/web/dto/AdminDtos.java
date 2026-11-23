@@ -15,13 +15,13 @@ public final class AdminDtos {
 
     private AdminDtos() {}
 
-    public record UserRow(UUID id, String email, String displayName, String role, boolean locked, String lockedReason,
+    public record UserRow(UUID id, String email, String displayName, String role, String roleName, boolean locked, String lockedReason,
                           Instant lockedAt, Instant createdAt, Instant lastLoginAt, int aiUsedToday,
                           boolean canManage, boolean canChangeRole) {}
 
     public record LockRequest(@NotBlank(message = "Hãy nhập lý do khoá") @Size(max = 500) String reason) {}
 
-    public record RoleRequest(@NotBlank @Pattern(regexp = "SUPER_ADMIN|ADMIN|DEVELOPER", message = "Vai trò không hợp lệ") String role) {}
+    public record RoleRequest(@NotBlank @Pattern(regexp = "[A-Z][A-Z0-9_]{1,29}", message = "Vai trò không hợp lệ") String role) {}
 
     public record Stats(Map<String, Long> usersByRole, long lockedUsers, long newUsers7d, long activeToday, long active7d,
                         long aiCallsToday, long aiCalls7d, long aiTokensToday, long tutorSessionsToday,
@@ -45,7 +45,4 @@ public final class AdminDtos {
 
     public record AuditRow(UUID id, String actorEmail, String actorRole, String action, String targetEmail,
                            String detail, Instant createdAt) {}
-
-    public record Permissions(String role, boolean canManageUsers, boolean canChangeRoles, boolean canEditAiSettings,
-                              boolean seesAllAudit) {}
 }

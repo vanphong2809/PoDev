@@ -4,6 +4,7 @@ import { api } from '../api/client';
 import type { Grade, LevelSlug, TopicSlug } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import { TOPICS } from './labels';
+import { P } from './permissions';
 
 /** Key chứa userId: cache `state` cá nhân không rò giữa tài khoản. */
 const useScope = () => useAuth().user?.id ?? 'guest';
@@ -38,8 +39,8 @@ export function useQuestions(p: { topic?: string; level?: string; frequent?: boo
   const s = useScope();
   return useQuery({ queryKey: ['questions', s, p], queryFn: () => api.questions(p), placeholderData: (prev) => prev, enabled });
 }
-export function useExams() { const { user } = useAuth(); return useQuery({ queryKey: ['exams', user?.id], queryFn: api.exams, enabled: !!user }); }
-export function useExamHistory() { const { user } = useAuth(); return useQuery({ queryKey: ['exam-history', user?.id], queryFn: api.examHistory, enabled: !!user }); }
+export function useExams() { const { user, can } = useAuth(); return useQuery({ queryKey: ['exams', user?.id], queryFn: api.exams, enabled: !!user && can(P.EXAMS_VIEW) }); }
+export function useExamHistory() { const { user, can } = useAuth(); return useQuery({ queryKey: ['exam-history', user?.id], queryFn: api.examHistory, enabled: !!user && can(P.EXAMS_VIEW) }); }
 export const useQuestionPosition = (id: string) => useQuery({ queryKey: ['question-position', id], queryFn: () => api.questionPosition(id), staleTime: 5 * 60_000 });
 export const useGradePreview = (id: string) => useQuery({ queryKey: ['grade-preview', id], queryFn: () => api.gradePreview(id), enabled: !!id });
 export const useQuestion = (id: string) => { const s = useScope(); return useQuery({ queryKey: ['question', s, id], queryFn: () => api.question(id) }); };
@@ -47,38 +48,38 @@ export const useQuestion = (id: string) => { const s = useScope(); return useQue
 export const useQuizzes = (topic: string) => useQuery({ queryKey: ['quizzes', topic], queryFn: () => api.quizzes(topic), staleTime: 5 * 60_000 });
 
 export function useProgress() {
-  const { user } = useAuth();
-  return useQuery({ queryKey: ['progress', user?.id], queryFn: api.progress, enabled: !!user });
+  const { user, can } = useAuth();
+  return useQuery({ queryKey: ['progress', user?.id], queryFn: api.progress, enabled: !!user && can(P.PROGRESS_VIEW) });
 }
 export function useDashboard() {
-  const { user } = useAuth();
-  return useQuery({ queryKey: ['dashboard', user?.id], queryFn: api.dashboard, enabled: !!user });
+  const { user, can } = useAuth();
+  return useQuery({ queryKey: ['dashboard', user?.id], queryFn: api.dashboard, enabled: !!user && can(P.DASHBOARD_VIEW) });
 }
 export function useBookmarks() {
-  const { user } = useAuth();
-  return useQuery({ queryKey: ['bookmarks', user?.id], queryFn: api.bookmarks, enabled: !!user });
+  const { user, can } = useAuth();
+  return useQuery({ queryKey: ['bookmarks', user?.id], queryFn: api.bookmarks, enabled: !!user && can(P.SAVED_VIEW) });
 }
 export function useMockHistory() {
-  const { user } = useAuth();
-  return useQuery({ queryKey: ['mock-history', user?.id], queryFn: () => api.mockHistory(10), enabled: !!user });
+  const { user, can } = useAuth();
+  return useQuery({ queryKey: ['mock-history', user?.id], queryFn: () => api.mockHistory(10), enabled: !!user && can(P.MOCK_RUN) });
 }
 
 /** Bắt đầu/tiếp tục phiên ôn tập; cố định trong suốt phiên, làm mới khi vào lại trang. */
 export function useReviewSession(topic?: string) {
-  const { user } = useAuth();
+  const { user, can } = useAuth();
   return useQuery({
     queryKey: ['review-session', user?.id, topic ?? 'all'],
     queryFn: () => api.startReviewSession(topic),
-    enabled: !!user, staleTime: Infinity, gcTime: 0,
+    enabled: !!user && can(P.REVIEW_RUN), staleTime: Infinity, gcTime: 0,
   });
 }
 
 export function useReviewQueue(topic?: string, enabled = true) {
-  const { user } = useAuth();
+  const { user, can } = useAuth();
   return useQuery({
     queryKey: ['review-queue', user?.id, topic ?? 'all'],
     queryFn: () => api.reviewQueue({ topic, limit: 20, newLimit: 10 }),
-    enabled: !!user && enabled,
+    enabled: !!user && can(P.REVIEW_RUN) && enabled,
     staleTime: Infinity, // hàng đợi cố định trong một phiên ôn; làm mới khi vào lại
     gcTime: 0,
   });
@@ -131,5 +132,5 @@ export function usePrefs(): [Prefs, (p: Partial<Prefs>) => void] {
   return [prefs, (patch) => setPrefs((cur) => { const n = { ...cur, ...patch }; savePrefs(n); return n; })];
 }
 
-export function useTutorSessions() { const { user } = useAuth(); return useQuery({ queryKey: ['tutor-sessions', user?.id], queryFn: api.tutorSessions, enabled: !!user }); }
-export function useTutorQuota() { const { user } = useAuth(); return useQuery({ queryKey: ['tutor-quota', user?.id], queryFn: api.tutorQuota, enabled: !!user }); }
+export function useTutorSessions() { const { user, can } = useAuth(); return useQuery({ queryKey: ['tutor-sessions', user?.id], queryFn: api.tutorSessions, enabled: !!user && can(P.TUTOR_CHAT) }); }
+export function useTutorQuota() { const { user, can } = useAuth(); return useQuery({ queryKey: ['tutor-quota', user?.id], queryFn: api.tutorQuota, enabled: !!user && can(P.TUTOR_CHAT) }); }

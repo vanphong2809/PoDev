@@ -6,11 +6,12 @@ import { useToggleBookmark } from '../lib/hooks';
 import { Card, LevelBadge, MasteryBadge, Tag, cx } from './ui';
 import { IconBookmark, IconCheck, IconChevronRight, IconClock, IconFlame } from './icons';
 import { InlineText } from './InlineText';
+import { P } from '../lib/permissions';
 
 export function BookmarkButton({ type, id, on, className }: { type: 'article' | 'question'; id: string; on: boolean; className?: string }) {
-  const { user } = useAuth();
+  const { user, can } = useAuth();
   const m = useToggleBookmark();
-  if (!user) return null;
+  if (!user || !can(type === 'question' ? P.QUESTIONS_SAVE : P.ARTICLES_SAVE)) return null;
   return (
     <button type="button" aria-pressed={on} aria-label={on ? 'Bỏ lưu' : 'Lưu lại'} disabled={m.isPending}
       onClick={(e) => { e.preventDefault(); e.stopPropagation(); m.mutate({ type, id, on: !on }); }}

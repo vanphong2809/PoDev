@@ -1,6 +1,7 @@
 package com.interviewvault.web;
 
 import com.interviewvault.common.PageResponse;
+import com.interviewvault.security.PermissionChecker;
 import com.interviewvault.service.ContentQueryService;
 import com.interviewvault.service.TopicHubService;
 import com.interviewvault.web.dto.ContentDtos.ArticleDetail;
@@ -16,35 +17,44 @@ import com.interviewvault.web.dto.ContentDtos.TopicInfo;
 import java.util.List;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Nội dung công khai. Nếu request có Bearer token hợp lệ thì kèm trạng thái cá nhân (`state`). */
+/**
+ * Nội dung. Khách gọi được khi vai trò GUEST có quyền tương ứng; nếu request có Bearer token hợp lệ thì kèm
+ * trạng thái cá nhân (`state`).
+ */
 @RestController
 @RequestMapping("/api")
 public class ContentController {
 
     private final ContentQueryService content;
     private final TopicHubService topicHub;
+    private final PermissionChecker perm;
 
-    public ContentController(ContentQueryService content, TopicHubService topicHub) {
+    public ContentController(ContentQueryService content, TopicHubService topicHub, PermissionChecker perm) {
         this.content = content;
         this.topicHub = topicHub;
+        this.perm = perm;
     }
 
+    @PreAuthorize("@perm.has('articles.read')")
     @GetMapping("/topics")
     public List<TopicInfo> topics() {
         return content.topics();
     }
 
+    @PreAuthorize("@perm.has('articles.read')")
     @GetMapping("/topics/{slug}/hub")
     public TopicHub topicHub(@PathVariable String slug, @AuthenticationPrincipal Jwt jwt) {
         return topicHub.hub(slug, CurrentUser.idOrNull(jwt));
     }
 
+    @PreAuthorize("@perm.has('articles.read')")
     @GetMapping("/articles")
     public PageResponse<ArticleSummary> articles(
             @RequestParam(required = false) String topic,
@@ -59,17 +69,20 @@ public class ContentController {
         return content.articles(topic, level, q, readTime, tag, sort, page, size, CurrentUser.idOrNull(jwt));
     }
 
+    @PreAuthorize("@perm.has('articles.read')")
     @GetMapping("/articles/tags")
     public List<TagCount> articleTags(@RequestParam(required = false) String topic,
                                       @RequestParam(defaultValue = "12") int limit) {
         return content.popularTags(topic, limit);
     }
 
+    @PreAuthorize("@perm.has('articles.read')")
     @GetMapping("/articles/{slug}")
     public ArticleDetail article(@PathVariable String slug, @AuthenticationPrincipal Jwt jwt) {
         return content.article(slug, CurrentUser.idOrNull(jwt));
     }
 
+    @PreAuthorize("@perm.has('questions.view')")
     @GetMapping("/questions")
     public PageResponse<QuestionSummary> questions(
             @RequestParam(required = false) String topic,
@@ -85,16 +98,21 @@ public class ContentController {
         return content.questions(topic, level, frequent, q, article, status, sort, page, size, CurrentUser.idOrNull(jwt));
     }
 
+    @PreAuthorize("@perm.has('questions.view')")
     @GetMapping("/questions/{id}")
     public QuestionDetail question(@PathVariable String id, @AuthenticationPrincipal Jwt jwt) {
-        return content.question(id, CurrentUser.idOrNull(jwt));
+        QuestionDetail d = content.question(id, CurrentUser.idOrNull(jwt));
+        // Thiếu quyền "Xem đáp án mẫu" thì chỉ trả đề bài, không trả đáp án.
+        return perm.has("questions.answer") ? d : d.withoutAnswer();
     }
 
+    @PreAuthorize("@perm.has('questions.view')")
     @GetMapping("/questions/{id}/position")
     public QuestionPosition questionPosition(@PathVariable String id) {
         return content.questionPosition(id);
     }
 
+    @PreAuthorize("@perm.has('quiz.take')")
     @GetMapping("/quizzes")
     public List<QuizQuestionDto> quizzes(
             @RequestParam String topic,
@@ -103,6 +121,7 @@ public class ContentController {
         return content.quizzes(topic, level, type);
     }
 
+    @PreAuthorize("@perm.has('articles.read')")
     @GetMapping("/search")
     public SearchResult search(@RequestParam String q, @AuthenticationPrincipal Jwt jwt) {
         return content.search(q, CurrentUser.idOrNull(jwt));

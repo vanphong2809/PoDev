@@ -54,9 +54,16 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, "Dữ liệu xung đột, vui lòng thử lại");
     }
 
-    /** Thiếu quyền ở @PreAuthorize (ví dụ Admin gọi việc chỉ Super Admin làm được) → 403, không phải 500. */
+    /**
+     * Thiếu quyền ở @PreAuthorize → 403. Riêng khách (chưa đăng nhập) trả 401 để web chuyển sang trang đăng nhập:
+     * đăng nhập xong có thể có quyền đó.
+     */
     @ExceptionHandler(org.springframework.security.access.AccessDeniedException.class)
     ProblemDetail handleDenied(org.springframework.security.access.AccessDeniedException e) {
+        if (!com.interviewvault.security.PermissionChecker.isSignedIn(
+                org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication())) {
+            return ProblemDetail.forStatusAndDetail(HttpStatus.UNAUTHORIZED, "Cần đăng nhập");
+        }
         return ProblemDetail.forStatusAndDetail(HttpStatus.FORBIDDEN, "Bạn không có quyền thực hiện thao tác này");
     }
 

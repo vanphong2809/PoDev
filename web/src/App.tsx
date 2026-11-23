@@ -18,32 +18,38 @@ import Exams from './pages/Exams';
 import TutorHome from './pages/TutorHome';
 import TutorChat from './pages/TutorChat';
 import Admin from './pages/Admin';
-import { isStaff } from './lib/roles';
+import { P, type GroupCode } from './lib/permissions';
 import ExamRun from './pages/ExamRun';
 import ExamResultPage from './pages/ExamResult';
 import Saved from './pages/Saved';
 import Settings from './pages/Settings';
 import AuthPage from './pages/Auth';
 import Onboarding from './pages/Onboarding';
-import NotFound from './pages/NotFound';
+import NotFound, { Forbidden } from './pages/NotFound';
 
-/** Trang cần đăng nhập: chờ khôi phục phiên (cookie refresh) trước khi quyết định chuyển hướng. */
+const Loading = () => <div className="grid place-items-center py-24 text-brand-600"><Spinner size={28} /></div>;
+
+/** Trang cần đăng nhập (không gắn quyền cụ thể, ví dụ Thiết lập ban đầu). */
 function RequireAuth({ children }: { children: ReactElement }) {
   const { user, loading } = useAuth();
   const loc = useLocation();
-  if (loading) return <div className="grid place-items-center py-24 text-brand-600"><Spinner size={28} /></div>;
+  if (loading) return <Loading />;
   if (!user) return <Navigate to="/login" replace state={{ from: loc.pathname + loc.search }} />;
   return children;
 }
 
-/** Khu Quản trị: chỉ Super Admin và Admin (backend kiểm tra lại mọi thao tác). */
-function RequireStaff({ children }: { children: ReactElement }) {
-  const { user, loading } = useAuth();
+/**
+ * Trang theo ma trận phân quyền: cần quyền `perm` hoặc ít nhất một quyền trong nhóm `group`.
+ * Khách thiếu quyền → đăng nhập; đã đăng nhập mà thiếu quyền → 403. Backend vẫn kiểm tra lại mọi API.
+ */
+function RequirePermission({ perm, group, children }: { perm?: string; group?: GroupCode; children: ReactElement }) {
+  const { user, loading, permsReady, can, canGroup } = useAuth();
   const loc = useLocation();
-  if (loading) return <div className="grid place-items-center py-24 text-brand-600"><Spinner size={28} /></div>;
+  if (loading || !permsReady) return <Loading />;
+  const allowed = (perm ? can(perm) : true) && (group ? canGroup(group) : true);
+  if (allowed) return children;
   if (!user) return <Navigate to="/login" replace state={{ from: loc.pathname + loc.search }} />;
-  if (!isStaff(user.role)) return <NotFound what="trang" />;
-  return children;
+  return <Forbidden />;
 }
 
 export default function App() {
@@ -51,26 +57,26 @@ export default function App() {
     <Routes>
       <Route element={<Layout />}>
         <Route index element={<Dashboard />} />
-        <Route path="topics/:slug" element={<TopicHub />} />
-        <Route path="topics/:slug/quiz" element={<Quiz />} />
-        <Route path="quiz" element={<QuizHub />} />
-        <Route path="articles" element={<Articles />} />
-        <Route path="articles/:slug" element={<ArticleDetail />} />
-        <Route path="questions" element={<RequireAuth><Questions /></RequireAuth>} />
-        <Route path="questions/:id" element={<RequireAuth><QuestionDetail /></RequireAuth>} />
-        <Route path="review" element={<RequireAuth><Review /></RequireAuth>} />
-        <Route path="mock" element={<RequireAuth><MockSetup /></RequireAuth>} />
-        <Route path="mock/:id" element={<RequireAuth><MockRun /></RequireAuth>} />
-        <Route path="mock/:id/result" element={<RequireAuth><MockResultPage /></RequireAuth>} />
-        <Route path="exams" element={<RequireAuth><Exams /></RequireAuth>} />
-        <Route path="tutor" element={<RequireAuth><TutorHome /></RequireAuth>} />
-        <Route path="tutor/:id" element={<RequireAuth><TutorChat /></RequireAuth>} />
-        <Route path="admin" element={<RequireStaff><Admin /></RequireStaff>} />
-        <Route path="admin/:tab" element={<RequireStaff><Admin /></RequireStaff>} />
-        <Route path="exams/attempts/:id" element={<RequireAuth><ExamRun /></RequireAuth>} />
-        <Route path="exams/attempts/:id/result" element={<RequireAuth><ExamResultPage /></RequireAuth>} />
-        <Route path="progress" element={<RequireAuth><Progress /></RequireAuth>} />
-        <Route path="saved" element={<RequireAuth><Saved /></RequireAuth>} />
+        <Route path="topics/:slug" element={<RequirePermission perm={P.ARTICLES_READ}><TopicHub /></RequirePermission>} />
+        <Route path="topics/:slug/quiz" element={<RequirePermission perm={P.QUIZ_TAKE}><Quiz /></RequirePermission>} />
+        <Route path="quiz" element={<RequirePermission perm={P.QUIZ_TAKE}><QuizHub /></RequirePermission>} />
+        <Route path="articles" element={<RequirePermission perm={P.ARTICLES_READ}><Articles /></RequirePermission>} />
+        <Route path="articles/:slug" element={<RequirePermission perm={P.ARTICLES_READ}><ArticleDetail /></RequirePermission>} />
+        <Route path="questions" element={<RequirePermission perm={P.QUESTIONS_VIEW}><Questions /></RequirePermission>} />
+        <Route path="questions/:id" element={<RequirePermission perm={P.QUESTIONS_VIEW}><QuestionDetail /></RequirePermission>} />
+        <Route path="review" element={<RequirePermission perm={P.REVIEW_RUN}><Review /></RequirePermission>} />
+        <Route path="mock" element={<RequirePermission perm={P.MOCK_RUN}><MockSetup /></RequirePermission>} />
+        <Route path="mock/:id" element={<RequirePermission perm={P.MOCK_RUN}><MockRun /></RequirePermission>} />
+        <Route path="mock/:id/result" element={<RequirePermission perm={P.MOCK_RUN}><MockResultPage /></RequirePermission>} />
+        <Route path="exams" element={<RequirePermission perm={P.EXAMS_VIEW}><Exams /></RequirePermission>} />
+        <Route path="tutor" element={<RequirePermission perm={P.TUTOR_CHAT}><TutorHome /></RequirePermission>} />
+        <Route path="tutor/:id" element={<RequirePermission perm={P.TUTOR_CHAT}><TutorChat /></RequirePermission>} />
+        <Route path="admin" element={<RequirePermission group="ADMIN"><Admin /></RequirePermission>} />
+        <Route path="admin/:tab" element={<RequirePermission group="ADMIN"><Admin /></RequirePermission>} />
+        <Route path="exams/attempts/:id" element={<RequirePermission perm={P.EXAMS_TAKE}><ExamRun /></RequirePermission>} />
+        <Route path="exams/attempts/:id/result" element={<RequirePermission perm={P.EXAMS_VIEW}><ExamResultPage /></RequirePermission>} />
+        <Route path="progress" element={<RequirePermission perm={P.PROGRESS_VIEW}><Progress /></RequirePermission>} />
+        <Route path="saved" element={<RequirePermission perm={P.SAVED_VIEW}><Saved /></RequirePermission>} />
         <Route path="settings" element={<Settings />} />
         <Route path="onboarding" element={<RequireAuth><Onboarding /></RequireAuth>} />
         <Route path="login" element={<AuthPage mode="login" />} />

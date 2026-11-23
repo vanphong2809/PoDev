@@ -10,6 +10,8 @@ public interface UserRepository extends JpaRepository<AppUser, UUID>, JpaSpecifi
 
     long countByRoleAndLockedFalse(String role);
 
+    long countByRole(String role);
+
     Optional<AppUser> findByEmailIgnoreCase(String email);
 
     boolean existsByEmailIgnoreCase(String email);

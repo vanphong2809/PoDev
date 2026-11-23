@@ -8,9 +8,10 @@ import com.interviewvault.content.ContentImporter.ImportReport;
 import com.interviewvault.content.ExamImporter;
 import com.interviewvault.config.AppProperties;
 import com.interviewvault.domain.AppUser;
-import com.interviewvault.domain.Role;
 import com.interviewvault.repo.RefreshTokenRepository;
 import com.interviewvault.repo.UserRepository;
+import com.interviewvault.security.Permission;
+import com.interviewvault.security.RolePermissions;
 import com.interviewvault.service.ProgressService;
 import com.interviewvault.tutor.TutorProperties;
 import com.interviewvault.tutor.TutorQuestion;
@@ -20,7 +21,6 @@ import com.interviewvault.tutor.TutorReportRepository;
 import com.interviewvault.web.dto.AdminDtos.AiSettingsView;
 import com.interviewvault.web.dto.AdminDtos.AuditRow;
 import com.interviewvault.web.dto.AdminDtos.ContentStatus;
-import com.interviewvault.web.dto.AdminDtos.Permissions;
 import com.interviewvault.web.dto.AdminDtos.ReportRow;
 import com.interviewvault.web.dto.AdminDtos.Stats;
 import com.interviewvault.web.dto.AdminDtos.UserRow;
@@ -73,12 +73,14 @@ public class AdminService {
     private final ContentStatusTracker tracker;
     private final JdbcTemplate jdbc;
     private final Clock clock;
+    private final RolePermissions rolePerms;
+    private final RoleService roles;
 
     public AdminService(UserRepository users, RefreshTokenRepository refreshTokens, UserAccessCache accessCache,
                         AuditService audit, AuditLogRepository auditRepo, SettingsService settings, TutorProperties tutorProps,
                         TutorReportRepository reports, TutorQuestionRepository tutorQuestions, ContentImporter importer,
                         ExamImporter examImporter, AppProperties appProps, ContentStatusTracker tracker,
-                        JdbcTemplate jdbc, Clock clock) {
+                        JdbcTemplate jdbc, Clock clock, RolePermissions rolePerms, RoleService roles) {
         this.users = users;
         this.refreshTokens = refreshTokens;
         this.accessCache = accessCache;
@@ -94,14 +96,8 @@ public class AdminService {
         this.tracker = tracker;
         this.jdbc = jdbc;
         this.clock = clock;
-    }
-
-    // ---------------- Quyền của người đang đăng nhập ----------------
-
-    @Transactional(readOnly = true)
-    public Permissions permissions(UUID actorId) {
-        Role r = actor(actorId).roleEnum();
-        return new Permissions(r.name(), r.isStaff(), r == Role.SUPER_ADMIN, r == Role.SUPER_ADMIN, r == Role.SUPER_ADMIN);
+        this.rolePerms = rolePerms;
+        this.roles = roles;
     }
 
     // ---------------- Người dùng ----------------
@@ -115,7 +111,7 @@ public class AdminService {
                 String like = "%" + q.trim().toLowerCase(Locale.ROOT) + "%";
                 ps.add(cb.or(cb.like(cb.lower(root.get("email")), like), cb.like(cb.lower(root.get("displayName")), like)));
             }
-            Role.parse(role).ifPresent(r -> ps.add(cb.equal(root.get("role"), r.name())));
+            if (role != null && !role.isBlank()) ps.add(cb.equal(root.get("role"), role.strip()));
             if (locked != null) ps.add(cb.equal(root.get("locked"), locked));
             return cb.and(ps.toArray(Predicate[]::new));
         };
@@ -132,7 +128,7 @@ public class AdminService {
         AppUser target = target(targetId);
         requireManage(me, target);
         if (target.isLocked()) throw ApiException.conflict("Tài khoản đã bị khoá");
-        if (AdminPolicy.removesLastSuperAdmin(target.roleEnum(), target.isLocked(), users.countByRoleAndLockedFalse(Role.SUPER_ADMIN.name()))) {
+        if (AdminPolicy.removesLastSuperAdmin(target.getRole(), target.isLocked(), users.countByRoleAndLockedFalse(RolePermissions.SUPER_ADMIN))) {
             throw ApiException.conflict("Không thể khoá Super Admin cuối cùng");
         }
         target.lock(reason.trim(), clock.instant());
@@ -166,24 +162,26 @@ public class AdminService {
     }
 
     @Transactional
-    public UserRow changeRole(UUID actorId, UUID targetId, String roleName) {
+    public UserRow changeRole(UUID actorId, UUID targetId, String roleCode) {
         AppUser me = actor(actorId);
         AppUser target = target(targetId);
-        Role newRole = Role.parse(roleName).orElseThrow(() -> ApiException.badRequest("Vai trò không hợp lệ"));
-        if (!AdminPolicy.canChangeRole(me.roleEnum(), me.getId(), target.getId())) {
-            throw ApiException.forbidden(me.getId().equals(target.getId())
-                ? "Không thể tự đổi vai trò của chính mình" : "Chỉ Super Admin được đổi vai trò");
+        String newRole = roleCode.strip();
+        String newName = roles.name(newRole).orElseThrow(() -> ApiException.badRequest("Vai trò không tồn tại"));
+        requireManage(me, target);
+        if (!AdminPolicy.canAssignRole(me.getRole(), rolePerms.of(me.getRole()), newRole, rolePerms.of(newRole))) {
+            throw ApiException.forbidden(RolePermissions.GUEST.equals(newRole) ? "Không gán được vai trò Khách cho tài khoản"
+                : "Bạn không thể gán vai trò có quyền nhạy cảm mà chính bạn không có");
         }
-        Role old = target.roleEnum();
-        if (old == newRole) return toRow(me, target, aiUsageToday(List.of(target.getId())).getOrDefault(target.getId(), 0));
-        if (newRole != Role.SUPER_ADMIN && AdminPolicy.removesLastSuperAdmin(old, target.isLocked(),
-                users.countByRoleAndLockedFalse(Role.SUPER_ADMIN.name()))) {
+        String old = target.getRole();
+        if (old.equals(newRole)) return toRow(me, target, aiUsageToday(List.of(target.getId())).getOrDefault(target.getId(), 0));
+        if (!RolePermissions.SUPER_ADMIN.equals(newRole) && AdminPolicy.removesLastSuperAdmin(old, target.isLocked(),
+                users.countByRoleAndLockedFalse(RolePermissions.SUPER_ADMIN))) {
             throw ApiException.conflict("Không thể hạ quyền Super Admin cuối cùng");
         }
         target.changeRole(newRole);
         refreshTokens.revokeAllForUser(target.getId(), clock.instant());
         accessCache.evict(target.getId());
-        audit.log(me, AuditService.CHANGE_ROLE, target, old.displayName() + " → " + newRole.displayName());
+        audit.log(me, AuditService.CHANGE_ROLE, target, roles.name(old).orElse(old) + " → " + newName);
         return toRow(me, target, aiUsageToday(List.of(target.getId())).getOrDefault(target.getId(), 0));
     }
 
@@ -195,8 +193,9 @@ public class AdminService {
         Instant today = LocalDate.now(clock.withZone(ZONE)).atStartOfDay(ZONE).toInstant();
         Instant week = now.minus(Duration.ofDays(7));
         Map<String, Long> byRole = new LinkedHashMap<>();
-        for (Role r : Role.values()) byRole.put(r.name(), 0L);
-        jdbc.query("select role, count(*) from app_user group by role", rs -> { byRole.put(rs.getString(1), rs.getLong(2)); });
+        jdbc.query("select r.code, count(u.id) from app_role r left join app_user u on u.role = r.code "
+                + "where r.code <> 'GUEST' group by r.code, r.created_at order by r.created_at, r.code",
+            rs -> { byRole.put(rs.getString(1), rs.getLong(2)); });
         return new Stats(byRole,
             count("select count(*) from app_user where locked"),
             count("select count(*) from app_user where created_at >= ?", ts(week)),
@@ -289,13 +288,12 @@ public class AdminService {
         List<String> providers = tutorProps.providers() == null ? List.of("gemini") : tutorProps.providers();
         String primary = providers.isEmpty() || "gemini".equalsIgnoreCase(providers.get(0).trim())
             ? tutorProps.gemini().model() : tutorProps.openai().model();
-        return new AiSettingsView(s.enabled(), s.dailyLimit(), providers, primary, me.roleEnum() == Role.SUPER_ADMIN);
+        return new AiSettingsView(s.enabled(), s.dailyLimit(), providers, primary, rolePerms.has(me.getRole(), Permission.ADMIN_AI_EDIT));
     }
 
     @Transactional
     public AiSettingsView updateAiSettings(UUID actorId, boolean enabled, int dailyLimit) {
         AppUser me = actor(actorId);
-        if (me.roleEnum() != Role.SUPER_ADMIN) throw ApiException.forbidden("Chỉ Super Admin được chỉnh cấu hình AI");
         SettingsService.AiSettings before = settings.ai();
         settings.updateAi(enabled, dailyLimit, me.getId());
         audit.log(me, AuditService.UPDATE_AI_SETTINGS, null, "Luyện tự luận với AI: " + onOff(before.enabled()) + " → " + onOff(enabled)
@@ -309,7 +307,7 @@ public class AdminService {
     public PageResponse<AuditRow> audit(UUID actorId, int page, int size) {
         AppUser me = actor(actorId);
         PageRequest pr = PageRequest.of(Math.max(page, 0), Math.min(Math.max(size, 1), 100));
-        Page<AuditLog> p = me.roleEnum() == Role.SUPER_ADMIN
+        Page<AuditLog> p = rolePerms.has(me.getRole(), Permission.ADMIN_AUDIT_ALL)
             ? auditRepo.findAllByOrderByCreatedAtDesc(pr) : auditRepo.findByActorIdOrderByCreatedAtDesc(me.getId(), pr);
         List<AuditRow> rows = p.getContent().stream().map(a -> new AuditRow(a.getId(), a.getActorEmail(), a.getActorRole(),
             a.getAction(), a.getTargetEmail(), a.getDetail(), a.getCreatedAt())).toList();
@@ -319,28 +317,33 @@ public class AdminService {
     // ---------------- Tiện ích ----------------
 
     private AppUser actor(UUID id) {
-        AppUser u = users.findById(id).orElseThrow(() -> ApiException.unauthorized("Tài khoản không tồn tại"));
-        if (!u.roleEnum().isStaff()) throw ApiException.forbidden("Bạn không có quyền quản trị");
-        return u;
+        // Quyền theo chức năng đã kiểm tra ở @PreAuthorize của từng endpoint.
+        return users.findById(id).orElseThrow(() -> ApiException.unauthorized("Tài khoản không tồn tại"));
     }
 
     private AppUser target(UUID id) {
         return users.findById(id).orElseThrow(() -> ApiException.notFound("Không tìm thấy người dùng"));
     }
 
+    private boolean canManage(AppUser me, AppUser target) {
+        return AdminPolicy.canManageAccount(me.getRole(), rolePerms.of(me.getRole()), me.getId(),
+            target.getRole(), rolePerms.of(target.getRole()), target.getId());
+    }
+
     private void requireManage(AppUser me, AppUser target) {
-        if (!AdminPolicy.canManageAccount(me.roleEnum(), me.getId(), target.roleEnum(), target.getId())) {
+        if (!canManage(me, target)) {
             throw ApiException.forbidden(me.getId().equals(target.getId())
                 ? "Không thể thao tác trên tài khoản của chính mình"
-                : "Admin chỉ được thao tác trên tài khoản Developer");
+                : "Bạn không thể thao tác với tài khoản có quyền cao hơn mình");
         }
     }
 
     private UserRow toRow(AppUser me, AppUser u, int aiUsed) {
-        return new UserRow(u.getId(), u.getEmail(), u.getDisplayName(), u.getRole(), u.isLocked(), u.getLockedReason(),
-            u.getLockedAt(), u.getCreatedAt(), u.getLastLoginAt(), aiUsed,
-            AdminPolicy.canManageAccount(me.roleEnum(), me.getId(), u.roleEnum(), u.getId()),
-            AdminPolicy.canChangeRole(me.roleEnum(), me.getId(), u.getId()));
+        boolean manage = canManage(me, u);
+        return new UserRow(u.getId(), u.getEmail(), u.getDisplayName(), u.getRole(),
+            roles.name(u.getRole()).orElse(u.getRole()), u.isLocked(), u.getLockedReason(),
+            u.getLockedAt(), u.getCreatedAt(), u.getLastLoginAt(), aiUsed, manage,
+            manage && rolePerms.has(me.getRole(), Permission.ADMIN_USERS_ROLE));
     }
 
     /** Lượt AI đã dùng hôm nay (giờ Việt Nam), tính từ lần đặt lại hạn mức nếu có. */

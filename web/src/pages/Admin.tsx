@@ -1,17 +1,20 @@
 import { useState, type ReactNode } from 'react';
-import { Link, NavLink, useParams } from 'react-router-dom';
+import { Link, NavLink, Navigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError, api } from '../api/client';
-import type { AdminReportRow, AdminUserRow, LevelSlug, Page } from '../api/types';
+import type { AdminReportRow, AdminUserRow, LevelSlug, Page, RoleInfo } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import { FilterChip } from '../components/FilterChips';
 import { MarkdownInline } from '../components/Markdown';
 import { Async, Button, LevelBadge, PageHeader, cx } from '../components/ui';
 import { LEVELS, topicName } from '../lib/labels';
-import { ROLE_LABEL, isSuperAdmin, roleLabel, type RoleName } from '../lib/roles';
+import { P } from '../lib/permissions';
+import { roleLabel } from '../lib/roles';
 import NotFound from './NotFound';
+import PermissionMatrixTab from './AdminRoles';
 
-/* Thiết kế: Subframe canvas "Web – Quản trị" (Web/Admin/Tổng quan, Người dùng, Báo cáo câu hỏi AI, Cài đặt AI, Nhật ký). */
+/* Thiết kế: Subframe canvas "Web – Quản trị" (Web/Admin/Tổng quan, Người dùng, Báo cáo câu hỏi AI, Cài đặt AI, Nhật ký, Phân quyền).
+   Tab và nút hiện theo ma trận phân quyền; backend kiểm tra lại mọi thao tác. */
 
 const fmt = (s: string | null) => (s ? new Date(s).toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' }) : '—');
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -35,8 +38,8 @@ function Pill({ tone, children }: { tone: 'success' | 'error' | 'warning' | 'inf
   return <span className={cx('inline-flex whitespace-nowrap rounded-md px-2 py-0.5 text-caption-bold', cls)}>{children}</span>;
 }
 
-const ROLE_TONE: Record<string, 'error' | 'warning' | 'neutral'> = { SUPER_ADMIN: 'error', ADMIN: 'warning', DEVELOPER: 'neutral' };
-const RoleBadge = ({ role }: { role: string }) => <Pill tone={ROLE_TONE[role] ?? 'neutral'}>{roleLabel(role)}</Pill>;
+const ROLE_TONE: Record<string, 'error' | 'warning' | 'info' | 'neutral'> = { SUPER_ADMIN: 'error', ADMIN: 'warning', DEVELOPER: 'neutral' };
+const RoleBadge = ({ role, name }: { role: string; name?: string }) => <Pill tone={ROLE_TONE[role] ?? 'info'}>{roleLabel(role, name)}</Pill>;
 
 function ErrorLine({ error }: { error: unknown }) {
   return <p role="alert" className="text-body text-error-800">{errMsg(error)}</p>;
@@ -60,35 +63,46 @@ function Pager<T>({ d, unit, onPage }: { d: Page<T>; unit: string; onPage: (p: n
   );
 }
 
-const useStats = () => useQuery({ queryKey: ['admin-stats'], queryFn: api.adminStats });
+const useStats = () => { const { can } = useAuth(); return useQuery({ queryKey: ['admin-stats'], queryFn: api.adminStats, enabled: can(P.ADMIN_OVERVIEW) }); };
+/** Vai trò (có cả vai trò tự tạo) cho bộ lọc, ô đổi vai trò và nhãn ở Nhật ký. */
+const useRoles = () => {
+  const { can } = useAuth();
+  return useQuery({ queryKey: ['admin-roles'], queryFn: api.adminRoles, enabled: can(P.ADMIN_USERS_VIEW) || can(P.ADMIN_ROLES_VIEW), staleTime: 60_000 });
+};
+const roleNames = (roles?: RoleInfo[]) => Object.fromEntries((roles ?? []).map((r) => [r.code, r.name]));
 
 // ---------------------------------------------------------------- Khung trang
 
-/** Khu Quản trị cho Super Admin và Admin (route đã được chặn với vai trò khác, backend kiểm tra lại mọi thao tác). */
+/** Khu Quản trị: mỗi tab hiện khi vai trò có quyền tương ứng (route đã chặn người không có quyền nào trong nhóm Quản trị). */
 export default function Admin() {
   const { tab = 'overview' } = useParams();
-  const { user } = useAuth();
+  const { user, can, roleName } = useAuth();
   const stats = useStats();
   const open = stats.data?.openReports ?? 0;
-  const tabs = [
-    { to: '/admin', label: 'Tổng quan', end: true },
-    { to: '/admin/users', label: 'Người dùng' },
-    { to: '/admin/reports', label: open > 0 ? `Báo cáo câu hỏi AI (${open})` : 'Báo cáo câu hỏi AI' },
-    { to: '/admin/settings', label: 'Cài đặt AI' },
-    { to: '/admin/audit', label: 'Nhật ký' },
+  const all = [
+    { key: 'overview', to: '/admin', label: 'Tổng quan', end: true, ok: can(P.ADMIN_OVERVIEW) },
+    { key: 'users', to: '/admin/users', label: 'Người dùng', ok: can(P.ADMIN_USERS_VIEW) },
+    { key: 'reports', to: '/admin/reports', label: open > 0 ? `Báo cáo câu hỏi AI (${open})` : 'Báo cáo câu hỏi AI', ok: can(P.ADMIN_REPORTS_RESOLVE) },
+    { key: 'settings', to: '/admin/settings', label: 'Cài đặt AI', ok: can(P.ADMIN_AI_VIEW) },
+    { key: 'audit', to: '/admin/audit', label: 'Nhật ký', ok: can(P.ADMIN_AUDIT_OWN) || can(P.ADMIN_AUDIT_ALL) },
+    { key: 'roles', to: '/admin/roles', label: 'Phân quyền', ok: can(P.ADMIN_ROLES_VIEW) },
   ];
+  const tabs = all.filter((t) => t.ok);
   const body: Record<string, ReactNode> = {
-    overview: <Overview />, users: <Users />, reports: <Reports />, settings: <AiSettings />, audit: <Audit />,
+    overview: <Overview />, users: <Users />, reports: <Reports />, settings: <AiSettings />, audit: <Audit />, roles: <PermissionMatrixTab />,
   };
+  const current = all.find((t) => t.key === tab);
+  // Mở /admin mà không có quyền Tổng quan → chuyển sang tab đầu tiên được phép.
+  if (current && !current.ok && tabs.length > 0) return <Navigate to={tabs[0].to} replace />;
   if (!(tab in body)) return <NotFound what="trang quản trị" />;
   return (
     <div className="flex w-full flex-col gap-6">
       <div className="flex w-full flex-col gap-4">
-        <PageHeader className="mb-0" title="Quản trị hệ thống" subtitle="Theo dõi hệ thống, quản lý tài khoản và cấu hình tính năng AI."
+        <PageHeader className="mb-0" title="Quản trị hệ thống" subtitle="Theo dõi hệ thống, quản lý tài khoản, cấu hình tính năng AI và phân quyền."
           actions={
             <div className="flex items-center gap-2 rounded-md border border-neutral-border bg-subtle-background px-3 py-1.5">
               <span className="text-caption text-subtext-color">Vai trò của bạn</span>
-              <RoleBadge role={user?.role ?? ''} />
+              <RoleBadge role={user?.role ?? ''} name={roleName} />
             </div>
           } />
         <nav aria-label="Mục quản trị" className="flex w-full overflow-x-auto border-b border-neutral-border">
@@ -136,9 +150,12 @@ const GRID4 = 'grid w-full grid-cols-4 gap-4 mobile:grid-cols-2 mobile:gap-3';
 
 function Overview() {
   const qc = useQueryClient();
+  const { can } = useAuth();
   const stats = useStats();
+  const roles = useRoles();
+  const names = roleNames(roles.data);
   const content = useQuery({ queryKey: ['admin-content'], queryFn: api.adminContent });
-  const ai = useQuery({ queryKey: ['admin-ai-settings'], queryFn: api.adminAiSettings });
+  const ai = useQuery({ queryKey: ['admin-ai-settings'], queryFn: api.adminAiSettings, enabled: can(P.ADMIN_AI_VIEW) });
   const reload = useMutation({
     mutationFn: api.adminReloadContent,
     onSuccess: (d) => { qc.setQueryData(['admin-content'], d); qc.invalidateQueries({ queryKey: ['admin-audit'] }); },
@@ -154,11 +171,11 @@ function Overview() {
             <Section title="Người dùng">
               <div className={GRID4}>
                 <Stat label="Tổng tài khoản" value={num(Object.values(s.usersByRole).reduce((a, b) => a + b, 0))}
-                  hint={`${s.usersByRole.SUPER_ADMIN ?? 0} Super Admin · ${s.usersByRole.ADMIN ?? 0} Admin · ${s.usersByRole.DEVELOPER ?? 0} Developer`} />
+                  hint={Object.entries(s.usersByRole).filter(([, n]) => n > 0).map(([code, n]) => `${n} ${roleLabel(code, names[code])}`).join(' · ')} />
                 <Stat label="Đăng nhập hôm nay" value={num(s.activeToday)} hint={`${num(s.active7d)} người trong 7 ngày`} />
                 <Stat label="Đăng ký mới (7 ngày)" value={num(s.newUsers7d)} hint={`Từ ${weekStart} đến hôm nay`} />
                 <Stat label="Tài khoản đang bị khoá" value={num(s.lockedUsers)} tone={s.lockedUsers > 0 ? 'error' : undefined}
-                  hint={s.lockedUsers > 0 ? <Link to="/admin/users" className="underline">Xem trong tab Người dùng</Link> : 'Không có tài khoản nào bị khoá'} />
+                  hint={s.lockedUsers > 0 ? (can(P.ADMIN_USERS_VIEW) ? <Link to="/admin/users" className="underline">Xem trong tab Người dùng</Link> : undefined) : 'Không có tài khoản nào bị khoá'} />
               </div>
             </Section>
             <Section title="Hoạt động học và AI">
@@ -171,7 +188,7 @@ function Overview() {
                   hint={content.data ? `Trên ${num(content.data.exams)} đề hiện có` : undefined} />
                 <Stat label="Báo cáo câu hỏi AI chờ xử lý" value={num(s.openReports)} tone={s.openReports > 0 ? 'warning' : undefined}
                   hint={s.openReports > 0 ? undefined : 'Không có báo cáo mới'}>
-                  {s.openReports > 0 && <Link to="/admin/reports" className="mt-1 inline-flex h-8 items-center rounded-md border border-neutral-border bg-default-background px-3 text-body-bold text-default-font hover:bg-neutral-100">Xem báo cáo</Link>}
+                  {s.openReports > 0 && can(P.ADMIN_REPORTS_RESOLVE) && <Link to="/admin/reports" className="mt-1 inline-flex h-8 items-center rounded-md border border-neutral-border bg-default-background px-3 text-body-bold text-default-font hover:bg-neutral-100">Xem báo cáo</Link>}
                 </Stat>
               </div>
             </Section>
@@ -186,7 +203,7 @@ function Overview() {
               <h2 id="adm-content" className="text-subheader text-default-font">Nội dung</h2>
               <span className="text-caption text-subtext-color">Soạn trong thư mục content/, nạp lại không cần khởi động lại.</span>
             </div>
-            <Button loading={reload.isPending} onClick={() => reload.mutate()}>Nạp lại nội dung</Button>
+            {can(P.ADMIN_CONTENT_RELOAD) && <Button loading={reload.isPending} onClick={() => reload.mutate()}>Nạp lại nội dung</Button>}
           </div>
           <Async q={content} rows={1}>
             {(c) => (
@@ -218,7 +235,7 @@ function Overview() {
           {reload.isError && <ErrorLine error={reload.error} />}
         </section>
 
-        <section className={cx(CARD, 'flex w-96 flex-none flex-col gap-4 px-6 py-5 mobile:w-full mobile:px-4')} aria-labelledby="adm-ai">
+        {can(P.ADMIN_AI_VIEW) && <section className={cx(CARD, 'flex w-96 flex-none flex-col gap-4 px-6 py-5 mobile:w-full mobile:px-4')} aria-labelledby="adm-ai">
           <div className="flex w-full items-center justify-between gap-4">
             <h2 id="adm-ai" className="text-subheader text-default-font">Luyện tự luận với AI</h2>
             {ai.data && (ai.data.enabled ? <Pill tone="success">Đang bật</Pill> : <Pill tone="neutral">Đang tắt</Pill>)}
@@ -235,7 +252,7 @@ function Overview() {
           <div className="mt-auto flex w-full justify-end border-t border-neutral-border pt-3">
             <Link to="/admin/settings" className="inline-flex h-8 items-center rounded-md px-3 text-body-bold text-default-font hover:bg-neutral-100">Mở Cài đặt AI</Link>
           </div>
-        </section>
+        </section>}
       </div>
     </div>
   );
@@ -255,7 +272,6 @@ const providerLabel = (p?: string) => (p ? PROVIDER_LABEL[p] ?? p : 'Chưa cấu
 
 // ---------------------------------------------------------------- Người dùng
 
-const ROLES: RoleName[] = ['SUPER_ADMIN', 'ADMIN', 'DEVELOPER'];
 const initials = (name: string) => {
   const w = name.trim().split(/\s+/).filter(Boolean);
   return ((w[0]?.[0] ?? '?') + (w.length > 1 ? w[w.length - 1][0] : '')).toUpperCase();
@@ -264,8 +280,9 @@ const initials = (name: string) => {
 const COL = { role: 'w-28 flex-none', status: 'w-28 flex-none', login: 'w-36 flex-none', ai: 'w-20 flex-none', act: 'w-80 flex-none' };
 
 function Users() {
-  const { user } = useAuth();
-  const sa = isSuperAdmin(user?.role);
+  const { user, can } = useAuth();
+  const roles = useRoles();
+  const assignable = (roles.data ?? []).filter((r) => r.code !== 'GUEST');
   const [q, setQ] = useState('');
   const [role, setRole] = useState('');
   const [locked, setLocked] = useState(false);
@@ -285,15 +302,15 @@ function Users() {
             aria-label="Tìm người dùng" className={cx(INPUT, 'w-80 mobile:w-full')} />
           <div className="flex flex-wrap items-center gap-2">
             <FilterChip active={role === ''} onClick={() => reset(() => setRole(''))}>Mọi vai trò</FilterChip>
-            {ROLES.map((r) => <FilterChip key={r} active={role === r} onClick={() => reset(() => setRole(r))}>{ROLE_LABEL[r]}</FilterChip>)}
+            {assignable.map((r) => <FilterChip key={r.code} active={role === r.code} onClick={() => reset(() => setRole(r.code))}>{r.name}</FilterChip>)}
           </div>
           <span aria-hidden className="h-6 w-px flex-none bg-neutral-border mobile:hidden" />
           <FilterChip active={locked} onClick={() => reset(() => setLocked(!locked))}>Đang bị khoá</FilterChip>
           {list.data && <span className="ml-auto text-body text-subtext-color">{num(list.data.totalItems)} người dùng</span>}
         </div>
         <p className="text-caption text-tertiary-font">
-          {sa ? 'Super Admin: khoá/mở khoá, đặt lại lượt AI và đổi vai trò mọi tài khoản trừ chính mình. Admin chỉ thao tác được với tài khoản Developer.'
-            : 'Admin: chỉ khoá/mở khoá và đặt lại lượt AI cho tài khoản Developer.'}
+          Thao tác hiện theo quyền của vai trò bạn trong ma trận phân quyền. Không thao tác được với chính mình, với Super Admin
+          (trừ khi bạn là Super Admin) và với tài khoản có quyền nhạy cảm mà bạn không có.
         </p>
       </div>
 
@@ -310,7 +327,8 @@ function Users() {
                 <span className={COL.ai}>AI hôm nay</span>
                 <span className={cx(COL.act, 'text-right')}>Thao tác</span>
               </div>
-              {d.items.map((u) => <UserRow key={u.id} u={u} sa={sa} self={u.id === user?.id} />)}
+              {d.items.map((u) => <UserRow key={u.id} u={u} self={u.id === user?.id} roles={assignable}
+                canLock={can(P.ADMIN_USERS_LOCK)} canQuota={can(P.ADMIN_USERS_QUOTA)} />)}
             </div>
             <Pager d={d} unit="người dùng" onPage={setPage} />
           </>
@@ -320,11 +338,11 @@ function Users() {
   );
 }
 
-function UserRow({ u, sa, self }: { u: AdminUserRow; sa: boolean; self: boolean }) {
+function UserRow({ u, self, roles, canLock, canQuota }: { u: AdminUserRow; self: boolean; roles: RoleInfo[]; canLock: boolean; canQuota: boolean }) {
   const qc = useQueryClient();
   const [mode, setMode] = useState<'none' | 'lock' | 'role'>('none');
   const [reason, setReason] = useState('');
-  const [newRole, setNewRole] = useState<RoleName>(u.role);
+  const [newRole, setNewRole] = useState(u.role);
   const act = useMutation({
     mutationFn: (fn: () => Promise<AdminUserRow>) => fn(),
     onSuccess: () => {
@@ -333,7 +351,9 @@ function UserRow({ u, sa, self }: { u: AdminUserRow; sa: boolean; self: boolean 
     },
   });
   const toggle = (m: 'lock' | 'role') => { act.reset(); setNewRole(u.role); setMode(mode === m ? 'none' : m); };
-  const canRole = sa && u.canChangeRole;
+  const canRole = u.canChangeRole;
+  const lockable = u.canManage && canLock;
+  const quota = u.canManage && canQuota;
   const open = mode !== 'none';
 
   return (
@@ -348,7 +368,7 @@ function UserRow({ u, sa, self }: { u: AdminUserRow; sa: boolean; self: boolean 
             {u.locked && u.lockedReason && <span className="text-caption text-error-800">Lý do: {u.lockedReason} · khoá {fmtShort(u.lockedAt)}</span>}
           </div>
         </div>
-        <div className={cx(COL.role, 'mobile:w-auto')}><RoleBadge role={u.role} /></div>
+        <div className={cx(COL.role, 'mobile:w-auto')}><RoleBadge role={u.role} name={u.roleName} /></div>
         <div className={cx(COL.status, 'mobile:w-auto')}>{u.locked ? <Pill tone="error">Đã khoá</Pill> : <Pill tone="success">Hoạt động</Pill>}</div>
         <span className={cx(COL.login, 'text-body text-subtext-color mobile:w-auto')} title={`Đăng ký ${fmt(u.createdAt)}`}>
           <span className="hidden mobile:inline">Đăng nhập </span>{fmtShort(u.lastLoginAt)}
@@ -356,15 +376,15 @@ function UserRow({ u, sa, self }: { u: AdminUserRow; sa: boolean; self: boolean 
         <span className={cx(COL.ai, 'text-body text-default-font mobile:w-auto')}><span className="hidden mobile:inline">AI hôm nay: </span>{u.aiUsedToday}</span>
         <div className={cx(COL.act, 'flex items-center justify-end gap-1 mobile:basis-full mobile:justify-start')}>
           {self ? <span className="text-caption text-tertiary-font">Không thao tác trên chính mình</span>
-            : !u.canManage && !canRole ? <span className="text-caption text-tertiary-font">Không có quyền thao tác</span>
+            : !lockable && !quota && !canRole ? <span className="text-caption text-tertiary-font">Không có quyền thao tác</span>
             : (
               <>
                 {canRole && <Button size="sm" variant="ghost" aria-expanded={mode === 'role'} onClick={() => toggle('role')}>Đổi vai trò</Button>}
-                {u.canManage && !u.locked && (
+                {quota && !u.locked && (
                   <Button size="sm" variant="ghost" loading={act.isPending && mode === 'none'}
                     onClick={() => { if (confirm(`Đặt lại lượt AI hôm nay cho ${u.email}?`)) act.mutate(() => api.adminResetQuota(u.id)); }}>Đặt lại lượt AI</Button>
                 )}
-                {u.canManage && (u.locked
+                {lockable && (u.locked
                   ? <Button size="sm" loading={act.isPending && mode === 'none'} onClick={() => act.mutate(() => api.adminUnlock(u.id))}>Mở khoá</Button>
                   : <Button size="sm" aria-expanded={mode === 'lock'} onClick={() => toggle('lock')}>Khoá</Button>)}
               </>
@@ -389,9 +409,9 @@ function UserRow({ u, sa, self }: { u: AdminUserRow; sa: boolean; self: boolean 
         <div className="flex w-full flex-col gap-2 pb-4 pl-16 pr-5 mobile:px-4">
           <span className="text-body-bold text-default-font">Đổi vai trò cho {u.email}</span>
           <div className="flex w-full flex-wrap items-center gap-2" role="radiogroup" aria-label="Vai trò mới">
-            {ROLES.map((r) => (
-              <FilterChip key={r} active={newRole === r} onClick={() => setNewRole(r)}>
-                {ROLE_LABEL[r]}{r === u.role ? ' (hiện tại)' : ''}
+            {roles.map((r) => (
+              <FilterChip key={r.code} active={newRole === r.code} onClick={() => setNewRole(r.code)}>
+                {r.name}{r.code === u.role ? ' (hiện tại)' : ''}
               </FilterChip>
             ))}
             <div className="ml-auto flex items-center gap-2">
@@ -569,7 +589,7 @@ function AiSettings() {
               </div>
               <div className="flex flex-wrap items-center justify-end gap-2 bg-subtle-background px-6 py-4 mobile:px-4">
                 <span className="min-w-0 flex-1 text-caption text-tertiary-font">
-                  {ro ? 'Chỉ Super Admin được lưu. Bạn đang xem ở chế độ chỉ đọc.' : save.isSuccess ? 'Đã lưu cài đặt.' : 'Chỉ Super Admin được lưu. Admin xem ở chế độ chỉ đọc.'}
+                  {ro ? 'Vai trò của bạn chỉ được xem cài đặt này.' : save.isSuccess ? 'Đã lưu cài đặt.' : 'Thay đổi được ghi vào Nhật ký.'}
                 </span>
                 {!ro && (
                   <>
@@ -616,16 +636,21 @@ const ACTION: Record<string, { label: string; tone: 'success' | 'error' | 'warni
   RELOAD_CONTENT: { label: 'Nạp lại nội dung', tone: 'neutral' },
   RESOLVE_REPORT: { label: 'Xử lý báo cáo AI', tone: 'success' },
   UPDATE_AI_SETTINGS: { label: 'Sửa cài đặt AI', tone: 'info' },
+  UPDATE_ROLE_PERMISSIONS: { label: 'Sửa phân quyền', tone: 'warning' },
+  CREATE_ROLE: { label: 'Thêm vai trò', tone: 'success' },
+  UPDATE_ROLE: { label: 'Sửa vai trò', tone: 'info' },
+  DELETE_ROLE: { label: 'Xoá vai trò', tone: 'error' },
 };
 
 function Audit() {
-  const { user } = useAuth();
+  const { can } = useAuth();
+  const names = roleNames(useRoles().data);
   const [page, setPage] = useState(0);
   const q = useQuery({ queryKey: ['admin-audit', page], queryFn: () => api.adminAudit(page), placeholderData: (prev) => prev });
   return (
     <div className="flex flex-col gap-4">
       <p className="text-body text-subtext-color">
-        {isSuperAdmin(user?.role) ? 'Toàn bộ thao tác quản trị, mới nhất ở trên.' : 'Các thao tác quản trị của bạn, mới nhất ở trên.'}
+        {can(P.ADMIN_AUDIT_ALL) ? 'Toàn bộ thao tác quản trị, mới nhất ở trên.' : 'Các thao tác quản trị của bạn, mới nhất ở trên.'}
       </p>
       <Async q={q} rows={4} empty={(d) => d.items.length === 0
         ? <p className={cx(CARD, 'px-5 py-10 text-center text-body text-tertiary-font')}>Chưa có thao tác nào.</p> : null}>
@@ -651,7 +676,7 @@ function Audit() {
                         <td className="px-3 py-3">
                           <div className="flex flex-col">
                             <span className="text-default-font">{a.actorEmail}</span>
-                            <span className="text-caption text-tertiary-font">{roleLabel(a.actorRole)}</span>
+                            <span className="text-caption text-tertiary-font">{roleLabel(a.actorRole, names[a.actorRole])}</span>
                           </div>
                         </td>
                         <td className="px-3 py-3"><Pill tone={meta.tone}>{meta.label}</Pill></td>

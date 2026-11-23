@@ -8,6 +8,8 @@ import { Button, Card, ErrorState, LevelBadge, Skeleton, Spinner, cx } from '../
 import { ANGLE_LABEL, VERDICT_LABEL, buildChat, type ChatMessage } from '../lib/tutorChat';
 import { useSpeechInput } from '../lib/useSpeechInput';
 import NotFound from './NotFound';
+import { useAuth } from '../auth/AuthContext';
+import { P } from '../lib/permissions';
 
 const MAX_LEN = 4000;
 
@@ -190,6 +192,7 @@ function Message({ m }: { m: ChatMessage }) {
 }
 
 function QuestionMsg({ q }: { q: TutorQuestion }) {
+  const { can } = useAuth();
   const [reporting, setReporting] = useState(false);
   const [reason, setReason] = useState('');
   const [sent, setSent] = useState(false);
@@ -211,7 +214,7 @@ function QuestionMsg({ q }: { q: TutorQuestion }) {
       {passed && q.reference && (
         <details className="mt-2"><summary className="cursor-pointer text-caption-bold text-brand-700">Xem đáp án mẫu</summary><div className="mt-2"><ReferenceBlock r={q.reference} /></div></details>
       )}
-      <div className="mt-2 text-right">
+      {can(P.TUTOR_REPORT) && <div className="mt-2 text-right">
         {sent ? <span className="text-caption text-tertiary-font">Đã gửi báo cáo, cảm ơn bạn.</span>
           : !reporting ? <button type="button" className="text-caption text-tertiary-font hover:underline" onClick={() => setReporting(true)}>Báo câu hỏi/đáp án sai</button>
           : (
@@ -223,7 +226,7 @@ function QuestionMsg({ q }: { q: TutorQuestion }) {
                 <Button size="sm" variant="primary" disabled={!reason.trim()} onClick={report}>Gửi báo cáo</Button>
               </div>
             </div>)}
-      </div>
+      </div>}
     </AiBubble>
   );
 }

@@ -13,6 +13,7 @@ import { IconCheck, IconChevronLeft, IconClock, IconList } from '../components/i
 import { ApiError } from '../api/client';
 import NotFound from './NotFound';
 import { InlineText } from '../components/InlineText';
+import { P } from '../lib/permissions';
 
 function Toc({ items, active, onPick }: { items: { id: string; text: string; level: number }[]; active: string; onPick?: () => void }) {
   return (
@@ -30,7 +31,9 @@ function Toc({ items, active, onPick }: { items: { id: string; text: string; lev
 
 export default function ArticleDetail() {
   const { slug = '' } = useParams();
-  const { user } = useAuth();
+  const { user: signedIn, can } = useAuth();
+  // Lưu tiến độ đọc và đánh dấu đã đọc cần quyền articles.track; thiếu quyền thì đọc như khách.
+  const user = signedIn && can(P.ARTICLES_TRACK) ? signedIn : null;
   const qc = useQueryClient();
   const q = useArticle(slug);
   const [tocOpen, setTocOpen] = useState(false);
@@ -148,10 +151,10 @@ export default function ArticleDetail() {
             {user ? (a.state?.read
               ? <span className="inline-flex items-center gap-2 text-body-bold text-subtext-color"><IconCheck />Bạn đã đọc bài này</span>
               : <Button onClick={() => markRead.mutate()} loading={markRead.isPending}><IconCheck size={16} />Đánh dấu đã đọc</Button>)
-              : <span className="text-body text-tertiary-font"><Link className="text-brand-700 underline" to="/login">Đăng nhập</Link> để lưu tiến độ đọc.</span>}
+              : !signedIn && <span className="text-body text-tertiary-font"><Link className="text-brand-700 underline" to="/login">Đăng nhập</Link> để lưu tiến độ đọc.</span>}
           </div>
 
-          {a.relatedQuestions.length > 0 && (
+          {a.relatedQuestions.length > 0 && can(P.QUESTIONS_VIEW) && (
             <section className="mt-12" aria-labelledby="rq">
               <h2 id="rq" className="mb-1 text-section-header text-default-font">Câu hỏi liên quan</h2>
               <p className="mb-4 text-body text-subtext-color">Kiểm tra xem bạn đã nắm bài chưa.</p>

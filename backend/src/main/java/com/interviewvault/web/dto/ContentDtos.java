@@ -54,7 +54,14 @@ public final class ContentDtos {
     public record QuestionDetail(
         String id, String title, String topic, String subtopic, String level, boolean frequent,
         List<String> tags, int estimatedSeconds, ArticleRef article, QuestionState state,
-        String shortAnswer, String detail, CodeBlock code, List<String> followups, List<String> pitfalls) {}
+        String shortAnswer, String detail, CodeBlock code, List<String> followups, List<String> pitfalls) {
+
+        /** Bản không có đáp án, cho vai trò thiếu quyền questions.answer. */
+        public QuestionDetail withoutAnswer() {
+            return new QuestionDetail(id, title, topic, subtopic, level, frequent, tags, estimatedSeconds, article, state,
+                null, null, null, List.of(), List.of());
+        }
+    }
 
     /**
      * Câu trắc nghiệm. `type`: single | multiple. `answers`: chỉ số (0–3) các phương án đúng; client tự chấm.

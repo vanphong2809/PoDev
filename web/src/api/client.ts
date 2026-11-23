@@ -3,7 +3,8 @@ import type {
   DashboardData, AttemptHistoryItem, ExamAnswers, ExamAttemptView, ExamResultData, ExamSummary, GradePreview, ReviewSessionData, QuestionPosition, TagCount, MockResult, TopicHubData, MockSessionSummary, MockSessionView, Page, ProblemDetail, ProgressSummary, QuestionDetail,
   QuestionSummary, QuizQuestion, ReviewQueue, SearchResult, TopicInfo, UserDto,
   TutorQuota, TutorSessionSummary, TutorSessionView,
-  AdminAiSettings, AdminAuditRow, AdminContentStatus, AdminPermissions, AdminReportRow, AdminStats, AdminUserRow,
+  AdminAiSettings, AdminAuditRow, AdminContentStatus, AdminReportRow, AdminStats, AdminUserRow,
+  MyPermissions, PermissionMatrix, RoleInfo,
 } from './types';
 
 const BASE = (import.meta.env.VITE_API_BASE ?? '').replace(/\/$/, '');
@@ -108,7 +109,18 @@ export const api = {
   restore: () => session.refresh(),
 
   // Quản trị
-  adminPermissions: () => request<AdminPermissions>('/api/admin/permissions'),
+  // Phân quyền
+  permissions: () => request<MyPermissions>('/api/permissions'),
+  adminMatrix: () => request<PermissionMatrix>('/api/admin/permission-matrix'),
+  adminRoles: () => request<RoleInfo[]>('/api/admin/roles'),
+  adminUpdateRolePermissions: (code: string, version: number, add: string[], remove: string[]) =>
+    request<RoleInfo>(`/api/admin/roles/${encodeURIComponent(code)}/permissions`, { method: 'PUT', body: { version, add, remove } }),
+  adminCreateRole: (name: string, description: string, copyFrom: string | null) =>
+    request<RoleInfo>('/api/admin/roles', { method: 'POST', body: { name, description, copyFrom } }),
+  adminUpdateRole: (code: string, version: number, name: string, description: string) =>
+    request<RoleInfo>(`/api/admin/roles/${encodeURIComponent(code)}`, { method: 'PATCH', body: { version, name, description } }),
+  adminDeleteRole: (code: string) => request<void>(`/api/admin/roles/${encodeURIComponent(code)}`, { method: 'DELETE' }),
+
   adminStats: () => request<AdminStats>('/api/admin/stats'),
   adminUsers: (q: { q?: string; role?: string; locked?: boolean; page?: number; size?: number }) =>
     request<Page<AdminUserRow>>('/api/admin/users', { query: q }),

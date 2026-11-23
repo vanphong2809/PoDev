@@ -9,6 +9,7 @@ import { ArticleCard, QuestionBarRow } from '../components/Cards';
 import { Card, ErrorState, LinkButton, ProgressRing, Skeleton } from '../components/ui';
 import { IconBook, IconCheck, IconHelp } from '../components/icons';
 import NotFound from './NotFound';
+import { P } from '../lib/permissions';
 
 function Stat({ value, label }: { value: ReactNode; label: string }) {
   return <div className="flex flex-col items-start">
@@ -34,7 +35,7 @@ function BigCard({ icon, tone, title, text, stats, action }: {
 }
 
 function HubBody({ d, blurb }: { d: TopicHubData; blurb: string }) {
-  const { user: me } = useAuth();
+  const { user: me, can } = useAuth();
   const u = d.user;
   return (
     <>
@@ -60,7 +61,7 @@ function HubBody({ d, blurb }: { d: TopicHubData; blurb: string }) {
           </>}
           action={<LinkButton to={`/articles?topic=${d.slug}`} variant="primary">Xem bài viết</LinkButton>} />
 
-        {u ? (
+        {u && can(P.QUESTIONS_VIEW) ? (
           <BigCard tone="bg-success-100 text-success-800" icon={<IconHelp size={24} />}
             title="Bộ câu hỏi phỏng vấn"
             text="Luyện trả lời: ẩn đáp án, tự chấm và lặp lại ngắt quãng."
@@ -71,7 +72,7 @@ function HubBody({ d, blurb }: { d: TopicHubData; blurb: string }) {
             </>}
             action={<div className="flex flex-wrap gap-2">
               <LinkButton to={`/questions?topic=${d.slug}`}>Luyện câu hỏi</LinkButton>
-              {u.dueToday > 0 && <LinkButton to={`/review?topic=${d.slug}`} variant="primary">Ôn {u.dueToday} thẻ đến hạn</LinkButton>}
+              {u.dueToday > 0 && can(P.REVIEW_RUN) && <LinkButton to={`/review?topic=${d.slug}`} variant="primary">Ôn {u.dueToday} thẻ đến hạn</LinkButton>}
             </div>} />
         ) : (
           <BigCard tone="bg-success-100 text-success-800" icon={<IconCheck size={24} />}
@@ -84,7 +85,7 @@ function HubBody({ d, blurb }: { d: TopicHubData; blurb: string }) {
         )}
       </div>
 
-      {u && d.quizCount > 0 && (
+      {u && can(P.QUESTIONS_VIEW) && d.quizCount > 0 && (
         <Card className="mb-8 flex flex-wrap items-center justify-between gap-4 p-5">
           <div>
             <div className="text-subheader text-default-font">Trắc nghiệm</div>

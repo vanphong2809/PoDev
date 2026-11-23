@@ -1,5 +1,6 @@
 package com.interviewvault.config;
 
+import com.interviewvault.security.RolePermissions;
 import com.nimbusds.jose.jwk.source.ImmutableSecret;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -33,7 +34,7 @@ public class SecurityConfig {
 
     @Bean
     SecurityFilterChain apiSecurity(HttpSecurity http, @org.springframework.beans.factory.annotation.Qualifier("corsConfigurationSource") CorsConfigurationSource cors,
-                                    UserAccessCache userAccess) throws Exception {
+                                    UserAccessCache userAccess, RolePermissions rolePermissions) throws Exception {
         http
             .csrf(AbstractHttpConfigurer::disable) // API stateless dùng Bearer; cookie refresh chỉ ở /api/auth và SameSite=Lax
             .cors(c -> c.configurationSource(cors))
@@ -42,14 +43,14 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                 .requestMatchers("/actuator/health/**", "/actuator/info").permitAll()
                 .requestMatchers("/api/auth/**").permitAll()
+                // Các API khách có thể gọi. Khách được làm gì cụ thể do vai trò GUEST trong ma trận quyết định
+                // (@PreAuthorize("@perm.has(...)") trên từng endpoint); chỉ bật được quyền guestAllowed.
                 .requestMatchers(HttpMethod.GET,
-                    "/api/topics", "/api/topics/*/hub", "/api/articles", "/api/articles/*", "/api/quizzes", "/api/search").permitAll()
-                // Khách (chưa đăng nhập) chỉ đọc bài viết và làm trắc nghiệm; bộ câu hỏi phỏng vấn, ôn tập,
-                // mock, tiến độ, đã lưu... đều cần đăng nhập (anyRequest().authenticated() bên dưới).
-                // Khu quản trị: Super Admin và Admin; việc chỉ dành cho Super Admin kiểm tra thêm bằng @PreAuthorize.
-                .requestMatchers("/api/admin/**").hasAnyRole("SUPER_ADMIN", "ADMIN")
+                    "/api/topics", "/api/topics/*/hub", "/api/articles", "/api/articles/*", "/api/quizzes", "/api/search",
+                    "/api/permissions").permitAll()
+                // Mọi API khác cần đăng nhập; quyền theo chức năng kiểm tra ở từng endpoint (docs/AUTH_ACCESS.md).
                 .anyRequest().authenticated())
-            .oauth2ResourceServer(o -> o.jwt(j -> j.jwtAuthenticationConverter(new DbBackedJwtConverter(userAccess))));
+            .oauth2ResourceServer(o -> o.jwt(j -> j.jwtAuthenticationConverter(new DbBackedJwtConverter(userAccess, rolePermissions))));
         return http.build();
     }
 
@@ -83,7 +84,7 @@ public class SecurityConfig {
     CorsConfigurationSource corsConfigurationSource(AppProperties props) {
         CorsConfiguration c = new CorsConfiguration();
         c.setAllowedOrigins(props.cors().allowedOrigins());
-        c.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "OPTIONS"));
+        c.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         c.setAllowedHeaders(List.of("Authorization", "Content-Type", "X-Client-Type", "X-Timezone"));
         c.setAllowCredentials(true); // cần cho cookie refresh token của web
         c.setMaxAge(3600L);

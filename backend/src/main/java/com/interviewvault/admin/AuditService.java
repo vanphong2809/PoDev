@@ -15,6 +15,10 @@ public class AuditService {
     public static final String RELOAD_CONTENT = "RELOAD_CONTENT";
     public static final String RESOLVE_REPORT = "RESOLVE_REPORT";
     public static final String UPDATE_AI_SETTINGS = "UPDATE_AI_SETTINGS";
+    public static final String UPDATE_ROLE_PERMISSIONS = "UPDATE_ROLE_PERMISSIONS";
+    public static final String CREATE_ROLE = "CREATE_ROLE";
+    public static final String UPDATE_ROLE = "UPDATE_ROLE";
+    public static final String DELETE_ROLE = "DELETE_ROLE";
 
     private final AuditLogRepository repo;
     private final Clock clock;
@@ -26,6 +30,11 @@ public class AuditService {
 
     public void log(AppUser actor, String action, AppUser target, String detail) {
         repo.save(new AuditLog(actor.getId(), actor.getEmail(), actor.getRole(), action,
-            target == null ? null : target.getId(), target == null ? null : target.getEmail(), detail, clock.instant()));
+            target == null ? null : target.getId(), target == null ? null : target.getEmail(), clip(detail), clock.instant()));
+    }
+
+    /** Cột detail tối đa 1000 ký tự (thay đổi ma trận có thể dài). */
+    private static String clip(String s) {
+        return s == null || s.length() <= 1000 ? s : s.substring(0, 997) + "...";
     }
 }

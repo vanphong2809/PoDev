@@ -113,7 +113,7 @@ function Flashcards({ d, sessionId, onRestart }: { d: ReviewSessionData; session
         {flipped ? (
           <>
             <span className="text-center text-section-header text-default-font"><InlineText text={q.title} /></span>
-            <div className="w-full text-left"><MarkdownInline source={q.shortAnswer} /></div>
+            <div className="w-full text-left"><MarkdownInline source={q.shortAnswer ?? ""} /></div>
             <span className="text-body text-tertiary-font">Nhấn Space để lật lại</span>
           </>
         ) : (
