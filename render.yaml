@@ -22,7 +22,9 @@ services:
     x-porender:
       port: 10000
       memoryMiB: 1024
-      cpu: 1
+      # 0,5 CPU: host 6 CPU phải chứa cả bản đang chạy lẫn bản deploy mới, cộng phần
+      # PoRender giữ cho build/control plane và Postgres. 1 CPU thì không deploy lại được.
+      cpu: 0.5
       # Khởi động Spring + Flyway + nạp content/ lần đầu
       healthTimeoutSeconds: 240
     envVars:
