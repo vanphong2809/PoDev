@@ -8,7 +8,6 @@ import com.interviewvault.repo.ArticleReadRepository;
 import com.interviewvault.repo.ArticleRepository;
 import com.interviewvault.repo.QuestionRepository;
 import com.interviewvault.repo.ReviewLogRepository;
-import com.interviewvault.repo.ReviewLogRepository.DayCount;
 import com.interviewvault.repo.TopicLevelCount;
 import com.interviewvault.repo.UserQuestionProgressRepository;
 import com.interviewvault.repo.UserQuestionProgressRepository.TopicProgressRow;
@@ -91,10 +90,7 @@ public class ProgressService {
         }
         long newCount = Math.max(0, total - learning - mastered);
 
-        Map<LocalDate, Long> perDay = new HashMap<>();
-        for (DayCount dc : logs.dayCounts(userId, now.minus(HISTORY_DAYS, ChronoUnit.DAYS), zone.getId())) {
-            perDay.put(dc.getD().toLocalDate(), dc.getC());
-        }
+        Map<LocalDate, Long> perDay = countPerDay(logs.reviewTimes(userId, now.minus(HISTORY_DAYS, ChronoUnit.DAYS)), zone);
         Set<LocalDate> activeDays = new HashSet<>(perDay.keySet());
 
         List<DayActivity> last14 = new ArrayList<>();
@@ -117,6 +113,15 @@ public class ProgressService {
             .orElseGet(() -> new ArticleRead(userId, article.getId(), now));
         read.touch(now);
         reads.save(read);
+    }
+
+    /** Đếm lượt ôn theo ngày lịch của múi giờ người dùng. */
+    static Map<LocalDate, Long> countPerDay(List<Instant> reviewTimes, ZoneId zone) {
+        Map<LocalDate, Long> perDay = new HashMap<>();
+        for (Instant at : reviewTimes) {
+            perDay.merge(LocalDate.ofInstant(at, zone), 1L, Long::sum);
+        }
+        return perDay;
     }
 
     static ZoneId parseZone(String timezone) {

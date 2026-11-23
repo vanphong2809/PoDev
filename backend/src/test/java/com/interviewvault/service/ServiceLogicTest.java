@@ -50,6 +50,21 @@ class ServiceLogicTest {
     }
 
     @Test
+    void reviewDaysUseLegacyZoneNamesWithoutTheDatabase() {
+        // macOS gửi "Asia/Saigon"; Postgres bản Debian không còn tên này nên phải gom ngày ở Java.
+        java.time.ZoneId saigon = ProgressService.parseZone("Asia/Saigon");
+        List<java.time.Instant> times = List.of(
+            java.time.Instant.parse("2026-11-22T16:59:00Z"),  // 23:59 ngày 22/11 giờ Việt Nam
+            java.time.Instant.parse("2026-11-22T17:01:00Z"),  // 00:01 ngày 23/11
+            java.time.Instant.parse("2026-11-23T03:00:00Z"));
+        assertThat(ProgressService.countPerDay(times, saigon)).containsExactlyInAnyOrderEntriesOf(java.util.Map.of(
+            LocalDate.of(2026, 11, 22), 1L,
+            LocalDate.of(2026, 11, 23), 2L));
+        assertThat(ProgressService.countPerDay(times, saigon))
+            .isEqualTo(ProgressService.countPerDay(times, ProgressService.parseZone("Asia/Ho_Chi_Minh")));
+    }
+
+    @Test
     void likePatternEscapesWildcards() {
         assertThat(ContentQueryService.likePattern("  100%_Java\\ ")).isEqualTo("%100\\%\\_java\\\\%");
     }
