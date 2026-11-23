@@ -1,5 +1,5 @@
 # Chạy toàn bộ: cp .env.example .env  (sửa JWT_SECRET)  →  docker compose up --build
-# Web: http://localhost:8088   API: http://localhost:8080   Postgres: localhost:5432
+# Web: http://localhost:8088   API: http://localhost:8080   Postgres: localhost:5433
 services:
   db:
     image: postgres:16-alpine
@@ -10,7 +10,8 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
     ports:
-      - "${DB_HOST_PORT:-5432}:5432"
+      # Cổng 5433 trên máy: tránh trùng Postgres cài sẵn (ví dụ Homebrew) đang chiếm localhost:5432.
+      - "${DB_HOST_PORT:-5433}:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U interviewvault -d interviewvault"]
       interval: 5s

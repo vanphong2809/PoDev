@@ -3,7 +3,7 @@ spring:
     name: interviewvault
   datasource:
     # DB_URL (docker compose) hoặc ghép từ DB_HOST/DB_PORT/DB_NAME (PoRender cấp từng phần, xem render.yaml)
-    url: ${DB_URL:jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:interviewvault}}
+    url: ${DB_URL:jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5433}/${DB_NAME:interviewvault}}
     username: ${DB_USER:interviewvault}
     password: ${DB_PASSWORD:interviewvault}
   jpa:
