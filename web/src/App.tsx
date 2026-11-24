@@ -73,6 +73,7 @@ export default function App() {
         <Route path="tutor/:id" element={<RequirePermission perm={P.TUTOR_CHAT}><TutorChat /></RequirePermission>} />
         <Route path="admin" element={<RequirePermission group="ADMIN"><Admin /></RequirePermission>} />
         <Route path="admin/:tab" element={<RequirePermission group="ADMIN"><Admin /></RequirePermission>} />
+        <Route path="admin/users/:id" element={<RequirePermission perm={P.ADMIN_USERS_ACTIVITY}><Admin /></RequirePermission>} />
         <Route path="exams/attempts/:id" element={<RequirePermission perm={P.EXAMS_TAKE}><ExamRun /></RequirePermission>} />
         <Route path="exams/attempts/:id/result" element={<RequirePermission perm={P.EXAMS_VIEW}><ExamResultPage /></RequirePermission>} />
         <Route path="progress" element={<RequirePermission perm={P.PROGRESS_VIEW}><Progress /></RequirePermission>} />

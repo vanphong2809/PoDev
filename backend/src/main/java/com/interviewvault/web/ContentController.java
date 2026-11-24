@@ -1,6 +1,12 @@
 package com.interviewvault.web;
 
+import com.interviewvault.activity.QuizAttemptService;
 import com.interviewvault.common.PageResponse;
+import com.interviewvault.web.dto.ActivityDtos.QuizAttemptRequest;
+import jakarta.validation.Valid;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import com.interviewvault.security.PermissionChecker;
 import com.interviewvault.service.ContentQueryService;
 import com.interviewvault.service.TopicHubService;
@@ -35,11 +41,14 @@ public class ContentController {
     private final ContentQueryService content;
     private final TopicHubService topicHub;
     private final PermissionChecker perm;
+    private final QuizAttemptService quizAttempts;
 
-    public ContentController(ContentQueryService content, TopicHubService topicHub, PermissionChecker perm) {
+    public ContentController(ContentQueryService content, TopicHubService topicHub, PermissionChecker perm,
+                             QuizAttemptService quizAttempts) {
         this.content = content;
         this.topicHub = topicHub;
         this.perm = perm;
+        this.quizAttempts = quizAttempts;
     }
 
     @PreAuthorize("@perm.has('articles.read')")
@@ -119,6 +128,14 @@ public class ContentController {
             @RequestParam(required = false) String level,
             @RequestParam(required = false) String type) {
         return content.quizzes(topic, level, type);
+    }
+
+    /** Lưu kết quả một lần làm trắc nghiệm (cần đăng nhập; khách làm được nhưng không lưu). 204. */
+    @PreAuthorize("@perm.has('quiz.take')")
+    @PostMapping("/quizzes/attempts")
+    public ResponseEntity<Void> quizAttempt(@Valid @RequestBody QuizAttemptRequest req, @AuthenticationPrincipal Jwt jwt) {
+        quizAttempts.record(CurrentUser.id(jwt), req.topic(), req.level(), req.total(), req.correct(), req.durationSeconds());
+        return ResponseEntity.noContent().build();
     }
 
     @PreAuthorize("@perm.has('articles.read')")

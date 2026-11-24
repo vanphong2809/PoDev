@@ -166,3 +166,14 @@ export interface RoleInfo {
   version: number; userCount: number; permissions: string[];
 }
 export interface PermissionMatrix { groups: PermissionGroupInfo[]; roles: RoleInfo[] }
+
+// ---------------------------------------------------------------- Hoạt động người dùng (docs/USER_ACTIVITY_PLAN.md)
+export interface QuizAttemptRequest { topic: string; level: string | null; total: number; correct: number; durationSeconds: number | null }
+export interface AdminUserDetail { user: AdminUserRow; dailyGoalMinutes: number; interviewDate: string | null; canViewActivity: boolean }
+export interface DayStudy { date: string; studySeconds: number; reviews: number }
+export interface LastResult { title: string; result: string; at: string }
+export interface AdminUserOverview {
+  dashboard: DashboardData; progress: ProgressSummary; last14Days: DayStudy[]; lastExam: LastResult | null; lastMock: LastResult | null;
+}
+export type ActivityType = 'REVIEW' | 'ARTICLE' | 'EXAM' | 'MOCK' | 'TUTOR' | 'QUIZ' | 'LOGIN';
+export interface ActivityItem { type: ActivityType; at: string; title: string; result: string }

@@ -24,6 +24,7 @@ import com.interviewvault.web.dto.AdminDtos.ContentStatus;
 import com.interviewvault.web.dto.AdminDtos.ReportRow;
 import com.interviewvault.web.dto.AdminDtos.Stats;
 import com.interviewvault.web.dto.AdminDtos.UserRow;
+import com.interviewvault.web.dto.ActivityDtos.UserDetail;
 import jakarta.persistence.criteria.Predicate;
 import java.nio.file.Path;
 import java.sql.Timestamp;
@@ -120,6 +121,15 @@ public class AdminService {
         Map<UUID, Integer> usage = aiUsageToday(p.getContent().stream().map(AppUser::getId).toList());
         List<UserRow> rows = p.getContent().stream().map(u -> toRow(me, u, usage.getOrDefault(u.getId(), 0))).toList();
         return new PageResponse<>(rows, p.getNumber(), p.getSize(), p.getTotalElements(), p.getTotalPages());
+    }
+
+    /** Đầu trang Hoạt động của một người dùng. */
+    @Transactional(readOnly = true)
+    public UserDetail detail(UUID actorId, UUID targetId, boolean canViewActivity) {
+        AppUser me = actor(actorId);
+        AppUser target = target(targetId);
+        return new UserDetail(toRow(me, target, aiUsageToday(List.of(target.getId())).getOrDefault(target.getId(), 0)),
+            target.getDailyGoalMinutes(), target.getInterviewDate(), canViewActivity);
     }
 
     @Transactional

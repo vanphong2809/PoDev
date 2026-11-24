@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import type { LevelSlug, QuizQuestion, QuizType } from '../api/types';
 import { useQuizzes, useTopicOptions, useTopics } from '../lib/hooks';
@@ -13,9 +13,13 @@ import { MarkdownInline } from '../components/Markdown';
 import { Button, Card, ErrorState, LevelBadge, LinkButton, PageHeader, ProgressBar, Skeleton, cx } from '../components/ui';
 import { IconBook, IconCheck, IconChevronLeft, IconRepeat, IconX } from '../components/icons';
 import NotFound from './NotFound';
+import { api } from '../api/client';
+import { useAuth } from '../auth/AuthContext';
+import { P } from '../lib/permissions';
 
 type Answers = Record<string, number[]>;
-type Phase = { kind: 'setup' } | { kind: 'run'; items: QuizQuestion[] } | { kind: 'result'; items: QuizQuestion[]; answers: Answers };
+type Phase = { kind: 'setup' } | { kind: 'run'; items: QuizQuestion[]; startedAt: number }
+  | { kind: 'result'; items: QuizQuestion[]; answers: Answers; seconds: number };
 
 const LETTERS = ['A', 'B', 'C', 'D'];
 const COUNTS = [10, 20, 0]; // 0 = tất cả
@@ -41,13 +45,13 @@ export default function Quiz() {
         <p className="text-body text-tertiary-font">Chủ đề này chưa có câu trắc nghiệm.</p>)}
       {quiz.data && quiz.data.length > 0 && (
         phase.kind === 'setup'
-          ? <Setup topic={slug} title={meta.name} all={quiz.data} onStart={(items) => setPhase({ kind: 'run', items })} />
+          ? <Setup topic={slug} title={meta.name} all={quiz.data} onStart={(items) => setPhase({ kind: 'run', items, startedAt: Date.now() })} />
           : phase.kind === 'run'
             ? <Runner key={phase.items.map((q) => q.id).join()} items={phase.items}
-                onFinish={(answers) => setPhase({ kind: 'result', items: phase.items, answers })}
+                onFinish={(answers) => setPhase({ kind: 'result', items: phase.items, answers, seconds: Math.round((Date.now() - phase.startedAt) / 1000) })}
                 onQuit={() => setPhase({ kind: 'setup' })} />
-            : <Result topic={slug} items={phase.items} answers={phase.answers}
-                onRetryWrong={(items) => setPhase({ kind: 'run', items })}
+            : <Result topic={slug} items={phase.items} answers={phase.answers} seconds={phase.seconds}
+                onRetryWrong={(items) => setPhase({ kind: 'run', items, startedAt: Date.now() })}
                 onRestart={() => setPhase({ kind: 'setup' })} />)}
     </div>
   );
@@ -238,13 +242,30 @@ function Runner({ items, onFinish, onQuit }: { items: QuizQuestion[]; onFinish: 
 
 // ----------------------------------------------------------------- result
 
+/**
+ * Lưu kết quả lên server (trang Hoạt động của người dùng trong khu Quản trị). Chỉ khi đã đăng nhập và có quyền làm
+ * trắc nghiệm; khách làm như cũ, không lưu. Gửi một lần cho mỗi lần xem kết quả; lỗi mạng thì bỏ qua.
+ */
+function useSaveAttempt(topic: string, items: QuizQuestion[], correct: number, seconds: number) {
+  const { user, can } = useAuth();
+  const sent = useRef(false);
+  useEffect(() => {
+    if (sent.current || !user || !can(P.QUIZ_TAKE) || items.length === 0) return;
+    sent.current = true;
+    const levels = new Set(items.map((q) => q.level));
+    const level = levels.size === 1 ? items[0].level : null;
+    api.saveQuizAttempt({ topic, level, total: items.length, correct, durationSeconds: Math.min(seconds, 86_400) }).catch(() => { /* không chặn người học */ });
+  }, [user, can, topic, items, correct, seconds]);
+}
+
 const firstLine = (md: string) => plainText(md.split('\n').find((l) => l.trim() && !l.startsWith('```')) ?? md).trim();
 
-function Result({ topic, items, answers, onRetryWrong, onRestart }: {
-  topic: string; items: QuizQuestion[]; answers: Answers; onRetryWrong: (items: QuizQuestion[]) => void; onRestart: () => void;
+function Result({ topic, items, answers, seconds, onRetryWrong, onRestart }: {
+  topic: string; items: QuizQuestion[]; answers: Answers; seconds: number; onRetryWrong: (items: QuizQuestion[]) => void; onRestart: () => void;
 }) {
   const wrong = items.filter((q) => !isCorrect(answers[q.id] ?? [], q.answers));
   const correct = items.length - wrong.length;
+  useSaveAttempt(topic, items, correct, seconds);
   const score = percent(correct, items.length);
   const [best] = useState<BestScore | null>(() => saveBest(topic, { correct, total: items.length }));
   const verdict = score >= 80 ? 'Rất tốt' : score >= 60 ? 'Khá ổn' : 'Cần ôn thêm';

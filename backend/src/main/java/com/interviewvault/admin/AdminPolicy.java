@@ -39,6 +39,18 @@ public final class AdminPolicy {
         return coversSensitive(actorPerms, newRolePerms);
     }
 
+    /**
+     * Có được xem hoạt động học của {@code target} không (docs/USER_ACTIVITY_PLAN.md Q2): không ai xem được Super Admin
+     * qua trang này; Super Admin xem được mọi người khác; người khác xem được tài khoản không có quyền nhạy cảm nào
+     * mà mình không có (kể cả chính mình).
+     */
+    public static boolean canViewActivity(String actorRole, Set<Permission> actorPerms, UUID actorId,
+                                          String targetRole, Set<Permission> targetPerms, UUID targetId) {
+        if (isSuperAdmin(targetRole)) return false;
+        if (isSuperAdmin(actorRole)) return true;
+        return coversSensitive(actorPerms, targetPerms);
+    }
+
     /** Vai trò của người đang là Super Admin không đổi được: hệ thống luôn giữ đúng một Super Admin. */
     public static boolean canChangeRoleOf(String targetRole) {
         return !isSuperAdmin(targetRole);

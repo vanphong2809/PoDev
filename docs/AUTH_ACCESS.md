@@ -50,4 +50,8 @@ Quyền mặc định của từng vai trò: xem bảng trong [PERMISSION_MATRIX
 3. **Web:** thêm mã vào `P` trong `lib/permissions.ts`; bọc route bằng `<RequirePermission perm={P.X}>` (hoặc `group="..."`) trong `App.tsx`; ẩn nút/khối bằng `can(P.X)` từ `useAuth()`; gắn `group` cho mục menu trong `Layout.tsx`; tắt query khi thiếu quyền (`enabled: !!user && can(P.X)`).
 4. **Kiểm tra:** khách gọi API cần đăng nhập → 401; người đã đăng nhập thiếu quyền → 403; route thiếu quyền trên web → trang đăng nhập (khách) hoặc trang 403.
 
+## Xem hoạt động của người dùng
+
+Quyền `admin.users.activity` (mặc định chỉ Super Admin có) mở trang Quản trị → Người dùng → bấm tên một người. Trang chỉ đọc, không ghi Nhật ký quản trị. Không ai xem được hoạt động của Super Admin; người khác chỉ xem được tài khoản không có quyền nhạy cảm nào mà mình không có (`AdminPolicy.canViewActivity`). Chi tiết: [USER_ACTIVITY_PLAN.md](USER_ACTIVITY_PLAN.md).
+
 Mobile: chưa áp dụng ma trận (Q5 trong kế hoạch).

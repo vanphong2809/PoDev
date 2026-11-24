@@ -44,14 +44,16 @@ public class AuthController {
 
     @PostMapping("/auth/register")
     public ResponseEntity<AuthResponse> register(@Valid @RequestBody RegisterRequest req,
-                                                 @RequestHeader(value = "X-Client-Type", required = false) String client) {
-        return respond(auth.register(req), client, HttpStatus.CREATED);
+                                                 @RequestHeader(value = "X-Client-Type", required = false) String client,
+                                                 @RequestHeader(value = "User-Agent", required = false) String userAgent) {
+        return respond(auth.register(req, client, userAgent), client, HttpStatus.CREATED);
     }
 
     @PostMapping("/auth/login")
     public ResponseEntity<AuthResponse> login(@Valid @RequestBody LoginRequest req,
-                                              @RequestHeader(value = "X-Client-Type", required = false) String client) {
-        return respond(auth.login(req), client, HttpStatus.OK);
+                                              @RequestHeader(value = "X-Client-Type", required = false) String client,
+                                              @RequestHeader(value = "User-Agent", required = false) String userAgent) {
+        return respond(auth.login(req, client, userAgent), client, HttpStatus.OK);
     }
 
     @PostMapping("/auth/refresh")

@@ -25,6 +25,7 @@ export const P = {
   ADMIN_OVERVIEW: 'admin.overview',
   ADMIN_CONTENT_RELOAD: 'admin.content.reload',
   ADMIN_USERS_VIEW: 'admin.users.view',
+  ADMIN_USERS_ACTIVITY: 'admin.users.activity',
   ADMIN_USERS_LOCK: 'admin.users.lock',
   ADMIN_USERS_QUOTA: 'admin.users.quota',
   ADMIN_USERS_ROLE: 'admin.users.role',

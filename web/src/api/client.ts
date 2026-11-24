@@ -5,6 +5,7 @@ import type {
   TutorQuota, TutorSessionSummary, TutorSessionView,
   AdminAiSettings, AdminAuditRow, AdminContentStatus, AdminReportRow, AdminStats, AdminUserRow,
   MyPermissions, PermissionMatrix, RoleInfo,
+  ActivityItem, AdminUserDetail, AdminUserOverview, QuizAttemptRequest,
 } from './types';
 
 const BASE = (import.meta.env.VITE_API_BASE ?? '').replace(/\/$/, '');
@@ -120,6 +121,12 @@ export const api = {
   adminUpdateRole: (code: string, version: number, name: string, description: string) =>
     request<RoleInfo>(`/api/admin/roles/${encodeURIComponent(code)}`, { method: 'PATCH', body: { version, name, description } }),
   adminDeleteRole: (code: string) => request<void>(`/api/admin/roles/${encodeURIComponent(code)}`, { method: 'DELETE' }),
+  // Hoạt động của một người dùng
+  adminUserDetail: (id: string) => request<AdminUserDetail>(`/api/admin/users/${id}`),
+  adminUserOverview: (id: string) => request<AdminUserOverview>(`/api/admin/users/${id}/overview`),
+  adminUserActivity: (id: string, type: string | null, page = 0) =>
+    request<Page<ActivityItem>>(`/api/admin/users/${id}/activity`, { query: { type, page, size: 20 } }),
+  saveQuizAttempt: (b: QuizAttemptRequest) => request<void>('/api/quizzes/attempts', { method: 'POST', body: b }),
 
   adminStats: () => request<AdminStats>('/api/admin/stats'),
   adminUsers: (q: { q?: string; role?: string; locked?: boolean; page?: number; size?: number }) =>

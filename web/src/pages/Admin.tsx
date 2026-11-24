@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { Link, NavLink, Navigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError, api } from '../api/client';
-import type { AdminReportRow, AdminUserRow, LevelSlug, Page, RoleInfo } from '../api/types';
+import type { AdminReportRow, AdminUserDetail, AdminUserRow, LevelSlug, Page, RoleInfo } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import { FilterChip } from '../components/FilterChips';
 import { MarkdownInline } from '../components/Markdown';
@@ -12,6 +12,7 @@ import { P } from '../lib/permissions';
 import { roleLabel } from '../lib/roles';
 import NotFound from './NotFound';
 import PermissionMatrixTab from './AdminRoles';
+import UserActivityPage from './AdminUserActivity';
 
 /* Thiết kế: Subframe canvas "Web – Quản trị" (Web/Admin/Tổng quan, Người dùng, Báo cáo câu hỏi AI, Cài đặt AI, Nhật ký, Phân quyền).
    Tab và nút hiện theo ma trận phân quyền; backend kiểm tra lại mọi thao tác. */
@@ -75,7 +76,7 @@ const roleNames = (roles?: RoleInfo[]) => Object.fromEntries((roles ?? []).map((
 
 /** Khu Quản trị: mỗi tab hiện khi vai trò có quyền tương ứng (route đã chặn người không có quyền nào trong nhóm Quản trị). */
 export default function Admin() {
-  const { tab = 'overview' } = useParams();
+  const { tab = 'overview', id: userId } = useParams();
   const { user, can, roleName } = useAuth();
   const stats = useStats();
   const open = stats.data?.openReports ?? 0;
@@ -91,10 +92,12 @@ export default function Admin() {
   const body: Record<string, ReactNode> = {
     overview: <Overview />, users: <Users />, reports: <Reports />, settings: <AiSettings />, audit: <Audit />, roles: <PermissionMatrixTab />,
   };
-  const current = all.find((t) => t.key === tab);
+  // /admin/users/:id: trang Hoạt động của một người dùng (tab Người dùng vẫn sáng).
+  if (userId) body.user = <UserActivityPage id={userId} renderUser={(d) => <UserHeaderRow d={d} />} />;
+  const current = userId ? undefined : all.find((t) => t.key === tab);
   // Mở /admin mà không có quyền Tổng quan → chuyển sang tab đầu tiên được phép.
   if (current && !current.ok && tabs.length > 0) return <Navigate to={tabs[0].to} replace />;
-  if (!(tab in body)) return <NotFound what="trang quản trị" />;
+  if (!userId && !(tab in body)) return <NotFound what="trang quản trị" />;
   return (
     <div className="flex w-full flex-col gap-6">
       <div className="flex w-full flex-col gap-4">
@@ -115,7 +118,7 @@ export default function Admin() {
           ))}
         </nav>
       </div>
-      {body[tab]}
+      {body[userId ? 'user' : tab]}
     </div>
   );
 }
@@ -340,7 +343,19 @@ function Users() {
   );
 }
 
-function UserRow({ u, self, roles, canLock, canQuota }: { u: AdminUserRow; self: boolean; roles: RoleInfo[]; canLock: boolean; canQuota: boolean }) {
+/** Đầu trang Hoạt động: dùng lại dòng người dùng (kèm nút Đổi vai trò, Đặt lại lượt AI, Khoá theo quyền). */
+function UserHeaderRow({ d }: { d: AdminUserDetail }) {
+  const { user, can } = useAuth();
+  const roles = (useRoles().data ?? []).filter((r) => r.code !== 'GUEST' && r.code !== 'SUPER_ADMIN');
+  return <UserRow u={d.user} self={d.user.id === user?.id} roles={roles} canLock={can(P.ADMIN_USERS_LOCK)} canQuota={can(P.ADMIN_USERS_QUOTA)} noLink />;
+}
+
+function UserRow({ u, self, roles, canLock, canQuota, noLink }: {
+  u: AdminUserRow; self: boolean; roles: RoleInfo[]; canLock: boolean; canQuota: boolean; noLink?: boolean;
+}) {
+  const { can } = useAuth();
+  // Tên là liên kết sang trang Hoạt động (không mở được với Super Admin; backend kiểm tra lại quy tắc nhạy cảm).
+  const activityLink = !noLink && can(P.ADMIN_USERS_ACTIVITY) && u.role !== 'SUPER_ADMIN';
   const qc = useQueryClient();
   const [mode, setMode] = useState<'none' | 'lock' | 'role'>('none');
   const [reason, setReason] = useState('');
@@ -349,7 +364,7 @@ function UserRow({ u, self, roles, canLock, canQuota }: { u: AdminUserRow; self:
     mutationFn: (fn: () => Promise<AdminUserRow>) => fn(),
     onSuccess: () => {
       setMode('none'); setReason('');
-      for (const k of ['admin-users', 'admin-stats', 'admin-audit']) qc.invalidateQueries({ queryKey: [k] });
+      for (const k of ['admin-users', 'admin-user', 'admin-stats', 'admin-audit']) qc.invalidateQueries({ queryKey: [k] });
     },
   });
   const toggle = (m: 'lock' | 'role') => { act.reset(); setNewRole(u.role); setMode(mode === m ? 'none' : m); };
@@ -365,7 +380,9 @@ function UserRow({ u, self, roles, canLock, canQuota }: { u: AdminUserRow; self:
           <span aria-hidden className={cx('flex h-8 w-8 flex-none items-center justify-center rounded-full text-caption-bold',
             self ? 'bg-brand-100 text-brand-700' : u.locked ? 'bg-error-50 text-error-800' : 'bg-neutral-100 text-neutral-700')}>{initials(u.displayName)}</span>
           <div className="flex min-w-0 flex-col">
-            <span className="truncate text-body-bold text-default-font">{u.displayName}{self ? ' (bạn)' : ''}</span>
+            {activityLink
+              ? <Link to={`/admin/users/${u.id}`} className="truncate text-body-bold text-brand-700 hover:underline" title="Xem hoạt động học">{u.displayName}{self ? ' (bạn)' : ''}</Link>
+              : <span className="truncate text-body-bold text-default-font">{u.displayName}{self ? ' (bạn)' : ''}</span>}
             <span className="truncate text-caption text-subtext-color">{u.email}</span>
             {u.locked && u.lockedReason && <span className="text-caption text-error-800">Lý do: {u.lockedReason} · khoá {fmtShort(u.lockedAt)}</span>}
           </div>

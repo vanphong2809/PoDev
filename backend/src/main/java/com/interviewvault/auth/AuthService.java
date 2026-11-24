@@ -4,6 +4,7 @@ import com.interviewvault.common.ApiException;
 import com.interviewvault.config.AppProperties;
 import com.interviewvault.domain.AppUser;
 import com.interviewvault.domain.RefreshToken;
+import com.interviewvault.activity.LoginHistory;
 import com.interviewvault.security.RolePermissions;
 import com.interviewvault.repo.RefreshTokenRepository;
 import com.interviewvault.repo.UserRepository;
@@ -46,23 +47,25 @@ public class AuthService {
     private final JwtEncoder jwtEncoder;
     private final AppProperties props;
     private final Clock clock;
+    private final LoginHistory loginHistory;
     private final SecureRandom random = new SecureRandom();
     /** Băm giả để thời gian phản hồi khi email không tồn tại gần giống khi sai mật khẩu. */
     private final String dummyHash;
 
     public AuthService(UserRepository users, RefreshTokenRepository refreshTokens, PasswordEncoder encoder,
-                       JwtEncoder jwtEncoder, AppProperties props, Clock clock) {
+                       JwtEncoder jwtEncoder, AppProperties props, Clock clock, LoginHistory loginHistory) {
         this.users = users;
         this.refreshTokens = refreshTokens;
         this.encoder = encoder;
         this.jwtEncoder = jwtEncoder;
         this.props = props;
         this.clock = clock;
+        this.loginHistory = loginHistory;
         this.dummyHash = encoder.encode("dummy-password-for-timing");
     }
 
     @Transactional
-    public AuthResult register(RegisterRequest req) {
+    public AuthResult register(RegisterRequest req, String client, String userAgent) {
         String email = normalize(req.email());
         if (users.existsByEmailIgnoreCase(email)) {
             throw ApiException.conflict("Email đã được đăng ký");
@@ -70,12 +73,14 @@ public class AuthService {
         AppUser user = new AppUser(UUID.randomUUID(), email, encoder.encode(req.password()),
             req.displayName().strip(), roleFor(email), clock.instant());
         user.touchLogin(clock.instant()); // đăng ký xong là đã đăng nhập
-        users.save(user);
+        // Flush ngay: login_event (ghi bằng JDBC) có khoá ngoại tới app_user.
+        users.saveAndFlush(user);
+        loginHistory.record(user.getId(), client, userAgent);
         return issue(user, UUID.randomUUID());
     }
 
     @Transactional
-    public AuthResult login(LoginRequest req) {
+    public AuthResult login(LoginRequest req, String client, String userAgent) {
         AppUser user = users.findByEmailIgnoreCase(normalize(req.email())).orElse(null);
         if (user == null) {
             encoder.matches(req.password(), dummyHash);
@@ -87,6 +92,8 @@ public class AuthService {
         // Chỉ báo bị khoá sau khi mật khẩu đúng, để không lộ trạng thái tài khoản cho người đoán mật khẩu.
         if (user.isLocked()) throw lockedAccount();
         user.touchLogin(clock.instant());
+        // Chỉ đăng nhập bằng mật khẩu mới ghi lịch sử; gia hạn phiên bằng refresh token thì không.
+        loginHistory.record(user.getId(), client, userAgent);
         return issue(user, UUID.randomUUID());
     }
 

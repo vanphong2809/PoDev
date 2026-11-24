@@ -42,6 +42,7 @@ public enum Permission {
     ADMIN_OVERVIEW("admin.overview", PermissionGroup.ADMIN, "Xem tổng quan, thống kê, trạng thái nội dung", false, false),
     ADMIN_CONTENT_RELOAD("admin.content.reload", PermissionGroup.ADMIN, "Nạp lại nội dung", false, false),
     ADMIN_USERS_VIEW("admin.users.view", PermissionGroup.ADMIN, "Xem danh sách người dùng", false, false),
+    ADMIN_USERS_ACTIVITY("admin.users.activity", PermissionGroup.ADMIN, "Xem hoạt động học của người dùng", false, false),
     ADMIN_USERS_LOCK("admin.users.lock", PermissionGroup.ADMIN, "Khoá và mở khoá tài khoản", true, false),
     ADMIN_USERS_QUOTA("admin.users.quota", PermissionGroup.ADMIN, "Đặt lại lượt AI trong ngày", false, false),
     ADMIN_USERS_ROLE("admin.users.role", PermissionGroup.ADMIN, "Gán vai trò cho người dùng", true, false),

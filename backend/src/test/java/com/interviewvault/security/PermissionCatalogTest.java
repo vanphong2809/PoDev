@@ -11,6 +11,7 @@ import com.interviewvault.web.MockController;
 import com.interviewvault.web.ReviewController;
 import com.interviewvault.web.RoleController;
 import com.interviewvault.web.TutorController;
+import com.interviewvault.web.UserActivityController;
 import java.io.IOException;
 import java.io.InputStream;
 import java.lang.reflect.Method;
@@ -32,7 +33,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 class PermissionCatalogTest {
 
     private static final List<Class<?>> CONTROLLERS = List.of(ContentController.class, MeController.class, ExamController.class,
-        ReviewController.class, MockController.class, TutorController.class, AdminController.class, RoleController.class);
+        ReviewController.class, MockController.class, TutorController.class, AdminController.class, RoleController.class,
+        UserActivityController.class);
 
     /** Endpoint không cần mã quyền: đăng ký/đăng nhập, thông tin tài khoản, và quyền của chính mình. */
     private static final Set<String> OPEN = Set.of("AuthController.*", "RoleController.mine");

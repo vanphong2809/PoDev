@@ -162,4 +162,17 @@ Quy tắc ai được thao tác với ai: `docs/AUTH_ACCESS.md`. Mọi thao tác
 | `PUT /api/admin/settings/ai` | `admin.ai.edit` | body `{ enabled, dailyLimit: 0..10000 }` |
 | `GET /api/admin/audit?page=` | `admin.audit.own` (của mình) hoặc `admin.audit.all` (tất cả) | Nhật ký thao tác quản trị |
 
+## Hoạt động của một người dùng (docs/USER_ACTIVITY_PLAN.md)
+
+Chỉ đọc, không ghi Nhật ký quản trị. Không ai xem được hoạt động của Super Admin; người không phải Super Admin chỉ xem được tài khoản không có quyền nhạy cảm nào mà mình không có (403). Số liệu tính theo giờ Việt Nam.
+
+| Endpoint | Quyền | Mô tả |
+|---|---|---|
+| `GET /api/admin/users/{id}` | `admin.users.view` | `{ user: <dòng người dùng>, dailyGoalMinutes, interviewDate, canViewActivity }` |
+| `GET /api/admin/users/{id}/overview` | `admin.users.activity` | `{ dashboard, progress, last14Days: [{ date, studySeconds, reviews }], lastExam, lastMock }`; `dashboard`, `progress` giống `/me/dashboard`, `/me/progress` của người đó |
+| `GET /api/admin/users/{id}/activity?type=&page=&size=` | `admin.users.activity` | Trang `{ type, at, title, result }`, mới nhất trước, 90 ngày. `type`: `REVIEW\|ARTICLE\|EXAM\|MOCK\|TUTOR\|QUIZ\|LOGIN`, bỏ trống = tất cả; loại khác → 400 |
+| `POST /api/quizzes/attempts` | `quiz.take`, **cần đăng nhập** | body `{ topic, level?, total: 1..200, correct: 0..total, durationSeconds? }`; lưu kết quả trắc nghiệm; 204 |
+
+Đăng nhập (`/api/auth/login`, `/api/auth/register`) ghi một dòng lịch sử đăng nhập (web/mobile, trình duyệt, không lưu IP, giữ 90 ngày); gia hạn phiên bằng `/api/auth/refresh` thì không ghi.
+
 Lỗi: 403 thiếu quyền hoặc thao tác trên chính mình; 409 khoá Super Admin cuối cùng / tài khoản đã khoá. Đăng nhập tài khoản bị khoá: 403.

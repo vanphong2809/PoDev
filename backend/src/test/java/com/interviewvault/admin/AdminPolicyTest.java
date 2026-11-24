@@ -70,6 +70,19 @@ class AdminPolicyTest {
     }
 
     @Test
+    void viewingActivity() {
+        // Không ai xem được hoạt động của Super Admin qua trang này, kể cả chính Super Admin
+        assertThat(AdminPolicy.canViewActivity(SA, all, me, SA, all, me)).isFalse();
+        assertThat(AdminPolicy.canViewActivity(ADMIN, all, me, SA, all, other)).isFalse();
+        // Super Admin xem được mọi người khác
+        assertThat(AdminPolicy.canViewActivity(SA, all, me, ADMIN, admin, other)).isTrue();
+        // người khác: không thiếu quyền nhạy cảm nào của người được xem
+        assertThat(AdminPolicy.canViewActivity(ADMIN, admin, me, DEV, dev, other)).isTrue();
+        assertThat(AdminPolicy.canViewActivity(ADMIN, admin, me, ADMIN, admin, other)).isTrue();
+        assertThat(AdminPolicy.canViewActivity(ADMIN, admin, me, "ROLE_MANAGER", EnumSet.of(ADMIN_ROLES_MANAGE), other)).isFalse();
+    }
+
+    @Test
     void lastActiveSuperAdminIsProtected() {
         assertThat(AdminPolicy.removesLastSuperAdmin(SA, false, 1)).isTrue();
         assertThat(AdminPolicy.removesLastSuperAdmin(SA, false, 2)).isFalse();
