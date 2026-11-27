@@ -6,14 +6,14 @@ summary: "Class và object, đóng gói, kế thừa, đa hình, trừu tượng
 topic: java
 subtopic: "Java Core"
 level: basic
-readTimeMin: 22
+readTimeMin: 29
 tags: [oop, encapsulation, inheritance, polymorphism, interface, abstract-class, overriding]
-updatedAt: 2026-11-12
+updatedAt: 2026-11-27
 relatedQuestions: [q-java-08, q-java-28]
 relatedArticles: [java-types-and-values, java-core-essentials, java-generics]
 ---
 
-Java là ngôn ngữ hướng đối tượng: mọi dòng code bạn viết đều nằm trong một class, và mọi framework (Spring, Hibernate) đều dựa vào kế thừa, interface và đa hình để hoạt động. Phỏng vấn Junior gần như chắc chắn hỏi "4 tính chất của OOP" và "overloading khác overriding thế nào"; câu trả lời tốt phải nói được **vì sao** cần từng tính chất, không chỉ đọc định nghĩa.
+Java là ngôn ngữ hướng đối tượng: code Java được tổ chức trong các class, và những framework như Spring, Hibernate dựa nhiều vào kế thừa, interface và đa hình để hoạt động. Bài này giải thích từng khái niệm đó giải quyết vấn đề gì. Phỏng vấn Junior rất hay hỏi "4 tính chất của OOP" và "overloading khác overriding thế nào", và câu trả lời tốt phải nói được **vì sao** cần chúng, không chỉ đọc định nghĩa.
 
 ## 1. Tổng quan: lập trình hướng đối tượng là gì và tại sao cần
 
@@ -27,15 +27,19 @@ Phiên bản đầu của module thanh toán **ShopNow** viết theo kiểu "m�
 - Số dư ví được lưu ở field `public long balance`; ở ba nơi khác nhau, code trừ thẳng vào field này, và có lúc số dư bị **âm**.
 - Mỗi lần thêm một cổng thanh toán, đội phải sửa method 400 dòng đó, và lần nào cũng làm hỏng một cổng cũ.
 
-Ba vấn đề: dữ liệu bị sửa tuỳ tiện, logic của nhiều loại đối tượng trộn lẫn, và thêm tính năng mới thì phải sửa code cũ.
+Ba gạch đầu dòng trên là ba vấn đề khác nhau:
+
+1. Dữ liệu bị sửa tuỳ tiện từ bất kỳ đâu.
+2. Cách xử lý của nhiều loại thanh toán bị trộn vào một chỗ.
+3. Muốn thêm tính năng mới thì phải sửa code cũ đang chạy tốt.
 
 ### 1.2 OOP là gì
 
-**Lập trình hướng đối tượng** (OOP) là cách tổ chức code thành các **object**: mỗi object gói **dữ liệu** (field) cùng **hành vi** (method) thao tác trên dữ liệu đó. **Class** là bản thiết kế, object là sản phẩm được tạo ra từ bản thiết kế.
+**Lập trình hướng đối tượng** (OOP) là cách tổ chức code thành các **object**. Mỗi object gói chung hai thứ: **dữ liệu** (gọi là field) và **hành vi** thao tác trên dữ liệu đó (gọi là method).
 
-Hình dung các thiết bị điện trong nhà. Mỗi thiết bị giấu mạch bên trong và chỉ lộ ra vài nút bấm (đóng gói). Quạt đứng và quạt trần đều là "quạt", dùng chung đặc điểm cơ bản (kế thừa). Mọi thiết bị đều cắm vào cùng một loại ổ điện, ổ điện không cần biết bên trong là gì (đa hình qua một **chuẩn chung**, tức interface). Phép so sánh dừng ở chỗ: trong code, "thiết bị" có thể được thay thế khi chạy mà nơi dùng không cần sửa.
+**Class** là bản thiết kế, còn **object** là sản phẩm cụ thể được tạo ra từ bản thiết kế. Từ một class `Wallet`, bạn tạo được nhiều object ví, mỗi ví có số dư riêng.
 
-Bốn tính chất của OOP:
+OOP có bốn tính chất:
 
 ```text
  Đóng gói (Encapsulation) : giấu dữ liệu, chỉ cho sửa qua method kiểm soát
@@ -44,12 +48,23 @@ Bốn tính chất của OOP:
  Trừu tượng (Abstraction) : làm việc với "cái gì" (interface), không cần biết "làm thế nào"
 ```
 
+**Một hình ảnh để dễ nhớ** là các thiết bị điện trong nhà:
+
+| Tính chất | Với thiết bị điện |
+|---|---|
+| Đóng gói | Mạch điện nằm kín bên trong, bạn chỉ chạm được vào vài nút bấm |
+| Kế thừa | Quạt đứng và quạt trần đều là "quạt", có chung những đặc điểm cơ bản của quạt |
+| Trừu tượng | Ổ điện chỉ quy định một chuẩn phích cắm, không quan tâm thiết bị bên trong hoạt động ra sao |
+| Đa hình | Cùng một việc "bật công tắc", quạt thì quay, đèn thì sáng |
+
+Trong Java, "chuẩn phích cắm" ở bảng trên chính là **interface**: bản mô tả những việc một object làm được. Code chỉ cần biết interface là dùng được mọi object theo chuẩn đó. Nhờ vậy có thể thay object này bằng object khác mà code đang dùng nó không phải sửa.
+
 ### 1.3 Dùng để làm gì
 
-- **Bảo vệ bất biến của dữ liệu**: số dư ví không bao giờ âm vì chỉ thay đổi được qua `debit()`.
-- **Thêm loại mới mà không sửa code cũ**: thêm cổng thanh toán bằng một class mới implement `PaymentGateway`.
-- **Thay thế khi test**: inject một `PaymentGateway` giả thay cho cổng thật.
-- **Làm việc với framework**: Spring tạo proxy dựa trên interface và kế thừa; JPA ánh xạ class thành bảng.
+- **Bảo vệ dữ liệu luôn đúng.** Ví dụ quy tắc "số dư ví không bao giờ âm" được bảo đảm vì số dư chỉ thay đổi được qua method `debit()`. Một quy tắc phải luôn đúng như vậy gọi là **bất biến** (invariant).
+- **Thêm loại mới mà không sửa code cũ.** Muốn thêm một cổng thanh toán, bạn viết một class mới implement interface `PaymentGateway`.
+- **Thay thế khi viết test.** Bạn đưa vào một `PaymentGateway` giả thay cho cổng thật, để test không gọi ra ngân hàng.
+- **Làm việc với framework.** Spring tạo proxy (một object đứng thay để chèn thêm xử lý) dựa trên interface và kế thừa; JPA ánh xạ class thành bảng database.
 
 ### 1.4 Vì sao chọn OOP (và khi nào không lạm dụng)
 
@@ -111,15 +126,22 @@ Mục này giải thích điều quan trọng nhất về mặt kỹ thuật c�
 
 ### 3.1 Overloading: chọn lúc biên dịch
 
-Khi có nhiều method cùng tên, **compiler** chọn bản phù hợp dựa trên **kiểu khai báo** của tham số tại chỗ gọi:
+Khi một class có nhiều method cùng tên, **compiler** là bên quyết định gọi bản nào. Nó chỉ dựa vào **kiểu khai báo** của các đối số ở chỗ gọi, vì lúc biên dịch chưa có object nào cả. Các bước chọn:
 
-1. Tìm method cùng tên có số tham số khớp.
-2. Ưu tiên khớp chính xác kiểu, rồi tới nới rộng kiểu nguyên thuỷ (`int` → `long`), rồi tới autoboxing, cuối cùng là varargs.
-3. Lựa chọn này được **ghi cứng vào bytecode**. Lúc chạy không thay đổi.
+1. Tìm các method cùng tên có số tham số phù hợp.
+2. Xét theo thứ tự ưu tiên dưới đây, tìm thấy bản phù hợp ở mức nào thì dừng ở mức đó:
+   - khớp kiểu trực tiếp (hoặc kiểu cha), kể cả nới rộng kiểu nguyên thuỷ như `int` thành `long`;
+   - phải autoboxing hoặc unboxing;
+   - phải dùng varargs (tham số dạng `String... args`).
+3. Trong cùng một mức, bản có kiểu **cụ thể nhất** được chọn.
 
-Chỉ khác kiểu trả về thì **không** phải overloading hợp lệ: compiler báo lỗi vì không biết chọn bản nào.
+Lựa chọn này được **ghi cố định vào bytecode**, lúc chạy không thay đổi nữa.
 
-Vì lựa chọn dựa trên **kiểu khai báo** chứ không phải kiểu thật của object, overloading cho ra những kết quả trái trực giác:
+Lưu ý: hai method chỉ khác nhau ở kiểu trả về **không** phải là overloading hợp lệ. Compiler báo lỗi, vì nhìn vào lời gọi thì không biết nên chọn bản nào.
+
+#### Kết quả trái với trực giác
+
+Vì compiler dựa vào **kiểu khai báo** chứ không phải kiểu thật của object, đoạn code dưới đây cho kết quả nhiều người không ngờ tới:
 
 ```java
 void audit(Payment p)     { log("payment chung"); }
@@ -129,20 +151,21 @@ Payment p = new CardPayment();
 audit(p);                       // in "payment chung": biến p có kiểu khai báo Payment
 ```
 
-Object thật là `CardPayment`, nhưng compiler chỉ thấy `Payment` và đã chọn xong bản `audit(Payment)`. Muốn hành vi phụ thuộc kiểu thật thì dùng overriding (mục 3.2) hoặc pattern matching (`switch` theo kiểu), không dùng overloading.
+Object thật là `CardPayment`, nhưng compiler chỉ nhìn thấy biến `p` kiểu `Payment`, nên đã chọn bản `audit(Payment)`. Nếu muốn hành vi phụ thuộc vào kiểu thật, hãy dùng overriding (mục 3.2) hoặc `switch` theo kiểu, đừng dùng overloading.
 
-Hai trường hợp khác hay gặp:
+#### Hai trường hợp khác hay gặp
 
-1. **`List<Integer>.remove`**: `list.remove(1)` gọi `remove(int index)` (khớp chính xác `int`, ưu tiên hơn autoboxing), tức xoá phần tử **ở vị trí 1**, không phải phần tử có giá trị 1. Muốn xoá theo giá trị phải viết `list.remove(Integer.valueOf(1))`.
-2. **Truyền `null`**: với `notify(String s)` và `notify(Order o)`, lời gọi `notify(null)` không biên dịch được vì cả hai đều khớp và không bản nào cụ thể hơn; phải ép kiểu `notify((Order) null)`.
+**`List<Integer>.remove`.** Lời gọi `list.remove(1)` chọn bản `remove(int index)`, vì bản này khớp ngay với `int`, không cần autoboxing. Kết quả là phần tử **ở vị trí 1** bị xoá, không phải phần tử có giá trị 1. Muốn xoá theo giá trị, viết `list.remove(Integer.valueOf(1))`.
+
+**Truyền `null`.** Giả sử có `notify(String s)` và `notify(Order o)`. Lời gọi `notify(null)` không biên dịch được: `null` khớp cả hai bản, và không kiểu nào cụ thể hơn kiểu kia. Phải ép kiểu để chỉ rõ, ví dụ `notify((Order) null)`.
 
 ### 3.2 Overriding: chọn lúc chạy
 
-Xét `PaymentGateway gateway = new WalletGateway(); gateway.charge(order);`:
+Overriding thì ngược lại: bản method nào chạy được quyết định **lúc chạy**. Xét hai dòng `PaymentGateway gateway = new WalletGateway();` và `gateway.charge(order);`:
 
-1. Compiler chỉ biết `gateway` có kiểu khai báo `PaymentGateway`, kiểm tra `charge` tồn tại trong kiểu đó và sinh lệnh gọi "ảo" (`invokeinterface`/`invokevirtual`).
-2. Lúc chạy, JVM nhìn **kiểu thật** của object (`WalletGateway`).
-3. JVM tra **bảng method** của class đó (gọi là vtable/itable) để tìm bản `charge` gần nhất trong cây kế thừa.
+1. **Lúc biên dịch**, compiler chỉ biết `gateway` có kiểu khai báo `PaymentGateway`. Nó kiểm tra kiểu này có method `charge`, rồi sinh một lệnh gọi "ảo", tức là chưa chỉ định bản cài đặt cụ thể.
+2. **Lúc chạy**, JVM nhìn vào **kiểu thật** của object, ở đây là `WalletGateway`.
+3. JVM tra **bảng method** của class đó (thường gọi là vtable hoặc itable) để tìm bản `charge` gần nhất trong cây kế thừa.
 4. Bản của `WalletGateway` được gọi.
 
 ```text
@@ -154,57 +177,105 @@ Xét `PaymentGateway gateway = new WalletGateway(); gateway.charge(order);`:
                                      refund()  -> PaymentGateway.refund (default)
 ```
 
-Đây là **đa hình**: một dòng `gateway.charge(order)` chạy ba cách khác nhau tuỳ object. Những thứ **không** tham gia đa hình:
+Đây chính là **đa hình**: cùng một dòng `gateway.charge(order)` nhưng chạy những đoạn code khác nhau, tuỳ object thật là gì. Cơ chế JVM chọn method theo kiểu thật gọi là **dynamic dispatch**.
 
-- Method `static`: chọn theo kiểu khai báo lúc biên dịch. Class con khai báo method `static` cùng tên chỉ **che** (hide), không override.
-- Method `private` và `final`: không override được.
-- **Field**: truy cập field luôn theo kiểu khai báo, không có đa hình cho field.
+#### Những thứ không có đa hình
 
-Quy tắc khi override: cùng tên và tham số; kiểu trả về giống hoặc là kiểu con (covariant); không được thu hẹp phạm vi truy cập (`public` không thành `protected`); không ném thêm checked exception rộng hơn. Luôn đặt `@Override` để compiler bắt lỗi gõ sai chữ ký.
+| Thành phần | Điều xảy ra |
+|---|---|
+| Method `static` | Được chọn theo kiểu khai báo, lúc biên dịch. Class con khai báo method `static` cùng tên chỉ **che** (hide) bản của cha, không phải override |
+| Method `private` | Class con không nhìn thấy nên không override được |
+| Method `final` | Bị cấm override |
+| **Field** | Luôn được truy cập theo kiểu khai báo |
 
-**Các lệnh gọi method trong bytecode** cho thấy lúc nào JVM phải tra bảng:
+#### Quy tắc khi override
+
+Method override phải thoả các điều kiện sau:
+
+- cùng tên và cùng danh sách tham số;
+- kiểu trả về giống hệt, hoặc là kiểu con của kiểu cũ (gọi là covariant);
+- không được thu hẹp phạm vi truy cập, ví dụ bản cha là `public` thì bản con không thể là `protected`;
+- không được ném thêm checked exception mới hoặc rộng hơn bản cha.
+
+Hãy luôn đặt `@Override`. Nếu bạn gõ sai chữ ký, compiler sẽ báo lỗi ngay.
+
+#### Đa hình có làm chương trình chậm không
+
+Bảng dưới cho biết mỗi loại lời gọi dùng lệnh bytecode nào, và method được chọn vào lúc nào:
 
 | Lệnh | Dùng cho | Chọn method lúc |
 |---|---|---|
 | `invokestatic` | Method `static` | Biên dịch |
-| `invokespecial` | Constructor, method `private`, `super.method()` | Biên dịch |
-| `invokevirtual` | Method instance của class | Chạy, theo kiểu thật |
-| `invokeinterface` | Method qua kiểu interface | Chạy, theo kiểu thật |
-| `invokedynamic` | Lambda, ghép chuỗi | Lần chạy đầu, rồi cố định |
+| `invokespecial` | Constructor, `super.method()` | Biên dịch |
+| `invokevirtual` | Method instance gọi qua kiểu class | Chạy, theo kiểu thật |
+| `invokeinterface` | Method gọi qua kiểu interface | Chạy, theo kiểu thật |
+| `invokedynamic` | Lambda, ghép chuỗi | Quyết định ở lần chạy đầu, rồi giữ nguyên |
 
-Tra bảng mỗi lần gọi nghe có vẻ tốn, nhưng JIT (bài Nền tảng Java) xử lý gần như hết: nếu một chỗ gọi `gateway.charge()` trên thực tế chỉ gặp **một** class (*monomorphic*), JIT gọi thẳng và thậm chí chép thân method vào chỗ gọi (inline); gặp hai class (*bimorphic*) thì thêm một phép so sánh kiểu. Chỉ khi một chỗ gọi gặp ba class trở lên (*megamorphic*), JVM mới thật sự tra bảng mỗi lần. Vì vậy dùng interface trong code nghiệp vụ không có chi phí hiệu năng đáng kể.
+Tra bảng ở mỗi lần gọi nghe có vẻ tốn kém. Thực tế JIT (xem bài JDK, JRE và JVM) tối ưu được phần lớn chi phí này, tuỳ vào số class mà một chỗ gọi thực sự gặp:
 
-**Thứ tự tạo object và bẫy gọi method ảo trong constructor.** `new CardGateway(...)` diễn ra theo thứ tự:
+| Chỗ gọi gặp | Tên gọi | JIT thường làm gì |
+|---|---|---|
+| Một class | monomorphic | Gọi thẳng, có thể inline (chép thân method vào chỗ gọi) |
+| Hai class | bimorphic | Thêm một phép kiểm tra kiểu rồi gọi thẳng |
+| Từ ba class trở lên | megamorphic | Nhiều khả năng phải tra bảng ở mỗi lần gọi |
 
-1. Cấp bộ nhớ cho object; **mọi** field (của cả class cha lẫn class con) có giá trị mặc định (`0`, `null`).
-2. Constructor của class cha chạy trước (lời gọi `super(...)`, ngầm hoặc tường minh).
-3. Sau khi constructor cha xong, các phép gán khởi tạo field và khối khởi tạo của class con chạy.
-4. Phần thân còn lại của constructor class con chạy.
+Vì vậy trong code nghiệp vụ, việc dùng interface không gây chi phí hiệu năng đáng kể.
 
-Nếu constructor của class cha gọi một method bị class con override, bản của class con chạy ở bước 2, **trước** khi field của class con được gán ở bước 3: nó thấy `null`. Vì vậy constructor không nên gọi method có thể bị override; khai báo method đó `private` hoặc `final`.
+#### Thứ tự tạo object và bẫy trong constructor
+
+Phần này giải thích vì sao gọi một method bị override trong constructor lại nguy hiểm. Câu lệnh `new CardGateway(...)` diễn ra theo thứ tự:
+
+1. Cấp bộ nhớ cho object. **Mọi** field, của cả class cha lẫn class con, nhận giá trị mặc định (`0`, `null`).
+2. Constructor của class cha chạy trước, thông qua lời gọi `super(...)` (viết rõ hoặc ngầm định).
+3. Sau khi constructor cha xong, các phép gán khởi tạo field và khối khởi tạo của class con mới chạy.
+4. Cuối cùng, phần thân còn lại của constructor class con chạy.
+
+Giả sử constructor của class cha gọi một method mà class con đã override. Bản của **class con** sẽ chạy, ngay ở bước 2. Lúc đó bước 3 chưa diễn ra, nên field của class con chưa được gán và method nhìn thấy `null`. Vì vậy constructor không nên gọi method có thể bị override. Nếu cần gọi, hãy khai báo method đó là `private` hoặc `final`.
 
 ### 3.3 Interface và abstract class
 
+Cả hai đều dùng để mô tả một kiểu chung cho nhiều class, nên rất dễ bị lẫn. Khác biệt cốt lõi: abstract class **giữ được dữ liệu của từng object**, còn interface thì không.
+
 | | Interface | Abstract class |
 |---|---|---|
-| Trạng thái (field instance) | Không (chỉ hằng số) | Có |
+| Trạng thái (field của từng object) | Không (chỉ có hằng số) | Có |
 | Constructor | Không | Có |
-| Một class có thể kế thừa | Nhiều interface | Một class |
+| Một class kế thừa được bao nhiêu | Nhiều interface | Chỉ một class |
 | Method có thân | `default`, `static` (Java 8), `private` (Java 9) | Mọi loại |
-| Phạm vi method | Mặc định `public` | Tuỳ chọn, có `protected` |
+| Phạm vi của method | Mặc định `public` | Tuỳ chọn, dùng được `protected` |
 | Ý nghĩa | "Có khả năng làm gì" | "Là một loại gì, dùng chung phần lõi" |
 
-Method `default` (Java 8) cho phép thêm method vào interface kèm thân mặc định, các class cũ không phải sửa. Nếu một class implement hai interface có cùng method `default`, compiler bắt buộc class đó override và có thể chọn bản bằng `A.super.method()`.
+#### Method `default` trong interface
 
-Quy tắc đầy đủ khi một method có nhiều bản để chọn từ class cha và các interface:
+Từ Java 8, interface có thể có method **`default`**, tức method có sẵn phần thân. Lợi ích là bạn thêm được method mới vào một interface mà các class đang implement nó không phải sửa gì.
 
-1. **Class thắng interface**: method có thân trong class (kể cả kế thừa từ class cha) luôn được ưu tiên hơn method `default` của interface.
-2. **Interface cụ thể hơn thắng**: nếu interface `B` kế thừa `A` và cả hai có `default` cùng chữ ký, bản của `B` được dùng.
-3. Không phân định được bằng hai quy tắc trên: lỗi biên dịch, class phải tự override.
+Nếu một class implement hai interface có cùng một method `default`, compiler bắt buộc class đó phải tự override. Bên trong bản override, nó có thể chọn gọi bản của một interface bằng cú pháp `A.super.method()`.
 
-**Sealed type** (Java 17) bổ sung một công cụ mới cho trừu tượng hoá: interface hoặc class khai báo `sealed ... permits A, B, C` chỉ cho phép đúng các kiểu con được liệt kê (cùng module, hoặc cùng package nếu không dùng module). Mỗi kiểu con phải khai báo là `final`, `sealed` hoặc `non-sealed`. Khác với interface thường "ai cũng cài được", sealed type nói rằng tập các trường hợp là **đóng và đã biết**. Compiler dùng thông tin này để kiểm tra `switch` trên kiểu đó đã xử lý **đủ** mọi trường hợp (Java 21 pattern matching cho `switch`), không cần nhánh `default` (mục 4.5).
+#### Khi có nhiều bản để chọn
 
-Hai cách mở rộng hệ thống bổ sung cho nhau: interface mở cho phép thêm **kiểu mới** dễ dàng (thêm cổng thanh toán là thêm một class), còn sealed type cho phép thêm **thao tác mới** dễ dàng (thêm một `switch` mới, compiler đảm bảo nó đủ trường hợp).
+Một method có thể đến cùng lúc từ class cha và từ các interface. Java phân định theo ba quy tắc, xét lần lượt:
+
+1. **Class thắng interface.** Method có thân trong class (kể cả được thừa hưởng từ class cha) luôn được ưu tiên hơn method `default` của interface.
+2. **Interface cụ thể hơn thắng.** Nếu interface `B` kế thừa `A` và cả hai có method `default` cùng chữ ký, bản của `B` được dùng.
+3. Nếu hai quy tắc trên không phân định được, compiler báo lỗi và class phải tự override.
+
+### 3.4 Sealed type: khi tập kiểu con đã biết trước
+
+Interface thông thường cho phép **bất kỳ ai** viết thêm class implement nó. Có những trường hợp bạn muốn ngược lại: chỉ có đúng một số kiểu con đã định sẵn. **Sealed type** (Java 17) làm được việc này.
+
+Một interface hoặc class khai báo `sealed ... permits A, B, C` chỉ cho phép đúng ba kiểu con `A`, `B`, `C`. Có hai ràng buộc đi kèm:
+
+- Các kiểu con phải nằm cùng module với kiểu cha, hoặc cùng package nếu dự án không dùng module.
+- Mỗi kiểu con phải tự khai báo là `final`, `sealed` hoặc `non-sealed` (record vốn đã là `final`).
+
+Lợi ích lớn nhất: compiler biết **đầy đủ** danh sách trường hợp. Khi bạn viết `switch` trên kiểu này (pattern matching cho `switch`, Java 21), compiler kiểm tra được bạn đã xử lý hết chưa, nên không cần nhánh `default` (mục 4.5).
+
+Interface mở và sealed type hợp với hai hướng thay đổi khác nhau:
+
+| Bạn thường phải thêm gì | Nên dùng | Vì sao |
+|---|---|---|
+| **Kiểu mới**, ví dụ một cổng thanh toán | Interface mở | Chỉ cần viết thêm một class, code cũ không phải sửa |
+| **Thao tác mới** trên một tập kiểu cố định | Sealed type | Viết thêm một `switch`, compiler bảo đảm nó đủ trường hợp |
 
 ## 4. Sử dụng trong thực tế
 
@@ -212,7 +283,7 @@ Các ví dụ dưới đây viết lại module thanh toán của ShopNow theo t
 
 ### 4.1 Đóng gói: ví không bao giờ âm
 
-Phiên bản cũ để `public long balance`, ai cũng trừ được. Phiên bản đóng gói giấu field và chỉ cho đổi qua method có kiểm tra:
+Ở phiên bản cũ, field `balance` là `public`, nên chỗ nào cũng trừ tiền được và không chỗ nào bắt buộc phải kiểm tra. Phiên bản đóng gói giấu field đi, và chỉ cho thay đổi qua method có kiểm tra:
 
 ```java
 public class Wallet {
@@ -235,11 +306,17 @@ public class Wallet {
 }
 ```
 
-Bất biến "số dư không âm" giờ chỉ cần kiểm tra ở một chỗ. Không có `setBalance()`: getter/setter cho mọi field không phải là đóng gói.
+Có ba điểm cần để ý:
+
+- **Constructor** từ chối số dư ban đầu âm, nên object ví đúng ngay từ lúc được tạo.
+- **`debit()`** là chỗ duy nhất trừ tiền, và luôn kiểm tra trước khi trừ. Quy tắc "số dư không âm" nhờ vậy chỉ cần giữ ở một nơi.
+- **Không có `setBalance()`.** Nếu sinh getter và setter cho mọi field thì ai cũng sửa được số dư như trước, tức là chưa đóng gói gì cả.
+
+Ví dụ này chỉ bảo vệ quy tắc khi mỗi ví được một thread xử lý tại một thời điểm. Nhiều thread cùng trừ một ví cần thêm cơ chế đồng bộ (xem các bài về thread).
 
 ### 4.2 Trừu tượng và đa hình: cổng thanh toán
 
-Thay method 400 dòng bằng một interface và mỗi cổng một class:
+Thay cho method 400 dòng, ta viết một interface mô tả "một cổng thanh toán làm được gì", rồi mỗi cổng là một class riêng:
 
 ```java
 public interface PaymentGateway {
@@ -262,7 +339,9 @@ public class WalletGateway implements PaymentGateway {
 }
 ```
 
-`OrderService` chỉ biết interface, và chọn cổng phù hợp lúc chạy:
+Mỗi cổng tự trả lời hai câu hỏi: nó nhận phương thức thanh toán nào (`supports`), và nó thu tiền ra sao (`charge`). Method `refund` là `default`, nên cổng nào chưa hỗ trợ hoàn tiền không cần viết gì thêm.
+
+Tiếp theo, `OrderService` chỉ làm việc với interface và chọn cổng phù hợp lúc chạy:
 
 ```java
 public class OrderService {
@@ -280,11 +359,11 @@ public class OrderService {
 }
 ```
 
-Thêm cổng mới (trả góp) chỉ cần một class `InstallmentGateway`; `OrderService` không sửa dòng nào.
+`OrderService` không hề biết có bao nhiêu loại cổng. Muốn thêm cổng trả góp, bạn chỉ viết thêm class `InstallmentGateway`; `OrderService` không phải sửa dòng nào. Cả ba vấn đề "thêm tính năng phải sửa code cũ" và "logic trộn lẫn" ở mục 1.1 được giải quyết ở đây.
 
 ### 4.3 Abstract class: dùng chung luồng xử lý
 
-Mọi cổng đều phải đo thời gian và ghi log giống nhau. Phần chung đó đặt vào abstract class theo mẫu Template Method; class con chỉ viết phần riêng:
+Giả sử cổng nào cũng phải đo thời gian xử lý theo cùng một cách. Nếu viết lại phần này trong từng class thì code bị lặp. Ta đưa phần chung vào một abstract class, còn class con chỉ viết phần riêng. Cách tổ chức "cha giữ khung các bước, con điền phần khác nhau" gọi là mẫu **Template Method**.
 
 ```java
 public abstract class AbstractPaymentGateway implements PaymentGateway {
@@ -302,11 +381,17 @@ public abstract class AbstractPaymentGateway implements PaymentGateway {
 }
 ```
 
-Code gọi vẫn chỉ phụ thuộc interface `PaymentGateway`; abstract class là chi tiết cài đặt để tránh lặp code.
+Đọc code theo vai trò của từng thành phần:
+
+- `charge()` là **khung chung**: đo thời gian rồi gọi `doCharge()`. Nó là `final` để class con không thể bỏ qua bước đo.
+- `doCharge()` và `name()` là `abstract`: mỗi class con **bắt buộc** phải viết.
+- `metrics` là field, tức trạng thái dùng chung. Đây là thứ interface không giữ được.
+
+Code bên ngoài vẫn chỉ phụ thuộc vào interface `PaymentGateway`. Abstract class chỉ là chi tiết bên trong, giúp các cổng không phải lặp code.
 
 ### 4.4 Overloading đúng cách
 
-Overloading hợp cho các biến thể **cùng ý nghĩa** khác nhau ở tham số:
+Overloading hợp khi các bản method làm **cùng một việc**, chỉ khác lượng thông tin đầu vào. Ví dụ thanh toán có hoặc không có mã giảm giá:
 
 ```java
 public PaymentResult charge(Order order) { return charge(order, null); }
@@ -317,7 +402,7 @@ public PaymentResult charge(Order order, String voucherCode) {   // bản đầy
 }
 ```
 
-Bản ngắn gọi bản đầy đủ, logic chỉ nằm ở một chỗ.
+Cách viết đáng chú ý là bản ngắn **gọi lại** bản đầy đủ. Logic chỉ nằm ở một chỗ, nên hai bản không thể lệch hành vi khi sau này có người sửa.
 
 ### 4.5 Sealed interface cho kết quả thanh toán
 
@@ -344,7 +429,7 @@ String customerMessage(PaymentResult result) {
 }
 ```
 
-Các điểm quyết định:
+Bốn điểm cần hiểu trong đoạn code này:
 
 1. **Không có `default`** là có chủ đích. Khi thêm trường hợp thứ tư (`RequiresOtp`), mọi `switch` chưa xử lý nó **báo lỗi biên dịch**, thay vì âm thầm rơi vào nhánh mặc định.
 2. **Thứ tự nhánh quan trọng**: nhánh có điều kiện `when` phải đứng trước nhánh cùng kiểu không điều kiện; đặt ngược lại, compiler báo nhánh sau không bao giờ chạy tới.
@@ -353,7 +438,11 @@ Các điểm quyết định:
 
 ### 4.6 Kết hợp (composition) thay vì kế thừa để thêm hành vi
 
-Cổng thẻ cần thêm **retry** khi ngân hàng trả lỗi tạm thời. Viết `RetryingCardGateway extends CardGateway` thì cổng ví cũng cần `RetryingWalletGateway`, rồi thêm ghi log là bùng nổ số class. Thay vào đó, bọc một cổng bất kỳ:
+**Yêu cầu mới:** cổng thẻ cần **thử lại** (retry) khi ngân hàng trả lỗi tạm thời.
+
+**Nếu dùng kế thừa**, bạn viết `RetryingCardGateway extends CardGateway`. Sau đó cổng ví cũng cần retry, nên phải viết thêm `RetryingWalletGateway`. Rồi lại cần ghi log, và mỗi tổ hợp "loại cổng + hành vi thêm vào" thành một class. Số class tăng rất nhanh.
+
+**Nếu dùng composition**, bạn viết một class retry **chứa** một cổng bất kỳ bên trong:
 
 ```java
 public final class RetryingGateway implements PaymentGateway {
@@ -379,11 +468,17 @@ public final class RetryingGateway implements PaymentGateway {
 }
 ```
 
-Ghép lúc cấu hình: `new RetryingGateway(new CardGateway(...), 3)`. Mỗi hành vi (retry, đo thời gian, ghi log) là một lớp bọc độc lập, ghép theo bất kỳ thứ tự nào; đây là mẫu Decorator (chủ đề Design Pattern). Điều kiện để retry an toàn: ngân hàng phải nhận diện được lần gửi lại là cùng một giao dịch (mã idempotency theo đơn hàng), nếu không khách bị trừ tiền hai lần.
+`RetryingGateway` vừa **là** một `PaymentGateway` (nên dùng được ở mọi chỗ cần cổng thanh toán), vừa **chứa** một `PaymentGateway` để chuyển việc thật cho nó. Nó chỉ thêm đúng một hành vi: gọi lại khi kết quả là `Declined` và được phép thử lại.
+
+Bạn ghép các phần lúc cấu hình, ví dụ `new RetryingGateway(new CardGateway(...), 3)`. Tương tự, đo thời gian hay ghi log cũng có thể là những lớp bọc độc lập, ghép theo nhu cầu. Đây là mẫu **Decorator** (xem chủ đề Design Pattern). Thứ tự bọc có ảnh hưởng: lớp đo thời gian đặt ngoài lớp retry sẽ đo tổng cả các lần thử, đặt trong thì đo từng lần.
+
+**Điều kiện bắt buộc để retry an toàn:** ngân hàng phải nhận ra lần gửi lại là **cùng một giao dịch**, thường nhờ một mã idempotency gắn theo đơn hàng. Nếu không, khách có thể bị trừ tiền hai lần. Đặc biệt, khi bị timeout bạn không biết lần gửi trước đã thành công hay chưa.
 
 ### 4.7 Test khẳng định mỗi phương thức có đúng một cổng
 
-Đa hình chuyển lỗi "quên xử lý một trường hợp" từ lúc biên dịch sang lúc chạy: thêm `PaymentMethod.INSTALLMENT` mà quên viết cổng thì chỉ khi khách chọn trả góp mới nhận `UnsupportedPaymentException`. Một test nhỏ bắt lỗi này từ sớm:
+Thiết kế ở mục 4.2 có một điểm yếu. Nếu bạn thêm giá trị `PaymentMethod.INSTALLMENT` vào enum nhưng quên viết cổng tương ứng, compiler không báo gì. Lỗi chỉ lộ ra lúc chạy, khi một khách chọn trả góp và nhận `UnsupportedPaymentException`.
+
+Một test nhỏ giúp phát hiện lỗi này sớm, bằng cách kiểm tra mỗi phương thức thanh toán có đúng một cổng nhận:
 
 ```java
 @SpringBootTest
@@ -400,7 +495,9 @@ class PaymentGatewayCoverageTest {
 }
 ```
 
-Test chạy một lần cho mỗi giá trị của enum, nên enum mới tự động được kiểm tra. Đồng thời nó bắt cả lỗi ngược lại: hai cổng cùng nhận một phương thức, khiến `findFirst()` ở mục 4.2 chọn cổng tuỳ thứ tự bean, một loại lỗi rất khó tìm.
+Nhờ `@EnumSource`, test chạy một lần cho **mỗi giá trị** của enum. Khi có giá trị mới, nó tự động được kiểm tra mà không ai phải nhớ sửa test.
+
+Điều kiện "đúng bằng 1" còn phát hiện lỗi ngược lại: hai cổng cùng nhận một phương thức. Khi đó `findFirst()` ở mục 4.2 chọn cổng nào đứng trước trong danh sách bean, và lỗi kiểu này rất khó tìm.
 
 ## 5. Bẫy thường gặp và sự cố
 
@@ -408,58 +505,78 @@ Các bẫy dưới đây đều biên dịch được và gây lỗi lúc chạy
 
 ### 5.1 Tưởng là override nhưng thực ra là overload
 
-- **Triệu chứng:** method của class con không bao giờ được gọi.
-- **Nguyên nhân:** gõ sai kiểu tham số, ví dụ `equals(Money other)` thay vì `equals(Object o)`: đây là overload, `HashSet` vẫn gọi `equals(Object)` của `Object`.
-- **Cách phát hiện:** thiếu `@Override`; thêm vào thì compiler báo lỗi ngay.
-- **Cách sửa:** luôn đặt `@Override` cho mọi method định override.
+- **Triệu chứng:** method bạn viết trong class con không bao giờ được gọi như mong đợi.
+- **Nguyên nhân:** kiểu tham số bị viết sai. Ví dụ bạn viết `equals(Money other)` trong khi method gốc là `equals(Object o)`. Vì tham số khác nhau, đây là một method **mới** (overload), không thay thế method gốc. `HashSet` vẫn gọi `equals(Object)` thừa hưởng từ `Object`.
+- **Cách phát hiện:** thêm `@Override` lên method; nếu nó không thật sự override, compiler báo lỗi ngay.
+- **Cách sửa:** sửa chữ ký cho đúng, và luôn đặt `@Override` cho mọi method định override.
 
 ### 5.2 Gọi method có thể override trong constructor
 
-- **Triệu chứng:** `NullPointerException` khi tạo object class con.
-- **Nguyên nhân:** constructor của cha gọi một method bị class con override; lúc đó field của class con **chưa được khởi tạo**.
-- **Cách sửa:** constructor chỉ gọi method `private` hoặc `final`.
+- **Triệu chứng:** tạo object của class con thì gặp `NullPointerException`, hoặc field có giá trị mặc định một cách khó hiểu.
+- **Nguyên nhân:** constructor của class cha gọi một method đã bị class con override. Tại thời điểm đó, field của class con **chưa được khởi tạo** (xem thứ tự tạo object ở mục 3.2).
+- **Cách phát hiện:** đọc stack trace; nếu thấy constructor của class cha gọi vào method của class con thì đúng là lỗi này.
+- **Cách sửa:** trong constructor chỉ gọi method `private` hoặc `final`.
 
 ### 5.3 Kế thừa để dùng lại code
 
-- **Triệu chứng:** sửa class cha làm hỏng class con ở module khác; class con có những method "vô nghĩa" với nó.
-- **Nguyên nhân:** kế thừa chỉ để lấy vài method tiện ích, không có quan hệ "là một" thật sự (ví dụ `class OrderList extends ArrayList<Order>`).
-- **Cách sửa:** **composition**: chứa một `List<Order>` bên trong và chỉ lộ ra các method cần thiết.
+- **Triệu chứng:** sửa class cha làm hỏng class con ở module khác; class con có những method vô nghĩa đối với nó.
+- **Nguyên nhân:** kế thừa chỉ để lấy vài method có sẵn, trong khi hai class không có quan hệ "là một" thật sự. Ví dụ `class OrderList extends ArrayList<Order>` nhận luôn mọi method của `ArrayList`, kể cả `clear()` hay `remove()` mà bạn không muốn cho phép.
+- **Cách phát hiện:** tự hỏi "class con có thể dùng ở **mọi** chỗ cần class cha mà vẫn đúng không?" Nếu không, quan hệ kế thừa này sai.
+- **Cách sửa:** dùng **composition**: class chứa một `List<Order>` bên trong và chỉ cung cấp ra ngoài những method cần thiết.
 
 :::pitfall Getter/setter cho mọi field không phải là đóng gói
-Sinh getter và setter cho mọi field (kể cả bằng Lombok `@Data`) khiến object chỉ là cái túi dữ liệu, ai cũng sửa được trạng thái. Đóng gói nghĩa là object tự bảo vệ bất biến của nó: thay `setBalance()` bằng `debit()`/`credit()` có kiểm tra.
+Nếu sinh getter và setter cho mọi field (kể cả bằng Lombok `@Data`), object chỉ còn là một túi dữ liệu và ai cũng sửa được trạng thái của nó.
+
+Đóng gói nghĩa là object **tự bảo vệ quy tắc của mình**. Thay cho `setBalance()`, hãy cung cấp `debit()` và `credit()` có kiểm tra.
 :::
 
 ## 6. Trade-off, so sánh và khi nào không dùng
 
-**Chọn công cụ để dùng lại và mở rộng:**
+Khi cần dùng lại code hoặc cho phép mở rộng, bạn có nhiều công cụ. Hãy bắt đầu từ câu hỏi mô tả đúng tình huống của mình:
 
-```text
-Nhiều class không liên quan cùng "có khả năng" X?           -> interface
-Các class cùng loại chia sẻ field / luồng xử lý cố định?     -> abstract class (implement interface)
-Chỉ cần dùng lại hành vi của một object khác?               -> composition
-Tập biến thể đóng, biết trước?                              -> sealed interface (Java 17)
-Chỉ chở dữ liệu?                                             -> record
-```
+| Tình huống | Nên dùng |
+|---|---|
+| Nhiều class không liên quan cùng "có khả năng" làm một việc | Interface |
+| Các class cùng loại chia sẻ field hoặc một luồng xử lý cố định | Abstract class (và implement interface) |
+| Chỉ cần dùng lại hành vi của một object khác | Composition |
+| Các biến thể đã biết trước và không cho thêm tuỳ ý | Sealed interface (Java 17) |
+| Chỉ dùng để chở dữ liệu | `record` |
+
+Hai lựa chọn hay bị cân nhắc với nhau nhất là kế thừa và composition:
 
 | | Kế thừa (`extends`) | Composition |
 |---|---|---|
 | Quan hệ | "là một" | "có một" |
-| Ràng buộc | Chặt: phụ thuộc chi tiết của cha | Lỏng: chỉ phụ thuộc interface của thành phần |
-| Thay đổi lúc chạy | Không | Có (inject cài đặt khác) |
-| Dùng khi | Quan hệ "là một" thật, cha thiết kế để được kế thừa | Mặc định khi muốn dùng lại hành vi |
+| Mức ràng buộc | Chặt: class con phụ thuộc vào chi tiết của class cha | Lỏng: chỉ phụ thuộc vào interface của thành phần bên trong |
+| Thay đổi lúc chạy | Không đổi được class cha | Đổi được, bằng cách đưa vào cài đặt khác |
+| Nên dùng khi | Có quan hệ "là một" thật, và class cha được thiết kế để cho kế thừa | Mặc định, khi chỉ muốn dùng lại hành vi |
 
-Đánh dấu class `final` nếu nó không được thiết kế để kế thừa; đây là cách tránh bẫy 5.3 từ gốc.
+Một thói quen tốt: nếu một class không được thiết kế để cho kế thừa, hãy khai báo nó là `final`. Cách này ngăn bẫy ở mục 5.3 ngay từ đầu. Lưu ý một số framework tạo proxy bằng kế thừa (ví dụ proxy CGLIB của Spring), nên class cần proxy kiểu này không được là `final`.
 
 ## 7. Góc phỏng vấn
 
 Câu OOP ở mức Junior kiểm tra định nghĩa; câu trả lời được đánh giá cao luôn đi kèm ví dụ và hệ quả.
 
 :::interview "Overloading khác overriding thế nào?"
-Overloading: cùng tên, khác tham số, trong cùng class, compiler chọn lúc biên dịch theo kiểu khai báo. Overriding: class con định nghĩa lại method của cha với cùng chữ ký, JVM chọn lúc chạy theo kiểu thật của object (dynamic dispatch). Nêu thêm: `static` chỉ bị che chứ không override, `private`/`final` không override được, field không có đa hình. Điểm cộng: nhắc bẫy `equals(Money)` và vai trò của `@Override`.
+**Trả lời theo hai định nghĩa:**
+
+- **Overloading:** các method cùng tên nhưng khác tham số. Compiler chọn bản nào **lúc biên dịch**, dựa trên kiểu khai báo của đối số.
+- **Overriding:** class con định nghĩa lại method của cha với cùng chữ ký. JVM chọn bản nào **lúc chạy**, dựa trên kiểu thật của object (dynamic dispatch).
+
+**Nêu thêm các ngoại lệ:** method `static` chỉ bị che chứ không override; method `private` và `final` không override được; field không có đa hình.
+
+**Điểm cộng:** đưa ví dụ lỗi `equals(Money)` và giải thích `@Override` giúp phát hiện nó.
 :::
 
 :::interview "Interface khác abstract class thế nào? Khi nào dùng cái nào?"
-Interface: không trạng thái, đa kế thừa, mô tả khả năng; từ Java 8 có `default`/`static`. Abstract class: có field và constructor, chỉ kế thừa một, dùng khi cần chia sẻ trạng thái hoặc luồng xử lý (Template Method). Thực tế: thiết kế bằng interface, abstract class là chi tiết cài đặt. Bị trừ điểm: nói từ Java 8 hai thứ "như nhau".
+**Khác biệt chính:**
+
+- **Interface:** không giữ trạng thái; một class implement được nhiều interface; dùng để mô tả khả năng. Từ Java 8 có thêm method `default` và `static`.
+- **Abstract class:** có field và constructor; một class chỉ kế thừa được một; dùng khi cần chia sẻ trạng thái hoặc luồng xử lý, như mẫu Template Method.
+
+**Cách chọn trong thực tế:** thiết kế kiểu chung bằng interface; chỉ thêm abstract class bên dưới như một chi tiết cài đặt khi các class bị lặp code.
+
+**Câu trả lời bị trừ điểm:** nói rằng từ Java 8 hai thứ "như nhau".
 :::
 
 ## Key takeaways

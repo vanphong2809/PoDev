@@ -6,14 +6,14 @@ summary: "Generics giải quyết vấn đề gì, compiler kiểm tra rồi xo�
 topic: java
 subtopic: "Java Core"
 level: intermediate
-readTimeMin: 20
+readTimeMin: 26
 tags: [generics, type-erasure, wildcard, pecs, raw-type, bounded-type]
-updatedAt: 2026-11-12
+updatedAt: 2026-11-27
 relatedQuestions: [q-java-30]
 relatedArticles: [java-oop-fundamentals, java-collections-internals]
 ---
 
-Mỗi lần bạn viết `List<Order>` hay `Map<Sku, Product>`, bạn đang dùng generics. Phần lớn thời gian chúng "cứ thế chạy", cho tới khi gặp một lỗi khó hiểu: không thêm được phần tử vào `List<? extends Product>`, Jackson trả về `LinkedHashMap` thay vì DTO, hoặc hai method chỉ khác tham số generic lại không biên dịch được. Hiểu generics là hiểu nền của toàn bộ Collections Framework và API của Spring.
+Mỗi lần viết `List<Order>` hay `Map<Sku, Product>`, bạn đang dùng generics. Phần lớn thời gian mọi thứ chạy êm, cho tới khi gặp một lỗi khó hiểu: không thêm được phần tử vào `List<? extends Product>`, Jackson trả về `LinkedHashMap` thay vì DTO, hoặc hai method chỉ khác tham số generic lại không biên dịch được. Bài này giải thích vì sao các lỗi đó xảy ra. Generics cũng là nền của Collections Framework và rất nhiều API của Spring.
 
 ## 1. Tổng quan: generics là gì và tại sao cần
 
@@ -30,9 +30,15 @@ Khi chuyển sang generics, đội gặp loạt câu hỏi mới: vì sao `sumPr
 
 ### 1.2 Generics là gì
 
-**Generics** (Java 5+) cho phép class, interface và method nhận **tham số kiểu** (type parameter), ví dụ `List<E>`, `Map<K, V>`. Khi dùng, bạn cung cấp kiểu cụ thể (`List<Order>`), và **compiler** kiểm tra mọi thao tác thêm/lấy đều đúng kiểu. Lỗi bị phát hiện **lúc biên dịch** thay vì `ClassCastException` lúc chạy.
+**Generics** (Java 5+) cho phép class, interface và method nhận **tham số kiểu** (type parameter). Giống như method nhận tham số là giá trị, một class generic nhận tham số là **một kiểu**.
 
-Hình dung các thùng đựng hàng trong kho có dán nhãn "chỉ chứa điện thoại". Nhân viên kiểm tra nhãn ở cửa kho (compiler), nên lúc lấy ra không cần mở thùng kiểm tra lại. Phép so sánh dừng ở một chỗ quan trọng: trong Java, **nhãn bị bóc ra sau khi qua cửa**; lúc chạy, thùng chỉ còn là "thùng chứa đồ" (type erasure, mục 3.1).
+Ví dụ, `List<E>` được viết một lần với kiểu để trống là `E`. Khi dùng, bạn điền kiểu cụ thể vào, như `List<Order>`.
+
+Nhờ đó, **compiler** biết list này chứa gì và kiểm tra mọi thao tác thêm, lấy. Nếu bạn thêm sai kiểu, lỗi xuất hiện **ngay lúc biên dịch**, thay vì thành `ClassCastException` lúc chạy.
+
+**Một hình ảnh để dễ nhớ:** một thùng hàng trong kho dán nhãn "chỉ chứa điện thoại". Người gác cửa kho (compiler) kiểm tra mọi món đưa vào theo nhãn. Vì vậy khi lấy ra, không ai phải mở kiểm tra lại.
+
+Phép so sánh này sai ở một điểm rất quan trọng. Trong Java, **nhãn bị bóc đi sau khi qua cửa**: lúc chương trình chạy, thùng chỉ còn là "thùng đựng đồ". Việc xoá nhãn này gọi là **type erasure** (mục 3.1).
 
 ```text
  Lúc biên dịch:  List<Order>  -> compiler kiểm tra add/get đúng kiểu
@@ -44,10 +50,10 @@ Hình dung các thùng đựng hàng trong kho có dán nhãn "chỉ chứa đi�
 
 ### 1.3 Dùng để làm gì
 
-- **Collection an toàn kiểu**: `List<Order>`, `Map<Sku, Product>`.
-- **Class dùng chung cho nhiều kiểu**: `Page<T>`, `ApiResponse<T>`, `Result<T, E>`.
-- **Method dùng chung**: `<T> Optional<T> firstOf(List<T> list)`.
-- **API linh hoạt mà vẫn an toàn**: method nhận "danh sách bất kỳ loại sản phẩm nào" bằng wildcard.
+- **Collection an toàn về kiểu:** `List<Order>`, `Map<Sku, Product>`.
+- **Một class dùng cho nhiều kiểu:** `Page<T>`, `ApiResponse<T>`, `Result<T, E>`. Chữ `T`, `E` là tên của tham số kiểu.
+- **Một method dùng cho nhiều kiểu**, ví dụ `<T> Optional<T> firstOf(List<T> list)` lấy phần tử đầu của list bất kỳ.
+- **API linh hoạt mà vẫn an toàn:** dùng **wildcard** (dấu `?`) để viết method nhận "list của bất kỳ loại sản phẩm nào".
 
 ### 1.4 Vì sao chọn generics (và khi nào không)
 
@@ -76,22 +82,27 @@ Hình dung các thùng đựng hàng trong kho có dán nhãn "chỉ chứa đi�
 
 ## 2. Khái niệm nền và thuật ngữ
 
-Bảng dưới định nghĩa các thuật ngữ dùng trong phần cơ chế.
+Bảng dưới định nghĩa các thuật ngữ dùng trong phần cơ chế. Bạn chưa cần hiểu hết ngay; mục 3 giải thích lại từng khái niệm bằng ví dụ.
 
 | Thuật ngữ | Giải thích | Ví dụ |
 |---|---|---|
-| **Type parameter** | Biến kiểu khai báo trong class/method | `E` trong `List<E>` |
-| **Type argument** | Kiểu cụ thể truyền vào khi dùng | `Order` trong `List<Order>` |
-| **Generic method** | Method có tham số kiểu riêng | `<T> T first(List<T> list)` |
-| **Bounded type** | Tham số kiểu bị giới hạn bởi kiểu cha | `<T extends Comparable<T>>` |
-| **Wildcard** | Kiểu "chưa biết" `?` dùng khi khai báo biến/tham số | `List<?>`, `List<? extends Product>` |
-| **Invariance** | `A` là con của `B` nhưng `List<A>` **không** là con của `List<B>` | `List<Dog>` không phải `List<Animal>` |
-| **Type erasure** | Compiler xoá thông tin tham số kiểu sau khi kiểm tra | `List<Order>` thành `List` trong bytecode |
-| **Raw type** | Dùng class generic mà không có tham số kiểu | `List list = new ArrayList();` |
-| **Reifiable type** | Kiểu còn đầy đủ thông tin lúc chạy | `String`, `List<?>`, `int[]` |
-| **PECS** | Producer `extends`, Consumer `super` | `copy(List<? super T> dst, List<? extends T> src)` |
+| **Type parameter** | Tên đại diện cho một kiểu, khai báo ở class hoặc method | `E` trong `List<E>` |
+| **Type argument** | Kiểu cụ thể được điền vào khi dùng | `Order` trong `List<Order>` |
+| **Generic method** | Method có tham số kiểu riêng của nó | `<T> T first(List<T> list)` |
+| **Bounded type** | Tham số kiểu bị giới hạn trong một nhóm kiểu | `<T extends Comparable<T>>` |
+| **Wildcard** | Dấu `?`, nghĩa là "một kiểu nào đó chưa xác định" | `List<?>`, `List<? extends Product>` |
+| **Invariance** (bất biến về kiểu) | `A` là con của `B` nhưng `List<A>` **không** là con của `List<B>` | `List<Dog>` không phải `List<Animal>` |
+| **Type erasure** | Compiler xoá tham số kiểu sau khi đã kiểm tra xong | `List<Order>` thành `List` trong bytecode |
+| **Raw type** | Dùng class generic mà bỏ trống tham số kiểu | `List list = new ArrayList();` |
+| **Reifiable type** | Kiểu vẫn còn đầy đủ thông tin lúc chạy | `String`, `List<?>`, `int[]` |
+| **PECS** | Quy tắc chọn wildcard: Producer `extends`, Consumer `super` | `copy(List<? super T> dst, List<? extends T> src)` |
 
-**Mô hình tư duy:** generics là **lời hứa với compiler**, không phải thông tin lúc chạy. Mọi quy tắc khó hiểu của generics (không `new T()`, không `instanceof List<String>`, không thêm vào `List<? extends X>`) đều xuất phát từ hai điều: compiler phải đảm bảo an toàn kiểu chỉ bằng thông tin lúc biên dịch, và lúc chạy thông tin đó đã bị xoá.
+**Mô hình tư duy:** generics là **lời cam kết với compiler**, không phải thông tin dùng được lúc chạy. Các quy tắc khó hiểu của generics đều đến từ hai sự thật sau:
+
+1. Compiler phải bảo đảm an toàn kiểu **chỉ bằng** những gì biết được lúc biên dịch.
+2. Khi chương trình chạy, phần lớn thông tin đó đã bị xoá.
+
+Vì sự thật thứ nhất mà bạn không thêm được vào `List<? extends X>`. Vì sự thật thứ hai mà bạn không viết được `new T()` hay `instanceof List<String>`.
 
 ## 3. Cơ chế hoạt động
 
@@ -99,27 +110,31 @@ Mục này giải thích ba cơ chế: type erasure, tính bất biến, và wil
 
 ### 3.1 Type erasure
 
-Khi biên dịch `List<Order> orders = new ArrayList<>(); Order o = orders.get(0);`:
+Xét hai dòng code: `List<Order> orders = new ArrayList<>();` rồi `Order o = orders.get(0);`. Khi biên dịch, compiler làm bốn việc:
 
-1. Compiler kiểm tra: `orders.add(...)` chỉ nhận `Order`; `get` trả `Order`.
-2. Compiler **xoá** tham số kiểu: `List<Order>` thành `List`, `E` trong `ArrayList` thành `Object` (hoặc thành kiểu bound nếu có, ví dụ `<T extends Product>` thành `Product`).
-3. Compiler **chèn phép ép kiểu** ở chỗ lấy ra: `Order o = (Order) orders.get(0);`.
-4. Nếu cần, compiler sinh **bridge method** để override vẫn đúng sau khi xoá kiểu.
+1. **Kiểm tra kiểu:** `orders.add(...)` chỉ nhận `Order`, và `get` trả về `Order`.
+2. **Xoá tham số kiểu:** `List<Order>` thành `List`. Bên trong `ArrayList`, `E` trở thành `Object`. Nếu tham số kiểu có giới hạn, nó trở thành kiểu giới hạn đó, ví dụ `<T extends Product>` thành `Product`.
+3. **Chèn phép ép kiểu** ở chỗ lấy dữ liệu ra: `Order o = (Order) orders.get(0);`. Bạn không thấy dòng này, nhưng nó có trong bytecode.
+4. Nếu cần, **sinh thêm bridge method** để việc override vẫn đúng sau khi đã xoá kiểu (giải thích ở dưới).
 
-Java chọn erasure để bytecode mới **tương thích ngược** với code và thư viện viết trước Java 5. Hệ quả lúc chạy:
+Lý do Java chọn cách này là **tương thích ngược**: code mới dùng generics vẫn chạy cùng được với code và thư viện viết trước Java 5.
+
+#### Những việc không làm được do erasure
 
 | Không làm được | Lý do |
 |---|---|
-| `new T()` | Lúc chạy không biết `T` là gì |
-| `new T[10]`, `new List<String>[10]` | Mảng cần biết kiểu phần tử lúc chạy |
+| `new T()` | Lúc chạy không biết `T` là kiểu gì |
+| `new T[10]`, `new List<String>[10]` | Mảng cần biết chính xác kiểu phần tử lúc chạy |
 | `obj instanceof List<String>` | Lúc chạy chỉ còn `List` |
-| Hai method `f(List<String>)` và `f(List<Integer>)` | Sau erasure cùng chữ ký `f(List)` |
-| `static T field` | Field static dùng chung cho mọi `T` |
-| `catch (MyException<T> e)` | Class exception không được là generic |
+| Khai báo cả `f(List<String>)` và `f(List<Integer>)` | Sau khi xoá, cả hai thành `f(List)`, trùng chữ ký |
+| `static T field` | Field `static` chỉ có một bản cho cả class, không thể mỗi `T` một kiểu |
+| `catch (MyException<T> e)` | Class exception không được phép là generic |
 
-Đây cũng là lý do Jackson không biết phải tạo `OrderDto` khi đọc `List<OrderDto>`: lúc chạy, nó chỉ thấy `List`, nên tạo mặc định `LinkedHashMap` cho mỗi phần tử.
+Erasure cũng là lý do của lỗi Jackson ở mục 1.1. Nếu bạn chỉ đưa cho Jackson `List.class`, nó không có cách nào biết phần tử phải là `OrderDto`. Nó dùng kiểu mặc định cho một object JSON, tức `LinkedHashMap`.
 
-**Bridge method trông như thế nào.** Class sắp xếp đơn hàng theo tổng tiền:
+#### Bridge method
+
+Xét một class dùng để sắp xếp đơn hàng theo tổng tiền:
 
 ```java
 class OrderTotalComparator implements Comparator<Order> {
@@ -127,7 +142,12 @@ class OrderTotalComparator implements Comparator<Order> {
 }
 ```
 
-Sau erasure, interface `Comparator` có method `compare(Object, Object)`, còn class chỉ có `compare(Order, Order)`: hai chữ ký khác nhau, nên về mặt bytecode class chưa cài interface. Compiler tự sinh thêm (rút gọn):
+Vấn đề nằm ở chỗ sau khi xoá kiểu:
+
+- Interface `Comparator` yêu cầu method `compare(Object, Object)`.
+- Class của bạn chỉ có `compare(Order, Order)`.
+
+Hai chữ ký khác nhau, nên ở mức bytecode class coi như chưa implement interface. Compiler giải quyết bằng cách tự sinh thêm một method làm cầu nối (đã rút gọn):
 
 ```java
 public int compare(Object a, Object b) {          // bridge method, đánh dấu synthetic
@@ -135,19 +155,37 @@ public int compare(Object a, Object b) {          // bridge method, đánh dấu
 }
 ```
 
-Bridge method giải thích hai hiện tượng: stack trace đôi khi có hai dòng `compare` liên tiếp cho cùng một lời gọi; và truyền nhầm một object không phải `Order` vào comparator qua raw type sẽ nhận `ClassCastException` tại dòng ép kiểu do compiler sinh, không phải ở dòng code bạn viết.
+Biết về bridge method giúp bạn hiểu hai hiện tượng:
 
-**Thông tin generic nào còn lại lúc chạy.** Erasure xoá kiểu của **object** và **biến cục bộ**, nhưng class file vẫn giữ một thuộc tính `Signature` cho **khai báo**: kiểu cha của class, kiểu của field, kiểu tham số và kiểu trả về của method. Reflection đọc được chúng qua `getGenericSuperclass()`, `getGenericType()`, `getGenericReturnType()`. Vì vậy:
+- Stack trace đôi khi có hai dòng `compare` liền nhau cho cùng một lời gọi.
+- Nếu một object không phải `Order` lọt vào comparator qua raw type, bạn nhận `ClassCastException` tại phép ép kiểu do compiler sinh, không phải ở dòng code bạn viết.
 
-- `new ArrayList<OrderDto>()` lúc chạy không biết `OrderDto`.
-- `class OrderList extends ArrayList<OrderDto> {}` thì có: kiểu cha `ArrayList<OrderDto>` được ghi trong class file. `TypeReference` của Jackson (mục 4.4) dựa đúng vào điều này.
-- Field `private List<OrderLine> lines;` của entity cũng có: Hibernate và Jackson đọc nó để biết kiểu phần tử.
+#### Thông tin generic nào còn lại lúc chạy
 
-**Raw type và heap pollution.** Dùng `List` không tham số (raw type, còn lại để tương thích code trước Java 5) tắt mọi kiểm tra; compiler chỉ cảnh báo `unchecked`. Một `List<Order>` có thể bị nhét `String` qua một tham chiếu raw, và lỗi chỉ nổ ở chỗ lấy ra rất xa nơi gây ra. Hiện tượng biến generic chứa object sai kiểu gọi là **heap pollution**. Cảnh báo `unchecked` vì vậy đáng được đọc, không nên tắt hàng loạt bằng `@SuppressWarnings`.
+Nói "mọi thông tin generic bị xoá" là chưa chính xác. Cần phân biệt hai loại:
+
+- **Object** đang chạy và **biến cục bộ** không còn thông tin generic.
+- **Khai báo** được ghi trong class file (ở thuộc tính `Signature`) thì vẫn còn: kiểu cha của class, kiểu của field, kiểu tham số và kiểu trả về của method.
+
+Reflection đọc được loại thứ hai bằng `getGenericSuperclass()`, `getGenericType()`, `getGenericReturnType()`. Ví dụ:
+
+| Trường hợp | Lúc chạy có biết `OrderDto` không |
+|---|---|
+| `new ArrayList<OrderDto>()` | Không |
+| `class OrderList extends ArrayList<OrderDto> {}` | Có, vì kiểu cha được ghi trong class file. `TypeReference` của Jackson (mục 4.4) dựa đúng vào điều này |
+| Field `private List<OrderLine> lines;` | Có. Hibernate và Jackson đọc nó để biết kiểu phần tử |
+
+#### Raw type và heap pollution
+
+**Raw type** là dùng `List` mà không ghi tham số kiểu. Java vẫn cho phép để tương thích với code cũ, nhưng khi đó việc kiểm tra kiểu bị bỏ qua, compiler chỉ hiện cảnh báo `unchecked`.
+
+Qua một tham chiếu raw, người ta có thể nhét một `String` vào một `List<Order>`. Lỗi không xảy ra lúc nhét vào, mà ở chỗ lấy ra, có thể cách rất xa. Tình trạng một biến generic đang chứa object sai kiểu gọi là **heap pollution** ("làm bẩn heap"). Vì vậy cảnh báo `unchecked` đáng được đọc kỹ, không nên tắt hàng loạt bằng `@SuppressWarnings`.
 
 ### 3.2 Vì sao generics bất biến
 
-`DiscountedProduct` là con của `Product`, nhưng `List<DiscountedProduct>` **không** là con của `List<Product>`. Nếu được phép, compiler sẽ không ngăn được đoạn sau:
+`DiscountedProduct` là class con của `Product`. Tuy vậy, `List<DiscountedProduct>` **không** phải kiểu con của `List<Product>`. Đây gọi là tính bất biến về kiểu (invariance).
+
+Để hiểu vì sao, hãy giả sử Java cho phép. Khi đó đoạn code sau sẽ biên dịch được:
 
 ```text
 List<DiscountedProduct> sale = new ArrayList<>();
@@ -156,17 +194,47 @@ all.add(new GiftCard());           // GiftCard cũng là Product -> hợp lệ v
 DiscountedProduct d = sale.get(0); // nhưng phần tử thật là GiftCard -> ClassCastException
 ```
 
-Mảng thì ngược lại: `DiscountedProduct[]` **là** con của `Product[]` (mảng hiệp biến, covariant). Đổi lại, lỗi trên chỉ bị phát hiện lúc chạy với `ArrayStoreException`. Generics chọn cách an toàn hơn: chặn từ lúc biên dịch.
+Chuỗi sự việc là:
 
-Khác biệt giữa mảng và generics gây ra một xung đột ở **varargs generic**: method `static <T> List<T> listOf(T... items)` thực chất nhận một mảng `T[]`, mà mảng generic không tạo được an toàn (mục 3.1). Compiler vẫn cho phép nhưng cảnh báo khả năng heap pollution. Method thật sự an toàn (chỉ đọc mảng, không lưu hay trả nó ra ngoài) đánh dấu `@SafeVarargs` để tắt cảnh báo cho người gọi; `List.of(E...)` và `Arrays.asList(T...)` của JDK đều có chú thích này.
+1. `sale` và `all` cùng trỏ tới **một** list.
+2. Qua `all`, ta thêm được một `GiftCard`, vì `all` tưởng đây là list chứa mọi loại `Product`.
+3. Qua `sale`, ta lấy ra và tưởng đó là `DiscountedProduct`. Lỗi xảy ra.
+
+Compiler chặn ngay dòng thứ hai để chuỗi này không thể bắt đầu.
+
+#### Mảng thì làm ngược lại
+
+`DiscountedProduct[]` **là** kiểu con của `Product[]` (mảng có tính **covariant**, hiệp biến). Vì cho phép như vậy, lỗi tương tự chỉ bị phát hiện **lúc chạy**, dưới dạng `ArrayStoreException`. Generics chọn cách an toàn hơn là chặn ngay lúc biên dịch.
+
+#### Khi mảng gặp generics: varargs
+
+Sự khác nhau này gây rắc rối với **varargs generic**, ví dụ `static <T> List<T> listOf(T... items)`. Tham số `T...` thực chất là một mảng `T[]`, mà mảng của kiểu generic không thể được tạo một cách an toàn (mục 3.1). Compiler vẫn cho viết, nhưng cảnh báo có khả năng heap pollution.
+
+Method được coi là an toàn khi nó chỉ **đọc** mảng đó, không ghi thêm vào và không để mảng lọt ra ngoài. Khi đó bạn đánh dấu `@SafeVarargs` để người gọi không còn thấy cảnh báo. Trong JDK, `List.of(E...)` và `Arrays.asList(T...)` được đánh dấu như vậy.
 
 ### 3.3 Wildcard và PECS
 
-Để viết API linh hoạt mà vẫn an toàn, Java có wildcard:
+Vì generics bất biến, method khai báo nhận `List<Product>` sẽ không nhận `List<DiscountedProduct>`. **Wildcard** `?` giải quyết việc này. Có ba dạng.
 
-- **`List<? extends Product>`**: danh sách của **một kiểu nào đó là con của** `Product`. Đọc ra chắc chắn được `Product`. **Không thêm được** (trừ `null`), vì compiler không biết kiểu chính xác là gì: có thể là `List<GiftCard>`.
-- **`List<? super Product>`**: danh sách của **một kiểu nào đó là cha của** `Product` (`Product` hoặc `Object`). **Thêm được** `Product` và con của nó. Đọc ra chỉ chắc chắn là `Object`.
-- **`List<?>`**: danh sách của kiểu chưa biết; chỉ đọc ra `Object`, không thêm được.
+#### `List<? extends Product>`
+
+Nghĩa là: list của **một kiểu nào đó**, là `Product` hoặc con của `Product`.
+
+- **Đọc ra** chắc chắn được một `Product`.
+- **Không thêm được** gì (trừ `null`). Compiler không biết kiểu chính xác là gì. List có thể đang là `List<GiftCard>`, khi đó thêm một `DiscountedProduct` là sai.
+
+#### `List<? super Product>`
+
+Nghĩa là: list của **một kiểu nào đó**, là `Product` hoặc cha của `Product` (ví dụ `Object`).
+
+- **Thêm được** `Product` và các class con. Dù list thật là `List<Product>` hay `List<Object>`, nó đều chứa được chúng.
+- **Đọc ra** chỉ chắc chắn là `Object`.
+
+#### `List<?>`
+
+Nghĩa là: list của một kiểu hoàn toàn chưa biết. Chỉ đọc ra được `Object`, và không thêm được gì (trừ `null`).
+
+Tóm tắt:
 
 ```text
                  đọc ra được         thêm vào được
@@ -176,15 +244,23 @@ Khác biệt giữa mảng và generics gây ra một xung đột ở **varargs 
  ?               Object              không (trừ null)
 ```
 
-Quy tắc ghi nhớ **PECS** (Producer Extends, Consumer Super):
+"Không thêm được" không có nghĩa list là bất biến: bạn vẫn gọi được `remove` hay `clear`.
 
-1. Tham số **cung cấp** dữ liệu cho method (method đọc từ nó): dùng `? extends T`.
-2. Tham số **nhận** dữ liệu từ method (method ghi vào nó): dùng `? super T`.
-3. Vừa đọc vừa ghi: dùng đúng `T`, không wildcard.
+#### Quy tắc PECS
 
-Ví dụ kinh điển trong JDK: `Collections.copy(List<? super T> dest, List<? extends T> src)`: `src` cung cấp, `dest` nhận.
+**PECS** là viết tắt của Producer Extends, Consumer Super. Hãy nhìn tham số **từ phía method**:
 
-**Vì sao không thêm được vào `List<?>` dù chỉ là đổi chỗ phần tử.** Method sau không biên dịch:
+| Tham số đóng vai trò | Method làm gì với nó | Khai báo |
+|---|---|---|
+| **Producer** (nơi cung cấp dữ liệu) | Đọc từ nó | `? extends T` |
+| **Consumer** (nơi nhận dữ liệu) | Ghi vào nó | `? super T` |
+| Cả hai | Vừa đọc vừa ghi | Đúng `T`, không dùng wildcard |
+
+Ví dụ trong JDK là `Collections.copy(List<? super T> dest, List<? extends T> src)`. `src` cung cấp phần tử nên dùng `extends`; `dest` nhận phần tử nên dùng `super`.
+
+#### Vì sao đổi chỗ phần tử trong `List<?>` cũng không được
+
+Method sau không biên dịch, dù nó chỉ đổi chỗ hai phần tử đã có sẵn trong list:
 
 ```java
 static void swapFirstTwo(List<?> list) {
@@ -194,7 +270,9 @@ static void swapFirstTwo(List<?> list) {
 }
 ```
 
-Compiler gán cho mỗi `?` một kiểu tạm không tên (gọi là *capture*), và không thể chứng minh `Object` lấy ra thuộc kiểu đó. Cách giải là một method generic trợ giúp, nơi kiểu bị "bắt" thành một biến kiểu có tên:
+Lý do: compiler đặt cho dấu `?` một kiểu tạm không có tên (gọi là **capture**). Phần tử lấy ra bằng `get` được cất vào biến kiểu `Object`, và compiler không còn chứng minh được nó thuộc đúng kiểu tạm đó để ghi trở lại.
+
+Cách giải quyết là thêm một method phụ có tham số kiểu. Khi đó kiểu tạm có được một cái tên là `E`:
 
 ```java
 static void swapFirstTwo(List<?> list) { swapHelper(list); }
@@ -206,18 +284,26 @@ private static <E> void swapHelper(List<E> list) {   // ? được bắt thành 
 }
 ```
 
-API công khai giữ chữ ký `List<?>` dễ dùng; phần cài đặt dùng `E` để compiler theo dõi được kiểu.
+Bên ngoài, method công khai vẫn nhận `List<?>` nên dễ dùng. Bên trong, nhờ có tên `E`, compiler theo dõi được rằng phần tử lấy ra và ghi vào cùng một kiểu.
 
 ### 3.4 Suy luận kiểu
 
-Phần lớn thời gian bạn không viết tham số kiểu ra: compiler **suy luận** chúng.
+Phần lớn thời gian bạn không phải ghi tham số kiểu, vì compiler tự **suy luận** (type inference). Nó dựa vào những nguồn sau.
 
-1. **Từ đối số:** `maxOf(orderTotals)` với `orderTotals` là `List<Money>` suy ra `T = Money`.
-2. **Từ kiểu đích** (target typing, Java 8 mở rộng mạnh): `List<Order> empty = Collections.emptyList();` không có đối số nào, `T` được suy ra từ kiểu của biến nhận. Cùng cơ chế giúp lambda biết kiểu tham số: `Comparator<Order> c = (a, b) -> ...` suy ra `a`, `b` là `Order`.
-3. **Diamond `<>`** (Java 7): `new HashMap<>()` lấy tham số kiểu từ kiểu đích. Từ Java 9 dùng được cả với lớp ẩn danh khi kiểu suy ra được biểu diễn rõ ràng.
-4. **`var`** (Java 10) đi theo chiều ngược lại: kiểu của biến suy ra từ biểu thức bên phải. `var orders = new ArrayList<Order>();` là `ArrayList<Order>`; nhưng `var list = new ArrayList<>();` thành `ArrayList<Object>` vì không còn kiểu đích nào để diamond dựa vào.
+**1. Dựa vào đối số truyền vào.** Gọi `maxOf(orderTotals)` với `orderTotals` kiểu `List<Money>`, compiler suy ra `T` là `Money`.
 
-Khi suy luận thất bại hoặc ra kiểu quá rộng (thường gặp trong chuỗi stream dài hoặc biểu thức điều kiện `? :`), ghi tường minh tham số kiểu tại chỗ gọi: `Collections.<Order>emptyList()`, hoặc tách bước trung gian ra biến có kiểu rõ ràng.
+**2. Dựa vào kiểu của nơi nhận kết quả** (gọi là target typing, được mở rộng nhiều từ Java 8). Trong `List<Order> empty = Collections.emptyList();` không có đối số nào, nên `T` được suy từ kiểu của biến `empty`. Lambda cũng nhờ cơ chế này mà biết kiểu tham số: với `Comparator<Order> c = (a, b) -> ...`, compiler hiểu `a` và `b` là `Order`.
+
+**3. Dấu diamond `<>`** (Java 7). Trong `new HashMap<>()`, tham số kiểu được lấy từ nơi nhận. Từ Java 9, diamond dùng được cả cho class ẩn danh trong đa số trường hợp.
+
+**4. `var`** (Java 10) đi theo chiều ngược lại: kiểu của biến được suy ra **từ biểu thức bên phải**. Hai dòng sau cho kết quả khác nhau:
+
+| Dòng code | Kiểu của biến | Vì sao |
+|---|---|---|
+| `var orders = new ArrayList<Order>();` | `ArrayList<Order>` | Bên phải ghi rõ `Order` |
+| `var list = new ArrayList<>();` | `ArrayList<Object>` | `var` không cho diamond thông tin gì để suy ra |
+
+**Khi suy luận thất bại** hoặc cho ra kiểu quá rộng, thường gặp trong chuỗi stream dài hoặc biểu thức `? :`, bạn có hai cách: ghi rõ tham số kiểu ở chỗ gọi, như `Collections.<Order>emptyList()`; hoặc tách bước trung gian ra một biến có kiểu rõ ràng.
 
 ## 4. Sử dụng trong thực tế
 
@@ -225,7 +311,7 @@ Các ví dụ dưới đây lấy từ API của ShopNow.
 
 ### 4.1 Class generic: kết quả phân trang
 
-Mọi API danh sách của ShopNow trả cùng một cấu trúc phân trang. Một class generic dùng được cho mọi loại phần tử:
+API danh sách nào của ShopNow cũng trả về cùng một cấu trúc: các phần tử của trang hiện tại, số trang, cỡ trang và tổng số. Chỉ có kiểu phần tử là khác nhau. Một class generic phục vụ được mọi loại:
 
 ```java
 public record Page<T>(List<T> items, int page, int size, long total) {
@@ -234,7 +320,7 @@ public record Page<T>(List<T> items, int page, int size, long total) {
     }
 
     public <R> Page<R> map(Function<? super T, ? extends R> mapper) {   // đổi kiểu phần tử
-        return new Page<>(items.stream().map(mapper).toList(), page, size, total);
+        return new Page<>(items.stream().<R>map(mapper).toList(), page, size, total);
     }
 }
 
@@ -242,11 +328,14 @@ Page<Order> orders = orderRepository.findPage(0, 20);
 Page<OrderDto> dtos = orders.map(OrderDto::from);          // compiler biết chắc kiểu OrderDto
 ```
 
-Để ý tham số `Function<? super T, ? extends R>`: hàm nhận được `T` hoặc kiểu cha của nó (consumer), trả về `R` hoặc kiểu con (producer). Đó là PECS áp dụng cho `Function`.
+Method `map` có tham số kiểu riêng là `R`, để biến một trang `T` thành một trang `R`. Kiểu `Function<? super T, ? extends R>` là PECS áp dụng cho một hàm:
+
+- Hàm **nhận vào** phần tử, nên chấp nhận hàm nhận `T` hoặc kiểu cha của `T` (`? super T`).
+- Hàm **trả ra** kết quả, nên chấp nhận hàm trả `R` hoặc kiểu con của `R` (`? extends R`).
 
 ### 4.2 Bounded type: tìm giá trị lớn nhất
 
-Đoạn code dưới đây chỉ chấp nhận kiểu so sánh được. Phần `<T extends Comparable<? super T>>` nghĩa là `T` so sánh được với chính nó hoặc với kiểu cha của nó.
+Muốn tìm phần tử lớn nhất, các phần tử phải so sánh được với nhau. Ta nói điều đó với compiler bằng **bounded type**: `<T extends Comparable<? super T>>`. Đọc là: "`T` là kiểu so sánh được với chính nó, hoặc so sánh được theo cách do một class cha định nghĩa".
 
 ```java
 public static <T extends Comparable<? super T>> Optional<T> maxOf(Collection<? extends T> items) {
@@ -260,17 +349,17 @@ public static <T extends Comparable<? super T>> Optional<T> maxOf(Collection<? e
 Optional<Money> highest = maxOf(orderTotals);   // Money implements Comparable<Money>
 ```
 
-Phần `? super T` cho phép dùng cả khi `Comparable` được cài ở class cha (ví dụ `DiscountedProduct` kế thừa `compareTo` từ `Product`).
+Vì sao cần `? super T` mà không viết gọn là `Comparable<T>`? Giả sử `DiscountedProduct` kế thừa `compareTo` từ `Product`, mà `Product` implement `Comparable<Product>`. Khi đó `DiscountedProduct` **không** phải `Comparable<DiscountedProduct>`. Nhờ `? super T`, nó vẫn được chấp nhận.
 
 ### 4.3 PECS trong service: tính tổng và thêm sản phẩm mặc định
 
-Phiên bản quá chặt, không nhận được `List<DiscountedProduct>`:
+Đây là lời giải cho câu hỏi "vì sao `sumPrices` không nhận được `List<DiscountedProduct>`" ở mục 1.1. Phiên bản đầu khai báo quá chặt:
 
 ```java
 long sumPrices(List<Product> products) { ... }       // sumPrices(saleItems) không biên dịch
 ```
 
-Phiên bản đúng theo PECS:
+Áp dụng PECS: trước hết xác định method **đọc** hay **ghi** vào list, rồi chọn wildcard tương ứng:
 
 ```java
 long sumPrices(List<? extends Product> products) {    // producer: chỉ đọc
@@ -287,16 +376,21 @@ sumPrices(saleItems);         // List<DiscountedProduct>: OK
 addGiftItems(cartLines);      // List<CartLine> với GiftItem extends CartLine: OK
 ```
 
+- `sumPrices` chỉ đọc giá, nên list là producer. Nhờ `? extends Product`, nó nhận được list của mọi loại sản phẩm.
+- `addGiftItems` chỉ thêm quà, nên list là consumer. Nhờ `? super GiftItem`, nó nhận được mọi list đủ chỗ chứa một `GiftItem`.
+
 ### 4.4 Deserialize generic với Jackson
 
-Phiên bản lỗi: Jackson không biết kiểu phần tử, trả `List<LinkedHashMap>`.
+**Deserialize** là chuyển dữ liệu (ở đây là JSON) thành object Java. Phiên bản lỗi chỉ cho Jackson biết "đây là một `List`":
 
 ```java
 List<OrderDto> orders = mapper.readValue(json, List.class);   // phần tử thật là LinkedHashMap
 OrderDto first = orders.get(0);                              // ClassCastException
 ```
 
-Phiên bản đúng: dùng một lớp con ẩn danh để "giữ lại" thông tin kiểu. Thông tin generic trong **khai báo class con** (`extends TypeReference<List<OrderDto>>`) vẫn còn trong bytecode và đọc được qua reflection.
+Dòng đầu vẫn biên dịch được (chỉ có cảnh báo `unchecked`). Lỗi xảy ra ở dòng thứ hai, khi phép ép kiểu do compiler chèn gặp một `LinkedHashMap`.
+
+Phiên bản đúng tạo một class con ẩn danh của `TypeReference`. Cặp `{}` ở cuối chính là chỗ tạo ra class con đó:
 
 ```java
 List<OrderDto> orders = mapper.readValue(json, new TypeReference<List<OrderDto>>() {});
@@ -306,9 +400,11 @@ List<OrderDto> list = restClient.get().uri("/orders").retrieve()
         .body(new ParameterizedTypeReference<List<OrderDto>>() {});
 ```
 
+Cách này hoạt động nhờ điều nói ở mục 3.1: thông tin generic trong **khai báo** class vẫn còn trong class file. Class ẩn danh có khai báo là `extends TypeReference<List<OrderDto>>`, nên Jackson dùng reflection đọc ra được đầy đủ `List<OrderDto>`.
+
 ### 4.5 Container an toàn kiểu với `Class<T>` làm khoá
 
-ShopNow cần một nơi lưu cấu hình theo từng loại (`ShippingConfig`, `PaymentConfig`, `PromotionConfig`), mỗi loại một object. `Map<String, Object>` buộc mọi nơi đọc phải ép kiểu và đoán đúng. Dùng chính `Class<T>` làm khoá, compiler đảm bảo kiểu ở mọi chỗ gọi:
+ShopNow cần một nơi lưu cấu hình, mỗi loại cấu hình (`ShippingConfig`, `PaymentConfig`, `PromotionConfig`) một object. Nếu dùng `Map<String, Object>`, mọi nơi đọc đều phải tự ép kiểu và phải đoán đúng kiểu. Cách tốt hơn là dùng chính object `Class<T>` làm khoá. Khi đó khoá cho compiler biết kiểu của giá trị tương ứng:
 
 ```java
 public final class ConfigRegistry {
@@ -337,7 +433,7 @@ Các điểm quyết định:
 
 ### 4.6 Spring dùng generic để chọn bean
 
-Spring đọc thông tin generic của khai báo (mục 3.1) để chọn đúng bean khi inject. ShopNow có các handler cho sự kiện miền:
+Spring cũng đọc thông tin generic trong khai báo (mục 3.1) để chọn đúng **bean** (object do Spring quản lý) khi inject. ShopNow có nhiều handler, mỗi handler xử lý một loại sự kiện nghiệp vụ:
 
 ```java
 public interface DomainEventHandler<E extends DomainEvent> {
@@ -367,7 +463,9 @@ class OrderPlacedDispatcher {
 }
 ```
 
-Spring đọc `implements DomainEventHandler<OrderPlaced>` trong class file của từng bean và so với kiểu tham số của constructor, nên `RefundOnOrderCancelled` không bị đưa vào danh sách. Điều kiện để cơ chế này hoạt động: kiểu generic phải được **ghi trong khai báo class** của bean. Bean tạo bằng lambda hoặc bằng method `@Bean` trả về kiểu thô (`DomainEventHandler` không tham số) mất thông tin này; khi đó khai báo kiểu trả về đầy đủ `DomainEventHandler<OrderPlaced>` trên method `@Bean`.
+Spring so hai thứ với nhau: phần `implements DomainEventHandler<OrderPlaced>` ghi trong class của từng bean, và kiểu tham số của constructor. Vì vậy `RefundOnOrderCancelled`, vốn xử lý `OrderCancelled`, không được đưa vào danh sách.
+
+Cơ chế này chỉ hoạt động khi Spring **tìm được** kiểu generic từ khai báo. Với bean tạo bằng lambda, hoặc method `@Bean` khai báo trả về raw type `DomainEventHandler`, thông tin đó có thể bị mất. Cách khắc phục là khai báo đầy đủ kiểu trả về `DomainEventHandler<OrderPlaced>` trên method `@Bean`.
 
 Kiểm chứng bằng một test `@SpringBootTest` nhỏ: inject `OrderPlacedDispatcher`, đọc danh sách handler qua một method chỉ dùng cho test, và khẳng định nó có đúng hai phần tử với đúng hai class mong đợi.
 
@@ -377,65 +475,91 @@ Các bẫy dưới đây đều xuất phát từ type erasure hoặc từ việ
 
 ### 5.1 Raw type
 
-- **Triệu chứng:** `ClassCastException` ở chỗ lấy phần tử ra, cách xa chỗ thêm sai.
-- **Nguyên nhân:** dùng `List` thay vì `List<Order>` tắt toàn bộ kiểm tra kiểu; compiler chỉ cảnh báo "unchecked".
-- **Cách phát hiện:** bật `-Xlint:unchecked`, coi cảnh báo là lỗi trong CI.
-- **Cách sửa:** luôn có tham số kiểu; khi thật sự không biết kiểu, dùng `List<?>`.
+- **Triệu chứng:** `ClassCastException` khi lấy phần tử ra, ở một chỗ cách xa nơi thêm sai.
+- **Nguyên nhân:** viết `List` thay vì `List<Order>`, nên việc kiểm tra kiểu bị bỏ qua. Compiler chỉ cảnh báo "unchecked".
+- **Cách phát hiện:** bật `-Xlint:unchecked,rawtypes`, và cấu hình CI coi cảnh báo là lỗi.
+- **Cách sửa:** luôn ghi tham số kiểu. Khi thật sự không biết kiểu, dùng `List<?>`.
 
 ### 5.2 Overload bị trùng sau erasure
 
-- **Triệu chứng:** lỗi biên dịch "name clash: ... have the same erasure".
-- **Nguyên nhân:** `void export(List<Order> o)` và `void export(List<Product> p)` cùng thành `export(List)`.
-- **Cách sửa:** đặt tên khác (`exportOrders`, `exportProducts`).
+- **Triệu chứng:** lỗi biên dịch có nội dung "name clash: ... have the same erasure".
+- **Nguyên nhân:** hai method `void export(List<Order> o)` và `void export(List<Product> p)` sau khi xoá kiểu đều thành `export(List)`.
+- **Cách phát hiện:** compiler báo lỗi ngay, không cần tìm.
+- **Cách sửa:** đặt hai tên khác nhau, ví dụ `exportOrders` và `exportProducts`.
 
 ### 5.3 Varargs generic và heap pollution
 
-- **Triệu chứng:** cảnh báo "possible heap pollution"; hiếm khi `ClassCastException` lạ.
-- **Nguyên nhân:** `static <T> List<T> listOf(T... items)` tạo mảng `T[]` thực chất là `Object[]`; nếu method lưu hoặc trả mảng này ra ngoài, an toàn kiểu bị phá.
-- **Cách sửa:** chỉ đọc từ mảng varargs; khi chắc chắn an toàn thì đánh dấu `@SafeVarargs`.
+- **Triệu chứng:** compiler cảnh báo "possible heap pollution"; đôi khi gặp `ClassCastException` khó hiểu.
+- **Nguyên nhân:** trong `static <T> List<T> listOf(T... items)`, mảng `items` lúc chạy không giữ được đúng kiểu `T` (nhìn từ method generic, nó thường chỉ là `Object[]`). Nếu method ghi vào mảng này, hoặc để nó lọt ra ngoài, an toàn kiểu bị phá vỡ.
+- **Cách phát hiện:** đọc mọi cảnh báo liên quan tới varargs generic.
+- **Cách sửa:** chỉ đọc từ mảng varargs. Khi đã chắc method an toàn thì đánh dấu `@SafeVarargs`.
 
 ### 5.4 Cần tạo instance của `T`
 
-- **Triệu chứng:** muốn viết `new T()` trong một class generic, không biên dịch được.
-- **Nguyên nhân:** lúc chạy không biết `T`.
-- **Cách sửa:** truyền vào `Class<T>` (`type.getDeclaredConstructor().newInstance()`) hoặc tốt hơn là `Supplier<T>` (`Order::new`).
+- **Triệu chứng:** bạn muốn viết `new T()` trong một class generic, nhưng không biên dịch được.
+- **Nguyên nhân:** lúc chạy, Java không biết `T` là kiểu gì.
+- **Cách phát hiện:** compiler báo lỗi ngay.
+- **Cách sửa:** để nơi gọi truyền vào cách tạo object. Có hai lựa chọn: truyền một `Supplier<T>`, ví dụ `Order::new` (nên dùng, vì compiler kiểm tra được); hoặc truyền `Class<T>` rồi gọi `type.getDeclaredConstructor().newInstance()` (dùng reflection, lỗi chỉ lộ ra lúc chạy).
 
 :::pitfall Bỏ qua cảnh báo unchecked
-Cảnh báo "unchecked cast" nghĩa là compiler không còn bảo đảm an toàn kiểu ở chỗ đó. Dùng `@SuppressWarnings("unchecked")` trên cả class để "cho sạch" là che mất chỗ lỗi thật. Nếu phải tắt, tắt ở phạm vi nhỏ nhất (một biến) và ghi chú vì sao an toàn.
+Cảnh báo "unchecked cast" nghĩa là tại chỗ đó compiler không còn bảo đảm an toàn kiểu cho bạn. Đặt `@SuppressWarnings("unchecked")` lên cả class để "cho sạch cảnh báo" sẽ che mất cả những chỗ lỗi thật.
+
+Nếu bắt buộc phải tắt, hãy tắt ở phạm vi nhỏ nhất có thể (một biến), và ghi chú vì sao chỗ đó an toàn.
 :::
 
 ## 6. Trade-off, so sánh và khi nào không dùng
 
-**Wildcard hay type parameter trong chữ ký method:**
+### 6.1 Dùng wildcard hay type parameter
 
-| Tình huống | Dùng | Ví dụ |
+Khi viết chữ ký method, hãy xét tham số kiểu có cần **liên kết** nhiều chỗ với nhau không:
+
+| Tình huống | Nên dùng | Ví dụ |
 |---|---|---|
 | Kiểu chỉ xuất hiện một lần, method chỉ đọc | `? extends T` hoặc `?` | `long sumPrices(List<? extends Product>)` |
 | Method chỉ ghi vào tham số | `? super T` | `void addGiftItems(List<? super GiftItem>)` |
-| Kiểu liên kết nhiều tham số hoặc kiểu trả về | Type parameter | `<T> void copy(List<T> a, List<T> b)` |
-| Vừa đọc vừa ghi cùng một list | Đúng `List<T>` | `void sortInPlace(List<T>)` |
+| Cần nói rằng nhiều tham số, hoặc kiểu trả về, dùng cùng một kiểu | Type parameter | `<T> void swap(List<T> a, List<T> b)` |
+| Vừa đọc vừa ghi cùng một list | Đúng `List<T>` | `<T> void reverseInPlace(List<T>)` |
 
-**Generics trong Java so với ngôn ngữ khác:**
+### 6.2 So với generics của C#
+
+So sánh này cho thấy Java đã đánh đổi điều gì khi chọn erasure. C# giữ thông tin kiểu lúc chạy, gọi là **reified generics**.
 
 | | Java (erasure) | C# (reified) |
 |---|---|---|
-| Thông tin kiểu lúc chạy | Bị xoá | Còn đầy đủ |
-| `new T()`, `instanceof List<String>` | Không | Có |
-| Tương thích code cũ | Hoàn toàn | Phải có collection mới |
-| `List<int>` | Không, phải `List<Integer>` | Có |
+| Thông tin kiểu lúc chạy | Bị xoá (trừ khai báo) | Còn đầy đủ |
+| `new T()`, kiểm tra "có phải list chuỗi không" | Không làm được | Làm được (`new T()` cần ràng buộc `new()`) |
+| Tương thích với code cũ | Giữ được, dùng chung class collection | Phải thêm bộ collection generic mới |
+| List chứa kiểu nguyên thuỷ | Không có `List<int>`, phải dùng `List<Integer>` | Có `List<int>` |
 
-Java đánh đổi khả năng lúc chạy để giữ tương thích ngược với hàng triệu dòng code viết trước Java 5.
+Java chấp nhận hạn chế lúc chạy để đổi lấy việc code viết trước Java 5 vẫn dùng được cùng code mới.
 
 ## 7. Góc phỏng vấn
 
 Câu hỏi generics phân biệt người chỉ dùng collection với người hiểu cách compiler làm việc.
 
 :::interview "Type erasure là gì? Nó gây ra những giới hạn nào?"
-Trả lời: compiler kiểm tra kiểu rồi xoá tham số kiểu, thay bằng `Object` hoặc bound, chèn ép kiểu ở chỗ lấy ra, để tương thích ngược với code trước Java 5. Hệ quả: không `new T()`, không mảng generic, không `instanceof List<String>`, overload trùng erasure, Jackson cần `TypeReference`. Điểm cộng: giải thích vì sao `TypeReference` hoạt động (thông tin kiểu trong khai báo class con vẫn còn).
+**Định nghĩa:** compiler kiểm tra kiểu xong thì xoá tham số kiểu, thay bằng `Object` hoặc kiểu giới hạn, và chèn phép ép kiểu ở chỗ lấy dữ liệu ra. Mục đích là tương thích ngược với code trước Java 5.
+
+**Giới hạn gây ra:**
+
+- Không viết được `new T()` và không tạo được mảng generic.
+- Không dùng được `instanceof List<String>`.
+- Hai overload chỉ khác tham số generic bị trùng chữ ký.
+- Jackson cần `TypeReference` để đọc danh sách.
+
+**Điểm cộng:** giải thích vì sao `TypeReference` hoạt động (thông tin kiểu trong khai báo class con vẫn còn).
 :::
 
 :::interview "List<Object>, List<?> và List<? extends T> khác nhau thế nào?"
-`List<Object>` chỉ nhận đúng `List<Object>`, thêm được mọi thứ. `List<?>` nhận list kiểu bất kỳ, chỉ đọc ra `Object`, không thêm được. `List<? extends T>` nhận list của `T` hoặc kiểu con, đọc ra `T`, không thêm được. Giải thích bằng ví dụ vì sao generics bất biến, rồi nêu PECS. Bị trừ điểm: nói `List<Object>` là cha của `List<String>`.
+**So sánh ba kiểu:**
+
+- `List<Object>`: tham số kiểu này chỉ nhận đúng `List<Object>`; thêm được mọi object.
+- `List<?>`: nhận list của kiểu bất kỳ; chỉ đọc ra `Object`; không thêm được (trừ `null`).
+- `List<? extends T>`: nhận list của `T` hoặc kiểu con; đọc ra `T`; không thêm được (trừ `null`).
+
+**Nên giải thích thêm:** dùng một ví dụ để chỉ ra vì sao generics bất biến, rồi nêu quy tắc PECS.
+
+**Câu trả lời bị trừ điểm:** nói `List<Object>` là kiểu cha của `List<String>`.
 :::
 
 ## Key takeaways

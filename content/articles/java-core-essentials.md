@@ -6,14 +6,14 @@ summary: "Hợp đồng equals/hashCode của lớp Object và vì sao HashMap p
 topic: java
 subtopic: "Java Core"
 level: basic
-readTimeMin: 22
+readTimeMin: 29
 tags: [object, equals, hashcode, string, string-pool, immutability, record]
-updatedAt: 2026-11-12
+updatedAt: 2026-11-27
 relatedQuestions: [q-java-01, q-java-07]
 relatedArticles: [java-oop-fundamentals, java-exception-handling, java-collections-internals, java-modern-features]
 ---
 
-Mọi class trong Java đều kế thừa từ `Object`, và các method của nó (`equals`, `hashCode`, `toString`) đi kèm những **hợp đồng** mà collection và framework tin tưởng tuyệt đối. Phá hợp đồng không gây lỗi biên dịch, mà gây ra giỏ hàng trùng dòng hay dữ liệu "biến mất" khỏi `HashMap`. Cùng nhóm này là `String` và tính bất biến (immutability): hai chủ đề Junior hay bị hỏi nhất và Senior hay dùng để hỏi sâu.
+Mọi class trong Java đều kế thừa từ class `Object`. Ba method thừa hưởng từ đó là `equals`, `hashCode` và `toString`; riêng `equals` và `hashCode` đi kèm những quy tắc mà collection và framework mặc định là bạn đã tuân theo. Vi phạm các quy tắc này không gây lỗi biên dịch, mà gây ra lỗi lúc chạy như giỏ hàng bị trùng dòng, hay dữ liệu "biến mất" khỏi `HashMap`. Bài này cũng giải thích `String` và tính bất biến (immutability), là hai chủ đề rất hay được hỏi khi phỏng vấn.
 
 ## 1. Tổng quan: các hợp đồng của Object và immutability là gì, tại sao cần
 
@@ -27,19 +27,27 @@ Trong một sprint, đội **ShopNow** gặp ba lỗi:
 - Báo cáo doanh thu cuối ngày ghép 200.000 dòng thành file CSV bằng `+=`. Job chạy **40 phút** thay vì vài giây.
 - Một object `Money` dùng chung làm "giá gốc" cho nhiều đơn. Code áp khuyến mãi gọi `price.setAmount(...)` trên object đó, và **mọi đơn khác** cũng bị giảm giá theo.
 
-Ba lỗi có chung một gốc: không nắm hợp đồng mà Java đặt ra cho object, chuỗi và dữ liệu dùng chung.
+Ba lỗi trông khác nhau nhưng cùng một gốc: người viết code không nắm những quy tắc Java đặt ra cho object, chuỗi và dữ liệu dùng chung.
 
 ### 1.2 Các hợp đồng của Object và immutability là gì
 
-**Hợp đồng** ở đây là bộ quy tắc mà class của bạn phải tuân theo để các phần khác của Java hoạt động đúng. `Object` khai báo:
+#### Hợp đồng của Object
 
-- `equals(Object)`: hai object có **bằng nhau về giá trị** không.
-- `hashCode()`: một số nguyên đại diện cho object, **phải nhất quán với `equals`**.
-- `toString()`: chuỗi mô tả object, dùng cho log và debug.
+**Hợp đồng** (contract) ở đây là bộ quy tắc mà class của bạn phải tuân theo để các phần khác của Java hoạt động đúng. Compiler không kiểm tra được những quy tắc này. Ba method liên quan:
 
-**Immutability** (tính bất biến) là thiết kế object sao cho trạng thái **không thể thay đổi sau khi tạo**. `String` là ví dụ nổi tiếng nhất: mọi thao tác "sửa" chuỗi đều tạo chuỗi mới.
+| Method | Trả lời câu hỏi |
+|---|---|
+| `equals(Object)` | Hai object có **bằng nhau về giá trị** không? |
+| `hashCode()` | Số nguyên đại diện cho object là gì? Số này **phải nhất quán với `equals`** |
+| `toString()` | Mô tả object bằng chữ như thế nào, để dùng khi ghi log và debug? |
 
-Hình dung luật giao thông: xe của bạn vẫn chạy được khi vượt đèn đỏ, nhưng mọi người khác đang hành xử dựa trên giả định bạn sẽ dừng. `HashSet` hành xử dựa trên giả định `equals` và `hashCode` nhất quán; code dùng chung một `String` hành xử dựa trên giả định không ai sửa nó. Phép so sánh đúng ở chỗ vi phạm thường **không nổ ngay** mà gây hậu quả ở chỗ khác, lúc khác.
+#### Immutability
+
+**Immutability** (tính bất biến) là cách thiết kế sao cho trạng thái của object **không thể thay đổi sau khi tạo**. Ví dụ quen thuộc nhất là `String`: mọi thao tác trông như "sửa" chuỗi thật ra đều tạo ra một chuỗi mới.
+
+#### Vì sao vi phạm hợp đồng lại nguy hiểm
+
+Hãy nghĩ tới luật giao thông. Xe của bạn vẫn chạy được khi vượt đèn đỏ, nhưng những người khác đang đi đường với giả định rằng bạn sẽ dừng. Code Java cũng vậy: nhiều thành phần hành động dựa trên một giả định về object của bạn.
 
 ```text
   Ai tin vào điều gì
@@ -48,12 +56,16 @@ Hình dung luật giao thông: xe của bạn vẫn chạy được khi vượt 
   Code dùng chung obj -> object bất biến thì chia sẻ thoải mái, kể cả giữa các thread
 ```
 
+Điểm giống nhau quan trọng nhất là vi phạm thường **không gây lỗi ngay tại chỗ**. Hậu quả xuất hiện ở một chỗ khác, vào một lúc khác, nên rất khó lần ngược về nguyên nhân.
+
 ### 1.3 Dùng để làm gì
 
-- Đưa **value object** (`Money`, `Sku`, `OrderId`) vào `HashMap`/`HashSet` mà không bị trùng hay mất dữ liệu.
-- Xử lý chuỗi lớn (log, CSV, JSON) mà không tạo hàng triệu object rác.
-- Chia sẻ dữ liệu (giá gốc, cấu hình) giữa nhiều đơn hàng, nhiều thread mà không sợ bị sửa ngầm.
-- Log dễ đọc nhờ `toString()` có ý nghĩa.
+Nắm được các quy tắc này, bạn làm được bốn việc:
+
+- **Dùng value object trong `HashMap`/`HashSet`** mà không bị trùng hay mất dữ liệu. **Value object** là object được xác định bằng giá trị của nó, như `Money`, `Sku`, `OrderId`.
+- **Xử lý chuỗi lớn** (log, CSV, JSON) mà không tạo ra quá nhiều object thừa.
+- **Chia sẻ dữ liệu** (giá gốc, cấu hình) giữa nhiều đơn hàng, nhiều thread mà không sợ ai đó sửa ngầm.
+- **Đọc log dễ hơn**, nhờ `toString()` in ra thông tin có ý nghĩa.
 
 ### 1.4 Vì sao phải nắm chắc (và lựa chọn hiện đại)
 
@@ -82,19 +94,20 @@ Hình dung luật giao thông: xe của bạn vẫn chạy được khi vượt 
 
 ## 2. Khái niệm nền và thuật ngữ
 
-Các mục sau dùng nhiều thuật ngữ có nghĩa rất cụ thể. Bảng này định nghĩa chúng trước.
+Các mục sau dùng một số thuật ngữ với nghĩa rất cụ thể. Bảng này định nghĩa chúng trước. Hãy đặc biệt để ý hai dòng đầu, vì phân biệt được **identity** (cùng một object) và **equality** (cùng giá trị) là nền của cả bài.
 
 | Thuật ngữ | Giải thích | Ví dụ trong ShopNow |
 |---|---|---|
 | **Identity** | Hai biến trỏ tới **cùng một** object; kiểm tra bằng `==` | `order1 == order2` |
 | **Equality** | Hai object có **cùng giá trị** theo nghĩa nghiệp vụ; kiểm tra bằng `equals()` | Hai `Money(100_000, "VND")` |
-| **Hash code** | Số nguyên đại diện object, dùng để chọn "ngăn" (bucket) trong `HashMap` | `sku.hashCode()` |
-| **Collision** | Hai object khác nhau có cùng hash code; hợp lệ | `"Aa"` và `"BB"` |
-| **Immutable** | Object không thể thay đổi sau khi tạo | `String`, `Money`, `record` |
-| **String pool** | Vùng JVM lưu một bản duy nhất cho mỗi chuỗi literal | `"VND"` chỉ có một object |
-| **Defensive copy** | Sao chép dữ liệu mutable khi nhận vào hoặc trả ra để bên ngoài không sửa được | `List.copyOf(lines)` |
+| **Hash code** | Số nguyên đại diện cho object, `HashMap` dùng để chọn "ngăn" cất nó | `sku.hashCode()` |
+| **Bucket** | Một "ngăn" trong bảng của `HashMap`/`HashSet` | Ngăn số 1, ngăn số 10 |
+| **Collision** | Hai object khác nhau có cùng hash code; điều này được phép | `"Aa"` và `"BB"` |
+| **Immutable** | Object không thể thay đổi sau khi tạo | `String`, `Money` |
+| **String pool** | Kho trong JVM, giữ một bản duy nhất cho mỗi chuỗi viết sẵn trong code (literal) | `"VND"` chỉ có một object |
+| **Defensive copy** | Sao chép dữ liệu sửa được (mutable) khi nhận vào hoặc trả ra, để bên ngoài không sửa được dữ liệu bên trong | `List.copyOf(lines)` |
 
-**Mô hình tư duy:** mỗi chủ đề trong bài trả lời câu hỏi "**ai đang tin vào điều gì**". `HashSet` tin vào `equals`/`hashCode`. Code dùng chung một object tin rằng nó không bị sửa. Hiểu ai tin vào điều gì là hiểu vì sao lỗi xảy ra.
+**Mô hình tư duy.** Với mỗi chủ đề trong bài, hãy hỏi: "**ai đang tin vào điều gì?**" `HashSet` tin rằng `equals` và `hashCode` khớp nhau. Code đang dùng chung một object tin rằng không ai sửa nó. Biết ai tin vào điều gì thì sẽ hiểu vì sao lỗi xảy ra.
 
 ## 3. Cơ chế hoạt động
 
@@ -102,11 +115,13 @@ Phần này mô tả những gì xảy ra bên trong, đủ để bạn tự suy
 
 ### 3.1 `HashSet` dùng `hashCode` và `equals` thế nào
 
-`HashSet` thực chất là một `HashMap` bên trong. Khi gọi `cart.add(item)`:
+Bên trong, `HashSet` dùng một `HashMap` để lưu phần tử. Khi bạn gọi `cart.add(item)`:
 
-1. Gọi `item.hashCode()` để tính bucket chứa item.
-2. Nếu bucket rỗng: đặt item vào, xong.
-3. Nếu bucket có phần tử: so từng phần tử bằng hash trước, rồi `equals()`. Có phần tử bằng nhau thì **không thêm**.
+1. Java gọi `item.hashCode()`, và từ số đó tính ra item thuộc **bucket** nào.
+2. Nếu bucket đó đang trống, item được đặt vào. Xong.
+3. Nếu bucket đã có phần tử, Java so item với từng phần tử: so hash trước, hash bằng nhau mới gọi `equals()`. Nếu tìm thấy một phần tử bằng item thì **không thêm**.
+
+Điều quan trọng là `equals` chỉ được gọi giữa các phần tử **cùng bucket**. Sơ đồ sau cho thấy chuyện gì xảy ra khi hai item "bằng nhau" lại có hash khác nhau:
 
 ```text
 item A (hash=17) ---> bucket 1:  [A]
@@ -114,31 +129,56 @@ item B (hash=42) ---> bucket 10: [B]       A.equals(B) == true
                                            nhưng không bao giờ được so!
 ```
 
-Nếu `CartItem` override `equals` nhưng **không** override `hashCode`, hai item "bằng nhau" có hash khác nhau (hash mặc định gắn với từng object), rơi vào hai bucket khác nhau, và bước 3 không bao giờ chạy. Đó là lỗi giỏ hàng trùng dòng ở mục 1.1.
+Đây chính là lỗi giỏ hàng trùng dòng ở mục 1.1. `CartItem` đã override `equals` nhưng **quên** override `hashCode`. Hash mặc định thừa hưởng từ `Object` gắn với từng object riêng, nên hai item bằng nhau vẫn thường có hash khác nhau, rơi vào hai bucket khác nhau, và bước 3 không bao giờ so chúng với nhau.
 
-Hợp đồng đầy đủ:
+#### Hợp đồng đầy đủ
 
-- `a.equals(b)` là `true` thì `a.hashCode() == b.hashCode()` **bắt buộc**.
-- Hash trùng **không** có nghĩa là bằng nhau (collision là hợp lệ).
-- `equals` phải phản xạ, đối xứng, bắc cầu, nhất quán, và `x.equals(null)` trả `false`.
-- `hashCode` của một object không đổi trong suốt thời gian nó nằm trong collection, nếu các field tham gia `equals` không đổi.
+- Nếu `a.equals(b)` là `true` thì **bắt buộc** `a.hashCode() == b.hashCode()`.
+- Chiều ngược lại không đúng: hash trùng nhau **không** có nghĩa là hai object bằng nhau (collision được phép).
+- `equals` phải thoả các tính chất sau:
 
-Chi tiết hơn về bước 1 (rút gọn từ `HashMap` của Java 8+): bảng bucket có kích thước là lũy thừa của 2 (mặc định 16). `HashMap` trộn bit cao của hash xuống bit thấp (`h ^ (h >>> 16)`) rồi lấy `hash & (số bucket - 1)` làm chỉ số bucket. Khi số phần tử vượt 75% số bucket (*load factor* 0,75), bảng tăng gấp đôi và mọi phần tử được chia lại. Cơ chế đầy đủ, kể cả việc bucket quá dài được chuyển thành cây, nằm ở bài Collections bên trong.
+| Tính chất | Nghĩa là |
+|---|---|
+| Phản xạ | `a.equals(a)` là `true` |
+| Đối xứng | `a.equals(b)` và `b.equals(a)` cho cùng kết quả |
+| Bắc cầu | `a` bằng `b`, `b` bằng `c`, thì `a` bằng `c` |
+| Nhất quán | Dữ liệu không đổi thì gọi bao nhiêu lần cũng cùng kết quả |
+| Với `null` | `a.equals(null)` là `false` |
 
-Hai hệ quả của cơ chế này mà code nghiệp vụ hay vấp:
+- `hashCode` của một object phải giữ nguyên chừng nào các field dùng trong `equals` chưa thay đổi.
 
-1. **Sửa field của object đang nằm trong `HashSet`**: hash mới trỏ tới bucket khác, nhưng object vẫn nằm ở bucket cũ. `contains(item)` trả `false`, `remove(item)` không xoá được, và set "rò rỉ" phần tử không lấy ra được. Đây là lý do key của `HashMap` và phần tử của `HashSet` nên bất biến.
-2. **`TreeSet`, `TreeMap` không dùng `equals` mà dùng `compareTo`** (hoặc `Comparator`). Hai object `compareTo` bằng 0 được coi là trùng dù `equals` là `false`. Ví dụ rõ nhất là `BigDecimal`: `new BigDecimal("2.0")` và `new BigDecimal("2.00")` khác nhau theo `equals` (khác scale) nhưng bằng nhau theo `compareTo`. Cho cả hai vào `HashSet` được 2 phần tử, vào `TreeSet` được 1. Tài liệu Java gọi đây là thứ tự "không nhất quán với equals".
+#### `HashMap` tính bucket như thế nào
+
+Phần này mô tả rút gọn cách làm của `HashMap` từ Java 8:
+
+1. Bảng bucket luôn có kích thước là luỹ thừa của 2, mặc định là 16.
+2. `HashMap` trộn các bit cao của hash xuống các bit thấp (`h ^ (h >>> 16)`).
+3. Chỉ số bucket bằng `hash & (số bucket - 1)`.
+4. Khi số phần tử vượt quá 75% số bucket (con số 0,75 này gọi là **load factor**), bảng tăng gấp đôi và các phần tử được chia lại.
+
+Cơ chế đầy đủ, kể cả việc bucket quá dài được chuyển thành cây, nằm ở bài Collections bên trong.
+
+#### Hai hệ quả hay làm code nghiệp vụ vấp ngã
+
+**Hệ quả 1: sửa field của object đang nằm trong `HashSet`.** Giả sử field đó được dùng trong `hashCode`. Sau khi sửa, hash mới chỉ tới một bucket khác, nhưng object vẫn đang nằm ở bucket cũ. Khi đó `contains(item)` trả `false` và `remove(item)` không xoá được: phần tử nằm trong set nhưng không tra ra được nữa. Vì lý do này, key của `HashMap` và phần tử của `HashSet` nên là object bất biến.
+
+**Hệ quả 2: `TreeSet` và `TreeMap` không dùng `equals`.** Chúng dùng `compareTo` hoặc `Comparator`: hai object cho kết quả so sánh bằng 0 được coi là trùng nhau, kể cả khi `equals` trả `false`.
+
+Ví dụ rõ nhất là `BigDecimal` với `new BigDecimal("2.0")` và `new BigDecimal("2.00")`. Theo `equals` chúng khác nhau (khác số chữ số sau dấu phẩy), còn theo `compareTo` chúng bằng nhau. Vì vậy cho cả hai vào `HashSet` được 2 phần tử, cho vào `TreeSet` chỉ được 1. Tài liệu Java gọi đây là thứ tự "không nhất quán với equals".
 
 ### 3.2 String immutable và String pool
 
-`String` là **immutable**: mọi method "sửa" (`concat`, `replace`, `toUpperCase`) đều trả **object mới**. Java thiết kế vậy vì ba lý do:
+`String` là **immutable**. Mọi method trông như sửa chuỗi (`concat`, `replace`, `toUpperCase`) đều không đụng tới chuỗi cũ, mà trả về kết quả dưới dạng một chuỗi khác.
 
-1. **Chia sẻ an toàn**: JVM cho mọi chỗ dùng chung một object `"VND"` mà không sợ ai sửa.
-2. **An toàn đa luồng**: không ai sửa được thì không cần khoá.
-3. **Bảo mật và hash ổn định**: chuỗi làm key `HashMap`, tên class, đường dẫn file không thể bị đổi sau khi kiểm tra; `hashCode` được tính một lần rồi cache.
+#### Vì sao Java thiết kế như vậy
 
-**String pool** là nơi JVM giữ một bản duy nhất cho mỗi chuỗi literal và hằng số tính được lúc biên dịch. Từ Java 7, pool nằm trong heap.
+1. **Chia sẻ an toàn.** JVM có thể cho nhiều nơi dùng chung một object `"VND"`, vì không nơi nào sửa được nó.
+2. **An toàn khi nhiều thread cùng dùng.** Không ai sửa được nên không cần khoá.
+3. **Không bị đổi sau khi đã kiểm tra.** Tên class, đường dẫn file, key của `HashMap` giữ nguyên giá trị. Nhờ vậy `hashCode` của chuỗi cũng chỉ cần tính một lần rồi lưu lại.
+
+#### String pool
+
+**String pool** là nơi JVM giữ một bản duy nhất cho mỗi **literal** (chuỗi viết sẵn trong code) và mỗi chuỗi hằng mà compiler tính được lúc biên dịch. Từ Java 7, pool nằm trong heap.
 
 ```text
 String a = "VND";              a ---+
@@ -150,38 +190,92 @@ a == c       -> false  (khác object)
 a.equals(c)  -> true
 ```
 
-Chuỗi tạo lúc chạy (đọc từ request, ghép từ biến) là object mới, không nằm trong pool trừ khi gọi `intern()`.
+Chuỗi được tạo **lúc chạy** (đọc từ request, ghép từ biến) là object riêng, không nằm trong pool, trừ khi bạn gọi `intern()` để lấy bản trong pool.
 
-Hệ quả của immutable: `s += x` trong vòng lặp tạo **một String mới mỗi vòng** và chép lại toàn bộ nội dung cũ, tổng chi phí cỡ O(n²). Đó là job CSV 40 phút. `StringBuilder` giữ một mảng ký tự mở rộng được và chỉ tạo `String` một lần ở cuối.
+#### Hệ quả với việc ghép chuỗi
 
-Từ Java 9, `String` lưu dạng `byte[]` (**compact strings**): chuỗi chỉ có ký tự Latin-1 dùng 1 byte/ký tự, còn lại (như tiếng Việt có dấu) dùng 2 byte.
+Với `s += x` trong vòng lặp, mỗi vòng phải **tạo một chuỗi mới** và chép toàn bộ nội dung cũ sang. Chuỗi càng dài thì mỗi lần chép càng lâu, nên tổng thời gian tăng theo bình phương số dòng, gọi là O(n²). Đây là lý do job CSV ở mục 1.1 chạy 40 phút.
 
-Một số chi tiết cài đặt của `String` giải thích hành vi hiệu năng của nó:
+`StringBuilder` tránh được việc này: nó ghi vào một mảng bên trong, mảng này nới rộng khi cần, và chỉ tạo `String` một lần ở cuối.
 
-- **`hashCode` được tính theo công thức** `s[0]·31^(n−1) + s[1]·31^(n−2) + … + s[n−1]` và **lưu lại** trong một field của object sau lần tính đầu. Chuỗi dùng làm key `HashMap` nhiều lần chỉ tính hash một lần. Vì `String` bất biến, giá trị đã lưu không bao giờ sai.
-- **Ghép chuỗi bằng `+`**: từ Java 9, compiler không còn sinh `StringBuilder` cho mỗi biểu thức mà sinh một lời gọi `invokedynamic` tới `StringConcatFactory`; JVM chọn cách ghép tối ưu lúc chạy (biết trước tổng độ dài, cấp phát đúng một lần). Trong vòng lặp thì mỗi vòng vẫn là một lần ghép tạo chuỗi mới, nên vấn đề O(n²) vẫn còn nguyên.
-- **`StringBuilder` mở rộng thế nào**: khi đầy, dung lượng mới khoảng gấp đôi cộng 2, rồi chép nội dung cũ sang mảng mới. Số lần chép là logarit theo kích thước cuối cùng, nên tổng chi phí vẫn tuyến tính. Ước lượng trước dung lượng (mục 4.2) chỉ bớt vài lần chép, không đổi bậc độ phức tạp.
-- **Chuỗi trùng nội dung** đọc từ dữ liệu (hàng triệu lần chuỗi `"Hà Nội"`) là các object khác nhau. Bộ gom rác G1 có tuỳ chọn `-XX:+UseStringDeduplication` để các object đó dùng chung một mảng byte bên trong, giảm bộ nhớ mà không đổi hành vi `==`.
+Phần còn lại của mục này là một số chi tiết cài đặt. Bạn có thể quay lại đọc khi cần hiểu về hiệu năng.
+
+#### Một ký tự tốn bao nhiêu byte
+
+Từ Java 9, `String` lưu nội dung trong một mảng `byte[]`, gọi là **compact strings**:
+
+- Nếu **mọi** ký tự trong chuỗi thuộc bảng Latin-1, mỗi ký tự tốn 1 byte.
+- Chỉ cần **một** ký tự nằm ngoài Latin-1, cả chuỗi dùng 2 byte cho mỗi đơn vị ký tự. Nhiều chữ tiếng Việt như `ạ`, `ơ`, `đ` nằm ngoài Latin-1, nên chuỗi tiếng Việt thường thuộc trường hợp này.
+
+#### `hashCode` được tính một lần
+
+`hashCode` của chuỗi tính theo công thức `s[0]·31^(n−1) + s[1]·31^(n−2) + … + s[n−1]`. Kết quả được **lưu lại** trong một field của object sau lần tính đầu tiên. Vì vậy dùng cùng một chuỗi làm key nhiều lần không phải tính lại, và vì chuỗi không đổi nên giá trị đã lưu luôn đúng.
+
+#### Phép `+` được biên dịch thế nào
+
+Từ Java 9, với mỗi biểu thức ghép chuỗi, compiler sinh một lời gọi `invokedynamic` tới `StringConcatFactory`, thay vì sinh code `StringBuilder` như trước. JVM chọn cách ghép phù hợp lúc chạy, thường tính được tổng độ dài trước để chỉ cấp bộ nhớ một lần.
+
+Cải tiến này chỉ áp dụng **trong phạm vi một biểu thức**. Trong vòng lặp, mỗi vòng vẫn tạo một chuỗi mới, nên vấn đề O(n²) vẫn còn nguyên.
+
+#### `StringBuilder` nới rộng thế nào
+
+Khi mảng bên trong đầy, `StringBuilder` tạo mảng mới có dung lượng khoảng gấp đôi cộng 2, rồi chép nội dung cũ sang. Vì dung lượng tăng gấp đôi mỗi lần, số lần phải chép rất ít so với kích thước cuối cùng, và tổng chi phí vẫn tăng tuyến tính. Khai báo trước dung lượng (mục 4.2) chỉ giúp bớt vài lần chép.
+
+#### Nhiều chuỗi trùng nội dung
+
+Dữ liệu đọc vào có thể chứa hàng triệu chuỗi `"Hà Nội"`, mỗi chuỗi là một object riêng. Tuỳ chọn `-XX:+UseStringDeduplication` cho phép bộ gom rác để các chuỗi đó dùng chung một mảng byte bên trong, nhờ vậy giảm bộ nhớ. Tuỳ chọn này ban đầu chỉ có ở G1; từ Java 18 các bộ gom rác khác cũng hỗ trợ. Nó không làm thay đổi kết quả của `==`, vì các object `String` vẫn riêng biệt.
 
 ### 3.3 Điều kiện để một class bất biến
 
-Một class thật sự bất biến khi thoả cả năm điều kiện:
+Khai báo field `final` thôi chưa đủ. Một class thật sự bất biến khi thoả **cả năm** điều kiện:
 
-1. Không có method thay đổi trạng thái (setter, `add...`).
-2. Mọi field là `private final`.
-3. Class là `final` (hoặc constructor private), để class con không thêm trạng thái thay đổi được.
-4. Field kiểu mutable (`List`, `Date`, mảng) được **sao chép** khi nhận vào và khi trả ra.
-5. `this` không bị lộ ra ngoài trong constructor.
+| # | Điều kiện | Ngăn chuyện gì |
+|---|---|---|
+| 1 | Không có method làm thay đổi trạng thái (setter, `add...`) | Sửa trực tiếp |
+| 2 | Mọi field là `private final` | Sửa từ bên ngoài, gán lại field |
+| 3 | Class là `final` (hoặc constructor là `private`) | Class con thêm trạng thái sửa được |
+| 4 | Field kiểu sửa được (`List`, `Date`, mảng) được **sao chép** khi nhận vào và khi trả ra | Sửa gián tiếp qua tham chiếu giữ bên ngoài |
+| 5 | Constructor không để lộ `this` ra ngoài | Nơi khác nhìn thấy object khi chưa tạo xong |
 
-Object bất biến có thể chia sẻ giữa nhiều đơn hàng, nhiều thread, làm key `HashMap` mà không cần suy nghĩ thêm.
+Đạt đủ năm điều kiện, object có thể được chia sẻ giữa nhiều đơn hàng và nhiều thread, hoặc làm key `HashMap`, mà không cần lo ai sửa nó.
 
-Ba chi tiết khiến "bất biến" khó hơn vẻ ngoài:
+Dưới đây là ba chi tiết khiến "bất biến" khó hơn vẻ ngoài.
 
-1. **Bản sao nào là đủ.** `List.copyOf(list)` (Java 10+) tạo một danh sách **mới** không sửa được, và từ chối phần tử `null`; nếu `list` đã là danh sách bất biến tạo bởi `List.of`/`copyOf`, nó trả lại chính object đó, không chép. Ngược lại, `Collections.unmodifiableList(list)` chỉ là một **lớp bọc**: không sửa được qua lớp bọc, nhưng ai giữ `list` gốc sửa thì lớp bọc thấy ngay. Dùng lớp bọc cho field bất biến là một lỗi phổ biến.
-2. **Bất biến nông.** `List.copyOf` chép danh sách, không chép các phần tử. Nếu `OrderLine` có setter, đơn hàng vẫn bị sửa được qua phần tử. Bất biến phải đi tới tận các thành phần.
-3. **`final` còn có ý nghĩa với đa luồng.** Mô hình bộ nhớ Java đảm bảo: khi constructor chạy xong mà `this` không bị lộ ra ngoài (điều kiện 5), mọi thread thấy object đều thấy đúng giá trị các field `final`, kể cả khi object được chia sẻ qua một biến không đồng bộ. Field không `final` không có đảm bảo này (bài Java Memory Model).
+#### Bản sao khác lớp bọc
 
-**`record` làm gì cho bạn** (Java 16+): sinh field `private final` cho mỗi thành phần, constructor đầy đủ (*canonical constructor*), method truy cập cùng tên thành phần (`amount()`, không phải `getAmount()`), cùng `equals`, `hashCode`, `toString` dựa trên mọi thành phần. Record ngầm là `final`, không kế thừa class khác (được cài interface), không khai báo thêm field thường. Compact constructor (`public Money { ... }`) chạy **trước** khi gán field, nên đó là nơi kiểm tra và chuẩn hoá tham số; gán lại tham số (`lines = List.copyOf(lines)`) là gán giá trị sẽ được lưu vào field.
+Hai cách sau trông giống nhau nhưng hành vi khác hẳn:
+
+| Cách viết | Nó tạo ra gì | Khi `list` gốc bị sửa |
+|---|---|---|
+| `List.copyOf(list)` (Java 10+) | Một danh sách không sửa được, chứa bản sao | Không bị ảnh hưởng |
+| `Collections.unmodifiableList(list)` | Chỉ là **lớp bọc** quanh `list` gốc | Lớp bọc **thấy ngay** thay đổi |
+
+Với lớp bọc, bạn không sửa được **qua nó**, nhưng ai còn giữ `list` gốc vẫn sửa được. Dùng lớp bọc cho field của class bất biến là lỗi phổ biến.
+
+Có hai điểm nhỏ về `List.copyOf`: nó không chấp nhận phần tử `null`; và nếu `list` vốn đã là danh sách bất biến (tạo bởi `List.of` hoặc `List.copyOf`), nó có thể trả lại chính object đó mà không chép, điều này an toàn vì không ai sửa được.
+
+#### Bất biến nông
+
+`List.copyOf` chỉ chép **danh sách**, không chép các phần tử bên trong. Nếu `OrderLine` có setter thì đơn hàng vẫn bị sửa được thông qua phần tử. Muốn bất biến thật, các thành phần bên trong cũng phải bất biến.
+
+#### `final` còn có ý nghĩa với đa luồng
+
+Java Memory Model (bộ quy tắc về việc thread này khi nào thấy dữ liệu do thread khác ghi) có một bảo đảm riêng cho field `final`: nếu constructor chạy xong mà không để lộ `this` (điều kiện 5), mọi thread nhìn thấy object đều thấy đúng giá trị của các field `final`. Bảo đảm này đúng cả khi object được truyền sang thread khác qua một biến không đồng bộ. Field không phải `final` không có bảo đảm đó (xem bài Java Memory Model).
+
+### 3.4 `record` làm gì cho bạn
+
+**`record`** (Java 16+) là cách khai báo ngắn cho một class chỉ chứa dữ liệu. Từ danh sách thành phần bạn khai báo, compiler tự sinh:
+
+- một field `private final` cho mỗi thành phần;
+- một constructor nhận đủ mọi thành phần (gọi là **canonical constructor**);
+- một method đọc cho mỗi thành phần, trùng tên thành phần: `amount()`, không phải `getAmount()`;
+- `equals`, `hashCode`, `toString` dựa trên mọi thành phần.
+
+Record cũng có một số giới hạn: nó ngầm là `final`; không kế thừa được class khác (nhưng implement được interface); không khai báo thêm được field của từng object.
+
+**Compact constructor** là cú pháp `public Money { ... }`, không có danh sách tham số. Code trong đó chạy **trước** khi các field được gán, nên đây là chỗ kiểm tra và chuẩn hoá dữ liệu đầu vào. Nếu bạn gán lại tham số, ví dụ `lines = List.copyOf(lines)`, thì giá trị mới đó sẽ được lưu vào field.
+
+Một lưu ý: record chỉ bảo đảm không gán lại được field. Nếu một thành phần là kiểu sửa được, bạn vẫn phải tự sao chép (mục 4.3).
 
 ## 4. Sử dụng trong thực tế
 
@@ -189,7 +283,7 @@ Các ví dụ dưới đây sửa ba lỗi của ShopNow.
 
 ### 4.1 Value object `Money` đúng hợp đồng
 
-Đoạn code dưới đây cài `equals`/`hashCode` thủ công. Để ý: class `final`, field `final`, `hashCode` dùng đúng các field tham gia `equals`, và "cộng tiền" trả object mới.
+Trước hết là cách cài `equals` và `hashCode` bằng tay, để thấy một class đúng hợp đồng cần những gì:
 
 ```java
 public final class Money {
@@ -218,22 +312,32 @@ public final class Money {
 }
 ```
 
-Từ Java 16, toàn bộ class trên viết gọn thành `record`, kèm kiểm tra trong compact constructor:
+Bốn điểm cần để ý:
+
+- Class và các field đều `final`, nên giá trị không đổi được sau khi tạo.
+- `hashCode` dùng **đúng những field** mà `equals` so sánh: `amount` và `currency`.
+- Dòng `instanceof` xử lý luôn trường hợp `o` là `null` (kết quả là `false`).
+- `plus()` không sửa object hiện tại mà trả về một `Money` mới.
+
+Từ Java 16, bạn có thể viết cùng class này bằng `record`, ngắn hơn nhiều. Phần kiểm tra đầu vào đặt trong compact constructor:
 
 ```java
 public record Money(long amount, String currency) {
     public Money {
         Objects.requireNonNull(currency);   // chạy trước khi gán field
     }
-    public Money plus(Money other) { return new Money(amount + other.amount, currency); }
+    public Money plus(Money other) {
+        if (!currency.equals(other.currency)) throw new IllegalArgumentException("Khác loại tiền");
+        return new Money(amount + other.amount, currency);
+    }
 }
 ```
 
-`record` tự sinh `equals`, `hashCode`, `toString` dựa trên **tất cả** component, và các field đều `final`. Lỗi "giảm giá lan sang đơn khác" ở mục 1.1 biến mất: không còn `setAmount()`, áp khuyến mãi tạo ra `Money` mới cho riêng đơn đó.
+`record` tự sinh `equals`, `hashCode` và `toString` dựa trên **mọi** thành phần, nên bạn không thể quên field nào. Lỗi "giảm giá lan sang đơn khác" ở mục 1.1 cũng biến mất: không còn `setAmount()`, nên áp khuyến mãi phải tạo một `Money` mới dành riêng cho đơn đó.
 
 ### 4.2 Ghép báo cáo CSV
 
-Phiên bản sai, tạo một String mới cho mỗi dòng:
+Đoạn này sửa job chạy 40 phút. Phiên bản sai tạo một chuỗi mới ở mỗi dòng:
 
 ```java
 String csv = "";
@@ -242,7 +346,7 @@ for (Order o : orders) {                       // 200.000 đơn
 }
 ```
 
-Phiên bản đúng, chỉ một bộ đệm được mở rộng dần:
+Phiên bản đúng ghi mọi dòng vào cùng một `StringBuilder`:
 
 ```java
 var sb = new StringBuilder(orders.size() * 32);   // ước lượng trước dung lượng
@@ -252,11 +356,16 @@ for (Order o : orders) {
 String csv = sb.toString();
 ```
 
-Thời gian từ cỡ O(n²) xuống O(n). Một biểu thức ghép đơn lẻ như `a + b + c` thì không sao: từ Java 9 compiler sinh code ghép hiệu quả. `StringBuffer` có cùng API nhưng mọi method `synchronized`; chỉ dùng khi thật sự chia sẻ giữa nhiều thread, điều hiếm khi đúng.
+Nhờ không phải chép lại phần đã ghi ở mỗi vòng, thời gian giảm từ cỡ O(n²) xuống O(n): số dòng tăng 10 lần thì thời gian tăng khoảng 10 lần, thay vì khoảng 100 lần.
+
+Hai lưu ý để không áp dụng quá tay:
+
+- Một biểu thức ghép đơn lẻ như `a + b + c` hoàn toàn ổn, không cần đổi sang `StringBuilder`.
+- `StringBuffer` có các method giống `StringBuilder` nhưng mọi method đều `synchronized`. Chỉ cần nó khi nhiều thread thật sự ghi chung một bộ đệm, trường hợp này hiếm.
 
 ### 4.3 Class bất biến có collection bên trong
 
-Đơn hàng đã xác nhận không được thay đổi dòng sản phẩm. Điểm cần để ý là **sao chép** danh sách khi nhận vào:
+Đơn hàng đã xác nhận thì không được thay đổi danh sách sản phẩm. Dùng record thôi chưa đủ, vì `List` là kiểu sửa được. Dòng cần để ý là dòng **sao chép** danh sách khi nhận vào:
 
 ```java
 public record ConfirmedOrder(OrderId id, List<OrderLine> lines, Money total) {
@@ -266,18 +375,22 @@ public record ConfirmedOrder(OrderId id, List<OrderLine> lines, Money total) {
 }
 ```
 
-Thiếu dòng `List.copyOf`, `record` vẫn "bất biến" ở bề ngoài nhưng ai giữ list gốc vẫn sửa được dòng sản phẩm của đơn.
+Nếu thiếu dòng `List.copyOf`, record chỉ "bất biến" ở bề ngoài: bạn không gán lại được field `lines`, nhưng ai còn giữ danh sách gốc vẫn thêm, xoá được dòng sản phẩm của đơn. Vì bản sao tạo bởi `List.copyOf` không sửa được, method `lines()` trả thẳng nó ra ngoài cũng an toàn.
 
 ### 4.4 Kiểm tra hợp đồng `equals`/`hashCode` bằng test
 
-Viết tay `equals`/`hashCode` dễ sót một field hoặc vi phạm tính đối xứng khi có class con. Thư viện **EqualsVerifier** kiểm tra toàn bộ hợp đồng (phản xạ, đối xứng, bắc cầu, nhất quán với `hashCode`, xử lý `null`, field nào bị bỏ sót) chỉ với một dòng:
+Khi viết `equals` và `hashCode` bằng tay, bạn dễ quên một field, hoặc làm hỏng tính đối xứng khi có class con. Thư viện **EqualsVerifier** kiểm tra giúp các tính chất của hợp đồng: phản xạ, đối xứng, bắc cầu, khớp với `hashCode`, xử lý `null`, và có field nào bị bỏ sót không.
+
+Test dưới đây dành cho phiên bản class viết tay ở mục 4.1:
 
 ```java
 class MoneyTest {
 
     @Test
     void equalsAndHashCodeFollowContract() {
-        EqualsVerifier.forClass(Money.class).verify();
+        EqualsVerifier.forClass(Money.class)
+                .withNonnullFields("currency")                // constructor đã cấm null
+                .verify();
     }
 
     @Test
@@ -290,11 +403,17 @@ class MoneyTest {
 }
 ```
 
-Nếu ai đó thêm field `note` vào `Money` mà quên đưa vào `equals`, test đầu báo lỗi ngay và chỉ ra field bị thiếu. Với `record`, hợp đồng do compiler sinh nên không cần test này, nhưng test thứ hai vẫn hữu ích như tài liệu về hành vi mong muốn.
+Dòng `withNonnullFields` là cần thiết. Mặc định, EqualsVerifier thử tạo object có field `null` mà không đi qua constructor. Nếu không khai báo gì, nó báo lỗi vì `currency.equals(...)` ném `NullPointerException`.
+
+Test đầu tiên có ích về lâu dài: nếu ai đó thêm field `note` vào `Money` mà quên đưa vào `equals`, test sẽ báo lỗi và chỉ ra field bị thiếu. Với `record`, `equals` và `hashCode` do compiler sinh nên không cần test này. Test thứ hai thì vẫn hữu ích với cả hai, vì nó ghi lại hành vi bạn mong muốn.
 
 ### 4.5 `equals`/`hashCode` cho entity JPA
 
-Entity `Order` có id do database sinh khác hẳn value object: trước khi lưu, `id` là `null`; sau khi lưu mới có giá trị. Dùng `Objects.hash(id)` làm `hashCode` thì hash **đổi** ngay sau `save()`, và entity đang nằm trong một `HashSet` (ví dụ tập `lines` của đơn) trở nên không tìm thấy được (mục 3.1, hệ quả 1). Cách cài đặt an toàn phổ biến:
+**Entity** JPA (object được lưu thành dòng trong database) khác hẳn value object ở một điểm: nếu id do database sinh, thì **trước khi lưu `id` là `null`**, sau khi lưu mới có giá trị.
+
+Điều đó dẫn tới một lỗi. Nếu viết `hashCode` bằng `Objects.hash(id)`, hash sẽ **thay đổi** ngay sau `save()`. Entity đã được đặt vào một `HashSet` từ trước (ví dụ tập `lines` của một đơn) sẽ không tra ra được nữa (mục 3.1, hệ quả 1).
+
+Một cách cài đặt an toàn thường được dùng:
 
 ```java
 @Entity
@@ -305,30 +424,39 @@ public class OrderLineEntity {
 
     // ... các field khác
 
+    public Long getId() { return id; }
+
     @Override
     public boolean equals(Object o) {
         if (this == o) return true;
         if (!(o instanceof OrderLineEntity other)) return false;
-        return id != null && id.equals(other.id);          // hai entity chưa lưu không bao giờ bằng nhau
+        return id != null && id.equals(other.getId());      // dùng getter: other có thể là proxy
     }
 
     @Override
     public int hashCode() {
-        return getClass().hashCode();                       // hằng số: không đổi khi id được gán
+        return OrderLineEntity.class.hashCode();            // hằng số: không đổi khi id được gán
     }
 }
 ```
 
-Các quyết định trong code:
+Bốn quyết định trong đoạn code này:
 
-1. **`equals` theo `id`, nhưng chỉ khi đã có `id`**: hai entity mới tạo khác nhau dù mọi field giống nhau, đúng ngữ nghĩa "hai dòng sẽ được chèn".
-2. **`hashCode` là hằng số theo class**: mọi entity cùng loại rơi vào một bucket, nên `HashSet` lớn sẽ chậm. Chấp nhận được vì tập entity trong một quan hệ thường nhỏ (vài chục dòng hàng của một đơn). Nếu entity có **khoá tự nhiên** bất biến (mã SKU, email đã chuẩn hoá), dùng khoá đó cho cả `equals` và `hashCode` thì tốt hơn.
-3. **Không dùng `record` cho entity**: JPA cần constructor không tham số, field sửa được và proxy kế thừa class; record không đáp ứng những điều này. Record hợp với DTO và kết quả truy vấn (projection).
-4. **`instanceof` thay cho so sánh `getClass()`** để proxy lazy của Hibernate (một class con sinh lúc chạy) vẫn bằng entity thật.
+**1. `equals` so theo `id`, nhưng chỉ khi đã có `id`.** Hai entity vừa tạo, chưa lưu, được coi là khác nhau dù mọi field giống nhau. Điều này đúng ý nghĩa nghiệp vụ, vì chúng sẽ trở thành hai dòng riêng trong database.
+
+**2. `hashCode` trả một hằng số.** Giá trị này không đổi trong suốt vòng đời entity. Đổi lại, mọi entity cùng loại rơi vào cùng một bucket, nên `HashSet` rất lớn sẽ chậm. Điều này thường chấp nhận được vì tập entity trong một quan hệ khá nhỏ, ví dụ vài chục dòng hàng của một đơn. Nếu entity có **khoá tự nhiên** không đổi (mã SKU, email đã chuẩn hoá), dùng khoá đó cho cả `equals` và `hashCode` thì tốt hơn.
+
+**3. Không dùng `record` cho entity.** JPA cần constructor không tham số, field sửa được, và khả năng tạo proxy bằng cách kế thừa class. Record không đáp ứng các yêu cầu này. Record hợp với DTO và kết quả truy vấn (projection).
+
+**4. Cẩn thận với proxy.** Khi tải lazy, Hibernate có thể đưa cho bạn một **proxy**: object của một class con sinh ra lúc chạy, chưa nạp dữ liệu. Từ đó có ba yêu cầu:
+
+- Dùng `instanceof` chứ không so `getClass()`, để proxy vẫn bằng được entity thật.
+- Đọc id của đối tượng còn lại bằng `other.getId()`. Đọc thẳng field `other.id` trên proxy sẽ nhận `null`.
+- Trong `hashCode`, dùng `OrderLineEntity.class` chứ không dùng `getClass()`, vì với proxy `getClass()` trả về class của proxy, cho ra hash khác.
 
 ### 4.6 Ghép chuỗi đúng công cụ cho từng việc
 
-Mỗi tình huống ghép chuỗi trong ShopNow có công cụ hợp nhất:
+`StringBuilder` không phải là công cụ duy nhất. Đoạn code dưới đây cho thấy ba tình huống trong ShopNow, mỗi tình huống có một công cụ hợp hơn:
 
 ```java
 // Danh sách mã đơn cho email thông báo: Collectors.joining
@@ -345,15 +473,21 @@ String sql = """
         """;
 ```
 
-Các lưu ý:
+| Công cụ | Dùng khi | Tham số trong ví dụ |
+|---|---|---|
+| `Collectors.joining` | Nối một dãy phần tử | Dấu ngăn cách, phần mở đầu, phần kết thúc |
+| `formatted` | Điền giá trị vào một mẫu cố định | `%s` được thay bằng từng giá trị theo thứ tự |
+| Text block `"""` | Viết văn bản nhiều dòng như SQL, JSON | Không có |
 
-1. `String.format`/`formatted` phân tích chuỗi mẫu mỗi lần gọi, chậm hơn ghép trực tiếp nhiều lần; tránh trong vòng lặp nóng, ví dụ ghi log từng dòng của job 200.000 đơn (dùng tham số `{}` của SLF4J để chỉ ghép khi log thật sự được ghi).
-2. Text block bỏ phần thụt lề chung của các dòng (theo dòng ít thụt nhất, kể cả dòng chứa `"""` đóng), và luôn dùng ký tự xuống dòng `\n` bất kể hệ điều hành.
-3. Câu SQL trong text block vẫn phải dùng tham số `?`; ghép giá trị người dùng nhập vào chuỗi SQL là lỗ hổng SQL injection, dù ghép bằng công cụ nào.
+Ba lưu ý khi dùng:
+
+1. **`formatted`/`String.format` tốn thêm chi phí** vì phải phân tích chuỗi mẫu ở mỗi lần gọi. Tránh dùng trong vòng lặp nóng. Riêng với log, ví dụ log từng dòng của job 200.000 đơn, hãy dùng tham số `{}` của SLF4J: chuỗi chỉ được ghép khi dòng log thật sự được ghi.
+2. **Text block xử lý thụt lề tự động.** Nó bỏ phần thụt lề chung, tính theo dòng thụt ít nhất, kể cả dòng chứa `"""` đóng. Ký tự xuống dòng trong kết quả luôn là `\n`, không phụ thuộc hệ điều hành.
+3. **SQL trong text block vẫn phải dùng tham số `?`.** Ghép dữ liệu do người dùng nhập vào câu SQL là lỗ hổng SQL injection, dù ghép bằng công cụ nào.
 
 ## 5. Bẫy thường gặp và sự cố
 
-Mỗi bẫy dưới đây đã gây sự cố thật trong các codebase Java.
+Các bẫy dưới đây đều biên dịch được bình thường, nên chỉ lộ ra khi chạy.
 
 ### 5.1 Dùng `==` để so sánh `String`
 
@@ -364,20 +498,23 @@ Mỗi bẫy dưới đây đã gây sự cố thật trong các codebase Java.
 
 ### 5.2 Object mutable làm key
 
-- **Triệu chứng:** `map.get(key)` trả `null` dù vừa `put` cùng key.
-- **Nguyên nhân:** sửa field tham gia `hashCode` sau khi đã `put`. Object vẫn nằm ở bucket cũ, nhưng lần tìm mới tính ra bucket khác.
-- **Cách phát hiện:** key là class có setter, hoặc JPA entity dùng làm key.
-- **Cách sửa:** chỉ dùng object bất biến (`String`, `record`, value object `final`) làm key.
+- **Triệu chứng:** `map.get(key)` trả `null` dù vừa `put` đúng key đó.
+- **Nguyên nhân:** sau khi `put`, một field dùng trong `hashCode` của key bị sửa. Entry vẫn nằm ở bucket cũ, còn lần tra mới tính ra một bucket khác.
+- **Cách phát hiện:** kiểm tra xem class làm key có setter hay không, hoặc có phải là JPA entity không.
+- **Cách sửa:** chỉ dùng object bất biến làm key, như `String`, `record` có thành phần bất biến, hoặc value object `final`.
 
 :::pitfall JPA entity và hashCode
-Đưa `id` tự sinh vào `hashCode` của entity khiến hash đổi sau khi `persist` (từ `null` thành số). Entity đã nằm trong `HashSet` trước khi lưu sẽ "biến mất". Hoặc dùng business key bất biến, hoặc trả `hashCode` cố định theo class và so `equals` theo id khác `null`.
+Nếu `hashCode` của entity dùng `id` tự sinh, hash sẽ đổi sau khi `persist` (`id` từ `null` thành một số). Entity đã nằm trong `HashSet` từ trước khi lưu sẽ không tra ra được nữa.
+
+Có hai cách tránh: dùng một khoá nghiệp vụ không đổi; hoặc cho `hashCode` trả giá trị cố định theo class và để `equals` so theo `id` khác `null` (mục 4.5).
 :::
 
 ### 5.3 "Bất biến" nửa vời
 
-- **Triệu chứng:** `record` hoặc class `final` vẫn bị thay đổi nội dung.
-- **Nguyên nhân:** field là `List`, `Date` hoặc mảng được giữ nguyên tham chiếu từ bên ngoài, hoặc getter trả thẳng list nội bộ.
-- **Cách sửa:** `List.copyOf`, `Map.copyOf` trong constructor; dùng kiểu bất biến (`LocalDate` thay cho `Date`).
+- **Triệu chứng:** object là `record` hoặc class `final` nhưng nội dung vẫn bị thay đổi.
+- **Nguyên nhân:** một field kiểu `List`, `Date` hoặc mảng vẫn giữ đúng tham chiếu được truyền từ bên ngoài, hoặc getter trả thẳng danh sách sửa được ở bên trong. `final` chỉ ngăn gán lại field, không ngăn sửa object mà field trỏ tới.
+- **Cách phát hiện:** viết test sửa danh sách gốc sau khi tạo object, rồi kiểm tra object có thay đổi không.
+- **Cách sửa:** gọi `List.copyOf`, `Map.copyOf` trong constructor; ưu tiên kiểu vốn bất biến, ví dụ `LocalDate` thay cho `Date`.
 
 ## 6. Trade-off, so sánh và khi nào không dùng
 
@@ -403,11 +540,27 @@ Mỗi bẫy dưới đây đã gây sự cố thật trong các codebase Java.
 Hai chủ đề này thường là câu mở đầu. Người phỏng vấn nghe xem bạn chỉ thuộc định nghĩa hay hiểu **hệ quả**.
 
 :::interview "Vì sao override equals thì phải override hashCode?"
-Trả lời theo ba bước: (1) hợp đồng: hai object `equals` thì phải cùng `hashCode`; (2) cơ chế: `HashMap`/`HashSet` chọn bucket bằng hash trước, chỉ gọi `equals` trong cùng bucket, nên hash khác thì `equals` không bao giờ được gọi; (3) hệ quả: phần tử trùng trong `Set`, `get` trả `null`. Điểm cộng: nhắc `record` và bẫy hash của JPA entity. Bị trừ điểm: chỉ nói "vì quy định như vậy".
+**Trả lời theo ba bước:**
+
+1. **Hợp đồng:** hai object `equals` với nhau thì phải có cùng `hashCode`.
+2. **Cơ chế:** `HashMap` và `HashSet` dùng hash để chọn bucket trước, và chỉ gọi `equals` giữa các phần tử cùng bucket. Hash khác nhau thì `equals` có thể không bao giờ được gọi.
+3. **Hậu quả:** `Set` chứa phần tử trùng, `map.get` trả `null`.
+
+**Điểm cộng:** nhắc tới `record` và vấn đề `hashCode` của JPA entity.
+
+**Câu trả lời bị trừ điểm:** chỉ nói "vì quy định là như vậy".
 :::
 
 :::interview "Vì sao String immutable?"
-Nêu đủ ba lý do: String pool chia sẻ an toàn, thread-safe không cần khoá, hash được cache và key không bị đổi sau khi kiểm tra. Rồi nêu hệ quả: `+=` trong vòng lặp là O(n²), dùng `StringBuilder`. Bị trừ điểm: nhầm `StringBuilder` là thread-safe (đó là `StringBuffer`).
+**Nêu ba lý do:**
+
+1. String pool chỉ chia sẻ được an toàn khi không ai sửa chuỗi.
+2. Nhiều thread dùng chung mà không cần khoá.
+3. Giá trị không đổi sau khi đã kiểm tra, nên làm key an toàn và `hashCode` lưu lại được.
+
+**Nêu thêm hệ quả:** `+=` trong vòng lặp tốn O(n²), nên dùng `StringBuilder`.
+
+**Câu trả lời bị trừ điểm:** nói `StringBuilder` là thread-safe (class thread-safe là `StringBuffer`).
 :::
 
 Các câu nối tiếp hay gặp: "`new String("a")` tạo mấy object?", "Làm sao viết một class bất biến có field là `List`?".

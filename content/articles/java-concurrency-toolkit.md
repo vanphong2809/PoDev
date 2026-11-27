@@ -6,14 +6,14 @@ summary: "Cách ThreadPoolExecutor nhận và từ chối task, vì sao Executor
 topic: java
 subtopic: "Concurrency/JMM"
 level: intermediate
-readTimeMin: 25
+readTimeMin: 32
 tags: [concurrency, executor, threadpool, completablefuture, deadlock, reentrantlock]
-updatedAt: 2026-11-12
+updatedAt: 2026-11-27
 relatedQuestions: [q-java-13, q-java-14, q-java-18]
 relatedArticles: [java-modern-features, java-memory-model, java-virtual-threads, java-thread-basics]
 ---
 
-Hầu hết service backend đều chạy song song ở đâu đó: gọi ba service cùng lúc để dựng trang checkout, gửi email nền, xử lý batch. Công cụ của `java.util.concurrent` giúp làm việc này mà không tự tạo `Thread`, nhưng cấu hình sai thread pool hay ghép `CompletableFuture` sai executor là nguyên nhân phổ biến của service treo, hết bộ nhớ hoặc deadlock. Senior cần biết từng tham số làm gì và điều gì xảy ra khi hệ thống quá tải.
+Hầu hết service backend đều có chỗ chạy song song: gọi ba service cùng lúc để dựng trang checkout, gửi email ở chế độ nền, xử lý dữ liệu theo lô. Bộ công cụ `java.util.concurrent` giúp làm những việc này mà không phải tự tạo `Thread`. Tuy vậy, cấu hình thread pool sai, hoặc chạy `CompletableFuture` trên sai nhóm thread, có thể khiến service bị treo, hết bộ nhớ hoặc deadlock. Ở mức Senior, bạn cần biết mỗi tham số làm gì và hệ thống hành xử thế nào khi quá tải.
 
 ## 1. Tổng quan: concurrency toolkit là gì và tại sao cần
 
@@ -21,21 +21,42 @@ Mục này giải thích vì sao không nên tự tạo thread, và bộ công c
 
 ### 1.1 Vấn đề cần giải quyết
 
-Trang checkout của **ShopNow** cần ba thông tin: giá sau khuyến mãi (pricing service, 120 ms), tồn kho (inventory service, 80 ms) và phí giao hàng (shipping service, 150 ms). Gọi tuần tự mất 350 ms. Gọi song song chỉ mất khoảng 150 ms, bằng lời gọi chậm nhất.
+Trang checkout của **ShopNow** cần ba thông tin, lấy từ ba service khác:
 
-Phiên bản đầu tiên tạo `new Thread()` cho mỗi lời gọi. Ngày flash sale, 3.000 request/giây tạo ra 9.000 thread mỗi giây; service chết với `OutOfMemoryError: unable to create native thread`. Phiên bản thứ hai chuyển sang `Executors.newCachedThreadPool()` và gặp đúng lỗi đó. Phiên bản thứ ba dùng `newFixedThreadPool(50)`: service không chết, nhưng khi shipping service chậm, hàng đợi bên trong phình tới hàng trăm nghìn task, heap đầy và GC chạy liên tục.
+| Thông tin | Service | Thời gian trả lời |
+|---|---|---|
+| Giá sau khuyến mãi | pricing | 120 ms |
+| Tồn kho | inventory | 80 ms |
+| Phí giao hàng | shipping | 150 ms |
 
-Cùng lúc, tính năng chuyển tiền giữa hai ví ShopNow Pay thỉnh thoảng **treo vĩnh viễn** hai request, chỉ khởi động lại mới hết.
+Gọi lần lượt từng service mất 350 ms. Gọi song song chỉ mất khoảng 150 ms, bằng lời gọi chậm nhất. Đội đã thử ba phiên bản, phiên bản nào cũng có vấn đề:
+
+1. **`new Thread()` cho mỗi lời gọi.** Ngày flash sale có 3.000 request/giây, tức khoảng 9.000 thread mới mỗi giây. Service chết với `OutOfMemoryError: unable to create native thread`.
+2. **`Executors.newCachedThreadPool()`.** Gặp đúng lỗi trên.
+3. **`newFixedThreadPool(50)`.** Số thread đã có giới hạn. Nhưng khi shipping service chậm lại, hàng đợi bên trong phình lên hàng trăm nghìn task, heap đầy dần và GC chạy liên tục.
+
+Còn một sự cố nữa, không liên quan tới checkout: tính năng chuyển tiền giữa hai ví ShopNow Pay thỉnh thoảng khiến hai request **treo vĩnh viễn**, chỉ khởi động lại service mới hết.
 
 ### 1.2 Concurrency toolkit là gì
 
-**`java.util.concurrent`** (có từ Java 5) là bộ thư viện chuẩn để chạy việc song song an toàn. Các thành phần chính:
+**`java.util.concurrent`** (từ Java 5) là bộ thư viện chuẩn để chạy việc song song một cách an toàn. Nó có ba nhóm công cụ chính:
 
-- **Executor / thread pool**: một nhóm thread được tạo sẵn và dùng lại, nhận task từ hàng đợi.
-- **Future / CompletableFuture**: đại diện cho kết quả **sẽ có** của một task, cho phép ghép nhiều task với nhau.
-- **Lock và synchronizer**: `ReentrantLock`, `Semaphore`, `CountDownLatch` để phối hợp giữa các thread.
+| Nhóm | Gồm | Dùng để |
+|---|---|---|
+| **Executor, thread pool** | `ThreadPoolExecutor`, `ForkJoinPool` | Giữ một nhóm thread dùng đi dùng lại, nhận việc (task) từ hàng đợi |
+| **Future** | `Future`, `CompletableFuture` | Đại diện cho kết quả **sẽ có** sau này; ghép nhiều việc với nhau |
+| **Lock và công cụ phối hợp** | `ReentrantLock`, `Semaphore`, `CountDownLatch` | Giúp các thread phối hợp với nhau |
 
-Hình dung một bếp nhà hàng: thread pool là đội đầu bếp cố định (không thuê người mới cho mỗi món), hàng đợi là giá treo phiếu order, `CompletableFuture` là phiếu hẹn "món sẽ xong", lock là chiếc chảo duy nhất mà chỉ một người được dùng một lúc. Phép so sánh đúng ở chỗ thuê đầu bếp (tạo thread) đắt và chậm. Nó không thể hiện được việc trong Java, một đầu bếp "đứng chờ" (blocking) vẫn chiếm chỗ.
+**Một hình ảnh để dễ nhớ** là bếp nhà hàng:
+
+| Trong bếp | Trong Java |
+|---|---|
+| Đội đầu bếp cố định, không thuê người mới cho mỗi món | Thread pool |
+| Giá treo các phiếu gọi món đang chờ | Hàng đợi task |
+| Phiếu hẹn "món sẽ xong" | `CompletableFuture` |
+| Chiếc chảo duy nhất, mỗi lúc chỉ một người dùng | Lock |
+
+Phép so sánh đúng ở chỗ thuê thêm đầu bếp (tạo thread) tốn kém và chậm. Nó chưa thể hiện được một điều: trong Java, một thread đang **đứng chờ** (blocking) vẫn chiếm một chỗ trong pool.
 
 ```text
   Request checkout
@@ -52,10 +73,10 @@ Hình dung một bếp nhà hàng: thread pool là đội đầu bếp cố đ�
 
 ### 1.3 Dùng để làm gì
 
-- **Fan-out**: gọi song song nhiều service rồi ghép kết quả (checkout, trang chi tiết sản phẩm).
-- **Việc nền**: gửi email, ghi audit log mà không bắt người dùng chờ.
-- **Giới hạn tải**: chỉ cho tối đa N tác vụ chạy cùng lúc tới một tài nguyên chậm.
-- **Phối hợp**: chờ một nhóm task xong (`CountDownLatch`), bảo vệ dữ liệu chung (`ReentrantLock`).
+- **Fan-out:** gọi nhiều service song song rồi ghép kết quả, như ở trang checkout hay trang chi tiết sản phẩm.
+- **Việc nền:** gửi email, ghi log kiểm toán mà người dùng không phải chờ.
+- **Giới hạn tải:** chỉ cho tối đa N việc cùng lúc truy cập một tài nguyên chậm.
+- **Phối hợp giữa các thread:** chờ một nhóm việc xong (`CountDownLatch`), bảo vệ dữ liệu dùng chung (`ReentrantLock`).
 
 ### 1.4 Vì sao chọn (và khi nào không)
 
@@ -99,7 +120,12 @@ Bảng dưới định nghĩa các khái niệm dùng trong cơ chế và code.
 | **Deadlock** | Hai hay nhiều thread chờ nhau giữ khoá, không ai đi tiếp được | Chuyển tiền A→B và B→A cùng lúc |
 | **Backpressure** | Cơ chế làm chậm phía gửi khi phía nhận quá tải | `CallerRunsPolicy` bắt thread gọi tự chạy task |
 
-**Mô hình tư duy:** mọi hệ thống song song đều có **giới hạn ở đâu đó**. Thread pool tốt là nơi bạn **chọn** giới hạn đó và **chọn** điều xảy ra khi chạm giới hạn (chờ, từ chối, làm chậm phía gọi). Pool không giới hạn không loại bỏ giới hạn, nó chỉ đẩy giới hạn sang bộ nhớ hoặc hệ điều hành, nơi bạn không kiểm soát được.
+**Mô hình tư duy:** hệ thống song song nào cũng có **giới hạn ở đâu đó**. Với một thread pool cấu hình tốt, bạn quyết định được hai điều:
+
+1. Giới hạn nằm ở đâu (bao nhiêu thread, hàng đợi dài tối đa bao nhiêu).
+2. Chuyện gì xảy ra khi chạm giới hạn: cho chờ, từ chối, hay làm bên gửi chậm lại.
+
+Một pool "không giới hạn" không làm giới hạn biến mất. Nó chỉ đẩy giới hạn xuống bộ nhớ hoặc hệ điều hành, nơi bạn không kiểm soát được hậu quả.
 
 ## 3. Cơ chế hoạt động
 
@@ -107,12 +133,12 @@ Mục này mô tả ba cơ chế quan trọng nhất: cách pool nhận task, c�
 
 ### 3.1 ThreadPoolExecutor nhận một task
 
-Khi gọi `executor.execute(task)`, `ThreadPoolExecutor` đi theo thứ tự cố định:
+Khi bạn gọi `executor.execute(task)`, `ThreadPoolExecutor` xét lần lượt theo một thứ tự cố định:
 
-1. Số thread đang chạy **< core size**: tạo thread mới chạy task (kể cả khi có thread khác đang rảnh).
-2. Đã đủ core: **đưa task vào hàng đợi**.
-3. Hàng đợi **đầy** và số thread **< max size**: tạo thêm thread.
-4. Hàng đợi đầy và đã đủ max: gọi **rejection policy**.
+1. Số thread hiện có **ít hơn core size:** tạo thread mới để chạy task, kể cả khi có thread khác đang rảnh.
+2. Đã đủ số core: **đưa task vào hàng đợi**.
+3. Hàng đợi **đã đầy** và số thread **ít hơn max size:** tạo thêm thread, và thread mới này chạy ngay task vừa gửi tới.
+4. Hàng đợi đầy và số thread đã đạt max: chuyển task cho **rejection policy** (cách xử lý khi quá tải).
 
 ```text
  task --> [thread < core?] --có--> tạo thread
@@ -127,66 +153,94 @@ Khi gọi `executor.execute(task)`, `ThreadPoolExecutor` đi theo thứ tự c�
          rejection policy
 ```
 
-Điều nhiều người không ngờ: thread vượt core **chỉ được tạo khi hàng đợi đầy**. Với hàng đợi không giới hạn, bước 3 không bao giờ xảy ra và `maximumPoolSize` vô nghĩa. Thread vượt core rảnh quá `keepAliveTime` sẽ bị huỷ.
+**Điểm nhiều người không ngờ:** các thread vượt quá core **chỉ được tạo khi hàng đợi đã đầy**, không phải khi các thread core đều bận. Vì vậy, nếu hàng đợi không có giới hạn thì bước 3 không bao giờ xảy ra, và `maximumPoolSize` không có tác dụng gì. Thread vượt core rảnh quá thời gian `keepAliveTime` sẽ bị huỷ.
 
-Hai factory phổ biến của `Executors` minh hoạ hai thái cực nguy hiểm:
+#### Hai pool dựng sẵn cần tránh trong service
 
-| Factory | Core / Max | Hàng đợi | Rủi ro |
+Class `Executors` có sẵn các method tạo pool. Hai method phổ biến đại diện cho hai kiểu "không giới hạn":
+
+| Method | Core / Max | Hàng đợi | Rủi ro |
 |---|---|---|---|
-| `newFixedThreadPool(n)` | n / n | `LinkedBlockingQueue` không giới hạn | Hàng đợi phình, hết heap |
-| `newCachedThreadPool()` | 0 / `Integer.MAX_VALUE` | `SynchronousQueue` (không chứa gì) | Mỗi task chờ là một thread mới, hết thread |
+| `newFixedThreadPool(n)` | n / n | `LinkedBlockingQueue` không giới hạn | Hàng đợi phình ra, hết heap |
+| `newCachedThreadPool()` | 0 / `Integer.MAX_VALUE` | `SynchronousQueue` (không chứa task nào) | Khi không có thread rảnh thì mỗi task tạo một thread mới, dẫn tới quá nhiều thread |
 
-Bốn rejection policy có sẵn:
+#### Bốn rejection policy có sẵn
 
-| Policy | Hành vi |
+| Policy | Khi quá tải thì |
 |---|---|
 | `AbortPolicy` (mặc định) | Ném `RejectedExecutionException` |
-| `CallerRunsPolicy` | Thread gọi `execute` tự chạy task, nên tự bị chậm lại (backpressure) |
-| `DiscardPolicy` | Bỏ task im lặng |
-| `DiscardOldestPolicy` | Bỏ task cũ nhất trong hàng đợi rồi thử lại |
+| `CallerRunsPolicy` | Thread đã gọi `execute` phải tự chạy task, nên nó chậm lại. Tác dụng ép bên gửi chậm lại này gọi là **backpressure** |
+| `DiscardPolicy` | Bỏ task mà không báo gì |
+| `DiscardOldestPolicy` | Bỏ task đứng đầu hàng đợi (cũ nhất), rồi thử gửi lại task mới |
 
-**Mỗi thread trong pool làm gì.** Thread của pool (gọi là *worker*) chạy một vòng lặp: chạy task đầu tiên được giao lúc tạo, rồi lặp lại "lấy task tiếp theo từ hàng đợi, chạy". Khi hàng đợi rỗng:
+#### Mỗi thread trong pool làm gì
 
-- Thread **vượt core** chờ tối đa `keepAliveTime`; không có task thì kết thúc.
-- Thread **trong core** chờ vô thời hạn (trạng thái `WAITING` trong thread dump, đúng hình ảnh "pool rảnh" ở bài Thread cơ bản), trừ khi bật `allowCoreThreadTimeOut(true)`.
+Thread của pool gọi là **worker**. Mỗi worker chạy một vòng lặp: chạy task được giao lúc mới tạo, sau đó liên tục lấy task tiếp theo trong hàng đợi để chạy. Khi hàng đợi trống, cách chờ khác nhau:
 
-Task ném exception khi chạy bằng `execute` làm worker đó **chết** và pool tạo worker mới thay thế; với `submit`, task được bọc trong `FutureTask` nên exception được cất vào `Future` và worker sống tiếp (bài Xử lý exception, mục 3.1).
+| Loại worker | Khi không có việc |
+|---|---|
+| Vượt core | Chờ tối đa `keepAliveTime`; vẫn không có task thì kết thúc |
+| Trong core | Chờ không giới hạn (thread dump hiện `WAITING`), trừ khi bật `allowCoreThreadTimeOut(true)` |
 
-**Ba cách dừng pool:**
+Exception bên trong task có hậu quả khác nhau tuỳ cách gửi task:
 
-| Lệnh | Task mới | Task trong hàng đợi | Task đang chạy |
+- Gửi bằng `execute`: exception làm worker đó **kết thúc**, pool tạo worker mới thay vào.
+- Gửi bằng `submit`: task được bọc trong `FutureTask`, exception được cất vào `Future`, worker vẫn chạy tiếp (bài Xử lý exception, mục 3.1).
+
+#### Ba lệnh liên quan tới dừng pool
+
+| Lệnh | Task mới | Task đang chờ trong hàng đợi | Task đang chạy |
 |---|---|---|---|
 | `shutdown()` | Bị từ chối | Vẫn được chạy hết | Chạy tiếp |
-| `shutdownNow()` | Bị từ chối | Bị lấy ra, trả về cho người gọi dưới dạng danh sách | Bị `interrupt()` |
-| `awaitTermination(t)` | (không đổi trạng thái) | | Chờ tối đa `t` cho tới khi pool dừng hẳn |
+| `shutdownNow()` | Bị từ chối | Bị lấy ra và trả về thành một danh sách | Bị `interrupt()` |
+| `awaitTermination(t)` | Không đổi gì, chỉ **chờ** | | Chờ tối đa thời gian `t` cho tới khi pool dừng hẳn |
 
-Pool không được dừng thì thread của nó (không phải daemon) giữ JVM sống: ứng dụng không thoát được sau khi `main` kết thúc. Mục 4.4 có trình tự dừng chuẩn.
+Nếu không dừng pool, các thread của nó (mặc định không phải daemon) giữ JVM tiếp tục sống, nên chương trình không thoát dù `main` đã xong. Trình tự dừng chuẩn ở mục 4.4.
 
 ### 3.2 CompletableFuture chạy callback trên thread nào
 
-`CompletableFuture.supplyAsync(supplier)` không có tham số executor sẽ chạy trên **`ForkJoinPool.commonPool()`**, pool dùng chung của JVM với số thread bằng số CPU trừ 1. Các callback như `thenApply` thì phức tạp hơn:
+Câu hỏi "đoạn code này chạy trên thread nào" rất quan trọng, vì chọn sai có thể làm nghẽn cả service.
 
-1. **Phiên bản không `Async`** (`thenApply`, `thenCombine`): chạy trên thread **hoàn thành bước trước**. Nếu bước trước đã xong lúc bạn gắn callback, nó chạy ngay trên **thread đang gọi**.
-2. **Phiên bản `Async` không chỉ executor** (`thenApplyAsync(fn)`): chạy trên common pool.
-3. **Phiên bản `Async` có executor** (`thenApplyAsync(fn, executor)`): chạy trên executor bạn chọn.
+#### Việc đầu tiên
 
-Hệ quả: một callback nặng gắn bằng `thenApply` sau lời gọi HTTP sẽ chạy trên thread của client HTTP (ví dụ event loop của Netty) và có thể làm nghẽn nó.
+`CompletableFuture.supplyAsync(supplier)` không truyền executor sẽ chạy trên **`ForkJoinPool.commonPool()`**. Đây là pool dùng chung cho cả JVM, số thread mặc định bằng số CPU trừ 1.
 
-Ba cách ghép hay bị nhầm:
+#### Các bước nối tiếp (callback)
 
-| Phương thức | Đầu vào | Dùng khi | Tương tự Stream |
+Mỗi method nối tiếp như `thenApply` có ba biến thể:
+
+| Biến thể | Ví dụ | Callback chạy ở đâu |
+|---|---|---|
+| Không có `Async` | `thenApply(fn)`, `thenCombine(...)` | Trên thread **vừa hoàn thành bước trước**. Nếu bước trước đã xong lúc bạn gắn callback, nó chạy ngay trên **thread đang gắn** |
+| `Async`, không truyền executor | `thenApplyAsync(fn)` | Trên common pool |
+| `Async`, có truyền executor | `thenApplyAsync(fn, executor)` | Trên executor bạn chọn |
+
+Hệ quả từ dòng đầu: nếu gắn một callback nặng bằng `thenApply` sau một lời gọi HTTP bất đồng bộ, callback có thể chạy trên thread của thư viện HTTP (ví dụ **event loop** của Netty, một thread nhỏ chuyên phục vụ nhiều kết nối). Callback chậm sẽ làm nghẽn thread đó.
+
+#### Ba cách ghép hay bị nhầm
+
+| Method | Hàm bạn đưa vào | Dùng khi | Giống thao tác nào của Stream |
 |---|---|---|---|
-| `thenApply(fn)` | `T -> U` | Biến đổi kết quả đồng bộ | `map` |
-| `thenCompose(fn)` | `T -> CompletableFuture<U>` | Bước sau cũng bất đồng bộ và **phụ thuộc** kết quả bước trước | `flatMap` |
-| `thenCombine(other, fn)` | Hai future độc lập | Ghép hai kết quả chạy song song | `zip` |
+| `thenApply(fn)` | `T -> U` | Biến đổi kết quả, làm ngay tại chỗ | `map` |
+| `thenCompose(fn)` | `T -> CompletableFuture<U>` | Bước sau cũng bất đồng bộ và **cần** kết quả của bước trước | `flatMap` |
+| `thenCombine(other, fn)` | Nhận kết quả của hai future độc lập | Ghép hai việc chạy song song | Gần giống `zip` ở thư viện khác |
 
-Dùng `thenApply` với hàm trả về future sẽ cho `CompletableFuture<CompletableFuture<U>>` lồng nhau, dấu hiệu nên dùng `thenCompose`.
+Dấu hiệu dùng nhầm: nếu hàm đưa vào `thenApply` lại trả về một future, bạn nhận kiểu lồng nhau `CompletableFuture<CompletableFuture<U>>`. Khi đó hãy đổi sang `thenCompose`.
 
-Exception trong một bước được **bọc** trong `CompletionException` và lan qua các bước sau cho tới khi gặp `exceptionally`, `handle` hoặc `whenComplete`. `join()` ném `CompletionException` (unchecked), còn `get()` ném `ExecutionException` (checked).
+#### Exception đi qua chuỗi thế nào
+
+Exception ở một bước làm các bước phụ thuộc phía sau bị bỏ qua, cho tới khi gặp `exceptionally`, `handle` hoặc `whenComplete`. Trên đường đi, nó thường được **bọc** trong `CompletionException`. Hai method lấy kết quả ném hai kiểu khác nhau:
+
+| Method | Ném ra khi lỗi |
+|---|---|
+| `join()` | `CompletionException` (unchecked) |
+| `get()` | `ExecutionException` (checked) |
 
 ### 3.3 Deadlock hình thành thế nào
 
-Chuyển tiền giữa hai ví cần khoá cả hai ví để trừ bên này, cộng bên kia nhất quán. Hai request chạy cùng lúc:
+**Deadlock** là tình trạng các thread chờ lẫn nhau nên không thread nào đi tiếp được. Đây là sự cố chuyển tiền ở mục 1.1.
+
+Để chuyển tiền giữa hai ví một cách nhất quán, code phải khoá **cả hai ví** rồi mới trừ bên này, cộng bên kia. Giả sử có hai request chạy cùng lúc, chuyển ngược chiều nhau:
 
 ```text
  Thread 1: chuyển A -> B          Thread 2: chuyển B -> A
@@ -195,39 +249,67 @@ Chuyển tiền giữa hai ví cần khoá cả hai ví để trừ bên này, c
           (treo mãi mãi)                   (treo mãi mãi)
 ```
 
-Deadlock cần **đủ bốn điều kiện** cùng lúc (điều kiện Coffman):
+Thread 1 giữ A và chờ B. Thread 2 giữ B và chờ A. Cả hai đều không nhả khoá mình đang giữ.
 
-1. **Mutual exclusion**: tài nguyên chỉ một thread giữ.
-2. **Hold and wait**: giữ một khoá trong khi chờ khoá khác.
-3. **No preemption**: không ai giật được khoá đang bị giữ.
-4. **Circular wait**: các thread chờ nhau thành vòng.
+Deadlock chỉ xảy ra khi **cả bốn điều kiện** sau cùng đúng (gọi là điều kiện Coffman):
 
-Phá được **một** điều kiện là hết deadlock. Cách thực tế nhất là phá điều kiện 4 bằng **thứ tự khoá cố định**, hoặc phá điều kiện 3 bằng `tryLock` có timeout.
+| Điều kiện | Nghĩa là | Trong ví dụ |
+|---|---|---|
+| 1. **Mutual exclusion** | Tài nguyên mỗi lúc chỉ một thread giữ | Khoá của ví |
+| 2. **Hold and wait** | Vừa giữ một khoá vừa chờ khoá khác | Giữ A, chờ B |
+| 3. **No preemption** | Không ai lấy lại được khoá đang bị giữ | Không ai buộc Thread 1 nhả A |
+| 4. **Circular wait** | Các thread chờ nhau thành một vòng | 1 chờ 2, 2 chờ 1 |
+
+Chỉ cần phá **một** điều kiện là không còn deadlock. Hai cách thực tế nhất:
+
+- phá điều kiện 4: mọi thread khoá theo **cùng một thứ tự cố định**;
+- phá điều kiện 3 (hoặc 2): dùng `tryLock` có thời gian chờ tối đa, không lấy được thì tự nhả khoá đang giữ.
 
 ### 3.4 ReentrantLock, Semaphore, CountDownLatch dùng chung một nền
 
-Phần lớn công cụ đồng bộ trong `java.util.concurrent` được xây trên cùng một khung: **`AbstractQueuedSynchronizer`** (AQS). Ý tưởng (rút gọn):
+Nhiều công cụ phối hợp trong `java.util.concurrent` được xây trên cùng một khung có tên **`AbstractQueuedSynchronizer`** (viết tắt AQS). Hiểu khung này, bạn hiểu được cả nhóm công cụ.
 
-1. Mỗi công cụ có một số nguyên `state` mang ý nghĩa riêng: với `ReentrantLock` là số lần thread chủ đã khoá (0 là tự do); với `Semaphore` là số giấy phép còn lại; với `CountDownLatch` là số đếm còn lại.
-2. Lấy (acquire) là thử đổi `state` bằng **CAS** (so sánh-và-đổi nguyên tử của CPU). Thành công thì đi tiếp ngay, không có lời gọi hệ điều hành nào.
-3. Thất bại thì thread được xếp vào một **hàng đợi FIFO** và tự `park` (ngủ, trạng thái `WAITING` trong thread dump với dòng `parking to wait for <...> (a java.util.concurrent.locks.ReentrantLock$NonfairSync)`).
-4. Nhả (release) đổi `state` rồi đánh thức thread đứng đầu hàng.
+#### Cách AQS hoạt động (rút gọn)
 
-Hệ quả cho người dùng:
+1. Mỗi công cụ có một số nguyên `state`, mang ý nghĩa riêng:
 
-- **`ReentrantLock` mặc định không công bằng**: một thread vừa tới có thể "chen ngang" lấy khoá ngay lúc nó được nhả, trước cả thread đang chờ ở đầu hàng. Cách này cho thông lượng cao hơn; `new ReentrantLock(true)` (công bằng) chậm hơn đáng kể và chỉ nên dùng khi thật sự cần tránh một thread chờ mãi.
-- **So với `synchronized`**, `ReentrantLock` có thêm: `tryLock` có timeout (mục 4.3), `lockInterruptibly` (chờ khoá mà vẫn phản hồi interrupt), nhiều `Condition` trên cùng một khoá. Đổi lại phải tự `unlock()` trong `finally`; quên là khoá bị giữ vĩnh viễn.
-- **Các class `Atomic*`** dùng CAS trực tiếp trong vòng lặp "đọc, tính, thử ghi, thất bại thì làm lại", không có hàng đợi. Khi rất nhiều thread cùng cập nhật một biến, vòng lặp thất bại liên tục; `LongAdder` chia giá trị ra nhiều ô để giảm tranh chấp (bài Collections bên trong, mục 4.3).
+| Công cụ | `state` là |
+|---|---|
+| `ReentrantLock` | Số lần thread đang giữ đã khoá (0 nghĩa là khoá đang rảnh) |
+| `Semaphore` | Số giấy phép còn lại |
+| `CountDownLatch` | Số đếm còn lại |
+
+2. Muốn lấy khoá hoặc giấy phép, thread thử đổi `state` bằng **CAS** (thao tác so-sánh-rồi-đổi nguyên tử của CPU). Thành công thì đi tiếp ngay, không cần nhờ tới hệ điều hành.
+3. Thất bại thì thread vào một **hàng đợi** theo thứ tự tới trước, rồi tự ngủ (`park`). Trong thread dump, nó hiện là `WAITING` kèm dòng `parking to wait for <...> (a java.util.concurrent.locks.ReentrantLock$NonfairSync)`.
+4. Khi nhả, công cụ cập nhật `state` rồi đánh thức thread đứng đầu hàng đợi.
+
+#### Điều này ảnh hưởng gì tới người dùng
+
+**`ReentrantLock` mặc định là không công bằng.** Một thread vừa tới có thể "chen ngang" và lấy được khoá đúng lúc khoá vừa nhả, trước cả thread đã chờ lâu ở đầu hàng. Đổi lại, hệ thống xử lý được nhiều việc hơn. Chế độ công bằng, `new ReentrantLock(true)`, chậm hơn đáng kể; chỉ dùng khi thật sự cần bảo đảm không thread nào phải chờ quá lâu.
+
+**So với `synchronized`, `ReentrantLock` có thêm:**
+
+- `tryLock` có thời gian chờ tối đa (mục 4.3);
+- `lockInterruptibly`: đang chờ khoá mà vẫn phản ứng được với interrupt;
+- nhiều `Condition` (nhiều "phòng chờ" riêng) trên cùng một khoá.
+
+Cái giá là bạn phải tự gọi `unlock()` trong `finally`. Quên gọi thì khoá bị giữ mãi.
+
+**Các class `Atomic*`** không dùng hàng đợi. Chúng dùng CAS trong một vòng lặp: đọc giá trị, tính giá trị mới, thử ghi, thất bại thì làm lại. Khi rất nhiều thread cùng cập nhật một biến, việc thử ghi thất bại liên tục. Với bộ đếm, `LongAdder` giảm tranh chấp bằng cách chia giá trị ra nhiều ô (bài Collections bên trong, mục 4.3).
 
 ### 3.5 ForkJoinPool và work-stealing
 
-`ForkJoinPool` (pool của parallel stream và `CompletableFuture` mặc định) tổ chức khác `ThreadPoolExecutor`:
+`ForkJoinPool` là pool mà parallel stream và `CompletableFuture` dùng mặc định. Nó tổ chức công việc khác `ThreadPoolExecutor`:
 
-1. Mỗi worker có **hàng đợi riêng** hai đầu (deque), thay vì một hàng đợi chung mà mọi thread tranh nhau.
-2. Task con sinh ra khi chia việc được đẩy vào deque của chính worker đó; worker lấy việc từ **đầu gần** (LIFO), tận dụng dữ liệu còn nóng trong cache.
-3. Worker hết việc đi **ăn trộm** từ **đầu xa** (FIFO) của deque worker khác, thường lấy được task lớn chưa chia, nên ít phải trộm lại.
+1. Thay vì một hàng đợi chung cho mọi thread tranh nhau, **mỗi worker có một hàng đợi riêng** lấy được ở cả hai đầu (deque).
+2. Khi một việc lớn được chia nhỏ, các phần con được đưa vào deque của chính worker đó. Worker lấy việc ở **đầu mới nhất**, nên dữ liệu thường còn nằm sẵn trong cache của CPU.
+3. Worker hết việc sẽ đi **lấy trộm** việc ở **đầu cũ nhất** trong deque của worker khác. Cách này gọi là **work-stealing**. Việc ở đầu cũ thường là phần lớn chưa được chia, nên không phải trộm nhiều lần.
 
-Mô hình này tối ưu cho task **tính toán ngắn, không chặn**. Một task chặn (gọi HTTP, chờ database) giữ nguyên một worker; common pool chỉ có số CPU trừ 1 worker, nên vài task chặn là đủ làm toàn bộ parallel stream và `CompletableFuture` mặc định của JVM đứng chờ. Có cơ chế `ForkJoinPool.ManagedBlocker` để báo pool tạm tạo thêm thread bù, nhưng cách đơn giản và đúng là: **I/O chạy trên executor riêng** (mục 4.1), không chạy trên common pool.
+Mô hình này được tối ưu cho các việc **tính toán ngắn, không phải chờ**.
+
+**Vì sao không chạy I/O trên common pool.** Một việc phải chờ (gọi HTTP, chờ database) chiếm giữ nguyên một worker trong suốt thời gian chờ. Common pool lại chỉ có số worker bằng số CPU trừ 1. Vì vậy chỉ vài việc đang chờ cũng đủ làm chậm mọi parallel stream và `CompletableFuture` mặc định trong cả JVM.
+
+JDK có cơ chế `ForkJoinPool.ManagedBlocker` để báo cho pool tạm tạo thêm thread bù vào. Nhưng cách đơn giản và đúng là **chạy I/O trên một executor riêng** (mục 4.1), không dùng common pool.
 
 ## 4. Sử dụng trong thực tế
 
@@ -235,7 +317,7 @@ Các đoạn code dưới đây sửa ba sự cố ở mục 1.1.
 
 ### 4.1 Cấu hình thread pool có giới hạn
 
-Đoạn code dưới đây tạo pool cho các lời gọi downstream của checkout. Để ý hàng đợi **có giới hạn**, tên thread rõ ràng và policy `CallerRunsPolicy`.
+Đoạn code dưới đây tạo một pool dành cho các lời gọi từ checkout tới các service phía sau (gọi là **downstream**). Hãy để ý ba thứ: hàng đợi **có giới hạn**, tên thread dễ nhận ra, và policy `CallerRunsPolicy`.
 
 ```java
 @Bean(destroyMethod = "shutdown")
@@ -251,9 +333,15 @@ ThreadPoolExecutor downstreamExecutor() {
 }
 ```
 
-Khi shipping service chậm, pool chạy tối đa 50 thread và giữ tối đa 500 task chờ. Vượt mức đó, thread Tomcat gọi vào phải tự chạy task, nên nhận request mới chậm lại: tải được đẩy ngược về phía trước thay vì làm đầy heap.
+Hãy xem điều gì xảy ra khi shipping service chậm lại:
 
-Kích thước khởi điểm thường dùng (công thức gợi ý, cần đo lại trên tải thật):
+1. 20 thread core bận hết, task mới vào hàng đợi.
+2. Hàng đợi đủ 500 task, pool mới tạo thêm thread, tối đa tới 50.
+3. Vẫn quá tải thì thread của Tomcat (bên gửi) phải tự chạy task. Khi đang bận chạy, nó không nhận thêm request mới.
+
+Nhờ vậy, tải bị đẩy ngược về phía trước, thay vì dồn lại làm đầy heap. Lưu ý rằng 500 task chờ cũng là 500 lời gọi bị trễ; với API cần trả lời nhanh, hàng đợi ngắn hơn có thể hợp hơn.
+
+Để chọn số thread ban đầu, người ta hay dùng công thức gợi ý dưới đây. Con số tính ra chỉ là điểm xuất phát, cần đo lại với tải thật:
 
 ```text
 CPU-bound : số thread ≈ số CPU
@@ -263,7 +351,7 @@ I/O-bound : số thread ≈ số CPU × (1 + thời gian chờ / thời gian tí
 
 ### 4.2 Trang checkout với CompletableFuture
 
-Đoạn code dưới đây gọi song song ba service, ghép kết quả, đặt timeout và có giá trị dự phòng cho phí giao hàng. Mọi bước đều chỉ rõ executor.
+Đây là lời giải cho trang checkout. Đoạn code làm bốn việc: gọi ba service song song; ghép kết quả; đặt thời gian chờ tối đa cho từng lời gọi; và dùng phí giao hàng mặc định khi shipping gặp sự cố. Mọi `supplyAsync` đều truyền executor riêng.
 
 ```java
 CheckoutView checkout(Cart cart) {
@@ -287,9 +375,21 @@ CheckoutView checkout(Cart cart) {
 }
 ```
 
-Kết quả: thời gian xử lý xấp xỉ lời gọi chậm nhất, không quá khoảng 300 ms. Pricing hoặc inventory lỗi thì cả checkout lỗi (không thể bán khi không biết giá), còn shipping lỗi thì dùng phí mặc định. `orTimeout` không dừng task đang chạy, nó chỉ làm future hoàn thành với `TimeoutException`; client HTTP vẫn cần timeout riêng.
+**Khi pool còn chỗ**, thời gian xử lý xấp xỉ bằng lời gọi chậm nhất, và bị chặn ở khoảng 300 ms.
 
-Khi bước sau phụ thuộc kết quả bước trước, dùng `thenCompose`:
+Ba service được đối xử khác nhau khi lỗi, theo ý nghĩa nghiệp vụ:
+
+| Service lỗi | Kết quả |
+|---|---|
+| pricing hoặc inventory | Cả checkout báo lỗi, vì không thể bán khi chưa biết giá hay còn hàng không |
+| shipping | Dùng phí mặc định, checkout vẫn tiếp tục |
+
+Có hai điều dễ hiểu sai:
+
+- **`orTimeout` không dừng task đang chạy.** Nó chỉ làm future kết thúc bằng `TimeoutException`, còn thread vẫn tiếp tục chờ. Vì vậy client HTTP vẫn phải có timeout riêng.
+- **`CallerRunsPolicy` làm yếu timeout khi quá tải.** Lúc pool và hàng đợi đầy, `supplyAsync` chạy task ngay trên thread đang gọi. Task chạy xong thì dòng `orTimeout` mới được thực hiện, nên giới hạn 300 ms không còn tác dụng. Với đường xử lý cần giữ đúng thời hạn, cân nhắc `AbortPolicy` và xử lý `RejectedExecutionException`.
+
+Ví dụ trên ghép các việc **độc lập** với nhau. Khi bước sau **cần kết quả** của bước trước, ví dụ phải thanh toán xong rồi mới gửi thông báo, dùng `thenCompose`:
 
 ```java
 CompletableFuture<Receipt> payThenNotify(Order order) {
@@ -301,7 +401,7 @@ CompletableFuture<Receipt> payThenNotify(Order order) {
 
 ### 4.3 Chuyển tiền không deadlock
 
-Phiên bản deadlock: thứ tự khoá phụ thuộc chiều chuyển.
+Đoạn này sửa sự cố chuyển tiền. Phiên bản gây deadlock khoá `from` trước rồi tới `to`, nên **thứ tự khoá phụ thuộc vào chiều chuyển tiền**:
 
 ```java
 void transfer(Wallet from, Wallet to, long amount) {
@@ -314,7 +414,7 @@ void transfer(Wallet from, Wallet to, long amount) {
 }
 ```
 
-Phiên bản đúng: luôn khoá theo thứ tự id tăng dần, bất kể chiều chuyển. Vòng chờ không thể hình thành.
+**Cách 1: khoá theo thứ tự cố định.** Phiên bản dưới luôn khoá ví có id nhỏ trước, bất kể tiền chuyển theo chiều nào. Khi mọi thread khoá cùng một thứ tự, không thể hình thành vòng chờ.
 
 ```java
 void transfer(Wallet from, Wallet to, long amount) {
@@ -331,7 +431,9 @@ void transfer(Wallet from, Wallet to, long amount) {
 }
 ```
 
-Khi không thể sắp thứ tự (khoá lấy động), dùng `tryLock` có timeout để phá điều kiện "no preemption": không lấy được khoá thứ hai thì nhả khoá thứ nhất và thử lại sau.
+Chú ý: thứ tự **khoá** đi theo id (`first`, `second`), còn thao tác **tiền** vẫn theo chiều chuyển (`from`, `to`). Code này giả định hai ví khác nhau; trường hợp chuyển cho chính mình nên bị từ chối từ trước.
+
+**Cách 2: `tryLock` có thời gian chờ.** Dùng khi không sắp được thứ tự, ví dụ các khoá được lấy dần theo dữ liệu. Nếu không lấy được khoá thứ hai, thread **nhả luôn khoá thứ nhất** và để thử lại sau. Nhờ vậy nó không giữ một khoá mà chờ mãi khoá kia. (`tryLock` có thời gian chờ ném `InterruptedException`, nên method chứa đoạn này phải khai báo hoặc xử lý.)
 
 ```java
 if (first.lock().tryLock(100, TimeUnit.MILLISECONDS)) {
@@ -345,11 +447,13 @@ if (first.lock().tryLock(100, TimeUnit.MILLISECONDS)) {
 throw new TransferBusyException(from.id(), to.id());   // để tầng trên retry có backoff
 ```
 
-Trong hệ thống thật, số dư ví nằm trong database; khi đó áp dụng cùng nguyên tắc với `SELECT ... FOR UPDATE` theo thứ tự id.
+Khi nhận `TransferBusyException`, tầng trên nên thử lại sau một khoảng chờ tăng dần và hơi ngẫu nhiên (backoff), để hai bên không va nhau lần nữa.
+
+**Trong hệ thống thật**, số dư ví nằm trong database, và khoá trong Java chỉ có tác dụng trong một tiến trình. Khi đó áp dụng cùng nguyên tắc cho khoá dòng của database: dùng `SELECT ... FOR UPDATE` theo thứ tự id.
 
 ### 4.4 Dừng pool êm khi ứng dụng tắt
 
-Khi pod nhận tín hiệu tắt (rolling deploy), task đang chạy nên được hoàn thành trong một khoảng thời gian giới hạn, không bị cắt ngang và cũng không làm việc tắt treo mãi. Trình tự chuẩn (theo tài liệu của `ExecutorService`):
+Khi triển khai bản mới, pod cũ nhận tín hiệu yêu cầu tắt. Lúc đó cần đạt hai điều: task đang chạy có cơ hội làm xong, không bị cắt ngang; và việc tắt không bị treo mãi. Trình tự dưới đây dựa theo ví dụ trong tài liệu của `ExecutorService`: trước hết dừng nhẹ nhàng, chờ có giới hạn, và chỉ khi hết thời gian mới dừng mạnh tay.
 
 ```java
 void shutdownGracefully(ExecutorService pool, Duration timeout) {
@@ -369,16 +473,21 @@ void shutdownGracefully(ExecutorService pool, Duration timeout) {
 }
 ```
 
-Các điểm quyết định:
+Bốn điểm quyết định:
 
-1. **Tổng thời gian chờ** phải nhỏ hơn thời gian Kubernetes cho pod tắt (`terminationGracePeriodSeconds`, mặc định 30 giây) trừ đi thời gian các bước tắt khác; nếu không, pod bị giết cứng giữa chừng.
-2. **Task trong danh sách `dropped`** không bao giờ chạy. Việc bắt buộc phải xảy ra không nên chỉ nằm trong hàng đợi bộ nhớ (dùng outbox hoặc hàng đợi bền).
-3. **Task phải phản hồi interrupt** (bài Thread cơ bản, mục 3.5) thì `shutdownNow` mới có tác dụng.
-4. Với Spring, `ThreadPoolTaskExecutor` làm sẵn trình tự này khi bean bị huỷ nếu cấu hình `setWaitForTasksToCompleteOnShutdown(true)` và `setAwaitTerminationSeconds(20)`.
+**1. Tổng thời gian chờ phải đủ ngắn.** Kubernetes chỉ cho pod một khoảng thời gian để tắt (`terminationGracePeriodSeconds`, mặc định 30 giây). Thời gian chờ pool cộng với các bước tắt khác phải nằm trong khoảng đó, nếu không pod bị giết giữa chừng.
+
+**2. Task trong danh sách `dropped` sẽ không bao giờ chạy.** Việc bắt buộc phải xảy ra không nên chỉ nằm trong hàng đợi trong bộ nhớ; hãy dùng mẫu outbox hoặc một hàng đợi bền.
+
+**3. Task phải phản ứng với interrupt** thì `shutdownNow` mới có tác dụng (bài Thread cơ bản, mục 3.5).
+
+**4. Với Spring,** cấu hình `ThreadPoolTaskExecutor` bằng `setWaitForTasksToCompleteOnShutdown(true)` và `setAwaitTerminationSeconds(20)`. Khi bean bị huỷ, nó gọi `shutdown()` rồi chờ tối đa 20 giây. Nó **không** tự gọi `shutdownNow()` khi hết thời gian chờ như đoạn code ở trên.
 
 ### 4.5 Bulkhead: giới hạn số lời gọi đồng thời tới một dịch vụ
 
-Pool dùng chung cho mọi downstream (mục 4.1) có điểm yếu: khi shipping service chậm, 50 thread đều kẹt chờ shipping, và lời gọi tới pricing (vẫn khoẻ) cũng phải xếp hàng. Giới hạn riêng mỗi dịch vụ một số chỗ bằng `Semaphore`:
+Pool dùng chung ở mục 4.1 có một điểm yếu. Khi shipping service chậm, cả 50 thread có thể đều kẹt chờ shipping. Lúc đó lời gọi tới pricing, dù pricing vẫn khoẻ, cũng phải xếp hàng chờ.
+
+Mẫu **bulkhead** (vách ngăn, như các khoang kín của tàu thuỷ) giải quyết bằng cách giới hạn riêng số lời gọi đồng thời cho mỗi dịch vụ. Cài đặt đơn giản bằng `Semaphore`, một bộ đếm giấy phép:
 
 ```java
 public final class Bulkhead {
@@ -406,16 +515,19 @@ Bulkhead shippingBulkhead = new Bulkhead("shipping", 15);
 ShippingFee fee = shippingBulkhead.call(() -> shippingClient.fee(address), () -> ShippingFee.DEFAULT);
 ```
 
-Các điểm quyết định:
+Bốn điểm quyết định:
 
-1. **`tryAcquire()` không chờ**: khi dịch vụ đã chậm, xếp hàng chờ chỉ làm tình hình tệ hơn; trả kết quả dự phòng ngay. Với lời gọi bắt buộc (pricing), có thể dùng `tryAcquire(50, MILLISECONDS)` rồi báo lỗi.
-2. **15 chỗ cho shipping** trong pool 50 thread: shipping chậm tới đâu cũng chỉ chiếm tối đa 15 thread, phần còn lại phục vụ pricing và inventory.
-3. **`release()` trong `finally`**: quên trả là mất dần giấy phép tới khi bulkhead đóng vĩnh viễn.
-4. Thư viện Resilience4j cung cấp bulkhead, circuit breaker, retry, timeout dựng sẵn kèm metric; tự viết như trên để hiểu cơ chế, dùng thư viện cho production.
+**1. `tryAcquire()` không chờ.** Khi dịch vụ đã chậm, xếp hàng chờ chỉ làm tình hình tệ hơn, nên trả kết quả dự phòng ngay. Với lời gọi không có phương án dự phòng, như pricing, có thể chờ một chút bằng `tryAcquire(50, MILLISECONDS)` rồi báo lỗi.
+
+**2. Chọn số chỗ để chừa phần cho dịch vụ khác.** Shipping được 15 chỗ. Dù shipping chậm tới đâu, tối đa chỉ 15 lời gọi cùng đang chờ nó. Cần nhớ bulkhead giới hạn số lời gọi **đang chạy**; nó không chia sẵn thread trong pool, và task vẫn phải được pool nhận trước.
+
+**3. Luôn `release()` trong `finally`.** Nếu quên trả, giấy phép mất dần cho tới khi không còn chỗ nào nữa.
+
+**4. Trên production, dùng thư viện.** Resilience4j có sẵn bulkhead, circuit breaker, retry, timeout kèm metric. Đoạn code tự viết ở trên dùng để hiểu cơ chế.
 
 ### 4.6 Theo dõi pool bằng metric
 
-Pool đầy hàng đợi hay thread kẹt là nguyên nhân phổ biến của độ trễ cao, nhưng không lộ ra trong metric HTTP thông thường. Micrometer bọc executor để xuất số liệu của nó:
+Hàng đợi đầy hoặc thread bị kẹt thường làm API chậm đi, nhưng các số đo HTTP thông thường không chỉ ra được nguyên nhân đó. Thư viện đo lường **Micrometer** có thể bọc quanh executor để xuất số liệu của nó:
 
 ```java
 @Bean(destroyMethod = "shutdown")
@@ -443,31 +555,36 @@ Các bẫy dưới đây đều làm service treo hoặc mất dữ liệu mà k
 
 ### 5.1 Exception biến mất trong `submit`
 
-- **Triệu chứng:** task nền "không chạy", log không có lỗi.
-- **Nguyên nhân:** `submit()` bắt exception và lưu trong `Future`. Không ai gọi `get()` thì exception không bao giờ hiện ra. (`execute()` thì để exception lên uncaught exception handler, in ra log.)
-- **Cách sửa:** việc fire-and-forget dùng `execute()`, hoặc bọc task bằng try/catch có log; với `CompletableFuture` luôn có `exceptionally`/`whenComplete`.
+- **Triệu chứng:** một task nền "không chạy", mà log không có lỗi nào.
+- **Nguyên nhân:** `submit()` bắt exception và cất vào `Future`. Nếu không ai gọi `get()`, exception không bao giờ lộ ra. (Còn với `execute()`, exception đi tới uncaught exception handler và được in ra.)
+- **Cách phát hiện:** tìm các lời gọi `submit` mà kết quả `Future` trả về bị bỏ đi.
+- **Cách sửa:** với việc gửi đi rồi không cần kết quả, dùng `execute()`, hoặc bọc task trong `try`/`catch` có ghi log. Với `CompletableFuture`, luôn gắn `exceptionally` hoặc `whenComplete`.
 
 ### 5.2 Common pool bị chiếm bởi I/O
 
-- **Triệu chứng:** mọi `CompletableFuture` và `parallelStream` trong service cùng chậm.
-- **Nguyên nhân:** `supplyAsync` không chỉ executor, task chờ HTTP chiếm hết vài thread của common pool.
-- **Cách phát hiện:** thread dump thấy `ForkJoinPool.commonPool-worker-*` đều chờ socket.
-- **Cách sửa:** luôn truyền executor riêng cho tác vụ I/O.
+- **Triệu chứng:** mọi `CompletableFuture` và `parallelStream` trong service cùng chậm lại.
+- **Nguyên nhân:** gọi `supplyAsync` không truyền executor cho việc gọi HTTP. Vài task đang chờ đã chiếm hết số thread ít ỏi của common pool.
+- **Cách phát hiện:** trong thread dump, các thread `ForkJoinPool.commonPool-worker-*` đều đang chờ đọc socket.
+- **Cách sửa:** việc có I/O luôn chạy trên executor riêng, truyền vào một cách tường minh.
 
 ### 5.3 Pool lồng nhau gây deadlock
 
-- **Triệu chứng:** pool treo vĩnh viễn, mọi thread ở trạng thái `WAITING` trên `Future.get`.
-- **Nguyên nhân:** task trong pool submit task con vào **cùng pool** rồi chờ kết quả. Khi mọi thread đều chờ task con, không còn thread nào chạy task con.
-- **Cách sửa:** dùng pool riêng cho task con, hoặc ghép bất đồng bộ (`thenCompose`) thay vì `get()` bên trong task.
+- **Triệu chứng:** pool treo vĩnh viễn, mọi thread của nó ở trạng thái `WAITING` trong `Future.get`.
+- **Nguyên nhân:** một task trong pool gửi task con vào **chính pool đó**, rồi đứng chờ kết quả. Khi mọi thread đều đang chờ như vậy, không còn thread nào để chạy các task con, nên không ai xong được.
+- **Cách phát hiện:** thread dump cho thấy mọi worker đều dừng ở lời gọi `get()` hoặc `join()`.
+- **Cách sửa:** dùng một pool riêng cho task con; hoặc ghép bất đồng bộ bằng `thenCompose` thay vì gọi `get()` bên trong task.
 
 ### 5.4 Quên `unlock` hoặc gọi code lạ khi giữ khoá
 
-- **Triệu chứng:** các thread khác chờ khoá mãi mãi sau một exception.
-- **Nguyên nhân:** `lock()` không đi kèm `unlock()` trong `finally`; hoặc trong lúc giữ khoá lại gọi HTTP, callback, listener (thời gian giữ khoá không kiểm soát, dễ tạo vòng khoá).
-- **Cách sửa:** luôn `lock(); try { ... } finally { unlock(); }`; giữ khoá ngắn nhất có thể, không gọi I/O bên trong.
+- **Triệu chứng:** sau một exception, các thread khác chờ khoá mãi mãi; hoặc nhiều thread chờ lâu ở cùng một khoá.
+- **Nguyên nhân:** có hai khả năng. Một là `lock()` không đi kèm `unlock()` trong `finally`. Hai là trong lúc giữ khoá, code gọi HTTP, callback hay listener của nơi khác. Khi đó bạn không biết sẽ giữ khoá bao lâu, và dễ tạo thành vòng chờ.
+- **Cách phát hiện:** thread dump cho thấy thread nào đang giữ khoá và đang làm gì.
+- **Cách sửa:** luôn viết theo dạng `lock(); try { ... } finally { unlock(); }`. Giữ khoá càng ngắn càng tốt, và không gọi I/O trong khi giữ khoá.
 
 :::pitfall ThreadLocal trong thread pool
-Thread của pool được dùng lại. Giá trị `ThreadLocal` (user id, tenant, MDC log) đặt ở task trước vẫn còn khi task sau chạy, gây lộ dữ liệu giữa người dùng. Luôn xoá trong `finally`, hoặc dùng `TaskDecorator` của Spring để sao chép và dọn ngữ cảnh.
+Thread trong pool được dùng lại cho nhiều task. Giá trị **`ThreadLocal`** (biến riêng của từng thread, thường chứa user id, tenant, ngữ cảnh log MDC) do task trước đặt vẫn còn khi task sau chạy. Hậu quả là dữ liệu của người dùng này có thể lộ sang người dùng khác.
+
+Luôn xoá giá trị trong `finally`, hoặc dùng `TaskDecorator` của Spring để sao chép ngữ cảnh sang task rồi dọn đi sau khi chạy xong.
 :::
 
 ## 6. Trade-off, so sánh và khi nào không dùng
@@ -497,23 +614,59 @@ Hiệu năng hai loại tương đương trong đa số trường hợp; chọn 
 
 ## 7. Vận hành production
 
-Thread pool cần được quan sát như một thành phần hạ tầng.
+Hãy theo dõi thread pool giống như theo dõi một thành phần hạ tầng.
 
-- **Metric**: số thread đang chạy (`getActiveCount`), độ dài hàng đợi (`getQueue().size()`), số task bị từ chối. Micrometer có `ExecutorServiceMetrics` để đăng ký executor và xuất `executor.active`, `executor.queued`, `executor.pool.size`.
-- **Đặt tên thread** theo chức năng (`downstream-12`) để thread dump đọc được.
-- **Phát hiện deadlock**: `jstack <pid>` in mục `Found one Java-level deadlock` cùng các thread và khoá liên quan; trong code có thể dùng `ThreadMXBean.findDeadlockedThreads()` cho health check.
-- **Tắt pool đúng cách**: `shutdown()`, chờ `awaitTermination` có giới hạn, rồi `shutdownNow()`. Từ Java 19, `ExecutorService` là `AutoCloseable`, dùng được với try-with-resources.
+**Số liệu cần theo dõi:**
+
+| Số liệu | Lấy trực tiếp bằng | Tên metric của Micrometer |
+|---|---|---|
+| Số thread đang chạy task | `getActiveCount()` | `executor.active` |
+| Độ dài hàng đợi | `getQueue().size()` | `executor.queued` |
+| Số thread hiện có | `getPoolSize()` | `executor.pool.size` |
+| Số task bị từ chối | Tự đếm trong rejection handler | Tự đăng ký một counter |
+
+`ExecutorServiceMetrics` của Micrometer (mục 4.6) đăng ký executor và xuất các metric ở cột cuối.
+
+**Đặt tên thread theo chức năng** (`downstream-12`), để đọc thread dump là biết thread thuộc phần nào.
+
+**Phát hiện deadlock:**
+
+- `jstack <pid>` in ra mục `Found one Java-level deadlock`, kèm các thread và khoá liên quan.
+- Trong code, `ThreadMXBean.findDeadlockedThreads()` có thể dùng làm kiểm tra sức khoẻ của service.
+
+**Tắt pool đúng cách:** gọi `shutdown()`, chờ bằng `awaitTermination` có giới hạn, hết thời gian mới gọi `shutdownNow()` (mục 4.4). Từ Java 19, `ExecutorService` là `AutoCloseable` nên dùng được với try-with-resources. Lưu ý `close()` chờ cho tới khi mọi task xong, không có thời hạn.
 
 ## 8. Góc phỏng vấn
 
 Người phỏng vấn thường cho một tình huống quá tải và hỏi pool sẽ hành xử thế nào, rồi hỏi tiếp về `CompletableFuture` và deadlock.
 
 :::interview "Giải thích các tham số của ThreadPoolExecutor. Vì sao không nên dùng Executors.newCachedThreadPool?"
-Nêu thứ tự: dưới core thì tạo thread, đủ core thì xếp hàng, hàng đợi đầy thì tạo tới max, quá max thì rejection policy. Chỉ ra max vô nghĩa với hàng đợi không giới hạn. `newFixedThreadPool` có hàng đợi không giới hạn nên hết heap; `newCachedThreadPool` có max vô hạn nên hết thread. Kết luận: tự cấu hình pool với hàng đợi có giới hạn và policy rõ ràng. Bị trừ điểm: nói thread vượt core được tạo ngay khi các thread core bận.
+**Thứ tự nhận task:**
+
+1. Chưa đủ core thì tạo thread.
+2. Đủ core thì xếp vào hàng đợi.
+3. Hàng đợi đầy thì tạo thêm thread, tối đa tới max.
+4. Đã đạt max thì áp dụng rejection policy.
+
+**Hệ quả cần chỉ ra:** với hàng đợi không giới hạn, `maximumPoolSize` không có tác dụng.
+
+**Hai pool cần tránh:** `newFixedThreadPool` có hàng đợi không giới hạn nên có thể hết heap; `newCachedThreadPool` có max gần như vô hạn nên có thể tạo quá nhiều thread.
+
+**Kết luận:** tự cấu hình pool với hàng đợi có giới hạn và rejection policy rõ ràng.
+
+**Câu trả lời bị trừ điểm:** nói thread vượt core được tạo ngay khi các thread core đang bận.
 :::
 
 :::interview "Làm sao phòng tránh deadlock?"
-Nêu bốn điều kiện Coffman, rồi cách phá: thứ tự khoá cố định (theo id), `tryLock` có timeout, giữ khoá ngắn và không gọi code lạ khi giữ khoá. Cách phát hiện: thread dump. Điểm cộng: liên hệ tới deadlock trong database và khoá theo thứ tự id với `SELECT ... FOR UPDATE`.
+**Nêu bốn điều kiện Coffman**, rồi các cách phá:
+
+- khoá theo thứ tự cố định, ví dụ theo id;
+- dùng `tryLock` có thời gian chờ tối đa;
+- giữ khoá thật ngắn, không gọi code của nơi khác khi đang giữ khoá.
+
+**Cách phát hiện:** đọc thread dump.
+
+**Điểm cộng:** liên hệ với deadlock trong database, và cách khoá dòng theo thứ tự id bằng `SELECT ... FOR UPDATE`.
 :::
 
 ## Key takeaways

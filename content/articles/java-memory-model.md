@@ -6,14 +6,14 @@ summary: "Vì sao thread này không thấy thay đổi của thread kia, happen
 topic: java
 subtopic: "Concurrency/JMM"
 level: advanced
-readTimeMin: 30
+readTimeMin: 33
 tags: [jmm, happens-before, volatile, synchronized, atomic, cas, safe-publication]
-updatedAt: 2026-11-12
+updatedAt: 2026-11-27
 relatedQuestions: [q-java-03, q-java-04]
 relatedArticles: [java-collections-internals, java-concurrency-toolkit, java-thread-basics]
 ---
 
-Bug đa luồng khó nhất không phải là deadlock, mà là code **trông đúng**, chạy đúng trên máy bạn, rồi thỉnh thoảng sai trên production: một vòng lặp không bao giờ dừng, một bộ đếm thiếu vài phần trăm, một object được dùng khi chưa khởi tạo xong. Nguyên nhân nằm ở **Java Memory Model** (JMM): bộ quy tắc quyết định khi nào một thread chắc chắn thấy được dữ liệu do thread khác ghi. Senior cần giải thích được các quy tắc này bằng ví dụ, không chỉ thuộc từ khoá.
+Một trong những loại bug đa luồng khó nhất là code **trông đúng**, chạy đúng trên máy bạn, nhưng thỉnh thoảng sai trên production. Ví dụ: một vòng lặp không bao giờ dừng, một bộ đếm bị thiếu, hoặc một object được dùng khi chưa khởi tạo xong. Để hiểu các lỗi này, bạn cần **Java Memory Model** (JMM): bộ quy tắc cho biết khi nào một thread chắc chắn thấy được dữ liệu do thread khác ghi. Ở mức Senior, bạn cần giải thích được các quy tắc đó bằng ví dụ, không chỉ thuộc từ khoá.
 
 ## 1. Tổng quan: Java Memory Model là gì và tại sao cần
 
@@ -31,9 +31,24 @@ Không dòng code nào sai cú pháp. Cả ba đều qua test đơn vị. Chúng
 
 ### 1.2 Java Memory Model là gì
 
-**Java Memory Model** là phần của đặc tả ngôn ngữ Java (JLS chương 17) định nghĩa **khi nào một lần ghi vào bộ nhớ của thread này chắc chắn được thread khác nhìn thấy**, và những lần sắp xếp lại thứ tự (reordering) nào được phép. Nó là một **hợp đồng** giữa lập trình viên và JVM: nếu code của bạn tạo đủ các quan hệ mà JMM yêu cầu, JVM bảo đảm kết quả đúng trên mọi CPU; nếu không, JVM được phép tối ưu theo cách làm thread khác thấy dữ liệu cũ hoặc dở dang.
+**Java Memory Model** là một phần của đặc tả ngôn ngữ Java (JLS, chương 17). Nó trả lời hai câu hỏi:
 
-Hình dung một văn phòng nhiều người, mỗi người có cuốn sổ tay riêng và một tấm bảng chung trên tường. Mỗi người ghi chép vào sổ tay cho nhanh, thỉnh thoảng mới chép lên bảng chung, và có thể chép không theo đúng thứ tự đã ghi. Người khác nhìn bảng có thể thấy thông tin cũ. JMM là quy tắc "khi nào bắt buộc phải chép lên bảng và đọc lại từ bảng". Phép so sánh dừng ở chỗ: ngoài phần cứng (cache CPU), chính **compiler và JIT** cũng có thể đổi thứ tự hoặc bỏ bớt lần đọc.
+1. **Khi nào** dữ liệu do một thread ghi **chắc chắn** được thread khác nhìn thấy?
+2. Việc **đổi thứ tự** các lệnh (reordering) được phép tới đâu?
+
+JMM giống một **hợp đồng** giữa lập trình viên và JVM:
+
+- Nếu code của bạn tạo đủ những mối quan hệ mà JMM yêu cầu, JVM bảo đảm kết quả đúng trên mọi loại CPU.
+- Nếu không, JVM được phép tối ưu theo những cách khiến thread khác thấy dữ liệu cũ hoặc dữ liệu mới ghi dở.
+
+**Một hình ảnh để dễ nhớ** là một văn phòng nhiều người:
+
+- Mỗi người có một cuốn sổ tay riêng, và cả phòng có một tấm bảng chung trên tường.
+- Để làm nhanh, mỗi người ghi vào sổ tay trước, thỉnh thoảng mới chép lên bảng, và có thể chép không đúng thứ tự đã ghi.
+- Vì vậy người khác nhìn bảng có thể thấy thông tin cũ.
+- JMM là bộ quy định "khi nào bắt buộc phải chép lên bảng và đọc lại từ bảng".
+
+Phép so sánh này chưa đủ ở một điểm: không chỉ phần cứng (cache của CPU), mà cả **compiler và JIT** cũng có thể đổi thứ tự lệnh hoặc bỏ bớt việc đọc.
 
 ```text
  Thread A (CPU 1)                       Thread B (CPU 2)
@@ -46,6 +61,8 @@ Hình dung một văn phòng nhiều người, mỗi người có cuốn sổ ta
          +---------------------------------------+
    + JIT có thể sắp xếp lại lệnh, giữ giá trị trong thanh ghi
 ```
+
+Sơ đồ chỉ là mô hình để hình dung những nơi một giá trị có thể "nằm lại" trước khi thread khác thấy. Khi lập luận về tính đúng, hãy dựa vào quy tắc của JMM (mục 3.2), không dựa vào chi tiết phần cứng.
 
 ### 1.3 Dùng để làm gì
 
@@ -102,7 +119,12 @@ Các thuật ngữ dưới đây có nghĩa rất chính xác trong JMM; dùng l
 | **Safe publication** | Công bố object sao cho thread khác thấy nó đã khởi tạo đầy đủ | Gán vào field `volatile` |
 | **Monitor** | Khoá gắn với mỗi object, dùng bởi `synchronized` | `synchronized (wallet)` |
 
-**Mô hình tư duy:** đừng hỏi "thread B chạy sau thread A chưa". Hãy hỏi "**có chuỗi happens-before nào** từ lần ghi ở A tới lần đọc ở B không". Có chuỗi đó thì B chắc chắn thấy. Không có thì B **có thể** thấy giá trị cũ, giá trị mới, hoặc trạng thái nửa vời, bất kể thời gian thực trôi qua bao lâu.
+**Mô hình tư duy:** đừng hỏi "thread B có chạy sau thread A không?" Hãy hỏi "**có chuỗi happens-before nào** nối từ lần ghi ở A tới lần đọc ở B không?"
+
+| Trả lời | B thấy gì |
+|---|---|
+| Có chuỗi | Chắc chắn thấy dữ liệu A đã ghi |
+| Không có | **Có thể** thấy giá trị cũ, giá trị mới, hoặc trạng thái nửa vời, dù thời gian đã trôi qua bao lâu |
 
 ## 3. Cơ chế hoạt động
 
@@ -110,21 +132,37 @@ Mục này giải thích nguồn gốc của vấn đề (reordering và cache),
 
 ### 3.1 Vì sao thread không thấy dữ liệu của nhau
 
-Ba tầng tối ưu đều có quyền làm "sai" nếu không có ràng buộc:
+Có ba nguồn tối ưu. Nếu bạn không đặt ràng buộc gì, mỗi nguồn đều được phép làm theo cách khiến thread khác thấy kết quả "sai".
 
-1. **Compiler và JIT**: có thể đưa lần đọc một biến ra ngoài vòng lặp nếu thấy trong vòng lặp không ai ghi vào nó. Vòng lặp của worker:
+#### Nguồn 1: compiler và JIT bỏ bớt lần đọc
 
-   ```text
-   while (saleOpen) { processNextOrder(); }
-   ```
+JIT có thể đưa việc đọc một biến ra ngoài vòng lặp, nếu nó thấy trong vòng lặp không có chỗ nào ghi vào biến đó. Xét vòng lặp của worker:
 
-   có thể được JIT biến thành "đọc `saleOpen` một lần; nếu `true` thì lặp mãi". Đây là lỗi 20 phút ở mục 1.1: worker không bao giờ đọc lại biến.
-2. **CPU**: ghi vào store buffer và cache riêng của core trước khi tới bộ nhớ chung; có CPU (ARM) cho phép nhiều kiểu đổi thứ tự hơn x86. Code chạy đúng trên laptop x86 có thể sai trên server ARM (AWS Graviton, Apple Silicon).
-3. **Đổi thứ tự lệnh**: `rules = new PricingRules(list)` gồm ba bước: cấp bộ nhớ, chạy constructor, gán tham chiếu vào `rules`. Không có ràng buộc, bước gán có thể được thread khác **thấy trước** bước constructor. Đó là lỗi `NullPointerException` ở mục 1.1.
+```text
+while (saleOpen) { processNextOrder(); }
+```
 
-Mọi tối ưu này **hợp lệ** vì trong phạm vi một thread, kết quả không đổi. JMM chỉ cấm chúng khi bạn đánh dấu điểm đồng bộ.
+JIT có thể biến nó thành: "đọc `saleOpen` **một lần**, nếu `true` thì lặp mãi". Đây là lỗi đầu tiên ở mục 1.1: worker không đọc lại biến, nên không biết sale đã đóng.
 
-Ví dụ kinh điển cho thấy ngay cả x86, kiến trúc "ngoan" nhất, cũng đổi thứ tự. Hai biến `x = 0`, `y = 0`, hai thread chạy đồng thời:
+#### Nguồn 2: CPU chưa cho core khác thấy ngay
+
+Khi một core ghi dữ liệu, dữ liệu có thể nằm tạm trong bộ đệm riêng của core đó (**store buffer**) trước khi các core khác thấy được. Mức độ cho phép đổi thứ tự cũng khác nhau giữa các loại CPU: ARM cho phép nhiều kiểu hơn x86. Vì vậy code chạy đúng trên laptop x86 vẫn có thể sai trên máy ARM (AWS Graviton, Apple Silicon).
+
+#### Nguồn 3: đổi thứ tự lệnh
+
+Dòng `rules = new PricingRules(list)` thật ra gồm ba bước:
+
+1. Cấp bộ nhớ cho object.
+2. Chạy constructor để điền dữ liệu.
+3. Gán tham chiếu vào biến `rules`.
+
+Nếu không có ràng buộc, thread khác có thể **thấy bước 3 trước khi thấy kết quả của bước 2**: `rules` đã khác `null` nhưng bên trong chưa có dữ liệu. Đó là lỗi `NullPointerException` ở mục 1.1.
+
+Cả ba kiểu tối ưu đều **hợp lệ**, vì nhìn từ bên trong **một** thread thì kết quả không đổi. JMM chỉ ngăn chúng ở những điểm mà bạn đánh dấu là cần đồng bộ.
+
+#### Ví dụ: ngay cả x86 cũng đổi thứ tự
+
+x86 là kiến trúc ít đổi thứ tự hơn, nhưng vẫn có đổi. Ban đầu `x = 0`, `y = 0`, rồi hai thread chạy đồng thời:
 
 ```text
  Thread 1          Thread 2
@@ -132,9 +170,15 @@ Ví dụ kinh điển cho thấy ngay cả x86, kiến trúc "ngoan" nhất, cũ
  r1 = y;           r2 = x;
 ```
 
-Theo trực giác, ít nhất một thread phải thấy giá trị 1 của thread kia, nên `r1 == 0 && r2 == 0` là không thể. Thực tế kết quả đó **xảy ra** trên x86: mỗi core đặt lần ghi của mình vào **store buffer** riêng và đọc biến kia từ cache trước khi lần ghi kịp hiện ra cho core khác. Với code trong một thread, store buffer vô hình (core luôn thấy lần ghi của chính nó); với hai thread, thứ tự "ghi rồi đọc" bị đảo. Mục 4.7 dùng công cụ jcstress để tái hiện chính kết quả này.
+Theo trực giác, ít nhất một thread phải đọc được giá trị 1 do thread kia ghi, nên không thể có kết quả `r1 == 0` cùng với `r2 == 0`. Thực tế kết quả này **vẫn xảy ra** trên x86:
 
-Bảng tóm tắt kiểu đổi thứ tự mà phần cứng cho phép (rút gọn):
+1. Mỗi core đặt lần ghi của mình vào store buffer riêng.
+2. Sau đó nó đọc biến còn lại, trong khi lần ghi của core kia chưa tới được nó.
+3. Cả hai cùng đọc được 0.
+
+Nếu chỉ có một thread thì không ai nhận ra store buffer, vì core luôn thấy dữ liệu chính nó vừa ghi. Khi có hai thread, thứ tự "ghi rồi mới đọc" trông như bị đảo ngược. Mục 4.7 dùng công cụ jcstress để tái hiện đúng kết quả này.
+
+Bảng dưới (rút gọn) tóm tắt các kiểu đổi thứ tự mà **phần cứng** cho phép:
 
 | Kiểu đổi thứ tự | x86 | ARM (Graviton, Apple Silicon) |
 |---|---|---|
@@ -142,21 +186,26 @@ Bảng tóm tắt kiểu đổi thứ tự mà phần cứng cho phép (rút g�
 | Ghi rồi ghi | Không | Có |
 | Đọc rồi đọc, đọc rồi ghi | Không | Có |
 
-JIT có thể đổi thứ tự **mọi** kiểu trên cả hai kiến trúc. Vì vậy chương trình Java chỉ đúng khi đúng theo JMM, không phải "đúng trên máy tôi".
+Bảng này chỉ nói về phần cứng. **JIT** có thể đổi thứ tự thuộc mọi kiểu trên cả hai kiến trúc, miễn là không vi phạm JMM. Vì vậy chương trình Java chỉ đáng tin khi **đúng theo JMM**, không phải khi "chạy đúng trên máy tôi".
 
 ### 3.2 Các quy tắc happens-before
 
-JMM định nghĩa một số quy tắc tạo ra quan hệ happens-before. Các quy tắc hay dùng:
+**Happens-before** (viết tắt hb) là cách JMM nói "mọi thứ A đã làm thì B chắc chắn thấy". Có một số quy tắc tạo ra quan hệ này. Những quy tắc hay dùng:
 
-1. **Program order**: trong một thread, mỗi hành động happens-before hành động đứng sau nó trong code.
-2. **Monitor lock**: `unlock` một monitor happens-before mọi `lock` **sau đó trên cùng monitor**.
-3. **Volatile**: ghi một biến `volatile` happens-before mọi lần đọc **sau đó của cùng biến**.
-4. **Thread start**: `t.start()` happens-before mọi hành động trong thread `t`.
-5. **Thread join**: mọi hành động trong `t` happens-before `t.join()` trả về.
-6. **Final field**: khi constructor kết thúc, giá trị các field `final` được mọi thread thấy đúng, **với điều kiện** `this` không rò rỉ ra ngoài trong constructor.
-7. **Bắc cầu**: A hb B và B hb C thì A hb C.
+| # | Quy tắc | Nội dung |
+|---|---|---|
+| 1 | **Program order** | Trong một thread, hành động đứng trước trong code hb hành động đứng sau |
+| 2 | **Monitor lock** | `unlock` một monitor hb mọi lần `lock` **sau đó trên cùng monitor** |
+| 3 | **Volatile** | Ghi một biến `volatile` hb mọi lần đọc **sau đó của chính biến đó** |
+| 4 | **Thread start** | `t.start()` hb mọi hành động bên trong thread `t` |
+| 5 | **Thread join** | Mọi hành động trong `t` hb việc `t.join()` trả về |
+| 6 | **Bắc cầu** | A hb B và B hb C thì A hb C |
 
-Quy tắc bắc cầu là thứ làm `volatile` mạnh hơn bạn nghĩ:
+Ngoài ra có **bảo đảm cho field `final`**: khi constructor chạy xong mà không để lộ `this` ra ngoài, thread nào thấy object cũng thấy đúng giá trị các field `final`.
+
+#### Vì sao quy tắc bắc cầu quan trọng
+
+Nhờ bắc cầu, một biến `volatile` bảo vệ được cả những dữ liệu **không** `volatile`:
 
 ```text
  Thread A                               Thread B
@@ -171,11 +220,25 @@ Quy tắc bắc cầu là thứ làm `volatile` mạnh hơn bạn nghĩ:
  => (1) hb (4): B chắc chắn thấy discount = 10, dù discount không volatile
 ```
 
-Happens-before **không** có nghĩa "chạy trước theo đồng hồ". Nó là bảo đảm về những gì **nhìn thấy được**. Hai hành động có thể xảy ra theo thứ tự thời gian A rồi B mà vẫn không có happens-before, và khi đó B không được bảo đảm thấy A.
+Điều kiện là (3) phải **thật sự đọc được** giá trị `true` mà (2) đã ghi.
 
-**Data race và bảo đảm lớn nhất của JMM.** Hai lần truy cập cùng một biến từ hai thread, ít nhất một lần là ghi, và không có quan hệ happens-before giữa chúng, tạo thành một **data race**. JMM cam kết: chương trình **không có data race** (*correctly synchronized*) chạy như thể mọi thao tác của mọi thread được xếp xen kẽ thành một thứ tự duy nhất (sequential consistency). Nói cách khác, chỉ cần loại bỏ data race bằng các quy tắc trên, bạn được phép suy luận về chương trình bằng trực giác "thread này chạy rồi thread kia chạy". Chương trình có data race thì có thể thấy giá trị cũ, thấy object dở dang, thấy các lần ghi theo thứ tự khác nhau ở các thread khác nhau; JMM chỉ cam kết không có giá trị "từ hư không".
+Cũng cần nhớ: happens-before **không** có nghĩa là "chạy trước theo đồng hồ". Nó là bảo đảm về việc **nhìn thấy**. Hai hành động có thể diễn ra theo thứ tự thời gian A rồi B mà giữa chúng vẫn không có happens-before. Khi đó B không được bảo đảm thấy kết quả của A.
 
-**Thư viện `java.util.concurrent` cũng tạo happens-before.** Tài liệu của từng class ghi rõ bảo đảm này (mục "Memory consistency effects"); những bảo đảm hay dùng:
+#### Data race
+
+Có **data race** khi đủ ba điều kiện:
+
+1. Hai thread truy cập **cùng một biến**.
+2. Ít nhất một lần truy cập là **ghi**.
+3. Giữa hai lần truy cập **không có** quan hệ happens-before.
+
+JMM đưa ra một cam kết rất có giá trị: chương trình **không có data race** sẽ chạy như thể mọi thao tác của mọi thread được xếp xen kẽ thành **một thứ tự duy nhất** (gọi là sequential consistency). Nghĩa là chỉ cần loại bỏ data race, bạn được phép suy luận theo trực giác "thread này chạy một đoạn, rồi tới thread kia".
+
+Ngược lại, chương trình có data race có thể thấy giá trị cũ, thấy object dở dang, hoặc mỗi thread thấy các lần ghi theo một thứ tự khác nhau. Với tham chiếu và hầu hết kiểu dữ liệu, JMM chỉ còn bảo đảm tối thiểu là giá trị đọc được không phải "từ hư không" (ngoại lệ về `long`, `double` ở mục 3.3).
+
+#### Thư viện `java.util.concurrent` cũng tạo happens-before
+
+Tài liệu của từng class ghi rõ các bảo đảm này trong mục "Memory consistency effects". Những bảo đảm hay dùng:
 
 | Hành động ở thread A | happens-before | Hành động ở thread B |
 |---|---|---|
@@ -185,58 +248,97 @@ Happens-before **không** có nghĩa "chạy trước theo đồng hồ". Nó l�
 | `countDown()` của `CountDownLatch` | | `await()` trả về |
 | `release()` của `Semaphore`, `unlock()` của `Lock` | | `acquire()`, `lock()` thành công sau đó |
 
-Nhờ vậy, object được chuẩn bị ở thread A rồi gửi qua hàng đợi sang thread B không cần `volatile` hay `synchronized` riêng: thread B thấy đúng mọi field mà A đã ghi trước khi đưa vào hàng đợi (mục 4.6).
+Vì vậy, nếu thread A chuẩn bị xong một object rồi gửi qua hàng đợi cho thread B, bạn không cần thêm `volatile` hay `synchronized` cho nó: B thấy đúng mọi field mà A đã ghi **trước khi** đưa vào hàng đợi (mục 4.6).
 
 ### 3.3 `volatile` hoạt động thế nào
 
-Khi một field được khai báo `volatile`, JIT chèn các rào chắn bộ nhớ quanh mỗi lần đọc/ghi:
+Khi một field được khai báo `volatile`, JIT thêm các **rào chắn bộ nhớ** (lệnh cấm đổi thứ tự qua một điểm) ở những chỗ đọc, ghi field đó:
 
-- **Ghi volatile** có ngữ nghĩa **release**: mọi lần ghi đứng trước nó trong code (kể cả vào biến thường) phải hoàn tất và hiện ra trước khi lần ghi volatile hiện ra.
-- **Đọc volatile** có ngữ nghĩa **acquire**: mọi lần đọc đứng sau nó không được đưa lên trước nó, và luôn đọc giá trị mới nhất.
-- JIT không được giữ biến volatile trong thanh ghi hay đưa lần đọc ra khỏi vòng lặp.
+| Thao tác | Ngữ nghĩa | Nghĩa là |
+|---|---|---|
+| **Ghi** volatile | Release | Những lần ghi đứng trước nó trong code (kể cả vào biến thường) phải hiện ra trước nó |
+| **Đọc** volatile | Acquire | Những lần đọc, ghi đứng sau nó không được đưa lên trước nó |
 
-`volatile` **không** biến `remaining--` thành nguyên tử. Thao tác này vẫn là ba bước đọc, trừ, ghi; hai thread có thể cùng đọc 500, cùng ghi 499: mất một lần trừ. Đó là lý do bán vượt 37 chiếc ở mục 1.1.
+Ngoài ra, JIT không được giữ mãi giá trị cũ trong thanh ghi hay đưa việc đọc ra ngoài vòng lặp. Một lần đọc volatile thấy được lần ghi volatile gần nhất đứng trước nó.
 
-Biến `long` và `double` không `volatile` còn có thể bị ghi thành hai nửa 32-bit theo đặc tả (JLS 17.7), dù JVM 64-bit hiện nay thường ghi nguyên một lần. Khai báo `volatile` bảo đảm đọc/ghi chúng là nguyên tử.
+#### `volatile` không làm `remaining--` thành nguyên tử
 
-**Chi phí của `volatile` theo phần cứng** (rút gọn): trên x86, **đọc** volatile gần như rẻ như đọc thường, vì x86 vốn không đổi thứ tự đọc; **ghi** volatile cần một rào chắn "ghi rồi đọc" (thường là một lệnh có tiền tố `lock`), tốn vài chục chu kỳ CPU vì phải xả store buffer. Trên ARM, JIT dùng các lệnh đọc acquire và ghi release chuyên dụng. Vì vậy mẫu "một thread ghi hiếm, nhiều thread đọc liên tục" (cờ, cấu hình) với `volatile` gần như không tốn gì.
+`remaining--` vẫn gồm ba bước đọc, trừ, ghi. Hai thread có thể cùng đọc 500 rồi cùng ghi 499, tức mất một lần trừ. Đó là cơ chế khiến sale bán vượt 37 chiếc ở mục 1.1.
+
+#### Riêng với `long` và `double`
+
+Theo đặc tả (JLS 17.7), một biến `long` hay `double` **không** `volatile` được phép ghi thành hai nửa 32 bit. Các JVM 64 bit hiện nay thường ghi một lần, nhưng chỉ khi khai báo `volatile` thì việc đọc, ghi mới được **bảo đảm** nguyên tử.
+
+#### Chi phí của `volatile` (mô tả rút gọn)
+
+- **Trên x86:** đọc volatile rẻ gần như đọc thường. Ghi volatile cần một rào chắn (thường là một lệnh có tiền tố `lock`), tốn hơn ghi thường vì phải chờ store buffer.
+- **Trên ARM:** JIT dùng các lệnh đọc acquire và ghi release riêng.
+
+Vì vậy với mẫu "một thread thỉnh thoảng ghi, nhiều thread đọc liên tục" như cờ hay cấu hình, chi phí của `volatile` thường rất nhỏ.
 
 ### 3.4 `synchronized` hoạt động thế nào
 
-`synchronized` cho hai bảo đảm cùng lúc:
+`synchronized` đem lại **hai bảo đảm cùng lúc**:
 
-1. **Loại trừ tương hỗ**: tại một thời điểm chỉ một thread giữ monitor của một object.
-2. **Visibility**: theo quy tắc monitor lock, mọi thay đổi trước khi thread A thoát khối `synchronized` đều thấy được bởi thread B khi B vào khối `synchronized` **trên cùng object**.
+1. **Loại trừ lẫn nhau:** tại một thời điểm chỉ một thread giữ monitor của một object.
+2. **Visibility:** theo quy tắc monitor lock, những gì thread A thay đổi trước khi ra khỏi khối `synchronized` đều được thread B thấy, khi B vào khối `synchronized` **trên cùng object** sau đó.
 
-Điều kiện "cùng object" rất quan trọng: hai khối `synchronized` trên hai object khác nhau không tạo quan hệ gì với nhau. `synchronized` cũng là **reentrant**: thread đang giữ monitor có thể vào lại.
+Chữ "**cùng object**" rất quan trọng. Hai khối `synchronized` trên hai object khác nhau không tạo ra quan hệ nào giữa chúng.
+
+`synchronized` cũng có tính **tái nhập** (reentrant): thread đang giữ một monitor được vào tiếp các khối dùng monitor đó.
 
 ### 3.5 Atomic và CAS
 
-`AtomicInteger.decrementAndGet()` không dùng khoá. Nó dùng lệnh **CAS** của CPU (`lock cmpxchg` trên x86) trong một vòng thử lại:
+Các class `Atomic*` cập nhật một biến một cách nguyên tử mà **không dùng khoá**. Ví dụ, `AtomicInteger.decrementAndGet()` dựa trên **CAS** (compare-and-swap, so sánh rồi đổi), một khả năng của CPU. Về mặt ý tưởng, nó chạy một vòng lặp:
 
 1. Đọc giá trị hiện tại, ví dụ 500.
-2. Tính giá trị mới: 499.
-3. CAS: "nếu giá trị vẫn là 500 thì ghi 499". CPU bảo đảm bước so sánh và ghi là một khối không thể xen vào.
-4. Thất bại (thread khác vừa đổi thành 499) thì quay lại bước 1.
+2. Tính giá trị mới là 499.
+3. Gọi CAS: "nếu giá trị **vẫn là** 500 thì ghi 499". CPU bảo đảm không ai chen vào giữa việc so sánh và việc ghi.
+4. Nếu thất bại (thread khác vừa đổi giá trị), quay lại bước 1.
 
-Biến bên trong `Atomic*` là `volatile`, nên ngoài tính nguyên tử còn có visibility. Khi **rất nhiều** thread cùng cập nhật một biến, vòng thử lại tăng và cache line bị chuyển qua lại giữa các core. `LongAdder` (Java 8) giải quyết bằng cách chia thành nhiều ô đếm, mỗi thread cộng vào ô của mình, `sum()` cộng tất cả lại khi đọc. Đổi lại, `sum()` không phải ảnh chụp chính xác tại một thời điểm.
+(Trên một số CPU, JIT có thể dùng một lệnh cộng nguyên tử thay cho vòng lặp, kết quả quan sát được vẫn như nhau.)
 
-**Vấn đề ABA**: giá trị đổi từ A sang B rồi về A; CAS thấy vẫn là A và tưởng không có gì thay đổi. Với số đếm thì vô hại; với cấu trúc liên kết (stack lock-free) thì có thể hỏng dữ liệu. `AtomicStampedReference` gắn thêm số phiên bản để phân biệt.
+Giá trị bên trong `Atomic*` là `volatile`. Vì vậy chúng vừa nguyên tử vừa bảo đảm visibility.
+
+#### Khi rất nhiều thread cùng cập nhật
+
+Nhiều thread tranh nhau một biến thì số lần CAS thất bại tăng, và dòng cache chứa biến bị chuyển qua lại giữa các core. **`LongAdder`** (Java 8) giảm vấn đề này bằng cách chia thành nhiều ô đếm: các thread cộng vào những ô khác nhau, và `sum()` cộng mọi ô lại khi cần đọc. Đổi lại, nếu đang có thread cộng vào, `sum()` không phải là giá trị chính xác tại đúng một thời điểm.
+
+#### Vấn đề ABA
+
+CAS chỉ so **giá trị**. Giả sử giá trị đổi từ A sang B rồi quay về A: CAS vẫn thấy là A nên tưởng chưa có gì thay đổi.
+
+- Với một bộ đếm, điều này vô hại.
+- Với cấu trúc liên kết, ví dụ ngăn xếp không dùng khoá, nó có thể làm hỏng dữ liệu.
+
+`AtomicStampedReference` giải quyết bằng cách gắn thêm một số phiên bản vào tham chiếu, và so cả hai.
 
 ### 3.6 VarHandle, các mức truy cập và false sharing
 
-Từ Java 9, **`VarHandle`** cho phép chọn mức bảo đảm cho **từng lần** truy cập một field, thay vì cố định theo khai báo:
+Đây là phần nâng cao. Code nghiệp vụ hiếm khi cần dùng trực tiếp, nhưng biết nó giúp bạn đọc được mã nguồn thư viện và các bài phân tích hiệu năng.
 
-| Mức | Bảo đảm | Dùng khi |
+#### VarHandle
+
+Thông thường mức bảo đảm được quyết định bởi cách **khai báo** field. Từ Java 9, **`VarHandle`** cho phép chọn mức bảo đảm cho **từng lần truy cập**:
+
+| Mức (từ yếu đến mạnh) | Bảo đảm | Dùng khi |
 |---|---|---|
-| Plain | Như biến thường | Không chia sẻ giữa thread |
-| Opaque | Giá trị không bị JIT "cache" mãi; không bảo đảm thứ tự với biến khác | Cờ tiến độ, số liệu thống kê gần đúng |
-| Acquire / Release | Một chiều: ghi release công bố mọi ghi trước nó; đọc acquire thấy chúng | Công bố dữ liệu từ một thread sang thread khác |
-| Volatile | Đầy đủ như `volatile` | Mặc định an toàn |
+| Plain | Giống biến thường | Không chia sẻ giữa các thread |
+| Opaque | JIT không được giữ mãi giá trị cũ; không bảo đảm thứ tự so với biến khác | Cờ tiến độ, số thống kê gần đúng |
+| Acquire / Release | Một chiều: ghi release công bố những gì đã ghi trước nó; đọc acquire nhận chúng | Chuyển dữ liệu từ thread này sang thread khác |
+| Volatile | Đầy đủ như `volatile` | Lựa chọn an toàn mặc định |
 
-Các class `Atomic*` và `ConcurrentHashMap` được cài bằng các mức này. Code nghiệp vụ hầu như không cần dùng `VarHandle` trực tiếp; biết chúng tồn tại giúp đọc hiểu mã nguồn thư viện và các bài phân tích hiệu năng.
+Các class `Atomic*` và `ConcurrentHashMap` được cài đặt dựa trên những mức này.
 
-**False sharing.** CPU không đồng bộ từng biến mà từng **cache line** (thường 64 byte). Hai biến độc lập nằm chung một cache line, mỗi biến bị một thread ghi liên tục, khiến cache line bị chuyển qua lại giữa hai core ở mỗi lần ghi, dù hai thread không hề dùng chung dữ liệu. Ví dụ: mảng `long[] counters` với mỗi thread tăng một phần tử riêng; các phần tử liền nhau, 8 phần tử chung một cache line. Hiệu năng có thể giảm nhiều lần so với khi mỗi bộ đếm nằm riêng. `LongAdder` và `ConcurrentHashMap` tránh vấn đề này bằng cách đệm các ô đếm cách xa nhau (chú thích nội bộ `@Contended`); trong code ứng dụng, cách đơn giản là để mỗi thread giữ bộ đếm cục bộ rồi cộng dồn ở cuối.
+#### False sharing
+
+CPU không đồng bộ dữ liệu giữa các core theo từng biến, mà theo từng **cache line**, thường dài 64 byte.
+
+Vấn đề xảy ra khi hai biến **không liên quan** nằm chung một cache line, và mỗi biến bị một thread khác nhau ghi liên tục. Mỗi lần một core ghi, cả cache line phải chuyển quyền sang core đó. Cache line bị giành qua giành lại, dù hai thread không hề dùng chung dữ liệu. Hiện tượng này gọi là **false sharing** (chia sẻ giả).
+
+Ví dụ là mảng `long[] counters`, mỗi thread tăng một phần tử riêng. Các phần tử nằm liền nhau, nên nhiều phần tử (tối đa 8) chung một cache line. Hiệu năng có thể kém đi nhiều lần so với khi mỗi bộ đếm nằm riêng.
+
+`LongAdder` và `ConcurrentHashMap` tránh vấn đề này bằng cách chèn khoảng đệm giữa các ô đếm (chú thích nội bộ `@Contended`). Trong code ứng dụng, cách đơn giản nhất là cho mỗi thread đếm bằng một biến cục bộ, tới cuối mới cộng dồn (mục 4.8).
 
 ## 4. Sử dụng trong thực tế
 

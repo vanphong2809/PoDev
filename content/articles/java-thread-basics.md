@@ -6,14 +6,14 @@ summary: "Thread là gì, start() khác run() thế nào, một thread đi qua n
 topic: java
 subtopic: "Concurrency/JMM"
 level: basic
-readTimeMin: 23
+readTimeMin: 31
 tags: [thread, runnable, thread-state, race-condition, synchronized, interrupt, wait-notify]
-updatedAt: 2026-11-12
+updatedAt: 2026-11-27
 relatedQuestions: [q-java-31, q-java-32]
 relatedArticles: [java-exception-handling, java-concurrency-toolkit, java-memory-model]
 ---
 
-Mọi service backend đều chạy nhiều việc cùng lúc: Tomcat xử lý hàng trăm request song song, mỗi request trên một thread. Trước khi học thread pool, `CompletableFuture`, Java Memory Model hay virtual thread, bạn cần nắm nền: thread là gì, nó sống và chết ra sao, vì sao hai thread cùng sửa một biến lại cho kết quả sai, và làm sao dừng một thread một cách lịch sự.
+Một service backend luôn làm nhiều việc cùng lúc: chẳng hạn Tomcat xử lý hàng trăm request song song, mặc định mỗi request chạy trên một thread. Trước khi học thread pool, `CompletableFuture`, Java Memory Model hay virtual thread, bạn cần nắm bốn điều nền tảng: thread là gì; nó đi qua những trạng thái nào từ lúc tạo tới lúc kết thúc; vì sao hai thread cùng sửa một biến lại cho kết quả sai; và làm sao yêu cầu một thread dừng lại một cách an toàn.
 
 ## 1. Tổng quan: thread là gì và tại sao cần
 
@@ -29,9 +29,17 @@ Ba lỗi trong lần đầu **ShopNow** thử chạy việc song song:
 
 ### 1.2 Thread là gì
 
-**Thread** (luồng) là một dòng thực thi độc lập bên trong một chương trình. Một **tiến trình** (process) Java có nhiều thread chạy song song; các thread **dùng chung bộ nhớ heap** (object) nhưng mỗi thread có **stack riêng** (biến cục bộ, chuỗi lời gọi method).
+Trước hết cần phân biệt hai khái niệm:
 
-Hình dung một bếp nhà hàng: tiến trình là cả căn bếp, các thread là các đầu bếp. Họ dùng chung tủ lạnh và kệ nguyên liệu (heap), nhưng mỗi người có thớt và tờ công thức riêng đang làm dở (stack). Nhiều đầu bếp thì nấu được nhiều món cùng lúc, nhưng hai người cùng lấy quả trứng cuối cùng thì có chuyện. Phép so sánh dừng ở chỗ: số "đầu bếp" thật sự làm việc cùng lúc bị giới hạn bởi số nhân CPU; các thread còn lại xếp hàng chờ tới lượt.
+- **Tiến trình** (process) là một chương trình đang chạy, ví dụ một JVM. Mỗi tiến trình có vùng nhớ riêng.
+- **Thread** (luồng) là một **dòng thực thi** bên trong tiến trình, tức một chuỗi lệnh được chạy tuần tự. Một tiến trình có thể có nhiều thread chạy cùng lúc.
+
+Các thread trong cùng một tiến trình chia sẻ một phần bộ nhớ, và giữ riêng một phần:
+
+| Vùng nhớ | Chứa gì | Dùng chung hay riêng |
+|---|---|---|
+| **Heap** | Các object | **Dùng chung** cho mọi thread |
+| **Stack** | Biến cục bộ, chuỗi các method đang gọi | **Riêng** cho từng thread |
 
 ```text
  Tiến trình Java (JVM)
@@ -43,14 +51,18 @@ Hình dung một bếp nhà hàng: tiến trình là cả căn bếp, các threa
  +----------------------------------------------------+
 ```
 
-Mỗi thread Java truyền thống (**platform thread**) tương ứng với một thread của hệ điều hành. Từ Java 21 còn có **virtual thread** nhẹ hơn nhiều (bài riêng ở nấc chuyên gia).
+**Một hình ảnh để dễ nhớ** là bếp của một nhà hàng. Cả căn bếp là tiến trình, mỗi đầu bếp là một thread. Họ dùng chung tủ lạnh và kệ nguyên liệu (heap), còn mỗi người có thớt riêng và món mình đang làm dở (stack). Có nhiều đầu bếp thì nấu được nhiều món cùng lúc, nhưng nếu hai người cùng lấy quả trứng cuối cùng thì sẽ rắc rối.
+
+Phép so sánh này sai ở một điểm: số thread thật sự **đang chạy** tại một thời điểm bị giới hạn bởi số nhân CPU. Các thread còn lại phải chờ tới lượt.
+
+**Hai loại thread trong Java.** Thread truyền thống gọi là **platform thread**, mỗi cái ứng với một thread của hệ điều hành. Từ Java 21 còn có **virtual thread**, nhẹ hơn rất nhiều (có bài riêng ở nấc chuyên gia). Bài này nói về platform thread.
 
 ### 1.3 Dùng để làm gì
 
-- **Phục vụ nhiều request cùng lúc**: Tomcat dùng một thread cho mỗi request.
-- **Việc nền không bắt người dùng chờ**: gửi email, ghi log audit.
-- **Gọi song song nhiều nguồn**: lấy giá, tồn kho, phí ship cùng lúc.
-- **Tận dụng nhiều nhân CPU**: chia một tính toán lớn thành nhiều phần.
+- **Phục vụ nhiều request cùng lúc:** ở cấu hình mặc định, Tomcat dùng một thread cho mỗi request đang xử lý.
+- **Chạy việc nền để người dùng khỏi phải chờ:** gửi email, ghi log kiểm toán.
+- **Gọi nhiều nguồn song song:** lấy giá, tồn kho và phí giao hàng cùng một lúc.
+- **Tận dụng nhiều nhân CPU:** chia một phép tính lớn thành nhiều phần chạy cùng lúc.
 
 ### 1.4 Vì sao dùng thread (và khi nào không tự tạo thread)
 
@@ -96,7 +108,12 @@ Bảng dưới định nghĩa các thuật ngữ dùng trong toàn bộ nhóm b�
 | **Interrupt** | Tín hiệu lịch sự yêu cầu một thread dừng việc đang làm | `thread.interrupt()` |
 | **Context switch** | Hệ điều hành chuyển CPU từ thread này sang thread khác | Tốn vài micro giây mỗi lần |
 
-**Mô hình tư duy:** mọi vấn đề của đa luồng đến từ **dữ liệu dùng chung có thể thay đổi** cộng với **thứ tự chạy không đoán trước được**. Biến cục bộ (trên stack riêng) luôn an toàn; chỉ object trên heap mà nhiều thread cùng chạm vào mới cần suy nghĩ.
+**Mô hình tư duy:** phần lớn lỗi đa luồng chỉ xuất hiện khi có đủ hai yếu tố:
+
+1. **Dữ liệu dùng chung có thể thay đổi**;
+2. **Thứ tự chạy** giữa các thread **không đoán trước được**.
+
+Biến cục bộ nằm trên stack riêng nên thread khác không thấy được. Thứ cần suy nghĩ là các object trên heap mà nhiều thread cùng truy cập. Lưu ý: nếu một biến cục bộ trỏ tới một object dùng chung, thì bản thân object đó vẫn là dữ liệu dùng chung.
 
 ## 3. Cơ chế hoạt động
 
@@ -104,54 +121,83 @@ Mục này đi từ lúc tạo thread tới lúc nó kết thúc, và giải th�
 
 ### 3.1 `start()` khác `run()` thế nào
 
-`Thread` chỉ là một object Java cho tới khi bạn gọi `start()`:
+Tạo một object `Thread` chưa làm xuất hiện thread mới nào. Hãy phân biệt ba thao tác:
 
-1. `new Thread(task)`: tạo object, thread ở trạng thái **NEW**. Chưa có thread hệ điều hành nào.
-2. `start()`: JVM yêu cầu hệ điều hành tạo thread mới, thread mới gọi `task.run()`. Thread gọi `start()` **đi tiếp ngay**, không chờ.
-3. `run()` gọi trực tiếp: chỉ là một lời gọi method bình thường, chạy **trên chính thread hiện tại**, không có thread mới nào.
+| Thao tác | Điều xảy ra |
+|---|---|
+| `new Thread(task)` | Chỉ tạo một object Java. Thread ở trạng thái **NEW**, chưa có thread hệ điều hành nào |
+| `thread.start()` | JVM yêu cầu hệ điều hành tạo thread mới, và thread mới này gọi `task.run()`. Thread đã gọi `start()` **chạy tiếp ngay**, không chờ |
+| `thread.run()` | Chỉ là một lời gọi method bình thường. Code chạy **trên chính thread hiện tại**, không có thread mới |
 
-Đó là lỗi thứ nhất ở mục 1.1: `.run()` khiến email được gửi ngay trên thread của request, API vẫn phải chờ 800 ms. Gọi `start()` hai lần trên cùng object ném `IllegalThreadStateException`: một thread chỉ chạy được một lần.
+Dòng cuối là lỗi thứ nhất ở mục 1.1. Vì code gọi `.run()`, email được gửi ngay trên thread đang xử lý request, nên API vẫn phải chờ 800 ms.
 
-**Thread của Java là thread của hệ điều hành.** Mỗi `Thread` thông thường (platform thread) ứng với đúng một thread của hệ điều hành (mô hình 1:1). Điều đó kéo theo:
+Cũng nên biết: một thread chỉ chạy được **một lần**. Gọi `start()` lần thứ hai trên cùng object sẽ ném `IllegalThreadStateException`.
 
-1. **Chi phí tạo:** hệ điều hành cấp cấu trúc quản lý và một vùng **stack** riêng cho thread (mặc định 1 MB trên Linux 64-bit, chỉnh bằng `-Xss`). Vùng này được đặt trước trong bộ nhớ ảo và chỉ thật sự chiếm RAM khi dùng tới, nhưng vẫn giới hạn số thread một tiến trình tạo được. Tạo quá nhiều thread dẫn tới `OutOfMemoryError: unable to create native thread`, dù heap còn trống.
-2. **Lập lịch do hệ điều hành:** bộ lập lịch chia CPU cho các thread theo lát thời gian và có thể **dừng một thread bất kỳ lúc nào**, kể cả giữa ba bước của `count++` (mục 3.3). Code không thể giả định thread nào chạy trước. Độ ưu tiên (`setPriority`) chỉ là gợi ý và trên Linux thường bị bỏ qua.
-3. **Chuyển ngữ cảnh** giữa các thread tốn vài micro giây và làm nguội cache CPU. Hàng nghìn thread cùng muốn chạy trên vài nhân CPU làm phần lớn thời gian rơi vào chuyển ngữ cảnh. Đây là lý do có thread pool (bài Concurrency toolkit) và virtual thread (bài Virtual threads).
+#### Platform thread là thread của hệ điều hành
 
-**Thread daemon.** Thread có cờ `setDaemon(true)` (đặt trước `start()`) không giữ JVM sống: khi mọi thread **không** daemon kết thúc, JVM thoát và các thread daemon bị dừng đột ngột, khối `finally` của chúng không chạy. Thread do `main` tạo mặc định không phải daemon, nên một thread nền quên dừng làm tiến trình không bao giờ thoát; ngược lại, công việc quan trọng chạy trên thread daemon có thể bị cắt ngang giữa chừng khi ứng dụng tắt.
+Mỗi platform thread ứng với đúng một thread của hệ điều hành (gọi là mô hình 1:1). Từ đó có ba hệ quả.
+
+**Hệ quả 1: tạo thread tốn tài nguyên.** Hệ điều hành phải cấp cấu trúc quản lý và một vùng **stack** riêng cho mỗi thread. Kích thước stack mặc định thường là 1 MB trên Linux 64-bit, chỉnh bằng `-Xss`. Vùng này được giữ chỗ trong bộ nhớ ảo, và chỉ chiếm RAM thật khi được dùng tới. Dù vậy, nó vẫn giới hạn số thread mà một tiến trình tạo được: tạo quá nhiều sẽ gặp `OutOfMemoryError: unable to create native thread`, ngay cả khi heap còn trống.
+
+**Hệ quả 2: hệ điều hành quyết định thread nào chạy.** Bộ lập lịch của hệ điều hành chia CPU cho các thread theo từng khoảng thời gian ngắn, và có thể **tạm dừng một thread bất cứ lúc nào**, kể cả đang ở giữa phép `count++` (mục 3.3). Vì vậy code không được giả định thread nào chạy trước. Độ ưu tiên đặt bằng `setPriority` chỉ là gợi ý, trên Linux thường không có tác dụng.
+
+**Hệ quả 3: chuyển qua lại giữa các thread cũng tốn.** Mỗi lần CPU chuyển sang thread khác (gọi là **context switch**) tốn cỡ vài micro giây, và dữ liệu trong cache của CPU không còn phù hợp. Nếu hàng nghìn thread cùng muốn chạy trên vài nhân, một phần đáng kể thời gian bị tiêu vào việc chuyển đổi.
+
+Ba hệ quả này là lý do người ta dùng thread pool (bài Concurrency toolkit) và virtual thread (bài Virtual threads).
+
+#### Daemon thread
+
+Thread được đánh dấu **daemon** bằng `setDaemon(true)` (phải gọi trước `start()`) không giữ cho JVM tiếp tục sống. Khi mọi thread **không phải daemon** đã kết thúc, JVM thoát. Các daemon thread lúc đó bị dừng đột ngột, và khối `finally` của chúng không được chạy.
+
+Thread bạn tạo từ thread `main` mặc định không phải daemon. Từ đó có hai rủi ro ngược nhau:
+
+- Quên dừng một thread nền **không phải daemon** thì tiến trình không thoát được.
+- Giao việc quan trọng cho **daemon thread** thì việc có thể bị cắt ngang khi ứng dụng tắt.
 
 ### 3.2 Vòng đời và trạng thái của thread
 
-Enum `Thread.State` có 6 trạng thái, chính là những gì bạn thấy trong thread dump:
+Enum `Thread.State` có 6 trạng thái. Đây cũng là các trạng thái bạn thấy khi đọc thread dump. Đường đi chính của một thread là `NEW`, rồi `RUNNABLE`, rồi `TERMINATED`. Ba trạng thái còn lại là những lúc thread phải **chờ**, sau đó quay về `RUNNABLE`:
 
 ```text
-                 start()
-   NEW  ------------------------->  RUNNABLE  <-------------------+
-                                    |   |   |                     |
-          chờ vào synchronized      |   |   |  sleep(ms), wait(ms)|
-          đang bị thread khác giữ   |   |   |  join(ms)           |
-                 v                  |   |   v                     |
-              BLOCKED --------------+   | TIMED_WAITING ----------+
-                                        |  wait(), join(), park() |
-                                        v                         |
-                                     WAITING ---------------------+
-                                        |
-                       run() kết thúc   v
-                                   TERMINATED
+ NEW --start()--> RUNNABLE --run() xong--> TERMINATED
+
+ Ba trạng thái chờ (đi ra từ RUNNABLE rồi quay lại):
+
+ RUNNABLE  -->  BLOCKED  -->  RUNNABLE
+   đi: chờ vào synchronized đang bị giữ
+   về: lấy được khoá
+
+ RUNNABLE  -->  WAITING  -->  RUNNABLE
+   đi: wait(), join(), park()
+   về: được đánh thức
+
+ RUNNABLE  -->  TIMED_WAITING  -->  RUNNABLE
+   đi: sleep(ms), wait(ms), join(ms)
+   về: hết giờ hoặc được đánh thức
 ```
+
+Có một chi tiết sơ đồ không vẽ: thread được đánh thức khỏi `wait()` còn phải lấy lại khoá, nên nó có thể ở `BLOCKED` một lúc trước khi quay về `RUNNABLE`.
 
 | Trạng thái | Ý nghĩa | Hay gặp khi |
 |---|---|---|
-| `NEW` | Đã tạo, chưa `start()` | Hiếm thấy trong dump |
-| `RUNNABLE` | Đang chạy hoặc sẵn sàng chạy (kể cả đang chờ I/O ở tầng hệ điều hành) | Xử lý request, đọc socket |
-| `BLOCKED` | Chờ để vào khối `synchronized` mà thread khác đang giữ | Tranh chấp khoá |
-| `WAITING` | Chờ vô thời hạn: `wait()`, `join()`, `LockSupport.park()` | Thread pool rảnh chờ việc |
-| `TIMED_WAITING` | Chờ có thời hạn: `sleep(ms)`, `wait(ms)`, `join(ms)` | Vòng lặp polling |
-| `TERMINATED` | `run()` đã kết thúc | Thread đã xong |
+| `NEW` | Đã tạo object, chưa `start()` | Hiếm thấy trong dump |
+| `RUNNABLE` | Đang chạy, hoặc sẵn sàng chạy và chờ CPU. **Cả khi đang chờ I/O ở tầng hệ điều hành** | Xử lý request, đọc socket |
+| `BLOCKED` | Chờ để vào khối `synchronized` mà thread khác đang giữ | Nhiều thread tranh một khoá |
+| `WAITING` | Chờ không giới hạn thời gian: `wait()`, `join()`, `LockSupport.park()` | Thread rảnh trong pool đang chờ việc |
+| `TIMED_WAITING` | Chờ có giới hạn thời gian: `sleep(ms)`, `wait(ms)`, `join(ms)` | Vòng lặp kiểm tra định kỳ |
+| `TERMINATED` | `run()` đã kết thúc | Thread đã làm xong |
+
+Hãy nhớ dòng `RUNNABLE`: một thread đang đứng chờ dữ liệu từ mạng vẫn được báo là `RUNNABLE`. Điều này quan trọng khi đọc thread dump (mục 4.7).
 
 ### 3.3 Race condition: vì sao `count++` sai
 
-`ordersToday++` trông như một lệnh, nhưng thực chất là ba bước: **đọc** giá trị, **cộng 1**, **ghi** lại. Khi hai thread xen kẽ:
+Dòng `ordersToday++` trông như một thao tác, nhưng thực ra gồm **ba bước**:
+
+1. **Đọc** giá trị hiện tại.
+2. **Cộng** thêm 1.
+3. **Ghi** kết quả trở lại.
+
+Hệ điều hành có thể chuyển sang thread khác ở giữa các bước. Timeline dưới đây cho thấy hai thread xen kẽ nhau:
 
 ```text
  Thời gian   Thread A                 Thread B                ordersToday
@@ -163,47 +209,107 @@ Enum `Thread.State` có 6 trạng thái, chính là những gì bạn thấy tro
  t6                                   ghi: 42                 42   (mất 1 đơn)
 ```
 
-Hai đơn được đặt, bộ đếm chỉ tăng một. Lỗi không xảy ra mọi lúc, chỉ khi các bước xen kẽ đúng kiểu này, nên test thường không bắt được. Đó là lỗi thứ hai ở mục 1.1.
+Có hai đơn được đặt nhưng bộ đếm chỉ tăng một. Thread B đã đọc giá trị cũ trước khi A kịp ghi, nên lần ghi của B đè lên kết quả của A.
 
-**`synchronized`** sửa lỗi này bằng **loại trừ tương hỗ**: mỗi object có một **monitor**; thread phải giữ monitor mới vào được khối `synchronized` trên object đó. Thread khác muốn vào phải chờ ở trạng thái `BLOCKED`. Ba bước đọc-cộng-ghi trở thành một khối không bị xen vào. (`synchronized` còn đảm bảo thread sau **thấy được** giá trị thread trước đã ghi; bài Java Memory Model giải thích phần này.)
+Đây là **race condition**: kết quả phụ thuộc vào thứ tự xen kẽ giữa các thread. Lỗi chỉ xảy ra khi các bước xen kẽ đúng như trên, nên test thường không bắt được. Đó là lỗi thứ hai ở mục 1.1.
 
-Các chi tiết của `synchronized` quyết định nó có đúng hay không:
+#### `synchronized` sửa lỗi này thế nào
 
-1. **Khoá theo object nào.** Method `synchronized` của instance khoá trên `this`; method `static synchronized` khoá trên object `Class` (`OrderStats.class`). Hai loại này **không loại trừ nhau**: một thread trong method `static synchronized` và một thread trong method `synchronized` thường của cùng class chạy song song được. Nếu cả hai cùng sửa một field `static`, race condition vẫn còn.
-2. **Mọi lối vào đều phải khoá cùng object.** Bảo vệ `ordersToday` bằng `synchronized (this)` ở chỗ ghi nhưng đọc không khoá (hoặc khoá object khác) thì vẫn sai; khoá chỉ có tác dụng giữa các đoạn code cùng khoá trên một object.
-3. **Tái nhập (reentrant).** Thread đang giữ monitor gọi tiếp một method `synchronized` khác trên cùng object thì vào được ngay; JVM đếm số lần vào và chỉ nhả khi ra hết.
-4. **Nhả khoá khi có exception.** Ra khỏi khối `synchronized` theo bất kỳ cách nào (kể cả ném exception) đều nhả monitor; compiler sinh sẵn đoạn nhả khoá trong bảng exception.
+`synchronized` bảo đảm **loại trừ lẫn nhau** (mutual exclusion): tại một thời điểm, chỉ một thread được chạy đoạn code được bảo vệ. Cơ chế như sau:
 
-Bên trong HotSpot (rút gọn): khi không có tranh chấp, việc lấy monitor chỉ là một phép so sánh-và-đổi nguyên tử trên header của object, rất rẻ. Khi có thread khác đang giữ, JVM thử quay vòng chờ (spin) một chút, rồi chuyển sang một cấu trúc monitor đầy đủ và cho thread chờ **ngủ** qua hệ điều hành. Vì vậy chi phí của `synchronized` gần như chỉ nằm ở **tranh chấp**, không phải ở bản thân từ khoá. (Cơ chế "biased locking" cũ bị bỏ từ JDK 18.)
+- Mỗi object Java có kèm một khoá, gọi là **monitor**.
+- Muốn vào khối `synchronized` trên object nào, thread phải lấy được monitor của object đó.
+- Thread khác muốn vào lúc này phải chờ, ở trạng thái `BLOCKED`.
+
+Nhờ vậy, ba bước đọc, cộng, ghi trở thành một khối mà không thread nào (cùng dùng khoá đó) chen vào giữa được.
+
+`synchronized` còn bảo đảm thêm một điều: thread vào sau **nhìn thấy** giá trị mà thread trước đã ghi. Bài Java Memory Model giải thích phần này.
+
+#### Bốn chi tiết quyết định `synchronized` có đúng không
+
+**1. Khoá nằm trên object nào.**
+
+| Khai báo | Khoá trên |
+|---|---|
+| Method `synchronized` thường | `this` (object hiện tại) |
+| Method `static synchronized` | Object `Class`, ví dụ `OrderStats.class` |
+
+Đây là **hai khoá khác nhau**, nên chúng không chặn lẫn nhau. Một thread trong method `static synchronized` và một thread trong method `synchronized` thường của cùng class vẫn chạy song song được. Nếu cả hai cùng sửa một field `static`, race condition vẫn còn.
+
+**2. Mọi lối truy cập phải dùng cùng một khoá.** Giả sử chỗ ghi `ordersToday` dùng `synchronized (this)`, còn chỗ đọc không khoá hoặc khoá một object khác. Như vậy vẫn sai. Khoá chỉ có tác dụng giữa những đoạn code **cùng khoá trên một object**.
+
+**3. Khoá có tính tái nhập (reentrant).** Thread đang giữ monitor của một object có thể gọi tiếp một method `synchronized` khác trên chính object đó mà không bị tự chặn. JVM đếm số lần thread đã vào, và chỉ nhả khoá khi thread ra hết.
+
+**4. Exception không làm kẹt khoá.** Thread rời khối `synchronized` theo bất kỳ cách nào, kể cả do ném exception, thì monitor đều được nhả.
+
+#### `synchronized` tốn bao nhiêu (HotSpot, mô tả rút gọn)
+
+- **Không có tranh chấp:** lấy monitor chỉ cần một thao tác so-sánh-rồi-đổi nguyên tử trên header của object, rất rẻ.
+- **Có thread khác đang giữ:** JVM có thể cho thread chờ quay vòng thử lại một lúc, sau đó chuyển sang cơ chế monitor đầy đủ và cho thread **ngủ** nhờ hệ điều hành.
+
+Vì vậy chi phí đáng kể của `synchronized` nằm ở **tranh chấp**, không phải ở bản thân từ khoá. (Cơ chế "biased locking" trong các bản Java cũ đã bị tắt từ JDK 15 và sau đó bị gỡ bỏ.)
 
 ### 3.4 `sleep`, `wait`, `join`
 
+Cả ba method đều làm một thread phải chờ, nhưng mục đích khác nhau. Điểm khác biệt quan trọng nhất là **có nhả monitor trong lúc chờ hay không**:
+
 | Method | Dùng để | Nhả monitor đang giữ? | Gọi ở đâu |
 |---|---|---|---|
-| `Thread.sleep(ms)` | Tạm dừng thread hiện tại một khoảng | **Không** | Bất kỳ đâu |
-| `obj.wait()` | Chờ tới khi thread khác `notify` trên cùng object | **Có** | Bên trong `synchronized (obj)` |
-| `obj.notify()` / `notifyAll()` | Đánh thức một / mọi thread đang `wait` trên object | (vẫn giữ tới khi ra khỏi khối) | Bên trong `synchronized (obj)` |
-| `t.join()` | Chờ thread `t` kết thúc | Không liên quan | Bất kỳ đâu |
+| `Thread.sleep(ms)` | Cho thread hiện tại tạm ngừng một khoảng thời gian | **Không** | Bất kỳ đâu |
+| `obj.wait()` | Chờ tới khi thread khác gọi `notify` trên cùng object | **Có**, riêng monitor của `obj` | Bên trong `synchronized (obj)` |
+| `obj.notify()`, `notifyAll()` | Đánh thức một thread, hoặc mọi thread, đang `wait` trên object | Chưa nhả; chỉ nhả khi ra khỏi khối | Bên trong `synchronized (obj)` |
+| `t.join()` | Chờ thread `t` kết thúc | Không nhả các khoá bạn đang giữ | Bất kỳ đâu |
 
-`wait()` phải được gọi trong vòng `while` kiểm tra điều kiện, vì thread có thể **thức dậy mà không có ai `notify`** (spurious wakeup) hoặc điều kiện đã bị thread khác thay đổi trước khi nó chạy lại. Gọi `wait`/`notify` ngoài `synchronized` ném `IllegalMonitorStateException`.
+Gọi `wait` hoặc `notify` mà không nằm trong `synchronized` trên đúng object đó sẽ ném `IllegalMonitorStateException`.
+
+**Vì sao `wait()` phải đặt trong vòng `while`.** Khi `wait()` trả về, không có gì bảo đảm điều kiện bạn chờ đã đúng. Có hai khả năng:
+
+- Thread **thức dậy mà không ai gọi `notify`** (gọi là spurious wakeup, Java cho phép điều này).
+- Điều kiện từng đúng, nhưng một thread khác đã chạy trước và làm nó sai trở lại, ví dụ lấy mất phần tử cuối trong hàng đợi.
+
+Vì vậy phải kiểm tra lại điều kiện mỗi lần thức dậy, và vòng `while` làm đúng việc đó.
 
 ### 3.5 Interrupt: yêu cầu dừng một cách lịch sự
 
-Java **không có cách an toàn để giết một thread từ bên ngoài** (`Thread.stop()` bị deprecated từ lâu vì có thể để dữ liệu ở trạng thái hỏng, và từ JDK 20 luôn ném `UnsupportedOperationException`). Thay vào đó là cơ chế **hợp tác**:
+Java **không cung cấp cách an toàn để ép một thread dừng từ bên ngoài**. Method `Thread.stop()` đã bị deprecated từ lâu, vì dừng đột ngột có thể bỏ dữ liệu ở trạng thái hỏng; từ JDK 20, gọi nó chỉ nhận `UnsupportedOperationException`.
 
-1. Thread A gọi `worker.interrupt()`: JVM đặt **cờ interrupt** của `worker` thành `true`.
-2. Nếu `worker` đang bị chặn trong `sleep`, `wait`, `join` (hoặc nhiều method blocking của `java.util.concurrent`), method đó **thức dậy ngay** và ném `InterruptedException`, đồng thời **xoá cờ**.
-3. Nếu `worker` đang chạy code bình thường, không có gì xảy ra; `worker` phải tự kiểm tra `Thread.currentThread().isInterrupted()`.
-4. `worker` quyết định dọn dẹp và thoát.
+Thay vào đó Java dùng cơ chế **hợp tác**: một bên **yêu cầu** dừng, còn thread được yêu cầu tự quyết định dừng lúc nào, dừng ra sao.
 
-Thread nền đồng bộ tồn kho ở mục 1.1 chạy `while (true)` và bắt `InterruptedException` rồi bỏ qua, nên không bao giờ dừng.
+#### Các bước hoạt động
 
-Những điểm của cơ chế interrupt hay bị hiểu sai:
+1. Thread A gọi `worker.interrupt()`. Đây là lời yêu cầu dừng.
+2. Chuyện tiếp theo tuỳ vào việc `worker` đang làm gì:
 
-- **Hai cách đọc cờ khác nhau.** `Thread.currentThread().isInterrupted()` chỉ đọc cờ. `Thread.interrupted()` (static) đọc **và xoá** cờ. Dùng nhầm cái thứ hai trong điều kiện vòng lặp làm mất tín hiệu ở lần kiểm tra sau.
-- **Không phải mọi thao tác chặn đều phản hồi interrupt.** Đọc socket qua `InputStream` cổ điển (`java.io`) và chờ vào khối `synchronized` (trạng thái `BLOCKED`) **không** bị interrupt đánh thức. Thread đang treo vì máy chủ ở đầu kia không trả lời sẽ treo tiếp. Với I/O mạng, cách dừng thực tế là đặt **timeout** (connect timeout, read timeout) và/hoặc đóng socket từ thread khác. Kênh NIO (`InterruptibleChannel`) thì phản hồi, bằng cách **đóng kênh** và ném `ClosedByInterruptException`.
-- **Thread pool dùng interrupt để dừng.** `executor.shutdownNow()` gọi `interrupt()` lên mọi thread đang chạy task; task nuốt `InterruptedException` làm ứng dụng không tắt được êm, đúng triệu chứng ở mục 1.1.
-- **Quy tắc khi bắt `InterruptedException`:** hoặc ném tiếp (khai báo `throws InterruptedException`), hoặc khôi phục cờ bằng `Thread.currentThread().interrupt()` để code phía trên vẫn biết có yêu cầu dừng. Không có lựa chọn thứ ba là "bỏ qua".
+| `worker` đang | Điều xảy ra |
+|---|---|
+| Chờ trong `sleep`, `wait`, `join`, hoặc nhiều method chờ của `java.util.concurrent` | Method đó **kết thúc ngay** bằng `InterruptedException`, và **cờ interrupt bị xoá** |
+| Chạy code bình thường | Chỉ **cờ interrupt** được bật thành `true`; `worker` phải tự kiểm tra bằng `Thread.currentThread().isInterrupted()` |
+
+3. `worker` dọn dẹp rồi kết thúc.
+
+Thread đồng bộ tồn kho ở mục 1.1 chạy `while (true)`, bắt `InterruptedException` rồi bỏ qua. Vì lời yêu cầu dừng bị vứt đi, nó không bao giờ dừng.
+
+#### Bốn điểm hay bị hiểu sai
+
+**1. Có hai cách đọc cờ, và chúng khác nhau.**
+
+| Method | Đọc cờ | Xoá cờ |
+|---|---|---|
+| `Thread.currentThread().isInterrupted()` | Có | Không |
+| `Thread.interrupted()` (method `static`) | Có | **Có** |
+
+Nếu dùng nhầm method thứ hai trong điều kiện của vòng lặp, lần kiểm tra sau sẽ không còn thấy tín hiệu nữa.
+
+**2. Không phải việc chờ nào cũng phản ứng với interrupt.** Hai trường hợp sau **không** được đánh thức: đọc socket bằng `InputStream` kiểu cũ (`java.io`) trên platform thread, và chờ vào khối `synchronized` (trạng thái `BLOCKED`). Một thread đang treo vì máy chủ bên kia không trả lời sẽ tiếp tục treo. Với I/O mạng, cách thực tế là đặt **timeout** (thời gian chờ tối đa khi kết nối và khi đọc), và nếu cần thì đóng socket từ thread khác. Các kênh NIO (`InterruptibleChannel`) thì có phản ứng: kênh bị **đóng** và ném `ClosedByInterruptException`.
+
+**3. Thread pool dùng interrupt để dừng.** `executor.shutdownNow()` gọi `interrupt()` lên các thread đang chạy task. Nếu task nuốt `InterruptedException`, ứng dụng không tắt êm được, đúng như triệu chứng ở mục 1.1.
+
+**4. Khi bắt `InterruptedException`, chỉ có hai cách xử lý đúng thông thường:**
+
+- ném tiếp cho nơi gọi (khai báo `throws InterruptedException`); hoặc
+- gọi `Thread.currentThread().interrupt()` để bật lại cờ, cho code phía trên biết đã có yêu cầu dừng.
+
+Bỏ qua exception không phải là một lựa chọn, trừ khi chính đoạn code đó là nơi quyết định kết thúc thread.
 
 ## 4. Sử dụng trong thực tế
 
@@ -211,7 +317,7 @@ Các đoạn code dưới đây sửa ba lỗi của ShopNow.
 
 ### 4.1 Tạo và khởi động thread đúng cách
 
-Đoạn code dưới đây tạo thread có tên rõ ràng (để đọc được trong thread dump) và gọi `start()`:
+Đoạn code dưới đây sửa lỗi thứ nhất. Nó đặt tên rõ ràng cho thread (để nhận ra trong thread dump) và gọi `start()`:
 
 ```java
 Thread emailThread = new Thread(() -> emailService.sendConfirmation(order), "email-" + order.id());
@@ -221,7 +327,9 @@ emailThread.start();                         // chạy trên thread mới, API t
 Thread t = Thread.ofPlatform().name("email-", 1).start(() -> emailService.sendConfirmation(order));
 ```
 
-Trong service thật, tạo thread mới cho mỗi email là lãng phí và không giới hạn. Bài Concurrency toolkit dùng thread pool cho việc này; bài này dùng `Thread` trực tiếp để thấy rõ cơ chế.
+Hai cách viết trên là hai lựa chọn thay thế nhau; chỉ chạy một, nếu không email sẽ được gửi hai lần. Trong cách thứ hai, `name("email-", 1)` đặt tên bằng tiền tố kèm số thứ tự bắt đầu từ 1.
+
+Trong service thật, tạo một thread mới cho mỗi email vừa lãng phí vừa không giới hạn được số lượng; bài Concurrency toolkit dùng thread pool cho việc này. Ở đây dùng `Thread` trực tiếp để thấy rõ cơ chế.
 
 ### 4.2 Bộ đếm đúng khi nhiều thread cùng tăng
 
@@ -232,7 +340,7 @@ private int ordersToday = 0;
 public void onOrderPlaced() { ordersToday++; }          // race condition
 ```
 
-Phiên bản dùng `synchronized`: đọc và ghi đều trên cùng monitor `this`.
+Đây là lỗi thứ hai. Cách sửa dùng `synchronized`: cả method **ghi** lẫn method **đọc** đều khoá trên cùng monitor là `this`.
 
 ```java
 private int ordersToday = 0;
@@ -240,11 +348,13 @@ public synchronized void onOrderPlaced() { ordersToday++; }
 public synchronized int ordersToday() { return ordersToday; }   // đọc cũng phải đồng bộ
 ```
 
-Với bộ đếm đơn giản, `AtomicInteger` gọn và nhanh hơn: `counter.incrementAndGet()`. Bài Java Memory Model so sánh chi tiết `synchronized`, `volatile` và `Atomic`.
+Với một bộ đếm đơn giản, `AtomicInteger` gọn hơn và thường nhanh hơn: chỉ cần `counter.incrementAndGet()`, thao tác này thực hiện cả ba bước một cách nguyên tử. Bài Java Memory Model so sánh kỹ `synchronized`, `volatile` và các class `Atomic`.
+
+Cả hai cách chỉ đúng trong **một** tiến trình. Nếu service chạy nhiều bản, mỗi bản có bộ đếm riêng; số liệu chung phải lấy từ nơi dùng chung như database.
 
 ### 4.3 Chờ thread khác xong bằng `join`
 
-Job cuối ngày chạy ba báo cáo song song rồi gộp kết quả. `join()` chờ từng thread kết thúc:
+Một job cuối ngày cần chạy ba báo cáo song song, sau đó gộp kết quả. Chỉ được gộp khi cả ba đã xong, và `join()` dùng để chờ điều đó:
 
 ```java
 Thread revenue  = new Thread(() -> report.buildRevenue(),  "report-revenue");
@@ -256,11 +366,13 @@ revenue.join(); stock.join(); refunds.join();          // chờ cả ba xong
 report.merge();
 ```
 
-Mọi thay đổi mà thread con thực hiện trước khi kết thúc đều thấy được sau khi `join()` trả về.
+Thứ tự rất quan trọng: **khởi động cả ba trước**, rồi mới `join` từng thread. Nếu `start` rồi `join` ngay từng cái, ba báo cáo sẽ chạy lần lượt chứ không song song.
+
+Khi `join()` trả về, mọi thay đổi mà thread kia đã ghi trước khi kết thúc đều được thread đang chờ nhìn thấy. Lưu ý thêm: nếu một thread kết thúc vì exception, `join()` vẫn trả về bình thường và không báo gì, nên bạn phải tự ghi nhận lỗi của từng thread.
 
 ### 4.4 Dừng thread nền bằng interrupt
 
-Phiên bản lỗi nuốt tín hiệu dừng:
+Đây là lỗi thứ ba. Phiên bản lỗi vứt bỏ lời yêu cầu dừng:
 
 ```java
 while (true) {
@@ -269,7 +381,7 @@ while (true) {
 }
 ```
 
-Phiên bản đúng: kiểm tra cờ ở mỗi vòng, và khi bị đánh thức khỏi `sleep` thì khôi phục cờ rồi thoát.
+Phiên bản đúng làm hai việc: kiểm tra cờ interrupt ở đầu mỗi vòng; và nếu bị đánh thức khi đang `sleep` thì bật lại cờ rồi thoát khỏi vòng lặp.
 
 ```java
 public void run() {
@@ -290,11 +402,16 @@ syncThread.interrupt();
 syncThread.join(10_000);                           // chờ tối đa 10 giây
 ```
 
-Service giờ dừng trong vài mili giây thay vì bị giết sau 30 giây.
+Hai điều kiện trong code bao quát hai tình huống:
+
+- Nếu yêu cầu dừng đến lúc thread **đang ngủ**, `sleep` ném `InterruptedException` ngay.
+- Nếu yêu cầu đến lúc thread **đang chạy** `syncInventory()`, điều kiện của `while` nhận ra ở vòng kế tiếp.
+
+Nhờ vậy, khi thread đang ngủ thì service dừng gần như ngay lập tức, thay vì bị giết sau 30 giây. Nếu đang đồng bộ dở, thời gian dừng phụ thuộc vào việc `syncInventory()` mất bao lâu, nên các lời gọi mạng bên trong nó cần có timeout.
 
 ### 4.5 Chờ điều kiện: `wait`/`notify` và cách hiện đại hơn
 
-Hàng đợi đơn chờ xử lý giữa thread nhận đơn (producer) và thread xử lý (consumer). Cách kinh điển dùng `wait`/`notify`; để ý vòng `while`:
+Xét một hàng đợi đơn chờ xử lý. Thread nhận đơn đưa đơn vào (gọi là **producer**), thread xử lý lấy đơn ra (gọi là **consumer**). Khi hàng đợi rỗng, consumer phải chờ. Đoạn code dưới đây dùng cách kinh điển với `wait` và `notify`, hãy để ý vòng `while`:
 
 ```java
 private final Queue<Order> pending = new ArrayDeque<>();
@@ -312,11 +429,22 @@ public synchronized Order take() throws InterruptedException {
 }
 ```
 
-Trong code thật, dùng `BlockingQueue` của `java.util.concurrent` (`queue.put(o)`, `queue.take()`) để có cùng hành vi mà không phải tự viết, và ít lỗi hơn.
+Luồng chạy như sau:
+
+1. Consumer gọi `take()` khi hàng đợi rỗng, nên gọi `wait()`. Nó **nhả monitor** để producer vào được `submit()`.
+2. Producer thêm đơn rồi gọi `notifyAll()` để đánh thức những thread đang chờ.
+3. Consumer thức dậy, lấy lại monitor, và **kiểm tra lại** `pending.isEmpty()` rồi mới lấy đơn ra.
+
+Trong code thật, hãy dùng `BlockingQueue` của `java.util.concurrent`, với `queue.put(o)` và `queue.take()`. Bạn có cùng hành vi mà không phải tự viết, nên ít lỗi hơn. Nó còn cho phép **giới hạn kích thước** hàng đợi, để producer phải chờ khi consumer xử lý không kịp; ví dụ trên không có giới hạn này.
 
 ### 4.6 Đặt tên thread và bắt exception không ai xử lý
 
-Thread không tên xuất hiện trong log và thread dump là `Thread-17`, không cho biết nó làm gì. Exception không bắt trong thread chỉ in ra `System.err`, thường không đi vào hệ thống log. Một `ThreadFactory` dùng chung xử lý cả hai:
+Khi tự tạo thread, bạn thường gặp hai phiền toái:
+
+- Thread không đặt tên hiện trong log và thread dump là `Thread-17`, không cho biết nó làm việc gì.
+- Exception không được bắt chỉ in ra `System.err`, và có thể không đi vào hệ thống log.
+
+**`ThreadFactory`** là interface mô tả cách tạo thread. Viết một factory dùng chung giải quyết được cả hai:
 
 ```java
 public final class NamedThreadFactory implements ThreadFactory {
@@ -340,16 +468,19 @@ Thread sync = new NamedThreadFactory("inventory-sync").newThread(inventorySyncTa
 sync.start();
 ```
 
-Các điểm quyết định:
+Bốn quyết định trong thiết kế này:
 
-1. **Tên có tiền tố theo chức năng** (`inventory-sync-1`, `email-3`) để lọc log và đọc thread dump (mục 4.7). Java 21 có sẵn `Thread.ofPlatform().name("inventory-sync-", 1).factory()` sinh tên đánh số tương tự.
-2. **Handler ghi log qua SLF4J** thay vì `System.err`, kèm đủ stack trace. Có thể đặt một handler mặc định cho mọi thread bằng `Thread.setDefaultUncaughtExceptionHandler(...)` ngay khi ứng dụng khởi động.
-3. **Daemon hay không là quyết định có chủ đích**: thread đồng bộ tồn kho cần được dừng êm bằng interrupt (mục 4.4), nên không đặt daemon; thread chỉ thu thập số liệu, mất cũng không sao, có thể là daemon.
-4. Truyền factory này cho thread pool (`Executors.newFixedThreadPool(4, new NamedThreadFactory("report"))`) để mọi thread của pool có cùng hành vi.
+**1. Tên bắt đầu bằng tiền tố theo chức năng** (`inventory-sync-1`, `email-3`), giúp lọc log và đọc thread dump (mục 4.7). Java 21 có sẵn `Thread.ofPlatform().name("inventory-sync-", 1).factory()` để tạo tên đánh số như vậy.
+
+**2. Handler ghi log qua SLF4J** thay vì `System.err`, kèm đầy đủ stack trace. Bạn cũng có thể đặt một handler mặc định cho mọi thread bằng `Thread.setDefaultUncaughtExceptionHandler(...)` ngay khi ứng dụng khởi động.
+
+**3. Chọn daemon hay không phải có chủ đích.** Thread đồng bộ tồn kho cần được dừng êm bằng interrupt (mục 4.4) nên không đặt là daemon. Một thread chỉ thu thập số liệu, mất cũng không sao, thì có thể là daemon.
+
+**4. Dùng cho thread pool**, ví dụ `Executors.newFixedThreadPool(4, new NamedThreadFactory("report"))`, để mọi thread trong pool được đặt tên theo cùng một kiểu. Lưu ý handler chỉ nhận được exception của task nộp bằng `execute()`. Với `submit()`, exception được cất trong `Future` nên handler không được gọi.
 
 ### 4.7 Đọc thread dump khi service bị treo
 
-API đặt hàng của ShopNow treo, CPU gần 0%. Lấy thread dump của tiến trình đang chạy:
+**Thread dump** là bản chụp tại một thời điểm, cho biết mỗi thread đang ở trạng thái nào và đang chạy tới dòng code nào. Tình huống: API đặt hàng của ShopNow bị treo, CPU gần 0%. Bước đầu tiên là lấy thread dump của tiến trình đang chạy:
 
 ```bash
 jcmd <pid> Thread.print > threads.txt      # hoặc: jstack <pid>
@@ -378,11 +509,18 @@ Cách đọc:
 2. Tìm thread có dòng `- locked <0x00000007105a2b40>`: đó là `stats-flush-1`, đang **giữ** khoá đó.
 3. `stats-flush-1` ở trạng thái `RUNNABLE` nhưng thật ra đang chờ đọc socket (mục 3.2: chờ I/O vẫn được báo là `RUNNABLE`). Nó gọi dịch vụ metrics bên ngoài **trong khi giữ khoá**, và dịch vụ đó không trả lời.
 
-Nguyên nhân gốc: làm I/O bên trong khối `synchronized`. Cách sửa: trong khối khoá chỉ chép số liệu ra một bản riêng, nhả khoá, rồi mới gửi đi; đồng thời đặt read timeout cho client metrics. Lấy hai hoặc ba dump cách nhau vài giây để phân biệt thread **kẹt** (cùng vị trí ở mọi dump) với thread chỉ tình cờ đang chờ lúc lấy dump.
+**Nguyên nhân gốc:** code thực hiện I/O trong khi đang giữ khoá `synchronized`.
+
+**Cách sửa gồm hai phần:**
+
+1. Trong khối khoá chỉ chép số liệu ra một bản riêng. Nhả khoá xong mới gửi bản đó đi.
+2. Đặt read timeout cho client gửi metrics.
+
+**Mẹo khi chẩn đoán:** lấy hai, ba dump cách nhau vài giây. Thread **bị kẹt** sẽ ở cùng một chỗ trong mọi dump, còn thread chỉ tình cờ đang chờ lúc chụp thì sẽ khác đi.
 
 ### 4.8 Test code đa luồng: làm lộ race condition
 
-Test gọi `onOrderPlaced()` tuần tự 1.000 lần luôn qua, dù có race condition. Muốn làm lộ lỗi, phải cho nhiều thread **cùng bắt đầu** và lặp đủ nhiều:
+Một test gọi `onOrderPlaced()` lần lượt 1.000 lần trên một thread sẽ luôn qua, dù code có race condition. Muốn lỗi lộ ra, nhiều thread phải **cùng bắt đầu** và mỗi thread lặp đủ nhiều lần. Để các thread xuất phát cùng lúc, đoạn code dưới đây dùng `CountDownLatch`, hoạt động như một cái cổng: các thread đứng chờ cho tới khi `countDown()` mở cổng. (`awaitQuietly` là method phụ bạn tự viết, gọi `startGate.await()` và xử lý `InterruptedException`.)
 
 ```java
 @Test
@@ -407,7 +545,9 @@ void counterIsExactUnderContention() throws Exception {
 }
 ```
 
-Với phiên bản lỗi ở mục 4.2, test này thường hỏng với con số thiếu vài nghìn; với phiên bản `synchronized` hoặc `AtomicInteger` thì luôn qua. Test này **không chứng minh** code đúng (race condition có thể hiếm hơn mức test bắt được), nhưng là lưới an toàn rẻ. Muốn kiểm tra có hệ thống hơn, công cụ **jcstress** của OpenJDK chạy hàng triệu lần xen kẽ và liệt kê mọi kết quả quan sát được.
+Với phiên bản lỗi ở mục 4.2, test này thường thất bại vì số đếm bị thiếu. Với phiên bản dùng `synchronized` hoặc `AtomicInteger`, nó luôn qua.
+
+Cần hiểu đúng giới hạn: test qua **không chứng minh** code đúng, vì một race condition có thể hiếm tới mức test không bắt được. Nó là một lớp bảo vệ rẻ. Muốn kiểm tra kỹ hơn, dùng **jcstress** của OpenJDK, công cụ chạy rất nhiều lần các cách xen kẽ và liệt kê những kết quả quan sát được.
 
 ## 5. Bẫy thường gặp và sự cố
 
@@ -415,31 +555,36 @@ Các bẫy dưới đây đều không báo lỗi biên dịch.
 
 ### 5.1 Gọi `run()` thay vì `start()`
 
-- **Triệu chứng:** "chạy nền" nhưng request vẫn chờ.
-- **Nguyên nhân:** `run()` chỉ là lời gọi method thường trên thread hiện tại.
-- **Cách phát hiện:** thread dump hoặc log tên thread: việc nền chạy trên thread `http-nio-...`.
-- **Cách sửa:** gọi `start()`, hoặc tốt hơn là `executor.submit(task)`.
+- **Triệu chứng:** việc tưởng "chạy nền" nhưng request vẫn phải chờ nó.
+- **Nguyên nhân:** `run()` chỉ là một lời gọi method bình thường trên thread hiện tại.
+- **Cách phát hiện:** in tên thread trong log, hoặc xem thread dump: việc nền đang chạy trên thread `http-nio-...` của request.
+- **Cách sửa:** gọi `start()`; tốt hơn nữa là giao cho một thread pool bằng `executor.execute(task)` và xử lý lỗi ngay trong task.
 
 ### 5.2 `wait()` trong `if`
 
-- **Triệu chứng:** thỉnh thoảng `take()` trả `null` hoặc `NoSuchElementException`.
-- **Nguyên nhân:** thread thức dậy (spurious wakeup hoặc thread khác lấy mất phần tử) mà không kiểm tra lại điều kiện.
-- **Cách sửa:** luôn `while (!condition) wait();`.
+- **Triệu chứng:** thỉnh thoảng `take()` trả về `null` hoặc ném `NoSuchElementException`.
+- **Nguyên nhân:** thread thức dậy rồi đi tiếp mà không kiểm tra lại điều kiện, trong khi có thể nó tự thức dậy (spurious wakeup), hoặc thread khác đã lấy mất phần tử.
+- **Cách phát hiện:** tìm trong code các chỗ gọi `wait()` mà không nằm trong vòng `while`.
+- **Cách sửa:** luôn viết `while (!condition) wait();`.
 
 ### 5.3 Nuốt `InterruptedException`
 
-- **Triệu chứng:** service không tắt được, thread pool không shutdown.
-- **Nguyên nhân:** `catch (InterruptedException e) {}` xoá tín hiệu dừng.
-- **Cách sửa:** hoặc ném tiếp, hoặc gọi `Thread.currentThread().interrupt()` rồi thoát.
+- **Triệu chứng:** service không tắt được, thread pool không shutdown xong.
+- **Nguyên nhân:** khối `catch (InterruptedException e) {}` làm mất lời yêu cầu dừng.
+- **Cách phát hiện:** khi service treo lúc tắt, lấy thread dump để xem thread nào còn chạy; tìm trong code các khối `catch` rỗng.
+- **Cách sửa:** ném tiếp exception, hoặc gọi `Thread.currentThread().interrupt()` rồi thoát khỏi công việc.
 
 ### 5.4 Tạo thread không giới hạn
 
-- **Triệu chứng:** `OutOfMemoryError: unable to create native thread` khi tải tăng.
-- **Nguyên nhân:** `new Thread()` cho mỗi request; mỗi platform thread tốn bộ nhớ stack (mặc định tới 1 MB) và một thread hệ điều hành.
-- **Cách sửa:** thread pool có giới hạn, hoặc virtual thread (Java 21) kèm giới hạn tải.
+- **Triệu chứng:** gặp `OutOfMemoryError: unable to create native thread` khi lượng truy cập tăng.
+- **Nguyên nhân:** mỗi request lại `new Thread()`. Mỗi platform thread chiếm một thread của hệ điều hành và một vùng stack (mặc định thường tới 1 MB).
+- **Cách phát hiện:** theo dõi số thread đang sống của JVM (metric hoặc thread dump); số này tăng theo lượng truy cập mà không có trần.
+- **Cách sửa:** dùng thread pool có giới hạn; hoặc virtual thread (Java 21), kèm cơ chế giới hạn tải tới các hệ thống phía sau.
 
 :::pitfall Daemon thread làm mất việc
-JVM thoát mà không chờ daemon thread. Đặt `setDaemon(true)` cho thread ghi dữ liệu (ghi file, gửi event) nghĩa là việc đang dở có thể bị cắt ngang khi ứng dụng tắt. Chỉ dùng daemon cho việc có thể bỏ dở an toàn.
+JVM thoát mà không chờ daemon thread. Nếu gọi `setDaemon(true)` cho một thread đang ghi dữ liệu (ghi file, gửi sự kiện), việc đang làm dở có thể bị cắt ngang khi ứng dụng tắt.
+
+Chỉ dùng daemon thread cho những việc bỏ dở cũng không gây hại.
 :::
 
 ## 6. Trade-off, so sánh và khi nào không dùng
@@ -455,18 +600,35 @@ JVM thoát mà không chờ daemon thread. Đặt `setDaemon(true)` cho thread g
 | Bảo vệ nhiều biến cùng lúc | `synchronized` / `ReentrantLock` | Nhiều biến atomic riêng lẻ |
 | Dừng việc dài | `interrupt()` + kiểm tra cờ | `Thread.stop()`, biến boolean không `volatile` |
 
-**`sleep` để chờ hay chặn (block) để chờ:** vòng lặp `while (!done) Thread.sleep(100);` vừa tốn CPU vừa chậm phản ứng tới 100 ms. Các cơ chế chặn (`join`, `take`, `await`) đánh thức thread đúng lúc có việc.
+**Một câu hỏi hay gặp: chờ bằng cách nào?** Cách kém là kiểm tra lặp đi lặp lại, ví dụ `while (!done) Thread.sleep(100);`. Cách này có hai nhược điểm: thread cứ thức dậy vô ích, và có thể phản ứng chậm tới 100 ms sau khi việc đã xong.
+
+Cách tốt là dùng cơ chế chờ được đánh thức đúng lúc, như `join`, `take` hoặc `await`. Thread ngủ cho tới khi sự kiện nó chờ thật sự xảy ra.
 
 ## 7. Góc phỏng vấn
 
 Câu Junior hỏi cách tạo thread và vòng đời; câu Middle hỏi phân biệt `sleep`/`wait` và cách dừng thread.
 
 :::interview "start() khác run() thế nào? Thread có những trạng thái nào?"
-`start()` yêu cầu JVM tạo thread hệ điều hành mới rồi gọi `run()` trên thread đó, thread gọi đi tiếp ngay; gọi `run()` trực tiếp chỉ là lời gọi method trên thread hiện tại. Sáu trạng thái: NEW, RUNNABLE, BLOCKED (chờ monitor), WAITING (chờ vô hạn), TIMED_WAITING (chờ có hạn), TERMINATED. Điểm cộng: liên hệ với cách đọc thread dump, nói thread chờ I/O vẫn hiện `RUNNABLE`.
+**`start()` và `run()`:**
+
+- `start()` yêu cầu JVM tạo thread mới, rồi `run()` chạy trên thread đó. Thread gọi `start()` đi tiếp ngay.
+- Gọi `run()` trực tiếp chỉ là gọi method trên thread hiện tại.
+
+**Sáu trạng thái:** `NEW`, `RUNNABLE`, `BLOCKED` (chờ monitor), `WAITING` (chờ không giới hạn), `TIMED_WAITING` (chờ có giới hạn), `TERMINATED`.
+
+**Điểm cộng:** liên hệ với việc đọc thread dump, và nhắc rằng thread đang chờ I/O vẫn hiện là `RUNNABLE`.
 :::
 
 :::interview "sleep(), wait(), join() khác nhau thế nào? Dừng thread đúng cách ra sao?"
-`sleep` tạm dừng, không nhả monitor; `wait` phải gọi trong `synchronized`, nhả monitor, chờ `notify`, luôn đặt trong `while`; `join` chờ thread khác kết thúc. Dừng thread bằng `interrupt()`: cơ chế hợp tác, method blocking ném `InterruptedException` và xoá cờ; code phải kiểm tra cờ và khôi phục cờ khi bắt exception. Bị trừ điểm: đề xuất `Thread.stop()` hoặc nuốt `InterruptedException`.
+**Ba method chờ:**
+
+- `sleep`: tạm ngừng, **không** nhả monitor.
+- `wait`: phải gọi trong `synchronized`, **có** nhả monitor, chờ `notify`, luôn đặt trong `while`.
+- `join`: chờ thread khác kết thúc.
+
+**Dừng thread:** dùng `interrupt()`, một cơ chế hợp tác. Method đang chờ ném `InterruptedException` và xoá cờ. Vì vậy code phải kiểm tra cờ, và bật lại cờ khi bắt exception.
+
+**Câu trả lời bị trừ điểm:** đề xuất dùng `Thread.stop()`, hoặc nuốt `InterruptedException`.
 :::
 
 ## Key takeaways
