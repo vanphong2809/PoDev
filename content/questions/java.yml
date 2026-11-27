@@ -1006,11 +1006,11 @@ questions:
     estimatedSeconds: 300
     article: art-jvm-production-diagnostics
     short: |
-      Giảm ảnh hưởng (scale thêm, rút pod khỏi traffic) nhưng **không restart ngay**. Dùng `top -H` tìm thread tốn CPU, đổi id sang hệ 16 và tìm `nid` tương ứng trong 2–3 thread dump cách nhau vài giây. Nếu là thread GC thì chuyển sang hướng bộ nhớ. Xác nhận bằng async-profiler hoặc JFR để có flame graph, tìm hàm chiếm nhiều thời gian nhất, rồi sửa nguyên nhân gốc và thêm test, metric.
+      Giảm ảnh hưởng (scale thêm, rút pod khỏi traffic) nhưng **không restart ngay**. Dùng `top -H` tìm thread tốn CPU rồi tìm `nid` tương ứng trong 2–3 thread dump cách nhau vài giây (JDK 17 in `nid` ở hệ 16, JDK 21 in số thập phân). Nếu là thread GC thì chuyển sang hướng bộ nhớ. Xác nhận bằng async-profiler hoặc JFR để có flame graph, tìm hàm chiếm nhiều thời gian nhất, rồi sửa nguyên nhân gốc và thêm test, metric.
     detail: |
       **Bước 1: khoanh vùng.** Một pod hay mọi pod? Ngay sau deploy thì rollback trước. Trace có cho thấy thời gian nằm trong service không?
 
-      **Bước 2: thread nóng.** `top -H -p <pid>` liệt kê thread theo CPU; `printf '%x'` đổi id; `jcmd <pid> Thread.print` và tìm `nid=0x...`. Lấy 2–3 dump cách nhau 5 giây: thread vẫn `RUNNABLE` ở cùng vùng code là nghi phạm. Thread tên `GC Thread#`, `G1 Conc`, `ZWorker` nghĩa là GC chạy liên tục do heap gần đầy.
+      **Bước 2: thread nóng.** `top -H -p <pid>` liệt kê thread theo CPU; `jcmd <pid> Thread.print` rồi tìm theo `nid`. JDK 21 in `nid` dạng thập phân, trùng với id trong `top`; JDK 17 in dạng hệ 16 (`nid=0x...`) nên phải đổi trước bằng `printf '%x'`. Lấy 2–3 dump cách nhau 5 giây: thread vẫn `RUNNABLE` ở cùng vùng code là nghi phạm. Thread tên `GC Thread#`, `G1 Conc`, `ZWorker` nghĩa là GC chạy liên tục do heap gần đầy.
 
       **Bước 3: profiler.** `asprof -d 30 -e cpu -f cpu.html <pid>` (async-profiler, không bị safepoint bias) hoặc `jcmd <pid> JFR.start settings=profile duration=60s filename=cpu.jfr`. Đọc flame graph: đỉnh rộng nhất là nơi tiêu CPU.
 
@@ -1026,9 +1026,10 @@ questions:
       language: bash
       text: |
         top -H -b -n 1 -p <pid> | head -20
-        printf '%x\n' 48213                    # -> bc55
         jcmd <pid> Thread.print > dump1.txt    # lặp lại 2-3 lần cách nhau 5 s
-        grep -A 30 'nid=0xbc55' dump1.txt
+        grep -A 30 'nid=48213 ' dump1.txt      # JDK 21: nid là số thập phân
+        printf '%x\n' 48213                    # JDK 17: đổi sang hệ 16 -> bc55
+        grep -A 30 'nid=0xbc55 ' dump1.txt     # rồi tìm dạng nid=0x...
         asprof -d 30 -e cpu -f /tmp/cpu.html <pid>
     followups:
       - "Safepoint bias của profiler là gì?"
