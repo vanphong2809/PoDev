@@ -6,44 +6,55 @@ summary: "Inversion of Control và Dependency Injection giải quyết vấn đ�
 topic: spring
 subtopic: "IoC/DI"
 level: basic
-readTimeMin: 20
+readTimeMin: 25
 tags: [spring, ioc, dependency-injection, bean, applicationcontext, constructor-injection]
-updatedAt: 2026-11-12
+updatedAt: 2026-11-27
 relatedQuestions: [q-spring-01, q-spring-02, q-spring-03]
 relatedArticles: [spring-bean-scope-lifecycle, spring-boot-basics, spring-application-context-internals]
 ---
 
-Mọi ứng dụng Spring đều bắt đầu từ một ý tưởng: object **không tự tạo** những thứ nó cần, mà được **đưa vào** từ bên ngoài. Ý tưởng này (Inversion of Control, Dependency Injection) là lý do code Spring dễ test, dễ thay thế, và là nền cho mọi tính năng phía sau như `@Transactional`, AOP hay auto-configuration. Câu "IoC và DI là gì" gần như luôn mở đầu phần Spring của buổi phỏng vấn.
+Mọi ứng dụng Spring đều xây trên một ý tưởng: object **không tự tạo** những thứ nó cần, mà được **đưa vào** từ bên ngoài. Ý tưởng này có tên là Inversion of Control (IoC) và Dependency Injection (DI).
+
+Nhờ nó, code Spring dễ test và dễ thay thế. Nó cũng là nền cho mọi tính năng phía sau như `@Transactional`, AOP hay auto-configuration. Vì vậy câu hỏi "IoC và DI là gì" gần như luôn mở đầu phần Spring của buổi phỏng vấn.
 
 ## 1. Tổng quan: IoC và Dependency Injection là gì và tại sao cần
 
-Mục này trả lời: khi object tự tạo phụ thuộc của nó thì có vấn đề gì, và Spring giải quyết bằng cách nào.
+Mục này trả lời hai câu hỏi: khi object tự tạo phụ thuộc của nó thì có vấn đề gì, và Spring giải quyết vấn đề đó bằng cách nào.
 
 ### 1.1 Vấn đề cần giải quyết
 
-Phiên bản đầu của order service ở **ShopNow** viết theo kiểu mỗi class tự tạo thứ nó cần:
+Phiên bản đầu của order service ở **ShopNow** được viết theo kiểu mỗi class tự `new` thứ nó cần:
 
 ```text
 OrderService  --new-->  PaymentClient  --new-->  HttpClient (timeout cứng 5 s)
               --new-->  OrderRepository --new--> DataSource (URL database cứng trong code)
 ```
 
-Hệ quả:
+Cách viết này gây ra bốn vấn đề:
 
-- **Không test được** `OrderService` mà không gọi cổng thanh toán thật và database thật.
-- Đổi cổng thanh toán (từ ngân hàng A sang B) phải **sửa code** `OrderService`.
-- Mười service cùng cần `DataSource` thì có **mười connection pool**, database bị mở quá nhiều kết nối.
-- Cấu hình (URL, timeout) nằm rải rác trong code, mỗi môi trường phải build lại.
+- **Không test được riêng `OrderService`.** Muốn chạy thử nó, bạn buộc phải gọi cổng thanh toán thật và database thật, vì chính nó tự tạo các object đó.
+- **Đổi cài đặt phải sửa code.** Chuyển cổng thanh toán từ ngân hàng A sang ngân hàng B nghĩa là mở `OrderService` ra sửa, dù logic đặt hàng không đổi gì.
+- **Không dùng chung được tài nguyên.** Mười service cùng cần `DataSource` thì mỗi service tự tạo một cái, thành mười connection pool. Database bị mở quá nhiều kết nối.
+- **Cấu hình nằm rải rác trong code.** URL và timeout viết cứng trong class, nên mỗi môi trường (dev, staging, production) phải build lại.
 
 ### 1.2 IoC và Dependency Injection là gì
 
-**Dependency** (phụ thuộc) là object mà một class cần để làm việc: `OrderService` cần `PaymentClient` và `OrderRepository`.
+**Dependency** (phụ thuộc) là object mà một class cần để làm việc. Ví dụ: `OrderService` cần `PaymentClient` để thu tiền và `OrderRepository` để lưu đơn.
 
-**Inversion of Control** (IoC, đảo ngược điều khiển) là nguyên tắc: class **không tự quyết định và tạo** phụ thuộc của mình; một thành phần bên ngoài làm việc đó. **Dependency Injection** (DI) là cách thực hiện IoC phổ biến nhất: phụ thuộc được **truyền vào** class qua constructor (hoặc setter, field).
+**Inversion of Control** (IoC, đảo ngược điều khiển) là một nguyên tắc: class **không tự quyết định và tự tạo** phụ thuộc của mình. Việc đó được giao cho một thành phần bên ngoài. "Đảo ngược" ở đây nghĩa là quyền điều khiển việc tạo object chuyển từ class sang bên ngoài.
 
-Trong Spring, thành phần bên ngoài đó là **IoC container** (`ApplicationContext`). Container đọc cấu hình, tạo các object (gọi là **bean**), nối chúng với nhau và quản lý vòng đời của chúng.
+**Dependency Injection** (DI) là cách thực hiện IoC phổ biến nhất. Phụ thuộc được **truyền vào** class, thường qua constructor, đôi khi qua setter hoặc field.
 
-Hình dung một nhà hàng. Đầu bếp không tự đi chợ, tự mua dao, tự lắp bếp; quản lý nhà hàng chuẩn bị sẵn và **đưa tới** đúng nguyên liệu, dụng cụ đầu bếp cần. Muốn đổi nhà cung cấp rau, chỉ quản lý phải biết, đầu bếp không đổi cách nấu. Phép so sánh dừng ở chỗ: container của Spring còn tự quyết định **thứ tự** chuẩn bị (bean nào tạo trước) dựa trên ai cần ai.
+Trong Spring, "thành phần bên ngoài" đó là **IoC container**, cụ thể là `ApplicationContext`. Container làm bốn việc:
+
+1. Đọc cấu hình để biết cần tạo những object nào.
+2. Tạo các object đó. Object do container tạo và quản lý được gọi là **bean**.
+3. Nối các bean với nhau: đưa bean này vào bean kia.
+4. Quản lý vòng đời của chúng, từ lúc tạo tới lúc huỷ.
+
+**Một hình ảnh để dễ nhớ:** hãy nghĩ tới một nhà hàng. Đầu bếp không tự đi chợ, không tự mua dao, không tự lắp bếp. Quản lý nhà hàng chuẩn bị sẵn và **đưa tới** đúng nguyên liệu, dụng cụ mà đầu bếp cần. Muốn đổi nhà cung cấp rau, chỉ quản lý phải biết; đầu bếp vẫn nấu như cũ.
+
+Phép so sánh này còn thiếu một điểm. Container của Spring không chỉ đưa đồ tới; nó còn tự quyết định **thứ tự** chuẩn bị (bean nào tạo trước) dựa trên việc bean nào cần bean nào.
 
 ```text
          ApplicationContext (IoC container)
@@ -59,143 +70,189 @@ Hình dung một nhà hàng. Đầu bếp không tự đi chợ, tự mua dao, t
      container tạo bean và "tiêm" vào nơi cần
 ```
 
+Mũi tên `^` đọc là "được đưa vào": `DataSource` được đưa vào `OrderRepository`, `OrderRepository` được đưa vào `OrderService`, và cứ thế.
+
 ### 1.3 Dùng để làm gì
 
-- **Test dễ**: truyền `PaymentClient` giả vào `OrderService` trong unit test.
-- **Thay cài đặt không sửa code**: đổi cổng thanh toán bằng cấu hình hoặc bean khác.
-- **Dùng chung tài nguyên**: một `DataSource`, một connection pool cho cả ứng dụng.
-- **Cấu hình theo môi trường**: URL, timeout đọc từ `application.yml`, không nằm trong code.
-- **Nền cho tính năng khác**: vì container tạo object, nó có thể bọc object bằng proxy để thêm transaction, cache, bảo mật.
+- **Test dễ:** trong unit test, truyền một `PaymentClient` giả vào `OrderService` thay cho cổng thanh toán thật.
+- **Thay cài đặt mà không sửa code:** đổi cổng thanh toán chỉ bằng cấu hình hoặc bằng một bean khác.
+- **Dùng chung tài nguyên:** cả ứng dụng dùng một `DataSource` và một connection pool.
+- **Cấu hình theo môi trường:** URL, timeout được đọc từ `application.yml`, không nằm trong code.
+- **Làm nền cho tính năng khác:** vì chính container tạo object, nó có thể bọc object bằng **proxy** (object đứng thay) để thêm transaction, cache, bảo mật.
 
 ### 1.4 Vì sao chọn DI của Spring (và khi nào không cần)
 
 | Cách lấy phụ thuộc | Ưu điểm | Nhược điểm |
 |---|---|---|
 | Tự `new` trong class | Đơn giản | Ràng buộc cứng, không test được, không dùng chung |
-| Singleton tĩnh (`PaymentClient.getInstance()`) | Dùng chung | Phụ thuộc ẩn, khó thay khi test |
+| Singleton tĩnh (`PaymentClient.getInstance()`) | Dùng chung được | Phụ thuộc bị ẩn, khó thay khi test |
 | Service locator (hỏi một registry) | Linh hoạt | Phụ thuộc ẩn trong thân method |
-| **DI qua constructor (Spring)** | Phụ thuộc rõ ràng, test dễ, container quản lý vòng đời | Cần hiểu container, lỗi cấu hình lộ ra lúc khởi động |
+| **DI qua constructor (Spring)** | Phụ thuộc rõ ràng, test dễ, container lo vòng đời | Phải hiểu container; lỗi cấu hình lộ ra lúc khởi động |
 
 **Khi nào không cần container:**
 
-- Thư viện nhỏ hoặc công cụ dòng lệnh vài class: truyền phụ thuộc bằng tay qua constructor là đủ (DI không bắt buộc phải có framework).
-- Object chỉ chứa dữ liệu (DTO, entity, value object): không phải bean, cứ `new` bình thường.
+- **Thư viện nhỏ hoặc công cụ dòng lệnh vài class.** Bạn tự truyền phụ thuộc qua constructor là đủ. DI là một cách viết code, không bắt buộc phải có framework.
+- **Object chỉ chứa dữ liệu** như DTO, entity, value object. Chúng không phải bean; cứ `new` bình thường.
 
 ### 1.5 Bài viết này đi qua những gì
 
-**Nên đọc trước:** [OOP trong Java](java-oop-fundamentals) (interface, composition).
+**Nên đọc trước:** [OOP trong Java](java-oop-fundamentals), phần interface và composition.
 
-- **Mục 2**: thuật ngữ (bean, container, component scan, `@Configuration`...).
-- **Mục 3**: container khởi động, tìm bean và nối chúng như thế nào.
-- **Mục 4**: viết lại order service bằng constructor injection; `@Component` và `@Bean`; hai bean cùng kiểu.
-- **Mục 5–6**: các lỗi khởi động hay gặp; chọn kiểu injection.
-- **Mục 7**: cách trả lời phỏng vấn.
+- **Mục 2:** thuật ngữ (bean, container, component scan, `@Configuration`...).
+- **Mục 3:** container khởi động, tìm bean và nối chúng như thế nào.
+- **Mục 4:** viết lại order service bằng constructor injection; dùng `@Component` và `@Bean`; xử lý khi có hai bean cùng kiểu.
+- **Mục 5–6:** các lỗi khởi động hay gặp; cách chọn kiểu injection.
+- **Mục 7:** cách trả lời phỏng vấn.
 
-Đọc xong, bạn giải thích được IoC/DI bằng ví dụ thật, khai báo bean đúng cách, và đọc được lỗi khởi động "No qualifying bean".
+Đọc xong, bạn giải thích được IoC/DI bằng ví dụ thật, khai báo bean đúng cách, và đọc hiểu được lỗi khởi động "No qualifying bean".
 
 ## 2. Khái niệm nền và thuật ngữ
 
-Bảng dưới định nghĩa các khái niệm dùng trong toàn bộ nhóm bài Spring.
+Bảng dưới định nghĩa các khái niệm dùng trong toàn bộ nhóm bài Spring. Bạn chưa cần nhớ hết ngay; mục 3 sẽ gặp lại từng khái niệm trong ngữ cảnh cụ thể.
 
 | Thuật ngữ | Giải thích | Ví dụ trong ShopNow |
 |---|---|---|
 | **Bean** | Object do Spring container tạo và quản lý | `OrderService`, `DataSource` |
 | **IoC container / `ApplicationContext`** | Thành phần tạo, nối và quản lý bean | Context của order service |
-| **Bean definition** | "Công thức" mô tả cách tạo một bean (class, scope, phụ thuộc) | Đọc từ `@Component` hoặc `@Bean` |
-| **Component scan** | Quét package tìm class có `@Component` (và các biến thể) | Quét `com.shopnow.order` |
-| **Stereotype annotation** | `@Component` và các biến thể nói rõ vai trò: `@Service`, `@Repository`, `@Controller` | `@Service class OrderService` |
-| **`@Configuration` / `@Bean`** | Class cấu hình và method tạo bean thủ công | `@Bean HttpClient paymentHttpClient()` |
-| **Constructor injection** | Phụ thuộc truyền qua constructor | `OrderService(PaymentClient c, ...)` |
-| **Field injection** | `@Autowired` trực tiếp lên field | `@Autowired PaymentClient client;` |
+| **Bean definition** | "Công thức" mô tả cách tạo một bean: class nào, scope gì, cần phụ thuộc nào | Đọc từ `@Component` hoặc `@Bean` |
+| **Component scan** | Quét package để tìm class có `@Component` và các biến thể | Quét `com.shopnow.order` |
+| **Stereotype annotation** | Các biến thể của `@Component` nói rõ vai trò: `@Service`, `@Repository`, `@Controller` | `@Service class OrderService` |
+| **`@Configuration` / `@Bean`** | Class cấu hình, và method tự viết code tạo bean | `@Bean HttpClient paymentHttpClient()` |
+| **Constructor injection** | Phụ thuộc được truyền qua constructor | `OrderService(PaymentClient c, ...)` |
+| **Field injection** | Đặt `@Autowired` trực tiếp lên field | `@Autowired PaymentClient client;` |
 | **`@Primary` / `@Qualifier`** | Chọn bean khi có nhiều bean cùng kiểu | `@Qualifier("vnpay")` |
 
-**Mô hình tư duy:** viết class như thể **không có Spring**: mọi thứ class cần đều nằm trong tham số constructor. Spring chỉ là "người gọi constructor hộ bạn", với đúng các object đã được tạo trước đó. Nếu class của bạn test được bằng cách tự `new` với vài object giả, bạn đang dùng DI đúng.
+**Mô hình tư duy:** hãy viết class như thể **không có Spring**. Mọi thứ class cần đều nằm trong tham số constructor.
+
+Khi đó, Spring chỉ là "người gọi constructor hộ bạn", với đúng các object đã được tạo trước đó. Phép thử đơn giản: nếu bạn test được class bằng cách tự `new` nó với vài object giả, bạn đang dùng DI đúng.
 
 ## 3. Cơ chế hoạt động
 
-Mục này đi theo những gì xảy ra khi order service khởi động, từ lúc chưa có bean nào tới lúc mọi bean đã được nối xong.
+Mục này đi theo những gì xảy ra khi order service khởi động: từ lúc chưa có bean nào, tới lúc mọi bean đã được tạo và nối xong.
 
 ### 3.1 Container khởi động
 
-1. **Đọc định nghĩa bean**: container quét các package được chỉ định, tìm class có `@Component` (hoặc `@Service`, `@Repository`, `@Controller`, `@Configuration`), đồng thời đọc các method `@Bean` trong class `@Configuration`. Mỗi thứ tìm được thành một **bean definition**: chưa có object nào được tạo.
-2. **Xây đồ thị phụ thuộc**: với mỗi bean, container xem constructor cần những kiểu nào.
-3. **Tạo bean theo thứ tự phụ thuộc**: `DataSource` trước, rồi `OrderRepository` (cần `DataSource`), rồi `OrderService`... Bean **singleton** (mặc định) được tạo ngay lúc khởi động.
-4. **Tiêm phụ thuộc**: gọi constructor với các bean đã tạo.
-5. **Hậu xử lý**: chạy các bước khởi tạo, và bọc bean bằng **proxy** nếu cần (transaction, AOP). Bài vòng đời bean và bài AOP đi sâu bước này.
-6. Context sẵn sàng; ứng dụng bắt đầu nhận request.
+Nhìn từ ngoài vào, quá trình khởi động gồm sáu bước:
 
-Vì mọi thứ được nối lúc khởi động, lỗi cấu hình (thiếu bean, hai bean cùng kiểu) làm ứng dụng **không khởi động được**, thay vì lỗi lúc đang phục vụ người dùng. Đây là một ưu điểm.
+1. **Đọc định nghĩa bean.** Container quét các package được chỉ định để tìm class có `@Component` (hoặc `@Service`, `@Repository`, `@Controller`, `@Configuration`). Nó cũng đọc các method `@Bean` trong class `@Configuration`. Mỗi thứ tìm được thành một **bean definition**. Ở bước này **chưa có object nào được tạo**.
+2. **Xây đồ thị phụ thuộc.** Với mỗi bean, container xem constructor cần những kiểu nào, từ đó biết bean nào cần bean nào.
+3. **Tạo bean theo thứ tự phụ thuộc.** `DataSource` được tạo trước, rồi tới `OrderRepository` (cần `DataSource`), rồi `OrderService`... Bean có scope **singleton** (mặc định) được tạo ngay lúc khởi động.
+4. **Tiêm phụ thuộc.** Container gọi constructor và truyền vào các bean đã tạo ở bước trước.
+5. **Hậu xử lý.** Container chạy các bước khởi tạo, và bọc bean bằng **proxy** nếu cần (cho transaction, AOP). Bài vòng đời bean và bài AOP đi sâu vào bước này.
+6. **Context sẵn sàng.** Ứng dụng bắt đầu nhận request.
 
-Nhìn gần hơn vào bước 1 và 5, container thực hiện chúng qua các "điểm mở rộng" mà chính Spring và Spring Boot dùng để cắm tính năng vào (rút gọn):
+Vì mọi thứ được nối ngay lúc khởi động, lỗi cấu hình (thiếu bean, hai bean cùng kiểu) làm ứng dụng **không khởi động được**. Nghe có vẻ phiền, nhưng đây là ưu điểm: lỗi lộ ra khi deploy, chứ không phải lúc đang phục vụ khách hàng.
 
-1. **Đọc định nghĩa bean** do một bộ xử lý đặc biệt (`ConfigurationClassPostProcessor`) làm: nó phân tích các class `@Configuration`, đi theo `@ComponentScan`, `@Import`, `@Bean`. Việc quét package đọc thông tin annotation thẳng từ file `.class` mà **không nạp class** vào JVM, nên quét hàng nghìn class vẫn nhanh.
-2. **Bean definition** chứa: class hoặc method tạo bean, scope, có lazy không, phụ thuộc tường minh (`@DependsOn`), giá trị tham số constructor. Đây là "bản thiết kế"; có thể bị sửa trước khi bất kỳ bean nào được tạo.
-3. **BeanFactoryPostProcessor** được chạy để sửa các bản thiết kế, ví dụ thay chuỗi `${payment.base-url}` bằng giá trị thật từ cấu hình.
-4. **BeanPostProcessor** được đăng ký trước, rồi mới tạo các bean thường; mỗi bean thường sau khi tạo đi qua mọi BeanPostProcessor. `@Autowired` trên field, `@PostConstruct`, `@Transactional`, `@Async` đều được thực hiện bởi các BeanPostProcessor có sẵn.
+### 3.2 Bên trong bước đọc cấu hình và hậu xử lý
 
-Hệ quả thực tế: hầu hết "phép màu" của Spring không nằm trong container lõi mà trong các post-processor được đăng ký thêm. Khi một annotation "không có tác dụng", câu hỏi đầu tiên là: post-processor xử lý annotation đó có được đăng ký không (ví dụ `@Async` cần `@EnableAsync`)?
+Bước 1 và bước 5 ở trên không do container lõi tự làm. Chúng được thực hiện qua các **điểm mở rộng** (extension point): những chỗ cho phép cắm thêm code vào quá trình khởi động. Chính Spring và Spring Boot dùng các điểm này để thêm tính năng. Rút gọn, có bốn ý cần biết.
 
-### 3.2 Container chọn bean nào để tiêm
+**Ai đọc định nghĩa bean.** Một bộ xử lý đặc biệt tên là `ConfigurationClassPostProcessor` phân tích các class `@Configuration`, rồi đi theo các chỉ dẫn `@ComponentScan`, `@Import`, `@Bean`.
 
-Khi constructor của `OrderService` cần một `PaymentClient`, container tìm theo thứ tự:
+Khi quét package, nó đọc thông tin annotation thẳng từ file `.class` mà **không nạp class** vào JVM. Nhờ vậy quét hàng nghìn class vẫn nhanh.
 
-1. Tìm mọi bean có kiểu **gán được** cho `PaymentClient` (kể cả class cài đặt interface đó).
-2. Đúng một bean: dùng bean đó.
-3. Không có bean nào: lỗi `NoSuchBeanDefinitionException` ("No qualifying bean of type...").
-4. Nhiều bean: nếu tham số có `@Qualifier("tên")` thì chọn theo tên; nếu một bean có `@Primary` thì chọn bean đó; nếu tên tham số trùng tên bean thì chọn theo tên; còn lại lỗi `NoUniqueBeanDefinitionException`.
+**Bean definition chứa gì.** Nó ghi: class hoặc method dùng để tạo bean, scope, có tạo lười (lazy) không, các phụ thuộc khai báo tường minh (`@DependsOn`), và giá trị tham số constructor. Đây là "bản thiết kế", và nó **vẫn sửa được** trước khi bất kỳ bean nào được tạo.
 
-Nếu tham số có kiểu `List<PaymentClient>` hoặc `Map<String, PaymentClient>`, container tiêm **tất cả** bean phù hợp: đây là cách viết mẫu Strategy rất gọn trong Spring.
+**BeanFactoryPostProcessor sửa bản thiết kế.** Đây là loại post-processor chạy trên bean definition, trước khi có bean. Ví dụ, nó thay chuỗi `${payment.base-url}` bằng giá trị thật lấy từ cấu hình.
 
-Các trường hợp đặc biệt của việc chọn bean:
+**BeanPostProcessor xử lý từng bean đã tạo.** Các BeanPostProcessor được đăng ký trước, sau đó container mới tạo các bean thường. Mỗi bean thường, ngay sau khi được tạo, đi qua lần lượt mọi BeanPostProcessor.
 
-- **Thứ tự trong `List`** theo `@Order` hoặc interface `Ordered` trên bean (số nhỏ đứng trước); không khai báo thì thứ tự không được đảm bảo. Chuỗi bộ lọc hay chuỗi kiểm tra đơn hàng phải khai báo thứ tự rõ ràng.
-- **Kiểu generic tham gia việc chọn** (`Repository<Order>` khác `Repository<Customer>`), vì Spring đọc thông tin generic trong khai báo class (bài Generics).
-- **Phụ thuộc tuỳ chọn**: `Optional<FraudClient>` nhận rỗng khi không có bean; `ObjectProvider<FraudClient>` cho phép lấy bean **lúc cần** (lười), kiểm tra có hay không, hoặc lấy bean mới mỗi lần với bean prototype (mục 4.5).
-- **Vòng phụ thuộc**: `OrderService` cần `PaymentService`, `PaymentService` lại cần `OrderService`. Với constructor injection, container không thể tạo bên nào trước, khởi động thất bại với `BeanCurrentlyInCreationException`. Từ Spring Boot 2.6, vòng phụ thuộc bị **cấm mặc định** kể cả với field injection (`spring.main.allow-circular-references=false`). Lỗi này là tín hiệu thiết kế: tách phần dùng chung ra bean thứ ba, hoặc đảo chiều phụ thuộc bằng sự kiện.
+`@Autowired` trên field, `@PostConstruct`, `@Transactional`, `@Async` đều được thực hiện bởi các BeanPostProcessor có sẵn.
 
-### 3.3 `@Component` và `@Bean`
+**Hệ quả thực tế:** phần lớn "phép màu" của Spring không nằm trong container lõi, mà nằm trong các post-processor được đăng ký thêm. Vì vậy khi một annotation "không có tác dụng", câu hỏi đầu tiên nên là: post-processor xử lý annotation đó đã được đăng ký chưa? Ví dụ, `@Async` chỉ chạy khi có `@EnableAsync`.
+
+### 3.3 Container chọn bean nào để tiêm
+
+Giả sử constructor của `OrderService` cần một `PaymentClient`. Container tìm bean theo các bước:
+
+1. Tìm mọi bean có kiểu **gán được** cho `PaymentClient`, kể cả các class cài đặt interface đó.
+2. Nếu có **đúng một** bean: dùng bean đó.
+3. Nếu **không có** bean nào: báo lỗi `NoSuchBeanDefinitionException` ("No qualifying bean of type...").
+4. Nếu có **nhiều** bean, container thử lần lượt:
+   - tham số có `@Qualifier("tên")` thì chọn theo tên đó;
+   - nếu không, một bean có `@Primary` thì chọn bean đó;
+   - nếu không, tên tham số trùng tên một bean thì chọn bean đó;
+   - nếu vẫn không chọn được: báo lỗi `NoUniqueBeanDefinitionException`.
+
+Có một trường hợp đặc biệt rất hữu ích. Nếu tham số có kiểu `List<PaymentClient>` hoặc `Map<String, PaymentClient>`, container tiêm **tất cả** bean phù hợp thay vì chọn một. Đây là cách viết mẫu Strategy rất gọn trong Spring (ví dụ ở mục 4.3).
+
+Ngoài ra còn bốn tình huống bạn sẽ gặp khi làm thật.
+
+**Thứ tự phần tử trong `List`.** Thứ tự được quyết định bởi `@Order` hoặc interface `Ordered` trên bean; số nhỏ đứng trước. Nếu không khai báo, thứ tự **không được đảm bảo**. Vì vậy các chuỗi xử lý có thứ tự, như chuỗi bộ lọc hay chuỗi kiểm tra đơn hàng, phải khai báo thứ tự rõ ràng.
+
+**Kiểu generic cũng được dùng để chọn bean.** `Repository<Order>` và `Repository<Customer>` được coi là hai kiểu khác nhau. Spring làm được điều này vì nó đọc thông tin generic ghi trong khai báo class (xem bài Generics).
+
+**Phụ thuộc tuỳ chọn.** Có hai cách khai báo một phụ thuộc "có thì dùng, không có cũng được":
+
+- `Optional<FraudClient>`: nhận `Optional` rỗng khi không có bean.
+- `ObjectProvider<FraudClient>`: không lấy bean ngay mà lấy **lúc cần**. Nó cho phép kiểm tra bean có tồn tại không, và với bean prototype thì lấy được bean mới mỗi lần gọi. Ví dụ ở mục 4.5.
+
+**Vòng phụ thuộc.** `OrderService` cần `PaymentService`, mà `PaymentService` lại cần `OrderService`. Với constructor injection, container không thể tạo bên nào trước, nên khởi động thất bại với `BeanCurrentlyInCreationException`.
+
+Từ Spring Boot 2.6, vòng phụ thuộc bị **cấm mặc định**, kể cả khi dùng field injection (thuộc tính `spring.main.allow-circular-references` mặc định là `false`). Lỗi này là một tín hiệu về thiết kế. Cách sửa đúng là tách phần dùng chung ra một bean thứ ba, hoặc đảo chiều phụ thuộc bằng sự kiện.
+
+### 3.4 `@Component` và `@Bean`
+
+Có hai cách chính để khai báo bean. Bảng dưới so sánh chúng:
 
 | | `@Component` (và biến thể) | `@Bean` trong `@Configuration` |
 |---|---|---|
 | Đặt ở đâu | Trên class của bạn | Trên method trả về object |
-| Ai tạo object | Container gọi constructor | Code trong method của bạn |
-| Dùng khi | Class do bạn viết | Class của thư viện (không sửa được để thêm annotation), cần logic tạo phức tạp |
+| Ai tạo object | Container gọi constructor | Code bạn viết trong method |
+| Dùng khi | Class do bạn viết | Class của thư viện (không sửa được để thêm annotation), hoặc cần logic tạo phức tạp |
 
-Các biến thể `@Service`, `@Repository`, `@Controller` về cơ bản là `@Component` với ý nghĩa vai trò rõ hơn. Có khác biệt nhỏ: `@Repository` được Spring dịch exception của tầng dữ liệu (ví dụ của JPA) sang cây `DataAccessException` thống nhất; `@Controller` được Spring MVC nhận là nơi xử lý request.
+Các biến thể `@Service`, `@Repository`, `@Controller` về cơ bản là `@Component`, chỉ nói rõ hơn vai trò của class. Hai biến thể có thêm hành vi riêng:
 
-Một chi tiết hay bị hỏi: trong class `@Configuration`, nếu method `@Bean` này gọi method `@Bean` khác, Spring vẫn trả về **cùng một** bean singleton, vì class `@Configuration` được bọc bằng proxy để chặn lời gọi đó.
+- `@Repository`: Spring dịch exception của tầng dữ liệu (ví dụ exception của JPA) sang cây `DataAccessException` thống nhất.
+- `@Controller`: Spring MVC nhận class này là nơi xử lý request.
 
-Proxy đó do CGLIB sinh ra lúc khởi động: một class con của class cấu hình, override mọi method `@Bean` để trước tiên hỏi container "bean này đã có chưa". Hệ quả:
+#### Proxy của class `@Configuration`
 
-- Class `@Configuration` và method `@Bean` **không được `final`** (CGLIB cần kế thừa và override).
-- `@Configuration(proxyBeanMethods = false)` tắt proxy này (chế độ "lite"): khởi động nhanh hơn và dùng được với ảnh native, nhưng gọi trực tiếp method `@Bean` khác sẽ tạo **object mới** mỗi lần. Cách viết đúng ở chế độ này là nhận bean qua tham số của method `@Bean` (như `paymentClient(HttpClient paymentHttpClient, ...)` ở mục 4.2), không gọi method. Các auto-configuration của Spring Boot đều dùng chế độ lite.
-- Method `@Bean` trong class chỉ có `@Component` (không phải `@Configuration`) luôn ở chế độ lite.
+Một chi tiết hay bị hỏi: trong class `@Configuration`, nếu method `@Bean` này gọi method `@Bean` khác, bạn vẫn nhận về **cùng một** bean singleton, không phải object mới.
 
-### 3.4 Giá trị cấu hình đi từ đâu tới bean
+Lý do là class `@Configuration` được bọc bằng proxy. Lúc khởi động, thư viện CGLIB sinh ra một class con của class cấu hình. Class con này override mọi method `@Bean`: trước khi chạy code của bạn, nó hỏi container "bean này đã có chưa", có rồi thì trả luôn bean cũ.
 
-`@Value("${payment.base-url}")` và `@ConfigurationProperties` lấy giá trị từ **`Environment`**: một danh sách các nguồn cấu hình xếp theo độ ưu tiên. Với Spring Boot, thứ tự từ cao xuống thấp (rút gọn): tham số dòng lệnh, biến môi trường hệ điều hành, file `application-{profile}.yml`, file `application.yml`, giá trị mặc định trong code. Nguồn cao hơn ghi đè nguồn thấp hơn với cùng một khoá.
+Cơ chế này kéo theo ba hệ quả:
 
-Biến môi trường được ánh xạ theo **relaxed binding**: `PAYMENT_BASE_URL` khớp với `payment.base-url` (chữ hoa, gạch dưới thay dấu chấm, bỏ gạch ngang). Đó là cách mỗi môi trường Kubernetes đổi cấu hình mà không cần sửa file.
+- **Class `@Configuration` và method `@Bean` không được `final`**, vì CGLIB cần kế thừa class và override method.
+- **`@Configuration(proxyBeanMethods = false)` tắt proxy này**, gọi là chế độ "lite". Khởi động nhanh hơn và dùng được với native image. Đổi lại, gọi trực tiếp một method `@Bean` khác sẽ tạo **object mới** mỗi lần. Ở chế độ lite, cách viết đúng là nhận bean qua tham số của method `@Bean` (như `paymentClient(HttpClient paymentHttpClient, ...)` ở mục 4.2), thay vì gọi method. Các auto-configuration của Spring Boot đều dùng chế độ lite.
+- **Method `@Bean` trong class chỉ có `@Component`** (không phải `@Configuration`) luôn chạy ở chế độ lite.
 
-Hai cách đưa cấu hình vào bean khác nhau ở thời điểm và mức kiểm tra:
+### 3.5 Giá trị cấu hình đi từ đâu tới bean
+
+`@Value("${payment.base-url}")` và `@ConfigurationProperties` đều lấy giá trị từ **`Environment`**. `Environment` là một danh sách các nguồn cấu hình, xếp theo độ ưu tiên.
+
+Với Spring Boot, thứ tự từ cao xuống thấp (rút gọn) là:
+
+1. Tham số dòng lệnh (`--payment.base-url=...`).
+2. Biến môi trường của hệ điều hành.
+3. File `application-{profile}.yml`.
+4. File `application.yml`.
+5. Giá trị mặc định trong code.
+
+Với cùng một khoá, nguồn cao hơn ghi đè nguồn thấp hơn.
+
+Biến môi trường được ánh xạ theo quy tắc **relaxed binding**: viết hoa, dùng gạch dưới thay dấu chấm, bỏ gạch ngang. Ví dụ `PAYMENT_BASE_URL` khớp với `payment.base-url`. Đây là cách mỗi môi trường Kubernetes đổi cấu hình mà không cần sửa file.
+
+Hai cách đưa cấu hình vào bean khác nhau ở phạm vi và mức kiểm tra:
 
 | | `@Value` | `@ConfigurationProperties` |
 |---|---|---|
-| Đơn vị | Một giá trị | Cả nhóm có tiền tố chung |
+| Đơn vị | Một giá trị | Cả nhóm giá trị có chung tiền tố |
 | Chuyển kiểu | Có (chuỗi sang `Duration`, `int`...) | Có, kể cả object lồng nhau và danh sách |
 | Relaxed binding | Hạn chế | Đầy đủ |
 | Kiểm tra hợp lệ | Không | Có, với `@Validated` và Bean Validation |
-| Hợp với | Một hai giá trị lẻ | Cấu hình của một tích hợp (cổng thanh toán, client) |
+| Hợp với | Một hai giá trị lẻ | Cấu hình của cả một tích hợp (cổng thanh toán, client) |
 
-Giá trị thiếu và không có mặc định làm khởi động thất bại ngay (`Could not resolve placeholder`), đúng tinh thần "lỗi cấu hình phải lộ lúc khởi động" ở mục 3.1.
+Nếu một giá trị bị thiếu và không có mặc định, ứng dụng dừng ngay lúc khởi động với lỗi `Could not resolve placeholder`. Điều này đúng với tinh thần ở mục 3.1: lỗi cấu hình phải lộ ra lúc khởi động.
 
 ## 4. Sử dụng trong thực tế
 
-Các ví dụ dưới đây viết lại order service của ShopNow theo DI.
+Các ví dụ dưới đây viết lại order service của ShopNow theo DI, đi từ trường hợp đơn giản nhất tới các tình huống hay gặp khi làm thật.
 
 ### 4.1 Constructor injection
 
-Đoạn code dưới đây khai báo `OrderService` là bean và nhận phụ thuộc qua constructor. Để ý: field `final`, không có `@Autowired` (class chỉ có một constructor thì Spring tự dùng nó, từ Spring 4.3).
+Đoạn code dưới đây khai báo `OrderService` là bean và nhận phụ thuộc qua constructor. Để ý hai điểm: các field là `final`, và constructor không có `@Autowired`. Từ Spring 4.3, nếu class chỉ có một constructor, Spring tự dùng constructor đó.
 
 ```java
 @Service
@@ -216,7 +273,7 @@ public class OrderService {
 }
 ```
 
-Unit test không cần Spring, chỉ cần tự `new`:
+Trong unit test, bạn không cần Spring. Chỉ cần tự `new` với các object giả:
 
 ```java
 var fakePayment = new FakePaymentClient();
@@ -225,11 +282,11 @@ service.placeOrder(cart);
 assertThat(fakePayment.charged()).isTrue();
 ```
 
-Đây là phép thử tốt nhất cho DI: class test được mà không cần khởi động container.
+Test này chạy trong vài mili giây và không gọi cổng thanh toán thật. Đây là phép thử tốt nhất cho DI: class test được mà không cần khởi động container.
 
 ### 4.2 `@Bean` cho class của thư viện
 
-`HttpClient` của JDK không có `@Component` và cần cấu hình timeout. Đoạn code dưới đây tạo nó bằng `@Bean`, lấy giá trị từ cấu hình:
+`HttpClient` của JDK không có `@Component`, và bạn không sửa được code của nó để thêm vào. Nó cũng cần được cấu hình timeout. Đoạn code dưới đây tạo nó bằng `@Bean`, lấy giá trị từ cấu hình:
 
 ```java
 @Configuration
@@ -247,11 +304,13 @@ public class PaymentClientConfig {
 }
 ```
 
-Timeout và URL giờ nằm trong `application.yml`, mỗi môi trường một giá trị, không cần build lại.
+Để ý method thứ hai nhận `HttpClient` qua tham số, chứ không gọi `paymentHttpClient()`. Đây là cách viết an toàn ở cả chế độ proxy lẫn chế độ lite (mục 3.4).
+
+Kết quả: timeout và URL giờ nằm trong `application.yml`. Mỗi môi trường đặt một giá trị riêng mà không cần build lại.
 
 ### 4.3 Nhiều bean cùng kiểu
 
-ShopNow có hai cổng thanh toán. Đoạn code dưới đây cho thấy ba cách chọn bean:
+ShopNow tích hợp hai cổng thanh toán, cả hai đều cài đặt `PaymentClient`. Đoạn code dưới đây cho thấy ba cách chọn bean ở nơi cần dùng:
 
 ```java
 @Component("vnpay") class VnpayPaymentClient implements PaymentClient { ... }
@@ -269,11 +328,15 @@ public PaymentRouter(Map<String, PaymentClient> clients) {   // key = tên bean
 }
 ```
 
-Cách 3 hợp khi cổng thanh toán được chọn theo dữ liệu của từng đơn; thêm cổng mới chỉ cần thêm một class `@Component`.
+Mỗi cách hợp với một tình huống:
+
+- **Cách 1** hợp khi phần lớn nơi dùng đều cần cùng một cổng mặc định.
+- **Cách 2** hợp khi một service cụ thể chỉ làm việc với một cổng, ví dụ đối soát riêng với VNPay.
+- **Cách 3** hợp khi cổng thanh toán được chọn theo dữ liệu của từng đơn. Thêm cổng mới chỉ cần thêm một class `@Component`, không sửa `PaymentRouter`.
 
 ### 4.4 Gom cấu hình cổng thanh toán bằng `@ConfigurationProperties`
 
-Các `@Value` rải rác ở mục 4.2 chuyển thành một record được kiểm tra hợp lệ lúc khởi động:
+Các `@Value` rải rác ở mục 4.2 có thể gom lại thành một record. Record này được kiểm tra hợp lệ ngay lúc khởi động:
 
 ```java
 @ConfigurationProperties(prefix = "payment")
@@ -296,6 +359,8 @@ public class PaymentClientConfig {
 }
 ```
 
+File cấu hình tương ứng:
+
 ```yaml
 payment:
   base-url: https://sandbox.vnpay.example/api
@@ -303,16 +368,16 @@ payment:
   merchant-id: ${PAYMENT_MERCHANT_ID}      # lấy từ biến môi trường, không ghi vào file
 ```
 
-Các điểm quyết định:
+Cách viết này có bốn điểm đáng chú ý:
 
-1. **Record được gán qua constructor** (Spring Boot 3 tự nhận ra), nên cấu hình là bất biến sau khi khởi động.
-2. **`@Validated`** kèm ràng buộc Bean Validation: thiếu `merchant-id` thì ứng dụng không khởi động, với thông báo chỉ rõ thuộc tính nào sai, thay vì lỗi lúc thanh toán đơn đầu tiên.
-3. **`Duration` nhận giá trị dạng `1s`, `500ms`, `2m`**: không còn nhầm đơn vị giữa giây và mili giây.
-4. **Bí mật** (`merchant-id`, khoá API) đi từ biến môi trường hoặc kho bí mật, không nằm trong file cấu hình trong git.
+1. **Record được gán giá trị qua constructor.** Spring Boot 3 tự nhận ra điều này. Kết quả là cấu hình không đổi được sau khi khởi động.
+2. **`@Validated` kết hợp ràng buộc Bean Validation** (`@NotNull`, `@NotBlank`). Nếu thiếu `merchant-id`, ứng dụng không khởi động, kèm thông báo chỉ rõ thuộc tính nào sai. Bạn không phải đợi tới lúc thanh toán đơn đầu tiên mới phát hiện.
+3. **`Duration` nhận giá trị dạng `1s`, `500ms`, `2m`.** Không còn nhầm đơn vị giữa giây và mili giây.
+4. **Giá trị bí mật** (`merchant-id`, khoá API) đi từ biến môi trường hoặc kho bí mật. Chúng không nằm trong file cấu hình được commit vào git.
 
 ### 4.5 Phụ thuộc tuỳ chọn và chọn cài đặt theo cấu hình
 
-Dịch vụ kiểm tra gian lận chỉ có ở môi trường production; ở staging không có bean `FraudClient`. Thay vì `if (env == "prod")` trong code, để container quyết định:
+Dịch vụ kiểm tra gian lận chỉ có ở production; ở staging không có bean `FraudClient`. Thay vì viết `if (env == "prod")` trong code nghiệp vụ, hãy để container quyết định có tạo bean hay không:
 
 ```java
 @Configuration
@@ -340,11 +405,22 @@ public class CheckoutService {
 }
 ```
 
-`@ConditionalOnProperty` là một trong các điều kiện mà auto-configuration của Spring Boot dùng (bài Auto-configuration); áp dụng nó cho bean của chính bạn giữ code nghiệp vụ không biết gì về môi trường. Khi một tính năng **bắt buộc** ở production, đừng dùng phụ thuộc tuỳ chọn: thiếu bean phải làm ứng dụng không khởi động, không được âm thầm bỏ qua.
+Đoạn code hoạt động như sau:
+
+- `@ConditionalOnProperty` chỉ tạo bean `FraudClient` khi `fraud.enabled=true`. Đây cũng là loại điều kiện mà auto-configuration của Spring Boot dùng (xem bài Auto-configuration).
+- `CheckoutService` nhận `ObjectProvider` thay vì `FraudClient`. Khi gọi `ifAvailable`, nếu có bean thì chạy, không có thì bỏ qua.
+
+Nhờ vậy, code nghiệp vụ không cần biết nó đang chạy ở môi trường nào.
+
+:::pitfall Đừng dùng phụ thuộc tuỳ chọn cho tính năng bắt buộc
+Nếu kiểm tra gian lận là **bắt buộc** ở production, đừng khai báo nó là tuỳ chọn. Thiếu bean phải làm ứng dụng không khởi động được, chứ không được âm thầm bỏ qua bước kiểm tra.
+:::
 
 ### 4.6 Test cấu hình bean mà không khởi động cả ứng dụng
 
-`@SpringBootTest` khởi động toàn bộ context, chậm và kéo theo database. Để kiểm tra riêng phần nối bean của `PaymentClientConfig`, Spring Boot có `ApplicationContextRunner`: tạo một context nhỏ chỉ với cấu hình được chỉ định, chạy trong vài chục mili giây.
+`@SpringBootTest` khởi động toàn bộ context: chậm, và kéo theo cả database. Nếu bạn chỉ muốn kiểm tra phần nối bean của `PaymentClientConfig`, Spring Boot có công cụ nhẹ hơn là `ApplicationContextRunner`. Nó tạo một context nhỏ chỉ chứa cấu hình được chỉ định, chạy trong vài chục mili giây.
+
+Đoạn test dưới đây kiểm tra hai hành vi của mục 4.4:
 
 ```java
 class PaymentClientConfigTest {
@@ -366,56 +442,81 @@ class PaymentClientConfigTest {
 }
 ```
 
-Hai test này khẳng định đúng hai hành vi quan trọng của mục 4.4: có cấu hình thì có bean, thiếu cấu hình thì khởi động thất bại. Cùng kỹ thuật dùng để test `@ConditionalOnProperty` ở mục 4.5: bật và tắt `fraud.enabled`, khẳng định `hasSingleBean` hoặc `doesNotHaveBean(FraudClient.class)`.
+Test thứ nhất khẳng định có đủ cấu hình thì có bean. Test thứ hai khẳng định thiếu cấu hình thì khởi động thất bại.
+
+Cùng kỹ thuật này dùng được để test `@ConditionalOnProperty` ở mục 4.5. Bạn chạy hai lần, một lần bật và một lần tắt `fraud.enabled`, rồi khẳng định `hasSingleBean(FraudClient.class)` hoặc `doesNotHaveBean(FraudClient.class)`.
 
 ## 5. Bẫy thường gặp và sự cố
 
-Các lỗi dưới đây thường xuất hiện ngay lúc khởi động, kèm thông báo khá rõ nếu biết đọc.
+Các lỗi dưới đây thường xuất hiện ngay lúc khởi động. Thông báo lỗi của Spring khá rõ nếu bạn biết đọc.
 
 ### 5.1 "No qualifying bean of type ... available"
 
-- **Triệu chứng:** ứng dụng không khởi động, báo thiếu bean.
-- **Nguyên nhân:** class không có annotation; class nằm ngoài package được quét (package của class `@SpringBootApplication` và các package con); hoặc bean bị tắt bởi điều kiện/profile.
-- **Cách sửa:** thêm annotation, chuyển class vào đúng package, hoặc khai báo `@Bean`.
+- **Triệu chứng:** ứng dụng không khởi động, log báo thiếu bean của một kiểu nào đó.
+- **Nguyên nhân:** có ba khả năng hay gặp:
+  - class quên annotation (`@Service`, `@Component`...);
+  - class nằm ngoài vùng được quét. Mặc định Spring Boot chỉ quét package chứa class `@SpringBootApplication` và các package con của nó;
+  - bean bị tắt bởi một điều kiện (`@ConditionalOn...`) hoặc một profile không được bật.
+- **Cách phát hiện:** đọc phần "Description" và "Action" trong log lỗi; Spring Boot ghi rõ tham số nào của constructor nào đang thiếu bean.
+- **Cách sửa:** thêm annotation, chuyển class vào đúng package, hoặc khai báo bằng `@Bean`.
 
 ### 5.2 "expected single matching bean but found 2"
 
-- **Triệu chứng:** `NoUniqueBeanDefinitionException` lúc khởi động.
-- **Nguyên nhân:** có nhiều bean cùng kiểu mà nơi tiêm không chỉ định.
-- **Cách sửa:** `@Qualifier` ở nơi tiêm, `@Primary` cho bean mặc định, hoặc nhận `List`/`Map`.
+- **Triệu chứng:** khởi động thất bại với `NoUniqueBeanDefinitionException`.
+- **Nguyên nhân:** có nhiều bean cùng kiểu, và nơi tiêm không nói rõ cần bean nào.
+- **Cách phát hiện:** log liệt kê tên các bean ứng viên, ví dụ `vnpay, momo`.
+- **Cách sửa:** chọn một trong ba cách ở mục 4.3: `@Qualifier` ở nơi tiêm, `@Primary` cho bean mặc định, hoặc nhận cả `List`/`Map`.
 
 ### 5.3 Phụ thuộc vòng tròn
 
-- **Triệu chứng:** "The dependencies of some of the beans in the application context form a cycle".
-- **Nguyên nhân:** `OrderService` cần `InventoryService`, `InventoryService` lại cần `OrderService`. Từ Spring Boot 2.6, vòng phụ thuộc bị cấm mặc định.
-- **Cách sửa:** đây là dấu hiệu thiết kế: tách phần dùng chung ra bean thứ ba, hoặc dùng sự kiện (`ApplicationEvent`) để một bên không cần biết bên kia. Không nên bật lại `spring.main.allow-circular-references` để "chữa cháy".
+- **Triệu chứng:** log báo "The dependencies of some of the beans in the application context form a cycle".
+- **Nguyên nhân:** `OrderService` cần `InventoryService`, và `InventoryService` lại cần `OrderService`. Từ Spring Boot 2.6, vòng phụ thuộc bị cấm mặc định.
+- **Cách phát hiện:** Spring Boot vẽ luôn vòng phụ thuộc trong log, dạng các bean nối nhau bằng mũi tên.
+- **Cách sửa:** coi đây là dấu hiệu thiết kế cần chỉnh. Tách phần dùng chung ra một bean thứ ba, hoặc dùng sự kiện (`ApplicationEvent`) để một bên không cần biết bên kia. Không nên bật lại `spring.main.allow-circular-references` để "chữa cháy".
 
 :::pitfall Field injection che giấu thiết kế xấu
-`@Autowired` trên field cho phép thêm phụ thuộc thứ mười mà không thấy "đau": constructor không dài ra, class vẫn biên dịch. Kết quả là class làm quá nhiều việc, test phải dựng cả Spring context hoặc dùng reflection để gán field. Constructor injection làm số phụ thuộc hiện rõ, field `final` và test chỉ cần `new`.
+`@Autowired` trên field cho phép thêm phụ thuộc thứ mười mà không thấy "đau": constructor không dài ra, class vẫn biên dịch bình thường.
+
+Hậu quả là class dần làm quá nhiều việc. Test phải dựng cả Spring context, hoặc dùng reflection để gán field. Constructor injection làm số phụ thuộc hiện rõ, cho phép field `final`, và test chỉ cần `new`.
 :::
 
 ## 6. Trade-off, so sánh và khi nào không dùng
+
+Mục này giúp bạn chọn kiểu injection và cách khai báo bean cho từng tình huống.
 
 **Ba kiểu injection:**
 
 | Kiểu | Ưu điểm | Nhược điểm | Dùng khi |
 |---|---|---|---|
 | **Constructor** | Phụ thuộc rõ ràng, field `final`, test không cần Spring, phát hiện vòng phụ thuộc sớm | Constructor dài nếu nhiều phụ thuộc (đó cũng là tín hiệu nên tách class) | Mặc định |
-| Setter | Phụ thuộc tuỳ chọn, đổi được sau khi tạo | Object có thể ở trạng thái thiếu phụ thuộc | Phụ thuộc thật sự tuỳ chọn |
-| Field | Ngắn | Ẩn phụ thuộc, không `final`, khó test | Chỉ trong test (`@Autowired` vào class test) |
+| Setter | Hợp với phụ thuộc tuỳ chọn, đổi được sau khi tạo | Object có thể ở trạng thái thiếu phụ thuộc | Phụ thuộc thật sự tuỳ chọn |
+| Field | Ngắn | Ẩn phụ thuộc, không `final` được, khó test | Chỉ trong class test (`@Autowired` vào test) |
 
-**`@Component` hay `@Bean`:** class do bạn viết và chỉ có một cách tạo thì `@Component`; class của thư viện hoặc cần nhiều biến thể cấu hình thì `@Bean`.
+**`@Component` hay `@Bean`:**
+
+- Class do bạn viết và chỉ có một cách tạo: dùng `@Component`.
+- Class của thư viện, hoặc cần nhiều biến thể cấu hình (ví dụ hai `HttpClient` với timeout khác nhau): dùng `@Bean`.
 
 ## 7. Góc phỏng vấn
 
-Câu hỏi IoC/DI kiểm tra bạn hiểu **vì sao**, không chỉ thuộc annotation.
+Câu hỏi IoC/DI kiểm tra xem bạn hiểu **vì sao**, chứ không chỉ thuộc tên annotation.
 
 :::interview "IoC và DI là gì? Vì sao dùng constructor injection?"
-Trả lời: IoC là class không tự tạo phụ thuộc, việc đó giao cho bên ngoài; DI là cách thực hiện bằng cách truyền phụ thuộc vào (constructor, setter, field); trong Spring, `ApplicationContext` tạo bean, nối chúng và quản lý vòng đời. Lợi ích cụ thể: test thay phụ thuộc giả, đổi cài đặt bằng cấu hình, dùng chung tài nguyên, và là nền cho proxy (`@Transactional`). Constructor injection: phụ thuộc rõ, field `final`, test không cần Spring, phát hiện vòng phụ thuộc lúc khởi động. Bị trừ điểm: chỉ nói "Spring tự `@Autowired` cho mình".
+Câu trả lời tốt đi theo ba bước:
+
+1. **Định nghĩa.** IoC là nguyên tắc: class không tự tạo phụ thuộc, việc đó giao cho bên ngoài. DI là cách thực hiện IoC bằng cách truyền phụ thuộc vào qua constructor, setter hoặc field. Trong Spring, `ApplicationContext` tạo bean, nối chúng và quản lý vòng đời.
+2. **Lợi ích cụ thể.** Test bằng phụ thuộc giả, đổi cài đặt bằng cấu hình, dùng chung tài nguyên như connection pool. DI cũng là nền cho proxy, ví dụ `@Transactional`.
+3. **Vì sao constructor injection.** Phụ thuộc hiện rõ trong chữ ký constructor, field `final`, test không cần Spring, và vòng phụ thuộc bị phát hiện ngay lúc khởi động.
+
+Bị trừ điểm: chỉ nói "Spring tự `@Autowired` cho mình" mà không giải thích được lợi ích.
 :::
 
 :::interview "@Component khác @Bean thế nào? @Service, @Repository khác nhau gì?"
-`@Component` đặt trên class, container gọi constructor; `@Bean` đặt trên method trong `@Configuration`, code của bạn tạo object, dùng cho class thư viện hoặc logic tạo phức tạp. `@Service`, `@Repository`, `@Controller` là biến thể của `@Component`; `@Repository` thêm việc dịch exception dữ liệu sang `DataAccessException`, `@Controller` được MVC nhận làm handler. Điểm cộng: nhắc proxy của `@Configuration` giữ singleton khi method `@Bean` gọi nhau.
+- `@Component` đặt trên class; container gọi constructor để tạo bean.
+- `@Bean` đặt trên method trong class `@Configuration`; code của bạn tự tạo object. Dùng cho class của thư viện hoặc khi logic tạo phức tạp.
+- `@Service`, `@Repository`, `@Controller` là các biến thể của `@Component`. `@Repository` có thêm việc dịch exception dữ liệu sang `DataAccessException`. `@Controller` được Spring MVC nhận làm nơi xử lý request.
+
+Điểm cộng: nhắc tới proxy CGLIB của `@Configuration`, thứ giữ bean là singleton khi các method `@Bean` gọi nhau.
 :::
 
 ## Key takeaways

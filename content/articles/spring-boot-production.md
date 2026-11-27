@@ -6,37 +6,51 @@ summary: "Vì sao service Spring Boot khởi động chậm và cách tăng tố
 topic: spring
 subtopic: "Spring Boot"
 level: expert
-readTimeMin: 25
+readTimeMin: 28
 tags: [spring-boot, production, startup, cds, hikaricp, connection-pool, actuator, micrometer]
-updatedAt: 2026-11-12
+updatedAt: 2026-11-27
 relatedQuestions: [q-spring-27, q-spring-28, q-spring-29, q-spring-30]
 relatedArticles: [spring-transactional, spring-concurrency-models, database-connections-and-pooling, spring-boot-logging, spring-batch, spring-boot-3-migration]
 ---
 
-Một service Spring Boot chạy tốt trên máy lập trình viên có thể gặp ba loại sự cố rất khác khi lên production: khởi động quá chậm nên bị Kubernetes giết trước khi kịp sẵn sàng, request treo hàng loạt vì cạn connection database dù database vẫn khoẻ, và không đủ dữ liệu để biết chuyện gì đang xảy ra. Bài này là runbook cho cả ba, ở mức Senior+ được kỳ vọng: đo trước, hiểu cơ chế, rồi mới chỉnh.
+Một service Spring Boot chạy tốt trên máy lập trình viên có thể gặp ba loại sự cố rất khác nhau khi lên production:
+
+- khởi động quá chậm, nên bị Kubernetes giết trước khi kịp sẵn sàng;
+- request treo hàng loạt vì cạn connection database, dù database vẫn khoẻ;
+- không đủ dữ liệu để biết chuyện gì đang xảy ra.
+
+Bài này là runbook cho cả ba, theo cách làm được kỳ vọng ở mức Senior+: đo trước, hiểu cơ chế, rồi mới chỉnh.
 
 ## 1. Tổng quan: vận hành Spring Boot trên production là gì và tại sao cần
 
-Mục này trả lời: những vấn đề nào chỉ lộ ra trên production, và chúng liên quan tới thành phần nào của Spring Boot.
+Mục này trả lời hai câu hỏi: những vấn đề nào chỉ lộ ra trên production, và chúng liên quan tới thành phần nào của Spring Boot.
 
 ### 1.1 Vấn đề cần giải quyết
 
-Order service của **ShopNow** chạy 20 pod trên Kubernetes, dùng chung một PostgreSQL. Bốn sự cố trong một tháng:
+Order service của **ShopNow** chạy 20 pod trên Kubernetes, dùng chung một PostgreSQL. Trong một tháng, đội gặp bốn sự cố:
 
-- Sau khi thêm vài thư viện, service mất **60 giây** để khởi động. Liveness probe giết pod ở giây thứ 45; pod khởi động lại vô hạn khi deploy.
-- Để "chịu tải tốt hơn", ai đó tăng `maximum-pool-size` lên 50. Với 20 pod, tổng là 1.000 connection, vượt `max_connections` của PostgreSQL; lần deploy kế tiếp, một nửa số pod **không lấy được connection**.
-- Giờ cao điểm, request treo 30 giây rồi lỗi `Connection is not available, request timed out after 30000ms`, trong khi CPU database chỉ 30%.
-- Endpoint `/actuator/env` bị để lộ ra internet; một lần quét bảo mật tìm thấy **thông tin cấu hình nhạy cảm** qua đó.
+- **Khởi động lại vô hạn.** Sau khi thêm vài thư viện, service mất **60 giây** để khởi động. Liveness probe giết pod ở giây thứ 45, nên mỗi lần deploy, pod khởi động lại mãi không xong.
+- **Tăng pool làm hỏng database.** Để "chịu tải tốt hơn", ai đó tăng `maximum-pool-size` lên 50. Với 20 pod, tổng là 1.000 connection, vượt `max_connections` của PostgreSQL. Lần deploy kế tiếp, một nửa số pod **không lấy được connection**.
+- **Treo dù database khoẻ.** Giờ cao điểm, request treo 30 giây rồi lỗi `Connection is not available, request timed out after 30000ms`. Trong khi đó CPU của database chỉ 30%.
+- **Lộ cấu hình.** Endpoint `/actuator/env` bị để lộ ra internet. Một đợt quét bảo mật tìm thấy **thông tin cấu hình nhạy cảm** qua đó.
 
 ### 1.2 Vận hành Spring Boot trên production là gì
 
-Ở đây gồm ba mảng liên quan chặt với nhau:
+Trong bài này, "vận hành production" gồm ba mảng liên quan chặt với nhau.
 
-- **Khởi động**: thời gian từ lúc chạy `java -jar` tới lúc service sẵn sàng nhận request. Quyết định tốc độ deploy, scale và phục hồi.
-- **Connection pool**: **HikariCP**, pool mặc định của Spring Boot, giữ một số connection database mở sẵn và cho mượn. Quyết định số câu lệnh database chạy đồng thời và hành vi khi quá tải.
-- **Khả năng quan sát**: **Actuator** (health, metric, thông tin nội bộ), **Micrometer** (metric), **Micrometer Tracing** (tracing). Quyết định bạn có biết điều gì đang xảy ra không.
+**Khởi động:** thời gian từ lúc chạy `java -jar` tới lúc service sẵn sàng nhận request. Nó quyết định tốc độ deploy, tốc độ scale, và tốc độ phục hồi sau sự cố.
 
-Hình dung một nhà hàng. Khởi động là thời gian mở cửa: dọn bàn, bật bếp, kiểm tra nguyên liệu. Connection pool là số bếp nấu: thêm bếp không giúp gì nếu chỉ có hai đầu bếp (CPU database), mà còn làm họ chạy qua lại nhiều hơn. Actuator là bảng điều khiển của quản lý: phải có, nhưng không được treo ra ngoài cửa sổ cho khách xem. Phép so sánh dừng ở chỗ: 20 nhà hàng (pod) dùng chung một "kho" (database) với số cửa giới hạn.
+**Connection pool:** **HikariCP**, pool mặc định của Spring Boot, giữ sẵn một số connection database đang mở và cho các request mượn. Nó quyết định có bao nhiêu câu lệnh database chạy đồng thời, và hệ thống hành xử ra sao khi quá tải.
+
+**Khả năng quan sát:** gồm **Actuator** (health, metric, thông tin nội bộ), **Micrometer** (metric) và **Micrometer Tracing** (tracing). Nó quyết định bạn có biết điều gì đang xảy ra hay không.
+
+**Một hình ảnh để dễ nhớ:** hãy nghĩ tới một nhà hàng.
+
+- **Khởi động** là thời gian chuẩn bị mở cửa: dọn bàn, bật bếp, kiểm tra nguyên liệu.
+- **Connection pool** là số bếp nấu. Thêm bếp không giúp gì nếu chỉ có hai đầu bếp (CPU của database); thậm chí còn làm họ chạy qua lại nhiều hơn.
+- **Actuator** là bảng điều khiển của quản lý: phải có, nhưng không được treo ra ngoài cửa sổ cho khách xem.
+
+Phép so sánh còn thiếu một điểm: ở đây có 20 nhà hàng (pod) dùng chung một "kho" (database), và kho chỉ có số cửa giới hạn.
 
 ```text
  20 pod x HikariCP(pool N) ----> PostgreSQL (max_connections = 100 mặc định)
@@ -48,10 +62,10 @@ Hình dung một nhà hàng. Khởi động là thời gian mở cửa: dọn b�
 
 ### 1.3 Dùng để làm gì
 
-- **Deploy và autoscale nhanh**: pod mới sẵn sàng trong vài giây thay vì cả phút.
-- **Chịu tải ổn định**: pool vừa đủ, lỗi nhanh khi quá tải thay vì treo dây chuyền.
-- **Chẩn đoán sự cố**: metric pool, metric HTTP, trace từng request.
-- **Tự phục hồi đúng cách**: readiness/liveness probe phản ánh đúng trạng thái.
+- **Deploy và autoscale nhanh:** pod mới sẵn sàng trong vài giây, thay vì cả phút.
+- **Chịu tải ổn định:** pool vừa đủ; khi quá tải thì lỗi nhanh, thay vì treo dây chuyền.
+- **Chẩn đoán sự cố:** có metric của pool, metric HTTP, và trace của từng request.
+- **Tự phục hồi đúng cách:** readiness và liveness probe phản ánh đúng trạng thái của ứng dụng.
 
 ### 1.4 Vì sao cần làm có chủ đích (và các lựa chọn)
 
@@ -61,7 +75,7 @@ Hình dung một nhà hàng. Khởi động là thời gian mở cửa: dọn b�
 | Cạn connection | Tăng pool | Tìm ai đang giữ connection lâu, giảm thời gian giữ, tính pool theo tổng của mọi pod |
 | Thiếu quan sát | Bật mọi endpoint Actuator ra ngoài | Chỉ phơi `health` công khai, phần còn lại qua cổng quản trị nội bộ |
 
-**Khi nào không cần tối ưu khởi động:** service ít khi deploy, không autoscale, và thời gian khởi động hiện tại nằm trong ngân sách của startup probe.
+**Khi nào không cần tối ưu khởi động:** service ít khi deploy, không autoscale, và thời gian khởi động hiện tại vẫn nằm trong giới hạn cho phép của startup probe.
 
 ### 1.5 Bài viết này đi qua những gì
 
@@ -95,24 +109,34 @@ Bảng dưới định nghĩa các thuật ngữ dùng trong bài.
 | **Actuator** | Module cung cấp endpoint quản trị: health, metrics, env... | `/actuator/health` |
 | **Micrometer** | Thư viện metric trung lập, xuất sang Prometheus, Datadog... | `hikaricp.connections.pending` |
 
-**Mô hình tư duy:** mỗi request cần **một connection trong một khoảng thời gian**. Số connection cần = **số request mỗi giây × thời gian giữ connection trung bình** (Little's Law). Muốn chịu nhiều tải hơn với cùng database, giảm **thời gian giữ**, không phải tăng số connection.
+**Mô hình tư duy:** mỗi request cần **một connection trong một khoảng thời gian**. Theo Little's Law:
+
+**Số connection cần = số request mỗi giây × thời gian giữ connection trung bình.**
+
+Vì vậy, muốn chịu nhiều tải hơn với cùng một database, hãy giảm **thời gian giữ** connection, chứ không phải tăng số connection.
 
 ## 3. Cơ chế hoạt động
 
-Mục này giải thích ba cơ chế: thời gian khởi động, cách HikariCP cho mượn connection, và vì sao pool cạn.
+Mục này giải thích các cơ chế đứng sau bốn sự cố: thời gian khởi động đi đâu, HikariCP cho mượn connection thế nào, vì sao pool cạn, liveness khác readiness ra sao, và metric đi từ request tới dashboard thế nào.
 
 ### 3.1 Thời gian khởi động đi đâu
 
 Từ `java -jar` tới khi sẵn sàng:
 
-1. **Khởi động JVM và nạp class**: hàng chục nghìn class của Spring, Hibernate, Jackson, thư viện. Chạy bằng interpreter, chưa có JIT.
-2. **Chuẩn bị Environment**: đọc cấu hình, profile.
-3. **Context refresh**: component scan, đánh giá điều kiện auto-configuration, tạo bean, tiêm phụ thuộc, tạo proxy. Hibernate dựng metamodel cho mọi entity; Flyway/Liquibase chạy migration nếu có.
-4. **Kết nối bên ngoài**: HikariCP mở connection đầu tiên, client Kafka/Redis kết nối.
-5. **Code của bạn**: `@PostConstruct`, `ApplicationRunner`, nạp cache.
-6. **Server nhúng nhận traffic**; readiness chuyển sang `UP`.
+1. **Khởi động JVM và nạp class.** Hàng chục nghìn class của Spring, Hibernate, Jackson và các thư viện khác được nạp. Lúc này code chạy bằng interpreter, chưa có JIT.
+2. **Chuẩn bị Environment:** đọc cấu hình, xác định profile.
+3. **Context refresh:** component scan, đánh giá điều kiện auto-configuration, tạo bean, tiêm phụ thuộc, tạo proxy. Hibernate dựng metamodel cho mọi entity; Flyway hoặc Liquibase chạy migration nếu có.
+4. **Kết nối ra bên ngoài:** HikariCP mở connection đầu tiên; client Kafka, Redis kết nối.
+5. **Code của bạn:** `@PostConstruct`, `ApplicationRunner`, nạp cache.
+6. **Server nhúng nhận traffic,** và readiness chuyển sang `UP`.
 
-Spring Boot in tổng thời gian khi khởi động xong: `Started OrderServiceApplication in 58.2 seconds (process running for 61.0)`. Để biết **bước nào** chậm, dùng `ApplicationStartup` (mục 4.1). Với ShopNow, kết quả đo cho thấy: 18 giây nạp cache sản phẩm trong `@PostConstruct`, 12 giây Flyway kiểm tra migration, 9 giây Hibernate với hơn 300 entity (số liệu minh hoạ).
+Khi khởi động xong, Spring Boot in tổng thời gian, ví dụ: `Started OrderServiceApplication in 58.2 seconds (process running for 61.0)`. Con số này chưa cho biết **bước nào** chậm; muốn biết, dùng `ApplicationStartup` (mục 4.1).
+
+Với ShopNow, kết quả đo cho thấy ba thủ phạm chính (số liệu minh hoạ):
+
+- 18 giây nạp cache sản phẩm trong `@PostConstruct`;
+- 12 giây Flyway kiểm tra migration;
+- 9 giây Hibernate xử lý hơn 300 entity.
 
 ### 3.2 Các cách tăng tốc khởi động
 
@@ -124,37 +148,45 @@ Spring Boot in tổng thời gian khi khởi động xong: `Started OrderService
 | Spring AOT trên JVM | Sinh sẵn cấu hình bean lúc build | Vừa | Hạn chế với cấu hình động (`@Profile`, điều kiện lúc chạy) |
 | GraalVM native image | Biên dịch trước ra mã máy | Rất lớn (khởi động vài chục ms) | Build lâu, hạn chế reflection, hiệu năng đỉnh thường thấp hơn JIT |
 
-JDK 24 trở lên còn có **AOT cache** (JEP 483) mở rộng ý tưởng của CDS: lưu cả class đã nạp và liên kết sẵn.
+Ngoài ra, từ JDK 24 có **AOT cache** (JEP 483), mở rộng ý tưởng của CDS: lưu sẵn cả class đã nạp lẫn đã liên kết.
+
+Thứ tự nên thử: bỏ việc nặng khỏi khởi động trước, vì đó thường là cải thiện lớn nhất; sau đó mới tới các kỹ thuật nền tảng như CDS, AOT.
 
 ### 3.3 HikariCP cho mượn connection thế nào
 
-1. Lúc khởi động, pool mở connection tới `minimumIdle` (mặc định bằng `maximumPoolSize`, tức pool cố định).
-2. Khi transaction bắt đầu, Spring **mượn** một connection. Có connection rảnh: lấy ngay (micro giây).
-3. Không có connection rảnh và chưa đạt `maximumPoolSize`: mở connection mới.
-4. Đã đạt tối đa: request **chờ** tối đa `connectionTimeout` (mặc định 30 giây). Có connection được trả trong lúc chờ thì lấy; hết hạn thì ném `SQLTransientConnectionException: Connection is not available, request timed out after 30000ms`.
-5. Transaction kết thúc, connection được **trả** về pool (không đóng).
-6. Connection quá `maxLifetime` bị đóng và thay mới khi rảnh, tránh bị database hoặc proxy mạng cắt ngang.
+1. **Lúc khởi động**, pool mở sẵn số connection bằng `minimumIdle`. Mặc định `minimumIdle` bằng `maximumPoolSize`, tức pool có kích thước cố định.
+2. **Khi transaction bắt đầu**, Spring **mượn** một connection. Nếu có connection rảnh, lấy ngay, chỉ mất vài micro giây.
+3. **Nếu không có connection rảnh** và pool chưa đạt `maximumPoolSize`, pool mở thêm connection mới.
+4. **Nếu pool đã đạt tối đa**, request phải **chờ**, tối đa bằng `connectionTimeout` (mặc định 30 giây).
+   - Có connection được trả trong lúc chờ: lấy connection đó.
+   - Hết hạn: ném `SQLTransientConnectionException: Connection is not available, request timed out after 30000ms`.
+5. **Khi transaction kết thúc**, connection được **trả** về pool, không bị đóng.
+6. **Connection quá `maxLifetime`** bị đóng và thay mới khi nó rảnh. Việc này tránh để database hay proxy mạng tự cắt ngang connection.
 
 ### 3.4 Vì sao pool lớn hơn không nhanh hơn
 
-Database có giới hạn vật lý: số nhân CPU, băng thông disk, khoá. Khi số câu lệnh chạy đồng thời vượt quá khả năng đó:
+Database có giới hạn vật lý: số nhân CPU, băng thông đĩa, khoá. Khi số câu lệnh chạy đồng thời vượt quá khả năng đó, ba chuyện xảy ra:
 
-- Các tiến trình database tranh CPU, chuyển ngữ cảnh liên tục.
-- Tranh chấp khoá và bộ đệm tăng; câu lệnh nào cũng chậm đi.
-- PostgreSQL dùng **một tiến trình cho mỗi connection**; vài trăm connection tốn bộ nhớ đáng kể và có giới hạn `max_connections` (mặc định 100).
+- các tiến trình của database tranh nhau CPU và chuyển ngữ cảnh liên tục;
+- tranh chấp khoá và bộ đệm tăng lên, nên câu lệnh nào cũng chậm đi;
+- PostgreSQL dùng **một tiến trình cho mỗi connection**; vài trăm connection tốn bộ nhớ đáng kể, và bị chặn bởi `max_connections` (mặc định 100).
 
-Tài liệu HikariCP gợi ý điểm khởi đầu `connections ≈ (số nhân CPU của database × 2) + số ổ đĩa hiệu dụng`, để đo và chỉnh tiếp. Điều quan trọng hơn là **tổng của mọi pod**: 20 pod × 10 connection = 200 connection, đã vượt `max_connections = 100` mặc định. Pool phải được tính từ phía database xuống, chia cho số pod tối đa (kể cả khi autoscale và khi deploy rolling có pod cũ lẫn mới cùng chạy).
+**Kích thước khởi đầu.** Tài liệu HikariCP gợi ý điểm khởi đầu: `connections ≈ (số nhân CPU của database × 2) + số ổ đĩa hiệu dụng`. Sau đó đo và chỉnh tiếp.
+
+**Quan trọng hơn: tính tổng của mọi pod.** 20 pod × 10 connection = 200 connection, đã vượt `max_connections = 100` mặc định.
+
+Vì vậy pool phải được tính từ phía database đi xuống: lấy số connection database cho phép, chia cho số pod **tối đa**. Số pod tối đa phải tính cả khi autoscale, và khi rolling deploy có pod cũ lẫn pod mới cùng chạy.
 
 ### 3.5 Vì sao pool cạn
 
-Pool cạn khi **thời gian giữ connection** tăng, không phải khi database "yếu". Các nguyên nhân thường gặp:
+Pool cạn khi **thời gian giữ connection** tăng lên, chứ không phải khi database "yếu". Sáu nguyên nhân thường gặp:
 
-1. **Gọi hệ thống ngoài trong transaction**: HTTP 10 giây giữ connection 10 giây.
-2. **Open Session in View**: connection có thể bị giữ suốt request, gồm cả render JSON.
-3. **Câu lệnh chậm hoặc chờ khoá**: một `UPDATE` chờ khoá dòng do transaction khác giữ.
-4. **`REQUIRES_NEW` lồng nhau**: mỗi request cần hai connection cùng lúc.
-5. **Rò connection**: code tự lấy connection từ `DataSource` mà không đóng (hiếm trong code Spring thuần, hay gặp với thư viện cũ hoặc JDBC thủ công).
-6. **Tải tăng vượt Little's Law**: 500 request/giây × 40 ms giữ connection = 20 connection cần thiết, pool chỉ có 10.
+1. **Gọi hệ thống ngoài trong transaction.** Một lời gọi HTTP 10 giây giữ connection suốt 10 giây.
+2. **Open Session in View.** Connection có thể bị giữ suốt cả request, kể cả lúc render JSON.
+3. **Câu lệnh chậm hoặc chờ khoá.** Ví dụ một `UPDATE` phải chờ khoá dòng do transaction khác đang giữ.
+4. **`REQUIRES_NEW` lồng nhau.** Mỗi request cần hai connection cùng lúc.
+5. **Rò connection.** Code tự lấy connection từ `DataSource` mà không đóng. Hiếm gặp trong code Spring thuần, nhưng hay gặp với thư viện cũ hoặc JDBC viết tay.
+6. **Tải vượt khả năng theo Little's Law.** 500 request/giây × 40 ms giữ connection = cần 20 connection, trong khi pool chỉ có 10.
 
 ### 3.6 Liveness và readiness: hai câu hỏi khác nhau
 
@@ -167,32 +199,48 @@ Kubernetes hỏi ứng dụng hai câu riêng biệt, và trả lời nhầm là
 
 Cơ chế trong Spring Boot (rút gọn):
 
-1. Ứng dụng giữ hai trạng thái trên trong bean `ApplicationAvailability`. Readiness chuyển sang `ACCEPTING_TRAFFIC` chỉ sau `ApplicationReadyEvent` (mọi runner đã chạy xong), và về `REFUSING_TRAFFIC` ngay khi bắt đầu tắt.
-2. `/actuator/health/liveness` và `/actuator/health/readiness` là hai **nhóm health** riêng; mặc định mỗi nhóm chỉ gồm trạng thái tương ứng, **không** gồm database, Redis hay dịch vụ ngoài. Boot tự bật hai endpoint này khi phát hiện đang chạy trên Kubernetes.
-3. Code có thể tự đổi trạng thái bằng cách phát sự kiện `AvailabilityChangeEvent`, ví dụ báo `REFUSING_TRAFFIC` trong lúc nạp lại cache lớn.
+1. Ứng dụng giữ hai trạng thái trên trong bean `ApplicationAvailability`. Readiness chỉ chuyển sang `ACCEPTING_TRAFFIC` sau `ApplicationReadyEvent`, tức sau khi mọi runner đã chạy xong. Ngay khi bắt đầu tắt, nó chuyển về `REFUSING_TRAFFIC`.
+2. `/actuator/health/liveness` và `/actuator/health/readiness` là hai **nhóm health** riêng. Mặc định mỗi nhóm chỉ gồm trạng thái tương ứng, **không** gồm database, Redis hay dịch vụ ngoài. Boot tự bật hai endpoint này khi phát hiện đang chạy trên Kubernetes.
+3. Code có thể tự đổi trạng thái bằng cách phát sự kiện `AvailabilityChangeEvent`, ví dụ báo `REFUSING_TRAFFIC` trong lúc nạp lại một cache lớn.
 
-Vì sao **không** đưa database vào liveness: database chập chờn 30 giây làm liveness của **mọi** pod thất bại, Kubernetes khởi động lại tất cả cùng lúc; các pod mới lại khởi động chậm, cùng mở connection, cùng nạp cache, và database vừa hồi phục lại bị dội. Khởi động lại không chữa được lỗi của database. Liveness chỉ nên phản ánh lỗi mà khởi động lại **sửa được** (deadlock nội bộ, trạng thái hỏng). Đưa database vào readiness thì hợp lý hơn, nhưng cũng cân nhắc: mọi pod cùng rút khỏi traffic thì người dùng nhận lỗi từ load balancer thay vì một thông báo lỗi có kiểm soát từ ứng dụng.
+#### Vì sao không đưa database vào liveness
+
+Hãy xem chuỗi sự kiện khi database chập chờn 30 giây:
+
+1. Liveness của **mọi** pod cùng thất bại.
+2. Kubernetes khởi động lại tất cả pod cùng lúc.
+3. Các pod mới khởi động chậm, cùng mở connection, cùng nạp cache.
+4. Database vừa hồi phục lại bị dội một lượng tải lớn.
+
+Khởi động lại pod không chữa được lỗi của database. Liveness chỉ nên phản ánh những lỗi mà khởi động lại **sửa được**, như deadlock nội bộ hay trạng thái hỏng.
+
+Đưa database vào readiness thì hợp lý hơn, nhưng vẫn cần cân nhắc: nếu mọi pod cùng rút khỏi traffic, người dùng nhận lỗi từ load balancer, thay vì một thông báo lỗi có kiểm soát từ ứng dụng.
 
 ### 3.7 Metric và trace đi từ request tới dashboard
 
-Spring Boot 3 dùng **Observation API** của Micrometer: mỗi request HTTP, mỗi lời gọi `RestClient`, mỗi truy vấn qua `JdbcClient`... tạo một *observation*. Từ một observation, các handler sinh ra đồng thời:
+Spring Boot 3 dùng **Observation API** của Micrometer. Mỗi request HTTP, mỗi lời gọi `RestClient`, mỗi truy vấn qua `JdbcClient`... tạo ra một *observation*. Từ một observation, các handler cùng lúc sinh ra ba thứ.
 
-1. **Metric**: timer `http.server.requests` với các tag `method`, `uri`, `status`, `outcome`, `exception`. Tag `uri` là **mẫu đường dẫn** (`/orders/{id}`), không phải đường dẫn thật (`/orders/5001`); nếu là đường dẫn thật, mỗi mã đơn thành một chuỗi metric riêng và hệ thống giám sát bùng nổ (*cardinality explosion*). Request không khớp handler nào được gom vào `uri="UNKNOWN"` cũng vì lý do này.
-2. **Span** cho tracing phân tán: trace id được truyền sang dịch vụ khác qua header `traceparent` (chuẩn W3C), nên một request đặt hàng đi qua 5 dịch vụ xem được thành một cây thời gian duy nhất.
-3. **Liên kết log**: khi có tracing, Boot (từ 3.2) thêm `traceId` và `spanId` vào mỗi dòng log, nên từ một span chậm tìm được đúng các dòng log của request đó.
+**1. Metric.** Ví dụ timer `http.server.requests`, với các tag `method`, `uri`, `status`, `outcome`, `exception`.
 
-Hai lựa chọn cấu hình quyết định giá trị của dữ liệu này:
+Tag `uri` là **mẫu đường dẫn** (`/orders/{id}`), không phải đường dẫn thật (`/orders/5001`). Nếu dùng đường dẫn thật, mỗi mã đơn sẽ thành một chuỗi metric riêng, và hệ thống giám sát bị bùng nổ số chuỗi (*cardinality explosion*). Cũng vì lý do này, request không khớp handler nào được gom vào `uri="UNKNOWN"`.
 
-- **Percentile**: Micrometer mặc định chỉ ghi số lần và tổng thời gian; muốn tính p99 trên Prometheus cần bật **histogram** cho metric đó (mục 4.7). Percentile tính sẵn trong ứng dụng (`percentiles: 0.99`) không cộng gộp được giữa các pod.
-- **Tỉ lệ lấy mẫu trace**: ghi 100% trace tốn băng thông và lưu trữ; lấy mẫu 10% đủ cho thống kê nhưng có thể bỏ sót đúng request lỗi cần xem. Nhiều hệ thống kết hợp lấy mẫu thấp với lấy mẫu theo đuôi (*tail sampling*) ở collector, giữ lại mọi trace lỗi hoặc chậm.
+**2. Span** cho tracing phân tán. Trace id được truyền sang dịch vụ khác qua header `traceparent` (chuẩn W3C). Nhờ vậy, một request đặt hàng đi qua 5 dịch vụ hiện ra thành một cây thời gian duy nhất.
+
+**3. Liên kết với log.** Khi có tracing, Boot (từ 3.2) thêm `traceId` và `spanId` vào mỗi dòng log. Từ một span chậm, bạn tìm được đúng các dòng log của request đó.
+
+#### Hai lựa chọn cấu hình quan trọng
+
+**Percentile.** Micrometer mặc định chỉ ghi số lần và tổng thời gian. Muốn tính p99 trên Prometheus, cần bật **histogram** cho metric đó (mục 4.7). Lưu ý: percentile tính sẵn trong ứng dụng (`percentiles: 0.99`) không cộng gộp được giữa các pod.
+
+**Tỉ lệ lấy mẫu trace.** Ghi 100% trace tốn băng thông và lưu trữ. Lấy mẫu 10% đủ cho thống kê, nhưng có thể bỏ sót đúng request lỗi bạn cần xem. Nhiều hệ thống kết hợp lấy mẫu thấp với lấy mẫu theo đuôi (*tail sampling*) ở collector, để giữ lại mọi trace lỗi hoặc chậm.
 
 ## 4. Sử dụng trong thực tế
 
-Các ví dụ dưới đây xử lý bốn sự cố của ShopNow.
+Các ví dụ dưới đây xử lý bốn sự cố của ShopNow, rồi cấu hình probe và metric độ trễ cho cảnh báo.
 
 ### 4.1 Đo thời gian khởi động theo từng bước
 
-Bật bộ ghi các bước khởi động và xem qua Actuator:
+Trước khi tối ưu, hãy đo. Bật bộ ghi các bước khởi động, rồi xem kết quả qua Actuator:
 
 ```java
 public static void main(String[] args) {
@@ -207,11 +255,17 @@ curl -s localhost:8081/actuator/startup \
   | jq '.timeline.events[] | {step: .startupStep.name, duration, tags: .startupStep.tags}'
 ```
 
-Mỗi phần tử là một bước kèm thời lượng (dạng ISO-8601, ví dụ `PT18.2S`) và tag cho biết bean nào. Lọc các bước dài nhất sẽ thấy, ví dụ `spring.beans.instantiate` của bean `productCatalog` (nạp cache) hay `spring.data.repository.init`. Endpoint `startup` cần được phơi (mục 4.5).
+Mỗi phần tử trong kết quả là một bước, kèm thời lượng (dạng ISO-8601, ví dụ `PT18.2S`) và tag cho biết bean nào.
+
+Lọc ra các bước dài nhất, bạn sẽ thấy những thứ như `spring.beans.instantiate` của bean `productCatalog` (nạp cache), hay `spring.data.repository.init`. Lưu ý endpoint `startup` phải được bật trong cấu hình Actuator (mục 4.5).
 
 ### 4.2 Tăng tốc khởi động
 
-Bước 1, bỏ việc nặng khỏi khởi động: nạp cache sau `ApplicationReadyEvent` (hoặc nạp dần), chạy migration trong một Kubernetes Job trước khi deploy thay vì trong mọi pod. Bước 2, dùng **startup probe** để Kubernetes không áp liveness trong lúc khởi động:
+Có ba bước, làm theo thứ tự.
+
+**Bước 1: bỏ việc nặng khỏi khởi động.** Nạp cache sau `ApplicationReadyEvent` (hoặc nạp dần). Chạy migration trong một Kubernetes Job trước khi deploy, thay vì chạy trong mọi pod.
+
+**Bước 2: dùng startup probe**, để Kubernetes không áp liveness trong lúc ứng dụng đang khởi động:
 
 ```yaml
 startupProbe:
@@ -226,7 +280,7 @@ readinessProbe:
   periodSeconds: 5
 ```
 
-Bước 3, bật CDS (Spring Boot 3.3+): giải nén jar, chạy một lần "huấn luyện" để tạo archive, rồi chạy với archive.
+**Bước 3: bật CDS** (Spring Boot 3.3+). Quy trình gồm ba lệnh: giải nén jar, chạy một lần "huấn luyện" để tạo archive, rồi chạy ứng dụng với archive đó.
 
 ```bash
 java -Djarmode=tools -jar order-service.jar extract --destination app
@@ -234,11 +288,13 @@ java -XX:ArchiveClassesAtExit=app/app.jsa -Dspring.context.exit=onRefresh -jar a
 java -XX:SharedArchiveFile=app/app.jsa -jar app/order-service.jar
 ```
 
-Lệnh thứ hai khởi động ứng dụng tới hết context refresh rồi thoát (không nhận traffic), ghi lại class đã nạp. Các bước này thường đặt trong Dockerfile để image có sẵn archive.
+Lệnh thứ hai là lần "huấn luyện": nó khởi động ứng dụng tới hết context refresh rồi thoát (không nhận traffic), và ghi lại các class đã nạp vào file archive.
+
+Các lệnh này thường được đặt trong Dockerfile, để image có sẵn archive khi deploy.
 
 ### 4.3 Cấu hình HikariCP
 
-Đoạn cấu hình dưới đây cho 20 pod dùng chung PostgreSQL có `max_connections = 300`, chừa connection cho công cụ quản trị, job và lúc deploy rolling:
+Đoạn cấu hình dưới đây dành cho 20 pod dùng chung một PostgreSQL có `max_connections = 300`. Nó chừa lại connection cho công cụ quản trị, cho job, và cho lúc rolling deploy:
 
 ```yaml
 spring:
@@ -253,7 +309,10 @@ spring:
     open-in-view: false
 ```
 
-`connection-timeout` ngắn biến "treo dây chuyền 30 giây" thành "lỗi nhanh 2 giây" có thể retry hoặc trả 503, giải phóng thread và bảo vệ phần còn lại của hệ thống. `leak-detection-threshold` không sửa gì, nhưng in stack trace của **nơi mượn** connection quá lâu, chỉ thẳng vào code gây vấn đề.
+Hai thuộc tính đáng chú ý nhất:
+
+- **`connection-timeout` ngắn** biến "treo dây chuyền 30 giây" thành "lỗi nhanh 2 giây". Lỗi nhanh có thể được retry hoặc trả 503; thread được giải phóng, và phần còn lại của hệ thống được bảo vệ.
+- **`leak-detection-threshold`** không sửa được gì, nhưng in ra stack trace của **nơi đã mượn** connection quá lâu. Nó chỉ thẳng vào đoạn code gây vấn đề.
 
 ### 4.4 Runbook: request treo vì cạn connection
 
@@ -273,13 +332,16 @@ ORDER BY tx_age DESC
 LIMIT 20;
 ```
 
-`state = 'idle in transaction'` với `tx_age` lớn: ứng dụng mở transaction rồi làm việc khác (gọi HTTP). `wait_event_type = 'Lock'`: câu lệnh chờ khoá do transaction khác giữ.
+Cách đọc kết quả:
 
-5. **Sửa theo nguyên nhân**: tách lời gọi ngoài khỏi transaction, tắt OSIV, tối ưu câu lệnh chậm, sửa thứ tự khoá; chỉ tăng pool khi phép tính Little's Law cho thấy thật sự thiếu và database còn dư sức.
+- `state = 'idle in transaction'` với `tx_age` lớn: ứng dụng đã mở transaction rồi đi làm việc khác, thường là gọi HTTP.
+- `wait_event_type = 'Lock'`: câu lệnh đang chờ khoá do một transaction khác giữ.
+
+5. **Sửa theo đúng nguyên nhân:** tách lời gọi ra ngoài khỏi transaction, tắt OSIV, tối ưu câu lệnh chậm, sửa thứ tự khoá. Chỉ tăng pool khi phép tính Little's Law cho thấy pool thật sự thiếu, **và** database vẫn còn dư sức.
 
 ### 4.5 Actuator an toàn
 
-Chỉ phơi những gì cần, và tách endpoint quản trị sang cổng riêng không ra internet:
+Hai nguyên tắc: chỉ mở những endpoint cần thiết, và tách endpoint quản trị sang một cổng riêng, không ra internet.
 
 ```yaml
 management:
@@ -299,13 +361,19 @@ management:
       probability: 0.1                  # lấy mẫu 10% request cho tracing
 ```
 
-Từ Spring Boot 2.x, mặc định chỉ `health` được phơi qua HTTP; sự cố `/actuator/env` của ShopNow là do ai đó đặt `include: "*"`. Các endpoint nhạy cảm (`env`, `configprops`, `heapdump`, `threaddump`, `loggers`) chỉ bật khi cần, trên cổng quản trị, có xác thực. Liveness **không** nên phụ thuộc database: database chậm mà liveness lỗi thì Kubernetes khởi động lại mọi pod cùng lúc, làm sự cố tệ hơn; database nên nằm trong readiness (nếu có) để pod tạm ngừng nhận traffic.
+Ba điều cần nhớ:
 
-Graceful shutdown giúp không cắt ngang request khi deploy: đặt `server.shutdown=graceful` (mặc định bật từ Spring Boot 3.4) và `spring.lifecycle.timeout-per-shutdown-phase` phù hợp.
+- **Mặc định đã an toàn.** Từ Spring Boot 2.5, mặc định chỉ `health` được mở qua HTTP. Sự cố `/actuator/env` của ShopNow xảy ra vì ai đó đặt `include: "*"`.
+- **Endpoint nhạy cảm** (`env`, `configprops`, `heapdump`, `threaddump`, `loggers`) chỉ bật khi cần, trên cổng quản trị, và có xác thực.
+- **Liveness không phụ thuộc database** (mục 3.6). Database, nếu cần, nằm trong readiness để pod tạm ngừng nhận traffic.
+
+Thêm một cấu hình liên quan: graceful shutdown giúp không cắt ngang request khi deploy. Đặt `server.shutdown=graceful` (mặc định bật từ Spring Boot 3.4), và đặt `spring.lifecycle.timeout-per-shutdown-phase` phù hợp.
 
 ### 4.6 Cấu hình probe cho Kubernetes
 
-Cấu hình dưới đây áp dụng mục 3.6 cho order service, kèm startup probe vì service khởi động mất khoảng 20 giây sau tối ưu:
+Cấu hình dưới đây áp dụng mục 3.6 cho order service. Vẫn cần startup probe, vì sau khi tối ưu service vẫn mất khoảng 20 giây để khởi động.
+
+Phía ứng dụng:
 
 ```yaml
 # application.yml
@@ -320,6 +388,8 @@ management:
         liveness:
           include: livenessState               # KHÔNG gồm db, redis hay dịch vụ ngoài
 ```
+
+Phía Kubernetes:
 
 ```yaml
 # Kubernetes Deployment (trích)
@@ -339,14 +409,17 @@ readinessProbe:
 
 Các điểm quyết định:
 
-1. **`startupProbe`** tắt liveness trong lúc khởi động. Thiếu nó, liveness với `initialDelaySeconds` ngắn giết pod trước khi khởi động xong; đặt `initialDelaySeconds` dài thì pod chết thật cũng phải chờ lâu mới bị phát hiện.
-2. **`db` chỉ ở readiness** (mục 3.6). Health check của database chạy một câu kiểm tra ngắn qua pool; nếu pool đang cạn, readiness cũng thất bại, đúng ý nghĩa "đừng gửi thêm traffic".
-3. **Probe gọi cổng quản trị 8081**, tách khỏi traffic người dùng; probe vẫn trả lời khi cổng 8080 quá tải.
-4. Kiểm chứng: trên staging, chặn kết nối tới database 60 giây. Kết quả đúng: mọi pod chuyển `NotReady` (không còn traffic), **không** pod nào bị khởi động lại (`kubectl get pods` cột RESTARTS không đổi), và khi database trở lại, các pod tự `Ready` trong vài giây.
+1. **`startupProbe` tắt liveness trong lúc khởi động.** Không có nó, bạn kẹt giữa hai lựa chọn tệ: đặt `initialDelaySeconds` ngắn thì liveness giết pod trước khi khởi động xong; đặt dài thì một pod chết thật cũng phải chờ rất lâu mới bị phát hiện.
+2. **`db` chỉ nằm ở readiness** (mục 3.6). Health check của database chạy một câu kiểm tra ngắn qua pool. Nếu pool đang cạn, readiness cũng thất bại, đúng với ý nghĩa "đừng gửi thêm traffic tới đây".
+3. **Probe gọi cổng quản trị 8081**, tách khỏi traffic người dùng. Nhờ vậy probe vẫn trả lời được khi cổng 8080 quá tải.
+4. **Kiểm chứng trên staging:** chặn kết nối tới database 60 giây. Kết quả đúng là:
+   - mọi pod chuyển sang `NotReady`, không còn nhận traffic;
+   - **không** pod nào bị khởi động lại (cột RESTARTS của `kubectl get pods` không đổi);
+   - khi database trở lại, các pod tự chuyển `Ready` trong vài giây.
 
 ### 4.7 Metric độ trễ dùng được cho cảnh báo
 
-Mục tiêu của ShopNow: p99 của API đặt hàng dưới 300 ms. Để tính p99 trên toàn bộ các pod, bật histogram cho metric request và gắn tag chung:
+Mục tiêu của ShopNow: p99 của API đặt hàng dưới 300 ms. Để tính được p99 trên toàn bộ các pod, cần bật histogram cho metric request, và gắn một tag chung:
 
 ```yaml
 management:
@@ -379,41 +452,47 @@ sum(rate(http_server_requests_seconds_bucket{application="order-service", uri="/
 
 Các điểm quyết định:
 
-1. **Histogram thay vì percentile tính sẵn** để gộp được nhiều pod (mục 3.7).
-2. **Bucket SLO** đặt đúng ngưỡng 300 ms làm phép tính "tỉ lệ đạt" chính xác, không phụ thuộc nội suy giữa các bucket mặc định.
-3. **Chỉ bật histogram cho metric cần** (mỗi bucket là một chuỗi metric riêng nhân với số giá trị tag); bật cho mọi metric làm chi phí lưu trữ tăng mạnh.
-4. Cảnh báo dựa trên **tỉ lệ đạt SLO** trong 5–30 phút ổn định hơn cảnh báo dựa trên p99 tức thời, vốn dao động mạnh khi lưu lượng thấp.
+1. **Dùng histogram thay vì percentile tính sẵn**, để gộp được dữ liệu từ nhiều pod (mục 3.7).
+2. **Đặt bucket SLO đúng ngưỡng 300 ms.** Phép tính "tỉ lệ đạt" vì thế chính xác, không phụ thuộc vào việc nội suy giữa các bucket mặc định.
+3. **Chỉ bật histogram cho metric cần.** Mỗi bucket là một chuỗi metric riêng, nhân với số giá trị tag. Bật cho mọi metric làm chi phí lưu trữ tăng mạnh.
+4. **Cảnh báo dựa trên tỉ lệ đạt SLO** trong 5–30 phút. Cách này ổn định hơn cảnh báo dựa trên p99 tức thời, vốn dao động mạnh khi lưu lượng thấp.
 
 ## 5. Bẫy thường gặp và sự cố
 
-Mỗi bẫy dưới đây từng gây sự cố toàn hệ thống.
+Mỗi bẫy dưới đây đều từng gây ra sự cố cho toàn hệ thống.
 
 ### 5.1 Tăng pool để chữa cạn pool
 
-- **Triệu chứng:** cạn pool lặp lại, database chậm hơn, hoặc lỗi `too many connections` khi deploy.
-- **Nguyên nhân:** nguyên nhân thật là thời gian giữ connection dài; tổng pool của mọi pod vượt khả năng database.
-- **Cách sửa:** tìm và giảm thời gian giữ; tính pool từ `max_connections` chia cho số pod tối đa.
+- **Triệu chứng:** cạn pool vẫn lặp lại; database chậm hơn; hoặc lỗi `too many connections` khi deploy.
+- **Nguyên nhân:** nguyên nhân thật là thời gian giữ connection dài. Tăng pool chỉ làm tổng pool của mọi pod vượt khả năng của database.
+- **Cách phát hiện:** `hikaricp.connections.usage` cao trong khi CPU database thấp; tổng `maximum-pool-size` × số pod lớn hơn `max_connections`.
+- **Cách sửa:** tìm và giảm thời gian giữ connection; tính pool bằng `max_connections` chia cho số pod tối đa.
 
 ### 5.2 Liveness phụ thuộc database
 
-- **Triệu chứng:** database chậm vài giây, mọi pod bị khởi động lại cùng lúc, hệ thống sập hẳn.
-- **Nguyên nhân:** health check database nằm trong liveness.
-- **Cách sửa:** liveness chỉ phản ánh tiến trình còn sống; dùng health group readiness cho phụ thuộc bên ngoài.
+- **Triệu chứng:** database chậm vài giây, mọi pod bị khởi động lại cùng lúc, và hệ thống sập hẳn.
+- **Nguyên nhân:** health check của database nằm trong liveness.
+- **Cách phát hiện:** gọi `/actuator/health/liveness` và xem nó có thành phần `db` không; cột RESTARTS tăng đồng loạt mỗi khi database chập chờn.
+- **Cách sửa:** liveness chỉ phản ánh việc tiến trình còn sống; đặt các phụ thuộc bên ngoài vào health group readiness.
 
 ### 5.3 Lazy initialization che lỗi
 
-- **Triệu chứng:** deploy "thành công", request đầu tiên vào một tính năng lỗi cấu hình.
-- **Nguyên nhân:** bean lỗi chỉ được tạo khi dùng lần đầu.
-- **Cách sửa:** dùng lazy init có chọn lọc; giữ test khởi động đầy đủ context trong CI.
+- **Triệu chứng:** deploy "thành công", nhưng request đầu tiên vào một tính năng thì lỗi cấu hình.
+- **Nguyên nhân:** với lazy initialization, bean bị lỗi chỉ được tạo khi được dùng lần đầu.
+- **Cách phát hiện:** lỗi kiểu `BeanCreationException` xuất hiện trong log lúc đang phục vụ request, không phải lúc khởi động.
+- **Cách sửa:** chỉ dùng lazy init có chọn lọc; giữ trong CI một test khởi động đầy đủ context (không lazy).
 
 ### 5.4 Migration chạy trong mọi pod
 
 - **Triệu chứng:** khởi động chậm, các pod chờ khoá migration của nhau; migration lỗi giữa chừng khi pod bị giết.
-- **Nguyên nhân:** Flyway/Liquibase chạy khi khởi động ứng dụng ở 20 pod.
-- **Cách sửa:** chạy migration bằng Job riêng trước khi rollout; trong ứng dụng chỉ kiểm tra (hoặc tắt).
+- **Nguyên nhân:** Flyway hoặc Liquibase chạy trong lúc khởi động ứng dụng, ở cả 20 pod.
+- **Cách phát hiện:** `/actuator/startup` cho thấy bước migration chiếm nhiều thời gian; log có dòng chờ khoá của bảng lịch sử migration.
+- **Cách sửa:** chạy migration bằng một Job riêng trước khi rollout; trong ứng dụng chỉ kiểm tra phiên bản schema (hoặc tắt hẳn).
 
 :::pitfall Phơi Actuator ra internet
-`management.endpoints.web.exposure.include: "*"` trên cổng ứng dụng biến `env`, `heapdump`, `threaddump` thành nơi lộ cấu hình, dữ liệu trong bộ nhớ và cấu trúc hệ thống. `heapdump` chứa mọi thứ trong heap, kể cả token và dữ liệu khách hàng. Tách cổng quản trị, chỉ phơi những gì cần, và đặt sau xác thực.
+Đặt `management.endpoints.web.exposure.include: "*"` trên cổng ứng dụng biến `env`, `heapdump`, `threaddump` thành nơi lộ cấu hình, dữ liệu trong bộ nhớ và cấu trúc hệ thống.
+
+Riêng `heapdump` chứa mọi thứ trong heap, kể cả token và dữ liệu khách hàng. Hãy tách cổng quản trị, chỉ mở những gì cần, và đặt chúng sau xác thực.
 :::
 
 ## 6. Trade-off, so sánh và khi nào không dùng
@@ -436,7 +515,7 @@ Mỗi bẫy dưới đây từng gây sự cố toàn hệ thống.
 | Little's Law (RPS × thời gian giữ) | Ước lượng nhu cầu của một pod |
 | Đo bằng tải thật | Quyết định cuối cùng |
 
-Khi số pod rất lớn hoặc autoscale mạnh, cân nhắc đặt **PgBouncer** (connection pooler phía database) để gộp connection của nhiều pod.
+Khi số pod rất lớn, hoặc autoscale mạnh, hãy cân nhắc đặt **PgBouncer**: một connection pooler phía database, gộp connection của nhiều pod lại thành ít connection thật tới PostgreSQL.
 
 ## 7. Vận hành production
 
@@ -452,7 +531,7 @@ Khi số pod rất lớn hoặc autoscale mạnh, cân nhắc đặt **PgBouncer
 | `application.ready.time` | Tăng so với bản trước (khởi động chậm dần) |
 | `jvm.gc.pause`, `jvm.memory.used` | Theo bài GC |
 
-Micrometer Tracing (Spring Boot 3, thay cho Spring Cloud Sleuth) gắn trace id vào log và xuất trace theo chuẩn OpenTelemetry; trace của một request chậm cho thấy ngay thời gian nằm ở câu SQL, ở chờ connection, hay ở lời gọi HTTP.
+Ngoài metric, hãy dùng tracing. Micrometer Tracing (Spring Boot 3, thay cho Spring Cloud Sleuth) gắn trace id vào log và xuất trace theo chuẩn OpenTelemetry. Trace của một request chậm cho thấy ngay thời gian nằm ở đâu: ở câu SQL, ở việc chờ connection, hay ở lời gọi HTTP.
 
 ### 7.2 Case study: cạn connection pool giờ cao điểm (minh hoạ)
 
@@ -469,18 +548,37 @@ Timeline dưới đây là case study minh hoạ, ghép từ runbook mục 4.4.
  T+2d    Sửa gốc: tách charge() khỏi transaction (đơn PENDING + đối soát), tắt OSIV
 ```
 
-Ba bài học: (1) database khoẻ nhưng pool cạn nghĩa là **thời gian giữ** connection có vấn đề; (2) `leak-detection-threshold` và `pg_stat_activity` chỉ thẳng vào nguyên nhân; (3) tăng pool sẽ chỉ chuyển sự cố sang database.
+Ba bài học:
+
+1. Database khoẻ mà pool cạn nghĩa là **thời gian giữ** connection có vấn đề.
+2. `leak-detection-threshold` và `pg_stat_activity` chỉ thẳng vào nguyên nhân.
+3. Tăng pool trong tình huống này chỉ chuyển sự cố sang database.
 
 ## 8. Góc phỏng vấn
 
-Ở cấp Senior+, câu hỏi về Spring Boot production luôn là tình huống, và người phỏng vấn nghe quy trình chẩn đoán của bạn.
+Ở cấp Senior+, câu hỏi về Spring Boot production luôn là một tình huống cụ thể. Người phỏng vấn lắng nghe quy trình chẩn đoán của bạn.
 
 :::interview "Request treo vì 'Connection is not available' dưới tải. Bạn làm gì?"
-Trả lời theo bước: (1) xác nhận bằng metric HikariCP (active chạm max, pending, timeout) và đối chiếu CPU database; (2) xem thời gian giữ connection (`usage`), bật `leak-detection-threshold` và thread dump để tìm nơi giữ lâu; (3) `pg_stat_activity` tìm `idle in transaction` và chờ khoá; (4) sửa gốc: gọi ngoài ra khỏi transaction, tắt OSIV, tối ưu query, xử lý khoá; (5) giảm nhẹ: `connection-timeout` ngắn, timeout cho HTTP. Nhấn mạnh: tăng pool không phải cách sửa, pool tính theo tổng mọi pod so với `max_connections`. Bị trừ điểm: "tăng pool lên 100".
+Trả lời theo các bước:
+
+1. **Xác nhận** bằng metric HikariCP (active chạm max, có pending, có timeout), và đối chiếu với CPU của database.
+2. **Tìm nơi giữ connection lâu:** xem thời gian giữ (`usage`), bật `leak-detection-threshold`, lấy thread dump.
+3. **Nhìn từ phía database:** dùng `pg_stat_activity` tìm các session `idle in transaction` và các session chờ khoá.
+4. **Sửa gốc:** đưa lời gọi ngoài ra khỏi transaction, tắt OSIV, tối ưu query, xử lý khoá.
+5. **Giảm nhẹ trong lúc chờ:** `connection-timeout` ngắn, timeout cho HTTP.
+
+Nhấn mạnh: tăng pool không phải cách sửa; pool phải tính theo tổng của mọi pod so với `max_connections`.
+
+Bị trừ điểm: "tăng pool lên 100".
 :::
 
 :::interview "Service Spring Boot khởi động 60 giây. Bạn điều tra và tối ưu thế nào?"
-Đo trước bằng `BufferingApplicationStartup` + `/actuator/startup` để biết bước nào chậm. Dời việc nặng ra khỏi khởi động (cache nạp sau khi sẵn sàng, migration chạy Job riêng). Dùng startup probe thay vì nới liveness. Rồi mới tới kỹ thuật nền tảng: CDS (Boot 3.3+), AOT cache (JDK 24+), Spring AOT, native image với trade-off rõ ràng; lazy init có chọn lọc vì nó che lỗi cấu hình. Điểm cộng: nói ảnh hưởng tới autoscale và rolling deploy.
+1. **Đo trước** bằng `BufferingApplicationStartup` và `/actuator/startup`, để biết bước nào chậm.
+2. **Dời việc nặng ra khỏi khởi động:** cache nạp sau khi đã sẵn sàng, migration chạy bằng Job riêng.
+3. **Dùng startup probe**, thay vì nới rộng liveness.
+4. **Rồi mới tới kỹ thuật nền tảng:** CDS (Boot 3.3+), AOT cache (JDK 24+), Spring AOT, native image, mỗi cái với trade-off rõ ràng. Lazy init chỉ dùng có chọn lọc, vì nó che lỗi cấu hình.
+
+Điểm cộng: nói được ảnh hưởng của thời gian khởi động tới autoscale và rolling deploy.
 :::
 
 ## Key takeaways

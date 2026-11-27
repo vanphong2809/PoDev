@@ -1,6 +1,6 @@
 topic: system-design
 quizzes:
-  # ============================================================ CƠ BẢN (14)
+  # ============================================================ CƠ BẢN (80)
   - id: qz-system-design-01
     type: single
     subtopic: "Scaling"
@@ -9,10 +9,10 @@ quizzes:
     question: |
       Scale ngang (horizontal scaling) nghĩa là gì?
     options:
-      - "Nâng cấp một máy lên CPU và RAM lớn hơn"
-      - "Thêm nhiều máy hoặc instance chạy song song, thường đặt sau load balancer, để chia tải"
-      - "Giảm số lượng request bằng cách chặn bớt người dùng"
-      - "Chuyển toàn bộ code sang một ngôn ngữ nhanh hơn"
+      - "Nâng cấp máy đang chạy lên CPU nhiều nhân hơn, RAM lớn hơn và ổ đĩa nhanh hơn"
+      - "Thêm nhiều máy hay instance chạy song song để chia tải"
+      - "Giảm tải bằng cách chặn bớt người dùng ngay khi máy chủ bắt đầu phản hồi chậm"
+      - "Viết lại code bằng một ngôn ngữ nhanh hơn"
     answer: [B]
     explanation: |
       **Scale dọc** (vertical) làm một máy mạnh hơn: đơn giản nhưng có trần phần cứng và là điểm lỗi đơn. **Scale ngang** thêm nhiều instance: gần như không có trần, chịu lỗi tốt hơn, nhưng đòi hỏi service **stateless** (hoặc dữ liệu được chia sẻ ngoài instance) và load balancer phân phối traffic.
@@ -27,9 +27,9 @@ quizzes:
       Vì sao service nên **stateless** để scale ngang dễ dàng?
     options:
       - "Vì stateless không cần load balancer"
-      - "Vì stateless nghĩa là không dùng database"
-      - "Vì stateless làm request nhanh hơn gấp đôi"
-      - "Vì bất kỳ instance nào cũng xử lý được bất kỳ request nào, nên thêm hoặc bớt instance tự do; trạng thái được lưu ngoài (database, Redis)"
+      - "Vì service stateless không dùng database, nhờ vậy không còn tầng nào phải mở rộng theo tải"
+      - "Vì stateless làm request nhanh gấp đôi"
+      - "Vì instance nào cũng xử lý được request nào, thêm bớt tự do"
     answer: [D]
     explanation: |
       Nếu instance giữ trạng thái người dùng trong bộ nhớ (session), request tiếp theo phải về đúng instance đó (sticky session) và mất dữ liệu khi instance chết hay bị thay. Đưa trạng thái ra kho dùng chung hoặc vào token giúp mọi instance ngang hàng nhau, nên autoscaling và deploy cuốn chiếu dễ dàng.
@@ -77,10 +77,10 @@ quizzes:
     question: |
       Latency và throughput khác nhau thế nào?
     options:
-      - "Hai khái niệm hoàn toàn giống nhau"
-      - "Latency là số request mỗi giây; throughput là thời gian xử lý một request"
-      - "Latency là thời gian để xử lý một request; throughput là số request xử lý được trong một đơn vị thời gian"
-      - "Latency chỉ đo ở database còn throughput chỉ đo ở mạng"
+      - "Hai tên gọi của cùng một đại lượng, đều đo bằng số request mỗi giây"
+      - "Latency là số request mỗi giây, throughput là thời gian xử lý một request"
+      - "Latency đo thời gian một request, throughput đo lượng xử lý được"
+      - "Latency chỉ đo được ở database, còn throughput chỉ đo được ở tầng mạng"
     answer: [C]
     explanation: |
       Hệ thống có thể throughput cao nhưng latency cao (xử lý lô lớn) hoặc ngược lại. Khi đo latency nên dùng phân vị (p95, p99) thay vì trung bình vì độ trễ đuôi (tail latency) mới ảnh hưởng người dùng và bị khuếch đại khi một request gọi nhiều dịch vụ.
@@ -94,8 +94,8 @@ quizzes:
     question: |
       Hệ thống nhận 10 triệu request mỗi ngày. Trung bình mỗi giây xấp xỉ bao nhiêu request?
     options:
-      - "Khoảng 116 request/giây"
       - "Khoảng 12 request/giây"
+      - "Khoảng 116 request/giây"
       - "Khoảng 1.160 request/giây"
       - "Khoảng 11.600 request/giây"
     answer: [B]
@@ -112,9 +112,9 @@ quizzes:
       Cache-aside (lazy loading) hoạt động thế nào?
     options:
       - "Cache luôn được nạp đầy toàn bộ dữ liệu từ lúc khởi động"
-      - "Cache tự đọc và ghi database thay ứng dụng ở mọi thao tác"
-      - "Ứng dụng ghi vào cache rồi bỏ database"
-      - "Ứng dụng đọc cache trước; nếu miss thì đọc database, ghi kết quả vào cache rồi trả về"
+      - "Cache đứng giữa và tự đọc, ghi database thay ứng dụng qua loader đã cấu hình"
+      - "Ứng dụng ghi vào cache rồi bỏ qua database"
+      - "Đọc cache trước, miss thì đọc database rồi nạp lại vào cache"
     answer: [D]
     explanation: |
       Với cache-aside, **ứng dụng** điều khiển cache: hit thì trả ngay, miss thì tải từ nguồn rồi nạp cache. Ưu điểm: chỉ cache dữ liệu thực sự được đọc, cache hỏng thì hệ thống vẫn chạy (chậm hơn). Nhược điểm: lần đọc đầu chậm, và cần xử lý hết hiệu lực khi dữ liệu đổi.
@@ -145,9 +145,9 @@ quizzes:
     question: |
       CDN phù hợp nhất để phân phối loại nội dung nào?
     options:
-      - "Nội dung tĩnh hoặc ít thay đổi như ảnh, JS/CSS, video từ máy chủ gần người dùng (edge)"
-      - "Giao dịch chuyển tiền thời gian thực"
-      - "Dữ liệu cá nhân riêng tư của từng người dùng thay đổi liên tục"
+      - "Nội dung tĩnh hoặc ít đổi như ảnh, JS, CSS, video"
+      - "Giao dịch chuyển tiền xử lý theo thời gian thực"
+      - "Dữ liệu riêng của từng người dùng, đổi liên tục"
       - "Kết quả truy vấn database cần nhất quán mạnh"
     answer: [A]
     explanation: |
@@ -162,10 +162,10 @@ quizzes:
     question: |
       Vì sao mọi lời gọi qua mạng phải có timeout?
     options:
-      - "Vì mạng không bao giờ lỗi nên timeout chỉ để trang trí"
+      - "Mạng nội bộ hiếm khi lỗi, timeout chủ yếu để đáp ứng yêu cầu lúc review code"
       - "Vì timeout làm lời gọi nhanh hơn"
-      - "Không có timeout thì khi đối tác chậm hoặc treo, thread và connection của bạn bị giữ vô hạn, tài nguyên cạn dần và lỗi lan sang cả hệ thống"
-      - "Vì timeout thay thế được retry và circuit breaker"
+      - "Đối tác treo sẽ giữ thread, connection vô hạn và làm cạn tài nguyên"
+      - "Timeout thay được cả retry lẫn circuit breaker, nhờ đó code gọi đối tác gọn hơn"
     answer: [C]
     explanation: |
       Mạng có thể mất gói, đối tác có thể treo; không có timeout, thread chờ vô hạn và cuối cùng cạn thread pool hoặc connection pool (lỗi dây chuyền). Đặt timeout kết nối và timeout đọc riêng, chọn theo phân vị p99 của đối tác cộng biên, và đảm bảo timeout phía gọi nhỏ hơn timeout của người gọi mình (deadline lan truyền).
@@ -179,10 +179,10 @@ quizzes:
     question: |
       Khi nào nên chọn giao tiếp bất đồng bộ qua hàng đợi thay vì gọi đồng bộ?
     options:
-      - "Khi cần trả kết quả cho người dùng trong cùng request"
-      - "Khi tác vụ không cần kết quả ngay (gửi email, xuất báo cáo), cần chịu tải đột biến hoặc muốn tách rời các dịch vụ"
-      - "Khi muốn giảm số lượng dịch vụ xuống còn một"
-      - "Khi không có mạng"
+      - "Khi người dùng cần nhận kết quả xử lý ngay trong chính request đó"
+      - "Khi tác vụ không cần kết quả ngay hoặc tải đến đột biến"
+      - "Khi muốn gộp dần các dịch vụ lại để cả hệ thống còn một service"
+      - "Khi mạng giữa các dịch vụ đã mất hẳn mà vẫn cần nhận phản hồi"
     answer: [B]
     explanation: |
       Hàng đợi **tách thời gian và độ khả dụng**: producer không cần consumer đang chạy, tải đột biến được hấp thụ trong hàng đợi. Đổi lại: độ trễ kết quả, độ phức tạp (thứ tự, giao trùng, theo dõi) và nhất quán cuối cùng. Cần kết quả tức thì cho người dùng thì vẫn gọi đồng bộ.
@@ -214,9 +214,9 @@ quizzes:
       Single point of failure (SPOF) là gì?
     options:
       - "Một đoạn code không có test"
-      - "Một lỗi chỉ xảy ra đúng một lần"
-      - "Một server có hiệu năng cao nhất"
-      - "Một thành phần mà khi hỏng sẽ làm cả hệ thống ngừng hoạt động; giải quyết bằng dư thừa (nhiều bản sao)"
+      - "Một lỗi hiếm gặp, xảy ra đúng một lần rồi không thể tái hiện được trên môi trường thử"
+      - "Server có hiệu năng cao nhất cụm"
+      - "Thành phần mà khi hỏng sẽ làm cả hệ thống ngừng hoạt động"
     answer: [D]
     explanation: |
       Ví dụ database đơn lẻ, một load balancer duy nhất, một vùng sẵn sàng (AZ). Cách loại bỏ: nhân bản có failover tự động (replica, nhiều instance, nhiều AZ). Cũng cần kiểm tra các SPOF "ẩn" như DNS, chứng chỉ, một tài khoản cloud, hoặc một người nắm thông tin duy nhất.
@@ -239,7 +239,1129 @@ quizzes:
       Mỗi tầng cache thêm một nơi có thể chứa dữ liệu cũ, nên **càng nhiều tầng càng khó nhất quán** (cần chính sách TTL và invalidation cho từng tầng). Cache luôn là bản sao có thể lỗi thời trong một khoảng; thiết kế phải chấp nhận hoặc kiểm soát độ cũ đó.
     article: art-system-design-caching
 
-  # ====================================================== TRUNG CẤP (16)
+  - id: qz-system-design-51
+    type: single
+    subtopic: "Nguyên lý nền"
+    level: basic
+    tags: [request-flow, dns, load-balancer]
+    question: |
+      Trình duyệt mở `https://shop.example.com/products` lần đầu (chưa có gì trong cache). Thứ tự nào mô tả đúng đường đi của request?
+    options:
+      - "Tới load balancer, load balancer phân giải DNS giúp trình duyệt, sau đó mới mở kết nối TCP"
+      - "Mở kết nối TCP tới service, service phân giải DNS cho tên miền, rồi trình duyệt bắt tay TLS"
+      - "Bắt tay TLS, phân giải DNS, tới thẳng database, rồi database gọi load balancer chọn một service"
+      - "Phân giải DNS, bắt tay TCP và TLS, qua load balancer, tới service rồi tới cache hoặc database"
+    answer: [D]
+    explanation: |
+      Trình duyệt phải biết **địa chỉ IP** trước khi kết nối, nên DNS đi đầu. Sau đó là bắt tay TCP rồi TLS (với HTTPS qua TCP), request đi qua CDN hoặc load balancer tới service, và service đọc cache hoặc database. Client không thể bắt tay TLS khi chưa có địa chỉ và chưa mở kết nối, cũng không đi thẳng tới database.
+    article: art-system-design-fundamentals
+
+  - id: qz-system-design-52
+    type: single
+    subtopic: "Nguyên lý nền"
+    level: basic
+    tags: [latency-numbers, ram, ssd, network]
+    question: |
+      Sắp xếp theo thời gian **từ nhanh tới chậm** (bậc độ lớn điển hình), thứ tự nào đúng?
+    options:
+      - "Đọc RAM, một vòng mạng liên lục địa, đọc ngẫu nhiên SSD, một vòng mạng trong cùng data center"
+      - "Đọc RAM, đọc ngẫu nhiên SSD, một vòng mạng trong cùng data center, một vòng mạng liên lục địa"
+      - "Đọc ngẫu nhiên SSD, đọc RAM, một vòng mạng trong cùng data center, một vòng mạng liên lục địa"
+      - "Đọc RAM, một vòng mạng trong cùng data center, đọc ngẫu nhiên SSD, một vòng mạng liên lục địa"
+    answer: [B]
+    explanation: |
+      Bậc độ lớn nên nhớ: đọc RAM khoảng **100 ns**, đọc ngẫu nhiên SSD khoảng **100 µs**, một vòng mạng nội bộ khoảng **0,5 ms**, còn vòng mạng liên lục địa từ hàng chục tới hàng trăm mili giây. Các con số này giải thích vì sao giảm số lời gọi mạng và đặt dữ liệu gần người dùng thường hiệu quả hơn tối ưu vài phép tính trong bộ nhớ.
+    article: art-system-design-fundamentals
+
+  - id: qz-system-design-53
+    type: single
+    subtopic: "Nguyên lý nền"
+    level: basic
+    tags: [percentile, p99, latency]
+    question: |
+      API có độ trễ **p99 = 800 ms** trong một giờ. Con số này nghĩa là gì?
+    options:
+      - "Độ trễ trung bình của 99 request chậm nhất trong giờ đó là 800 ms"
+      - "Request chậm nhất trong giờ đó mất 800 ms và 99% request còn lại bằng nửa mức này"
+      - "99% request xong trong 800 ms trở xuống, khoảng 1% còn lại chậm hơn"
+      - "99% request mất đúng 800 ms, còn 1% request mất ít thời gian hơn mức đó"
+    answer: [C]
+    explanation: |
+      **Percentile** p99 là ngưỡng mà 99% số mẫu nằm dưới hoặc bằng. Nó không phải trung bình, không phải giá trị lớn nhất, và không nói 99% request có cùng một độ trễ. Một phần trăm còn lại có thể chậm hơn rất nhiều, nên khi cần nhìn đuôi sâu hơn người ta xem thêm p99.9 và giá trị lớn nhất.
+    article: art-system-design-fundamentals
+
+  - id: qz-system-design-54
+    type: single
+    subtopic: "Nguyên lý nền"
+    level: basic
+    tags: [percentile, average, tail-latency]
+    question: |
+      Trong 100 request, 98 request mất 20 ms và 2 request mất 3.000 ms. Nhận định nào đúng?
+    options:
+      - "Trung bình khoảng 1.500 ms, tức phần lớn người dùng của API này đang phải chờ hơn một giây"
+      - "Trung bình khoảng 80 ms, không giống trải nghiệm của nhóm nào; p99 mới lộ ra đuôi chậm"
+      - "p50 khoảng 80 ms còn p99 khoảng 20 ms sau khi bỏ hai giá trị lớn"
+      - "Trung bình khoảng 20 ms, sát với đa số request, đủ để làm chỉ số giám sát chính cho API này"
+    answer: [B]
+    explanation: |
+      Trung bình = (98 × 20 + 2 × 3000) / 100 = **79,6 ms**. Không request nào mất khoảng 80 ms: phần lớn mất 20 ms, một số ít chờ 3 giây. p50 là 20 ms còn p99 là 3.000 ms. Vì trung bình trộn hai nhóm khác nhau, mục tiêu độ trễ nên đặt theo **percentile**.
+    article: art-system-design-fundamentals
+
+  - id: qz-system-design-55
+    type: single
+    subtopic: "Nguyên lý nền"
+    level: basic
+    tags: [availability, serial, estimation]
+    question: |
+      Một request phải đi qua hai thành phần nối tiếp, mỗi thành phần có availability **99,9%** và hỏng độc lập với nhau. Availability của cả đường đi xấp xỉ bao nhiêu?
+    options:
+      - "Khoảng 99,999%"
+      - "Khoảng 99,95%"
+      - "Khoảng 99,8%"
+      - "Khoảng 99,9%"
+    answer: [C]
+    explanation: |
+      Request thành công khi **cả hai** cùng hoạt động, nên availability là tích: 0,999 × 0,999 ≈ **0,998**. Mỗi phụ thuộc bắt buộc thêm vào đường đi làm availability giảm, không giữ nguyên ở mức của thành phần tốt nhất. Con số cao hơn từng thành phần chỉ có được khi hai bản **dự phòng song song**, một tình huống khác hẳn.
+    article: art-system-design-fundamentals
+
+  - id: qz-system-design-56
+    type: single
+    subtopic: "Nguyên lý nền"
+    level: basic
+    tags: [availability, redundancy, parallel]
+    question: |
+      Chạy hai bản của một thành phần, mỗi bản availability **99%**, hỏng độc lập và chỉ cần một bản sống là phục vụ được (bỏ qua thời gian chuyển đổi). Availability của cụm xấp xỉ bao nhiêu?
+    options:
+      - "Khoảng 99,99%"
+      - "Khoảng 98%"
+      - "Khoảng 99%"
+      - "Khoảng 99,5%"
+    answer: [A]
+    explanation: |
+      Cụm chỉ hỏng khi **cả hai** cùng hỏng: xác suất 0,01 × 0,01 = 0,0001, nên availability = 1 − 0,0001 = **99,99%**. 98% là kết quả nếu hai thành phần nối tiếp. Thực tế thấp hơn con số lý thuyết vì lỗi không hoàn toàn độc lập (cùng AZ, cùng cấu hình, cùng bản deploy lỗi) và failover mất thời gian.
+    article: art-system-design-fundamentals
+
+  - id: qz-system-design-57
+    type: single
+    subtopic: "Nguyên lý nền"
+    level: basic
+    tags: [capacity-estimation, storage]
+    question: |
+      Hệ thống thêm **1 triệu bản ghi mỗi ngày**, mỗi bản ghi 1 KB, lưu 3 bản sao. Sau một năm dữ liệu chiếm khoảng bao nhiêu (chưa tính index)?
+    options:
+      - "Khoảng 365 GB"
+      - "Khoảng 110 GB"
+      - "Khoảng 1,1 TB"
+      - "Khoảng 11 TB"
+    answer: [C]
+    explanation: |
+      Một ngày: 1.000.000 × 1 KB ≈ **1 GB**. Một năm ≈ 365 GB. Nhân 3 bản sao ≈ **1,1 TB**. Quên hệ số nhân bản cho ra 365 GB. Ước lượng thật còn cộng index, log và phần dư để tăng trưởng, thường làm con số lớn hơn đáng kể.
+    article: art-system-design-fundamentals
+
+  - id: qz-system-design-58
+    type: single
+    subtopic: "Nguyên lý nền"
+    level: basic
+    tags: [littles-law, concurrency, estimation]
+    question: |
+      Service nhận ổn định **200 request/giây**, mỗi request mất trung bình **0,5 giây**. Trung bình có khoảng bao nhiêu request đang được xử lý cùng lúc?
+    options:
+      - "Khoảng 200"
+      - "Khoảng 40"
+      - "Khoảng 100"
+      - "Khoảng 400"
+    answer: [C]
+    explanation: |
+      Theo **định luật Little**: số việc đang xử lý = tốc độ đến × thời gian trong hệ thống = 200 × 0,5 = **100**. Con số này dùng để ước lượng số thread, connection hoặc hạn mức đồng thời cần có. Nếu độ trễ tăng gấp bốn mà lượng request giữ nguyên, số request đang dở cũng tăng gấp bốn, đó là cách một phụ thuộc chậm làm cạn thread pool.
+    article: art-system-design-fundamentals
+
+  - id: qz-system-design-59
+    type: single
+    subtopic: "Nguyên lý nền"
+    level: basic
+    tags: [estimation, peak, read-write-ratio]
+    question: |
+      Ứng dụng có **1 triệu người dùng hoạt động mỗi ngày**, mỗi người đọc 50 lần, hệ số đỉnh 3. Lấy một ngày xấp xỉ 100.000 giây, QPS đọc lúc đỉnh khoảng bao nhiêu?
+    options:
+      - "Khoảng 500"
+      - "Khoảng 15.000"
+      - "Khoảng 150"
+      - "Khoảng 1.500"
+    answer: [D]
+    explanation: |
+      Tổng lượt đọc: 1.000.000 × 50 = 50 triệu mỗi ngày. Trung bình ≈ 50.000.000 / 100.000 = **500 QPS**. Nhân hệ số đỉnh 3 được khoảng **1.500 QPS**. Dừng ở 500 là quên giờ cao điểm. Làm tròn một ngày thành 100.000 giây giúp tính nhẩm; sai số so với 86.400 giây không làm đổi quyết định thiết kế ở bước ước lượng thô.
+    article: art-system-design-fundamentals
+
+  - id: qz-system-design-60
+    type: multiple
+    subtopic: "Nguyên lý nền"
+    level: basic
+    tags: [requirements, non-functional]
+    question: |
+      Khi thiết kế hệ thống đặt vé, yêu cầu nào sau đây là **phi chức năng**? (Chọn tất cả đáp án đúng)
+    options:
+      - "Khách chọn được chỗ ngồi trên sơ đồ trước khi thanh toán"
+      - "Vé đã xác nhận không được mất kể cả khi một máy chủ database hỏng"
+      - "99% lượt tìm chuyến trả kết quả trong vòng 300 ms"
+      - "Nhân viên huỷ được vé và hoàn tiền cho khách từ trang quản trị"
+    answer: [B, C]
+    explanation: |
+      Yêu cầu **chức năng** nói hệ thống làm được việc gì (chọn chỗ, huỷ vé, hoàn tiền). Yêu cầu **phi chức năng** nói hệ thống phải làm tốt tới mức nào: độ trễ, độ bền dữ liệu, availability, quy mô, bảo mật. Chính nhóm này thường quyết định kiến trúc (cache, nhân bản, nhiều AZ), nên phải làm rõ bằng con số.
+    article: art-system-design-fundamentals
+
+  - id: qz-system-design-61
+    type: multiple
+    subtopic: "Nguyên lý nền"
+    level: basic
+    tags: [latency, sequential-calls, optimization]
+    question: |
+      Một trang mất 900 ms vì backend gọi **6 service lần lượt**, mỗi lời gọi khoảng 150 ms và không lời gọi nào cần kết quả của lời gọi trước. Cách nào giảm độ trễ hợp lý? (Chọn tất cả đáp án đúng)
+    options:
+      - "Tăng timeout của từng lời gọi để các service có thêm thời gian trả lời"
+      - "Thêm nhiều instance backend để mỗi request đi qua 6 lời gọi nhanh hơn"
+      - "Cache kết quả ít thay đổi để bớt số lời gọi qua mạng"
+      - "Gọi song song các service độc lập, kèm timeout cho từng lời gọi"
+    answer: [C, D]
+    explanation: |
+      Khi gọi nối tiếp, độ trễ **cộng dồn**; các lời gọi độc lập chạy song song thì thời gian gần bằng lời gọi chậm nhất. Cache bỏ hẳn một số lời gọi. Thêm instance backend tăng sức chịu tải chứ không rút ngắn chuỗi chờ của một request khi hệ thống chưa quá tải. Tăng timeout không làm service trả lời sớm hơn.
+    article: art-system-design-fundamentals
+
+  - id: qz-system-design-62
+    type: multiple
+    subtopic: "Nguyên lý nền"
+    level: basic
+    tags: [estimation, back-of-envelope, practice]
+    question: |
+      Phát biểu nào đúng về **ước lượng nhanh** khi thiết kế hệ thống? (Chọn tất cả đáp án đúng)
+    options:
+      - "Phải có số đo chính xác tới từng request rồi mới được bắt đầu chọn kiến trúc"
+      - "Làm tròn số để tính nhẩm được, vì mục tiêu là biết bậc độ lớn"
+      - "Tỉ lệ đọc trên ghi ảnh hưởng tới việc chọn cache, replica hay cách chia dữ liệu"
+      - "Cần tính lưu lượng lúc cao điểm, không chỉ mức trung bình cả ngày"
+    answer: [B, C, D]
+    explanation: |
+      Ước lượng nhằm trả lời câu hỏi cỡ "một máy hay cả cụm", nên **bậc độ lớn** là đủ và làm tròn là hợp lý. Đỉnh tải mới quyết định dung lượng cần có. Hệ đọc nhiều và hệ ghi nhiều dẫn tới lựa chọn khác nhau. Đòi số chính xác trước khi thiết kế là không thực tế vì hệ thống chưa tồn tại; các giả định được nêu rõ rồi chỉnh sau khi đo.
+    article: art-system-design-fundamentals
+
+  - id: qz-system-design-63
+    type: single
+    subtopic: "Scaling"
+    level: basic
+    tags: [vertical-scaling, trade-off]
+    question: |
+      Database đang dùng 70% một máy cỡ vừa, tải tăng chậm và nhóm nhỏ. Vì sao **scale dọc** thường là bước hợp lý trước khi chia dữ liệu ra nhiều máy?
+    options:
+      - "Máy lớn hơn tự loại bỏ điểm hỏng duy nhất, cho phép bỏ replica đang chạy"
+      - "Đổi sang máy lớn hơn khiến các truy vấn thiếu index tự chuyển sang dùng index phù hợp"
+      - "Không phải sửa cách ứng dụng truy vấn hay xử lý giao dịch"
+      - "Scale dọc không có trần phần cứng, đủ dùng cho các mức tăng trưởng về sau"
+    answer: [C]
+    explanation: |
+      Scale dọc giữ nguyên kiến trúc nên **rủi ro và công sức thấp**; chia dữ liệu buộc phải xử lý khoá phân mảnh, truy vấn chéo và giao dịch phân tán. Đổi lại, máy lớn vẫn là một điểm hỏng nếu không có replica, phần cứng có trần và giá tăng nhanh ở cỡ lớn. Phần cứng mạnh hơn cũng không sửa truy vấn thiếu index.
+    article: art-system-design-scaling-basics
+
+  - id: qz-system-design-64
+    type: single
+    subtopic: "Scaling"
+    level: basic
+    tags: [load-balancer, least-connections, algorithm]
+    question: |
+      Các instance cấu hình như nhau, nhưng thời gian xử lý request rất chênh lệch (từ 10 ms tới vài chục giây). Thuật toán chia tải nào thường tránh dồn việc tốt hơn **round robin**?
+    options:
+      - "Chọn instance theo hash địa chỉ IP của client để một người dùng vào một nơi"
+      - "Chọn ngẫu nhiên nhưng gán trọng số theo thời điểm instance được khởi động"
+      - "Dồn request vào instance đầu danh sách, khi nó trả lỗi mới chuyển sang cái kế"
+      - "Least connections: ưu tiên instance đang có ít request dở dang nhất"
+    answer: [D]
+    explanation: |
+      Round robin chia đều **số request**, không biết request nào còn đang chạy, nên một instance có thể ôm nhiều việc dài. **Least connections** dựa vào số việc đang dở nên tự né instance đang bận. Hash theo IP phục vụ mục đích ghim phiên và dễ lệch tải khi nhiều người dùng chung NAT. Dồn hết vào một instance thì không còn là chia tải.
+    article: art-system-design-scaling-basics
+
+  - id: qz-system-design-65
+    type: single
+    subtopic: "Scaling"
+    level: basic
+    tags: [l4, grpc, http2, load-balancer]
+    question: |
+      Client giữ **một kết nối HTTP/2 (gRPC) lâu dài** tới service sau load balancer **L4**. Thêm instance mới nhưng chúng gần như không nhận tải. Vì sao?
+    options:
+      - "Instance mới phải nhận bản sao session từ instance cũ rồi mới được đưa vào cụm"
+      - "HTTP/2 không đi qua được load balancer L4, nên các request đã tự bỏ qua instance mới"
+      - "L4 đọc nội dung từng request và ưu tiên gửi tới instance đã chạy lâu nhất trong cụm"
+      - "L4 chọn instance lúc mở kết nối, nên request trên kết nối cũ vẫn đi tới instance cũ"
+    answer: [D]
+    explanation: |
+      Load balancer **L4** phân phối theo **kết nối**. HTTP/2 dồn rất nhiều request lên một kết nối sống lâu, nên toàn bộ chúng dính vào backend đã chọn từ đầu. Cách xử lý: dùng L7 hiểu HTTP/2 để chia theo request, cân bằng tải phía client, hoặc giới hạn tuổi kết nối. L4 không đọc nội dung request, còn HTTP/2 vẫn chạy qua L4 bình thường.
+    article: art-system-design-scaling-basics
+
+  - id: qz-system-design-66
+    type: single
+    subtopic: "Scaling"
+    level: basic
+    tags: [health-check, threshold, flapping]
+    question: |
+      Vì sao health check thường đòi **nhiều lần thất bại liên tiếp** rồi mới loại một instance, và nhiều lần thành công mới đưa nó trở lại?
+    options:
+      - "Để load balancer đủ thời gian sao chép dữ liệu của instance hỏng sang instance khác"
+      - "Để instance hỏng vẫn tiếp tục nhận traffic cho tới khi người vận hành xác nhận"
+      - "Để mỗi lần kiểm tra thất bại được tính thành một request thật của người dùng"
+      - "Để một lỗi thoáng qua không làm instance bị loại rồi thêm lại liên tục"
+    answer: [D]
+    explanation: |
+      Ngưỡng liên tiếp chống **flapping**: một gói tin mất hay một lần GC dài không đủ kết luận instance hỏng, và một lần trả lời đúng chưa chứng tỏ nó đã khoẻ. Đổi lại phát hiện lỗi chậm hơn (khoảng cách kiểm tra × ngưỡng). Load balancer không sao chép dữ liệu, và mục đích không phải giữ instance hỏng trong cụm chờ người xác nhận.
+    article: art-system-design-scaling-basics
+
+  - id: qz-system-design-67
+    type: single
+    subtopic: "Scaling"
+    level: basic
+    tags: [health-check, shared-dependency, cascading-failure]
+    question: |
+      Health check của load balancer gọi endpoint có kiểm tra database dùng chung. Database chậm vài chục giây. Rủi ro lớn nhất là gì?
+    options:
+      - "Các instance cùng bị đánh dấu hỏng, load balancer có thể không còn đích để gửi"
+      - "Một instance bị loại còn các instance khác được đánh dấu khoẻ do dùng pool riêng"
+      - "Database được giảm tải ngay: health check thất bại làm các ứng dụng ngừng truy vấn"
+      - "Load balancer chuyển truy vấn đang chậm sang chạy trực tiếp trên một instance khác"
+    answer: [A]
+    explanation: |
+      Phụ thuộc dùng chung làm health check của **các instance thất bại cùng lúc**, kể cả những request không cần database. Một sự cố chậm tạm thời có thể biến thành sập toàn bộ (một số load balancer có chế độ "fail open" khi không còn đích khoẻ, nhưng không nên trông chờ). Health check cho việc chia tải nên phản ánh khả năng của **chính instance**.
+    article: art-system-design-scaling-basics
+
+  - id: qz-system-design-68
+    type: single
+    subtopic: "Scaling"
+    level: basic
+    tags: [stateless, file-upload, object-storage]
+    question: |
+      Ứng dụng lưu ảnh người dùng tải lên vào **ổ đĩa cục bộ** của instance. Sau khi chạy 3 instance, ảnh lúc hiện lúc không. Cách sửa phù hợp?
+    options:
+      - "Cho mỗi instance tự chép ảnh sang hai instance còn lại mỗi lần có request đọc"
+      - "Lưu ảnh ở object storage dùng chung, database giữ đường dẫn tới ảnh"
+      - "Chuyển load balancer sang round robin để ba instance nhận lượng request bằng nhau"
+      - "Tăng dung lượng ổ đĩa của từng instance để mỗi máy chứa được nhiều ảnh hơn"
+    answer: [B]
+    explanation: |
+      File ghi lên ổ cục bộ chỉ có ở **một instance**, nên request đọc rơi vào máy khác thì không thấy, và mất luôn khi instance bị thay. Đưa file ra **kho dùng chung** làm instance trở lại stateless. Tự đồng bộ giữa các máy phức tạp và dễ lệch; tăng đĩa hay đổi thuật toán chia tải không làm ba máy thấy cùng một file.
+    article: art-system-design-scaling-basics
+
+  - id: qz-system-design-69
+    type: single
+    subtopic: "Scaling"
+    level: basic
+    tags: [scheduled-job, stateless, lock]
+    question: |
+      Một job gửi email tổng kết được lên lịch **bên trong ứng dụng**. Sau khi chạy 4 instance, mỗi khách nhận 4 email. Hướng xử lý hợp lý?
+    options:
+      - "Đặt giờ chạy của mỗi instance lệch nhau vài phút để email không gửi cùng một lúc"
+      - "Thêm một biến `static` đánh dấu đã gửi để các instance khác biết mà bỏ qua"
+      - "Để một nơi nhận việc mỗi lượt chạy, bằng khoá dùng chung hoặc bộ lập lịch riêng"
+      - "Bật sticky session để mỗi khách được gắn với đúng một instance của ứng dụng"
+    answer: [C]
+    explanation: |
+      Mỗi instance có bộ lập lịch riêng nên job chạy 4 lần. Cần **phối hợp qua trạng thái dùng chung** (khoá trong database hoặc Redis, thư viện kiểu ShedLock, hay một scheduler ngoài đẩy việc vào hàng đợi), và nên làm job idempotent để lỡ chạy lại cũng không gửi trùng. Lệch giờ vẫn gửi 4 lần. Sticky session chỉ tác động tới request, còn biến `static` không vượt qua được tiến trình.
+    article: art-system-design-scaling-basics
+
+  - id: qz-system-design-70
+    type: single
+    subtopic: "Scaling"
+    level: basic
+    tags: [capacity, availability-zone, redundancy]
+    question: |
+      Lúc cao điểm cần **6 instance** để đủ tải. Các instance trải đều trên **3 AZ** và phải vẫn đủ tải khi mất trọn một AZ, không chờ tạo thêm máy. Tổng số instance tối thiểu là bao nhiêu?
+    options:
+      - "6"
+      - "9"
+      - "7"
+      - "12"
+    answer: [B]
+    explanation: |
+      Khi mất một AZ, **hai AZ còn lại** phải đủ 6 instance, tức mỗi AZ 3 instance, tổng **9**. Với 6 (mỗi AZ 2) chỉ còn 4 sau sự cố; với 7 chia không đều vẫn có AZ giữ 3, mất nó còn 4. Chuẩn bị sẵn dung lượng dự phòng quan trọng vì autoscaling cần thời gian và có thể không xin được máy ngay lúc cả vùng đang sự cố.
+    article: art-system-design-scaling-basics
+
+  - id: qz-system-design-71
+    type: single
+    subtopic: "Scaling"
+    level: basic
+    tags: [bottleneck, database, scaling]
+    question: |
+      Tăng gấp đôi số instance ứng dụng nhưng throughput gần như không đổi, CPU của database lên **100%**. Kết luận nào hợp lý?
+    options:
+      - "Instance ứng dụng vẫn thiếu, cần tăng tiếp tới khi CPU database tự giảm"
+      - "Load balancer chia tải sai, cần đổi thuật toán thì database sẽ nhàn hơn"
+      - "Ứng dụng chưa stateless, cần bật sticky session để database bớt truy vấn"
+      - "Nút thắt nằm ở database, cần giảm tải hoặc mở rộng tầng đó"
+    answer: [D]
+    explanation: |
+      Thêm instance chỉ giúp khi **tầng ứng dụng** là chỗ nghẽn. Ở đây database đã bão hoà, nên thêm instance còn dồn thêm kết nối và truy vấn vào nó. Hướng xử lý: tối ưu truy vấn và index, cache dữ liệu đọc nhiều, read replica cho tải đọc, hoặc scale dọc. Thuật toán chia tải và sticky session không làm giảm công việc database phải làm.
+    article: art-system-design-scaling-basics
+
+  - id: qz-system-design-72
+    type: multiple
+    subtopic: "Scaling"
+    level: basic
+    tags: [read-replica, replication-lag]
+    question: |
+      Phát biểu nào đúng về việc thêm **read replica** cho database? (Chọn tất cả đáp án đúng)
+    options:
+      - "Replica sao chép bất đồng bộ có thể trả dữ liệu cũ hơn primary trong một khoảng"
+      - "Thêm replica làm tăng sức ghi, do lệnh ghi được chia đều cho các replica"
+      - "Ứng dụng đọc từ replica nào cũng thấy ngay dữ liệu mình vừa ghi vào primary"
+      - "Có thể chuyển bớt truy vấn đọc sang replica để giảm tải cho primary"
+    answer: [A, D]
+    explanation: |
+      Read replica mở rộng **tải đọc**. Lệnh ghi vẫn đi qua primary, và mỗi replica còn phải áp lại các thay đổi đó, nên sức ghi không tăng. Với sao chép bất đồng bộ, replica có **độ trễ sao chép**, vì vậy người vừa ghi có thể chưa thấy thay đổi của mình nếu đọc ngay từ replica. Cần định tuyến đọc phù hợp cho các luồng nhạy cảm.
+    article: art-system-design-scaling-basics
+
+  - id: qz-system-design-73
+    type: multiple
+    subtopic: "Scaling"
+    level: basic
+    tags: [load-balancer, tls-termination, ha]
+    question: |
+      Phát biểu nào đúng về **load balancer** đặt trước một cụm service? (Chọn tất cả đáp án đúng)
+    options:
+      - "Bản thân load balancer cũng cần dự phòng, nếu không nó thành điểm hỏng duy nhất"
+      - "Nó ngừng gửi request mới tới instance đã bị health check đánh dấu hỏng"
+      - "Nó tự sao chép session đang giữ trong bộ nhớ của instance này sang instance khác"
+      - "Load balancer L7 có thể kết thúc TLS thay cho các instance phía sau"
+    answer: [A, B, D]
+    explanation: |
+      Load balancer L7 hiểu HTTP nên thường **kết thúc TLS** và định tuyến theo nội dung. Nếu chỉ có một load balancer thì nó là **SPOF**; dịch vụ cloud thường chạy nhiều node trên nhiều AZ cho bạn. Health check giúp loại instance hỏng khỏi vòng chia tải. Nó không đụng được tới bộ nhớ của ứng dụng, nên session phải để ở kho ngoài.
+    article: art-system-design-scaling-basics
+
+  - id: qz-system-design-74
+    type: multiple
+    subtopic: "Scaling"
+    level: basic
+    tags: [connection-draining, graceful-shutdown, deploy]
+    question: |
+      Khi bớt một instance (deploy hoặc scale in), việc nào giúp **không làm rớt request đang chạy**? (Chọn tất cả đáp án đúng)
+    options:
+      - "Rút instance khỏi load balancer trước, để nó không nhận thêm request mới"
+      - "Đặt timeout phía client thật ngắn để request dở dang kết thúc trước khi tắt"
+      - "Tắt tiến trình ngay, load balancer sẽ tự chạy tiếp phần còn dở trên máy khác"
+      - "Cho tiến trình một khoảng thời gian làm nốt request dở dang rồi mới tắt"
+    answer: [A, D]
+    explanation: |
+      Cần **connection draining** và **graceful shutdown**: ngừng nhận việc mới, hoàn tất việc đang làm trong thời hạn, rồi thoát. Load balancer không thể "chạy tiếp" một request đang xử lý dở trên máy khác vì trạng thái nằm trong tiến trình bị tắt. Timeout ngắn chỉ khiến client thấy lỗi sớm hơn chứ không giúp request hoàn tất.
+    article: art-system-design-scaling-basics
+
+  - id: qz-system-design-75
+    type: single
+    subtopic: "Caching"
+    level: basic
+    tags: [read-through, cache-aside]
+    question: |
+      **Read-through** cache khác **cache-aside** ở điểm chính nào?
+    options:
+      - "Read-through nạp sẵn dữ liệu lúc khởi động để các lần đọc sau không bị miss"
+      - "Việc nạp dữ liệu khi miss do lớp cache đảm nhận, thay vì do code ứng dụng"
+      - "Read-through không cần TTL vì cache tự biết lúc nào dữ liệu nguồn thay đổi"
+      - "Cache-aside ghi vào cache trước, còn read-through ghi vào database trước"
+    answer: [B]
+    explanation: |
+      Với **cache-aside**, ứng dụng tự đọc cache, khi miss thì tự đọc database rồi ghi lại cache. Với **read-through**, ứng dụng chỉ hỏi cache, và cache (hoặc thư viện) gọi loader để nạp. Cả hai vẫn có miss, vẫn cần TTL hoặc invalidation vì cache không tự biết nguồn đã đổi. Khác biệt nằm ở **ai chịu trách nhiệm nạp**, không phải thứ tự ghi.
+    article: art-system-design-caching
+
+  - id: qz-system-design-76
+    type: single
+    subtopic: "Caching"
+    level: basic
+    tags: [write-through, consistency]
+    question: |
+      Chiến lược **write-through** hoạt động thế nào?
+    options:
+      - "Mỗi lần ghi cập nhật cả cache và nguồn dữ liệu trước khi báo thành công"
+      - "Ghi vào cache rồi báo thành công ngay, nguồn dữ liệu được cập nhật theo lô sau đó"
+      - "Ghi thẳng vào database, còn cache giữ giá trị cũ cho tới khi hết hạn TTL"
+      - "Ghi vào database rồi xoá cache, để lần đọc kế tiếp tự nạp lại giá trị mới"
+    answer: [A]
+    explanation: |
+      **Write-through** ghi đồng bộ qua cache xuống nguồn rồi mới trả lời, nên cache thường có giá trị mới ngay, đổi lại độ trễ ghi cao hơn và dữ liệu ít đọc cũng chiếm cache. Báo thành công trước khi xuống nguồn là **write-behind**. Ghi database rồi xoá cache là cách làm quen thuộc của **cache-aside**. Hai hệ thống ghi vẫn không atomic nên cần TTL làm lưới an toàn.
+    article: art-system-design-caching
+
+  - id: qz-system-design-77
+    type: single
+    subtopic: "Caching"
+    level: basic
+    tags: [ttl, eviction, lru]
+    question: |
+      **Hết hạn (TTL)** và **eviction** (ví dụ LRU) trong cache khác nhau thế nào?
+    options:
+      - "TTL bỏ dữ liệu vì đã quá tuổi; eviction bỏ dữ liệu vì cache cần thêm chỗ"
+      - "TTL bỏ dữ liệu vì cache đầy; eviction bỏ dữ liệu khi nguồn gốc vừa thay đổi"
+      - "Hai tên của cùng một cơ chế, đều chạy đúng vào thời điểm đã đặt trước cho khoá"
+      - "Eviction giữ dữ liệu khớp với database, còn TTL dùng để thống kê tuổi khoá"
+    answer: [A]
+    explanation: |
+      **TTL** giới hạn tuổi của bản sao, qua đó giới hạn thời gian dữ liệu cũ tồn tại. **Eviction** xảy ra khi đạt giới hạn bộ nhớ: cache chọn nạn nhân theo chính sách như LRU hay LFU, kể cả khoá chưa hết hạn. Không cơ chế nào tự biết nguồn đã đổi, nên dữ liệu cần mới ngay phải được invalidate chủ động.
+    article: art-system-design-caching
+
+  - id: qz-system-design-78
+    type: single
+    subtopic: "Caching"
+    level: basic
+    tags: [redis, maxmemory, noeviction]
+    question: |
+      Redis làm cache được đặt `maxmemory` nhưng giữ chính sách mặc định `noeviction`. Khi bộ nhớ đầy thì sao?
+    options:
+      - "Redis tự xoá khoá ít dùng nhất để lấy chỗ cho dữ liệu mới được ghi vào"
+      - "Redis dừng tiến trình rồi khởi động lại với bộ nhớ trống để nhận ghi tiếp"
+      - "Redis tự chuyển bớt dữ liệu xuống đĩa và đọc lại từ đĩa khi client cần tới"
+      - "Các lệnh ghi cần thêm bộ nhớ bị trả lỗi, còn lệnh đọc vẫn được phục vụ"
+    answer: [D]
+    explanation: |
+      `noeviction` nghĩa là **không loại bỏ khoá nào**, nên lệnh ghi tốn thêm bộ nhớ nhận lỗi OOM. Với vai trò cache, thường chọn `allkeys-lru` hoặc `allkeys-lfu` để khoá ít giá trị nhường chỗ. Redis không tự tràn sang đĩa để dùng làm bộ nhớ chính, cũng không tự khởi động lại chỉ vì đạt `maxmemory`.
+    article: art-system-design-caching
+
+  - id: qz-system-design-79
+    type: single
+    subtopic: "Caching"
+    level: basic
+    tags: [hit-ratio, database-load, estimation]
+    question: |
+      Hệ thống đọc **10.000 request/giây** qua cache-aside. Tăng tỉ lệ trúng (hit ratio) từ **90% lên 99%** thì lượng đọc xuống database thay đổi thế nào?
+    options:
+      - "Giảm từ khoảng 1.000 xuống khoảng 100 request/giây"
+      - "Gần như giữ nguyên, do tỉ lệ trúng tăng thêm 9%"
+      - "Giảm từ khoảng 9.000 xuống khoảng 9.900 request/giây"
+      - "Giảm từ khoảng 1.000 xuống khoảng 900 request/giây"
+    answer: [A]
+    explanation: |
+      Database nhận phần **miss**: 10% × 10.000 = 1.000, còn 1% × 10.000 = **100**. Tỉ lệ trúng tăng 9 điểm phần trăm nhưng tải xuống nguồn giảm **10 lần**. Chiều ngược lại cũng đúng: tỉ lệ trúng tụt từ 99% về 90% làm tải database tăng 10 lần, đủ gây sự cố nếu database được định cỡ theo lúc cache khoẻ.
+    article: art-system-design-caching
+
+  - id: qz-system-design-80
+    type: single
+    subtopic: "Caching"
+    level: basic
+    tags: [cache-control, private, security]
+    question: |
+      API trả **thông tin tài khoản của người đang đăng nhập** qua một CDN. Header nào phù hợp để tránh người khác nhận nhầm dữ liệu?
+    options:
+      - "`Cache-Control: public, s-maxage=60`"
+      - "`Cache-Control: public, max-age=3600`"
+      - "`Cache-Control: private, no-store`"
+      - "`Cache-Control: max-age=31536000, immutable`"
+    answer: [C]
+    explanation: |
+      Dữ liệu cá nhân không được nằm ở **cache dùng chung**: `private` cấm cache dùng chung lưu, `no-store` yêu cầu không lưu bản sao ở đâu cả. `public` và `s-maxage` cho phép CDN lưu rồi trả cho request sau, có thể của người khác nếu khoá cache không phân biệt người dùng. `immutable` với thời hạn một năm dành cho file tĩnh có phiên bản trong tên.
+    article: art-system-design-caching
+
+  - id: qz-system-design-81
+    type: single
+    subtopic: "Caching"
+    level: basic
+    tags: [cdn, versioned-assets, cache-busting]
+    question: |
+      Muốn cache file `app.js` ở CDN và trình duyệt thật lâu, nhưng người dùng phải nhận bản mới ngay sau khi deploy. Cách làm phổ biến?
+    options:
+      - "Đưa mã băm nội dung vào tên file và cho HTML trỏ tới tên mới sau mỗi lần build"
+      - "Đặt `no-store` cho file này để mỗi lần mở trang đều tải lại từ server gốc"
+      - "Giữ nguyên tên file và đặt thời hạn cache một năm để trình duyệt tự phát hiện bản mới"
+      - "Yêu cầu người dùng xoá cache trình duyệt sau mỗi lần đội phát triển deploy bản mới"
+    answer: [A]
+    explanation: |
+      Khi **tên file đổi theo nội dung** (ví dụ `app.3f9a1c.js`), có thể cache bản đó gần như mãi vì nó không bao giờ đổi; HTML (cache ngắn hoặc phải xác nhận lại) trỏ sang tên mới. Giữ tên cũ với thời hạn dài khiến trình duyệt dùng bản cũ mà không hỏi lại. `no-store` giải quyết được độ mới nhưng bỏ luôn lợi ích cache.
+    article: art-system-design-caching
+
+  - id: qz-system-design-82
+    type: multiple
+    subtopic: "Caching"
+    level: basic
+    tags: [cache-fit, trade-off]
+    question: |
+      Trường hợp nào thường **ít hưởng lợi** hoặc cần rất thận trọng khi thêm cache? (Chọn tất cả đáp án đúng)
+    options:
+      - "Truy vấn có tham số gần như không bao giờ lặp lại"
+      - "Cấu hình trang chủ giống nhau cho mọi khách, chấp nhận trễ một phút"
+      - "Dữ liệu thay đổi liên tục và hiếm khi được đọc lại"
+      - "Danh mục sản phẩm được đọc liên tục và vài giờ mới đổi một lần"
+    answer: [A, C]
+    explanation: |
+      Cache có ích khi **cùng một kết quả được đọc nhiều lần** trước khi nó cũ. Dữ liệu đổi liên tục mà ít đọc, hay truy vấn không lặp lại, cho tỉ lệ trúng thấp: tốn bộ nhớ, thêm độ phức tạp và nguy cơ trả dữ liệu cũ. Danh mục và cấu hình trang chủ đọc nhiều, đổi chậm và chịu được trễ là ứng viên tốt.
+    article: art-system-design-caching
+
+  - id: qz-system-design-83
+    type: multiple
+    subtopic: "Caching"
+    level: basic
+    tags: [cache-failure, resilience, source-of-truth]
+    question: |
+      Cụm cache bị **mất toàn bộ**. Thiết kế nào giúp hệ thống vẫn đứng vững? (Chọn tất cả đáp án đúng)
+    options:
+      - "Dữ liệu gốc nằm ở database, nên cache trống không làm mất dữ liệu nghiệp vụ"
+      - "Cho request miss đi thẳng xuống database không đặt giới hạn để cache đầy lại nhanh nhất"
+      - "Làm ấm cache cho các khoá nóng rồi mới mở lại toàn bộ lưu lượng"
+      - "Giới hạn số truy vấn đổ xuống database, chấp nhận từ chối bớt request"
+    answer: [A, C, D]
+    explanation: |
+      Cache là **bản sao**, mất nó không được mất dữ liệu. Rủi ro thật là **tải dội xuống database** vốn được định cỡ khi cache gánh phần lớn lượt đọc. Cần hàng rào ở đường xuống nguồn (giới hạn đồng thời, rate limit, circuit breaker) và làm ấm cache. Thả toàn bộ request xuống database dễ làm nó sập, khi đó cache cũng không thể đầy lại.
+    article: art-system-design-caching
+
+  - id: qz-system-design-84
+    type: multiple
+    subtopic: "Caching"
+    level: basic
+    tags: [http-cache, etag, max-age]
+    question: |
+      Phát biểu nào đúng về **HTTP caching**? (Chọn tất cả đáp án đúng)
+    options:
+      - "`max-age` cho biết bản sao còn được coi là mới trong bao nhiêu giây"
+      - "`no-cache` cấm lưu bản sao, và trình duyệt phải tải lại nội dung trong mỗi lần mở"
+      - "`s-maxage` đặt thời hạn riêng cho cache dùng chung như CDN"
+      - "Với `ETag`, client hỏi lại bằng `If-None-Match` và có thể nhận `304` không kèm body"
+    answer: [A, C, D]
+    explanation: |
+      `max-age` đặt thời gian "tươi"; `s-maxage` ghi đè giá trị đó cho **shared cache**. `ETag` cho phép xác nhận lại rẻ: nội dung không đổi thì server trả **304**. `no-cache` vẫn cho **lưu**, nhưng phải xác nhận với server trước khi dùng lại; muốn cấm lưu phải dùng `no-store`.
+    article: art-system-design-caching
+
+  - id: qz-system-design-85
+    type: single
+    subtopic: "Giao tiếp"
+    level: basic
+    tags: [fire-and-forget, durability, async]
+    question: |
+      Sau khi lưu đơn, code đẩy việc gửi email vào một **thread pool trong bộ nhớ** rồi trả lời ngay. Rủi ro đặc trưng so với dùng **hàng đợi bền** là gì?
+    options:
+      - "Tiến trình tắt hoặc bị thay thì các việc đang chờ trong bộ nhớ bị mất"
+      - "Thread pool trong bộ nhớ giao mỗi việc cho các instance khác cùng làm"
+      - "Đơn hàng bị rollback khi việc gửi email lỗi ở thread chạy phía sau"
+      - "Người dùng phải chờ email gửi xong rồi mới nhận được phản hồi đặt hàng"
+    answer: [A]
+    explanation: |
+      Hàng đợi trong bộ nhớ sống cùng **tiến trình**: deploy, crash hay scale in làm mất việc chưa chạy, mà không có bản ghi nào để phát lại. **Hàng đợi bền** (broker, hoặc bảng outbox) giữ việc tới khi được xác nhận. Trả lời ngay nên người dùng không phải chờ; pool cục bộ không chia việc cho instance khác; và lỗi ở thread khác không tự rollback transaction đã commit.
+    article: art-system-design-communication
+
+  - id: qz-system-design-86
+    type: single
+    subtopic: "Giao tiếp"
+    level: basic
+    tags: [connect-timeout, read-timeout]
+    question: |
+      **Connect timeout** và **read timeout** của một HTTP client khác nhau thế nào?
+    options:
+      - "Một cái giới hạn thời gian mở kết nối, cái kia giới hạn thời gian chờ dữ liệu trả về"
+      - "Một cái giới hạn tuổi thọ của kết nối trong pool, cái kia giới hạn số lần thử lại"
+      - "Một cái áp dụng cho request `GET`, cái kia áp dụng cho các request có gửi body như `POST`"
+      - "Một cái đo thời gian phân giải DNS ở server, cái kia đo thời gian server ghi xuống đĩa"
+    answer: [A]
+    explanation: |
+      **Connect timeout** chặn trường hợp không thiết lập được kết nối (đích không phản hồi). **Read timeout** chặn trường hợp đã kết nối nhưng đối tác chậm trả dữ liệu; ở nhiều thư viện nó đo khoảng lặng giữa hai lần nhận dữ liệu, nên đôi khi cần thêm giới hạn tổng cho cả lời gọi. Cả hai không phụ thuộc HTTP method, và không phải số lần retry hay tuổi kết nối.
+    article: art-system-design-communication
+
+  - id: qz-system-design-87
+    type: single
+    subtopic: "Giao tiếp"
+    level: basic
+    tags: [timeout, percentile, tuning]
+    question: |
+      Đang chọn read timeout cho lời gọi tới một service có p50 = 20 ms, p99 = 120 ms, p99.9 = 300 ms. Điểm xuất phát nào hợp lý nhất?
+    options:
+      - "Đặt 60 giây cho chắc, để không lời gọi hợp lệ nào bị cắt giữa chừng"
+      - "Đặt đúng bằng p50, tức 20 ms, để phát hiện lời gọi chậm sớm nhất có thể"
+      - "Đặt nhỉnh hơn p99.9, ví dụ 400–500 ms, rồi đối chiếu với ngân sách độ trễ của API"
+      - "Không đặt timeout, dựa trên số đo cho thấy service này thường trả lời nhanh"
+    answer: [C]
+    explanation: |
+      Timeout nên **dựa trên số đo**. Đặt cao hơn p99.9 một khoảng thì rất ít lời gọi bình thường bị cắt, mà lời gọi treo vẫn bị giải phóng sớm. Đặt bằng p50 sẽ cắt **một nửa** số lời gọi đang chạy bình thường. 60 giây đủ lâu để thread và connection cạn khi đối tác treo. Giá trị cuối còn phải vừa trong thời gian API của bạn được phép dùng.
+    article: art-system-design-communication
+
+  - id: qz-system-design-88
+    type: single
+    subtopic: "Giao tiếp"
+    level: basic
+    tags: [deadline-propagation, timeout-budget]
+    question: |
+      API cam kết trả lời trong 1 giây và gọi lần lượt B rồi C. B đã tiêu 900 ms. **Deadline propagation** giúp gì ở bước gọi C?
+    options:
+      - "Thời hạn của API được tự động kéo dài thêm đúng bằng thời gian B đã tiêu quá mức"
+      - "B được gọi lại lần nữa để lấy lại thời gian đã tiêu trước khi tới lượt gọi C"
+      - "Lời gọi C chỉ được dùng phần thời gian còn lại, hoặc bị bỏ nếu không còn đủ"
+      - "Lời gọi C được cấp lại đủ 1 giây theo ngân sách thời gian riêng của service C"
+    answer: [C]
+    explanation: |
+      **Deadline** là thời điểm mà kết quả hết giá trị, được truyền theo chuỗi gọi. Còn 100 ms thì C chỉ nên chạy trong 100 ms; không đủ thì thất bại sớm, tránh làm việc mà người gọi đã bỏ. Nếu mỗi chặng tự đặt 1 giây độc lập, tổng thời gian có thể vượt xa cam kết trong khi các service phía sau vẫn tốn tài nguyên.
+    article: art-system-design-communication
+
+  - id: qz-system-design-89
+    type: single
+    subtopic: "Giao tiếp"
+    level: basic
+    tags: [connection-pool, keep-alive, latency]
+    question: |
+      Service gọi cùng một API nội bộ qua HTTPS hàng trăm lần mỗi giây, nhưng **mở kết nối mới cho từng lời gọi**. Cải thiện hợp lý nhất?
+    options:
+      - "Mở sẵn một kết nối mới ngay trước từng lời gọi"
+      - "Tăng read timeout để mỗi kết nối mới có đủ thời gian"
+      - "Gộp các lời gọi vào một thread để gửi lần lượt"
+      - "Dùng lại kết nối qua connection pool có keep-alive"
+    answer: [D]
+    explanation: |
+      Mỗi kết nối mới tốn **bắt tay TCP và TLS** (thêm vòng mạng và CPU), và nhiều kết nối đóng liên tục còn có thể làm cạn cổng. **Connection pool** với keep-alive trả chi phí đó một lần rồi dùng lại; cần đặt giới hạn pool, thời gian lấy kết nối và tuổi kết nối phù hợp. Tăng read timeout không giảm chi phí bắt tay, còn gửi lần lượt qua một thread làm giảm thông lượng.
+    article: art-system-design-communication
+
+  - id: qz-system-design-90
+    type: single
+    subtopic: "Giao tiếp"
+    level: basic
+    tags: [sync-async, checkout]
+    question: |
+      Luồng đặt hàng gồm: trừ tồn kho, gửi email xác nhận, cập nhật kho báo cáo, tích điểm. Bước nào hợp lý nhất để giữ **đồng bộ** trước khi báo 'đặt hàng thành công'?
+    options:
+      - "Trừ tồn kho, vì kết quả của nó quyết định đơn có được nhận hay không"
+      - "Gửi email xác nhận, vì khách cần email thì đơn hàng mới có hiệu lực"
+      - "Tích điểm thưởng, để khách thấy điểm tăng ngay trên màn hình thành công"
+      - "Cập nhật kho báo cáo, để số liệu doanh thu khớp ngay với đơn vừa đặt"
+    answer: [A]
+    explanation: |
+      Chỉ những bước mà **kết quả cần cho câu trả lời** mới nên gọi đồng bộ. Hết hàng thì phải từ chối đơn ngay. Email, báo cáo và điểm thưởng chấp nhận trễ vài giây nên đưa qua hàng đợi; nhờ vậy nhà cung cấp email chậm hay hệ báo cáo hỏng không làm khách không đặt được hàng.
+    article: art-system-design-communication
+
+  - id: qz-system-design-91
+    type: single
+    subtopic: "Giao tiếp"
+    level: basic
+    tags: [grpc, rest, protocol-choice]
+    question: |
+      Hai service nội bộ trao đổi **lượng lớn lời gọi**, cần hợp đồng kiểu chặt, sinh client tự động và **stream hai chiều**. Lựa chọn nào hợp nhất?
+    options:
+      - "Hai service đọc ghi chung một bảng trong database"
+      - "Gửi file CSV qua email theo lịch giữa hai service"
+      - "REST trả JSON, gọi lại định kỳ mỗi giây để mô phỏng luồng"
+      - "gRPC với Protocol Buffers trên HTTP/2"
+    answer: [D]
+    explanation: |
+      **gRPC** dùng schema Protobuf (hợp đồng chặt, sinh code), mã hoá nhị phân gọn và hỗ trợ streaming hai chiều trên HTTP/2. REST với JSON dễ dùng và phổ biến cho API công khai, nhưng polling không phải stream hai chiều. Chia sẻ bảng database ghép chặt hai service vào cùng một schema, còn trao file theo lịch không đáp ứng tương tác thời gian thực.
+    article: art-system-design-communication
+
+  - id: qz-system-design-92
+    type: multiple
+    subtopic: "Giao tiếp"
+    level: basic
+    tags: [async, trade-off, queue]
+    question: |
+      So với gọi đồng bộ, đưa việc qua **hàng đợi** phải chấp nhận những đánh đổi nào? (Chọn tất cả đáp án đúng)
+    options:
+      - "Cần theo dõi độ trễ hàng đợi và xử lý các message lỗi nằm lại"
+      - "Người gửi không có ngay kết quả xử lý trong cùng lời gọi"
+      - "Phải tính tới việc một message được giao lặp hoặc tới không đúng thứ tự"
+      - "Dịch vụ gửi sẽ ngừng hoạt động mỗi khi dịch vụ nhận đang được deploy lại"
+    answer: [A, B, C]
+    explanation: |
+      Bất đồng bộ **tách rời thời gian**: consumer tạm dừng thì message chờ trong hàng đợi, người gửi vẫn chạy. Cái giá là không có kết quả tức thì, phải xử lý **giao trùng**, thứ tự không mặc nhiên được giữ trên toàn hàng đợi, và thêm hạ tầng phải giám sát (độ trễ, backlog, dead letter queue).
+    article: art-system-design-communication
+
+  - id: qz-system-design-93
+    type: multiple
+    subtopic: "Giao tiếp"
+    level: basic
+    tags: [timeout, defaults, practice]
+    question: |
+      Phát biểu nào đúng khi cấu hình **timeout** cho các lời gọi ra ngoài? (Chọn tất cả đáp án đúng)
+    options:
+      - "Đã có circuit breaker thì không cần đặt timeout cho từng lời gọi nữa"
+      - "Cần kiểm tra giá trị mặc định, vì nhiều client Java mặc định chờ không giới hạn"
+      - "Timeout ở tầng ngoài nên ngắn hơn timeout của các lời gọi nằm bên trong nó"
+      - "Truy vấn database và việc lấy connection từ pool cũng nên có giới hạn thời gian"
+    answer: [B, D]
+    explanation: |
+      Không nên tin vào mặc định: nhiều thư viện **chờ vô hạn** nếu không cấu hình. Mọi điểm chờ tài nguyên (HTTP, truy vấn, lấy connection) đều cần giới hạn. Tầng ngoài phải có thời hạn **đủ bao** các lời gọi bên trong, nếu không nó bỏ cuộc khi tầng trong còn đang làm. Circuit breaker dựa trên lỗi và lời gọi chậm; không có timeout thì lời gọi treo không bao giờ kết thúc để được tính.
+    article: art-system-design-communication
+
+  - id: qz-system-design-94
+    type: multiple
+    subtopic: "Giao tiếp"
+    level: basic
+    tags: [command, event, messaging]
+    question: |
+      Phát biểu nào đúng về **command** và **event** khi các service nói chuyện qua message? (Chọn tất cả đáp án đúng)
+    options:
+      - "Đặt tên event ở dạng mệnh lệnh giúp consumer có quyền từ chối sự việc đã xảy ra"
+      - "Command yêu cầu một bên cụ thể làm một việc, ví dụ `ChargePayment`"
+      - "Bên phát event cần nắm danh sách các service đang nghe trước khi phát"
+      - "Event thông báo một việc đã xảy ra, ví dụ `OrderPlaced`, và có thể có nhiều bên nghe"
+    answer: [B, D]
+    explanation: |
+      **Command** thể hiện ý định gửi tới nơi chịu trách nhiệm, bên nhận có thể thành công hoặc từ chối. **Event** là sự thật **đã xảy ra**, đặt tên ở thì quá khứ, ai quan tâm thì đăng ký; bên phát không cần biết họ là ai, nhờ vậy thêm consumer mới không phải sửa bên phát. Consumer không thể "từ chối" một việc đã xảy ra, chỉ có thể phản ứng.
+    article: art-system-design-communication
+
+  - id: qz-system-design-95
+    type: single
+    subtopic: "Thiết kế API"
+    level: basic
+    tags: [http, safe-method, get]
+    question: |
+      API có endpoint `GET /orders/42/cancel` để huỷ đơn. Vấn đề chính là gì?
+    options:
+      - "`GET` không cho đặt id trong đường dẫn, nên server không xác định được đơn nào cần huỷ khi nhận lời gọi"
+      - "`GET` được coi là chỉ đọc, nên trình duyệt hay công cụ có thể tự gọi lại và huỷ đơn ngoài ý muốn"
+      - "`GET` không gửi kèm được header xác thực, nên endpoint này không thể kiểm tra quyền của người đang gọi nó"
+      - "`GET` phải trả `201` theo chuẩn HTTP, nên không có cách báo cho client biết việc huỷ bị lỗi"
+    answer: [B]
+    explanation: |
+      Theo ngữ nghĩa HTTP, `GET` là phương thức **safe**: không yêu cầu thay đổi trạng thái. Trình duyệt, proxy, crawler hay công cụ xem trước liên kết dựa vào điều đó để gọi trước, gọi lại, cache. Hành động đổi dữ liệu nên dùng `POST` (hoặc `PATCH`, `DELETE` tuỳ mô hình). `GET` vẫn có id trong đường dẫn, vẫn gửi được header và trả nhiều mã trạng thái.
+    article: art-system-design-api-design
+
+  - id: qz-system-design-96
+    type: multiple
+    subtopic: "Thiết kế API"
+    level: basic
+    tags: [http, idempotent-methods]
+    question: |
+      Theo ngữ nghĩa HTTP chuẩn (RFC 9110), những phương thức nào được định nghĩa là **idempotent**? (Chọn tất cả đáp án đúng)
+    options:
+      - "`PUT`"
+      - "`PATCH`"
+      - "`POST`"
+      - "`DELETE`"
+    answer: [A, D]
+    explanation: |
+      Idempotent nghĩa là gửi cùng request nhiều lần có **tác dụng mong muốn lên server** giống như gửi một lần. RFC 9110 xếp `PUT`, `DELETE` và các phương thức safe (`GET`, `HEAD`, `OPTIONS`, `TRACE`) vào nhóm này. `POST` không có bảo đảm đó, và `PATCH` cũng không được định nghĩa là idempotent (tuỳ nội dung vá). Mã trả về của lần sau vẫn có thể khác lần đầu, ví dụ `DELETE` trả 404.
+    article: art-system-design-api-design
+
+  - id: qz-system-design-97
+    type: single
+    subtopic: "Thiết kế API"
+    level: basic
+    tags: [http-status, created]
+    question: |
+      `POST /orders` tạo đơn thành công ngay trong request. Phản hồi nào đúng quy ước nhất?
+    options:
+      - "`200 OK` với body `{\"error\": false}` thay cho mã trạng thái riêng"
+      - "`302 Found`, để client hiểu rằng đơn đã được lưu"
+      - "`201 Created`, kèm header `Location` trỏ tới đơn vừa tạo"
+      - "`204 No Content`, kèm body chứa nội dung đơn vừa tạo"
+    answer: [C]
+    explanation: |
+      **201 Created** nói rõ một tài nguyên mới đã được tạo, và `Location` cho biết địa chỉ của nó. `204` theo định nghĩa **không có body**. `302` là chuyển hướng, không mang nghĩa "đã tạo". `200` không sai hoàn toàn nhưng kém thông tin, còn nhét cờ lỗi vào body khiến client và công cụ giám sát không dựa được vào mã trạng thái.
+    article: art-system-design-api-design
+
+  - id: qz-system-design-98
+    type: single
+    subtopic: "Thiết kế API"
+    level: basic
+    tags: [http-status, conflict, concurrency]
+    question: |
+      Hai người cùng sửa một sản phẩm. Người thứ hai gửi bản cập nhật kèm số phiên bản đã **cũ**. Server từ chối vì xung đột. Mã nào mô tả đúng nhất trong các mã sau?
+    options:
+      - "`404 Not Found`"
+      - "`503 Service Unavailable`"
+      - "`401 Unauthorized`"
+      - "`409 Conflict`"
+    answer: [D]
+    explanation: |
+      **409** nghĩa là request xung đột với **trạng thái hiện tại** của tài nguyên; client cần tải bản mới rồi quyết định. Khi dùng điều kiện HTTP `If-Match` thì mã chuẩn là `412 Precondition Failed`, nhưng không có trong các lựa chọn. 401 là chưa xác thực, 404 là không thấy tài nguyên, còn 503 là server tạm thời không phục vụ được.
+    article: art-system-design-api-design
+
+  - id: qz-system-design-99
+    type: single
+    subtopic: "Thiết kế API"
+    level: basic
+    tags: [rate-limit, http-429, retry-after]
+    question: |
+      Client gọi vượt hạn mức. API nên phản hồi thế nào để client **biết cách cư xử**?
+    options:
+      - "Trả `429` kèm `Retry-After` cho biết nên chờ bao lâu trước khi gọi lại"
+      - "Trả `500` để client coi đây là lỗi server và gọi lại ngay lập tức"
+      - "Trả `200` với danh sách rỗng để client không bị gián đoạn luồng xử lý"
+      - "Đóng kết nối mà không trả gì để client tự đoán rằng mình đã gọi quá nhiều"
+    answer: [A]
+    explanation: |
+      **429 Too Many Requests** nói đúng nguyên nhân, và `Retry-After` giúp client **lùi lại đúng mức** thay vì đoán. Trả 200 rỗng làm client tưởng không có dữ liệu. Trả 500 vừa sai trách nhiệm vừa khuyến khích gọi lại dồn dập, làm tình hình tệ hơn. Cắt kết nối câm khiến client không phân biệt được với lỗi mạng.
+    article: art-system-design-api-design
+
+  - id: qz-system-design-100
+    type: single
+    subtopic: "Thiết kế API"
+    level: basic
+    tags: [pagination, cursor, offset]
+    question: |
+      Danh sách bài mới nhất phân trang bằng `?page=2` (offset). Giữa lúc người dùng xem trang 1 và bấm sang trang 2 có **thêm 5 bài mới** ở đầu. Chuyện gì thường xảy ra?
+    options:
+      - "Trang 2 trả lỗi, do offset cũ không còn khớp với tổng số bài hiện có"
+      - "Trang 2 lặp lại vài bài đã thấy ở trang 1, do vị trí các bài bị đẩy xuống"
+      - "Trang 2 không đổi, do database giữ nguyên thứ tự cho phiên đang phân trang"
+      - "Trang 2 bỏ sót 5 bài cũ, do các bài mới đẩy vị trí của chúng lên phía trên"
+    answer: [B]
+    explanation: |
+      Offset đếm theo **vị trí**. Thêm 5 bài ở đầu làm mọi bài lùi 5 vị trí, nên 5 bài cuối của trang 1 xuất hiện lại ở trang 2. (Nếu bài ở đầu bị **xoá** thì ngược lại, có bài bị bỏ sót.) **Cursor** dựa trên khoá của bản ghi cuối đã xem nên ổn định hơn. Database không tự giữ ảnh chụp giữa hai request HTTP.
+    article: art-system-design-api-design
+
+  - id: qz-system-design-101
+    type: single
+    subtopic: "Thiết kế API"
+    level: basic
+    tags: [money, data-type]
+    question: |
+      Biểu diễn **số tiền** trong API JSON theo cách nào an toàn hơn?
+    options:
+      - "Số thực không kèm tiền tệ, để client tự suy ra"
+      - "Số nguyên theo đơn vị nhỏ nhất, kèm mã tiền tệ"
+      - "Số thực dấu phẩy động, kèm hai chữ số thập phân"
+      - "Chuỗi đã định dạng sẵn như `\"1.250.000 đ\"`"
+    answer: [B]
+    explanation: |
+      Số thực nhị phân **không biểu diễn chính xác** nhiều giá trị thập phân nên cộng dồn bị lệch. Số nguyên theo đơn vị nhỏ nhất (ví dụ cent, hoặc đồng) kèm **mã tiền tệ** ISO 4217 tránh được; số chữ số thập phân phụ thuộc từng loại tiền. Chuỗi đã định dạng theo ngôn ngữ làm client phải phân tích ngược. (Chuỗi thập phân chuẩn như `"12.50"` cũng là lựa chọn hợp lệ.)
+    article: art-system-design-api-design
+
+  - id: qz-system-design-102
+    type: single
+    subtopic: "Thiết kế API"
+    level: basic
+    tags: [id, javascript, precision]
+    question: |
+      API trả id kiểu số nguyên 64 bit. Client JavaScript đôi khi nhận id **sai vài đơn vị**. Nguyên nhân và cách sửa?
+    options:
+      - "Database trả id khác nhau theo kết nối; nên dùng một kết nối cho mỗi client"
+      - "JSON không cho phép số lớn hơn 2^31; nên chia id thành hai trường nhỏ hơn"
+      - "HTTP nén làm tròn các số dài; nên tắt nén cho những phản hồi chứa id"
+      - "Kiểu số của JavaScript chỉ chính xác tới 2^53; nên trả id dưới dạng chuỗi"
+    answer: [D]
+    explanation: |
+      `Number` của JavaScript là số thực 64 bit, số nguyên chỉ chính xác tới **2^53 − 1**; id lớn hơn bị làm tròn khi `JSON.parse`. Trả **chuỗi** giữ nguyên từng chữ số, và id vốn không dùng để tính toán. JSON không giới hạn 2^31, nén HTTP không mất dữ liệu, và database không đổi id theo kết nối.
+    article: art-system-design-api-design
+
+  - id: qz-system-design-103
+    type: single
+    subtopic: "Thiết kế API"
+    level: basic
+    tags: [long-running, http-202, async-job]
+    question: |
+      Yêu cầu xuất báo cáo mất khoảng **5 phút**. Thiết kế API nào hợp lý?
+    options:
+      - "Trả `200` ngay với file rỗng rồi ghi dần nội dung vào file đã trả cho client"
+      - "Bắt client gọi lại đúng request ban đầu liên tục tới khi nhận được file"
+      - "Giữ request mở đủ 5 phút rồi trả file, và tăng timeout của các proxy trên đường"
+      - "Trả `202` kèm địa chỉ của tác vụ để client theo dõi trạng thái và tải kết quả"
+    answer: [D]
+    explanation: |
+      Việc chạy lâu nên tách thành **tài nguyên tác vụ**: nhận yêu cầu, trả `202 Accepted` kèm URL, client hỏi trạng thái hoặc nhận webhook khi xong. Giữ kết nối 5 phút dễ bị proxy hay mạng cắt, tốn tài nguyên. Phản hồi đã gửi xong thì không "ghi thêm" được. Gửi lại request ban đầu có thể tạo ra nhiều báo cáo trùng.
+    article: art-system-design-api-design
+
+  - id: qz-system-design-104
+    type: single
+    subtopic: "Thiết kế API"
+    level: basic
+    tags: [error-format, problem-details]
+    question: |
+      Vì sao phản hồi lỗi nên có một **mã lỗi ổn định, đọc được bằng máy** (như trường `type` của RFC 9457 Problem Details), ngoài câu mô tả?
+    options:
+      - "Client rẽ nhánh theo mã mà không phụ thuộc câu mô tả"
+      - "Mã đó mã hoá nội dung lỗi để người dùng cuối không đọc được chi tiết hệ thống"
+      - "Mã đó làm server tự thử lại request thay client mỗi khi gặp lỗi tạm thời"
+      - "Mã đó thay được mã trạng thái HTTP, cho phép trả các lỗi về bằng `200`"
+    answer: [A]
+    explanation: |
+      Câu mô tả dành cho người đọc: nó được sửa, dịch, thêm chi tiết. Client cần một **định danh ổn định** để quyết định hiển thị gì hay có thử lại không. RFC 9457 chuẩn hoá cấu trúc lỗi (`type`, `title`, `status`, `detail`) và vẫn đi cùng mã HTTP đúng. Mã lỗi không mã hoá gì và không khiến server tự retry.
+    article: art-system-design-api-design
+
+  - id: qz-system-design-105
+    type: single
+    subtopic: "Thiết kế API"
+    level: basic
+    tags: [hyrums-law, api-contract]
+    question: |
+      API chưa từng hứa thứ tự của danh sách trả về, nhưng trên thực tế luôn trả theo id. Đổi thứ tự có thể làm hỏng client. Hiện tượng này được gọi là gì?
+    options:
+      - "Định luật Conway: kiến trúc hệ thống phản ánh cơ cấu giao tiếp của tổ chức"
+      - "Định luật Little: số request đang xử lý bằng tốc độ đến nhân thời gian xử lý"
+      - "Định luật Hyrum: đủ nhiều người dùng thì hành vi quan sát được nào cũng bị phụ thuộc"
+      - "Định lý CAP: khi mạng chia cắt phải chọn giữa nhất quán và sẵn sàng"
+    answer: [C]
+    explanation: |
+      **Hyrum's Law** nói rằng với đủ nhiều người dùng, mọi hành vi quan sát được, dù không có trong hợp đồng, rồi sẽ có người dựa vào. Vì vậy thêm hành vi thì dễ, đổi hay bỏ thì đắt, và nên chủ động đừng để lộ thứ mình không muốn cam kết. Ba phát biểu còn lại đúng với định luật của chúng nhưng nói về chuyện khác.
+    article: art-system-design-api-design
+
+  - id: qz-system-design-106
+    type: multiple
+    subtopic: "Thiết kế API"
+    level: basic
+    tags: [compatibility, versioning]
+    question: |
+      API REST đang có nhiều client bên ngoài. Thay đổi nào thường **tương thích ngược** (giả định client bỏ qua trường lạ)? (Chọn tất cả đáp án đúng)
+    options:
+      - "Đổi tên trường `total` thành `totalAmount`"
+      - "Thêm một trường mới vào phản hồi"
+      - "Thêm một tham số truy vấn tuỳ chọn, không gửi thì giữ hành vi cũ"
+      - "Bắt buộc request tạo đơn phải có thêm trường `channel`"
+    answer: [B, C]
+    explanation: |
+      Thêm thứ **tuỳ chọn** mà không đổi hành vi cũ thường an toàn khi client theo kiểu **tolerant reader**. Đổi tên trường là vừa xoá vừa thêm, client đọc tên cũ sẽ hỏng. Thêm trường **bắt buộc** vào request làm mọi client cũ bị từ chối. Thay đổi phá hợp đồng cần phiên bản mới hoặc lộ trình chuyển đổi có đo đếm ai còn dùng bản cũ.
+    article: art-system-design-api-design
+
+  - id: qz-system-design-107
+    type: multiple
+    subtopic: "Thiết kế API"
+    level: basic
+    tags: [pagination, filtering, api-limits]
+    question: |
+      Phát biểu nào đúng khi thiết kế endpoint **liệt kê có lọc và sắp xếp**? (Chọn tất cả đáp án đúng)
+    options:
+      - "Nên cho client sắp xếp theo cột tuỳ ý bằng cách ghép thẳng tên cột nhận được vào SQL"
+      - "Chưa cần phân trang lúc dữ liệu còn ít, về sau thêm vào không ảnh hưởng client cũ"
+      - "Thứ tự sắp xếp nên có thêm khoá duy nhất để phân định các bản ghi trùng giá trị"
+      - "Nên đặt trần kích thước trang ở server, kể cả khi client xin nhiều hơn"
+    answer: [C, D]
+    explanation: |
+      **Trần page size** bảo vệ server khỏi một request kéo cả bảng. Sắp theo cột không duy nhất (ví dụ `created_at`) cần **khoá phụ** như id để thứ tự ổn định giữa các trang. Tên cột sắp xếp phải qua **allowlist**: ghép thẳng vào SQL mở đường cho injection và truy vấn không có index. Thêm phân trang muộn làm client cũ, vốn tưởng nhận đủ dữ liệu, âm thầm bị thiếu.
+    article: art-system-design-api-design
+
+  - id: qz-system-design-108
+    type: multiple
+    subtopic: "Thiết kế API"
+    level: basic
+    tags: [rest, graphql, grpc]
+    question: |
+      Phát biểu nào đúng khi so sánh **REST, GraphQL và gRPC**? (Chọn tất cả đáp án đúng)
+    options:
+      - "gRPC định nghĩa hợp đồng bằng file `.proto` và sinh code cho client lẫn server"
+      - "REST trên HTTP tận dụng được cache chuẩn cho các request `GET`"
+      - "GraphQL để client chọn đúng các trường cần lấy trong một truy vấn"
+      - "GraphQL tự loại bỏ vấn đề N+1 ở server mà resolver không cần gom truy vấn"
+    answer: [A, B, C]
+    explanation: |
+      Mỗi kiểu có thế mạnh riêng: GraphQL cho client **chọn dữ liệu**, REST hợp với cache HTTP và công cụ phổ biến, gRPC mạnh ở giao tiếp nội bộ với hợp đồng chặt. GraphQL **không tự giải quyết N+1**: mỗi resolver gọi database riêng có thể sinh rất nhiều truy vấn, cần gom bằng kỹ thuật như DataLoader, và cần giới hạn độ phức tạp truy vấn.
+    article: art-system-design-api-design
+
+  - id: qz-system-design-109
+    type: single
+    subtopic: "Webhook"
+    level: basic
+    tags: [webhook, polling]
+    question: |
+      So với việc đối tác **hỏi định kỳ** (polling) trạng thái thanh toán, **webhook** có lợi ích chính nào?
+    options:
+      - "Đối tác không cần dựng endpoint nào, do bên gửi tự ghi vào hệ thống của đối tác"
+      - "Đối tác được báo gần như ngay khi có sự kiện và bớt các lời gọi không có gì mới"
+      - "Webhook bỏ được bước xác thực, do request đi theo một chiều từ nhà cung cấp"
+      - "Webhook bảo đảm mỗi sự kiện tới đối tác đúng một lần và đúng thứ tự phát sinh"
+    answer: [B]
+    explanation: |
+      Webhook **đảo chiều**: bên có sự kiện gọi tới URL đối tác đăng ký, nên nhanh và ít lãng phí hơn hỏi liên tục. Đổi lại nó thường là **at-least-once**, thứ tự không được bảo đảm, đối tác phải vận hành một endpoint công khai và phải **xác minh chữ ký** vì ai biết URL cũng có thể gửi request giả.
+    article: art-system-design-webhooks
+
+  - id: qz-system-design-110
+    type: single
+    subtopic: "Webhook"
+    level: basic
+    tags: [webhook, hmac, signature]
+    question: |
+      Bên nhận webhook xác minh chữ ký **HMAC**. Cách làm nào đúng?
+    options:
+      - "Tính HMAC trên đúng các byte body nhận được rồi so sánh theo thời gian hằng"
+      - "So địa chỉ IP người gửi với chữ ký, khớp thì không cần tính lại HMAC"
+      - "Giải mã chữ ký bằng khoá công khai của chính mình để lấy lại nội dung body"
+      - "Phân tích body thành object, ghi lại thành JSON rồi tính HMAC trên chuỗi mới"
+    answer: [A]
+    explanation: |
+      HMAC được tính trên **chuỗi byte cụ thể**. Phân tích rồi ghi lại JSON có thể đổi khoảng trắng, thứ tự trường hay cách viết số, làm chữ ký hợp lệ bị lệch. So sánh nên dùng hàm **constant-time** để không lộ thông tin qua thời gian. HMAC dùng khoá bí mật chung, không giải mã được bằng khoá công khai, và IP không thay cho chữ ký.
+    article: art-system-design-webhooks
+
+  - id: qz-system-design-111
+    type: single
+    subtopic: "Webhook"
+    level: basic
+    tags: [webhook, replay-attack, timestamp]
+    question: |
+      Kẻ tấn công bắt được một webhook hợp lệ rồi **gửi lại nguyên văn** vài ngày sau. Biện pháp nào giúp bên nhận phát hiện?
+    options:
+      - "Chữ ký bao cả timestamp, và bên nhận từ chối request có timestamp quá cũ"
+      - "Yêu cầu bên gửi dùng HTTPS để TLS tự từ chối nội dung đã từng được gửi đi"
+      - "Kiểm tra header `Content-Length` để nhận ra bản phát lại thường dài hơn bản gốc"
+      - "Kiểm tra chữ ký trên body, do request phát lại sẽ mang chữ ký khác lần đầu"
+    answer: [A]
+    explanation: |
+      Bản phát lại **giống hệt** nên chữ ký vẫn đúng. Đưa **timestamp vào phần được ký** khiến kẻ tấn công không sửa được thời gian, còn bên nhận chỉ chấp nhận trong cửa sổ ngắn; kết hợp chống trùng theo **event id** để chặn phát lại trong cửa sổ đó. TLS bảo vệ đường truyền chứ không nhớ nội dung đã nhận, và độ dài không đổi khi phát lại.
+    article: art-system-design-webhooks
+
+  - id: qz-system-design-112
+    type: single
+    subtopic: "Webhook"
+    level: basic
+    tags: [webhook, ack, async-processing]
+    question: |
+      Xử lý một webhook của bạn mất 40 giây, trong khi bên gửi chờ tối đa 10 giây rồi **gửi lại**. Cách thiết kế bên nhận hợp lý?
+    options:
+      - "Trả `500` ngay rồi xử lý nền, để lần gửi lại đóng vai trò xác nhận đã nhận"
+      - "Kiểm tra chữ ký, lưu sự kiện bền vững, trả `2xx` ngay rồi xử lý ở tiến trình nền"
+      - "Xử lý đủ 40 giây rồi mới trả lời, và bỏ qua các bản gửi lại tới lúc bản đầu còn đang chạy"
+      - "Trả `2xx` ngay khi request tới, trước cả khi đọc body, để bên gửi không phải chờ rồi gửi lại"
+    answer: [B]
+    explanation: |
+      Trả `2xx` là **lời hứa đã nhận trách nhiệm**, nên chỉ trả sau khi đã xác minh và **lưu bền** (database hoặc hàng đợi). Trả trước khi lưu thì mất sự kiện nếu tiến trình chết. Xử lý đồng bộ quá thời hạn gây gửi lại và xử lý trùng. Trả 500 khiến bên gửi coi là thất bại, thử lại mãi và có thể tắt endpoint.
+    article: art-system-design-webhooks
+
+  - id: qz-system-design-113
+    type: single
+    subtopic: "Webhook"
+    level: basic
+    tags: [webhook, isolation, slow-endpoint]
+    question: |
+      Bên gửi webhook dùng **chung một nhóm worker**. Một đối tác có endpoint trả lời rất chậm làm webhook của các đối tác khác **bị trễ theo**. Cách sửa phù hợp?
+    options:
+      - "Giới hạn số lời gọi đồng thời theo từng endpoint, kèm timeout ngắn"
+      - "Thử lại endpoint chậm ngay lập tức cho tới khi nó nhận được sự kiện"
+      - "Tăng timeout để endpoint chậm có đủ thời gian trả lời cho xong"
+      - "Gửi lần lượt từng đối tác để mỗi thời điểm có một lời gọi đang chạy"
+    answer: [A]
+    explanation: |
+      Một đích chậm giữ worker lâu và dần **chiếm hết** năng lực gửi chung. Cần **cô lập theo endpoint** (hạn mức đồng thời hoặc hàng đợi riêng), timeout ngắn, backoff, và tạm tắt endpoint lỗi kéo dài kèm thông báo cho đối tác. Tăng timeout khiến worker bị giữ lâu hơn, thử lại dồn dập tăng tải vô ích, còn gửi tuần tự biến một đích chậm thành nút chặn của cả hệ thống.
+    article: art-system-design-webhooks
+
+  - id: qz-system-design-114
+    type: multiple
+    subtopic: "Webhook"
+    level: basic
+    tags: [webhook, delivery, reliability]
+    question: |
+      Bạn là **bên gửi** webhook. Những biện pháp nào giúp việc gửi đáng tin cậy hơn? (Chọn tất cả đáp án đúng)
+    options:
+      - "Ghi sự kiện cần gửi vào outbox cùng transaction với thay đổi nghiệp vụ"
+      - "Gọi webhook ngay bên trong transaction database và rollback đơn hàng nếu đối tác lỗi"
+      - "Cung cấp API liệt kê sự kiện để đối tác tự đồng bộ lại phần đã lỡ"
+      - "Thử lại theo backoff có jitter trong một khoảng thời gian dài có giới hạn"
+    answer: [A, C, D]
+    explanation: |
+      **Outbox** bảo đảm đã ghi nghiệp vụ thì không quên việc phải gửi. Backoff có jitter chịu được đối tác ngừng vài giờ mà không dồn dập. API sự kiện là lưới an toàn khi mọi lần thử đều thất bại. Gọi đối tác **trong transaction** giữ khoá và connection chờ mạng, để lỗi của họ phá nghiệp vụ của mình, và vẫn không atomic.
+    article: art-system-design-webhooks
+
+  - id: qz-system-design-115
+    type: multiple
+    subtopic: "Webhook"
+    level: basic
+    tags: [webhook, ssrf, security]
+    question: |
+      Khách tự đăng ký **URL webhook**. Bên gửi cần làm gì để tránh bị lợi dụng gọi vào hệ thống nội bộ (SSRF)? (Chọn tất cả đáp án đúng)
+    options:
+      - "Kiểm tra địa chỉ IP thực sau khi phân giải DNS, chặn dải nội bộ và địa chỉ metadata"
+      - "Yêu cầu URL bắt đầu bằng `https://` là đủ để coi đích đó an toàn"
+      - "Kiểm tra URL một lần lúc đăng ký là đủ, do tên miền giữ nguyên địa chỉ về sau"
+      - "Không tự đi theo redirect tới đích chưa được kiểm tra lại theo cùng quy tắc"
+    answer: [A, D]
+    explanation: |
+      URL do người ngoài nhập có thể trỏ tới `127.0.0.1`, mạng riêng hay endpoint metadata của cloud. Phải kiểm tra **IP tại thời điểm gửi** (DNS có thể đổi sau khi đăng ký, gọi là DNS rebinding) và kiểm tra cả đích của **redirect**. Tiền tố `https://` không nói gì về địa chỉ đích. Nên gửi qua proxy egress bị giới hạn mạng làm lớp phòng thủ thêm.
+    article: art-system-design-webhooks
+
+  - id: qz-system-design-116
+    type: multiple
+    subtopic: "Webhook"
+    level: basic
+    tags: [webhook, ordering]
+    question: |
+      Webhook `order.paid` và `order.refunded` có thể tới **không đúng thứ tự**. Bên nhận nên làm gì? (Chọn tất cả đáp án đúng)
+    options:
+      - "Tin theo thứ tự đến, do HTTP chạy trên TCP giữ đúng thứ tự phát sinh giữa các request"
+      - "Dùng số phiên bản trong sự kiện, nếu có, để bỏ qua bản cũ hơn trạng thái đang lưu"
+      - "Từ chối bằng `400` các sự kiện tới trễ để bên gửi bỏ chúng đi"
+      - "Hỏi lại API của bên gửi để lấy trạng thái hiện tại khi thứ tự quan trọng"
+    answer: [B, D]
+    explanation: |
+      TCP chỉ giữ thứ tự **trong một kết nối**; các lần gửi, thử lại và worker song song làm sự kiện tới lệch thứ tự. Bên nhận nên coi webhook là **tín hiệu có thay đổi**: lấy trạng thái mới nhất, hoặc so phiên bản để không ghi đè bản mới bằng bản cũ. Trả 400 làm mất sự kiện hợp lệ và gây thử lại vô ích.
+    article: art-system-design-webhooks
+
+  # ====================================================== TRUNG CẤP (60)
   - id: qz-system-design-15
     type: single
     subtopic: "Idempotency"
@@ -248,9 +1370,9 @@ quizzes:
     question: |
       Client gọi `POST /payments` bị timeout và retry. Cách nào tránh trừ tiền hai lần?
     options:
-      - "Client gửi kèm idempotency key; server lưu kết quả theo key và trả lại kết quả cũ cho lần gọi lặp"
-      - "Server từ chối mọi lần gọi lặp bằng lỗi 500"
-      - "Không cho client retry"
+      - "Client gửi idempotency key, server trả lại kết quả đã lưu theo key"
+      - "Server từ chối request trùng nội dung bằng lỗi 500, client coi lỗi này là đã thanh toán"
+      - "Cấm client retry và hiển thị lỗi để người dùng tự bấm thanh toán lại từ đầu"
       - "Tăng timeout lên rất lớn"
     answer: [A]
     explanation: |
@@ -265,10 +1387,10 @@ quizzes:
     question: |
       Hai request đồng thời mang cùng idempotency key tới hai instance khác nhau. Cách nào bảo đảm chỉ một request thực sự xử lý?
     options:
-      - "Cho cả hai chạy rồi chọn kết quả sau"
-      - "Kiểm tra key bằng biến trong bộ nhớ của từng instance"
-      - "Chèn bản ghi key với ràng buộc duy nhất (unique constraint) trước khi xử lý; request thua cuộc nhận lỗi trùng và chờ hoặc trả kết quả của request thắng"
-      - "Dùng `Thread.sleep` ngẫu nhiên"
+      - "Cho cả hai chạy song song rồi giữ lại kết quả về trước"
+      - "Mỗi instance kiểm tra key trong một map ở bộ nhớ của nó"
+      - "Ghi key với unique constraint trước khi xử lý"
+      - "Cho mỗi request ngủ ngẫu nhiên vài mili giây trước khi xử lý"
     answer: [C]
     explanation: |
       Kiểm tra trong bộ nhớ từng instance không thấy nhau. Cần một điểm **tuần tự hoá dùng chung**: ràng buộc duy nhất trong database (hoặc khoá phân tán). Trạng thái của key nên có `IN_PROGRESS` / `DONE` để request đến sau biết nên chờ hay trả kết quả đã lưu.
@@ -282,10 +1404,10 @@ quizzes:
     question: |
       Hàng đợi giao tin nhắn theo cam kết at-least-once. Điều này đòi hỏi gì ở consumer?
     options:
-      - "Consumer không cần quan tâm gì"
-      - "Consumer phải chịu được việc nhận trùng (idempotent), vì cùng một message có thể được giao nhiều lần"
-      - "Consumer phải xoá message trước khi xử lý"
-      - "Consumer chỉ được chạy một instance"
+      - "Không cần gì thêm, broker tự lọc bỏ bản trùng"
+      - "Consumer phải idempotent để chịu được message bị giao trùng"
+      - "Consumer phải ack và xoá message trước khi xử lý"
+      - "Mỗi queue chỉ được chạy đúng một instance consumer"
     answer: [B]
     explanation: |
       At-least-once nghĩa là không mất message nhưng có thể **trùng** (consumer chết trước khi ack, ack bị mất, rebalance). Consumer phải xử lý lặp mà vẫn đúng: dùng khoá idempotency, bản ghi đã xử lý (message id), hoặc phép cập nhật có tính idempotent.
@@ -299,10 +1421,10 @@ quizzes:
     question: |
       "Exactly-once" end-to-end trong thực tế thường đạt được bằng cách nào?
     options:
-      - "Dùng UDP"
-      - "Tắt retry hoàn toàn"
-      - "Gửi mỗi message hai lần để chắc chắn"
-      - "Giao ít nhất một lần cộng với xử lý idempotent (hoặc giao dịch trong phạm vi hẹp như Kafka transaction), chứ không phải mạng tự không trùng"
+      - "Chuyển sang UDP để mỗi gói tin được gửi đúng một lượt"
+      - "Tắt hẳn retry ở producer, broker và consumer"
+      - "Gửi mỗi message hai lần rồi giữ lấy bản đến trước"
+      - "Giao ít nhất một lần kèm xử lý idempotent"
     answer: [D]
     explanation: |
       Trên mạng không đáng tin, không thể vừa tránh mất vừa tránh trùng chỉ bằng giao thức. "Exactly-once" là **hiệu ứng**: giao ít nhất một lần + loại trùng ở phía nhận. Kafka có exactly-once trong phạm vi đọc-xử lý-ghi giữa các topic Kafka; với hệ ngoài (database, HTTP), vẫn cần idempotency.
@@ -316,10 +1438,10 @@ quizzes:
     question: |
       Queue (point-to-point) khác pub/sub ở điểm nào?
     options:
-      - "Queue: mỗi message chỉ do một consumer trong nhóm xử lý (chia việc); pub/sub: mỗi subscriber đều nhận một bản sao của message"
-      - "Queue gửi message cho mọi consumer; pub/sub chỉ cho một consumer"
-      - "Hai mô hình giống nhau hoàn toàn"
-      - "Pub/sub không cho phép nhiều subscriber"
+      - "Queue: mỗi message cho một consumer; pub/sub: mỗi subscriber nhận một bản"
+      - "Queue gửi mỗi message cho tất cả consumer, còn pub/sub giao nó cho đúng một subscriber rảnh"
+      - "Hai mô hình giống nhau, chỉ khác tên"
+      - "Pub/sub chỉ cho phép đăng ký một subscriber"
     answer: [A]
     explanation: |
       **Queue** dùng để phân phối công việc cho nhóm worker (competing consumers). **Pub/sub** dùng để phát một sự kiện tới nhiều bên quan tâm độc lập. Kafka kết hợp cả hai: mỗi consumer group nhận toàn bộ message (pub/sub giữa các group), trong group thì chia partition (queue).
@@ -350,9 +1472,9 @@ quizzes:
     question: |
       Cần xử lý các message của cùng một đơn hàng theo đúng thứ tự dù có nhiều consumer. Cách thiết kế phù hợp?
     options:
-      - "Dùng đúng một partition cho toàn hệ thống mãi mãi"
-      - "Gửi mọi message vào các partition ngẫu nhiên"
-      - "Dùng id đơn hàng làm khoá phân vùng (partition key) để mọi message của đơn đó vào cùng một partition và do một consumer xử lý tuần tự"
+      - "Dồn toàn bộ message của hệ thống vào một partition duy nhất"
+      - "Gửi message vào partition ngẫu nhiên để chia đều tải"
+      - "Dùng id đơn hàng làm partition key"
       - "Tắt ack"
     answer: [C]
     explanation: |
@@ -367,10 +1489,10 @@ quizzes:
     question: |
       Vì sao retry không có backoff và jitter có thể làm sập một dịch vụ đang yếu?
     options:
-      - "Vì retry làm tăng chất lượng mạng"
-      - "Mọi client cùng retry ngay hoặc đồng loạt tạo ra đợt tải gấp bội (retry storm) vào dịch vụ vốn đã quá tải, khiến nó không hồi phục được"
-      - "Vì retry luôn thành công"
-      - "Vì jitter làm mất message"
+      - "Retry làm đảo thứ tự gói tin trên mạng, khiến dịch vụ đọc sai nội dung request"
+      - "Client retry đồng loạt, nhân tải lên dịch vụ đang quá tải"
+      - "Lần retry nào cũng thành công, dữ liệu bị ghi lặp cho tới khi đầy ổ đĩa"
+      - "Thiếu jitter thì message retry bị broker coi là trùng và bị loại bỏ"
     answer: [B]
     explanation: |
       Dịch vụ chậm khiến request thất bại, client retry khiến tải tăng thêm, vòng lặp tự khuếch đại. **Exponential backoff** giãn dần thời gian giữa các lần thử, **jitter** (ngẫu nhiên hoá) tránh việc hàng nghìn client retry cùng lúc. Kết hợp giới hạn số lần thử và retry budget.
@@ -385,9 +1507,9 @@ quizzes:
       Khi circuit breaker ở trạng thái **open**, điều gì xảy ra?
     options:
       - "Circuit breaker tự xoá"
-      - "Mọi lời gọi vẫn được chuyển tiếp bình thường"
-      - "Dịch vụ phụ thuộc bị tắt vĩnh viễn"
-      - "Lời gọi bị từ chối ngay (fail fast) mà không gọi dịch vụ phụ thuộc; sau một khoảng thời gian chuyển sang half-open để thử vài request"
+      - "Lời gọi vẫn được chuyển tiếp như thường, breaker đếm thêm lỗi để bắn cảnh báo"
+      - "Dịch vụ phụ thuộc bị tắt hẳn cho tới khi người vận hành bật lại bằng tay"
+      - "Lời gọi bị từ chối ngay, không tới dịch vụ phụ thuộc"
     answer: [D]
     explanation: |
       Ba trạng thái: **closed** (bình thường, đếm lỗi), **open** (vượt ngưỡng lỗi, từ chối ngay để bảo vệ cả hai phía và tiết kiệm tài nguyên), **half-open** (cho vài request thử; thành công thì đóng lại, thất bại thì mở lại). Nên kết hợp fallback để trả kết quả hợp lý khi mạch mở.
@@ -418,7 +1540,7 @@ quizzes:
     question: |
       Vì sao consistent hashing tốt hơn `hash(key) mod N` khi thêm hoặc bớt node trong cụm cache?
     options:
-      - "Chỉ khoảng 1/N số khoá phải di chuyển, thay vì gần như toàn bộ khoá bị ánh xạ lại"
+      - "Chỉ khoảng 1/N số khoá phải đổi node"
       - "Vì nó không dùng hàm băm"
       - "Vì nó tránh được mọi cache miss"
       - "Vì nó luôn dùng đúng một node"
@@ -435,10 +1557,10 @@ quizzes:
     question: |
       Virtual node (vnode) trong consistent hashing để làm gì?
     options:
-      - "Mã hoá dữ liệu"
-      - "Tạo thêm máy ảo trên cloud"
-      - "Mỗi node vật lý chiếm nhiều điểm trên vòng băm để phân phối khoá và tải đều hơn, và chia tải đều khi một node rời cụm"
-      - "Giảm số lượng khoá"
+      - "Mã hoá dữ liệu trên vòng để node khác không đọc được"
+      - "Tạo thêm máy ảo trên cloud khi cụm bị quá tải"
+      - "Mỗi node có nhiều điểm trên vòng để chia khoá đều hơn"
+      - "Giảm số khoá mà mỗi node phải lưu trong bộ nhớ"
     answer: [C]
     explanation: |
       Nếu mỗi node chỉ có một điểm trên vòng, các khoảng có thể rất lệch nhau và một node rời đi dồn toàn bộ phần của nó cho một node kế. Gán mỗi node nhiều vnode rải rác giúp phân phối đều, và khi node rời đi phần của nó chia cho nhiều node khác. Cũng cho phép cân theo dung lượng (node mạnh hơn có nhiều vnode hơn).
@@ -453,9 +1575,9 @@ quizzes:
       Cache stampede (thundering herd) là hiện tượng gì?
     options:
       - "Cache bị đầy bộ nhớ"
-      - "Một khoá nóng hết hạn, rất nhiều request đồng thời cùng bị miss và cùng dồn xuống database để tải lại"
-      - "Cache bị xoá vì mất điện"
-      - "Database tự động nhân đôi"
+      - "Khoá nóng hết hạn, nhiều request cùng miss và dồn xuống database"
+      - "Cache bị xoá sạch do mất điện, ứng dụng phải chờ nạp lại toàn bộ dữ liệu từ bản sao lưu"
+      - "Database tự nhân đôi mỗi truy vấn"
     answer: [B]
     explanation: |
       Khoá được đọc cực nhiều hết hạn đúng lúc, hàng nghìn request cùng nhận thấy miss và cùng truy vấn nặng, làm quá tải database. Cách phòng: chỉ một request tải lại (khoá/single-flight), TTL ngẫu nhiên, làm mới trước khi hết hạn, hoặc cho phép dùng tạm dữ liệu hơi cũ (stale-while-revalidate).
@@ -486,10 +1608,10 @@ quizzes:
     question: |
       Rủi ro đặc trưng của chiến lược write-behind (write-back) cache là gì?
     options:
-      - "Database bị khoá vĩnh viễn"
-      - "Mọi lần ghi đều chậm hơn"
-      - "Không thể đọc dữ liệu"
-      - "Dữ liệu đã ghi vào cache nhưng chưa kịp ghi xuống database có thể bị mất nếu cache hỏng"
+      - "Database bị khoá cho tới khi cache ghi xong cả lô"
+      - "Lần ghi nào cũng chậm hơn do phải chờ database"
+      - "Không đọc được dữ liệu vừa ghi vào cache"
+      - "Mất dữ liệu chưa kịp ghi xuống database nếu cache hỏng"
     answer: [D]
     explanation: |
       Write-behind ghi vào cache trước rồi ghi xuống database bất đồng bộ theo lô: tăng tốc độ ghi, nhưng cửa sổ giữa hai lần ghi có thể **mất dữ liệu** khi cache chết. Chỉ dùng cho dữ liệu chấp nhận mất một phần (bộ đếm lượt xem), không dùng cho giao dịch tiền; với dữ liệu quan trọng dùng write-through hoặc cache-aside.
@@ -512,7 +1634,755 @@ quizzes:
       Hàng đợi vô hạn chỉ che giấu quá tải: bộ nhớ hoặc đĩa cạn, độ trễ xử lý tăng không giới hạn (message cũ mất giá trị). Cần giới hạn hàng đợi, từ chối sớm (HTTP 429/503), làm chậm producer, hoặc tăng consumer; cũng theo dõi độ trễ hàng đợi (tuổi message cũ nhất).
     article: art-system-design-message-queues
 
-  # ========================================================= NÂNG CAO (12)
+  - id: qz-system-design-117
+    type: single
+    subtopic: "Consistent hashing"
+    level: intermediate
+    tags: [modulo-hashing, rebalancing, estimation]
+    question: |
+      Cụm cache chọn node bằng `hash(key) mod N`. Thêm một node, từ **4 lên 5**. Với hàm băm phân bố đều, khoảng bao nhiêu khoá bị đổi node?
+    options:
+      - "Khoảng 25%"
+      - "Khoảng 50%"
+      - "Khoảng 20%"
+      - "Khoảng 80%"
+    answer: [D]
+    explanation: |
+      Một khoá ở nguyên chỗ khi `h mod 4 = h mod 5`. Trong mỗi chu kỳ 20 giá trị của `h`, chỉ 4 giá trị (0, 1, 2, 3) thoả, tức **20% ở lại**, **80% đổi node**. Tổng quát, đi từ N lên N+1 làm khoảng N/(N+1) khoá di chuyển. Con số 20% là tỉ lệ của consistent hashing (xấp xỉ 1/5), không phải của phép chia dư.
+    article: art-system-design-consistent-hashing
+
+  - id: qz-system-design-118
+    type: single
+    subtopic: "Consistent hashing"
+    level: intermediate
+    tags: [hash-ring, rebalancing]
+    question: |
+      Trong consistent hashing trên vòng, khi **thêm** một node mới (mỗi khoá chỉ có một node sở hữu), khoá di chuyển như thế nào?
+    options:
+      - "Khoá cũ giữ nguyên chủ, node mới nhận các khoá được ghi sau khi nó tham gia"
+      - "Các node cũ trao đổi khoá với nhau trước, sau đó node mới nhận phần còn dư ra"
+      - "Khoá chỉ chuyển từ các node cũ sang node mới, các node cũ không trao đổi khoá với nhau"
+      - "Khoá chuyển từ node mới sang các node cũ để giảm tải cho node vừa tham gia cụm"
+    answer: [C]
+    explanation: |
+      Node mới chèn các điểm của nó vào vòng và **lấy lại** những đoạn nằm ngay trước các điểm đó. Chủ của mọi khoá khác không đổi, nên giữa các node cũ không có gì di chuyển. Với nhiều virtual node, các đoạn được lấy từ nhiều node cũ. Node mới cũng nhận cả khoá đã tồn tại thuộc đoạn của nó, không chỉ khoá mới (với cache thì lần đầu sẽ miss).
+    article: art-system-design-consistent-hashing
+
+  - id: qz-system-design-119
+    type: single
+    subtopic: "Consistent hashing"
+    level: intermediate
+    tags: [replication, hash-ring]
+    question: |
+      Kho key-value dùng vòng băm có virtual node và muốn mỗi khoá có **3 bản sao**. Cách chọn nơi đặt bản sao nào hợp lý?
+    options:
+      - "Lấy ba điểm liên tiếp trên vòng làm nơi đặt bản sao, kể cả khi ba điểm đó cùng thuộc một máy vật lý"
+      - "Đi tiếp theo vòng và lấy đủ ba node vật lý khác nhau, bỏ qua điểm trùng node đã chọn"
+      - "Băm khoá ba lần bằng cùng một hàm băm rồi đặt ba bản sao ở ba node suy ra từ ba kết quả đó"
+      - "Đặt hai bản phụ ở node đang ít dữ liệu nhất tại thời điểm ghi, không ghi lại ở đâu"
+    answer: [B]
+    explanation: |
+      Với vnode, các điểm kề nhau có thể thuộc **cùng một máy**, nên phải đếm đủ **node vật lý khác nhau** (thường còn phân theo rack hoặc AZ). Ba bản trên một máy thì mất máy là mất hết. Cùng một hàm băm cho cùng một đầu vào ra cùng kết quả. Chọn nơi đặt theo tải tức thời mà không ghi lại thì lúc đọc không biết bản sao ở đâu.
+    article: art-system-design-consistent-hashing
+
+  - id: qz-system-design-120
+    type: single
+    subtopic: "Consistent hashing"
+    level: intermediate
+    tags: [hash-slot, redis-cluster, resharding]
+    question: |
+      So với việc băm trực tiếp khoá vào node, cách chia sẵn **một số slot cố định** (như 16.384 slot của Redis Cluster) rồi gán slot cho node có lợi gì?
+    options:
+      - "Có thể thêm node không giới hạn, số slot tự tăng theo số node đang chạy trong cụm"
+      - "Có thể chuyển từng slot sang node khác một cách chủ động mà ánh xạ khoá vào slot không đổi"
+      - "Các slot tự có số khoá và lượng truy cập bằng nhau, không cần cân bằng lại"
+      - "Client không cần bảng slot, do node nào cũng giữ một bản đủ dữ liệu của cụm"
+    answer: [B]
+    explanation: |
+      Khoá → slot là phép tính **cố định**, còn slot → node là **bảng có thể sửa**. Nhờ vậy việc di chuyển dữ liệu được kiểm soát theo từng slot và cân theo dung lượng máy. Slot không tự đều về tải (khoá nóng vẫn nằm một chỗ). Mỗi node chỉ giữ slot của mình, client cần bảng ánh xạ hoặc đi theo chuyển hướng. Số slot cố định cũng đặt trần lý thuyết cho số node chia dữ liệu.
+    article: art-system-design-consistent-hashing
+
+  - id: qz-system-design-121
+    type: multiple
+    subtopic: "Consistent hashing"
+    level: intermediate
+    tags: [consistency, client-config, weights]
+    question: |
+      Nhiều client **tự tính** node cho khoá bằng consistent hashing. Điều gì phải giống nhau giữa các client để họ chọn cùng một node? (Chọn tất cả đáp án đúng)
+    options:
+      - "Thời điểm khởi động của các client, để vòng băm được dựng cùng lúc"
+      - "Số kết nối trong pool mà mỗi client mở tới từng node của cụm"
+      - "Hàm băm và cách tạo các điểm virtual node trên vòng"
+      - "Danh sách node, định danh dùng để băm và trọng số của từng node"
+    answer: [C, D]
+    explanation: |
+      Vòng băm là kết quả **tính ra** từ cấu hình. Khác hàm băm, khác chuỗi định danh node (IP so với tên máy), khác số vnode hay trọng số đều cho ra vòng khác, và hai client sẽ đọc ghi một khoá ở hai nơi. Khi danh sách node đổi, cần lan truyền thay đổi nhất quán. Kích thước pool và giờ khởi động không tham gia phép tính.
+    article: art-system-design-consistent-hashing
+
+  - id: qz-system-design-122
+    type: multiple
+    subtopic: "Consistent hashing"
+    level: intermediate
+    tags: [hot-key, limitation]
+    question: |
+      Phát biểu nào đúng về giới hạn của **consistent hashing** khi có **một khoá cực nóng**? (Chọn tất cả đáp án đúng)
+    options:
+      - "Vòng băm tự phát hiện khoá nóng và chia nhỏ giá trị của nó sang các node kế tiếp"
+      - "Tăng số virtual node sẽ rải lượt đọc của riêng khoá đó đều ra các node"
+      - "Thêm node không chia được lượng đọc của một khoá, do khoá đó vẫn thuộc một chủ"
+      - "Cần biện pháp riêng, ví dụ cache cục bộ hoặc nhân khoá thành nhiều bản để chia lượt đọc"
+    answer: [C, D]
+    explanation: |
+      Consistent hashing cân bằng **không gian khoá**, không cân bằng độ phổ biến. Một khoá luôn ánh xạ tới một vị trí (và một node chủ), dù có bao nhiêu node hay vnode. Muốn chia tải đọc phải có nhiều bản: cache tại ứng dụng với TTL ngắn, đọc từ replica nếu chấp nhận dữ liệu trễ, hoặc ghi giá trị dưới nhiều khoá có hậu tố. Ghi nóng cần cách khác như chia bộ đếm.
+    article: art-system-design-consistent-hashing
+
+  - id: qz-system-design-123
+    type: single
+    subtopic: "Sinh ID"
+    level: intermediate
+    tags: [uuid, b-tree, page-split]
+    question: |
+      Bảng lớn dùng **UUIDv4** làm khoá chính và insert chậm dần khi index vượt quá bộ nhớ. Nguyên nhân hợp lý nhất?
+    options:
+      - "UUIDv4 bắt đầu trùng khi bảng lớn dần, khiến database tốn thời gian sinh lại khoá rồi thử insert lại"
+      - "Database không lập được index cho kiểu UUID, mỗi lần insert phải quét cả bảng"
+      - "UUIDv4 tăng dần theo thời gian, khiến các insert dồn vào page cuối cùng của index và tranh chấp khoá"
+      - "Giá trị ngẫu nhiên làm insert rơi khắp B-Tree, phải chạm nhiều page và hay tách page"
+    answer: [D]
+    explanation: |
+      UUIDv4 **ngẫu nhiên**, nên khoá mới có thể thuộc bất kỳ vị trí nào trong index. Khi index không còn nằm trọn trong bộ nhớ, mỗi insert dễ phải đọc một page khác từ đĩa, và **page split** làm index phân mảnh. Xác suất trùng UUIDv4 không đáng kể. Mô tả "dồn vào page cuối" là của khoá tăng dần, và UUID vẫn lập index bình thường.
+    article: art-system-design-id-generation
+
+  - id: qz-system-design-124
+    type: single
+    subtopic: "Sinh ID"
+    level: intermediate
+    tags: [uuidv7, time-ordered]
+    question: |
+      **UUIDv7** khác UUIDv4 ở điểm nào khiến nó thân thiện hơn với index?
+    options:
+      - "Nó được một server trung tâm cấp lần lượt, tạo dãy liên tiếp không có khoảng hở"
+      - "Phần đầu là timestamp mili giây nên id mới thường nằm cuối index"
+      - "Nó dài 64 bit, giúp mỗi mục index nhỏ bằng một số nguyên tự tăng của database"
+      - "Nó chứa số thứ tự của bảng nên database biết trước page cần ghi cho từng dòng"
+    answer: [B]
+    explanation: |
+      UUIDv7 (RFC 9562) đặt **timestamp mili giây ở các bit cao**, phần còn lại ngẫu nhiên (hoặc có bộ đếm). Nhờ vậy insert chủ yếu rơi vào cuối B-Tree mà vẫn sinh được ở nhiều nơi, không cần phối hợp. Nó vẫn dài **128 bit**, không liên tiếp tuyệt đối, và thứ tự giữa các máy chỉ gần đúng theo đồng hồ.
+    article: art-system-design-id-generation
+
+  - id: qz-system-design-125
+    type: single
+    subtopic: "Sinh ID"
+    level: intermediate
+    tags: [snowflake, bit-layout, capacity]
+    question: |
+      Sơ đồ Snowflake cổ điển: 1 bit dấu, **41 bit** thời gian (ms), **10 bit** worker, **12 bit** sequence. Mỗi worker sinh được tối đa bao nhiêu id trong **một mili giây**?
+    options:
+      - "4.096"
+      - "1.024"
+      - "65.536"
+      - "12.000"
+    answer: [A]
+    explanation: |
+      12 bit sequence cho 2^12 = **4.096** giá trị trong mỗi mili giây trên mỗi worker (khoảng 4 triệu mỗi giây). **1.024** là số worker tối đa (2^10). 41 bit thời gian đủ cho khoảng 69 năm tính từ mốc epoch tự chọn. Dùng hết sequence trong một mili giây thì bộ sinh phải chờ sang mili giây kế.
+    article: art-system-design-id-generation
+
+  - id: qz-system-design-126
+    type: single
+    subtopic: "Sinh ID"
+    level: intermediate
+    tags: [snowflake, clock-skew]
+    question: |
+      Bộ sinh Snowflake thấy đồng hồ hệ thống **chạy lùi** vài mili giây sau khi đồng bộ NTP. Xử lý nào an toàn?
+    options:
+      - "Cứ sinh tiếp theo giờ mới, do phần sequence đã bảo đảm id không trùng"
+      - "Đặt sequence về 0 và sinh tiếp, do worker id đã khác với các máy khác"
+      - "Chờ tới khi đồng hồ vượt mốc đã dùng, hoặc báo lỗi nếu lùi quá nhiều"
+      - "Đổi sang một worker id bất kỳ đang được máy khác dùng để tránh trùng"
+    answer: [C]
+    explanation: |
+      Lùi giờ nghĩa là có thể **lặp lại** tổ hợp (timestamp, worker, sequence) đã phát. Cần nhớ mốc thời gian cuối: lùi ít thì chờ, lùi nhiều thì từ chối sinh và cảnh báo. Sequence chỉ phân biệt trong cùng một mili giây của cùng worker, nên đặt lại về 0 chính là cách tạo id trùng. Mượn worker id đang có người dùng còn gây trùng với máy đó.
+    article: art-system-design-id-generation
+
+  - id: qz-system-design-127
+    type: single
+    subtopic: "Sinh ID"
+    level: intermediate
+    tags: [snowflake, worker-id, lease]
+    question: |
+      Instance chạy trong container tự mở rộng, mỗi instance cần một **worker id** riêng cho Snowflake. Cách cấp nào an toàn hơn?
+    options:
+      - "Dùng PID của tiến trình, do mỗi container có một PID khác với các container khác"
+      - "Cấp bằng lease có thời hạn từ kho dùng chung, mất lease thì ngừng sinh id"
+      - "Ghi sẵn một worker id vào image để các bản chạy có cấu hình giống nhau"
+      - "Lấy một số ngẫu nhiên 10 bit lúc khởi động rồi dùng mà không kiểm tra"
+    answer: [B]
+    explanation: |
+      Tính duy nhất của Snowflake dựa vào việc **không có hai bộ sinh đang chạy cùng worker id**. Lease (etcd, ZooKeeper, database) cấp độc quyền có thời hạn; không gia hạn được thì phải dừng, vì id có thể đã cấp cho máy khác. Số ngẫu nhiên 10 bit va chạm khá sớm khi có vài chục máy. Cấu hình cố định trong image khiến mọi bản trùng nhau, và PID trong container thường giống nhau.
+    article: art-system-design-id-generation
+
+  - id: qz-system-design-128
+    type: single
+    subtopic: "Sinh ID"
+    level: intermediate
+    tags: [range-allocation, hi-lo, trade-off]
+    question: |
+      Mỗi instance xin database một **dải 1.000 id** rồi tự cấp dần trong bộ nhớ. Đánh đổi nào phải chấp nhận?
+    options:
+      - "Id sinh ra dài gấp đôi do phải ghép thêm địa chỉ IP của instance vào phía trước"
+      - "Hai instance có thể nhận cùng một dải kể cả khi cấp nguyên tử, gây trùng khoá chính"
+      - "Id có khoảng trống và không theo đúng thứ tự thời gian"
+      - "Mỗi id vẫn tốn một lượt gọi database, tốc độ ngang với dùng auto-increment trực tiếp"
+    answer: [C]
+    explanation: |
+      Cấp theo dải giảm số lượt gọi database xuống còn **một lần cho 1.000 id**. Dải chưa dùng hết bị bỏ khi instance tắt, tạo **khoảng trống**; instance giữ dải nhỏ hơn vẫn có thể phát id sau instance giữ dải lớn. Nếu việc cấp dải được thực hiện nguyên tử trong database thì hai instance không nhận trùng, và không cần ghép IP.
+    article: art-system-design-id-generation
+
+  - id: qz-system-design-129
+    type: multiple
+    subtopic: "Sinh ID"
+    level: intermediate
+    tags: [auto-increment, sharding]
+    question: |
+      Phát biểu nào đúng về khoá **auto-increment** do một database cấp? (Chọn tất cả đáp án đúng)
+    options:
+      - "Nhiều shard tự cấp độc lập với cùng cấu hình mặc định sẽ sinh id trùng nhau"
+      - "Id liên tiếp trong URL có thể để lộ quy mô và giúp người ngoài đoán id khác"
+      - "Dãy id được bảo đảm liền mạch, số đã cấp được hoàn lại khi transaction rollback"
+      - "Ứng dụng thường chỉ biết id sau khi đã gọi database để cấp hoặc ghi dòng"
+    answer: [A, B, D]
+    explanation: |
+      Auto-increment đơn giản và gọn, nhưng gắn việc sinh id vào **một database**: chia shard cần cấu hình bước nhảy hoặc cơ chế khác. Id tuần tự công khai dễ bị đoán (vẫn phải kiểm tra quyền, đừng dựa vào độ khó đoán). Sequence thường **không hoàn lại** số khi transaction rollback, nên khoảng trống là bình thường.
+    article: art-system-design-id-generation
+
+  - id: qz-system-design-130
+    type: multiple
+    subtopic: "Sinh ID"
+    level: intermediate
+    tags: [ordering, causality, privacy]
+    question: |
+      Phát biểu nào đúng về **id sắp theo thời gian** (UUIDv7, Snowflake) sinh trên nhiều máy? (Chọn tất cả đáp án đúng)
+    options:
+      - "Thứ tự id giữa hai máy lệch đồng hồ không chắc phản ánh sự kiện nào xảy ra trước"
+      - "Id lớn hơn chứng minh sự kiện đó được gây ra bởi sự kiện có id nhỏ hơn"
+      - "Id có thể để lộ thời điểm tạo bản ghi cho người nhìn thấy nó"
+      - "Sắp theo id cho đúng thứ tự mà các transaction đã commit trong database"
+    answer: [A, C]
+    explanation: |
+      Timestamp trong id là **đồng hồ của máy sinh**, có sai lệch, nên thứ tự chỉ gần đúng và không diễn tả quan hệ **nhân quả**. Id còn được sinh trước khi commit: bản ghi có id nhỏ hơn có thể commit sau, vì vậy đọc tăng dần theo `id > lastId` có thể bỏ sót. Phần thời gian trong id cũng đọc ngược được, cần cân nhắc nếu đó là thông tin nhạy cảm.
+    article: art-system-design-id-generation
+
+  - id: qz-system-design-131
+    type: single
+    subtopic: "Idempotency"
+    level: intermediate
+    tags: [idempotency-key, payload-mismatch]
+    question: |
+      Server nhận lại một **idempotency key** đã xử lý, nhưng lần này **số tiền trong body khác** lần trước. Nên làm gì?
+    options:
+      - "Xử lý như một request mới và ghi đè kết quả đã lưu theo khoá đó bằng kết quả của lần này"
+      - "Xử lý thêm phần chênh lệch giữa số tiền mới và số tiền của lần trước"
+      - "Trả lại phản hồi cũ và coi số tiền mới đã được ghi nhận thành công"
+      - "Từ chối bằng lỗi rõ ràng, vì cùng một khoá đang được dùng cho một ý định khác"
+    answer: [D]
+    explanation: |
+      Khoá đại diện cho **một ý định**. Server nên lưu dấu vân tay (hash) của request cùng khoá; nội dung khác nghĩa là client dùng sai, thường báo `422` hoặc lỗi tương tự. Xử lý như mới làm mất tác dụng chống trùng. Trả phản hồi cũ trong im lặng khiến client tưởng số tiền mới đã được xử lý. Tự tính chênh lệch là bịa ra nghiệp vụ mà client không yêu cầu.
+    article: art-system-design-idempotency
+
+  - id: qz-system-design-132
+    type: single
+    subtopic: "Idempotency"
+    level: intermediate
+    tags: [idempotency-key, client]
+    question: |
+      Client nên **sinh idempotency key** vào lúc nào?
+    options:
+      - "Server sinh khoá và trả về trong phản hồi của chính request cần được bảo vệ"
+      - "Mỗi lần gửi HTTP sinh một khoá mới, kể cả khi đó là lần thử lại sau timeout"
+      - "Một lần cho mỗi ý định, lưu lại và dùng đúng khoá đó cho mọi lần thử lại"
+      - "Một khoá cố định cho mỗi người dùng, dùng chung cho các giao dịch của họ"
+    answer: [C]
+    explanation: |
+      Mục đích là để server nhận ra **các lần thử của cùng một việc**. Khoá mới mỗi lần gửi thì mỗi retry là một việc mới, gây trùng. Khoá cố định theo người dùng khiến giao dịch thứ hai bị coi là lặp. Khoá nằm trong phản hồi thì client không có khi chính phản hồi đó bị mất, đúng lúc cần thử lại nhất.
+    article: art-system-design-idempotency
+
+  - id: qz-system-design-133
+    type: single
+    subtopic: "Idempotency"
+    level: intermediate
+    tags: [idempotent-operation, design]
+    question: |
+      Thao tác nào **tự thân idempotent**, tức áp dụng hai lần cho cùng trạng thái cuối như một lần?
+    options:
+      - "Thêm một dòng mới vào bảng lịch sử, khoá tự tăng"
+      - "Đặt trạng thái đơn hàng thành `CANCELLED`"
+      - "Giảm tồn kho của sản phẩm đi một đơn vị"
+      - "Cộng thêm 10 điểm thưởng vào tài khoản"
+    answer: [B]
+    explanation: |
+      **Gán giá trị tuyệt đối** cho một trạng thái xác định cho cùng kết quả dù chạy bao nhiêu lần (vẫn cần kiểm tra chuyển trạng thái hợp lệ). Cộng, trừ và chèn thêm dòng thay đổi dữ liệu **mỗi lần chạy**; muốn an toàn khi lặp phải thêm khoá chống trùng, ví dụ mã giao dịch có ràng buộc duy nhất. Tác dụng phụ đi kèm như gửi email cũng cần chống trùng riêng.
+    article: art-system-design-idempotency
+
+  - id: qz-system-design-134
+    type: single
+    subtopic: "Idempotency"
+    level: intermediate
+    tags: [idempotency-key, in-progress, crash]
+    question: |
+      Server giữ chỗ idempotency key ở trạng thái `IN_PROGRESS` rồi **chết giữa chừng**. Thiết kế nào tránh việc khoá bị kẹt mãi mà vẫn không làm trùng?
+    options:
+      - "Giữ chỗ không thời hạn, các lần thử lại nhận lỗi cho tới khi người vận hành xoá tay"
+      - "Giữ chỗ có thời hạn; bên tiếp quản kiểm tra việc đã làm tới đâu trước khi chạy tiếp"
+      - "Xoá khoá ngay khi có lần thử thứ hai, coi như lần đầu đã thất bại"
+      - "Hết thời hạn thì chạy lại từ đầu mà không cần kiểm tra bước nào đã thực hiện"
+    answer: [B]
+    explanation: |
+      Cần **thời hạn giữ chỗ** để không kẹt, nhưng hết hạn không chứng minh lần trước chưa làm gì: tiến trình có thể đã gọi hệ thống ngoài rồi mới chết. Bên tiếp quản phải **kiểm tra trạng thái** (bản ghi đã tạo, tra cứu ở đối tác bằng cùng khoá) hoặc có các bước đều idempotent. Lần thử thứ hai cũng không nói gì về việc lần đầu thất bại, nó có thể vẫn đang chạy.
+    article: art-system-design-idempotency
+
+  - id: qz-system-design-135
+    type: multiple
+    subtopic: "Idempotency"
+    level: intermediate
+    tags: [consumer, dedup, transaction]
+    question: |
+      Phát biểu nào đúng khi làm một **consumer chịu được message trùng**? (Chọn tất cả đáp án đúng)
+    options:
+      - "Ràng buộc unique trên khoá nghiệp vụ, như mã thanh toán, chặn được việc ghi hai lần"
+      - "Ghi id đã xử lý trong cùng transaction với tác dụng lên database"
+      - "Ghi id đã xử lý trước, ở một transaction riêng, rồi mới thực hiện tác dụng nghiệp vụ"
+      - "Lưu id đã xử lý trong bộ nhớ của consumer là đủ kể cả khi tiến trình khởi động lại"
+    answer: [A, B]
+    explanation: |
+      Đánh dấu và tác dụng phải **cùng thành công hoặc cùng thất bại**. Đánh dấu trước ở transaction riêng: chết giữa chừng thì message bị coi là xong dù chưa làm gì (mất việc). Làm trước rồi đánh dấu riêng thì ngược lại, có thể lặp. Bộ nhớ mất khi khởi động lại và không chia sẻ giữa các instance. Khoá nghiệp vụ tự nhiên còn chặn được cả trường hợp hai message khác id mô tả cùng một việc.
+    article: art-system-design-idempotency
+
+  - id: qz-system-design-136
+    type: single
+    subtopic: "Message queue"
+    level: intermediate
+    tags: [partition-key, skew, hot-partition]
+    question: |
+      Topic 12 partition dùng **mã quốc gia** làm khoá, mà 80% đơn đến từ một nước. Thêm consumer cho đủ 12 nhưng lag **vẫn tăng ở một partition**. Hướng xử lý hợp lý nếu thứ tự chỉ cần giữ **theo từng đơn**?
+    options:
+      - "Thêm consumer thứ 13 trở đi vào group để cùng đọc partition đang nghẽn"
+      - "Bỏ consumer group để mỗi consumer đọc đủ 12 partition cùng một lúc"
+      - "Đổi khoá sang mã đơn hàng để tải trải đều hơn giữa các partition"
+      - "Tăng thời gian lưu giữ message để partition đang nghẽn kịp được xử lý"
+    answer: [C]
+    explanation: |
+      Khoá có **ít giá trị và phân bố lệch** dồn phần lớn tải vào một partition, mà mỗi partition do một consumer trong group đảm nhận. Vì thứ tự chỉ cần theo đơn, **mã đơn hàng** vừa giữ được yêu cầu vừa trải đều (đổi khoá cần kế hoạch chuyển tiếp cho dữ liệu đang dở). Consumer vượt số partition sẽ ngồi không, lưu giữ lâu hơn không tăng tốc, còn mỗi consumer tự đọc hết sẽ xử lý trùng.
+    article: art-system-design-message-queues
+
+  - id: qz-system-design-137
+    type: single
+    subtopic: "Message queue"
+    level: intermediate
+    tags: [backlog, consumer-lag, estimation]
+    question: |
+      Message vào hàng đợi **1.000/giây**, consumer xử lý tối đa **800/giây**. Sau 10 phút, backlog tăng thêm khoảng bao nhiêu?
+    options:
+      - "Khoảng 12.000 message"
+      - "Khoảng 480.000 message"
+      - "Khoảng 120.000 message"
+      - "Khoảng 2.000 message"
+    answer: [C]
+    explanation: |
+      Mỗi giây dư 1.000 − 800 = 200 message. 10 phút = 600 giây, nên backlog tăng 200 × 600 = **120.000**. Kể cả khi lưu lượng vào giảm còn 500/giây, với công suất 800 phải mất 120.000 / 300 = 400 giây mới xả hết. Hàng đợi chỉ **hoãn** việc; nếu tải vào cao hơn sức xử lý lâu dài thì phải tăng công suất hoặc hạn chế đầu vào.
+    article: art-system-design-message-queues
+
+  - id: qz-system-design-138
+    type: single
+    subtopic: "Message queue"
+    level: intermediate
+    tags: [visibility-timeout, redelivery]
+    question: |
+      Hàng đợi kiểu SQS có **visibility timeout 30 giây**, nhưng một số job xử lý mất **2 phút** và consumer không gia hạn. Hiện tượng nào dễ xảy ra?
+    options:
+      - "Message hiện lại và được consumer khác xử lý trong khi lần đầu vẫn đang chạy"
+      - "Message bị xoá sau 30 giây, kết quả của job không còn nơi để ghi xác nhận"
+      - "Consumer đang chạy bị hàng đợi ngắt, và job được tiếp tục từ chỗ dở ở máy khác"
+      - "Hàng đợi tự kéo dài thời gian ẩn cho tới khi consumer gọi lệnh xoá message"
+    answer: [A]
+    explanation: |
+      Hết visibility timeout mà chưa xoá, hàng đợi coi consumer **đã thất bại** và giao lại. Consumer đầu không hề bị ngắt, nên hai bản cùng chạy, gây tác dụng trùng. Cách xử lý: đặt timeout dài hơn thời gian xử lý thực tế, **gia hạn định kỳ** khi còn đang làm, và vẫn giữ xử lý idempotent.
+    article: art-system-design-message-queues
+
+  - id: qz-system-design-139
+    type: single
+    subtopic: "Message queue"
+    level: intermediate
+    tags: [ordering, retry-topic]
+    question: |
+      Consumer gặp lỗi tạm thời ở một message, nên **đưa nó vào cuối hàng** (hoặc retry topic) rồi xử lý message tiếp theo. Với các sự kiện của **cùng một đơn hàng**, rủi ro là gì?
+    options:
+      - "Sự kiện đến sau được áp dụng trước sự kiện đang chờ thử lại, làm sai thứ tự"
+      - "Cả hàng đợi phải dừng lại, không message nào được xử lý cho tới khi message lỗi thử lại thành công"
+      - "Message thử lại mất khoá phân vùng, khiến broker từ chối nhận lại nó"
+      - "Broker gộp các sự kiện còn chờ của đơn hàng vào một message để giữ nguyên thứ tự ban đầu"
+    answer: [A]
+    explanation: |
+      Chuyển message lỗi đi chỗ khác giúp **không chặn** hàng đợi nhưng phá thứ tự: ví dụ "đã huỷ" có thể được xử lý trước "đã tạo". Nếu thứ tự là bắt buộc: thử lại tại chỗ (chấp nhận chặn partition), giữ các sự kiện sau của cùng khoá lại, hoặc thiết kế consumer dựa trên số phiên bản và chuyển trạng thái hợp lệ.
+    article: art-system-design-message-queues
+
+  - id: qz-system-design-140
+    type: multiple
+    subtopic: "Message queue"
+    level: intermediate
+    tags: [queue, log, replay]
+    question: |
+      Phát biểu nào đúng khi so sánh **hàng đợi truyền thống** (message bị xoá sau ack) với **log** như Kafka? (Chọn tất cả đáp án đúng)
+    options:
+      - "Trong một consumer group của Kafka, số partition giới hạn số consumer cùng làm việc"
+      - "Với log, consumer có thể đặt lại offset để đọc lại dữ liệu còn trong thời gian lưu giữ"
+      - "Hàng đợi xoá-sau-ack cho một nhóm mới đọc lại các message đã được ack trước đó"
+      - "Log xoá bản ghi ngay khi các consumer group hiện có đã commit qua vị trí của nó"
+    answer: [A, B]
+    explanation: |
+      Log giữ bản ghi theo **chính sách lưu giữ** (thời gian, dung lượng, compaction), không phụ thuộc ai đã đọc, nên phát lại được trong phạm vi còn giữ. Mỗi partition thuộc một consumer trong group, vì vậy **partition là trần song song**. Hàng đợi kiểu xoá sau ack không còn dữ liệu cho nhóm đến sau.
+    article: art-system-design-message-queues
+
+  - id: qz-system-design-141
+    type: multiple
+    subtopic: "Message queue"
+    level: intermediate
+    tags: [consumer-lag, monitoring, partition]
+    question: |
+      Phát biểu nào đúng khi **giám sát** một hệ thống tiêu thụ message? (Chọn tất cả đáp án đúng)
+    options:
+      - "Hàng đợi không báo lỗi gì nghĩa là consumer đang theo kịp producer"
+      - "Có dead letter queue thì không cần cảnh báo, vì message lỗi đã được cất an toàn"
+      - "Tuổi của message cũ nhất chưa xử lý cho biết người dùng đang phải chờ bao lâu"
+      - "Nên xem lag theo từng partition, vì tổng lag có thể che một partition đang kẹt"
+    answer: [C, D]
+    explanation: |
+      Backlog tăng thường **không sinh lỗi** nào, nên phải đo lag. Một khoá nóng hay message độc có thể làm riêng một partition tụt lại trong khi tổng số trông ổn. **Độ trễ theo thời gian** gắn trực tiếp với trải nghiệm. DLQ không được theo dõi chỉ là nơi dữ liệu bị quên: cần cảnh báo và công cụ phát lại.
+    article: art-system-design-message-queues
+
+  - id: qz-system-design-142
+    type: single
+    subtopic: "Resilience"
+    level: intermediate
+    tags: [retry, amplification, layers]
+    question: |
+      Chuỗi **A → B → C → D**. Mỗi tầng A, B, C đều thử **tối đa 3 lần** cho mỗi lời gọi xuống. Khi D đang lỗi, một request ở A có thể gây ra tối đa bao nhiêu lời gọi tới D?
+    options:
+      - "81"
+      - "9"
+      - "12"
+      - "27"
+    answer: [D]
+    explanation: |
+      Số lần thử **nhân qua từng tầng**: A gọi B 3 lần, mỗi lần B gọi C 3 lần, mỗi lần C gọi D 3 lần: 3 × 3 × 3 = **27**. Cộng lại thành 9 là hiểu nhầm. Đây là lý do nên retry ở **một tầng** được chọn, có giới hạn và retry budget, để một phụ thuộc đang yếu không nhận tải gấp hàng chục lần.
+    article: art-system-design-resilience
+
+  - id: qz-system-design-143
+    type: single
+    subtopic: "Resilience"
+    level: intermediate
+    tags: [hedged-request, tail-latency, idempotent-read]
+    question: |
+      Lời gọi **đọc** tới một dịch vụ nhiều bản sao thường nhanh nhưng thỉnh thoảng rất chậm ở một bản. Kỹ thuật **hedged request** làm gì?
+    options:
+      - "Gửi đồng thời tới mọi bản sao ngay từ đầu và đợi đủ các kết quả rồi mới trả lời"
+      - "Từ chối lời gọi đọc khi một bản sao chậm để người dùng tự bấm tải lại trang"
+      - "Chờ quá một ngưỡng thì gửi thêm bản thứ hai tới nơi khác và dùng kết quả về trước"
+      - "Đợi lời gọi đầu timeout hẳn rồi mới gửi lại tới đúng bản sao đó thêm một lần nữa"
+    answer: [C]
+    explanation: |
+      **Hedged request** cắt độ trễ đuôi: chỉ khi lời gọi đầu chậm hơn ngưỡng (ví dụ quanh p95) mới phát thêm bản sao yêu cầu, nên tải tăng thêm ít. Chỉ nên dùng cho thao tác **idempotent**, có giới hạn tỉ lệ hedge, và huỷ bản còn lại nếu được. Phát tới mọi nơi và đợi đủ vừa nhân tải vừa chậm bằng bản chậm nhất; đợi timeout rồi gọi lại đúng chỗ cũ không né được bản chậm.
+    article: art-system-design-resilience
+
+  - id: qz-system-design-144
+    type: single
+    subtopic: "Resilience"
+    level: intermediate
+    tags: [exponential-backoff, full-jitter]
+    question: |
+      Retry dùng exponential backoff với **base 100 ms**, nhân đôi mỗi lần, kèm **full jitter**. Thời gian chờ trước lần thử lại **thứ ba** được chọn thế nào?
+    options:
+      - "Đúng 300 ms cộng thêm 100 ms cố định"
+      - "Ngẫu nhiên trong khoảng từ 0 đến 400 ms"
+      - "Đúng 400 ms, giống nhau giữa các client"
+      - "Ngẫu nhiên trong khoảng từ 400 đến 800 ms"
+    answer: [B]
+    explanation: |
+      Mức trần tăng 100, 200, **400 ms** cho lần thử lại thứ nhất, hai, ba. **Full jitter** chọn ngẫu nhiên đều trong `[0, trần]`, nên là 0–400 ms. Chờ đúng một giá trị khiến các client lỗi cùng lúc lại **cùng quay lại một lúc**; ngẫu nhiên hoá rải chúng ra. Có biến thể jitter khác (equal, decorrelated) nhưng full jitter lấy từ 0.
+    article: art-system-design-resilience
+
+  - id: qz-system-design-145
+    type: single
+    subtopic: "Resilience"
+    level: intermediate
+    tags: [circuit-breaker, slow-call]
+    question: |
+      Vì sao circuit breaker nên mở cả khi **tỉ lệ lời gọi chậm** vượt ngưỡng, chứ không chỉ khi tỉ lệ lỗi cao?
+    options:
+      - "Ngắt sớm làm phụ thuộc chạy nhanh hơn do được cấp thêm CPU từ phía người gọi"
+      - "Phụ thuộc chậm giữ thread và connection rất lâu dù chưa trả về lỗi nào để đếm"
+      - "Breaker không đếm được lỗi HTTP, thứ nó đo được là thời gian của từng lời gọi"
+      - "Lời gọi chậm thường trả dữ liệu sai, cần được coi như một dạng lỗi nghiệp vụ"
+    answer: [B]
+    explanation: |
+      **Chậm nguy hiểm hơn chết**: lời gọi vẫn "thành công" sau 20 giây nên không tính lỗi, nhưng chiếm tài nguyên tới khi cạn pool. Ngưỡng slow call giúp ngắt trước khi sự cố lan. Dữ liệu chậm không có nghĩa là sai. Breaker đếm được cả lỗi; và ngắt mạch chỉ **giảm tải** cho bên kia, không cấp thêm tài nguyên cho nó.
+    article: art-system-design-resilience
+
+  - id: qz-system-design-146
+    type: single
+    subtopic: "Resilience"
+    level: intermediate
+    tags: [bulkhead, littles-law, sizing]
+    question: |
+      Phụ thuộc bình thường nhận **50 lời gọi/giây**, mỗi lời mất khoảng **200 ms**. Muốn đặt bulkhead giới hạn đồng thời, mức nào là **điểm xuất phát** hợp lý (chừa dư địa cho dao động)?
+    options:
+      - "Đúng 50 cho khớp số lời gọi mỗi giây"
+      - "Khoảng 2–3 lời gọi đồng thời"
+      - "Khoảng 500 lời gọi đồng thời"
+      - "Khoảng 15–20 lời gọi đồng thời"
+    answer: [D]
+    explanation: |
+      Số đang chạy trung bình theo Little = 50 × 0,2 = **10**. Chừa dư cho đỉnh và độ trễ dao động nên 15–20 là hợp lý, rồi chỉnh theo số đo. Giới hạn 2–3 sẽ từ chối cả khi mọi thứ bình thường. 500 quá rộng để bảo vệ gì. Lấy bằng số request mỗi giây là nhầm **tốc độ** với **độ đồng thời**.
+    article: art-system-design-resilience
+
+  - id: qz-system-design-147
+    type: multiple
+    subtopic: "Resilience"
+    level: intermediate
+    tags: [load-shedding, retry-budget, overload]
+    question: |
+      Biện pháp nào giúp một dịch vụ **chịu được quá tải** thay vì sập hẳn? (Chọn tất cả đáp án đúng)
+    options:
+      - "Đặt retry budget để lượt thử lại không vượt một tỉ lệ nhỏ của lưu lượng"
+      - "Nới hàng chờ thật dài để không request nào bị từ chối dù phải đợi lâu"
+      - "Từ chối sớm request vượt sức chịu, ưu tiên giữ các luồng quan trọng"
+      - "Giới hạn độ dài hàng chờ và bỏ request đã quá hạn của người gọi"
+    answer: [A, C, D]
+    explanation: |
+      Khi quá tải, cố nhận hết làm mọi request cùng chậm rồi cùng timeout. **Load shedding** giữ cho phần được nhận còn hữu ích; bỏ việc đã hết hạn tránh tốn công vô ích; **retry budget** chặn retry nhân tải. Hàng chờ rất dài chỉ biến quá tải thành độ trễ khổng lồ: server làm những việc mà người gọi đã bỏ từ lâu.
+    article: art-system-design-resilience
+
+  - id: qz-system-design-148
+    type: multiple
+    subtopic: "Resilience"
+    level: intermediate
+    tags: [circuit-breaker, configuration]
+    question: |
+      Phát biểu nào đúng khi cấu hình **circuit breaker**? (Chọn tất cả đáp án đúng)
+    options:
+      - "Nên có số lời gọi tối thiểu trong cửa sổ trước khi tính tỉ lệ lỗi"
+      - "Nên tách breaker theo từng phụ thuộc để lỗi của bên này không ngắt bên khác"
+      - "Nên tính cả lỗi do request của người dùng không hợp lệ vào tỉ lệ phụ thuộc hỏng"
+      - "Breaker đã mở thì nên giữ mở cho tới khi service được khởi động lại bằng tay"
+    answer: [A, B]
+    explanation: |
+      Không có **minimum number of calls** thì 1 lỗi trên 1 lời gọi đã là 100%. Một breaker dùng chung cho nhiều đích sẽ ngắt cả đích khoẻ. Lỗi do dữ liệu của người gọi không chứng tỏ phụ thuộc hỏng, nên loại ra, nếu không vài client gửi sai đủ làm mở mạch. Breaker tự chuyển sang **half-open** sau một khoảng để thử phục hồi.
+    article: art-system-design-resilience
+
+  - id: qz-system-design-149
+    type: single
+    subtopic: "Hệ thống thông báo"
+    level: intermediate
+    tags: [priority, queue-isolation]
+    question: |
+      Một hàng đợi chung gửi cả **OTP đăng nhập** và **chiến dịch marketing** 5 triệu email. Rủi ro chính và cách sửa?
+    options:
+      - "OTP phải xếp sau chiến dịch; cần hàng đợi, worker và hạn mức riêng theo độ ưu tiên"
+      - "OTP bị mã hoá sai; cần chuyển OTP sang cùng template với email marketing"
+      - "Broker từ chối message nhỏ; cần gộp nhiều OTP thành một message lớn rồi gửi"
+      - "Email marketing bị gửi trùng; cần cho các loại thông báo dùng chung một worker duy nhất"
+    answer: [A]
+    explanation: |
+      Hàng đợi chung khiến việc **khẩn và nhỏ** bị chặn sau khối việc lớn, trong khi OTP hết hạn sau vài phút. Tách hàng đợi, worker và cả **hạn mức gọi nhà cung cấp** theo ưu tiên, nếu không chiến dịch vẫn ăn hết quota gửi. Một worker duy nhất làm tình hình tệ hơn; gộp OTP làm chúng chờ nhau.
+    article: art-system-design-notification-system
+
+  - id: qz-system-design-150
+    type: single
+    subtopic: "Hệ thống thông báo"
+    level: intermediate
+    tags: [frequency-cap, digest, user-experience]
+    question: |
+      Một bài đăng được nhiều người thích, tác giả nhận **hàng trăm push 'có người thích bài của bạn'** trong một giờ. Cách xử lý hợp lý?
+    options:
+      - "Gộp thành bản tóm tắt theo khoảng thời gian và đặt trần số thông báo mỗi người"
+      - "Tắt loại thông báo này cho các tài khoản ngay khi bài bắt đầu có nhiều lượt thích"
+      - "Thêm worker để các push được gửi tới điện thoại của tác giả nhanh hơn"
+      - "Chuyển loại push này sang hàng đợi ưu tiên cao để chúng không bị dồn lại"
+    answer: [A]
+    explanation: |
+      Vấn đề là **làm phiền**, không phải tốc độ gửi. **Digest** ("An và 199 người khác đã thích bài của bạn") giữ được thông tin, còn **frequency cap** chặn trần số tin trong một khoảng, đi cùng tuỳ chọn để người dùng tự chỉnh. Gửi nhanh hơn hay ưu tiên cao hơn làm tình hình tệ đi. Tắt hẳn là quyết định thay người dùng và mất cả những tin họ muốn nhận.
+    article: art-system-design-notification-system
+
+  - id: qz-system-design-151
+    type: single
+    subtopic: "Hệ thống thông báo"
+    level: intermediate
+    tags: [push-notification, invalid-token, error-classification]
+    question: |
+      Nhà cung cấp push trả lỗi cho biết **device token không còn hợp lệ** (ứng dụng đã gỡ). Worker nên làm gì?
+    options:
+      - "Đánh dấu token đó ngừng dùng và không thử lại việc gửi tới nó"
+      - "Mở circuit breaker và tạm ngừng gửi push cho những người dùng khác"
+      - "Thử lại với exponential backoff cho tới khi nhà cung cấp chấp nhận token"
+      - "Chuyển message về đầu hàng đợi để được gửi lại sớm nhất có thể"
+    answer: [A]
+    explanation: |
+      Đây là lỗi **vĩnh viễn cho một đích**: thử lại không giúp, chỉ tốn hạn mức và có thể bị nhà cung cấp đánh giá xấu. Nên vô hiệu hoá token, ghi trạng thái, và nếu thông báo quan trọng thì thử kênh khác. Lỗi tạm thời (quá tải, timeout) mới nên backoff. Một token chết không phải dấu hiệu nhà cung cấp hỏng.
+    article: art-system-design-notification-system
+
+  - id: qz-system-design-152
+    type: single
+    subtopic: "Hệ thống thông báo"
+    level: intermediate
+    tags: [quiet-hours, timezone]
+    question: |
+      Quy tắc 'không gửi khuyến mãi từ **22:00 đến 07:00**' cho khách ở nhiều quốc gia nên được đánh giá theo gì?
+    options:
+      - "Giờ UTC, chuẩn chung được coi là khớp với trải nghiệm của từng khách"
+      - "Giờ của máy chủ gửi, để các khách được áp cùng một khung thời gian"
+      - "Giờ của thời điểm chiến dịch được tạo, giữ nguyên cho cả đợt gửi"
+      - "Giờ địa phương của từng khách, lấy theo múi giờ lưu cho khách đó"
+    answer: [D]
+    explanation: |
+      Quiet hours nhằm không làm phiền lúc **khách đang ngủ**, nên phải theo **múi giờ của khách** (lưu dạng tên vùng như `Asia/Ho_Chi_Minh` để đúng cả khi đổi giờ mùa hè). Tin rơi vào khung cấm thường được hoãn, và nên rải ra thay vì bắn đồng loạt lúc 07:00. Lưu mốc thời gian bằng UTC vẫn tốt, nhưng quy tắc phải tính theo giờ địa phương.
+    article: art-system-design-notification-system
+
+  - id: qz-system-design-153
+    type: multiple
+    subtopic: "Hệ thống thông báo"
+    level: intermediate
+    tags: [provider-failure, rate-limit, collapse-key]
+    question: |
+      Phát biểu nào đúng khi tích hợp **nhà cung cấp gửi thông báo** bên ngoài? (Chọn tất cả đáp án đúng)
+    options:
+      - "Chuyển sang nhà cung cấp dự phòng khi kết quả gửi cũ chưa rõ có thể làm khách nhận hai lần"
+      - "Cần giới hạn tốc độ gọi theo hạn mức của từng nhà cung cấp"
+      - "Collapse key giúp thông báo mới thay thế bản cũ cùng loại đang chờ trên thiết bị"
+      - "Nhà cung cấp trả 'đã nhận yêu cầu' nghĩa là khách đã đọc thông báo"
+    answer: [A, B, C]
+    explanation: |
+      Hạn mức là của nhà cung cấp nên hệ thống phải **tự điều tiết**. Timeout không cho biết tin đã đi hay chưa, vì vậy failover có đánh đổi giữa mất và trùng (OTP trùng thường chấp nhận được hơn mất). **Collapse key** tránh dồn nhiều bản cập nhật cùng loại. "Accepted" chỉ nghĩa là họ nhận yêu cầu; giao tới máy và việc đọc là các bước khác.
+    article: art-system-design-notification-system
+
+  - id: qz-system-design-154
+    type: single
+    subtopic: "Cấu trúc xác suất"
+    level: intermediate
+    tags: [bloom-filter, false-positive]
+    question: |
+      Bloom filter (không xoá phần tử) trả lời **"không có"** cho một khoá. Điều này nghĩa là gì?
+    options:
+      - "Khoá đó vẫn có thể đã được thêm, do filter trả lời gần đúng"
+      - "Khoá đó đã từng được thêm nhưng sau đó bị filter đẩy ra"
+      - "Khoá đó chắc chắn chưa từng được thêm vào filter"
+      - "Khoá đó không có trong database, kể cả khi filter chưa nạp đủ"
+    answer: [C]
+    explanation: |
+      Khi thêm, filter bật một số bit. Nếu khi tra có **một bit chưa bật** thì khoá chưa từng được thêm: Bloom filter **không có false negative** (với điều kiện không xoá). Chiều "có thể có" mới có sai số, do các khoá khác bật trùng bit. Nó chỉ biết những gì **đã được nạp**: khoá có trong database mà chưa thêm vào filter vẫn bị trả lời "không".
+    article: art-system-design-probabilistic-structures
+
+  - id: qz-system-design-155
+    type: single
+    subtopic: "Cấu trúc xác suất"
+    level: intermediate
+    tags: [bloom-filter, use-case, cache-penetration]
+    question: |
+      Trường hợp nào dùng **Bloom filter** hợp lý?
+    options:
+      - "Loại sớm khoá chắc chắn không có để bớt lượt tra database"
+      - "Trả về danh sách các khoá đã được thêm để đồng bộ sang một hệ thống khác"
+      - "Lưu số dư của từng ví để đọc nhanh mà không cần truy vấn database nữa"
+      - "Làm nguồn duy nhất để quyết định người dùng có quyền xoá một tài khoản hay không"
+    answer: [A]
+    explanation: |
+      Thế mạnh là trả lời rẻ câu **"chắc chắn không?"**; khi nó nói "có thể có" thì kiểm tra lại ở nguồn. Vì có **false positive**, không dùng nó làm quyết định cấp quyền. Nó không lưu giá trị (không giữ được số dư) và không liệt kê được các khoá đã thêm, chỉ có một mảng bit.
+    article: art-system-design-probabilistic-structures
+
+  - id: qz-system-design-156
+    type: single
+    subtopic: "Cấu trúc xác suất"
+    level: intermediate
+    tags: [bloom-filter, sizing, memory]
+    question: |
+      Bloom filter với tỉ lệ nhầm **1%** cần khoảng **9,6 bit mỗi phần tử**. Chứa **100 triệu** phần tử cần khoảng bao nhiêu bộ nhớ?
+    options:
+      - "Khoảng 120 MB"
+      - "Khoảng 960 MB"
+      - "Khoảng 12 MB"
+      - "Khoảng 1,2 GB"
+    answer: [A]
+    explanation: |
+      Số bit = 100.000.000 × 9,6 = 960 triệu bit. Chia 8 được **120 triệu byte**, khoảng 120 MB. Đáp số 960 MB là quên đổi bit sang byte. Lưu 100 triệu khoá thật (ví dụ 16 byte mỗi khoá) đã cần ít nhất 1,6 GB chưa kể cấu trúc, đó là lý do chấp nhận 1% nhầm có thể rất đáng.
+    article: art-system-design-probabilistic-structures
+
+  - id: qz-system-design-157
+    type: single
+    subtopic: "Cấu trúc xác suất"
+    level: intermediate
+    tags: [bloom-filter, deletion, counting-bloom]
+    question: |
+      Vì sao không thể **xoá một phần tử** khỏi Bloom filter chuẩn bằng cách tắt các bit của nó?
+    options:
+      - "Filter không lưu số bit đã bật, không còn biết hàm băm nào đã được dùng"
+      - "Tắt bit làm mảng ngắn lại, khiến các phần tử phải được băm lại từ đầu"
+      - "Bit đã bật bị khoá cứng trong bộ nhớ cho tới khi tiến trình được khởi động lại"
+      - "Các bit đó có thể được phần tử khác dùng chung, tắt đi sẽ tạo ra false negative"
+    answer: [D]
+    explanation: |
+      Một bit có thể thuộc **nhiều phần tử**. Tắt nó khiến phần tử khác bị trả lời "không có" dù đã thêm, phá bảo đảm quan trọng nhất. Cần xoá thì dùng **counting Bloom filter** (mỗi ô là bộ đếm, tốn bộ nhớ hơn), cuckoo filter, hoặc dựng lại filter định kỳ. Hàm băm vẫn biết rõ và độ dài mảng không đổi.
+    article: art-system-design-probabilistic-structures
+
+  - id: qz-system-design-158
+    type: single
+    subtopic: "Cấu trúc xác suất"
+    level: intermediate
+    tags: [count-min-sketch, overestimate]
+    question: |
+      **Count-Min Sketch** chuẩn (chỉ cộng thêm) ước lượng tần suất một khoá. Sai số của nó có tính chất gì?
+    options:
+      - "Khoá hiếm được đếm chính xác, sai số rơi vào các khoá phổ biến"
+      - "Kết quả không cao hơn số thật, nhưng có thể thấp hơn do khoá bị đẩy ra"
+      - "Kết quả lệch đều hai phía quanh số thật, lấy trung bình các hàng sẽ đúng"
+      - "Kết quả không thấp hơn số thật, nhưng có thể cao hơn do khoá khác va chạm"
+    answer: [D]
+    explanation: |
+      Mỗi lần thêm đều **cộng** vào một ô ở mỗi hàng; ô có thể nhận thêm từ khoá khác. Đọc lấy **giá trị nhỏ nhất** giữa các hàng, vốn vẫn ≥ số thật. Sai số tỉ lệ với **tổng lượng** dữ liệu, nên khoá hiếm bị ảnh hưởng nặng nhất theo tỉ lệ, còn khoá rất phổ biến (heavy hitter) được ước lượng tương đối tốt.
+    article: art-system-design-probabilistic-structures
+
+  - id: qz-system-design-159
+    type: multiple
+    subtopic: "Cấu trúc xác suất"
+    level: intermediate
+    tags: [hyperloglog, union, intersection]
+    question: |
+      Phát biểu nào đúng về **HyperLogLog**? (Chọn tất cả đáp án đúng)
+    options:
+      - "Gộp được các sketch cùng cấu hình để ước lượng số phần tử của phép hợp"
+      - "Ước lượng số phần tử khác nhau với bộ nhớ nhỏ, đổi lại có sai số"
+      - "Cộng số đếm của từng ngày cho đúng số người dùng khác nhau trong cả tuần"
+      - "Cho biết chính xác một phần tử cụ thể đã từng được thêm vào hay chưa"
+    answer: [A, B]
+    explanation: |
+      HLL (trong Redis khoảng **12 KB**, sai số chuẩn khoảng 0,81%) chỉ trả lời **có bao nhiêu phần tử khác nhau**. Gộp sketch tương ứng phép **hợp**, nên một người ghé nhiều ngày được tính một lần. Cộng số của từng ngày sẽ đếm lặp người quay lại. Nó không kiểm tra được thành viên; đó là việc của set hoặc Bloom filter.
+    article: art-system-design-probabilistic-structures
+
+  - id: qz-system-design-160
+    type: multiple
+    subtopic: "Cấu trúc xác suất"
+    level: intermediate
+    tags: [sketch, when-not-to-use, accuracy]
+    question: |
+      Trường hợp nào **không nên** dựa vào cấu trúc xác suất làm câu trả lời cuối cùng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Tìm các từ khoá được tìm nhiều nhất để gợi ý cho đội nội dung"
+      - "Tính tiền hoa hồng phải trả cho từng đối tác theo số đơn"
+      - "Hiển thị số người xem gần đúng của một bài viết trên dashboard"
+      - "Quyết định chặn hẳn một lượt mua do mã giảm giá đã được dùng"
+    answer: [B, D]
+    explanation: |
+      Tiền và quyết định cứng cần **chính xác**: sai số nhỏ vẫn là trả sai tiền hoặc từ chối nhầm khách hợp lệ (Bloom filter có thể báo "đã dùng" cho mã chưa dùng, nên phải xác nhận ở nguồn). Số lượt xem gần đúng và danh sách xu hướng chịu được sai số, đúng là nơi sketch phát huy lợi thế bộ nhớ.
+    article: art-system-design-probabilistic-structures
+
+  # ========================================================= NÂNG CAO (40)
   - id: qz-system-design-31
     type: single
     subtopic: "Consistency"
@@ -521,10 +2391,10 @@ quizzes:
     question: |
       Trong CAP, có thể "bỏ" Partition tolerance không?
     options:
-      - "Có, nếu dùng đủ nhiều server"
+      - "Có, nếu thêm đủ nhiều server và mạng dự phòng thì partition không còn xảy ra"
       - "Có, hệ phân tán nào cũng bỏ được P"
-      - "Không: mạng luôn có thể bị phân mảnh, nên khi có partition thực chất phải chọn giữa Consistency và Availability"
-      - "Có, nếu dùng Java"
+      - "Không, khi có partition vẫn phải chọn giữa C và A"
+      - "Có, nếu chọn đúng ngôn ngữ"
     answer: [C]
     explanation: |
       Trong hệ phân tán, partition (mất liên lạc giữa các nút) **sẽ xảy ra**, nên P là điều kiện bắt buộc; câu hỏi thực sự là khi partition xảy ra, hệ thống ưu tiên **C** (từ chối hoặc chặn thao tác không đảm bảo nhất quán, như CP) hay **A** (vẫn phục vụ, có thể dữ liệu chưa nhất quán, như AP). Khi không có partition, cả C và A đều đạt được.
@@ -538,10 +2408,10 @@ quizzes:
     question: |
       PACELC bổ sung điều gì so với CAP?
     options:
-      - "Ngay cả khi không có partition (Else), hệ thống vẫn phải đánh đổi giữa độ trễ (Latency) và tính nhất quán (Consistency)"
-      - "Thêm một chữ cái mới cho bảo mật"
+      - "Khi không có partition vẫn phải đánh đổi latency với consistency"
+      - "Thêm một chữ cái cho bảo mật, đánh đổi giữa mã hoá dữ liệu và tốc độ phản hồi"
       - "Chỉ áp dụng cho cơ sở dữ liệu quan hệ"
-      - "Cho phép đạt cả ba tính chất trong mọi trường hợp"
+      - "Chứng minh có thể đạt đủ cả ba tính chất của CAP nếu cụm được cấu hình đúng cách"
     answer: [A]
     explanation: |
       PACELC: nếu có **P**artition thì chọn **A**vailability hoặc **C**onsistency; **E**lse (bình thường) thì chọn **L**atency hoặc **C**onsistency. Ví dụ đọc/ghi đồng bộ tới nhiều replica đảm bảo nhất quán mạnh nhưng chậm hơn so với trả lời sau khi một replica nhận. CAP bỏ qua đánh đổi hằng ngày này.
@@ -555,10 +2425,10 @@ quizzes:
     question: |
       Người dùng đổi ảnh đại diện nhưng tải lại trang vẫn thấy ảnh cũ vì đọc từ replica đang trễ. Bảo đảm nhất quán nào giải quyết vấn đề này?
     options:
-      - "Tắt cache của trình duyệt"
+      - "Yêu cầu trình duyệt tắt hẳn cache"
       - "Eventual consistency thuần tuý"
-      - "Tăng số lượng replica lên gấp đôi"
-      - "Read-your-writes: người dùng luôn thấy các thay đổi do chính mình vừa ghi (ví dụ đọc từ primary hoặc replica đã bắt kịp trong khoảng thời gian sau khi ghi)"
+      - "Tăng gấp đôi số lượng replica đọc"
+      - "Bảo đảm read-your-writes"
     answer: [D]
     explanation: |
       Replica sao chép bất đồng bộ nên có độ trễ (replica lag). Read-your-writes (một dạng session consistency) đảm bảo người ghi không thấy dữ liệu cũ của mình: định tuyến đọc của người đó về primary trong vài giây sau khi ghi, hoặc theo dõi vị trí log (LSN/version) đã ghi và chỉ đọc từ replica đã đạt vị trí đó.
@@ -573,7 +2443,7 @@ quizzes:
       Với N bản sao, quorum đọc R và quorum ghi W thoả `R + W > N` thì đảm bảo điều gì?
     options:
       - "Mọi lần đọc luôn trả đúng giá trị mới nhất trong mọi hoàn cảnh, kể cả khi ghi thất bại giữa chừng"
-      - "Tập replica được đọc luôn giao với tập replica được ghi gần nhất, nên có ít nhất một bản chứa giá trị mới; nhưng không tự đảm bảo nhất quán mạnh khi có ghi dở dang hoặc sloppy quorum"
+      - "Tập đọc giao tập ghi, nhưng chưa tự bảo đảm nhất quán mạnh"
       - "Hệ thống không bao giờ mất dữ liệu"
       - "Không cần đồng bộ đồng hồ và không có xung đột nào"
     answer: [B]
@@ -607,9 +2477,9 @@ quizzes:
       Transactional outbox giải quyết vấn đề "dual write" (ghi database rồi gửi message) như thế nào?
     options:
       - "Bỏ qua database"
-      - "Gửi message trước rồi mới commit database"
-      - "Ghi sự kiện vào bảng outbox cùng transaction với thay đổi nghiệp vụ, rồi một tiến trình relay hoặc CDC đọc bảng này và phát sự kiện đi"
-      - "Dùng hai transaction độc lập không liên quan"
+      - "Gửi message trước, chờ broker xác nhận rồi mới commit database; lỗi thì rollback"
+      - "Ghi sự kiện vào bảng outbox cùng transaction, rồi relay phát đi"
+      - "Mở hai transaction riêng cho database và broker rồi commit lần lượt từng cái một"
     answer: [C]
     explanation: |
       Ghi DB và gửi message là hai hệ thống nên không thể atomic: commit xong mà chết trước khi gửi thì mất sự kiện; gửi trước rồi rollback thì sự kiện ma. Outbox biến việc gửi thành **một bản ghi cùng transaction**; relay phát ít nhất một lần nên consumer cần idempotent.
@@ -640,10 +2510,10 @@ quizzes:
     question: |
       SLO availability 99,9% trong 30 ngày tương ứng error budget là bao nhiêu?
     options:
-      - "0,1% thời gian (khoảng 43 phút) có thể không đạt, dùng cho rủi ro triển khai và thử nghiệm"
-      - "99,9% thời gian"
-      - "Không có error budget"
-      - "10% thời gian"
+      - "0,1% thời gian, khoảng 43 phút"
+      - "1% thời gian, khoảng 7,2 giờ"
+      - "0,01% thời gian, khoảng 4 phút"
+      - "10% thời gian, khoảng 3 ngày"
     answer: [A]
     explanation: |
       Error budget = 1 − SLO = 0,1%, khoảng 43 phút trong 30 ngày. Còn ngân sách thì được phép deploy và thử nghiệm mạnh tay; hết ngân sách thì ưu tiên độ ổn định. Nó biến mục tiêu độ tin cậy thành công cụ ra quyết định chung giữa sản phẩm và kỹ thuật.
@@ -658,9 +2528,9 @@ quizzes:
       Bước đầu tiên nên làm khi nhận một bài system design trong phỏng vấn là gì?
     options:
       - "Nói về chi tiết mã nguồn"
-      - "Vẽ ngay sơ đồ microservice chi tiết"
-      - "Chọn công nghệ yêu thích"
-      - "Làm rõ yêu cầu chức năng và phi chức năng (quy mô, độ trễ, độ khả dụng) và ước lượng tải trước khi vẽ kiến trúc"
+      - "Vẽ ngay sơ đồ microservice thật chi tiết để người phỏng vấn thấy bạn có kinh nghiệm"
+      - "Chọn công nghệ mình yêu thích"
+      - "Làm rõ yêu cầu và ước lượng tải trước khi vẽ kiến trúc"
     answer: [D]
     explanation: |
       Thiết kế phụ thuộc vào yêu cầu: 100 người dùng và 100 triệu người dùng cần hai kiến trúc khác nhau. Quy trình hợp lý: làm rõ yêu cầu và phạm vi, ước lượng (QPS, lưu trữ), thiết kế mức cao, đi sâu vào thành phần then chốt, rồi bàn đánh đổi, điểm nghẽn và cách mở rộng.
@@ -674,10 +2544,10 @@ quizzes:
     question: |
       Trong dịch vụ rút gọn URL, cách nào sinh mã ngắn (short code) tránh va chạm hiệu quả nhất?
     options:
-      - "Băm URL rồi cắt lấy 7 ký tự đầu mà không kiểm tra trùng"
-      - "Sinh id duy nhất bằng bộ đếm hoặc bộ sinh id phân tán, rồi mã hoá base62"
-      - "Dùng số ngẫu nhiên và không bao giờ kiểm tra trùng"
-      - "Dùng tên miền của URL làm mã"
+      - "Băm URL, lấy 7 ký tự đầu và bỏ qua bước kiểm tra"
+      - "Sinh id duy nhất bằng bộ đếm phân tán rồi mã hoá base62"
+      - "Sinh số ngẫu nhiên và bỏ qua bước kiểm tra trùng"
+      - "Dùng tên miền của URL gốc làm mã"
     answer: [B]
     explanation: |
       Id tăng dần (hoặc snowflake) mã hoá base62 cho mã ngắn, **không trùng** theo cấu trúc. Hash cắt ngắn có thể va chạm nên phải kiểm tra và thử lại. Cần chú ý id tuần tự dễ đoán (có thể thêm xáo trộn) và việc phân phối bộ đếm ở nhiều node (cấp theo lô).
@@ -708,16 +2578,492 @@ quizzes:
     question: |
       Eventual consistency (nhất quán cuối cùng) có nghĩa là gì?
     options:
-      - "Dữ liệu không bao giờ nhất quán"
-      - "Mọi replica luôn giống nhau tại mọi thời điểm"
-      - "Nếu không có ghi mới, mọi replica cuối cùng sẽ hội tụ về cùng một giá trị, nhưng trong lúc đó có thể đọc thấy dữ liệu cũ"
-      - "Dữ liệu bị xoá sau một khoảng thời gian"
+      - "Các replica được phép khác nhau mãi, ứng dụng tự chọn bản muốn đọc"
+      - "Mọi replica giống hệt nhau tại mọi thời điểm, kể cả khi đang ghi"
+      - "Ngừng ghi thì các replica dần hội tụ về một giá trị"
+      - "Dữ liệu cũ bị xoá khỏi mọi replica sau một khoảng thời gian định trước"
     answer: [C]
     explanation: |
       Đây là mô hình yếu nhưng cho độ khả dụng và độ trễ tốt (DynamoDB, Cassandra ở cấu hình mặc định, nhiều cache). Thiết kế ứng dụng cần chịu được dữ liệu cũ tạm thời và xung đột (last-write-wins, CRDT, hợp nhất nghiệp vụ). Không phù hợp cho thao tác đòi hỏi đúng tuyệt đối như số dư tài khoản nếu không bổ sung cơ chế khác.
     article: art-system-design-consistency-cap
 
-  # ======================================================= CHUYÊN GIA (8)
+  - id: qz-system-design-161
+    type: single
+    subtopic: "Consensus"
+    level: advanced
+    tags: [quorum, fault-tolerance, cluster-size]
+    question: |
+      Cụm consensus dựa trên **quorum đa số**. So với **3 node**, cụm **4 node** chịu được thêm bao nhiêu node hỏng cùng lúc?
+    options:
+      - "Thêm một node khi leader còn sống: lúc đó cụm 4 chịu được hai node hỏng"
+      - "Thêm một node: cụm 4 chịu được hai node hỏng cùng lúc"
+      - "Không thêm node nào: cả hai cụm đều chịu được một node hỏng"
+      - "Ít hơn một node: cụm 4 không chịu được node hỏng nào"
+    answer: [C]
+    explanation: |
+      Đa số của 3 là **2**, của 4 là **3**. Số node được phép mất là 3 − 2 = 1 và 4 − 3 = **1**. Node thứ tư không tăng khả năng chịu lỗi mà còn phải thêm một phiếu cho mỗi lần commit, đó là lý do thường chọn số lẻ. Cụm 5 mới chịu được 2. Leader còn sống hay không cũng không làm giảm yêu cầu đa số.
+    article: art-system-design-consensus-leader-election
+
+  - id: qz-system-design-162
+    type: single
+    subtopic: "Consensus"
+    level: advanced
+    tags: [raft, commit, replication]
+    question: |
+      Trong Raft, leader coi một mục log **của term hiện tại** là đã **commit** khi nào?
+    options:
+      - "Khi từng follower, kể cả node đang ngừng, đã ghi bền mục đó"
+      - "Khi đa số node của cụm, tính cả leader, đã ghi bền mục đó"
+      - "Khi leader vừa ghi mục đó vào log của riêng mình và chưa gửi đi"
+      - "Khi client gửi xác nhận lần hai rằng vẫn muốn thực hiện thao tác"
+    answer: [B]
+    explanation: |
+      Leader nhân bản mục tới follower; khi **đa số** đã lưu bền, mục thuộc term hiện tại được commit và an toàn qua các lần bầu sau, vì ứng viên thắng cử phải được một đa số bỏ phiếu và hai đa số luôn giao nhau. Mục của term cũ được commit gián tiếp cùng mục mới. Chỉ mình leader có thì chưa an toàn, còn đòi đủ mọi node làm mất khả năng chịu lỗi.
+    article: art-system-design-consensus-leader-election
+
+  - id: qz-system-design-163
+    type: single
+    subtopic: "Consensus"
+    level: advanced
+    tags: [network-partition, split-brain, raft]
+    question: |
+      Cụm Raft **5 node** bị mạng chia thành nhóm **2 node** (có leader cũ) và nhóm **3 node**. Điều gì xảy ra?
+    options:
+      - "Nhóm 3 bầu được leader mới và ghi tiếp; leader cũ không commit thêm được gì"
+      - "Cả hai nhóm cùng nhận ghi bình thường, rồi trộn hai log theo timestamp khi mạng được nối lại"
+      - "Cả hai nhóm ngừng ghi cho tới khi đủ cả 5 node liên lạc lại được"
+      - "Nhóm có leader cũ tiếp tục commit, do leader đó đã được bầu hợp lệ trước khi mạng bị chia"
+    answer: [A]
+    explanation: |
+      Commit cần **3 trên 5**. Nhóm 3 đủ đa số để bầu leader ở **term cao hơn** và phục vụ ghi. Leader cũ có thể chưa biết mình đã lỗi thời và vẫn nhận request, nhưng chỉ có 2 node nên **không commit** được. Khi nối lại, nó thấy term mới thì lùi xuống follower và bỏ phần log chưa commit bị mâu thuẫn. Không có chuyện trộn hai lịch sử đã commit.
+    article: art-system-design-consensus-leader-election
+
+  - id: qz-system-design-164
+    type: single
+    subtopic: "Consensus"
+    level: advanced
+    tags: [lease, gc-pause, fencing-token]
+    question: |
+      Node giữ **lease** kiểm tra thấy lease còn hạn, rồi bị **GC pause 20 giây** (dài hơn thời hạn lease) trước khi ghi vào storage. Cơ chế nào chặn được lần ghi lỗi thời này?
+    options:
+      - "Đặt thời hạn lease dài hơn lần GC pause dài nhất từng đo được trong tuần vận hành gần đây"
+      - "Storage kiểm tra fencing token tăng dần và từ chối token cũ hơn mức đã thấy"
+      - "Node kiểm tra thời hạn lease thêm một lần nữa ngay trước câu lệnh ghi"
+      - "Node gửi heartbeat dày hơn để dịch vụ cấp lease biết nó vẫn đang sống"
+    answer: [B]
+    explanation: |
+      Khoảng dừng có thể xen **giữa lúc kiểm tra và lúc ghi**, nên mọi kiểm tra phía client đều có kẽ hở, kể cả kiểm tra lần hai. Lease dài hơn chỉ giảm xác suất và làm failover chậm. Khi lease đã hết, node khác nhận lease kèm **token lớn hơn**; nếu nơi nhận ghi so sánh token, nó chặn được kẻ tỉnh dậy muộn. Điều này đòi storage phải hỗ trợ kiểm tra.
+    article: art-system-design-consensus-leader-election
+
+  - id: qz-system-design-165
+    type: multiple
+    subtopic: "Consensus"
+    level: advanced
+    tags: [raft, election, term]
+    question: |
+      Phát biểu nào đúng về **bầu leader** trong Raft? (Chọn tất cả đáp án đúng)
+    options:
+      - "Node từ chối bỏ phiếu cho ứng viên có log kém cập nhật hơn log của mình"
+      - "Node có địa chỉ IP lớn nhất tự trở thành leader mà không xin phiếu node khác"
+      - "Timeout bầu cử được ngẫu nhiên hoá để giảm khả năng nhiều node tranh cử cùng lúc"
+      - "Mỗi node bỏ tối đa một phiếu trong một term"
+    answer: [A, C, D]
+    explanation: |
+      Một phiếu mỗi term cộng yêu cầu đa số bảo đảm mỗi term có **tối đa một leader**. Quy tắc **log đủ mới** ngăn ứng viên thiếu mục đã commit thắng cử. **Timeout ngẫu nhiên** làm thường chỉ một node hết hạn trước và kịp gom phiếu, tránh chia phiếu lặp lại. Raft không chọn leader theo địa chỉ mạng.
+    article: art-system-design-consensus-leader-election
+
+  - id: qz-system-design-166
+    type: multiple
+    subtopic: "Consensus"
+    level: advanced
+    tags: [etcd, operations, deployment]
+    question: |
+      Phát biểu nào đúng khi cần **bầu leader** cho một job trong hệ thống production? (Chọn tất cả đáp án đúng)
+    options:
+      - "Thêm thật nhiều node bỏ phiếu thì mỗi lần ghi nhanh hơn do chia được tải"
+      - "Nên dựa trên công cụ đã được kiểm chứng như etcd, ZooKeeper hoặc Lease của Kubernetes"
+      - "Trải node của cụm consensus trên 3 AZ giúp cụm chịu được mất một AZ"
+      - "Cho hai node tự ping nhau, node không thấy bên kia thì lên làm leader là đủ an toàn"
+    answer: [B, C]
+    explanation: |
+      Consensus tự viết rất dễ sai ở các trường hợp lỗi hiếm. Với **3 AZ** và số node trải đều (ví dụ 3 hoặc 5), mất một AZ vẫn còn đa số. Hai node tự ping là công thức tạo **split brain**: mạng đứt thì cả hai đều thấy bên kia chết. Thêm voter làm mỗi commit phải chờ **nhiều phiếu hơn**, không tăng sức ghi vì mọi ghi vẫn qua leader.
+    article: art-system-design-consensus-leader-election
+
+  - id: qz-system-design-167
+    type: single
+    subtopic: "Consistency"
+    level: advanced
+    tags: [monotonic-reads, session-guarantee]
+    question: |
+      Người dùng tải trang thấy **5 bình luận**, tải lại thì còn **3** (không ai xoá), do hai lần đọc rơi vào hai replica trễ khác nhau. Bảo đảm nào ngăn việc 'đi ngược thời gian' này?
+    options:
+      - "Monotonic reads"
+      - "Eventual consistency"
+      - "Durability"
+      - "Read-your-writes"
+    answer: [A]
+    explanation: |
+      **Monotonic reads** bảo đảm một người đã thấy trạng thái nào thì các lần đọc sau không thấy trạng thái **cũ hơn**; có thể đạt bằng cách ghim người đó vào một replica hoặc theo dõi vị trí đã đọc. **Read-your-writes** nói về việc thấy dữ liệu **chính mình ghi**, mà ở đây người đọc không ghi gì. Eventual consistency cho phép hiện tượng này, còn durability là về việc dữ liệu không bị mất.
+    article: art-system-design-consistency-cap
+
+  - id: qz-system-design-168
+    type: single
+    subtopic: "Consistency"
+    level: advanced
+    tags: [linearizability, definition]
+    question: |
+      Mô tả nào đúng nhất về **linearizability**?
+    options:
+      - "Các transaction cho kết quả như chạy lần lượt theo một thứ tự bất kỳ, không cần theo thời gian thực"
+      - "Mỗi thao tác như xảy ra tức thời tại một điểm giữa lúc gọi và lúc trả về, đúng thứ tự thời gian thực"
+      - "Mỗi người dùng đọc thấy dữ liệu mình ghi, còn người khác có thể thấy bản cũ vô thời hạn"
+      - "Các replica sẽ giống nhau sau một khoảng thời gian không có thao tác ghi mới"
+    answer: [B]
+    explanation: |
+      **Linearizability** khiến hệ nhiều bản sao cư xử như **một bản duy nhất**: ghi đã hoàn tất thì mọi lần đọc bắt đầu sau đó phải thấy nó (hoặc bản mới hơn). Hội tụ dần là eventual consistency. Tương đương một thứ tự tuần tự bất kỳ là **serializability**, vốn nói về transaction và không ràng buộc thời gian thực. Phương án cuối là read-your-writes.
+    article: art-system-design-consistency-cap
+
+  - id: qz-system-design-169
+    type: single
+    subtopic: "Consistency"
+    level: advanced
+    tags: [consistency-level, per-feature]
+    question: |
+      Sàn thương mại điện tử cần chọn mức nhất quán theo **từng chức năng**. Thao tác nào cần bảo đảm **mạnh nhất**?
+    options:
+      - "Cập nhật danh sách sản phẩm gợi ý theo lịch sử duyệt web"
+      - "Trừ đơn vị hàng cuối cùng trong kho khi khách xác nhận mua"
+      - "Hiển thị số lượt xem của một sản phẩm trên trang chi tiết"
+      - "Hiện điểm đánh giá trung bình ở trang danh sách tìm kiếm"
+    answer: [B]
+    explanation: |
+      Hai người cùng mua món cuối cùng không được cùng thành công, nên quyết định trừ kho cần **tuần tự hoá tại nguồn sự thật** (giao dịch hoặc cập nhật có điều kiện). Lượt xem, gợi ý và điểm trung bình trễ vài giây hầu như không gây hại. Số tồn **hiển thị** có thể cũ, miễn là bước **quyết định** kiểm tra lại với dữ liệu mạnh.
+    article: art-system-design-consistency-cap
+
+  - id: qz-system-design-170
+    type: multiple
+    subtopic: "Consistency"
+    level: advanced
+    tags: [conflict-resolution, lww, crdt, version-vector]
+    question: |
+      Hai replica nhận **ghi đồng thời** vào cùng một giỏ hàng khi mạng bị chia cắt. Phát biểu nào đúng về cách giải quyết xung đột? (Chọn tất cả đáp án đúng)
+    options:
+      - "Đồng bộ đồng hồ bằng NTP là đủ để last-write-wins chọn đúng bản ghi sau cùng"
+      - "Last-write-wins theo timestamp có thể lặng lẽ bỏ mất một trong hai thay đổi"
+      - "Version vector giúp nhận ra hai phiên bản là đồng thời, không bản nào kế thừa bản kia"
+      - "CRDT được thiết kế để các replica nhận cùng tập thay đổi sẽ hội tụ về cùng trạng thái"
+    answer: [B, C, D]
+    explanation: |
+      **LWW** đơn giản nhưng vứt một bên, kể cả khi hai thay đổi độc lập đều có ý nghĩa, và còn phụ thuộc đồng hồ vốn luôn lệch ít nhiều dù có NTP. **Version vector** phân biệt "bản sau" với "bản đồng thời" để hệ thống hợp nhất. **CRDT** bảo đảm hội tụ nhờ phép gộp giao hoán, kết hợp và lặp không đổi; ý nghĩa nghiệp vụ (ví dụ xoá món rồi lại hiện) vẫn phải được thiết kế.
+    article: art-system-design-consistency-cap
+
+  - id: qz-system-design-171
+    type: single
+    subtopic: "Event sourcing & CQRS"
+    level: advanced
+    tags: [event-sourcing, optimistic-concurrency, unique-constraint]
+    question: |
+      Trong event store, hai command cùng đọc stream đơn hàng ở **phiên bản 7** rồi cùng ghi sự kiện tiếp theo. Cơ chế nào ngăn **cả hai cùng thành công**?
+    options:
+      - "Ràng buộc unique trên cặp stream id và version, bên ghi sau bị từ chối"
+      - "Snapshot được tạo sau mỗi sự kiện để hai command đọc cùng một trạng thái"
+      - "Projection phía đọc loại sự kiện đến muộn ra khỏi bảng hiển thị đơn hàng"
+      - "Gắn UUID riêng cho mỗi sự kiện để hai bản ghi không đụng độ nhau"
+    answer: [A]
+    explanation: |
+      Cả hai cùng muốn ghi **version 8**; ràng buộc `unique(stream_id, version)` làm đúng một bên thắng, bên kia đọc lại trạng thái mới và **kiểm tra lại luật nghiệp vụ**. Snapshot chỉ giúp dựng trạng thái nhanh. Projection chạy sau khi sự kiện đã được ghi, quá muộn để ngăn. UUID khác nhau lại cho phép **cả hai** được chèn.
+    article: art-system-design-event-sourcing-cqrs
+
+  - id: qz-system-design-172
+    type: single
+    subtopic: "Event sourcing & CQRS"
+    level: advanced
+    tags: [event-sourcing, snapshot]
+    question: |
+      **Snapshot** trong event sourcing dùng để làm gì?
+    options:
+      - "Đồng bộ read model ngay trong cùng transaction với việc ghi mỗi sự kiện mới vào stream"
+      - "Làm nguồn sự thật mới thay cho sự kiện cũ, nhờ đó phần lịch sử trước bản chụp được xoá an toàn"
+      - "Bảo đảm hai command đồng thời trên cùng stream không ghi đè lên nhau"
+      - "Rút ngắn việc dựng trạng thái: nạp bản chụp rồi phát tiếp các sự kiện sau nó"
+    answer: [D]
+    explanation: |
+      Stream dài khiến mỗi lần nạp phải phát lại rất nhiều sự kiện. Snapshot lưu trạng thái tại một version, nên chỉ cần áp phần sau. Nó là **tối ưu có thể dựng lại**; nguồn sự thật vẫn là chuỗi sự kiện, và khi logic dựng trạng thái đổi thì có thể bỏ snapshot cũ. Chống ghi đồng thời là việc của kiểm tra version, còn read model là chuyện của projection.
+    article: art-system-design-event-sourcing-cqrs
+
+  - id: qz-system-design-173
+    type: single
+    subtopic: "Event sourcing & CQRS"
+    level: advanced
+    tags: [cqrs, read-your-writes, projection-lag]
+    question: |
+      Hệ CQRS có projection **bất đồng bộ**. Người dùng vừa tạo đơn, chuyển sang trang danh sách thì **chưa thấy đơn**. Cách xử lý nào hợp lý?
+    options:
+      - "Thêm snapshot sau mỗi sự kiện để read model bắt kịp ngay trong transaction ghi"
+      - "Cho phía ghi kiểm tra luật nghiệp vụ dựa trên read model để hai bên khớp nhau"
+      - "Xoá read model và dựng lại từ đầu sau mỗi command để dữ liệu được cập nhật"
+      - "Chờ projection đạt tới vị trí sự kiện vừa ghi rồi mới đọc"
+    answer: [D]
+    explanation: |
+      Độ trễ projection là bản chất của kiểu này. Để có **read-your-writes**, client mang theo vị trí/phiên bản đã ghi và phía đọc chờ (có giới hạn) tới khi đạt, hoặc phản hồi của command trả luôn dữ liệu cần hiển thị. Kiểm tra luật trên read model đang trễ dễ cho quyết định sai. Dựng lại toàn bộ quá đắt, và snapshot không liên quan tới read model.
+    article: art-system-design-event-sourcing-cqrs
+
+  - id: qz-system-design-174
+    type: multiple
+    subtopic: "Event sourcing & CQRS"
+    level: advanced
+    tags: [event-versioning, upcasting, privacy]
+    question: |
+      Phát biểu nào đúng khi **vận hành event store lâu năm**? (Chọn tất cả đáp án đúng)
+    options:
+      - "Khi cấu trúc đổi, cách thông thường là `UPDATE` lại các sự kiện cũ trong store"
+      - "Thêm trường tuỳ chọn thường dễ tiến hoá hơn đổi ý nghĩa của trường đã có"
+      - "Dữ liệu cá nhân nên được tách ra hoặc mã hoá theo khoá riêng để còn xoá được"
+      - "Có thể dùng upcaster chuyển sự kiện dạng cũ sang dạng mới lúc đọc"
+    answer: [B, C, D]
+    explanation: |
+      Sự kiện là **lịch sử**, nên cách quen thuộc là giữ nguyên bản ghi và chuyển đổi khi đọc (**upcasting**) hoặc tạo loại sự kiện mới. Đổi nghĩa trường cũ làm consumer hiểu sai dữ liệu quá khứ. Yêu cầu xoá dữ liệu cá nhân mâu thuẫn với log chỉ ghi thêm, nên thường lưu ngoài hoặc **crypto-shredding** (huỷ khoá). Sửa hàng loạt sự kiện phá tính kiểm toán và rất rủi ro.
+    article: art-system-design-event-sourcing-cqrs
+
+  - id: qz-system-design-175
+    type: multiple
+    subtopic: "Event sourcing & CQRS"
+    level: advanced
+    tags: [cqrs, event-sourcing, when-not-to-use]
+    question: |
+      Phát biểu nào đúng về **CQRS** và **event sourcing**? (Chọn tất cả đáp án đúng)
+    options:
+      - "CQRS đòi hỏi dùng hai loại database khác nhau cho phía đọc và phía ghi"
+      - "Event sourcing hợp với nơi lịch sử thay đổi có giá trị nghiệp vụ, như sổ giao dịch"
+      - "Có thể áp dụng CQRS mà vẫn lưu trạng thái hiện tại trong bảng quan hệ thông thường"
+      - "Màn hình CRUD đơn giản nên mặc định dùng event sourcing để code gọn hơn"
+    answer: [B, C]
+    explanation: |
+      CQRS là **tách mô hình đọc và ghi**, mức nhẹ có thể chỉ là hai tập lớp trên cùng một database. Event sourcing là cách **lưu trữ** (chuỗi sự kiện làm nguồn sự thật); hai thứ độc lập, dù hay đi cùng. Event sourcing kéo theo projection, tiến hoá schema, độ trễ phía đọc, nên chỉ đáng ở bounded context cần lịch sử và kiểm toán; CRUD thường không cần.
+    article: art-system-design-event-sourcing-cqrs
+
+  - id: qz-system-design-176
+    type: single
+    subtopic: "News feed"
+    level: advanced
+    tags: [fan-out, celebrity, hybrid]
+    question: |
+      News feed dùng **fan-out khi ghi** (đẩy bài vào timeline của từng follower). Một tài khoản **50 triệu follower** đăng bài làm hàng đợi fan-out nghẽn. Hướng xử lý phổ biến?
+    options:
+      - "Mô hình lai: không đẩy bài của tài khoản rất lớn, mà kéo và trộn vào lúc người xem đọc feed"
+      - "Chuyển cả hệ thống sang kéo khi đọc, mỗi lần mở feed truy vấn từng người đang theo dõi"
+      - "Giới hạn mỗi tài khoản tối đa vài nghìn follower để giữ mỗi lần fan-out đủ nhỏ"
+      - "Đẩy bài của tài khoản lớn đồng bộ ngay trong request đăng bài để không phải qua hàng đợi"
+    answer: [A]
+    explanation: |
+      Push làm đọc rẻ nhưng chi phí ghi **tỉ lệ với số follower**. Mô hình **lai** giữ push cho tác giả thường và pull cho số ít tài khoản rất lớn, rồi trộn khi đọc. Chuyển tất cả sang pull làm mỗi lần đọc rất đắt trong khi lượt đọc nhiều hơn lượt đăng. Fan-out đồng bộ khiến request đăng bài kéo dài vô lý. Giới hạn follower là đổi sản phẩm chứ không giải bài toán.
+    article: art-system-design-news-feed
+
+  - id: qz-system-design-177
+    type: single
+    subtopic: "News feed"
+    level: advanced
+    tags: [timeline, derived-data, storage]
+    question: |
+      Vì sao timeline dựng sẵn thường chỉ lưu **id bài viết** (và có trần số phần tử) thay vì lưu cả nội dung bài?
+    options:
+      - "Id cho phép bỏ kiểm tra quyền lúc đọc, do bài đã được kiểm tra khi đưa vào timeline"
+      - "Bài sửa không phải cập nhật hàng triệu bản sao, và bộ nhớ cho mỗi người được giữ trong giới hạn"
+      - "Lưu id biến timeline thành nguồn sự thật, cho phép xoá bảng bài viết để tiết kiệm đĩa"
+      - "Kho cache không lưu được chuỗi văn bản, thứ nó chứa được là các id kiểu số nguyên"
+    answer: [B]
+    explanation: |
+      Nội dung chép vào mỗi timeline sẽ nhân dung lượng lên theo số follower và biến mỗi lần sửa thành **hàng loạt lần ghi**. Chỉ giữ id thì nội dung được lấy (và cache) từ một nơi; trần số phần tử chặn tăng vô hạn. Timeline là **dữ liệu dẫn xuất**, dựng lại được, không thay bảng bài. Quyền xem vẫn phải kiểm tra lúc đọc vì quan hệ có thể đã đổi.
+    article: art-system-design-news-feed
+
+  - id: qz-system-design-178
+    type: single
+    subtopic: "News feed"
+    level: advanced
+    tags: [privacy, block, read-time-filter]
+    question: |
+      A vừa **chặn** B. Timeline dựng sẵn của B vẫn chứa id các bài cũ của A. Cách bảo đảm B không còn thấy chúng?
+    options:
+      - "Chờ các id đó bị đẩy khỏi timeline của B một cách tự nhiên khi đã có đủ nhiều bài mới hơn"
+      - "Dựa vào cache ở CDN hết hạn để nội dung cũ biến mất khỏi màn hình của B"
+      - "Ngừng fan-out các bài mới của A vào timeline của B kể từ thời điểm chặn, giữ nguyên bài cũ"
+      - "Lọc theo trạng thái chặn, xoá và quyền riêng tư hiện tại ngay lúc đọc feed"
+    answer: [D]
+    explanation: |
+      Timeline chỉ là **danh sách ứng viên**. Quyết định được xem hay không phải dựa trên **trạng thái hiện tại** khi đọc; dọn timeline ở nền là tối ưu thêm, không phải hàng rào. Chờ bị đẩy ra hay chỉ ngừng đẩy bài mới đều để lộ bài cũ trong thời gian không xác định, và CDN hết hạn không kiểm tra quyền.
+    article: art-system-design-news-feed
+
+  - id: qz-system-design-179
+    type: multiple
+    subtopic: "News feed"
+    level: advanced
+    tags: [pagination, ranking, hot-counter]
+    question: |
+      Phát biểu nào đúng khi phục vụ **news feed có xếp hạng** ở quy mô lớn? (Chọn tất cả đáp án đúng)
+    options:
+      - "Bộ đếm lượt thích của bài rất nóng có thể được chia nhỏ hoặc gộp trước khi ghi"
+      - "Cố định thứ tự đã xếp hạng cho một phiên cuộn giúp trang sau ít lặp hay sót bài"
+      - "Phân trang bằng offset trên điểm xếp hạng đổi liên tục bảo đảm không bài nào lặp lại"
+      - "Có thể bỏ fan-out cho người lâu không hoạt động và dựng lại feed khi họ quay lại"
+    answer: [A, B, D]
+    explanation: |
+      Điểm xếp hạng thay đổi, nên nếu mỗi trang xếp lại từ đầu thì bài nhảy giữa các trang; giữ **danh sách đã xếp cho phiên** và dùng cursor giữ trải nghiệm ổn định. Một dòng đếm bị cập nhật hàng nghìn lần mỗi giây thành điểm tranh chấp. Fan-out cho người không đọc là công vô ích. Offset trên thứ tự đang đổi chính là nguồn gây lặp và sót.
+    article: art-system-design-news-feed
+
+  - id: qz-system-design-180
+    type: single
+    subtopic: "Observability"
+    level: advanced
+    tags: [tracing, tail-sampling, head-sampling]
+    question: |
+      Muốn giữ lại **gần như mọi trace lỗi hoặc chậm** nhưng chỉ lấy một phần nhỏ trace bình thường. Cách lấy mẫu nào phù hợp?
+    options:
+      - "Lấy mẫu những request đến đầu tiên trong từng phút ở gateway"
+      - "Tail sampling: quyết định sau khi đã thấy kết quả của cả trace"
+      - "Mỗi service tự tung xúc xắc riêng để giữ hay bỏ span của chính nó"
+      - "Head sampling: quyết định ngẫu nhiên ngay lúc request vừa vào hệ thống"
+    answer: [B]
+    explanation: |
+      Lúc request mới vào, **chưa biết** nó sẽ lỗi hay chậm, nên head sampling bỏ nhầm đúng những trace cần nhất. **Tail sampling** (thường ở collector) gom span rồi mới quyết định theo trạng thái và độ trễ, đổi lại phải đệm span và đưa span cùng trace về cùng nơi. Quyết định riêng ở từng service làm trace bị **đứt đoạn**. Lấy theo phút bỏ sót phần lớn sự cố.
+    article: art-system-design-observability
+
+  - id: qz-system-design-181
+    type: single
+    subtopic: "Observability"
+    level: advanced
+    tags: [percentile, histogram, aggregation]
+    question: |
+      Service chạy 2 instance. Instance A xử lý 99% lưu lượng với **p99 = 100 ms**, instance B xử lý 1% với **p99 = 2.000 ms**. Vì sao không nên lấy trung bình hai số, **1.050 ms**, làm p99 của service?
+    options:
+      - "Percentile không cộng trung bình được; cần gộp phân bố, ví dụ histogram, rồi mới tính"
+      - "Phải lấy số nhỏ hơn là 100 ms, do instance ít lưu lượng bị loại khỏi phép tính percentile"
+      - "Phải lấy số lớn hơn là 2.000 ms, do p99 của service luôn bằng p99 của instance chậm nhất"
+      - "Phải cộng hai số thành 2.100 ms, do mỗi request đi qua lần lượt cả hai instance"
+    answer: [A]
+    explanation: |
+      Percentile là một **vị trí trong phân bố**; từ hai vị trí riêng không suy ra được vị trí của tập gộp. Ở đây B chỉ chiếm 1% request nên p99 toàn service có thể gần với số của A, khác xa 1.050 ms, nhưng muốn biết chính xác phải có **phân bố**. Cách làm: mỗi instance xuất **histogram** với cùng các bucket, cộng số đếm rồi tính percentile (kết quả xấp xỉ theo độ mịn bucket). Quy tắc "lấy max" hay "lấy min" đều không đúng trong trường hợp chung.
+    article: art-system-design-observability
+
+  - id: qz-system-design-182
+    type: multiple
+    subtopic: "Observability"
+    level: advanced
+    tags: [logging, cost, signals]
+    question: |
+      Phát biểu nào đúng về **logging** trên production? (Chọn tất cả đáp án đúng)
+    options:
+      - "Nên ghi nguyên body request và response ở mức info, khi đó không cần tới trace và metric"
+      - "Lượng log cần được kiểm soát bằng mức log, lấy mẫu và thời hạn lưu vì chi phí tăng nhanh"
+      - "Nên ghi mật khẩu và token ở mức debug để tái hiện lỗi đăng nhập cho đầy đủ"
+      - "Log có cấu trúc với tên trường thống nhất giúp lọc và tổng hợp dễ hơn văn bản tự do"
+    answer: [B, D]
+    explanation: |
+      **Log dạng trường** (JSON) cho phép truy vấn theo `order_id`, `status` thay vì dò chuỗi. Log là một trong những nguồn **chi phí** lớn nên cần chọn mức, lấy mẫu log lặp và đặt retention. Bí mật không được vào log ở bất kỳ mức nào. Ghi nguyên body vừa tốn kém vừa dễ lộ dữ liệu cá nhân, và log không thay được metric (xu hướng) hay trace (đường đi và thời gian từng chặng).
+    article: art-system-design-observability
+
+  - id: qz-system-design-183
+    type: single
+    subtopic: "Saga & outbox"
+    level: advanced
+    tags: [saga, isolation, semantic-lock]
+    question: |
+      Trong saga đặt hàng, đơn đã được tạo nhưng thanh toán **chưa xong**, và một luồng khác có thể thấy đơn này. Cách nào xử lý việc saga **thiếu isolation**?
+    options:
+      - "Đổi saga sang choreography, do các sự kiện tự cách ly dữ liệu trung gian cho nhau"
+      - "Đặt trạng thái `PENDING` và quy định việc được làm khi đang chờ"
+      - "Giữ khoá dòng đơn hàng từ bước đầu tới bước cuối, kể cả khi chờ cổng thanh toán"
+      - "Không cần xử lý, do transaction cục bộ của mỗi bước đã che dữ liệu tới khi saga xong"
+    answer: [B]
+    explanation: |
+      Mỗi bước **commit cục bộ** nên kết quả trung gian lộ ra ngay. **Semantic lock** (cờ trạng thái như `PENDING`) cộng quy tắc nghiệp vụ ngăn người khác giao hàng hay sửa một đơn chưa chắc chắn. Giữ khoá database qua nhiều service và lời gọi ngoài là thứ saga muốn tránh. Choreography hay orchestration chỉ khác cách điều phối, không tạo ra isolation.
+    article: art-system-design-saga-outbox
+
+  - id: qz-system-design-184
+    type: single
+    subtopic: "Saga & outbox"
+    level: advanced
+    tags: [saga, pivot, ordering]
+    question: |
+      Trong một saga, **pivot transaction** là bước quyết định điểm không quay lại. Nên sắp xếp các bước thế nào?
+    options:
+      - "Thứ tự không quan trọng, do bước nào cũng có compensating transaction đảo ngược trọn vẹn"
+      - "Bước dễ bị từ chối đặt sau cùng để phần lớn công việc đã hoàn thành trước đó"
+      - "Bước dễ thất bại và bù trừ được đặt trước pivot; sau pivot là các bước có thể thử lại tới khi xong"
+      - "Bước không thể hoàn tác đặt đầu tiên để các bước sau biết chắc saga sẽ thành công"
+    answer: [C]
+    explanation: |
+      Trước pivot, thất bại được xử lý bằng **bù trừ**; sau khi pivot thành công, saga phải **đi tới cùng** nên các bước còn lại cần retry được (idempotent). Đặt việc không hoàn tác được (gửi hàng, gửi email) quá sớm hoặc đặt bước hay bị từ chối quá muộn làm phải bù nhiều hoặc không bù nổi. Không phải thao tác nào cũng đảo ngược được.
+    article: art-system-design-saga-outbox
+
+  - id: qz-system-design-185
+    type: multiple
+    subtopic: "Saga & outbox"
+    level: advanced
+    tags: [orchestration, choreography]
+    question: |
+      Phát biểu nào đúng khi so sánh **orchestration** và **choreography** trong saga? (Chọn tất cả đáp án đúng)
+    options:
+      - "Choreography hợp với chuỗi phản ứng đơn giản, ít bước và ít nhánh bù trừ"
+      - "Choreography bảo đảm các sự kiện tới mỗi service đúng một lần và đúng thứ tự phát"
+      - "Orchestration gom trạng thái và nhánh lỗi của quy trình về một nơi nên dễ theo dõi hơn"
+      - "Orchestration không cần compensating transaction, do bộ điều phối rollback được các service"
+    answer: [A, C]
+    explanation: |
+      Với **orchestrator**, nhìn một nơi biết quy trình đang ở bước nào; đổi lại nó là thành phần phải xây và vận hành, và dễ ôm quá nhiều logic. **Choreography** không có trung tâm, nhẹ khi ít bước nhưng khó lần luồng khi phức tạp. Cả hai đều cần **bù trừ** vì không ai rollback được transaction đã commit ở service khác, và đều phải chịu được giao lặp.
+    article: art-system-design-saga-outbox
+
+  - id: qz-system-design-186
+    type: single
+    subtopic: "Phỏng vấn"
+    level: advanced
+    tags: [estimation, design-decision]
+    question: |
+      Trong bài phỏng vấn, bạn ước lượng được **40 lượt ghi/giây** nhưng **40.000 lượt đọc/giây**. Câu nói tiếp theo nào thể hiện cách dùng con số tốt nhất?
+    options:
+      - "Cả hai con số đều lớn, nên tôi sẽ chia database thành thật nhiều shard ngay từ đầu cho an toàn"
+      - "Tôi đã có đủ số liệu, giờ xin vẽ kiến trúc chuẩn gồm microservice, Kafka và Kubernetes"
+      - "Tỉ lệ đọc gấp 1.000 lần ghi, nên tôi tập trung vào cache và nhân bản đọc trước khi tính chia dữ liệu ghi"
+      - "Số ghi nhỏ nên hệ thống không cần database, giữ dữ liệu trong bộ nhớ của service là đủ"
+    answer: [C]
+    explanation: |
+      Ước lượng chỉ có giá trị khi **dẫn tới quyết định**. Tỉ lệ đọc/ghi rất cao gợi ý tối ưu đường đọc (cache, replica, CDN), còn 40 ghi/giây thường chưa buộc phải sharding vì lý do sức ghi (dung lượng có thể là lý do khác). Chọn công nghệ không gắn với số liệu bị coi là học thuộc, và ghi ít không có nghĩa là dữ liệu được phép mất.
+    article: art-system-design-interview-approach
+
+  - id: qz-system-design-187
+    type: single
+    subtopic: "Phỏng vấn"
+    level: advanced
+    tags: [url-shortener, key-space, estimation]
+    question: |
+      URL shortener dùng mã **7 ký tự** trong bảng chữ **base62**. Không gian mã vào khoảng bao nhiêu?
+    options:
+      - "Khoảng 3,5 tỉ mã"
+      - "Khoảng 78 tỉ mã"
+      - "Khoảng 57 tỉ mã"
+      - "Khoảng 3,5 nghìn tỉ mã"
+    answer: [D]
+    explanation: |
+      62^7 ≈ **3,52 × 10^12**, tức khoảng 3,5 nghìn tỉ. 62^6 ≈ 57 tỉ là của mã 6 ký tự, 36^7 ≈ 78 tỉ là khi chỉ dùng chữ thường và số. Với mã **ngẫu nhiên**, không gian lớn làm xác suất đụng một mã đã dùng nhỏ khi mới dùng một phần nhỏ, nhưng vẫn cần **ràng buộc duy nhất** và thử lại.
+    article: art-system-design-interview-approach
+
+  - id: qz-system-design-188
+    type: single
+    subtopic: "Phỏng vấn"
+    level: advanced
+    tags: [url-shortener, analytics, async]
+    question: |
+      URL shortener cần **đếm lượt click** nhưng đường redirect phải nhanh. Thiết kế nào hợp lý?
+    options:
+      - "Mỗi lượt click chạy `UPDATE` đồng bộ tăng bộ đếm trên đúng dòng của link đó rồi mới trả redirect về"
+      - "Phát sự kiện click để xử lý bất đồng bộ rồi cộng dồn theo lô, redirect không phải chờ"
+      - "Mỗi lượt redirect đếm lại bảng lịch sử click của link để có con số mới nhất"
+      - "Dùng mã `301` để trình duyệt tự đếm số lượt và gửi tổng số về server mỗi ngày"
+    answer: [B]
+    explanation: |
+      Redirect là đường **nóng**, việc thống kê chịu được trễ. Đẩy sự kiện ra hàng đợi và **gộp** trước khi ghi giảm số lần ghi và tránh tranh chấp dòng của link nổi tiếng (phải chấp nhận số liệu trễ, và quyết định mức chịu mất sự kiện). `UPDATE` đồng bộ gắn độ trễ redirect với database. Trình duyệt không đếm hộ, còn `301` làm nhiều lượt không tới server. Đếm lại lịch sử mỗi lần quá đắt.
+    article: art-system-design-interview-approach
+
+  # ======================================================= CHUYÊN GIA (20)
   - id: qz-system-design-43
     type: single
     subtopic: "Rate limiting"
@@ -726,10 +3072,10 @@ quizzes:
     question: |
       Thuật toán rate limiting nào cho phép burst ngắn nhưng vẫn giữ tốc độ trung bình dài hạn?
     options:
-      - "Token bucket: bucket có dung lượng tối đa, token nạp đều đặn, mỗi request tiêu một token"
-      - "Fixed window không có gì khác"
-      - "Một bộ đếm tăng mãi không reset"
-      - "Chặn mọi request"
+      - "Token bucket: nạp token đều đặn, mỗi request tiêu một token"
+      - "Leaky bucket: xả request ra với tốc độ cố định"
+      - "Semaphore: giới hạn số request đang chạy, không xét tốc độ theo thời gian"
+      - "Giãn cách cố định: mỗi request phải cách request trước đúng một khoảng"
     answer: [A]
     explanation: |
       Token bucket cho phép gửi nhanh tối đa bằng dung lượng bucket (burst) rồi bị giới hạn theo tốc độ nạp token. Leaky bucket thì ép đầu ra đều đặn (làm mượt). Chọn token bucket khi chấp nhận burst hợp lý (người dùng bấm nhiều lần liên tiếp) và leaky bucket khi cần bảo vệ hệ thống phía sau bằng tốc độ ổn định.
@@ -777,10 +3123,10 @@ quizzes:
     question: |
       Làm thế nào để tránh bán vượt số lượng tồn khi hàng nghìn request đồng thời mua cùng một sản phẩm?
     options:
-      - "Cho phép bán vượt rồi xin lỗi khách"
-      - "Đọc tồn kho, kiểm tra ở ứng dụng rồi ghi lại, không khoá"
-      - "Trừ tồn kho một cách nguyên tử (Redis `DECR`/Lua hoặc `UPDATE ... SET stock = stock - 1 WHERE stock > 0`) và chỉ tạo đơn khi việc trừ thành công"
-      - "Tắt kiểm tra tồn kho"
+      - "Cho bán vượt số tồn rồi xin lỗi khách"
+      - "Đọc tồn, kiểm tra ở ứng dụng rồi ghi lại, không khoá"
+      - "Trừ tồn nguyên tử có điều kiện, thành công mới tạo đơn"
+      - "Tắt kiểm tra tồn kho lúc cao điểm"
     answer: [C]
     explanation: |
       Mẫu "đọc - kiểm tra - ghi" không nguyên tử gây race condition: nhiều request cùng thấy `stock = 1`. Phép trừ có điều kiện nguyên tử đảm bảo chỉ đúng số request đầu tiên thành công. Với tải cực lớn, trừ ở Redis trước (nhanh) rồi đồng bộ về database qua hàng đợi, kèm cơ chế hoàn kho khi đơn thất bại.
@@ -794,10 +3140,10 @@ quizzes:
     question: |
       Hàng chục nghìn request mỗi giây dồn vào tồn kho của đúng một sản phẩm (khoá nóng). Hướng xử lý hợp lý?
     options:
-      - "Giữ đúng một khoá duy nhất và tăng CPU của nó"
-      - "Chia tồn kho thành nhiều ô (shard) trên các khoá hoặc node khác nhau và phân request vào các ô, kết hợp xếp hàng và giới hạn lưu lượng ở biên"
-      - "Khoá toàn bộ bảng sản phẩm"
-      - "Tắt cache"
+      - "Giữ một khoá duy nhất và nâng CPU của node đang chứa khoá đó"
+      - "Chia tồn kho thành nhiều shard rồi phân request vào"
+      - "Khoá cả bảng sản phẩm trong lúc trừ để các request xếp hàng"
+      - "Tắt cache để request trừ tồn đi thẳng xuống database chính"
     answer: [B]
     explanation: |
       Một khoá duy nhất bị tuần tự hoá ở một node nên là nút cổ chai. Chia tồn kho 1.000 thành 10 ô × 100 trên các khoá/phân vùng khác nhau cho phép trừ song song; khi một ô hết thì thử ô khác. Kèm lọc sớm ở biên (rate limit, hàng chờ ảo) để chỉ lượng vừa đủ vào được bên trong.
@@ -828,8 +3174,8 @@ quizzes:
     question: |
       Vai trò của hàng đợi trong hệ thống flash sale là gì?
     options:
-      - "Làm phẳng đỉnh tải: nhận yêu cầu rất nhanh rồi xử lý theo tốc độ hệ thống chịu được, trả trạng thái 'đang xử lý' cho người dùng"
-      - "Làm cho mỗi request nhanh gấp 100 lần"
+      - "Hấp thụ đỉnh tải rồi xử lý theo tốc độ hệ thống chịu được"
+      - "Làm mỗi request nhanh hơn hàng trăm lần nhờ message không còn phải đi qua database nữa"
       - "Thay thế hoàn toàn database"
       - "Chỉ dùng để ghi log"
     answer: [A]
@@ -853,3 +3199,207 @@ quizzes:
     explanation: |
       Hầu hết lượng truy cập flash sale chỉ để **xem** hoặc tranh nhau số ít hàng, nên các tầng ngoài (CDN, cache, rate limit, hàng chờ) phải hấp thụ phần lớn tải, chỉ đủ lượng cần thiết đi vào lõi (trừ kho, tạo đơn). Ghi trực tiếp mọi request vào database chính làm database thành nút thắt và dễ sập.
     article: art-system-design-flash-sale
+
+  - id: qz-system-design-189
+    type: single
+    subtopic: "Rate limiting"
+    level: expert
+    tags: [token-bucket, burst, calculation]
+    question: |
+      Token bucket có **dung lượng 20**, nạp **5 token/giây**, mỗi request tốn 1 token. Bucket đang đầy thì **100 request** tới cùng lúc; đúng **2 giây sau** lại có 100 request tới cùng lúc (ở giữa không có request nào). Tổng số request được chấp nhận?
+    options:
+      - "110"
+      - "30"
+      - "20"
+      - "40"
+    answer: [B]
+    explanation: |
+      Đợt đầu lấy hết **20** token. Trong 2 giây nạp thêm 5 × 2 = **10** token (chưa chạm trần 20). Đợt hai được 10. Tổng **30**. Ra 40 là tưởng bucket đầy lại sau 2 giây, phải mất 4 giây mới đầy. Dung lượng quyết định **burst** tối đa, còn tốc độ nạp quyết định mức trung bình dài hạn.
+    article: art-distributed-rate-limiter
+
+  - id: qz-system-design-190
+    type: single
+    subtopic: "Rate limiting"
+    level: expert
+    tags: [redis, clock-skew, lua]
+    question: |
+      Rate limiter dùng token bucket lưu trên Redis, nhiều gateway cùng gọi. Mỗi gateway truyền **giờ của máy mình** vào script để tính số token nạp thêm. Vấn đề và cách sửa?
+    options:
+      - "Script chạy song song nên thời gian bị trộn; cần thêm khoá phân tán bao quanh mỗi script"
+      - "Redis không cho truyền số vào script; cần lưu thời gian thành chuỗi ngày giờ đã định dạng"
+      - "Đồng hồ các gateway lệch nhau làm nạp token sai; lấy thời gian từ một nguồn chung là Redis"
+      - "Giờ máy tăng quá nhanh; cần làm tròn thời gian xuống đơn vị giờ để bucket ổn định"
+    answer: [C]
+    explanation: |
+      Nạp token = khoảng thời gian trôi qua × tốc độ. Nếu mốc trước do máy A ghi còn mốc sau từ máy B **lệch giờ**, khoảng này có thể âm hoặc quá lớn, cấp thừa hay thiếu token. Dùng `TIME` của Redis cho một **đồng hồ duy nhất** (vẫn nên chặn khoảng âm, ví dụ sau failover). Script Lua trong Redis vốn chạy tuần tự, nguyên tử trên một node, không cần khoá thêm.
+    article: art-distributed-rate-limiter
+
+  - id: qz-system-design-191
+    type: multiple
+    subtopic: "Rate limiting"
+    level: expert
+    tags: [token-leasing, local-limit, trade-off]
+    question: |
+      Để giảm tải cho Redis, mỗi gateway **xin trước một lô token** (token leasing) rồi tự cấp trong bộ nhớ. Phát biểu nào đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Token đã chia cho một gateway ít tải có thể nằm không trong khi gateway khác bị từ chối"
+      - "Lô càng lớn thì hạn mức toàn cục càng khó được chia đúng theo nhu cầu tức thời"
+      - "Số lượt gọi Redis giảm vì nhiều request được quyết định ngay tại gateway"
+      - "Leasing giữ nguyên độ chính xác như hỏi Redis ở từng request, với bất kỳ cỡ lô nào"
+    answer: [A, B, C]
+    explanation: |
+      Leasing đổi **độ chính xác lấy hiệu năng**: ít vòng mạng và ít áp lực lên khoá nóng, nhưng token bị **phân mảnh** giữa các gateway, có thể bị bỏ phí khi instance chết hoặc hết hạn, và tuỳ cách thiết kế hết hạn mà lượng cấp trong một cửa sổ có thể lệch. Lô nhỏ gần chính xác hơn nhưng gọi Redis nhiều hơn.
+    article: art-distributed-rate-limiter
+
+  - id: qz-system-design-192
+    type: single
+    subtopic: "Flash sale"
+    level: expert
+    tags: [reconciliation, redis, source-of-truth]
+    question: |
+      Flash sale trừ suất trong **Redis** rồi mới tạo đơn trong database. Một số lần tạo đơn thất bại hoặc tiến trình chết sau khi đã trừ Redis. Thiết kế nào đúng nhất?
+    options:
+      - "Bọc lệnh Redis và lệnh database trong cùng một `@Transactional` để cả hai tự rollback"
+      - "Redis chạy đơn luồng, coi số suất của nó là đúng và lấy số đó ghi đè tồn kho trong database"
+      - "Bỏ qua phần lệch: suất trừ thừa ở Redis gây bán vượt chứ không làm hàng bị ế"
+      - "Database là chốt cuối chống bán vượt; suất bị trừ treo được hoàn idempotent và đối soát định kỳ"
+    answer: [D]
+    explanation: |
+      Hai kho **không có giao dịch chung**, nên sẽ có lúc lệch. Redis đóng vai cổng lọc nhanh; **cập nhật có điều kiện trong database** quyết định cuối cùng. Suất đã trừ mà không có đơn làm hàng **bị treo** (bán thiếu), cần cơ chế hoàn có chống lặp (nếu hoàn hai lần lại cho qua quá nhiều) và job đối soát. `@Transactional` của database không rollback được lệnh Redis đã thực thi.
+    article: art-system-design-flash-sale
+
+  - id: qz-system-design-193
+    type: single
+    subtopic: "Flash sale"
+    level: expert
+    tags: [autoscaling, capacity, preparation]
+    question: |
+      Đợt flash sale mở bán lúc 12:00, lưu lượng tăng **50 lần trong vài giây** rồi giảm sau vài phút. Vì sao chỉ dựa vào **autoscaling theo CPU** là rủi ro, và nên làm gì?
+    options:
+      - "Autoscaling không thêm được quá một instance mỗi đợt; nên tắt nó và chạy một máy thật lớn"
+      - "Autoscaling làm mất session và tồn kho; nên để trạng thái trong bộ nhớ của một instance"
+      - "Instance mới cần vài phút mới sẵn sàng nên đến muộn; nên tăng sẵn dung lượng, làm ấm và chặn bớt ở biên"
+      - "CPU không tăng khi request tăng; nên chuyển sang scale theo dung lượng đĩa còn trống của máy"
+    answer: [C]
+    explanation: |
+      Chuỗi **đo metric, ra quyết định, cấp máy, kéo image, khởi động, warm-up** thường mất cỡ phút, dài hơn cả đỉnh tải. Sự kiện **biết trước** nên được scale theo lịch, nạp sẵn cache và connection, kiểm tra quota, và dùng hàng chờ hoặc rate limit để lượng vào lõi nằm trong sức chịu. Hạ tầng phía sau như database cũng phải được định cỡ trước.
+    article: art-system-design-flash-sale
+
+  - id: qz-system-design-194
+    type: single
+    subtopic: "Sổ cái thanh toán"
+    level: expert
+    tags: [double-entry, immutability, reversal]
+    question: |
+      Trong sổ cái **bút toán kép**, phát hiện một giao dịch đã ghi **sai số tiền**. Cách sửa đúng?
+    options:
+      - "Sửa số dư đã cache của tài khoản cho khớp, còn bút toán để nguyên"
+      - "Xoá cả hai dòng của bút toán sai rồi chèn lại với cùng thời gian cũ"
+      - "Ghi bút toán đảo ngược rồi ghi bút toán đúng"
+      - "`UPDATE` số tiền của bản ghi sai để lịch sử mang con số đúng"
+    answer: [C]
+    explanation: |
+      Sổ cái là **chỉ ghi thêm**: sửa sai bằng bút toán mới để ai cũng thấy đã sai gì và sửa khi nào, và mỗi bút toán vẫn có **tổng bằng 0**. Sửa hay xoá bản ghi phá khả năng kiểm toán và làm các báo cáo đã chốt không còn tái lập được. Chỉ chỉnh số dư cache khiến nó lệch khỏi tổng các bút toán, đúng loại sai mà đối soát phải bắt.
+    article: art-system-design-payment-ledger
+
+  - id: qz-system-design-195
+    type: single
+    subtopic: "Sổ cái thanh toán"
+    level: expert
+    tags: [psp, timeout, unknown-state]
+    question: |
+      Gọi cổng thanh toán (PSP) để thu tiền thì **timeout**. Hệ thống nên chuyển giao dịch sang trạng thái và xử lý thế nào?
+    options:
+      - "Đánh dấu thất bại rồi tạo ngay một lần thu mới với khoá giao dịch khác, để khách không phải chờ lâu"
+      - "Đánh dấu thành công, do phần lớn lời gọi bị timeout thực ra đã được PSP xử lý xong, rồi giao hàng"
+      - "Đánh dấu chưa rõ kết quả, rồi xác định bằng truy vấn trạng thái, webhook hoặc đối soát"
+      - "Xoá bản ghi giao dịch để khách đặt lại từ đầu như chưa có gì xảy ra"
+    answer: [C]
+    explanation: |
+      Timeout không cho biết tiền **đã bị trừ hay chưa**. Cần trạng thái **UNKNOWN/PENDING** và chỉ kết luận khi có bằng chứng. Coi là thất bại rồi thu lại bằng khoá mới dễ **trừ tiền hai lần** (nếu thử lại, phải dùng đúng idempotency key cũ khi PSP hỗ trợ). Coi là thành công thì có thể giao hàng không thu được tiền, còn xoá bản ghi làm mất đầu mối đối soát.
+    article: art-system-design-payment-ledger
+
+  - id: qz-system-design-196
+    type: multiple
+    subtopic: "Sổ cái thanh toán"
+    level: expert
+    tags: [hot-account, contention, sub-accounts]
+    question: |
+      Tài khoản **thu phí của sàn** nhận hàng nghìn bút toán mỗi giây (chỉ nhận tiền vào, không cần chặn chi vượt) và dòng số dư của nó thành điểm nghẽn. Cách nào giảm tranh chấp hợp lý? (Chọn tất cả đáp án đúng)
+    options:
+      - "Hạ isolation level rồi cộng số dư bằng cách đọc lên ứng dụng và ghi đè lại"
+      - "Chia thành nhiều tài khoản con, số dư tổng được cộng từ các tài khoản này"
+      - "Không cập nhật số dư cache trong từng giao dịch, mà tính hoặc gộp định kỳ từ các bút toán"
+      - "Bỏ vế ghi vào tài khoản này trong bút toán để giao dịch không còn phải chạm tới nó"
+    answer: [B, C]
+    explanation: |
+      Nghẽn đến từ việc mọi giao dịch **cùng cập nhật một dòng**. Vì tài khoản này không cần kiểm tra số dư lúc ghi, có thể **chia nhỏ** hoặc **không giữ số dư đồng bộ** (chỉ chèn posting rồi tổng hợp). Bỏ một vế phá bất biến **tổng bằng 0**. Đọc rồi ghi đè ở mức cô lập thấp gây **lost update**, tức sai tiền.
+    article: art-system-design-payment-ledger
+
+  - id: qz-system-design-197
+    type: multiple
+    subtopic: "Sổ cái thanh toán"
+    level: expert
+    tags: [reconciliation, invariant, audit]
+    question: |
+      Việc nào giúp **phát hiện sai lệch tiền** trong hệ thanh toán dù code đã có transaction và idempotency? (Chọn tất cả đáp án đúng)
+    options:
+      - "So số dư đã cache với tổng các posting của từng tài khoản"
+      - "Đối chiếu định kỳ giao dịch của mình với báo cáo của PSP và sao kê ngân hàng"
+      - "Tin rằng đã dùng transaction ACID thì sổ sách không thể lệch với hệ thống bên ngoài"
+      - "Giám sát bất biến tổng các posting của mỗi bút toán bằng 0"
+    answer: [A, B, D]
+    explanation: |
+      Transaction chỉ bảo vệ dữ liệu **trong database của mình**. Webhook mất, PSP hoàn tiền thủ công, bug tính phí hay thao tác vận hành vẫn gây lệch. **Đối soát với bên ngoài** bắt chênh lệch giữa hai nguồn; kiểm tra **tổng bằng 0** và **cache khớp tổng posting** bắt lỗi nội bộ. Lệch phải thành cảnh báo kèm quy trình xử lý.
+    article: art-system-design-payment-ledger
+
+  - id: qz-system-design-198
+    type: single
+    subtopic: "Gọi xe"
+    level: expert
+    tags: [geohash, spatial-index, neighbors]
+    question: |
+      Tìm tài xế quanh khách bằng **geohash** (ô đã chọn đủ lớn so với bán kính tìm). Chỉ truy vấn **ô chứa khách** thì sai ở đâu, và sửa thế nào?
+    options:
+      - "Hai điểm gần nhau không có chung ký tự geohash nào; cần đổi sang so theo số điện thoại"
+      - "Geohash không so được tiền tố; cần quét danh sách tài xế cả thành phố cho mỗi lượt tìm"
+      - "Một ô geohash chứa được một tài xế; cần tăng độ dài mã để mỗi người một ô riêng"
+      - "Tài xế ở sát bên kia ranh giới ô bị bỏ sót; truy vấn cả 8 ô lân cận rồi lọc theo khoảng cách"
+    answer: [D]
+    explanation: |
+      Hai điểm rất gần nhau có thể nằm ở **hai ô khác nhau**, khi đó tiền tố của chúng có thể khác. Truy vấn ô hiện tại cùng **8 ô xung quanh** (9 ô) rồi tính khoảng cách thật để loại ứng viên xa. Điều kiện là kích thước ô không nhỏ hơn bán kính tìm, nếu không phải mở rộng thêm vòng ô. Xếp hạng cuối nên theo thời gian đến theo đường đi.
+    article: art-system-design-ride-hailing
+
+  - id: qz-system-design-199
+    type: single
+    subtopic: "Gọi xe"
+    level: expert
+    tags: [location-service, write-load, soft-state]
+    question: |
+      **1 triệu tài xế** đang hoạt động, mỗi người gửi vị trí **4 giây một lần**. Nhận định nào hợp lý?
+    options:
+      - "Khoảng 25.000 lượt ghi/giây; một bảng quan hệ có index B-Tree trên hai cột là đủ nhẹ"
+      - "Khoảng 250.000 lượt ghi/giây; vị trí hiện tại cần sổ cái bút toán kép để không mất bản nào"
+      - "Khoảng 4 triệu lượt ghi/giây; mỗi vị trí phải được commit đồng bộ vào database quan hệ"
+      - "Khoảng 250.000 lượt ghi/giây; vị trí mới nhất nên giữ trong bộ nhớ vì mất thì sớm được gửi lại"
+    answer: [D]
+    explanation: |
+      1.000.000 / 4 = **250.000 lượt/giây**. Vị trí hiện tại là **trạng thái mềm**: bị ghi đè liên tục, dung lượng nhỏ (mỗi tài xế một bản), mất cũng tự đầy lại sau vài giây, nên giữ trong bộ nhớ và chia shard theo khu vực. Lịch sử hành trình nếu cần thì đi đường ghi bất đồng bộ riêng. Dữ liệu **chuyến đi và tiền** mới cần độ bền và nhất quán mạnh.
+    article: art-system-design-ride-hailing
+
+  - id: qz-system-design-200
+    type: multiple
+    subtopic: "Gọi xe"
+    level: expert
+    tags: [matching, compare-and-set, invariant]
+    question: |
+      Nhiều bộ ghép chạy song song và phải giữ bất biến **một tài xế không nhận hai chuyến cùng lúc**. Biện pháp nào góp phần bảo đảm điều đó? (Chọn tất cả đáp án đúng)
+    options:
+      - "Gán chuyến bằng cập nhật có điều kiện trong database, chỉ thành công khi tài xế còn rảnh"
+      - "Cho mỗi bộ ghép giữ danh sách tài xế bận trong bộ nhớ riêng và đồng bộ mỗi phút một lần"
+      - "Giữ quyền mời tài xế bằng thao tác so sánh-và-đặt có thời hạn trước khi gửi lời mời"
+      - "Đọc trạng thái rảnh từ cache vị trí rồi ghi chuyến mới mà không kiểm tra lại lúc ghi"
+    answer: [A, C]
+    explanation: |
+      **CAS có hạn** (ví dụ `SET NX` kèm TTL) tránh hai bộ ghép cùng mời một người và tự nhả khi hết hạn. Nhưng khoá có hạn không đủ làm bảo đảm cuối: **cập nhật có điều kiện** (hoặc ràng buộc unique cho chuyến đang hoạt động) tại nguồn sự thật mới giữ được bất biến. Kiểm tra trên cache rồi ghi, hay danh sách cục bộ đồng bộ chậm, đều có kẽ hở cho hai bên cùng thắng.
+    article: art-system-design-ride-hailing

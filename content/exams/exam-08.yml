@@ -441,10 +441,10 @@ questions:
     source_quiz: qz-aws-07
     question: "Ứng dụng Java chạy trên ECS Fargate dùng AWS SDK v2 lấy credential như thế nào mà không cần access key trong code?"
     options:
-      - "SDK dùng chuỗi nhà cung cấp credential mặc định, tự lấy credential tạm thời của IAM task role gắn với task"
+      - "Phải đặt access key vào `application.yml`"
       - "Phải nhập mật khẩu root"
       - "Phải đặt access key vào biến môi trường của repo công khai"
-      - "Phải đặt access key vào `application.yml`"
+      - "SDK dùng chuỗi nhà cung cấp credential mặc định, tự lấy credential tạm thời của IAM task role gắn với task"
     answer: [D]
     explanation: "`DefaultCredentialsProvider` thử lần lượt: biến môi trường, system properties, profile, web identity (EKS), thông tin container (ECS task role), và instance profile (EC2). Trên ECS chỉ cần gắn **task role** có policy cần thiết; code chỉ `S3Client.create()` mà không chứa bí mật nào."
   - id: ex08-35

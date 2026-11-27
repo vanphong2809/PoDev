@@ -9,9 +9,9 @@ quizzes:
     question: |
       DevOps là gì?
     options:
-      - "Văn hoá và tập thực hành giúp đội phát triển và vận hành cùng chịu trách nhiệm đưa thay đổi lên production nhanh và an toàn (CI, CD, hạ tầng bằng code, observability, học từ sự cố)"
-      - "Một chức danh dành riêng cho nhóm vận hành"
-      - "Một công cụ duy nhất cài vào server"
+      - "Văn hoá và thực hành để dev và ops cùng giao thay đổi an toàn"
+      - "Một chức danh dành riêng cho nhóm vận hành lo việc triển khai thay cho lập trình viên"
+      - "Một công cụ cài vào server để tự động hoá toàn bộ việc build, test và triển khai"
       - "Một ngôn ngữ lập trình"
     answer: [A]
     explanation: |
@@ -45,8 +45,8 @@ quizzes:
     options:
       - "Continuous delivery không cần test tự động"
       - "Hai khái niệm giống hệt nhau"
-      - "Continuous deployment cần người bấm nút còn delivery thì tự động"
-      - "Continuous delivery: mọi thay đổi qua CI đều sẵn sàng deploy, bước lên production do người quyết định; continuous deployment: bước đó cũng tự động"
+      - "Continuous deployment cần người bấm nút lên production, còn delivery thì tự động hoàn toàn"
+      - "Delivery để người quyết bước lên production, deployment tự động"
     answer: [D]
     explanation: |
       Cả hai đều có pipeline tự động tới staging. Delivery giữ một cổng thủ công (thời điểm phát hành là quyết định kinh doanh); deployment bỏ cổng đó và đòi hỏi test, canary, rollback tự động rất tốt. Nhiều tổ chức dùng delivery cho service quan trọng và deployment cho service ít rủi ro.
@@ -60,9 +60,9 @@ quizzes:
     question: |
       Theo 12-factor app, cấu hình khác nhau giữa các môi trường (URL database, mật khẩu) nên lưu ở đâu?
     options:
-      - "Trong code hoặc trong image"
-      - "Trong môi trường chạy (biến môi trường hoặc file gắn vào), tách khỏi code để cùng một image chạy ở mọi môi trường"
-      - "Trong file `.java` mỗi môi trường một bản"
+      - "Trong code hoặc đóng sẵn vào image để cấu hình đi cùng đúng phiên bản"
+      - "Trong môi trường chạy, tách khỏi code và image"
+      - "Trong file `.java` riêng của từng môi trường rồi build mỗi nơi một artifact"
       - "Trong tên của container"
     answer: [B]
     explanation: |
@@ -77,10 +77,10 @@ quizzes:
     question: |
       Container khác máy ảo ở điểm cốt lõi nào?
     options:
-      - "Container là tiến trình dùng chung kernel của host, được cô lập bằng namespace và giới hạn tài nguyên bằng cgroup; máy ảo có kernel riêng trên phần cứng ảo hoá"
-      - "Container có kernel riêng mỗi cái"
-      - "Container luôn chậm hơn máy ảo"
-      - "Container cần hypervisor để chạy"
+      - "Container dùng chung kernel host, VM có kernel riêng"
+      - "Mỗi container chạy một kernel riêng, còn VM dùng chung kernel host"
+      - "Container chậm hơn VM do phải đi qua thêm một lớp hệ điều hành khách"
+      - "Container cần hypervisor để chạy, còn VM chạy thẳng trên kernel host"
     answer: [A]
     explanation: |
       Namespace quyết định tiến trình **thấy gì** (PID, mạng, filesystem riêng), cgroup quyết định **dùng được bao nhiêu** (CPU, bộ nhớ). Vì dùng chung kernel nên container nhẹ và khởi động trong giây, nhưng cô lập yếu hơn VM; code không tin cậy cần sandbox mạnh hơn (gVisor, Kata, VM).
@@ -96,7 +96,7 @@ quizzes:
     options:
       - "Đặt mã nguồn (hay đổi) lên đầu, cài phụ thuộc ở cuối"
       - "Thứ tự không ảnh hưởng gì"
-      - "Đặt lệnh ít thay đổi (cài phụ thuộc) lên trước, mã nguồn hay đổi ở sau"
+      - "Đặt lệnh ít đổi như cài phụ thuộc lên trước, mã nguồn ở sau"
       - "Mỗi lệnh phải tách thành một file riêng"
     answer: [C]
     explanation: |
@@ -128,10 +128,10 @@ quizzes:
     question: |
       Tín hiệu nào sau đây không thể bị tiến trình bắt hoặc bỏ qua?
     options:
-      - "SIGKILL"
+      - "SIGTERM"
       - "SIGINT"
       - "SIGHUP"
-      - "SIGTERM"
+      - "SIGKILL"
     answer: [D]
     explanation: |
       SIGTERM là yêu cầu dừng lịch sự: tiến trình bắt được để dọn dẹp (đóng kết nối, làm nốt việc). SIGKILL kết thúc ngay và không thể bắt. Docker và Kubernetes gửi SIGTERM, chờ hết thời gian chờ rồi mới gửi SIGKILL (exit code 137).
@@ -146,9 +146,9 @@ quizzes:
       Vì sao ứng dụng Java trong container không dừng sạch khi Dockerfile dùng `ENTRYPOINT java -jar app.jar` (shell form)?
     options:
       - "Vì Java không xử lý được tín hiệu"
-      - "Shell trở thành PID 1 và không chuyển tiếp SIGTERM cho JVM; dùng exec form `[\"java\", \"-jar\", ...]` để JVM là PID 1"
+      - "Shell là PID 1 và không chuyển SIGTERM cho JVM"
       - "Vì Docker không hỗ trợ Java"
-      - "Vì container luôn bị lỗi bộ nhớ"
+      - "Vì container bị lỗi bộ nhớ do shell và JVM cùng tranh nhau một giới hạn cgroup"
     answer: [B]
     explanation: |
       Shell form chạy qua `/bin/sh -c`, shell là PID 1 và JVM là tiến trình con. SIGTERM tới shell không được chuyển cho JVM nên shutdown hook không chạy, và container bị SIGKILL sau grace period. Exec form (hoặc `exec java ...` trong script, hoặc `tini`) khiến JVM nhận trực tiếp tín hiệu.
@@ -162,10 +162,10 @@ quizzes:
     question: |
       Lỗi "connection refused" khi kết nối tới một dịch vụ cho biết điều gì?
     options:
-      - "Đã tới được máy đích nhưng không có tiến trình nào lắng nghe cổng đó (hoặc nó lắng nghe sai địa chỉ)"
-      - "Gói tin bị mất giữa đường do firewall"
-      - "DNS không phân giải được tên"
-      - "Chứng chỉ TLS hết hạn"
+      - "Đã tới được máy đích nhưng cổng đó không có ai lắng nghe"
+      - "Gói tin bị firewall âm thầm bỏ đi giữa đường truyền"
+      - "DNS không phân giải được tên của máy đích ra địa chỉ"
+      - "Chứng chỉ TLS của máy đích đã hết hạn"
     answer: [A]
     explanation: |
       `refused` trả về ngay vì máy đích chủ động từ chối. Mất gói do firewall hoặc security group thường biểu hiện là **timeout** (không có phản hồi). Lỗi phân giải tên là `UnknownHost`, lỗi chứng chỉ xuất hiện ở bước TLS sau khi TCP đã thông.
@@ -179,10 +179,10 @@ quizzes:
     question: |
       Ứng dụng báo "too many open files". Bước xử lý đầu tiên hợp lý nhất?
     options:
-      - "Kiểm tra descriptor đang mở (`ls /proc/<pid>/fd`, `lsof`, `ss`) để tìm rò rỉ kết nối hoặc file không đóng, rồi mới điều chỉnh giới hạn nếu tải thật cần"
-      - "Khởi động lại máy"
-      - "Nâng `ulimit` lên thật lớn rồi coi như xong"
-      - "Xoá toàn bộ file log"
+      - "Nâng `ulimit` lên thật lớn rồi coi như đã xử lý xong"
+      - "Khởi động lại máy để giải phóng các descriptor"
+      - "Kiểm tra descriptor đang mở để tìm chỗ rò rỉ"
+      - "Xoá toàn bộ file log để trả lại descriptor cho hệ thống"
     answer: [C]
     explanation: |
       Mỗi socket và file mở là một file descriptor. Nhiều `CLOSE_WAIT` trong `ss` cho thấy ứng dụng không đóng kết nối mà phía kia đã đóng (rò rỉ trong code). Nâng giới hạn chỉ che giấu rò rỉ. Theo dõi metric descriptor đang mở so với tối đa để cảnh báo sớm.
@@ -213,7 +213,7 @@ quizzes:
     question: |
       Phát biểu nào sau đây về CI/CD là đúng? (Chọn tất cả đáp án đúng)
     options:
-      - "Continuous deployment không cần test tự động"
+      - "Continuous deployment bỏ được bước test tự động, do mỗi thay đổi đã được review kỹ trước khi merge"
       - "CI nghĩa là tích hợp thay đổi nhỏ thường xuyên vào nhánh chính, mỗi thay đổi được build và test tự động"
       - "Nhánh tính năng sống nhiều tuần rất phù hợp với CI"
       - "Build một lần và promote cùng artifact qua các môi trường là thực hành tốt"
@@ -231,7 +231,7 @@ quizzes:
       Phát biểu nào sau đây về thực hành DevOps là đúng? (Chọn tất cả đáp án đúng)
     options:
       - "Postmortem không đổ lỗi giúp tìm cách cải tiến hệ thống thay vì tìm người phải chịu trách nhiệm"
-      - "Chỉ số DORA dùng để xếp hạng hiệu suất từng cá nhân"
+      - "Chỉ số DORA nên dùng để xếp hạng hiệu suất từng cá nhân, do mỗi chỉ số gắn được với người tạo ra commit"
       - "DevOps chỉ có nghĩa là đổi tên đội vận hành"
       - "Hạ tầng bằng code giúp tái tạo môi trường và review thay đổi như review code"
     answer: [A, D]
@@ -248,10 +248,10 @@ quizzes:
     question: |
       Lợi ích chính của multi-stage build cho ứng dụng Spring Boot là gì?
     options:
-      - "Tự động mã hoá image"
-      - "Tăng số lượng layer"
-      - "Cho phép chạy container không cần kernel"
-      - "Giai đoạn build dùng JDK và Maven, giai đoạn chạy chỉ chứa JRE và artifact, nên image nhỏ hơn và ít bề mặt tấn công"
+      - "Image được mã hoá tự động ở giai đoạn cuối cùng của quá trình build"
+      - "Image có thêm nhiều layer nên việc kéo về máy chủ chạy nhanh hơn"
+      - "Container chạy được mà không cần dùng tới kernel của máy host"
+      - "Image cuối chứa JRE và artifact, bỏ công cụ build"
     answer: [D]
     explanation: |
       Công cụ build (Maven, JDK, mã nguồn, cache) không cần ở runtime. Multi-stage `COPY --from=build` chỉ mang artifact cần thiết sang image cuối, giảm kích thước (kéo nhanh hơn) và giảm số gói có thể có lỗ hổng. Kết hợp base JRE hoặc distroless, user không root, ghim phiên bản.
@@ -265,8 +265,8 @@ quizzes:
     question: |
       Layered jar của Spring Boot giúp ích gì khi đóng gói image?
     options:
-      - "Làm jar nhỏ đi hàng trăm lần"
-      - "Tách jar thành các layer (phụ thuộc, loader, application...) để thay đổi code chỉ phải build và đẩy layer nhỏ chứa code, còn layer phụ thuộc được cache"
+      - "File jar nhỏ đi hàng trăm lần do các thư viện phụ thuộc được loại khỏi image lúc đóng gói"
+      - "Đổi code chỉ phải đẩy layer nhỏ, layer phụ thuộc được cache"
       - "Thay thế hoàn toàn Dockerfile"
       - "Giúp JVM nhanh gấp đôi"
     answer: [B]
@@ -282,9 +282,9 @@ quizzes:
     question: |
       Pod Java bị `OOMKilled` dù heap chỉ dùng khoảng 60% mức tối đa. Nguyên nhân thường gặp?
     options:
-      - "Tổng bộ nhớ của tiến trình (heap cộng metaspace, thread stack, direct buffer, code cache) vượt limit của container; kernel giết tiến trình (exit 137) mà không có `OutOfMemoryError`"
-      - "JVM ném `OutOfMemoryError` rồi thoát"
-      - "Heap luôn đầy"
+      - "Heap cộng phần ngoài heap vượt giới hạn của container"
+      - "JVM ném `OutOfMemoryError` và Kubernetes đổi lỗi đó thành `OOMKilled` khi ghi sự kiện"
+      - "Heap bị phân mảnh nên kernel tính 60% dung lượng đó thành toàn bộ giới hạn bộ nhớ"
       - "Kubernetes lỗi"
     answer: [A]
     explanation: |
@@ -299,10 +299,10 @@ quizzes:
     question: |
       Vì sao nên đặt heap bằng `-XX:MaxRAMPercentage` (thường 60 đến 75) thay vì `-Xmx` cố định trong image?
     options:
-      - "Vì phần trăm làm JVM chạy nhanh hơn"
+      - "Cấu hình theo phần trăm giúp GC chạy nhanh hơn do JVM biết trước lúc nào heap sẽ đầy"
       - "Vì `-Xmx` bị cấm"
-      - "`MaxRAMPercentage` tính heap theo giới hạn bộ nhớ của container nên cùng một image chạy với limit khác nhau vẫn hợp lý, và chừa chỗ cho bộ nhớ ngoài heap"
-      - "Vì heap không được vượt 1 GB"
+      - "Heap tính theo limit của container, vẫn chừa chỗ ngoài heap"
+      - "JVM trong container bỏ qua `-Xmx`, nên đặt theo phần trăm là cách giới hạn heap còn lại"
     answer: [C]
     explanation: |
       JVM hiện đại nhận giới hạn cgroup. Mặc định `MaxRAMPercentage` là 25% (thường quá nhỏ); đặt 60 đến 75% theo đo đạc để vẫn còn khoảng trống cho metaspace, luồng, direct buffer. `-Xmx` cứng gắn image với một kích thước limit và dễ vượt limit khi đổi cấu hình.
@@ -316,10 +316,10 @@ quizzes:
     question: |
       Vòng reconcile trong Kubernetes là gì?
     options:
-      - "Một loại Service"
-      - "Một lệnh chạy một lần lúc cài đặt"
-      - "Một công cụ sao lưu"
-      - "Mỗi controller liên tục so sánh trạng thái mong muốn (spec) với trạng thái thực tế và hành động để thu hẹp khoảng cách, nhờ đó hệ thống tự phục hồi"
+      - "Service chia request lần lượt giữa các Pod cùng nhãn"
+      - "Lệnh chạy một lần lúc cài đặt để tạo tài nguyên"
+      - "Công cụ sao lưu etcd định kỳ để khôi phục cluster"
+      - "So sánh trạng thái mong muốn với thực tế rồi thu hẹp"
     answer: [D]
     explanation: |
       Bạn khai báo "cần 3 replica"; ReplicaSet controller thấy chỉ có 2 thì tạo thêm, thấy 4 thì xoá bớt. Pod chết hay node mất thì controller tạo lại. Mọi thành phần chỉ nói chuyện qua API server bằng cơ chế watch, và hành động phải idempotent.
@@ -334,7 +334,7 @@ quizzes:
       Service của Kubernetes chọn Pod nhận traffic bằng cách nào?
     options:
       - "Theo tên file YAML"
-      - "Theo label selector; chỉ các Pod khớp và đang Ready mới có trong EndpointSlice, kube-proxy chuyển traffic từ IP của Service tới một trong số đó"
+      - "Theo label selector, tới các Pod khớp và đang Ready"
       - "Ngẫu nhiên trên mọi Pod của cluster, kể cả Pod chưa sẵn sàng"
       - "Theo thứ tự bảng chữ cái của Pod"
     answer: [B]
@@ -367,9 +367,9 @@ quizzes:
     question: |
       Liveness probe gọi `/actuator/health` có kiểm tra database. Khi database chậm điều gì có thể xảy ra?
     options:
-      - "Liveness của mọi Pod lỗi cùng lúc nên kubelet restart tất cả, Pod khởi động lại càng dội kết nối vào database: sập dây chuyền; nên dùng `/actuator/health/liveness` chỉ kiểm tra nội tại"
-      - "Chỉ một Pod bị restart"
-      - "Không có gì xảy ra"
+      - "Các Pod bị restart đồng loạt, làm database càng quá tải"
+      - "Một Pod bị restart, Kubernetes giữ các Pod còn lại chạy tới khi Pod đó khoẻ trở lại"
+      - "Kubernetes rút Pod khỏi Service nhưng giữ nguyên tiến trình cho tới khi database hồi phục"
       - "Database tự nhanh hơn"
     answer: [A]
     explanation: |
@@ -384,10 +384,10 @@ quizzes:
     question: |
       Scheduler của Kubernetes dựa vào đâu để xếp Pod lên node?
     options:
-      - "Tổng requests của các Pod đã có trên node so với allocatable, không dựa vào mức dùng thực tế"
-      - "Tên của Pod"
-      - "Mức dùng CPU thật hiện tại của node"
-      - "Số lượng log"
+      - "Mức dùng CPU và bộ nhớ thật của node ngay lúc đó"
+      - "Tên của Pod, băm ra để chọn một node trong cluster"
+      - "Tổng requests trên node so với allocatable"
+      - "Số lượng log mà các Pod trên node đang ghi ra"
     answer: [C]
     explanation: |
       Node có tổng requests bằng allocatable là "đầy" dù CPU thật chỉ 20%. Pod không đặt requests được coi như cần 0 nên bị dồn quá nhiều lên một node (BestEffort). Requests CPU còn quyết định tỉ lệ chia CPU khi tranh chấp. Vì vậy requests phải theo đo đạc, không cảm tính.
@@ -401,10 +401,10 @@ quizzes:
     question: |
       Service Java đặt `limits.cpu: 500m` có p99 tăng vọt lúc cao điểm dù CPU trung bình chỉ 40%. Nguyên nhân?
     options:
-      - "Kubernetes tự giảm số replica"
+      - "Kubernetes giảm số replica khi thấy CPU trung bình thấp, dồn tải vào Pod còn lại"
       - "Mạng bị lỗi"
-      - "Database hỏng"
-      - "Quota CFS tính trên tổng các luồng: JVM nhiều luồng tiêu hết quota sớm trong chu kỳ 100 ms rồi bị dừng (throttle), request bị treo; cần xem tỉ lệ chu kỳ bị throttle"
+      - "Limit 500m ép JVM chạy một luồng, các request phải xếp hàng chờ nhau ở tầng ứng dụng"
+      - "Nhiều luồng tiêu hết quota CFS sớm rồi bị throttle"
     answer: [D]
     explanation: |
       CPU trung bình che giấu việc bị throttle từng đợt. Metric: `container_cpu_cfs_throttled_periods_total / container_cpu_cfs_periods_total`. Nhiều đội không đặt CPU limit cho service nhạy độ trễ, chỉ đặt requests theo p95 và theo dõi throttling nếu có limit.
@@ -436,9 +436,9 @@ quizzes:
       GitOps với Argo CD khác việc để CI chạy `kubectl apply` thế nào?
     options:
       - "CI giữ kubeconfig admin để đẩy vào cluster"
-      - "Trạng thái mong muốn nằm trong Git; Argo CD chạy trong cluster kéo về và đồng bộ, tự sửa drift; CI chỉ cần quyền ghi repo cấu hình chứ không cần quyền vào cluster"
+      - "Argo CD trong cluster kéo trạng thái từ Git và sửa drift"
       - "Argo CD không dùng Git"
-      - "Không có sự khác biệt nào"
+      - "Không khác gì, Argo CD gọi `kubectl apply` từ máy CI bằng kubeconfig admin giống như pipeline"
     answer: [B]
     explanation: |
       Mô hình pull: lịch sử deploy là lịch sử Git (ai, khi nào, ai duyệt), rollback là `git revert`, thay đổi tay bằng `kubectl edit` bị ghi đè (selfHeal). Quyền production gói gọn ở quyền merge vào nhánh cấu hình, thay vì credential cluster lưu trong CI.
@@ -452,9 +452,9 @@ quizzes:
     question: |
       Vì sao đổi tên một cột database trong cùng release với code gây lỗi khi rolling update?
     options:
-      - "Trong lúc rolling update, phiên bản cũ và mới chạy song song trên cùng database, nên migration phải tương thích với cả hai; đổi tên trong một bước làm Pod cũ lỗi vì cột cũ đã mất"
-      - "Vì database không hỗ trợ đổi tên cột"
-      - "Vì rolling update xoá database"
+      - "Bản cũ và mới cùng chạy, bản cũ không còn thấy cột cũ"
+      - "Database không hỗ trợ đổi tên cột khi đang có kết nối mở, lệnh migration treo vô hạn"
+      - "Rolling update khởi tạo lại database theo schema mới nên dữ liệu ở cột cũ bị xoá mất"
       - "Vì Kubernetes chặn migration"
     answer: [A]
     explanation: |
@@ -486,9 +486,9 @@ quizzes:
     question: |
       Canary release khác rolling update ở điểm quan trọng nào?
     options:
-      - "Rolling update luôn tự rollback khi lỗi nghiệp vụ"
-      - "Canary chuyển 100% traffic ngay lập tức"
-      - "Canary đưa một phần nhỏ traffic (5%, 25%...) tới bản mới và phân tích số liệu (lỗi, độ trễ, chỉ số nghiệp vụ) để tăng dần hoặc tự rollback; rolling update chỉ kiểm tra Pod mới Ready"
+      - "Rolling update tự rollback khi phát hiện lỗi nghiệp vụ"
+      - "Canary chuyển toàn bộ traffic sang bản mới ngay lập tức"
+      - "Canary cho một phần traffic vào bản mới và phân tích số liệu"
       - "Hai kiểu giống nhau"
     answer: [C]
     explanation: |
@@ -522,9 +522,9 @@ quizzes:
       Vì sao deploy vẫn gây vài lỗi 502 dù đã có readiness probe, và cách sửa?
     options:
       - "Vì Kubernetes không hỗ trợ deploy"
-      - "Vì readiness probe làm deploy chậm"
+      - "Vì readiness probe chạy quá dày làm Pod mới nhận traffic muộn; sửa bằng cách tắt probe khi deploy"
       - "Vì Pod bị xoá trước khi khởi tạo"
-      - "Khi Pod bị dừng, việc gỡ endpoint (lan tới kube-proxy, ingress, load balancer) và SIGTERM chạy song song nên có lúc request vẫn tới Pod đã đóng cổng; thêm `preStop` sleep để trì hoãn SIGTERM cho kịp lan truyền"
+      - "Gỡ endpoint và SIGTERM chạy song song; thêm `preStop` sleep"
     answer: [D]
     explanation: |
       Hai nhánh chạy đồng thời và không có thứ tự: một bên báo "Pod này sắp đi" tới mọi nơi định tuyến (mất vài giây), bên kia gửi SIGTERM. `preStop: sleep 5–10` cho nhánh mạng lợi thế xuất phát. Cùng với graceful shutdown của Spring Boot và grace period đủ lớn.
@@ -538,10 +538,10 @@ quizzes:
     question: |
       `preStop` mất 10 giây và Spring Boot cần tối đa 30 giây để dừng êm. `terminationGracePeriodSeconds` nên đặt thế nào?
     options:
-      - "30 giây là đủ"
-      - "Lớn hơn tổng hai khoảng đó, ví dụ 45 giây, vì grace period là một đồng hồ chung gồm cả preStop"
-      - "10 giây"
-      - "0 giây"
+      - "30 giây là đủ, `preStop` được tính bằng đồng hồ riêng"
+      - "Lớn hơn tổng hai khoảng đó, ví dụ 45 giây"
+      - "10 giây, bằng đúng thời gian mà `preStop` cần chạy"
+      - "0 giây, để Spring Boot tự quản lý thời gian dừng"
     answer: [B]
     explanation: |
       Grace period tính từ lúc bắt đầu dừng, **bao gồm** thời gian `preStop`. Nếu đặt 30 giây thì sau preStop chỉ còn 20 giây cho ứng dụng, request dài bị SIGKILL cắt (exit 137). Công thức: grace period ≥ preStop + timeout shutdown + dự phòng. Request dài hơn ngân sách nên chuyển thành job bất đồng bộ.
@@ -555,10 +555,10 @@ quizzes:
     question: |
       PodDisruptionBudget (PDB) áp dụng cho trường hợp nào?
     options:
-      - "Gián đoạn tự nguyên qua Eviction API (drain node, autoscaler); không áp dụng cho rolling update của Deployment, xoá Pod trực tiếp hay node chết"
-      - "Mọi gián đoạn, kể cả node chết"
-      - "Chỉ áp dụng cho rolling update"
-      - "Chỉ áp dụng cho lỗi mạng"
+      - "Gián đoạn tự nguyện qua Eviction API như drain node"
+      - "Gián đoạn do nguyên nhân bất kỳ, kể cả node chết"
+      - "Rolling update và rollback của Deployment"
+      - "Sự cố mạng làm node mất liên lạc với control plane"
     answer: [A]
     explanation: |
       Drain gọi Eviction API; nếu việc đuổi Pod làm số Pod sẵn sàng thấp hơn ngân sách, API trả 429 và drain chờ Pod thay thế Ready. Nên dùng `maxUnavailable: 1` hoặc phần trăm, không chặn tuyệt đối (drain treo), kèm topology spread để mất một node không mất hết Pod.
@@ -589,10 +589,10 @@ quizzes:
     question: |
       Dùng KEDA scale consumer theo lag Kafka cho topic có 12 partition. Giới hạn quan trọng?
     options:
-      - "Số consumer hữu ích trong một group không vượt số partition (consumer thứ 13 ngồi không), nên đặt `maxReplicaCount` theo số partition và sức chịu của phía sau"
-      - "Mỗi consumer cần 12 partition"
-      - "Không có giới hạn"
-      - "Có thể scale lên 100 consumer để nhanh hơn"
+      - "Scale lên 100 consumer để mỗi partition được nhiều consumer cùng đọc"
+      - "Mỗi consumer cần giữ đủ 12 partition thì mới nhận được message"
+      - "KEDA tự thêm partition khi lag tăng, nên số replica không có trần"
+      - "Số consumer hữu ích không vượt quá số partition"
     answer: [D]
     explanation: |
       Mỗi partition chỉ thuộc một consumer trong group. Mỗi lần thêm bớt Pod còn là một lần rebalance nên cần cooperative assignor và `cooldownPeriod`. Nếu điểm nghẽn là database, thêm consumer làm tệ hơn; trần replica phải tính cả sức chịu của database.
@@ -623,9 +623,9 @@ quizzes:
     question: |
       State của Terraform dùng để làm gì và nên lưu thế nào?
     options:
-      - "Lưu mật khẩu người dùng ứng dụng"
-      - "Ánh xạ tài nguyên trong code với đối tượng thật; nên lưu ở backend từ xa có mã hoá, versioning và khoá để chỉ một tiến trình ghi tại một thời điểm"
-      - "Lưu trên máy cá nhân của từng kỹ sư"
+      - "Lưu mật khẩu người dùng của ứng dụng; đặt chung trong repo Git để pipeline đọc được"
+      - "Ánh xạ code với tài nguyên thật; lưu ở backend từ xa có khoá"
+      - "Ghi nhớ plan gần nhất; lưu trên máy của từng kỹ sư để hai người không ghi đè lên nhau"
       - "Chỉ để ghi log"
     answer: [B]
     explanation: |
@@ -640,10 +640,10 @@ quizzes:
     question: |
       Khi review `terraform plan`, dòng nào nguy hiểm nhất cần dừng lại kiểm tra?
     options:
-      - "Dòng thay thế (`-/+`, `forces replacement`) trên tài nguyên có dữ liệu như database, vì Terraform sẽ xoá rồi tạo lại; chặn bằng `prevent_destroy` và `deletion_protection`"
-      - "Dòng thêm một tag mới"
-      - "Dòng đổi mô tả"
-      - "Dòng comment"
+      - "Dòng thay thế (`-/+`) trên database hay tài nguyên có dữ liệu"
+      - "Dòng thêm một tag mới vào tài nguyên đang chạy ổn định"
+      - "Dòng đổi phần mô tả của một security group rule hiện có"
+      - "Dòng comment mới trong file cấu hình của module"
     answer: [A]
     explanation: |
       Đổi một thuộc tính tưởng vô hại (như `identifier` của database) có thể buộc thay thế. Lưu plan bằng `-out`, review và apply đúng plan đã duyệt; tóm tắt plan nên liệt kê riêng các dòng xoá và thay thế. Dùng `moved` khi đổi địa chỉ trong code để Terraform không coi là tài nguyên mới.
@@ -674,10 +674,10 @@ quizzes:
     question: |
       Cách tốt nhất để Pod gọi API của cloud (S3, SQS) mà không có khoá cố định?
     options:
-      - "Workload identity: ServiceAccount của Pod được ánh xạ tới role riêng, đổi token lấy credential ngắn hạn; đồng thời chặn Pod truy cập metadata endpoint của node"
-      - "Dùng quyền của node cho mọi Pod"
-      - "Lưu access key trong Secret"
-      - "Đặt access key trong image"
+      - "Lưu access key trong Secret rồi mount vào Pod dưới dạng file"
+      - "Cho mọi Pod dùng chung quyền của IAM role đang gắn vào node"
+      - "Workload identity: ServiceAccount ánh xạ tới role riêng"
+      - "Đóng access key vào image và giữ registry ở chế độ riêng tư"
     answer: [C]
     explanation: |
       Dùng quyền node nghĩa là mọi Pod trên node chung quyền rộng; Pod bị chiếm gọi metadata endpoint lấy được credential của node. Workload identity (IRSA, EKS Pod Identity, GKE Workload Identity) cấp role riêng cho từng ServiceAccount với trust policy giới hạn đúng namespace và tên ServiceAccount.
@@ -691,7 +691,7 @@ quizzes:
     question: |
       Phát biểu nào sau đây về bảo mật Kubernetes là đúng? (Chọn tất cả đáp án đúng)
     options:
-      - "Base64 trong Secret là mã hoá an toàn"
+      - "Base64 trong Secret là một dạng mã hoá an toàn, do giá trị lưu trong etcd không còn đọc được bằng mắt thường"
       - "Pod Security mức restricted yêu cầu chạy không root và cấm leo thang quyền"
       - "Quyền `create pods` trong namespace tương đương quyền rất rộng vì có thể chạy Pod với bất kỳ ServiceAccount nào"
       - "NetworkPolicy nên default-deny cả ingress lẫn egress và nhớ cho phép DNS"
@@ -708,10 +708,10 @@ quizzes:
     question: |
       SLO availability 99,9% trong cửa sổ 30 ngày tương ứng error budget khoảng bao nhiêu thời gian không đạt?
     options:
-      - "Khoảng 43 phút"
+      - "Khoảng 4 phút"
       - "Khoảng 7 giờ"
       - "Khoảng 3 giờ"
-      - "Khoảng 4 phút"
+      - "Khoảng 43 phút"
     answer: [D]
     explanation: |
       Error budget = 1 − SLO = 0,1% của 30 ngày ≈ 43 phút. Còn ngân sách thì deploy và thử nghiệm mạnh tay; hết ngân sách thì dồn sức cho độ tin cậy. Chính sách này phải được cả sản phẩm và kỹ thuật cùng ký để trở thành tiêu chí chung thay cho tranh cãi.
@@ -726,8 +726,8 @@ quizzes:
     question: |
       Burn rate 14,4 duy trì trong 1 giờ với SLO 30 ngày nghĩa là đã tiêu bao nhiêu error budget?
     options:
-      - "Khoảng 2%"
       - "Khoảng 0,2%"
+      - "Khoảng 2%"
       - "Khoảng 20%"
       - "Toàn bộ 100%"
     answer: [B]
@@ -760,8 +760,8 @@ quizzes:
     question: |
       `CrashLoopBackOff` là gì và điều tra nguyên nhân bằng đâu?
     options:
-      - "Trạng thái chờ giữa các lần container khởi động lại (thời gian chờ tăng dần); nguyên nhân nằm ở `lastState` của container (lý do, exit code) và `kubectl logs --previous`"
-      - "Một lỗi của ứng dụng cho biết cổng bị chiếm"
+      - "Chờ giữa các lần restart; xem `lastState` và log `--previous`"
+      - "Lỗi cho biết cổng của ứng dụng bị chiếm; điều tra bằng cách đổi `containerPort` rồi deploy lại"
       - "Một loại Service"
       - "Pod đang được nâng cấp"
     answer: [A]
@@ -777,10 +777,10 @@ quizzes:
     question: |
       Vì sao mặc định `ndots: 5` của Pod có thể gây chậm khi gọi một API bên ngoài như `api.partner.com`?
     options:
-      - "Vì `ndots` mã hoá tên miền"
-      - "Vì DNS không hỗ trợ tên miền ngoài"
-      - "Mỗi lần gọi bắt đầu bằng việc thử ghép với từng search domain của cluster trước, khiến một lần phân giải sinh khoảng 8 đến 10 truy vấn DNS (A và AAAA), và tranh chấp conntrack có thể làm mất gói gây timeout"
-      - "Vì Kubernetes chặn mọi tên miền ngoài"
+      - "`ndots` buộc DNS mã hoá tên miền ngoài trước khi gửi đi"
+      - "CoreDNS phải chuyển tên miền ngoài qua 5 server trung gian"
+      - "Tên bị thử ghép với các search domain trước, sinh nhiều truy vấn"
+      - "Kubernetes chặn tên miền ngoài cho tới khi hết thời gian chờ"
     answer: [C]
     explanation: |
       Tên có ít hơn 5 dấu chấm được coi là "tên tương đối" nên thử các search domain (`.svc.cluster.local`...) trước. Giảm bằng dấu chấm cuối tên miền, `dnsConfig` với `ndots` thấp cho service gọi ra ngoài, và NodeLocal DNSCache. Theo dõi độ trễ DNS và lỗi của CoreDNS.
@@ -795,7 +795,7 @@ quizzes:
       Phát biểu nào sau đây về điều tra sự cố Kubernetes là đúng? (Chọn tất cả đáp án đúng)
     options:
       - "Nên giữ lại một Pod lỗi để điều tra thay vì xoá ngay, ví dụ gỡ nhãn khỏi selector"
-      - "Tăng limit bộ nhớ luôn là bản sửa cuối cùng cho OOMKilled"
+      - "Tăng limit bộ nhớ là bản sửa cuối cùng cho `OOMKilled`, do container được cấp thêm chỗ thì lỗi không lặp lại"
       - "`kubectl debug` với ephemeral container giúp điều tra Pod dùng image distroless không có shell"
       - "Điều tra theo tầng: ứng dụng, container, Pod và node, cluster; luôn hỏi cái gì đã thay đổi"
     answer: [A, C, D]
@@ -812,8 +812,8 @@ quizzes:
       Mỗi lần deploy service có 20 Pod, pool 20 kết nối mỗi Pod, `maxSurge: 50%`, database có `max_connections` 500 (các service khác dùng 150): xuất hiện lỗi `too many connections`. Nguyên nhân?
     options:
       - "Database bị hỏng"
-      - "Số kết nối tối đa lúc deploy là (20 + 10) × 20 = 600, cộng 150 của service khác vượt 500; cần tính ngân sách kết nối gồm cả surge, giảm pool, dùng proxy kết nối"
-      - "Kubernetes giới hạn 100 kết nối"
+      - "Lúc surge cần tới 600 kết nối, cộng 150 thì vượt 500"
+      - "Kubernetes giới hạn 100 kết nối đi ra trên mỗi node nên Pod thứ 11 trở đi bị từ chối"
       - "Do mạng chậm"
     answer: [B]
     explanation: |

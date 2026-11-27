@@ -525,6 +525,7 @@ So với kế hoạch ban đầu (7 bài): tách IoC thành 1.1 + 1.2, thêm 3 b
 
 - `q-database-03` (N+1 trong JPA) và `q-design-pattern-03` (Spring AOP proxy, `@Transactional` không chạy) trùng một phần với q-spring-13 và bài 3.2. Đề xuất: giữ nguyên id (để không mất tiến độ học), khi tới lượt chủ đề Database và Design Pattern sẽ chỉnh hai câu đó tập trung vào góc nhìn riêng (SQL/index cho N+1; mẫu Proxy nói chung) và trỏ sang bài Spring.
 
+
 ### 16.4 Đợt mở rộng 2026-11-22: 10 bài, 20 câu
 
 Yêu cầu: 2 bài cơ bản, 3 trung cấp, 3 nâng cao, 2 chuyên gia, không trùng bài đang có (kể cả bài Spring nằm ở chủ đề khác: Spring Security, Spring Kafka, Spring Data Redis, Modulith, Observer/sự kiện Spring, Flyway, `@Version`, `@ConfigurationProperties`, starter nội bộ, `@Scheduled`/ShedLock). Hạn mức câu hỏi Spring tăng lên 50 = 12 / 16 / 14 / 8 (validator và SPEC đã cập nhật).

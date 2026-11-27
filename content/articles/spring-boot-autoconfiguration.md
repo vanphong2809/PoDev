@@ -6,46 +6,60 @@ summary: "Spring Boot quyết định tự tạo bean nào bằng cách nào, c�
 topic: spring
 subtopic: "Spring Boot"
 level: intermediate
-readTimeMin: 16
+readTimeMin: 20
 tags: [spring-boot, auto-configuration, conditional, starter, conditions-report]
-updatedAt: 2026-11-12
+updatedAt: 2026-11-27
 relatedQuestions: [q-spring-14, q-spring-15]
 relatedArticles: [spring-boot-basics, spring-aop-proxy, spring-application-context-internals, spring-cloud-microservices, spring-boot-3-migration]
 ---
 
-Thêm `spring-boot-starter-data-jpa` và một dòng `spring.datasource.url` là có ngay `DataSource`, connection pool, `EntityManagerFactory`, transaction manager. Không có phép màu nào: đó là vài trăm class cấu hình bình thường, mỗi class kèm điều kiện "chỉ áp dụng khi...". Hiểu cơ chế này giúp bạn biết vì sao một bean tự xuất hiện, vì sao bean của bạn thay thế được bean của Boot, và đọc được lỗi khởi động liên quan tới cấu hình tự động.
+Thêm `spring-boot-starter-data-jpa` và một dòng `spring.datasource.url` là có ngay `DataSource`, connection pool, `EntityManagerFactory`, transaction manager. Không có phép màu nào ở đây. Đó là vài trăm class cấu hình bình thường, mỗi class kèm một điều kiện "chỉ áp dụng khi...".
+
+Hiểu cơ chế này giúp bạn trả lời ba câu hỏi: vì sao một bean tự xuất hiện, vì sao bean của bạn thay thế được bean của Boot, và lỗi khởi động liên quan tới cấu hình tự động nghĩa là gì.
 
 ## 1. Tổng quan: auto-configuration là gì và tại sao cần
 
-Mục này trả lời: auto-configuration giải quyết vấn đề gì, và nó quyết định tạo bean dựa trên điều gì.
+Mục này trả lời hai câu hỏi: auto-configuration giải quyết vấn đề gì, và nó dựa vào đâu để quyết định tạo bean.
 
 ### 1.1 Vấn đề cần giải quyết
 
 Ba tình huống ở **ShopNow** khiến đội phải tìm hiểu auto-configuration:
 
-- Thêm thư viện Redis vào order service để dùng một tiện ích nhỏ. Lần khởi động sau, ứng dụng **cố kết nối Redis** và báo lỗi health check, dù không ai cấu hình Redis.
-- Đội muốn dùng `ObjectMapper` với định dạng ngày riêng. Họ tạo bean `ObjectMapper` của mình, và **một số cấu hình mặc định của Boot biến mất** (ví dụ module Java Time), khiến API trả ngày sai định dạng.
-- Đội nền tảng muốn mọi service tự có client gọi dịch vụ xác thực nội bộ chỉ bằng cách thêm một dependency, giống cách starter của Spring hoạt động.
+- **Thư viện kéo theo tính năng không mong muốn.** Đội thêm thư viện Redis vào order service chỉ để dùng một tiện ích nhỏ. Lần khởi động sau, ứng dụng **cố kết nối tới Redis** và health check báo lỗi, dù không ai cấu hình Redis.
+- **Thay một bean làm mất cấu hình mặc định.** Đội muốn `ObjectMapper` dùng định dạng ngày riêng, nên tự tạo bean `ObjectMapper`. Kết quả là **một số cấu hình mặc định của Boot biến mất** (ví dụ module Java Time), và API trả ngày sai định dạng.
+- **Muốn chuẩn hoá giữa các service.** Đội nền tảng muốn mọi service tự có client gọi dịch vụ xác thực nội bộ, chỉ bằng cách thêm một dependency. Tức là làm giống cách các starter của Spring hoạt động.
 
 ### 1.2 Auto-configuration là gì
 
-**Auto-configuration** là cơ chế Spring Boot tự đăng ký các class cấu hình (`@Configuration`) **có điều kiện**: mỗi class chỉ được áp dụng khi các điều kiện của nó thoả, ví dụ "có class `DataSource` trong classpath", "người dùng **chưa** tự khai báo bean `DataSource`", "property `spring.datasource.url` có giá trị".
+**Auto-configuration** là cơ chế Spring Boot tự đăng ký các class cấu hình (`@Configuration`) **có điều kiện**. Mỗi class chỉ được áp dụng khi mọi điều kiện của nó đều thoả. Ví dụ, class cấu hình `DataSource` có các điều kiện như:
 
-Danh sách các class auto-configuration nằm trong file `META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports` bên trong các jar (từ Spring Boot 2.7; Boot 3 bỏ hẳn cách khai báo cũ qua `spring.factories`).
+- có class `DataSource` trong classpath;
+- người dùng **chưa** tự khai báo bean `DataSource`;
+- property `spring.datasource.url` có giá trị.
 
-Hình dung một khách sạn chuẩn bị phòng. Có danh sách "nếu khách đặt phòng gia đình thì kê thêm giường phụ", "nếu khách mang thú cưng thì đặt bát nước", "nếu khách đã tự mang gối thì **không** đặt gối của khách sạn". Khách sạn đọc thông tin đặt phòng (classpath, cấu hình) rồi chỉ chuẩn bị những gì phù hợp, và luôn nhường chỗ cho đồ khách tự mang. Phép so sánh dừng ở chỗ: "thông tin đặt phòng" của Boot chủ yếu là **thư viện nào có mặt trong classpath**, nên thêm một dependency có thể bật cả một nhóm cấu hình.
+Danh sách các class auto-configuration được khai báo trong file `META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports`, nằm bên trong các jar. File này có từ Spring Boot 2.7; Boot 3 bỏ hẳn cách khai báo cũ qua `spring.factories`.
+
+**Một hình ảnh để dễ nhớ:** hãy nghĩ tới một khách sạn chuẩn bị phòng theo một danh sách quy tắc:
+
+- nếu khách đặt phòng gia đình thì kê thêm giường phụ;
+- nếu khách mang thú cưng thì đặt bát nước;
+- nếu khách đã tự mang gối thì **không** đặt gối của khách sạn.
+
+Khách sạn đọc thông tin đặt phòng, rồi chỉ chuẩn bị những gì phù hợp, và luôn nhường chỗ cho đồ khách tự mang. Với Boot, "thông tin đặt phòng" là classpath và cấu hình của bạn; "đồ khách tự mang" là bean bạn tự khai báo.
+
+Phép so sánh còn thiếu một điểm: "thông tin đặt phòng" của Boot chủ yếu là **thư viện nào có mặt trong classpath**. Vì vậy chỉ cần thêm một dependency là có thể bật cả một nhóm cấu hình.
 
 ```text
- Classpath có HikariCP + driver PostgreSQL?        --có-->  
- Người dùng đã tự khai báo DataSource chưa?         --chưa->  tạo DataSource từ spring.datasource.*
- Có spring.datasource.url?                         --có-->
+ Classpath có HikariCP + driver PostgreSQL?   --có-->   \
+ Người dùng đã tự khai báo DataSource chưa?   --chưa--> -> tạo DataSource từ spring.datasource.*
+ Có spring.datasource.url?                    --có-->   /
 ```
 
 ### 1.3 Dùng để làm gì
 
-- **Dựng nhanh** hạ tầng chuẩn: web server, `DataSource`, JPA, Jackson, Kafka, Redis, Actuator.
-- **Ghi đè có chọn lọc**: tự khai báo một bean, Boot lùi lại cho bean đó.
-- **Chuẩn hoá trong công ty**: starter nội bộ cho logging, tracing, client gọi dịch vụ chung.
+- **Dựng nhanh hạ tầng chuẩn:** web server, `DataSource`, JPA, Jackson, Kafka, Redis, Actuator.
+- **Ghi đè có chọn lọc:** bạn tự khai báo một bean, Boot lùi lại và dùng bean của bạn.
+- **Chuẩn hoá trong công ty:** viết starter nội bộ cho logging, tracing, hay client gọi các dịch vụ dùng chung.
 
 ### 1.4 Vì sao chọn auto-configuration (và khi nào không)
 
@@ -55,7 +69,10 @@ Hình dung một khách sạn chuẩn bị phòng. Có danh sách "nếu khách 
 | **Auto-configuration** | Mặc định hợp lý, ghi đè từng phần | Hành vi phụ thuộc classpath, cần biết cách điều tra |
 | Starter nội bộ | Mọi service giống nhau | Phải bảo trì như một thư viện |
 
-**Khi nào nên tắt một auto-configuration:** thư viện có mặt trong classpath nhưng bạn không dùng tính năng đó (như ví dụ Redis), hoặc bạn thay thế hoàn toàn bằng cấu hình riêng.
+**Khi nào nên tắt một auto-configuration:**
+
+- Thư viện có mặt trong classpath nhưng bạn không dùng tính năng đó, như ví dụ Redis ở trên.
+- Bạn thay thế hoàn toàn bằng cấu hình của riêng mình.
 
 ### 1.5 Bài viết này đi qua những gì
 
@@ -85,7 +102,9 @@ Bảng dưới định nghĩa các annotation điều kiện và thuật ngữ l
 | **Customizer** | Bean nhỏ để chỉnh bean do Boot tạo thay vì thay thế | `Jackson2ObjectMapperBuilderCustomizer` |
 | **Conditions evaluation report** | Báo cáo điều kiện nào khớp, không khớp | Chạy với `--debug` |
 
-**Mô hình tư duy:** auto-configuration = **"mặc định của Boot, trừ khi bạn đã có"**. Bean của bạn luôn được xét trước, và phần lớn bean của Boot có `@ConditionalOnMissingBean`. Khi muốn đổi hành vi, câu hỏi đầu tiên là: "muốn **chỉnh** bean của Boot (dùng property hoặc customizer) hay **thay** hẳn (tự khai báo bean)?".
+**Mô hình tư duy:** auto-configuration nghĩa là **"mặc định của Boot, trừ khi bạn đã có"**. Bean của bạn luôn được xét trước, và phần lớn bean của Boot có `@ConditionalOnMissingBean`.
+
+Vì vậy, khi muốn đổi hành vi của Boot, câu hỏi đầu tiên là: bạn muốn **chỉnh** bean của Boot (dùng property hoặc customizer), hay **thay** hẳn nó (tự khai báo bean)? Hai lựa chọn này cho kết quả rất khác nhau, như mục 3.3 sẽ cho thấy.
 
 ## 3. Cơ chế hoạt động
 
@@ -93,13 +112,15 @@ Mục này đi theo những gì xảy ra với auto-configuration khi order serv
 
 ### 3.1 Nạp và đánh giá
 
-1. `@EnableAutoConfiguration` (nằm trong `@SpringBootApplication`) yêu cầu Boot nạp danh sách auto-configuration từ mọi file `AutoConfiguration.imports` trong classpath: vài trăm class.
-2. Boot xử lý **bean của bạn trước** (từ component scan và `@Configuration` của bạn), rồi mới tới auto-configuration. Thứ tự này là lý do bean của bạn "thắng".
-3. Với mỗi class auto-configuration, Boot đánh giá điều kiện ở **cấp class** trước (ví dụ `@ConditionalOnClass(DataSource.class)`). Không thoả thì bỏ qua cả class. Điều kiện về class được kiểm tra rất rẻ, không cần nạp class đó.
-4. Thoả thì xét từng method `@Bean` bên trong với điều kiện riêng (thường là `@ConditionalOnMissingBean`).
-5. Auto-configuration có thể khai báo thứ tự với nhau (`@AutoConfiguration(after = DataSourceAutoConfiguration.class)`), vì `JdbcTemplate` cần `DataSource` có trước.
+Quá trình gồm năm bước:
 
-Ví dụ rút gọn của cách Boot cấu hình `JdbcTemplate`:
+1. **Nạp danh sách.** `@EnableAutoConfiguration` (nằm sẵn trong `@SpringBootApplication`) yêu cầu Boot đọc mọi file `AutoConfiguration.imports` trong classpath. Kết quả là danh sách vài trăm class.
+2. **Xử lý bean của bạn trước.** Boot đăng ký bean từ component scan và từ các `@Configuration` của bạn trước, rồi mới tới auto-configuration. Chính thứ tự này là lý do bean của bạn "thắng".
+3. **Xét điều kiện ở cấp class.** Với mỗi class auto-configuration, Boot kiểm tra các điều kiện đặt trên class trước, ví dụ `@ConditionalOnClass(DataSource.class)`. Không thoả thì bỏ qua cả class. Kiểm tra này rất rẻ vì không cần nạp class đó vào JVM.
+4. **Xét điều kiện ở cấp method.** Nếu class thoả, Boot xét tiếp từng method `@Bean` bên trong, mỗi method có điều kiện riêng (thường là `@ConditionalOnMissingBean`).
+5. **Tôn trọng thứ tự giữa các auto-configuration.** Một auto-configuration có thể khai báo phải chạy sau cái khác, ví dụ `@AutoConfiguration(after = DataSourceAutoConfiguration.class)`, vì `JdbcTemplate` cần `DataSource` có trước.
+
+Đoạn dưới đây là phiên bản rút gọn của cách Boot cấu hình `JdbcTemplate`:
 
 ```text
 @AutoConfiguration(after = DataSourceAutoConfiguration.class)
@@ -112,15 +133,30 @@ class JdbcTemplateAutoConfiguration {
 }
 ```
 
-Đọc từ trên xuống: chỉ khi có class `JdbcTemplate`, có đúng một `DataSource`, và bạn chưa tự tạo `JdbcOperations`, thì Boot mới tạo `JdbcTemplate` với giá trị lấy từ `spring.jdbc.*`.
+Đọc từ trên xuống, Boot chỉ tạo `JdbcTemplate` khi đủ cả ba điều kiện:
 
-Ba chi tiết của quá trình này giải thích nhiều hành vi khó hiểu:
+- classpath có class `JdbcTemplate`;
+- có đúng một bean `DataSource`;
+- bạn chưa tự tạo bean `JdbcOperations`.
 
-1. **Lọc trước khi nạp.** Lúc build, bộ xử lý annotation của Spring Boot sinh file `META-INF/spring-autoconfigure-metadata.properties` ghi sẵn điều kiện `@ConditionalOnClass` của từng auto-configuration. Lúc khởi động, Boot loại phần lớn trong vài trăm class chỉ bằng cách đọc file này, không cần nạp class auto-configuration nào. Đây là lý do số lượng lớn auto-configuration không làm khởi động chậm tương ứng.
-2. **`@ConditionalOnMissingBean` phụ thuộc thứ tự.** Điều kiện được đánh giá tại thời điểm Boot xử lý class đó, chỉ "thấy" các bean definition đã đăng ký **trước**. Vì bean của bạn luôn được xử lý trước auto-configuration (bước 2), điều kiện này đáng tin trong auto-configuration; dùng nó trong `@Configuration` thường của chính bạn thì kết quả phụ thuộc thứ tự quét và không đáng tin.
-3. **File đăng ký.** Từ Spring Boot 3.0, auto-configuration chỉ được đăng ký qua file `META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports` (mỗi dòng một class); cách cũ qua `spring.factories` không còn được đọc cho mục đích này. Thư viện viết cho Boot 2 mà chưa cập nhật sẽ âm thầm không tự cấu hình trên Boot 3.
+Khi đó, `JdbcTemplate` được tạo với các giá trị lấy từ `spring.jdbc.*`.
 
-Các điều kiện hay gặp:
+#### Ba chi tiết giải thích các hành vi khó hiểu
+
+**Lọc trước khi nạp.** Lúc build, bộ xử lý annotation của Spring Boot sinh ra file `META-INF/spring-autoconfigure-metadata.properties`. File này ghi sẵn điều kiện `@ConditionalOnClass` của từng auto-configuration.
+
+Lúc khởi động, Boot loại được phần lớn trong vài trăm class chỉ bằng cách đọc file này, chưa cần nạp class auto-configuration nào. Đây là lý do có rất nhiều auto-configuration mà thời gian khởi động không tăng tương ứng.
+
+**`@ConditionalOnMissingBean` phụ thuộc thứ tự.** Điều kiện được đánh giá đúng tại thời điểm Boot xử lý class đó. Nó chỉ "thấy" các bean definition đã được đăng ký **trước** thời điểm ấy.
+
+- Trong auto-configuration, điều kiện này đáng tin, vì bean của bạn luôn được đăng ký trước (bước 2).
+- Trong `@Configuration` thường của chính bạn, kết quả phụ thuộc thứ tự quét class, nên không đáng tin.
+
+**File đăng ký đã đổi ở Boot 3.** Từ Spring Boot 3.0, auto-configuration chỉ được đăng ký qua file `META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports`, mỗi dòng một class. Cách cũ qua `spring.factories` không còn được đọc cho mục đích này.
+
+Hệ quả: một thư viện viết cho Boot 2 mà chưa cập nhật sẽ **âm thầm** không tự cấu hình trên Boot 3, không có lỗi nào báo.
+
+#### Các điều kiện hay gặp
 
 | Annotation | Thoả khi |
 |---|---|
@@ -134,13 +170,24 @@ Các điều kiện hay gặp:
 
 ### 3.2 Vì sao thêm thư viện lại bật tính năng
 
-Điều kiện phổ biến nhất là `@ConditionalOnClass`. Thêm `spring-data-redis` vào classpath (kể cả gián tiếp qua một thư viện khác) làm điều kiện "có class `RedisConnectionFactory`" thoả, nên Boot tạo connection factory với giá trị mặc định `localhost:6379`, và health indicator của Redis bắt đầu kiểm tra kết nối. Đây là tình huống thứ nhất ở mục 1.1.
+Điều kiện phổ biến nhất là `@ConditionalOnClass`. Đây là chuỗi sự việc trong tình huống thứ nhất ở mục 1.1:
+
+1. `spring-data-redis` có mặt trong classpath, kể cả khi nó được kéo vào gián tiếp qua một thư viện khác.
+2. Điều kiện "có class `RedisConnectionFactory`" vì thế thoả.
+3. Boot tạo connection factory với giá trị mặc định `localhost:6379`.
+4. Health indicator của Redis bắt đầu kiểm tra kết nối tới địa chỉ đó, thất bại, và báo lỗi.
 
 ### 3.3 Vì sao thay bean có thể làm mất mặc định
 
-Boot không chỉ tạo bean `ObjectMapper` trống; nó tạo bean qua một builder đã áp dụng nhiều tuỳ chỉnh (module Java Time, cấu hình từ `spring.jackson.*`, các module tìm thấy trong classpath). Khi bạn tự khai báo `@Bean ObjectMapper` bằng `new ObjectMapper()`, auto-configuration lùi lại (back off), và **mọi tuỳ chỉnh đó cũng không còn**. Đây là tình huống thứ hai.
+Boot không tạo một bean `ObjectMapper` trống. Nó tạo bean qua một builder đã áp dụng sẵn nhiều tuỳ chỉnh:
 
-Cùng cơ chế lùi lại áp dụng cho nhiều thành phần khác; khai báo các bean sau đây là **tắt** một phần mặc định của Boot:
+- module Java Time để xử lý `LocalDate`, `Instant`;
+- cấu hình từ các thuộc tính `spring.jackson.*`;
+- các module Jackson khác tìm thấy trong classpath.
+
+Khi bạn tự khai báo `@Bean ObjectMapper` bằng `new ObjectMapper()`, auto-configuration lùi lại (back off). Cùng với nó, **mọi tuỳ chỉnh trên cũng biến mất**. Đây chính là tình huống thứ hai ở mục 1.1.
+
+Cơ chế lùi lại này áp dụng cho nhiều thành phần khác. Tự khai báo các bean dưới đây đồng nghĩa với **tắt** một phần mặc định của Boot:
 
 | Bạn tự khai báo | Boot lùi lại | Mất gì nếu không cẩn thận |
 |---|---|---|
@@ -150,7 +197,10 @@ Cùng cơ chế lùi lại áp dụng cho nhiều thành phần khác; khai báo
 | `RestTemplate` (bằng `new`) | Không dùng `RestTemplateBuilder` | Converter, timeout, metric và tracing do Boot gắn vào builder |
 | Bean `Executor` riêng (tuỳ phiên bản Boot: mọi `Executor`, hoặc bean tên `applicationTaskExecutor`) | Executor mặc định của `@Async` | Cấu hình `spring.task.execution.*`, hỗ trợ virtual thread tự động |
 
-Quy tắc chung: muốn **thêm** hoặc **chỉnh**, dùng property hoặc customizer; chỉ **thay thế** khi thật sự muốn tự quản lý toàn bộ thành phần đó, và khi ấy tạo nó từ **builder** do Boot cung cấp (`Jackson2ObjectMapperBuilder`, `RestClient.Builder`, `DataSourceBuilder`) để giữ lại phần đã cấu hình sẵn.
+**Quy tắc chung:**
+
+- Muốn **thêm** hoặc **chỉnh** một chút: dùng property hoặc customizer.
+- Chỉ **thay thế** khi thật sự muốn tự quản lý toàn bộ thành phần đó. Khi ấy, hãy tạo nó từ **builder** do Boot cung cấp (`Jackson2ObjectMapperBuilder`, `RestClient.Builder`, `DataSourceBuilder`) để giữ lại phần đã được cấu hình sẵn.
 
 ## 4. Sử dụng trong thực tế
 
@@ -158,7 +208,7 @@ Các đoạn code và lệnh dưới đây xử lý ba tình huống của ShopN
 
 ### 4.1 Xem báo cáo điều kiện
 
-Chạy với `--debug` (hoặc đặt `debug=true`) để Boot in **conditions evaluation report** lúc khởi động:
+Chạy ứng dụng với `--debug` (hoặc đặt `debug=true`) để Boot in ra **conditions evaluation report** lúc khởi động. Báo cáo này liệt kê từng auto-configuration và lý do nó được bật hay tắt.
 
 ```bash
 java -jar order-service.jar --debug
@@ -179,11 +229,16 @@ Negative matches:
          - @ConditionalOnClass did not find required class 'com.mongodb.client.MongoClient'
 ```
 
-Phần "Positive matches" cho thấy `RedisAutoConfiguration` đã bật vì có class Redis. Trên ứng dụng đang chạy, endpoint Actuator `/actuator/conditions` cho cùng thông tin.
+Cách đọc báo cáo:
+
+- **Positive matches:** các auto-configuration đã được bật, kèm điều kiện đã thoả. Ở đây `RedisAutoConfiguration` bật vì tìm thấy class Redis, đúng như tình huống thứ nhất.
+- **Negative matches:** các auto-configuration bị bỏ qua, kèm điều kiện không thoả.
+
+Trên ứng dụng đang chạy, endpoint Actuator `/actuator/conditions` cho cùng thông tin này.
 
 ### 4.2 Loại bỏ một auto-configuration
 
-Order service không dùng Redis; loại bỏ cấu hình tự động của nó:
+Order service không dùng Redis, nên loại bỏ cấu hình tự động của nó:
 
 ```yaml
 spring:
@@ -193,11 +248,13 @@ spring:
       - org.springframework.boot.autoconfigure.data.redis.RedisRepositoriesAutoConfiguration
 ```
 
-Tương đương với `@SpringBootApplication(exclude = RedisAutoConfiguration.class)`. Tốt hơn nữa: tìm xem thư viện nào kéo `spring-data-redis` vào (`mvn dependency:tree`) và loại bỏ nếu không cần.
+Cách viết này tương đương với `@SpringBootApplication(exclude = RedisAutoConfiguration.class)`.
+
+Tốt hơn nữa là sửa tận gốc: chạy `mvn dependency:tree` để tìm thư viện nào kéo `spring-data-redis` vào, rồi loại nó đi nếu không cần.
 
 ### 4.3 Tuỳ biến thay vì thay thế
 
-Để đổi định dạng ngày mà vẫn giữ mọi mặc định của Boot, dùng property hoặc customizer, **không** tự tạo `ObjectMapper`:
+Để đổi định dạng ngày mà vẫn giữ mọi mặc định của Boot, hãy dùng property hoặc customizer, **không** tự tạo `ObjectMapper`. Cách đầu tiên nên thử là property:
 
 ```yaml
 spring:
@@ -208,7 +265,7 @@ spring:
     default-property-inclusion: non_null
 ```
 
-Khi property không đủ, dùng customizer: Boot gọi nó trong lúc dựng `ObjectMapper` của mình.
+Khi property không đủ, dùng **customizer**. Customizer là một bean nhỏ mà Boot gọi trong lúc dựng `ObjectMapper` của nó, cho phép bạn thêm cấu hình mà không thay bean:
 
 ```java
 @Bean
@@ -217,11 +274,15 @@ Jackson2ObjectMapperBuilderCustomizer moneyFormat() {
 }
 ```
 
+Kết quả: `ObjectMapper` vẫn do Boot tạo, giữ đủ module Java Time và các thuộc tính `spring.jackson.*`, chỉ có thêm serializer cho `Money`.
+
 Nhiều thành phần khác có customizer tương tự: `RestClientCustomizer`, `WebServerFactoryCustomizer`, `HibernatePropertiesCustomizer`.
 
 ### 4.4 Viết starter nội bộ
 
-Đội nền tảng muốn mọi service tự có `AuthClient` khi thêm dependency. Starter gồm một class auto-configuration và file đăng ký:
+Đội nền tảng muốn mọi service tự có `AuthClient` ngay khi thêm dependency. Một starter như vậy gồm hai phần: một class auto-configuration, và một file đăng ký.
+
+Class auto-configuration:
 
 ```java
 @AutoConfiguration
@@ -238,16 +299,30 @@ public class AuthClientAutoConfiguration {
 }
 ```
 
+File đăng ký, mỗi dòng là tên đầy đủ của một class auto-configuration:
+
 ```text
 # src/main/resources/META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports
 com.shopnow.auth.autoconfigure.AuthClientAutoConfiguration
 ```
 
-Service chỉ cần thêm dependency `shopnow-auth-spring-boot-starter` và đặt `shopnow.auth.base-url`. Hai nguyên tắc khi viết starter: luôn có `@ConditionalOnMissingBean` để service ghi đè được, và **không** dùng component scan trong auto-configuration (chỉ khai báo bean tường minh).
+Giờ mỗi service chỉ cần thêm dependency `shopnow-auth-spring-boot-starter` và đặt `shopnow.auth.base-url`.
+
+Hai nguyên tắc khi viết starter:
+
+- **Luôn có `@ConditionalOnMissingBean`**, để service nào cần cấu hình khác có thể tự khai báo bean và ghi đè.
+- **Không dùng component scan trong auto-configuration.** Chỉ khai báo bean tường minh bằng `@Bean` (lý do ở callout cuối mục 5).
 
 ### 4.5 Test auto-configuration của starter
 
-Starter dùng cho hàng chục service cần test kỹ cả bốn hành vi: bật khi đủ điều kiện, lùi lại khi service tự khai báo, tắt bằng property, và không bật khi thiếu thư viện. `ApplicationContextRunner` chạy từng trường hợp trong một context nhỏ:
+Starter được hàng chục service dùng, nên cần test kỹ cả bốn hành vi:
+
+1. Bật khi đủ điều kiện.
+2. Lùi lại khi service tự khai báo bean.
+3. Tắt được bằng property.
+4. Không bật khi thiếu thư viện.
+
+`ApplicationContextRunner` chạy từng trường hợp trong một context nhỏ, không cần khởi động cả ứng dụng:
 
 ```java
 class AuthClientAutoConfigurationTest {
@@ -284,11 +359,16 @@ class AuthClientAutoConfigurationTest {
 }
 ```
 
-`AutoConfigurations.of(...)` xử lý các class như auto-configuration thật (đúng thứ tự, đúng điều kiện), khác với `withUserConfiguration` dùng cho cấu hình của người dùng. `FilteredClassLoader` ẩn một class khỏi classpath để kiểm tra `@ConditionalOnClass` mà không cần dựng dự án riêng. Bốn test chạy tổng cộng dưới một giây.
+Hai công cụ đáng chú ý trong đoạn test:
+
+- **`AutoConfigurations.of(...)`** xử lý các class như auto-configuration thật, đúng thứ tự và đúng điều kiện. Nó khác với `withUserConfiguration`, vốn dùng cho cấu hình của người dùng.
+- **`FilteredClassLoader`** giả vờ một class không có trong classpath. Nhờ vậy bạn kiểm tra được `@ConditionalOnClass` mà không cần dựng một dự án riêng.
+
+Cả bốn test chạy tổng cộng chưa tới một giây.
 
 ### 4.6 Đo xem bước nào làm khởi động chậm
 
-Order service khởi động mất 14 giây, và đội nghi auto-configuration. Thay vì đoán, ghi lại từng bước khởi động:
+Order service khởi động mất 14 giây, và đội nghi auto-configuration là thủ phạm. Thay vì đoán, hãy ghi lại thời gian của từng bước khởi động:
 
 ```java
 public static void main(String[] args) {
@@ -306,13 +386,17 @@ management:
         include: health,startup
 ```
 
-`POST /actuator/startup` (hoặc `GET` để xem mà không xoá bộ đệm) trả về danh sách các bước như `spring.beans.instantiate` kèm tên bean và thời gian. Sắp theo thời gian giảm dần, ShopNow thấy:
+Gọi `POST /actuator/startup` (hoặc `GET` nếu muốn xem mà không xoá bộ đệm). Kết quả là danh sách các bước, ví dụ `spring.beans.instantiate`, kèm tên bean và thời gian của từng bước.
 
-1. Bean `productCatalog` mất 4,2 giây: nạp toàn bộ danh mục trong constructor. Chuyển sang `ApplicationReadyEvent` (bài Bean scope và lifecycle) và cho readiness probe chờ việc nạp xong.
-2. `entityManagerFactory` mất 3,1 giây: Hibernate kiểm tra schema (`ddl-auto=validate`) trên 180 bảng. Chấp nhận được, hoặc tắt ở production khi đã có Flyway.
-3. Phần còn lại, gồm mọi auto-configuration, cộng lại dưới 2 giây.
+Sắp xếp theo thời gian giảm dần, ShopNow thấy (số liệu minh hoạ):
 
-Kết luận dựa trên số liệu: auto-configuration không phải nguyên nhân. Endpoint `startup` chỉ dùng ở môi trường kiểm tra; ở production, bỏ `BufferingApplicationStartup` để không tốn bộ nhớ.
+1. **Bean `productCatalog` mất 4,2 giây** vì nạp toàn bộ danh mục ngay trong constructor. Cách sửa: chuyển việc nạp sang `ApplicationReadyEvent` (xem bài Bean scope và vòng đời), và cho readiness probe chờ tới khi nạp xong.
+2. **`entityManagerFactory` mất 3,1 giây** vì Hibernate kiểm tra schema (`ddl-auto=validate`) trên 180 bảng. Có thể chấp nhận, hoặc tắt ở production khi đã quản lý schema bằng Flyway.
+3. **Phần còn lại**, gồm mọi auto-configuration, cộng lại chưa tới 2 giây.
+
+Kết luận dựa trên số liệu: auto-configuration không phải nguyên nhân.
+
+Lưu ý: endpoint `startup` chỉ nên dùng ở môi trường kiểm tra. Ở production, bỏ `BufferingApplicationStartup` để không tốn bộ nhớ.
 
 ## 5. Bẫy thường gặp và sự cố
 
@@ -320,25 +404,31 @@ Các bẫy dưới đây xuất phát từ việc quên rằng classpath và bea
 
 ### 5.1 Tính năng tự bật do thư viện kéo theo
 
-- **Triệu chứng:** health check báo lỗi một hệ thống bạn không dùng; ứng dụng cố kết nối tới `localhost`.
-- **Nguyên nhân:** một dependency gián tiếp mang theo thư viện khiến `@ConditionalOnClass` thoả.
-- **Cách phát hiện:** conditions report; `mvn dependency:tree`.
-- **Cách sửa:** loại dependency thừa, hoặc `spring.autoconfigure.exclude`.
+- **Triệu chứng:** health check báo lỗi một hệ thống bạn không hề dùng; ứng dụng cố kết nối tới `localhost`.
+- **Nguyên nhân:** một dependency gián tiếp mang theo thư viện, khiến điều kiện `@ConditionalOnClass` thoả.
+- **Cách phát hiện:** xem conditions report để biết auto-configuration nào đã bật; chạy `mvn dependency:tree` để biết thư viện đến từ đâu.
+- **Cách sửa:** loại dependency thừa; nếu không loại được, dùng `spring.autoconfigure.exclude`.
 
 ### 5.2 Thay bean làm mất mặc định
 
-- **Triệu chứng:** sau khi tự khai báo `ObjectMapper`, `RestTemplate`, `DataSource`, một số hành vi mặc định biến mất (định dạng ngày, metric của pool).
-- **Nguyên nhân:** auto-configuration lùi lại hoàn toàn.
-- **Cách sửa:** dùng property hoặc customizer; nếu buộc phải tự tạo, dùng builder do Boot cung cấp (`Jackson2ObjectMapperBuilder`, `RestClient.Builder`).
+- **Triệu chứng:** sau khi tự khai báo `ObjectMapper`, `RestTemplate` hay `DataSource`, một số hành vi mặc định biến mất, ví dụ định dạng ngày, hoặc metric của connection pool.
+- **Nguyên nhân:** auto-configuration lùi lại hoàn toàn, kéo theo mọi tuỳ chỉnh của nó.
+- **Cách phát hiện:** conditions report có auto-configuration tương ứng trong "Negative matches", với lý do `@ConditionalOnMissingBean found beans...`.
+- **Cách sửa:** dùng property hoặc customizer. Nếu buộc phải tự tạo, hãy tạo từ builder do Boot cung cấp (`Jackson2ObjectMapperBuilder`, `RestClient.Builder`).
 
 ### 5.3 Điều kiện phụ thuộc thứ tự
 
 - **Triệu chứng:** `@ConditionalOnBean` trong cấu hình của bạn luôn sai dù bean đó có tồn tại.
-- **Nguyên nhân:** `@ConditionalOnBean` chỉ thấy bean đã được xét **trước đó**; trong `@Configuration` thông thường, bean của auto-configuration chưa được xét.
-- **Cách sửa:** chỉ dùng `@ConditionalOnBean`/`@ConditionalOnMissingBean` trong class auto-configuration, kèm `after = ...` đúng.
+- **Nguyên nhân:** `@ConditionalOnBean` chỉ thấy các bean đã được xét **trước đó**. Trong `@Configuration` thông thường của bạn, bean do auto-configuration tạo chưa được xét tới.
+- **Cách phát hiện:** conditions report ghi rõ điều kiện của bean bạn khai báo là "did not find any beans", dù lúc ứng dụng chạy xong bean đó có tồn tại.
+- **Cách sửa:** chỉ dùng `@ConditionalOnBean`/`@ConditionalOnMissingBean` trong class auto-configuration, và khai báo `after = ...` cho đúng thứ tự.
 
 :::pitfall Component scan quét nhầm auto-configuration
-Đặt class auto-configuration của starter nội bộ trong package bị component scan quét tới (ví dụ cùng package gốc `com.shopnow` với ứng dụng) khiến nó được xử lý như cấu hình thường, **trước** bean của ứng dụng, và `@ConditionalOnMissingBean` không còn tác dụng. Đặt auto-configuration ở package riêng và chỉ đăng ký qua file `AutoConfiguration.imports`.
+Giả sử class auto-configuration của starter nội bộ nằm trong package mà ứng dụng quét tới, ví dụ cùng package gốc `com.shopnow`.
+
+Khi đó nó bị xử lý như một cấu hình thường, có thể **trước** cả bean của ứng dụng. `@ConditionalOnMissingBean` vì thế không còn đáng tin, và service không ghi đè được bean.
+
+Cách tránh: đặt auto-configuration ở một package riêng, và chỉ đăng ký nó qua file `AutoConfiguration.imports`.
 :::
 
 ## 6. Trade-off, so sánh và khi nào không dùng
@@ -361,14 +451,25 @@ Các bẫy dưới đây xuất phát từ việc quên rằng classpath và bea
 
 ## 7. Góc phỏng vấn
 
-Câu hỏi auto-configuration kiểm tra bạn có nhìn được "phía sau phép màu" không.
+Câu hỏi về auto-configuration kiểm tra xem bạn có nhìn được "phía sau phép màu" hay không.
 
 :::interview "Auto-configuration của Spring Boot hoạt động thế nào?"
-`@EnableAutoConfiguration` nạp danh sách class từ `META-INF/spring/...AutoConfiguration.imports`. Mỗi class là `@Configuration` có điều kiện: `@ConditionalOnClass` (thư viện có mặt), `@ConditionalOnMissingBean` (người dùng chưa khai báo), `@ConditionalOnProperty`... Bean của người dùng được xét trước nên auto-configuration lùi lại khi bạn tự khai báo. Điểm cộng: nhắc thứ tự `after`, việc Boot 3 bỏ `spring.factories` cho auto-configuration, và cách viết starter.
+- `@EnableAutoConfiguration` nạp danh sách class từ file `META-INF/spring/...AutoConfiguration.imports`.
+- Mỗi class là một `@Configuration` có điều kiện: `@ConditionalOnClass` (thư viện có mặt), `@ConditionalOnMissingBean` (người dùng chưa khai báo), `@ConditionalOnProperty`...
+- Bean của người dùng được xét trước, nên auto-configuration lùi lại khi bạn tự khai báo bean cùng kiểu.
+
+Điểm cộng: nhắc thứ tự `after`, việc Boot 3 bỏ `spring.factories` cho auto-configuration, và cách viết starter.
 :::
 
 :::interview "Làm sao biết auto-configuration nào được bật và ghi đè một bean của Boot?"
-Chạy `--debug` để xem conditions report (positive/negative matches) hoặc `/actuator/conditions`. Ghi đè: ưu tiên property, rồi customizer để giữ mặc định; tự khai báo bean khi cần thay hoàn toàn; `spring.autoconfigure.exclude` để tắt cả nhóm. Bị trừ điểm: chỉ biết tắt bằng `exclude` mà không biết hệ quả mất mặc định.
+- **Xem auto-configuration nào bật:** chạy với `--debug` để xem conditions report (positive/negative matches), hoặc gọi `/actuator/conditions`.
+- **Ghi đè, theo thứ tự ưu tiên:**
+  1. property;
+  2. customizer, để giữ các mặc định;
+  3. tự khai báo bean, khi cần thay hoàn toàn;
+  4. `spring.autoconfigure.exclude`, để tắt cả nhóm.
+
+Bị trừ điểm: chỉ biết tắt bằng `exclude`, mà không biết việc thay bean làm mất các mặc định.
 :::
 
 ## Key takeaways

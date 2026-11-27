@@ -23,8 +23,8 @@ questions:
     source_quiz: qz-system-design-06
     question: "Hệ thống nhận 10 triệu request mỗi ngày. Trung bình mỗi giây xấp xỉ bao nhiêu request?"
     options:
-      - "Khoảng 116 request/giây"
       - "Khoảng 12 request/giây"
+      - "Khoảng 116 request/giây"
       - "Khoảng 1.160 request/giây"
       - "Khoảng 11.600 request/giây"
     answer: [B]

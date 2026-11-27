@@ -1,6 +1,6 @@
 topic: kafka
 quizzes:
-  # ============================================================ CƠ BẢN (14)
+  # ============================================================ CƠ BẢN (80)
   - id: qz-kafka-01
     type: single
     subtopic: "Nền tảng"
@@ -9,10 +9,10 @@ quizzes:
     question: |
       Partition trong Kafka là gì?
     options:
-      - "Một bản sao lưu của toàn bộ cụm"
-      - "Một log tuần tự chỉ ghi thêm vào cuối, là đơn vị song song và đảm bảo thứ tự; một topic được chia thành nhiều partition"
+      - "Một bản sao lưu của toàn bộ cụm được tạo định kỳ để khôi phục khi một broker bị hỏng"
+      - "Một log chỉ ghi nối thêm, là đơn vị song song và giữ thứ tự"
       - "Một nhóm consumer"
-      - "Một cấu hình bảo mật"
+      - "Một cấu hình bảo mật của topic"
     answer: [B]
     explanation: |
       Mỗi topic gồm một hoặc nhiều **partition**; mỗi partition là một log có thứ tự, bất biến, chỉ append. Số partition quyết định mức song song tối đa của một consumer group và thứ tự chỉ được đảm bảo **trong một partition**. Các partition được phân bố và nhân bản trên nhiều broker.
@@ -26,10 +26,10 @@ quizzes:
     question: |
       Offset trong Kafka là gì?
     options:
-      - "Kích thước của message tính bằng byte"
-      - "Địa chỉ IP của broker"
-      - "Thời gian message được xoá"
-      - "Số thứ tự của một message trong một partition, duy nhất trong phạm vi partition đó"
+      - "Kích thước của message tính theo byte"
+      - "Địa chỉ của broker đang giữ message"
+      - "Thời điểm message bị broker xoá đi"
+      - "Số thứ tự của message trong một partition"
     answer: [D]
     explanation: |
       Mỗi message trong partition có một offset tăng dần (0, 1, 2...). Offset chỉ có nghĩa **trong một partition**: hai partition có thể cùng có offset 5. Consumer dùng offset để nhớ mình đã đọc tới đâu và có thể đặt lại để đọc lại message cũ.
@@ -60,9 +60,9 @@ quizzes:
     question: |
       Topic có 4 partition và consumer group có 6 consumer. Điều gì xảy ra?
     options:
-      - "Kafka tự tăng số partition lên 6"
-      - "Cả 6 consumer cùng nhận message song song"
-      - "4 consumer mỗi người giữ một partition, 2 consumer còn lại ở trạng thái rảnh"
+      - "Kafka tự tăng topic lên 6 partition để mỗi consumer trong group đều có việc làm"
+      - "Cả 6 consumer cùng nhận song song, mỗi message được chia nhỏ cho các consumer"
+      - "4 consumer nhận mỗi người một partition, 2 consumer rảnh"
       - "Group báo lỗi và dừng"
     answer: [C]
     explanation: |
@@ -79,7 +79,7 @@ quizzes:
     options:
       - "RabbitMQ thường xoá message khỏi hàng đợi sau khi consumer ack"
       - "Kafka giữ message theo chính sách retention nên có thể đọc lại"
-      - "Kafka xoá message ngay khi một consumer đã đọc xong"
+      - "Kafka xoá message khỏi topic ngay sau khi có một consumer đã đọc và commit xong"
       - "Kafka không cho nhiều consumer group đọc cùng một topic"
     answer: [A, B]
     explanation: |
@@ -94,8 +94,8 @@ quizzes:
     question: |
       Hai consumer group khác nhau cùng đọc một topic. Mỗi group nhận gì?
     options:
-      - "Hai group chia nhau message"
-      - "Mỗi group nhận toàn bộ message của topic, với offset riêng"
+      - "Hai group chia nhau message theo partition, như hai consumer nằm trong cùng một group"
+      - "Mỗi group nhận đủ message của topic, với offset riêng"
       - "Chỉ group tạo trước nhận message"
       - "Message bị nhân đôi trong topic"
     answer: [B]
@@ -111,10 +111,10 @@ quizzes:
     question: |
       Trong Spring Kafka 3.x, `kafkaTemplate.send(topic, key, value)` trả về gì?
     options:
-      - "Offset của consumer"
-      - "`void`, không có cách biết kết quả"
-      - "Danh sách message đã gửi"
-      - "`CompletableFuture<SendResult>`, kết quả gửi hoàn tất bất đồng bộ khi broker xác nhận"
+      - "Offset mà consumer group vừa commit"
+      - "`void`, và không có cách nào biết kết quả"
+      - "Danh sách các message đã gửi thành công"
+      - "Một `CompletableFuture<SendResult>`"
     answer: [D]
     explanation: |
       `send` không chặn: message được đưa vào buffer của producer và gửi theo lô. `CompletableFuture<SendResult>` hoàn tất khi broker xác nhận (theo cấu hình `acks`) hoặc lỗi. Bỏ qua kết quả đồng nghĩa không biết message có mất không; hãy xử lý lỗi (`whenComplete`) hoặc chờ `get()` khi cần.
@@ -128,10 +128,10 @@ quizzes:
     question: |
       Message key dùng để làm gì?
     options:
-      - "Quyết định partition (cùng key vào cùng partition), nhờ đó các message cùng key giữ đúng thứ tự"
-      - "Mã hoá nội dung message"
-      - "Cho phép xoá message"
-      - "Đặt tên cho consumer"
+      - "Chọn partition, giúp message cùng key giữ thứ tự"
+      - "Mã hoá nội dung message trước khi gửi đi"
+      - "Cho phép consumer xoá message đã đọc xong"
+      - "Đặt tên cho consumer sẽ nhận message đó"
     answer: [A]
     explanation: |
       Producer băm key để chọn partition (`hash(key) mod số partition`). Dùng `orderId` làm key khiến mọi sự kiện của một đơn nằm cùng partition và được xử lý tuần tự. Key cũng là định danh bản ghi trong topic compacted. Key không phải là cơ chế mã hoá hay xác thực.
@@ -145,9 +145,9 @@ quizzes:
     question: |
       Gửi message không có key thì chuyện gì xảy ra với việc chọn partition?
     options:
-      - "Message bị từ chối"
-      - "Message luôn vào partition 0"
-      - "Producer phân phối message qua các partition (kiểu sticky/xoay vòng theo lô), và không có đảm bảo thứ tự giữa các message liên quan"
+      - "Broker từ chối message và producer nhận lỗi thiếu key ngay ở lần gửi đầu tiên"
+      - "Message vào partition 0, nhờ đó thứ tự được giữ trên toàn bộ topic như một hàng đợi"
+      - "Producer rải message qua các partition, không giữ thứ tự chung"
       - "Message được mã hoá ngẫu nhiên"
     answer: [C]
     explanation: |
@@ -162,10 +162,10 @@ quizzes:
     question: |
       `auto.offset.reset` có tác dụng vào lúc nào?
     options:
-      - "Mỗi lần consumer poll"
-      - "Khi consumer group chưa có offset đã commit (hoặc offset không còn hợp lệ): `earliest` đọc từ đầu, `latest` đọc từ message mới nhất"
-      - "Mỗi khi producer gửi message"
-      - "Chỉ khi broker khởi động lại"
+      - "Ở mỗi lần consumer gọi `poll()` để lấy lô"
+      - "Khi group chưa có offset hợp lệ để đọc tiếp"
+      - "Mỗi khi producer gửi message mới vào topic"
+      - "Mỗi khi một broker trong cụm khởi động lại"
     answer: [B]
     explanation: |
       Khi group đã có offset được commit, consumer tiếp tục từ đó và `auto.offset.reset` bị bỏ qua. Nó chỉ quyết định điểm bắt đầu cho group mới hoặc khi offset đã hết hạn/ngoài phạm vi. Sai lầm hay gặp: đặt `latest` rồi thắc mắc vì sao không đọc message cũ, hoặc `earliest` làm group mới xử lý lại toàn bộ lịch sử.
@@ -179,7 +179,7 @@ quizzes:
     question: |
       Phát biểu nào sau đây về commit offset là đúng? (Chọn tất cả đáp án đúng)
     options:
-      - "Auto commit luôn đảm bảo exactly-once"
+      - "Auto commit đảm bảo exactly-once, do offset được lưu định kỳ ngay trong lúc đang xử lý"
       - "Offset đã commit được lưu trong topic nội bộ `__consumer_offsets`"
       - "Commit sau khi xử lý xong cho ngữ nghĩa at-least-once"
       - "Commit offset trước khi xử lý xong có thể làm mất message nếu consumer chết giữa chừng"
@@ -196,10 +196,10 @@ quizzes:
     question: |
       Consumer gặp một message không giải mã được (sai định dạng JSON) và cứ lặp đi lặp lại cùng lỗi, chặn partition. Cách xử lý đúng?
     options:
-      - "Tăng `max.poll.records` lên rất lớn"
+      - "Tăng `max.poll.records` lên thật lớn để message lỗi được đọc chung lô với các message tốt"
       - "Tắt consumer"
       - "Xoá partition"
-      - "Bọc deserializer bằng `ErrorHandlingDeserializer` để lỗi giải mã được chuyển cho error handler (bỏ qua hoặc đưa vào dead letter topic) thay vì chặn partition"
+      - "Bọc bằng `ErrorHandlingDeserializer` để chuyển lỗi cho error handler"
     answer: [D]
     explanation: |
       Lỗi xảy ra ở bước deserialize xảy ra trước khi code của bạn nhận được message nên một "poison pill" làm consumer kẹt mãi ở offset đó. `ErrorHandlingDeserializer` bắt exception, đặt nó vào header và để `DefaultErrorHandler` xử lý theo chính sách (retry, DLT). Cũng cần cấu hình trusted packages cẩn thận với `JsonDeserializer`.
@@ -213,9 +213,9 @@ quizzes:
     question: |
       Muốn đọc lại message cũ bằng cách reset offset của một consumer group bằng công cụ dòng lệnh, điều kiện cần là gì?
     options:
-      - "Group phải đang không có consumer hoạt động (tạm dừng các instance), sau đó chạy `kafka-consumer-groups --reset-offsets`"
-      - "Phải xoá topic"
-      - "Phải khởi động lại toàn bộ cluster"
+      - "Dừng consumer của group rồi chạy `--reset-offsets`"
+      - "Xoá topic rồi tạo lại cùng tên để offset của group quay về 0"
+      - "Khởi động lại toàn bộ cluster sau khi sửa offset trong file cấu hình"
       - "Không thể reset offset"
     answer: [A]
     explanation: |
@@ -239,7 +239,1129 @@ quizzes:
       `JsonDeserializer` chỉ nên tin các package cụ thể: cho phép `*` mở đường cho việc tạo đối tượng từ kiểu tuỳ ý trong header (rủi ro bảo mật). Producer và consumer phải thống nhất định dạng: serializer ghi JSON thì deserializer phải đọc cùng định dạng và kiểu tương thích, nếu không sinh lỗi giải mã.
     article: art-spring-kafka-basics
 
-  # ====================================================== TRUNG CẤP (16)
+  - id: qz-kafka-51
+    type: single
+    subtopic: "Nền tảng"
+    level: basic
+    tags: [broker, cluster]
+    question: |
+      **Broker** trong Kafka là gì?
+    options:
+      - "Một server Kafka lưu dữ liệu partition và phục vụ producer, consumer"
+      - "Một thư viện chạy trong ứng dụng gửi, chịu trách nhiệm chọn partition cho message"
+      - "Một nhóm topic có chung cấu hình retention và quyền truy cập"
+      - "Một tiến trình đứng giữa, đẩy từng message tới đúng consumer rồi xoá đi"
+    answer: [A]
+    explanation: |
+      Cluster Kafka gồm nhiều **broker**. Mỗi broker là một server giữ một phần các partition trên đĩa, nhận ghi từ producer và trả dữ liệu cho consumer, đồng thời sao chép dữ liệu cho nhau. Việc chọn partition do **producer** làm; broker không đẩy message rồi xoá, vì consumer tự kéo và dữ liệu được giữ theo retention.
+    article: art-kafka-fundamentals
+
+  - id: qz-kafka-52
+    type: single
+    subtopic: "Nền tảng"
+    level: basic
+    tags: [pull-model, backpressure]
+    question: |
+      Consumer Kafka nhận message theo mô hình nào, và điều đó có lợi gì?
+    options:
+      - "Broker gọi một webhook của consumer, nên consumer không cần giữ kết nối nào"
+      - "Consumer tự kéo (pull) theo nhịp của nó, nên consumer chậm không bị dồn dữ liệu vào"
+      - "Producer gửi thẳng tới consumer, nên broker không phải lưu message nào xuống đĩa"
+      - "Broker đẩy (push) tới consumer ngay khi có message, nên độ trễ không phụ thuộc consumer"
+    answer: [B]
+    explanation: |
+      Consumer gọi `poll()` để **kéo** từng lô. Nhờ vậy mỗi consumer đọc theo khả năng của mình: chậm thì lag tăng chứ không bị broker dồn quá tải, và có thể đọc lại bằng cách đặt lại vị trí. Kafka dùng *long polling* (broker giữ request tới khi có đủ dữ liệu hoặc hết thời gian chờ) để không phải hỏi dồn dập khi chưa có gì mới.
+    article: art-kafka-fundamentals
+
+  - id: qz-kafka-53
+    type: single
+    subtopic: "Nền tảng"
+    level: basic
+    tags: [global-ordering, single-partition]
+    question: |
+      Yêu cầu: **mọi** message của một topic phải được đọc đúng thứ tự đã ghi. Cách trực tiếp nhất và cái giá của nó?
+    options:
+      - "Dùng topic một partition; đổi lại một group chỉ có một consumer thực sự làm việc"
+      - "Dùng replication factor 1; một bản sao duy nhất thì thứ tự được giữ trên cả topic"
+      - "Dùng nhiều partition với `acks=all`; broker sẽ trộn lại đúng thứ tự khi đọc"
+      - "Dùng nhiều partition và một consumer duy nhất; consumer đó tự nhận đúng thứ tự đã ghi"
+    answer: [A]
+    explanation: |
+      Kafka chỉ đảm bảo thứ tự **trong một partition**. Nhiều partition thì không có thứ tự chung, kể cả khi một consumer đọc tất cả. Một partition cho thứ tự toàn topic nhưng **mất song song**. `acks` và replication liên quan độ bền, không liên quan thứ tự giữa các partition. Thường nên hỏi lại: có thật cần thứ tự toàn cục, hay chỉ cần theo từng đối tượng (khi đó dùng key).
+    article: art-kafka-fundamentals
+
+  - id: qz-kafka-54
+    type: multiple
+    subtopic: "Nền tảng"
+    level: basic
+    tags: [record, headers, timestamp]
+    question: |
+      Một **record** Kafka do producer gửi đi có thể mang những thành phần nào? (Chọn tất cả đáp án đúng)
+    options:
+      - "Value dạng byte chứa nội dung chính"
+      - "Danh sách header dạng cặp tên và giá trị"
+      - "Key dạng byte, có thể để trống"
+      - "Offset do producer tự chọn trước khi gửi"
+    answer: [A, B, C]
+    explanation: |
+      Record gồm **key**, **value**, **headers** và **timestamp** (cùng topic, partition đích). **Offset** không do producer đặt: broker (partition leader) gán khi ghi record vào log, và trả lại cho producer trong kết quả gửi. Key và value đều là mảng byte đối với Kafka; key có thể `null`.
+    article: art-kafka-fundamentals
+
+  - id: qz-kafka-55
+    type: single
+    subtopic: "Nền tảng"
+    level: basic
+    tags: [headers, metadata]
+    question: |
+      **Record header** phù hợp để chứa loại thông tin nào?
+    options:
+      - "Khoá để chọn partition, do broker băm header đầu tiên của record để quyết định nơi ghi"
+      - "Offset đã xử lý của từng consumer group, để group khác biết đã đọc tới đâu"
+      - "Metadata đi kèm như trace id hay loại sự kiện, đọc được mà không cần giải mã value"
+      - "Toàn bộ nội dung nghiệp vụ, do header được broker nén mạnh hơn nhiều so với phần value"
+    answer: [C]
+    explanation: |
+      Header là cặp khoá/giá trị đi cùng record, hợp cho thông tin **phục vụ hạ tầng**: trace id, content type, loại sự kiện, nguồn phát. Nhờ đó interceptor hay consumer có thể định tuyến mà không giải mã payload. Partition được chọn theo **key** (hoặc chỉ định tường minh), và tiến độ đọc lưu trong `__consumer_offsets`, không ghi vào record.
+    article: art-kafka-fundamentals
+
+  - id: qz-kafka-56
+    type: single
+    subtopic: "Nền tảng"
+    level: basic
+    tags: [serialization, bytes]
+    question: |
+      Producer gửi JSON, một consumer lại cấu hình deserializer Avro. **Broker** làm gì khi nhận message JSON đó (không bật kiểm tra schema ở broker)?
+    options:
+      - "Từ chối ghi vì định dạng không khớp với deserializer của consumer"
+      - "Tự đổi JSON sang Avro dựa trên cấu hình consumer đang đăng ký"
+      - "Ghi vào partition lỗi riêng để consumer Avro không đọc phải"
+      - "Lưu nguyên mảng byte; lỗi chỉ lộ ra ở consumer khi giải mã"
+    answer: [D]
+    explanation: |
+      Với broker Kafka, key và value là **byte không diễn giải**. Serializer và deserializer chạy ở **client**, và broker không biết consumer sẽ đọc bằng gì. Vì vậy hợp đồng dữ liệu phải được giữ bằng quy ước hoặc Schema Registry (kiểm tra ở phía client khi serialize); nếu không, message sai định dạng nằm yên trong log và làm consumer lỗi lúc đọc.
+    article: art-kafka-fundamentals
+
+  - id: qz-kafka-57
+    type: multiple
+    subtopic: "Nền tảng"
+    level: basic
+    tags: [bootstrap-servers, metadata, partition-leader]
+    question: |
+      Phát biểu nào đúng về cấu hình **`bootstrap.servers`** của client? (Chọn tất cả đáp án đúng)
+    options:
+      - "Nên khai báo hơn một địa chỉ để client vẫn khởi động được khi một broker đang tắt"
+      - "Dữ liệu của client được gửi qua các địa chỉ trong danh sách để chúng chuyển tiếp"
+      - "Sau khi có metadata, client kết nối tới broker đang làm leader của partition cần dùng"
+      - "Là danh sách địa chỉ để client kết nối lần đầu và lấy metadata của cluster"
+    answer: [A, C, D]
+    explanation: |
+      `bootstrap.servers` chỉ là **điểm vào**: client hỏi metadata (broker nào, leader nào) rồi **nói chuyện trực tiếp** với leader của từng partition. Danh sách không cần liệt kê đủ cluster, nhưng một địa chỉ duy nhất là điểm lỗi lúc khởi động. Vì client nối thẳng tới mọi broker liên quan, mạng phải cho phép tới địa chỉ mà **từng broker quảng bá**.
+    article: art-kafka-fundamentals
+
+  - id: qz-kafka-58
+    type: single
+    subtopic: "Nền tảng"
+    level: basic
+    tags: [advertised-listeners, docker, connectivity]
+    question: |
+      Chạy Kafka trong Docker. Client trên máy host nối được tới `localhost:9092` nhưng gửi message thì timeout, log nhắc tới địa chỉ `kafka:9092`. Nguyên nhân thường gặp?
+    options:
+      - "Topic đích có replication factor 1 thì không nhận được message gửi từ bên ngoài Docker"
+      - "`advertised.listeners` trả về tên mà máy host không phân giải hoặc không nối tới được"
+      - "Producer dùng `acks=all` trong khi cluster chạy trong container lại yêu cầu `acks=0`"
+      - "Port 9092 dành riêng cho consumer; producer trên máy host phải dùng một port khác"
+    answer: [B]
+    explanation: |
+      Kết nối đầu tiên tới địa chỉ bootstrap thành công, nhưng broker trả metadata chứa địa chỉ **nó quảng bá** (`advertised.listeners`), và client dùng địa chỉ đó cho mọi request sau. Nếu là `kafka:9092` (tên trong mạng Docker) thì host không tới được. Cách sửa: khai báo listener riêng cho bên ngoài, quảng bá `localhost:<port đã map>`.
+    article: art-kafka-fundamentals
+
+  - id: qz-kafka-59
+    type: single
+    subtopic: "Nền tảng"
+    level: basic
+    tags: [partition-leader, follower]
+    question: |
+      Với một partition có replication factor 3, producer **ghi** vào đâu?
+    options:
+      - "Vào controller, controller phân phát record xuống ba replica"
+      - "Vào cả ba replica cùng lúc, do producer gửi ba bản giống nhau"
+      - "Vào replica bất kỳ, replica đó chuyển tiếp cho hai replica còn lại"
+      - "Vào replica leader; các follower sao chép dữ liệu từ leader"
+    answer: [D]
+    explanation: |
+      Mỗi partition có **một leader**; producer gửi tới leader, còn **follower tự fetch** từ leader giống như một consumer đặc biệt. Producer không gửi nhiều bản. Controller quản lý metadata và bầu leader, **không** nằm trên đường đi của dữ liệu. (Mặc định consumer cũng đọc từ leader; đọc từ follower là tuỳ chọn cấu hình.)
+    article: art-kafka-fundamentals
+
+  - id: qz-kafka-60
+    type: single
+    subtopic: "Nền tảng"
+    level: basic
+    tags: [replication-factor, topic-creation]
+    question: |
+      Cluster đang có **2 broker**. Lệnh tạo topic với `--replication-factor 3` sẽ ra sao?
+    options:
+      - "Thành công, một broker giữ hai bản sao của cùng một partition"
+      - "Thành công, bản sao thứ ba nằm chờ tới khi thêm broker mới"
+      - "Thành công, Kafka tự hạ replication factor xuống còn 2 cho topic"
+      - "Bị từ chối, vì không đủ broker để đặt ba bản sao khác nhau"
+    answer: [D]
+    explanation: |
+      Mỗi replica của một partition phải nằm trên **một broker khác nhau**; hai bản trên cùng máy không bảo vệ được gì khi máy đó hỏng. Vì vậy broker trả lỗi `InvalidReplicationFactorException` thay vì âm thầm hạ số bản sao hay chờ thêm broker. Production thường dùng replication factor 3, nên cần ít nhất 3 broker.
+    article: art-kafka-fundamentals
+
+  - id: qz-kafka-61
+    type: single
+    subtopic: "Nền tảng"
+    level: basic
+    tags: [auto-create-topics, governance]
+    question: |
+      Vì sao nhiều đội **tắt `auto.create.topics.enable`** trên production?
+    options:
+      - "Topic tạo tự động không có offset, khiến consumer không commit được tiến độ đọc của mình"
+      - "Bật tuỳ chọn này khiến broker phải khởi động lại mỗi khi có thêm topic mới"
+      - "Topic tạo tự động không áp được retention, khiến dữ liệu bị giữ lại vĩnh viễn"
+      - "Gõ nhầm tên topic có thể sinh ra topic mới với số partition và replication mặc định"
+    answer: [D]
+    explanation: |
+      Khi bật, chỉ cần một client hỏi tới topic chưa có là topic có thể được tạo với **cấu hình mặc định của broker** (thường ít partition, replication thấp). Lỗi chính tả thành một topic "ma": producer ghi vào đó, consumer đúng không thấy gì và không có lỗi rõ ràng. Nên tạo topic có chủ đích (IaC, `NewTopic`). Topic tạo tự động vẫn có offset và retention bình thường.
+    article: art-kafka-fundamentals
+
+  - id: qz-kafka-62
+    type: multiple
+    subtopic: "Nền tảng"
+    level: basic
+    tags: [use-cases, event-streaming]
+    question: |
+      Tình huống nào **hợp** với Kafka? (Chọn tất cả đáp án đúng)
+    options:
+      - "Gom log và clickstream lưu lượng lớn trước khi đưa vào kho dữ liệu"
+      - "Cần phát lại sự kiện cũ để dựng lại một bảng đọc bị sai"
+      - "Nhiều hệ thống độc lập cùng cần nhận luồng sự kiện đặt hàng"
+      - "Tra cứu hồ sơ khách hàng theo điều kiện bất kỳ để trả về cho API"
+    answer: [A, B, C]
+    explanation: |
+      Kafka mạnh ở **luồng sự kiện** có nhiều bên đọc, giữ được để **đọc lại**, và thông lượng cao. Nó **không phải database truy vấn**: không có chỉ mục theo trường tuỳ ý, muốn tra cứu thì phải đổ dữ liệu sang kho phù hợp. Kafka cũng không tự nhiên cho trường hợp cần trả lời đồng bộ ngay trong một request.
+    article: art-kafka-fundamentals
+
+  - id: qz-kafka-63
+    type: single
+    subtopic: "Nền tảng"
+    level: basic
+    tags: [controller, metadata, leader-election]
+    question: |
+      **Controller** trong cluster Kafka chịu trách nhiệm chính việc gì?
+    options:
+      - "Nhận dữ liệu từ các producer rồi phân phối xuống leader của từng partition đích"
+      - "Quản lý metadata cluster và chọn leader mới cho partition khi broker hỏng"
+      - "Lưu committed offset của group và quyết định consumer nào được đọc partition nào"
+      - "Kiểm tra schema của mỗi message trước khi cho phép ghi vào topic"
+    answer: [B]
+    explanation: |
+      Controller đang hoạt động theo dõi broker, giữ **metadata** (topic, partition, replica, leader, ISR) và **bầu leader** khi cần. Dữ liệu message không đi qua nó. Committed offset và thành viên group do **group coordinator** (một broker) quản lý. Kiểm tra schema thường là việc của client với Schema Registry.
+    article: art-kafka-fundamentals
+
+  - id: qz-kafka-64
+    type: single
+    subtopic: "Offset commit"
+    level: basic
+    tags: [consumer-offsets, per-partition]
+    question: |
+      Group `billing` đọc topic có **3 partition**. Tiến độ đã commit của group được lưu thế nào?
+    options:
+      - "Một offset cho mỗi consumer, bất kể nó giữ partition nào"
+      - "Một offset chung cho cả topic, gắn với group `billing`"
+      - "Mỗi partition một offset riêng, gắn với group `billing`"
+      - "Một cờ đã đọc trên từng message, dùng chung cho các group"
+    answer: [C]
+    explanation: |
+      Committed offset được lưu theo khoá **(group, topic, partition)**. Nhờ vậy partition chuyển sang consumer khác thì người mới đọc tiếp đúng chỗ, và tiến độ của group này không ảnh hưởng group khác. Offset không gắn với một consumer cụ thể, và Kafka không đánh dấu trạng thái trên từng message.
+    article: art-kafka-offset-commit
+
+  - id: qz-kafka-65
+    type: single
+    subtopic: "Nền tảng"
+    level: basic
+    tags: [cli, describe, isr]
+    question: |
+      Chạy `kafka-topics.sh --describe` thấy một partition có `Replicas: 1,2,3` và `Isr: 1,3`. Ý nghĩa?
+    options:
+      - "Consumer bị giới hạn đọc partition này từ hai broker số 1 và số 3"
+      - "Replica trên broker 2 hiện không theo kịp hoặc không hoạt động"
+      - "Partition chỉ cần hai bản sao nên broker 2 đã được gỡ khỏi topic"
+      - "Broker 2 đang là leader nên không được tính trong danh sách ISR"
+    answer: [B]
+    explanation: |
+      `Replicas` là các broker **được giao** giữ bản sao; `Isr` là những bản **đang đồng bộ** với leader. Broker 2 vắng trong ISR nghĩa là nó đang tụt lại, mất kết nối hoặc đã tắt, partition đang *under-replicated*. Leader luôn nằm trong ISR. Số replica được giao không đổi cho tới khi bạn chủ động reassign.
+    article: art-kafka-fundamentals
+
+  - id: qz-kafka-66
+    type: single
+    subtopic: "Offset commit"
+    level: basic
+    tags: [consumer-lag, cli]
+    question: |
+      `kafka-consumer-groups.sh --describe` cho một partition: `CURRENT-OFFSET = 950`, `LOG-END-OFFSET = 1000`. **Lag** là bao nhiêu và hiểu thế nào?
+    options:
+      - "1950: tổng khoảng cách của consumer so với đầu và cuối log"
+      - "1000: tổng số message đang được lưu trong partition đó"
+      - "50: group còn 50 vị trí trong log chưa được commit là đã xử lý"
+      - "950: group đã xử lý 950 message và con số này gọi là lag"
+    answer: [C]
+    explanation: |
+      **Lag = log end offset − committed offset** = 50. Đó là khoảng cách giữa chỗ producer đã ghi tới và chỗ group đã commit. Nó tính theo **offset**: với topic compacted hoặc có transaction, số record thật có thể ít hơn. Log end offset cũng không bằng số message đang lưu, vì phần đầu log có thể đã bị xoá theo retention.
+    article: art-kafka-offset-commit
+
+  - id: qz-kafka-67
+    type: single
+    subtopic: "Nền tảng"
+    level: basic
+    tags: [kafka-connect, connector]
+    question: |
+      **Kafka Connect** dùng để làm gì?
+    options:
+      - "Biến đổi và tổng hợp luồng dữ liệu bằng thư viện nhúng trong ứng dụng của bạn"
+      - "Mở kết nối mã hoá giữa các broker nằm ở những trung tâm dữ liệu khác nhau"
+      - "Chạy connector đưa dữ liệu từ hệ thống ngoài vào Kafka và từ Kafka ra ngoài"
+      - "Cho trình duyệt web đăng ký trực tiếp vào topic qua kết nối WebSocket"
+    answer: [C]
+    explanation: |
+      **Kafka Connect** là khung chạy **connector**: *source* connector đọc từ database, file, SaaS rồi ghi vào topic (ví dụ Debezium); *sink* connector đọc topic rồi ghi ra Elasticsearch, S3... Nó lo phân chia task, lưu offset và chạy phân tán, để không phải tự viết producer/consumer cho từng tích hợp. Thư viện xử lý luồng nhúng trong ứng dụng là **Kafka Streams**.
+    article: art-kafka-outbox-cdc
+
+  - id: qz-kafka-68
+    type: single
+    subtopic: "Nền tảng"
+    level: basic
+    tags: [kafka-streams, deployment]
+    question: |
+      Phát biểu nào đúng về **Kafka Streams**?
+    options:
+      - "Là thư viện chạy trong ứng dụng của bạn, đọc và ghi qua các topic Kafka"
+      - "Là công cụ giao diện web để xem nội dung message đang có trong topic"
+      - "Là tính năng của broker, chạy đoạn mã biến đổi ngay khi ghi message"
+      - "Là một cụm xử lý riêng, nhận job do ứng dụng nộp lên rồi chạy hộ"
+    answer: [A]
+    explanation: |
+      **Kafka Streams** là **thư viện Java**: ứng dụng của bạn chính là nơi xử lý. Muốn tăng công suất thì chạy thêm instance, công việc được chia theo partition giống consumer group; trạng thái cục bộ được sao lưu vào changelog topic. Không cần dựng cụm xử lý riêng như Flink hay Spark, và broker không chạy mã của bạn.
+    article: art-kafka-exactly-once
+
+  - id: qz-kafka-69
+    type: single
+    subtopic: "Outbox & CDC"
+    level: basic
+    tags: [cdc, transaction-log]
+    question: |
+      **Change Data Capture (CDC)** dựa trên log, như Debezium, lấy thay đổi dữ liệu bằng cách nào?
+    options:
+      - "Đọc nhật ký giao dịch của database rồi phát từng thay đổi thành sự kiện"
+      - "Yêu cầu ứng dụng gọi thêm một API mỗi khi nó vừa sửa dữ liệu"
+      - "Chạy lại truy vấn toàn bảng theo chu kỳ rồi so với bản chụp lần trước"
+      - "Chặn các câu SQL ở driver JDBC rồi chuyển tiếp câu lệnh vào Kafka"
+    answer: [A]
+    explanation: |
+      CDC dựa trên log đọc **WAL/binlog** của database, nên bắt được mọi thay đổi đã commit (kể cả sửa tay, xoá) theo thứ tự commit, mà ứng dụng không phải làm thêm gì. Quét bảng định kỳ bỏ sót các thay đổi trung gian và xoá, lại tốn tải. Chặn ở driver bỏ qua thay đổi đi đường khác và có thể phát cả giao dịch bị rollback.
+    article: art-kafka-outbox-cdc
+
+  - id: qz-kafka-70
+    type: single
+    subtopic: "Producer"
+    level: basic
+    tags: [synchronous-send, throughput]
+    question: |
+      Code gọi `producer.send(record).get()` cho **từng** message trong vòng lặp. Hệ quả chính?
+    options:
+      - "Mỗi message phải chờ xác nhận rồi mới gửi tiếp, nên thông lượng giảm mạnh"
+      - "Message được gom thành lô lớn hơn bình thường, khiến thông lượng tăng lên"
+      - "Message bị mất thứ tự, do mỗi lời gọi `get()` được chạy trên một thread riêng"
+      - "Broker bỏ qua cấu hình `acks` và gửi xác nhận ngay khi vừa nhận được message"
+    answer: [A]
+    explanation: |
+      `get()` **chặn** thread cho tới khi có kết quả, nên vòng lặp thành tuần tự: mỗi lần chỉ có một message đang bay, producer **không gom được lô** và phải trả một vòng mạng cho từng cái. Cách thường dùng là gửi bất đồng bộ và xử lý lỗi trong callback; nếu cần chắc chắn trước khi đi tiếp, gửi cả loạt rồi mới chờ các future (hoặc `flush()`).
+    article: art-kafka-producer-reliability
+
+  - id: qz-kafka-71
+    type: single
+    subtopic: "Producer"
+    level: basic
+    tags: [producer-close, flush, buffer]
+    question: |
+      Một job gửi vài message bằng `send()` rồi **thoát tiến trình ngay**, không gọi `flush()` hay `close()`. Điều gì có thể xảy ra?
+    options:
+      - "Tiến trình không thể thoát được cho tới khi broker xác nhận đủ message"
+      - "Message được ghi xuống đĩa của client và được gửi lại ở lần chạy kế tiếp"
+      - "Message còn nằm trong bộ đệm của producer chưa kịp gửi đi và bị mất"
+      - "Broker tự kéo nốt các message còn lại từ bộ đệm sau khi tiến trình đã thoát"
+    answer: [C]
+    explanation: |
+      `send()` chỉ đưa record vào **bộ đệm trong bộ nhớ**; một thread nền gửi theo lô. Tiến trình chết trước khi lô được gửi thì bộ đệm mất theo. Phải gọi **`close()`** (gửi hết phần còn đệm rồi đóng) hoặc `flush()` trước khi thoát, và vẫn cần kiểm tra lỗi từ callback/future. Producer không lưu đệm xuống đĩa.
+    article: art-kafka-producer-reliability
+
+  - id: qz-kafka-72
+    type: single
+    subtopic: "Producer"
+    level: basic
+    tags: [callback, record-metadata]
+    question: |
+      Sau khi gửi thành công, làm sao producer biết message nằm ở **partition và offset** nào?
+    options:
+      - "Đọc trường offset mà producer đã gán sẵn vào `ProducerRecord` trước khi gửi"
+      - "Đọc `RecordMetadata` nhận được từ callback hoặc từ future của `send`"
+      - "Tự tính offset bằng cách đếm số message mà producer này đã gửi vào topic"
+      - "Tạo một consumer đọc lại cả topic rồi tìm message có nội dung trùng khớp"
+    answer: [B]
+    explanation: |
+      Broker gán offset khi ghi và trả về trong phản hồi; client đưa lại cho bạn dưới dạng **`RecordMetadata`** (topic, partition, offset, timestamp). Producer không tự đoán được offset vì còn nhiều producer khác cùng ghi vào partition đó. Thông tin này hữu ích để log và truy vết một message cụ thể. Với `acks=0` không có phản hồi nên offset không xác định.
+    article: art-kafka-producer-reliability
+
+  - id: qz-kafka-73
+    type: multiple
+    subtopic: "Producer"
+    level: basic
+    tags: [compression, batching]
+    question: |
+      Phát biểu nào đúng khi bật **nén** ở producer (ví dụ `compression.type=zstd`)? (Chọn tất cả đáp án đúng)
+    options:
+      - "Bật ở producer thì dữ liệu cũ đang nằm trên broker cũng được nén lại"
+      - "Producer nén theo từng lô record trước khi gửi đi"
+      - "Consumer giải nén lô khi nhận, code xử lý vẫn thấy record bình thường"
+      - "Lô càng nhiều record tương tự nhau thì tỉ lệ nén thường càng tốt"
+    answer: [B, C, D]
+    explanation: |
+      Nén diễn ra trên **cả lô**, nên gom lô tốt (`linger.ms`, `batch.size`) cải thiện tỉ lệ nén, nhất là với JSON lặp tên trường. Với cấu hình broker/topic mặc định (`compression.type=producer`), broker **giữ nguyên lô đã nén** khi lưu và gửi cho consumer. Bật nén chỉ áp cho dữ liệu **ghi mới**; dữ liệu đã nằm trên đĩa không đổi. Đổi lại là CPU ở producer và consumer.
+    article: art-kafka-producer-reliability
+
+  - id: qz-kafka-74
+    type: multiple
+    subtopic: "Producer"
+    level: basic
+    tags: [retriable-errors, send-failure]
+    question: |
+      Lỗi gửi nào **không** thể khắc phục bằng việc gửi lại y nguyên? (Chọn tất cả đáp án đúng)
+    options:
+      - "Record lớn hơn giới hạn kích thước cho phép"
+      - "Leader của partition vừa chuyển sang broker khác"
+      - "Producer không có quyền ghi vào topic"
+      - "Object không serialize được bằng serializer đã cấu hình"
+    answer: [A, C, D]
+    explanation: |
+      Lỗi **retriable** là tạm thời: đổi leader, mạng chập chờn, thiếu ISR tạm thời; client tự thử lại (và tự lấy metadata mới). Lỗi **không retriable** nằm ở chính request hoặc cấu hình: record quá lớn, thiếu quyền, không serialize được; thử lại cho cùng kết quả, nên phải sửa dữ liệu hay cấu hình và ghi nhận lỗi thay vì bỏ qua.
+    article: art-kafka-producer-reliability
+
+  - id: qz-kafka-75
+    type: single
+    subtopic: "Producer"
+    level: basic
+    tags: [explicit-partition, producer-record]
+    question: |
+      `new ProducerRecord<>("orders", 2, "order-9", value)` chỉ định cả **partition 2** lẫn key. Message đi đâu?
+    options:
+      - "Vào partition do băm key quyết định, tham số partition là gợi ý cho broker"
+      - "Producer ném lỗi vì không được đặt đồng thời cả partition lẫn key"
+      - "Vào cả partition 2 lẫn partition tính từ key, để bảo đảm không bị thiếu"
+      - "Vào partition 2, vì partition chỉ định tường minh được ưu tiên hơn việc băm key"
+    answer: [D]
+    explanation: |
+      Thứ tự ưu tiên: **partition chỉ định** → partitioner theo **key** → cách rải khi không có key. Khi đã chỉ định, key vẫn được lưu trong record (còn ý nghĩa với compaction, consumer) nhưng không dùng để chọn partition. Tự chọn partition dễ gây lệch tải và phá quy ước "cùng key cùng partition" nếu producer khác vẫn băm theo key.
+    article: art-kafka-partitioning-ordering
+
+  - id: qz-kafka-76
+    type: single
+    subtopic: "Partition"
+    level: basic
+    tags: [constant-key, skew]
+    question: |
+      Một producer đặt **cùng một key cố định** `"events"` cho mọi message vào topic 12 partition. Kết quả?
+    options:
+      - "Mọi message dồn vào một partition, 11 partition còn lại không nhận gì"
+      - "Broker coi các message cùng key là trùng nhau và giữ lại bản mới nhất ngay"
+      - "Message được rải đều cả 12 partition vì key giống nhau thì được chia vòng"
+      - "Thứ tự được giữ trên cả 12 partition vì các message dùng chung một key"
+    answer: [A]
+    explanation: |
+      Partition được tính từ **hash của key**, nên key giống nhau cho **cùng partition**. Toàn bộ tải dồn vào một chỗ, và trong một group chỉ một consumer có việc. Nếu không cần thứ tự thì để key `null` để rải tải; nếu cần thứ tự theo đối tượng thì dùng id của đối tượng. Compaction (nếu bật) cũng chạy nền, không gộp ngay lúc ghi.
+    article: art-kafka-partitioning-ordering
+
+  - id: qz-kafka-77
+    type: single
+    subtopic: "Partition"
+    level: basic
+    tags: [partition-count, capacity]
+    question: |
+      Topic cần xử lý **100 MB/s**. Đo được mỗi consumer xử lý tối đa **10 MB/s** và mỗi partition đủ tải cho một consumer. Cần **tối thiểu** bao nhiêu partition (tải chia đều)?
+    options:
+      - "10"
+      - "100"
+      - "1"
+      - "5"
+    answer: [A]
+    explanation: |
+      Trong một group, mỗi partition chỉ do **một** consumer đọc, nên muốn 100 MB/s với mỗi consumer 10 MB/s thì cần ít nhất 10 consumer làm việc, tức **ít nhất 10 partition**. Thực tế nên cộng dư địa cho tăng trưởng, tải lệch và việc bắt kịp sau sự cố, vì tăng partition về sau làm đổi vị trí của key.
+    article: art-kafka-partitioning-ordering
+
+  - id: qz-kafka-78
+    type: single
+    subtopic: "Partition"
+    level: basic
+    tags: [partition-count, alter-topic]
+    question: |
+      Topic đang có 12 partition. Muốn **giảm** xuống 6 bằng `kafka-topics.sh --alter --partitions 6`. Điều gì xảy ra?
+    options:
+      - "Lệnh bị từ chối; Kafka không hỗ trợ giảm số partition của topic"
+      - "Sáu partition cuối chuyển sang trạng thái đóng băng cho tới khi dữ liệu hết hạn"
+      - "Kafka xoá 6 partition cuối cùng dữ liệu và giữ nguyên 6 partition đầu tiên"
+      - "Kafka gộp dữ liệu của 6 partition cuối vào 6 partition đầu theo thứ tự thời gian"
+    answer: [A]
+    explanation: |
+      Số partition **chỉ tăng được**. Giảm sẽ buộc phải gộp log và đánh lại offset, phá vị trí đã commit của consumer và thứ tự theo key. Muốn ít partition hơn thì tạo **topic mới**, chuyển producer và consumer sang (có kế hoạch xả dữ liệu cũ), rồi xoá topic cũ.
+    article: art-kafka-partitioning-ordering
+
+  - id: qz-kafka-79
+    type: single
+    subtopic: "Storage"
+    level: basic
+    tags: [segment, active-segment]
+    question: |
+      Dữ liệu của một partition trên đĩa được tổ chức thế nào?
+    options:
+      - "Chia thành nhiều segment nối tiếp; bản ghi mới được nối vào segment đang hoạt động"
+      - "Mỗi message là một file riêng, đặt tên theo key để tra cứu cho nhanh"
+      - "Một file duy nhất cho mỗi partition, được ghi đè từ đầu khi đầy dung lượng"
+      - "Một bảng trong database nhúng, được đánh chỉ mục theo cả key lẫn nội dung của value"
+    answer: [A]
+    explanation: |
+      Log của partition gồm các **segment**; chỉ **active segment** (mới nhất) được ghi thêm. Khi đủ lớn (`segment.bytes`) hoặc đủ lâu (`segment.ms`), broker **cuộn** sang segment mới. Mỗi segment có file chỉ mục để tìm theo offset và thời gian. Nhờ chia segment mà việc xoá theo retention chỉ cần bỏ **cả file cũ**.
+    article: art-kafka-storage-retention
+
+  - id: qz-kafka-80
+    type: single
+    subtopic: "Storage"
+    level: basic
+    tags: [retention, default]
+    question: |
+      Với cấu hình **mặc định** của broker, `retention.ms` của một topic tương ứng khoảng bao lâu?
+    options:
+      - "7 ngày"
+      - "30 ngày"
+      - "1 ngày"
+      - "Giữ vĩnh viễn"
+    answer: [A]
+    explanation: |
+      Mặc định broker giữ log **7 ngày** (`log.retention.hours=168`), và mặc định không giới hạn theo dung lượng (`retention.bytes=-1`). Đây chỉ là mặc định: nên đặt retention **theo nhu cầu từng topic**, đủ dài để consumer kịp xử lý kể cả khi gặp sự cố cuối tuần, mà không làm đầy đĩa. Dữ liệu có thể sống lâu hơn thời hạn vì broker xoá theo cả segment.
+    article: art-kafka-storage-retention
+
+  - id: qz-kafka-81
+    type: multiple
+    subtopic: "Storage"
+    level: basic
+    tags: [cleanup-policy, compaction]
+    question: |
+      Cấu hình `cleanup.policy` của topic nhận được những lựa chọn nào hợp lệ? (Chọn tất cả đáp án đúng)
+    options:
+      - "`consume`: xoá record ngay khi các group đã đọc qua nó"
+      - "`compact,delete`: vừa compact vừa xoá dữ liệu quá hạn"
+      - "`delete`: xoá segment cũ theo thời gian hoặc dung lượng"
+      - "`compact`: dọn dần các bản ghi cũ của cùng một key"
+    answer: [B, C, D]
+    explanation: |
+      Hai chính sách gốc là **`delete`** (mặc định) và **`compact`**, và có thể **kết hợp** để vừa giữ trạng thái mới nhất theo key vừa bỏ dữ liệu quá cũ. Kafka **không** có chính sách xoá theo việc đã đọc: broker không đợi consumer, nên dữ liệu tồn tại hay mất hoàn toàn do chính sách retention quyết định.
+    article: art-kafka-storage-retention
+
+  - id: qz-kafka-82
+    type: single
+    subtopic: "Storage"
+    level: basic
+    tags: [compaction, record-key]
+    question: |
+      Producer gửi một record **không có key** vào topic có `cleanup.policy=compact`. Kết quả?
+    options:
+      - "Broker nhận và giữ record đó vĩnh viễn vì không so được với record nào"
+      - "Broker nhận rồi xoá record đó ngay khi lượt compaction kế tiếp chạy tới"
+      - "Broker nhận và tự dùng offset của record làm key để compaction hoạt động"
+      - "Broker từ chối record, vì topic compact bắt buộc mỗi record phải có key"
+    answer: [D]
+    explanation: |
+      Compaction hoạt động **theo key** ("giữ bản mới nhất của mỗi key"), nên record không có key là vô nghĩa: broker trả lỗi (`InvalidRecordException`) cho producer. Đây là lỗi hay gặp khi đổi topic sang compact mà còn producer gửi không key. Hãy chắc mọi producer đặt key ổn định trước khi bật compaction.
+    article: art-kafka-storage-retention
+
+  - id: qz-kafka-83
+    type: single
+    subtopic: "Storage"
+    level: basic
+    tags: [retention, data-loss, lag]
+    question: |
+      Consumer của một group bị tắt **10 ngày**, topic giữ dữ liệu **7 ngày** và vẫn có message mới liên tục. Khi bật lại thì sao?
+    options:
+      - "Broker tạo sẵn một bản sao riêng cho group đang lag trước khi xoá segment gốc"
+      - "Phần message quá hạn đã bị xoá, group không còn đọc được chúng từ topic này"
+      - "Consumer tải lại được các message đã xoá từ bản sao mà follower còn lưu giữ"
+      - "Broker đã giữ lại chúng do biết group này chưa commit qua các offset đó"
+    answer: [B]
+    explanation: |
+      Retention **không quan tâm** consumer đã đọc tới đâu. Offset đã commit lúc đó trỏ ra ngoài phạm vi còn lại của log, nên consumer theo `auto.offset.reset` (nhảy tới đầu còn lại hoặc cuối, hay báo lỗi), và dữ liệu mất **không kèm lỗi rõ ràng** nào từ broker. Follower áp cùng retention. Cần giám sát lag theo **thời gian** so với retention.
+    article: art-kafka-storage-retention
+
+  - id: qz-kafka-84
+    type: single
+    subtopic: "Storage"
+    level: basic
+    tags: [compaction, offset-gaps]
+    question: |
+      Sau khi **log compaction** dọn bớt record cũ, offset của các record còn lại thế nào?
+    options:
+      - "Được đánh số lại và group được dịch offset tương ứng"
+      - "Chuyển thành key của record để consumer tra cứu lại"
+      - "Giữ nguyên, nên dãy offset có thể có những khoảng trống"
+      - "Được đánh số lại liên tục, bắt đầu từ 0 cho mỗi partition"
+    answer: [C]
+    explanation: |
+      Offset là **định danh cố định** của record trong partition; compaction chỉ bỏ record, không đánh số lại. Vì vậy committed offset của consumer vẫn hợp lệ, và consumer đọc qua khoảng trống một cách bình thường. Hệ quả: **đừng giả định offset liên tục** (ví dụ đếm số message bằng hiệu hai offset).
+    article: art-kafka-storage-retention
+
+  - id: qz-kafka-85
+    type: single
+    subtopic: "Storage"
+    level: basic
+    tags: [topic-config, retention]
+    question: |
+      Cần giữ riêng topic `audit` **90 ngày**, trong khi các topic khác giữ theo mặc định 7 ngày. Làm thế nào?
+    options:
+      - "Tăng `log.retention.hours` của broker lên 90 ngày để áp cho riêng topic `audit`"
+      - "Đặt thời hạn 90 ngày trong header của từng message mà producer gửi vào topic"
+      - "Đặt `retention.ms` ở cấp topic cho `audit`, ghi đè giá trị mặc định của broker"
+      - "Cho consumer của `audit` commit thật chậm để broker giữ dữ liệu lại lâu hơn"
+    answer: [C]
+    explanation: |
+      Hầu hết cấu hình log có **mức topic** ghi đè mức broker, ví dụ `kafka-configs.sh --alter --entity-type topics --add-config retention.ms=...` hoặc khai báo khi tạo topic. Sửa mặc định broker ảnh hưởng **mọi** topic không ghi đè và nhân dung lượng đĩa. Commit chậm và header không tác động tới retention.
+    article: art-kafka-storage-retention
+
+  - id: qz-kafka-86
+    type: single
+    subtopic: "Storage"
+    level: basic
+    tags: [retention-bytes, disk]
+    question: |
+      Topic 10 partition đặt `retention.bytes = 1 GB`. Giới hạn này áp cho đâu?
+    options:
+      - "Cho từng broker, nên các topic trên broker phải cùng chia nhau 1 GB này"
+      - "Cho từng consumer group, nên càng nhiều group thì dữ liệu giữ lại càng nhiều"
+      - "Cho từng partition, nên cả topic có thể giữ cỡ 10 GB trên mỗi bộ replica"
+      - "Cho cả topic, nên mỗi partition được chia đều khoảng 100 MB dữ liệu"
+    answer: [C]
+    explanation: |
+      `retention.bytes` tính **theo partition**. 10 partition cho khoảng 10 GB một bộ, và với replication factor 3 là khoảng **30 GB** trên cả cluster (chưa kể phần active segment và chỉ mục, nên thực tế nhỉnh hơn). Đây là chỗ hay ước lượng sai dung lượng đĩa. Số consumer group không làm dữ liệu nhân lên.
+    article: art-kafka-storage-retention
+
+  - id: qz-kafka-87
+    type: single
+    subtopic: "Offset commit"
+    level: basic
+    tags: [committed-offset, next-offset]
+    question: |
+      Consumer đã xử lý xong các record có offset **0 đến 41** của một partition. Nó nên commit giá trị nào?
+    options:
+      - "43, tức số record đã xử lý cộng thêm một"
+      - "41, tức offset của record cuối đã xong"
+      - "42, tức offset của record kế tiếp cần đọc"
+      - "0, tức offset bắt đầu của lô vừa xử lý"
+    answer: [C]
+    explanation: |
+      Committed offset là **vị trí sẽ đọc tiếp**, không phải record cuối đã xử lý: xong tới 41 thì commit **42**. Tự commit thủ công bằng API gốc mà quên cộng 1 thì mỗi lần khởi động lại sẽ đọc lại record cuối. `commitSync()` không tham số và các `AckMode` của Spring tự tính đúng giá trị này.
+    article: art-kafka-offset-commit
+
+  - id: qz-kafka-88
+    type: single
+    subtopic: "Offset commit"
+    level: basic
+    tags: [consumer-offsets, internal-topic, compaction]
+    question: |
+      Topic nội bộ **`__consumer_offsets`** giữ được committed offset lâu dài mà không phình theo mỗi lần commit nhờ đâu?
+    options:
+      - "Nó xoá record ngay khi consumer đọc lại được offset đã commit trước đó"
+      - "Nó là topic compact, nên các lần commit cũ của cùng một khoá được dọn dần"
+      - "Nó là topic có một record cho mỗi group, được ghi đè tại chỗ trên đĩa"
+      - "Nó được lưu trong bộ nhớ của consumer nên broker không cần giữ gì lâu dài"
+    answer: [B]
+    explanation: |
+      `__consumer_offsets` là một **topic Kafka bình thường nhưng dùng nội bộ**, với `cleanup.policy=compact`. Mỗi lần commit **ghi nối** một record có khoá (group, topic, partition); compaction giữ lại giá trị mới nhất của từng khoá. Log không ghi đè tại chỗ. Group coordinator đọc topic này để biết vị trí của group; offset của group không hoạt động quá lâu cũng bị hết hạn.
+    article: art-kafka-offset-commit
+
+  - id: qz-kafka-89
+    type: single
+    subtopic: "Offset commit"
+    level: basic
+    tags: [auto-commit, defaults]
+    question: |
+      Với **client Java gốc** dùng cấu hình mặc định, offset được commit ra sao?
+    options:
+      - "Tự động theo chu kỳ, vì `enable.auto.commit` mặc định là `true`"
+      - "Ngay khi broker gửi từng record, trước khi client nhận được nó"
+      - "Không được commit cho tới khi code của bạn tự gọi `commitSync()`"
+      - "Một lần duy nhất vào lúc consumer gọi `close()` để thoát"
+    answer: [A]
+    explanation: |
+      Client gốc mặc định `enable.auto.commit=true` với `auto.commit.interval.ms` **5 giây**; việc commit diễn ra bên trong các lời gọi `poll()` (và khi `close()`), commit vị trí của lần `poll` trước. Chết giữa hai lần commit thì có record bị xử lý lại. Lưu ý **Spring Kafka** thì khác: mặc định container tắt auto commit và tự commit theo `AckMode`.
+    article: art-kafka-offset-commit
+
+  - id: qz-kafka-90
+    type: multiple
+    subtopic: "Offset commit"
+    level: basic
+    tags: [commit-sync, commit-async]
+    question: |
+      So sánh `commitSync()` và `commitAsync()`, phát biểu nào đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "`commitAsync` trả về ngay và báo kết quả qua callback nếu có đăng ký"
+      - "`commitSync` chặn tới khi commit xong, gặp lỗi không phục hồi được hoặc hết hạn chờ"
+      - "Một mẫu hay gặp là async trong vòng lặp và sync lúc sắp đóng consumer"
+      - "`commitAsync` bảo đảm mỗi record được xử lý đúng một lần duy nhất"
+    answer: [A, B, C]
+    explanation: |
+      **`commitSync`** chờ broker xác nhận và tự thử lại lỗi tạm thời, đổi lại làm chậm vòng `poll`. **`commitAsync`** không chặn nhưng **không tự thử lại**. Vì thế người ta thường commit async khi chạy bình thường, rồi `commitSync` lần cuối trước khi `close` hoặc mất partition. Cả hai chỉ lưu vị trí, không tạo ra exactly-once.
+    article: art-kafka-offset-commit
+
+  - id: qz-kafka-91
+    type: single
+    subtopic: "Offset commit"
+    level: basic
+    tags: [auto-offset-reset, none-policy]
+    question: |
+      Consumer đặt `auto.offset.reset=none` và group **chưa từng commit** offset nào. Điều gì xảy ra khi `poll()`?
+    options:
+      - "Consumer đứng chờ im lặng tới khi có người đặt offset bằng CLI"
+      - "Consumer nhận các record được ghi sau thời điểm nó tham gia group"
+      - "Consumer bắt đầu đọc từ record cũ nhất còn trong partition"
+      - "Consumer ném ngoại lệ để ứng dụng tự quyết định đọc từ đâu"
+    answer: [D]
+    explanation: |
+      Ba giá trị quen thuộc: **`earliest`** (đầu log còn lại), **`latest`** (mặc định, cuối log) và **`none`**: không tự chọn, mà ném `NoOffsetForPartitionException`. `none` hợp khi đọc nhầm chỗ là sự cố nghiêm trọng (bỏ sót hoặc phát lại hàng loạt), buộc người vận hành đặt offset có chủ đích.
+    article: art-kafka-offset-commit
+
+  - id: qz-kafka-92
+    type: single
+    subtopic: "Offset commit"
+    level: basic
+    tags: [seek, offsets-for-times]
+    question: |
+      Cần cho consumer đọc lại các record **từ 09:00 sáng nay** bằng code. Cách phù hợp?
+    options:
+      - "Truyền mốc 09:00 làm tham số cho `poll` để broker lọc theo thời gian"
+      - "Đặt `auto.offset.reset` bằng chuỗi thời gian 09:00 rồi khởi động lại"
+      - "Dùng `offsetsForTimes` để đổi thời điểm thành offset rồi `seek` tới đó"
+      - "Xoá committed offset để Kafka tự tìm record đầu tiên sau 09:00"
+    answer: [C]
+    explanation: |
+      `offsetsForTimes` trả về, cho mỗi partition, **offset đầu tiên có timestamp ≥ mốc** yêu cầu (hoặc không có nếu mọi record đều cũ hơn); sau đó gọi `seek(partition, offset)`. `auto.offset.reset` không nhận mốc thời gian, `poll` chỉ nhận thời gian chờ. Công cụ dòng lệnh cũng làm được điều này với `--reset-offsets --to-datetime`.
+    article: art-kafka-offset-commit
+
+  - id: qz-kafka-93
+    type: single
+    subtopic: "Offset commit"
+    level: basic
+    tags: [replay, new-consumer-group]
+    question: |
+      Muốn đọc lại toàn bộ topic để **dựng một bảng báo cáo mới**, mà không ảnh hưởng consumer đang chạy production. Cách ít rủi ro nhất?
+    options:
+      - "Reset offset của group production về đầu rồi để nó chạy lại"
+      - "Thêm consumer mới vào group production để nó đọc phần dữ liệu cũ"
+      - "Chạy ứng dụng đọc với `group.id` mới và bắt đầu từ đầu log"
+      - "Xoá topic, tạo lại rồi yêu cầu producer gửi lại toàn bộ lịch sử"
+    answer: [C]
+    explanation: |
+      Mỗi group có **offset riêng**, nên group mới đọc lại từ đầu (với `auto.offset.reset=earliest` hoặc seek) không đụng tới group đang chạy. Reset group production khiến nó xử lý lại và gây tác dụng phụ lặp; thêm consumer vào group đó thì chỉ **chia lại partition** và vẫn đọc từ offset hiện tại. Chỉ đọc lại được dữ liệu còn trong retention; nên giới hạn tốc độ để không chiếm băng thông broker.
+    article: art-kafka-real-world-problems
+
+  - id: qz-kafka-94
+    type: single
+    subtopic: "Offset commit"
+    level: basic
+    tags: [commit-frequency, tradeoff]
+    question: |
+      Consumer đổi từ commit **sau mỗi record** sang commit **sau mỗi lô** đã xử lý xong. Đánh đổi chính?
+    options:
+      - "Thứ tự trong partition bị đảo, đổi lại thông lượng của consumer tăng lên"
+      - "Ít xử lý trùng hơn, đổi lại broker phải lưu thêm một bản sao cho mỗi lô"
+      - "Ít request commit hơn, đổi lại một lỗi giữa lô sẽ làm mất các record chưa xử lý"
+      - "Ít request commit hơn, đổi lại khi lỗi có thể phải xử lý lại nhiều record hơn"
+    answer: [D]
+    explanation: |
+      Commit thưa hơn giảm tải cho broker và giảm độ trễ chờ. Vì commit diễn ra **sau khi xử lý**, lỗi giữa chừng không làm mất record mà làm **xử lý lại** từ lần commit trước, nên phạm vi trùng rộng hơn. Cả hai vẫn là at-least-once và không đổi thứ tự đọc.
+    article: art-kafka-offset-commit
+
+  - id: qz-kafka-95
+    type: multiple
+    subtopic: "Consumer group"
+    level: basic
+    tags: [rebalance-triggers, membership]
+    question: |
+      Sự kiện nào có thể làm consumer group **rebalance**? (Chọn tất cả đáp án đúng)
+    options:
+      - "Topic đang được group đọc được tăng thêm partition"
+      - "Một consumer mới tham gia group"
+      - "Một consumer rời group hoặc bị coi là đã chết"
+      - "Producer gửi message vào topic nhanh hơn bình thường"
+    answer: [A, B, C]
+    explanation: |
+      Rebalance là việc **phân lại partition cho thành viên**, nên xảy ra khi **thành viên** thay đổi (vào, rời, bị loại do mất heartbeat hoặc quá hạn `poll`) hoặc **tập partition** thay đổi (thêm partition, topic mới khớp subscription). Lưu lượng tăng chỉ làm lag tăng; nó gây rebalance gián tiếp nếu khiến consumer xử lý quá chậm.
+    article: art-kafka-consumer-rebalancing
+
+  - id: qz-kafka-96
+    type: single
+    subtopic: "Consumer group"
+    level: basic
+    tags: [group-coordinator]
+    question: |
+      **Group coordinator** của một consumer group là gì?
+    options:
+      - "Consumer vào group đầu tiên, giữ trách nhiệm lưu offset thay cho cả group"
+      - "Partition số 0 của topic, nơi các thành viên gửi heartbeat cho nhau"
+      - "Một broker quản lý thành viên và committed offset của group đó"
+      - "Một tiến trình riêng ngoài cluster, cài đặt cho từng ứng dụng consumer"
+    answer: [C]
+    explanation: |
+      Mỗi group được gán cho **một broker** làm coordinator (suy từ partition của `__consumer_offsets` ứng với `group.id`). Nó nhận heartbeat, phát hiện thành viên chết, điều phối rebalance và nhận commit offset. Ở giao thức cổ điển, một consumer trong group được chọn làm *group leader* để **tính** phương án gán, nhưng đó là vai trò khác và không lưu offset.
+    article: art-kafka-consumer-rebalancing
+
+  - id: qz-kafka-97
+    type: single
+    subtopic: "Consumer group"
+    level: basic
+    tags: [thread-safety, kafka-consumer]
+    question: |
+      Hai thread cùng gọi phương thức trên **một đối tượng `KafkaConsumer`** đang `poll`. Điều gì đúng?
+    options:
+      - "Broker phát hiện hai thread và loại consumer này ra khỏi group ngay lập tức"
+      - "`KafkaConsumer` tự xếp hàng các lời gọi nên hai thread dùng chung thoải mái"
+      - "Mỗi thread tự động được gán một nửa số partition mà consumer đang giữ"
+      - "`KafkaConsumer` không an toàn đa luồng và ném `ConcurrentModificationException`"
+    answer: [D]
+    explanation: |
+      Client **consumer** được thiết kế cho **một thread**; truy cập đồng thời bị phát hiện và ném `ConcurrentModificationException` (ngoại lệ là `wakeup()`, dùng để đánh thức `poll` từ thread khác). Muốn song song thì mỗi thread một consumer riêng (Spring: `concurrency`), hoặc một thread `poll` giao việc cho pool và quản lý commit cẩn thận.
+    article: art-spring-kafka-basics
+
+  - id: qz-kafka-98
+    type: single
+    subtopic: "Consumer group"
+    level: basic
+    tags: [consumer-close, leave-group]
+    question: |
+      Với giao thức nhóm cổ điển và không dùng static membership, vì sao nên gọi **`consumer.close()`** khi ứng dụng tắt?
+    options:
+      - "Consumer giữ chỗ các partition cho tới khi chính tiến trình đó khởi động lại"
+      - "Broker nhờ đó biết phải xoá các message mà consumer này đã đọc xong"
+      - "Consumer xoá committed offset, để lần chạy sau group bắt đầu đọc lại từ đầu"
+      - "Consumer báo rời group, partition được giao lại ngay"
+    answer: [D]
+    explanation: |
+      `close()` commit (nếu auto commit bật), gửi **LeaveGroup** nên rebalance bắt đầu ngay. Nếu tiến trình biến mất đột ngột, coordinator chỉ biết khi **quá `session.timeout.ms`** không có heartbeat, và trong thời gian đó các partition của nó không ai đọc. Vì vậy cần shutdown êm và đủ thời gian ân hạn khi tắt pod.
+    article: art-kafka-consumer-rebalancing
+
+  - id: qz-kafka-99
+    type: single
+    subtopic: "Consumer group"
+    level: basic
+    tags: [subscribe, assign, manual-assignment]
+    question: |
+      `consumer.assign(...)` khác `consumer.subscribe(...)` thế nào?
+    options:
+      - "`assign` giúp group chia đều partition cho các consumer nhanh hơn cách thông thường"
+      - "`assign` đăng ký theo mẫu tên topic rồi để group coordinator chia partition tự động"
+      - "`assign` tự chỉ định partition và không tham gia việc chia partition của group"
+      - "`assign` dùng cho producer để chọn partition đích trước khi gửi message"
+    answer: [C]
+    explanation: |
+      Với **`subscribe`**, bạn nêu topic và **group tự phân** partition, tự cân lại khi thành viên thay đổi. Với **`assign`**, bạn tự chọn partition: không có rebalance, và cũng không ai nhận thay nếu tiến trình chết; hai tiến trình có thể cùng đọc một partition. Hợp cho công cụ vận hành, đọc lại có kiểm soát, hay ứng dụng tự quản lý phân chia.
+    article: art-kafka-consumer-rebalancing
+
+  - id: qz-kafka-100
+    type: single
+    subtopic: "Consumer group"
+    level: basic
+    tags: [partition-assignment, failover]
+    question: |
+      Topic 6 partition, group có 3 consumer chia đều. **Một consumer chết**. Sau khi rebalance xong thì sao?
+    options:
+      - "Group dừng đọc cả 6 partition cho tới khi đủ lại 3 consumer"
+      - "Một consumer còn lại nhận cả hai partition mồ côi và giữ 4"
+      - "Hai partition của consumer chết không ai đọc tới khi nó sống lại"
+      - "Hai consumer còn lại chia nhau 6 partition, mỗi bên 3"
+    answer: [D]
+    explanation: |
+      Coordinator phát hiện thành viên mất và **giao lại** partition của nó cho các thành viên còn lại, theo chiến lược gán sao cho cân bằng: 6 partition cho 2 consumer là 3 và 3. Người nhận đọc tiếp từ **offset đã commit**, nên record xử lý dở của consumer chết có thể được xử lý lại. Đây là khả năng chịu lỗi sẵn có của consumer group.
+    article: art-kafka-fundamentals
+
+  - id: qz-kafka-101
+    type: single
+    subtopic: "Consumer group"
+    level: basic
+    tags: [max-poll-records, poll-batch]
+    question: |
+      Cấu hình `max.poll.records` điều khiển điều gì?
+    options:
+      - "Số record tối đa mà mỗi lần gọi `poll()` trả về cho ứng dụng"
+      - "Số record tối đa broker cho phép lưu trong mỗi partition"
+      - "Số lần tối đa consumer được gọi `poll()` trước khi phải commit"
+      - "Số consumer tối đa được cùng `poll()` trong một consumer group"
+    answer: [A]
+    explanation: |
+      `max.poll.records` (mặc định **500**) giới hạn **cỡ lô trả về cho ứng dụng**. Nó ảnh hưởng trực tiếp tới thời gian xử lý giữa hai lần `poll`: lô lớn mà mỗi record chậm thì dễ vượt `max.poll.interval.ms`. Việc kéo dữ liệu từ broker do các tham số fetch riêng điều khiển (như `fetch.max.bytes`), nên giảm giá trị này không nhất thiết giảm lượng dữ liệu mạng.
+    article: art-kafka-consumer-rebalancing
+
+  - id: qz-kafka-102
+    type: single
+    subtopic: "Producer"
+    level: basic
+    tags: [thread-safety, kafka-producer]
+    question: |
+      Một ứng dụng web nhiều thread cần gửi message. Nên dùng **`KafkaProducer`** thế nào?
+    options:
+      - "Mỗi thread giữ một producer riêng, vì dùng chung sẽ ném ngoại lệ"
+      - "Tạo một producer mới cho mỗi request rồi đóng ngay sau khi gửi xong"
+      - "Dùng chung một instance cho các thread, vì producer an toàn đa luồng"
+      - "Bọc từng lời gọi `send` trong `synchronized` để tránh hỏng bộ đệm"
+    answer: [C]
+    explanation: |
+      Khác với consumer, **`KafkaProducer` là thread-safe** và được khuyến nghị **dùng chung**: một instance gom lô tốt hơn và tái dùng kết nối. Tạo producer cho từng request rất tốn kém (kết nối, metadata, bộ đệm) và mất batching. Không cần tự `synchronized`. `KafkaTemplate` của Spring cũng quản lý producer dùng chung. (Producer có transaction thì có quy tắc riêng.)
+    article: art-spring-kafka-basics
+
+  - id: qz-kafka-103
+    type: single
+    subtopic: "Storage"
+    level: basic
+    tags: [compaction, record-key, state-topic]
+    question: |
+      Thiết kế topic **compact** lưu hồ sơ mới nhất của người dùng, phát từ nhiều loại thao tác. Nên đặt **key** là gì?
+    options:
+      - "`eventId` ngẫu nhiên, để mỗi lần cập nhật là một key riêng"
+      - "Thời điểm cập nhật, để compaction giữ được bản mới nhất"
+      - "Loại thao tác, để mỗi loại giữ lại bản gần đây nhất"
+      - "`userId`, để bản mới nhất của mỗi người dùng được giữ lại"
+    answer: [D]
+    explanation: |
+      Compaction giữ **bản mới nhất của mỗi key**, nên key phải là định danh của **thứ bạn muốn giữ trạng thái**: `userId`. Key ngẫu nhiên hay timestamp làm mỗi record là duy nhất nên không dọn được gì và log phình mãi. Key theo loại thao tác khiến mọi người dùng đè lên nhau, chỉ còn vài record. Khi đó value cần là **trạng thái đầy đủ**, không phải phần chênh lệch.
+    article: art-kafka-storage-retention
+
+  - id: qz-kafka-104
+    type: multiple
+    subtopic: "Spring Kafka"
+    level: basic
+    tags: [kafka-listener, concurrency]
+    question: |
+      `@KafkaListener(topics = "orders", concurrency = "3")` chạy trên **một** instance, topic có 6 partition. Điều gì đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Ba thread cùng xử lý song song các record của cùng một partition"
+      - "Container tạo 3 consumer, mỗi consumer chạy trên thread riêng"
+      - "Chạy thêm một instance giống vậy thì group có tổng cộng 6 consumer"
+      - "Ba consumer đó chia nhau 6 partition trong cùng một group"
+    answer: [B, C, D]
+    explanation: |
+      `concurrency` tạo bấy nhiêu **KafkaConsumer**, mỗi cái một thread, đều thuộc cùng group nên **chia partition** như các consumer bình thường. Mỗi partition vẫn do một thread xử lý tuần tự, nên thứ tự được giữ. Hai instance cho 6 consumer, vừa đủ 6 partition; thêm nữa thì consumer dư ngồi không.
+    article: art-spring-kafka-basics
+
+  - id: qz-kafka-105
+    type: single
+    subtopic: "Spring Kafka"
+    level: basic
+    tags: [new-topic, kafka-admin]
+    question: |
+      Trong Spring Boot, khai báo một bean kiểu **`NewTopic`** có tác dụng gì?
+    options:
+      - "Bean đó chỉ để ghi chú, topic vẫn phải được tạo bằng công cụ dòng lệnh"
+      - "Bean đó đăng ký một listener nhận message của topic được khai báo"
+      - "Spring xoá topic cùng tên rồi tạo lại ở mỗi lần ứng dụng khởi động"
+      - "`KafkaAdmin` dùng nó để tạo topic lúc ứng dụng khởi động nếu topic chưa có"
+    answer: [D]
+    explanation: |
+      `KafkaAdmin` (được Spring Boot cấu hình sẵn) quét các bean `NewTopic` và **tạo topic còn thiếu** với số partition, replication, cấu hình đã khai. Nó **không xoá** hay tạo lại topic đã có (nó có thể tăng số partition nếu khai nhiều hơn hiện tại). Nhiều đội vẫn quản lý topic production bằng IaC và dùng bean này cho môi trường dev, test.
+    article: art-spring-kafka-basics
+
+  - id: qz-kafka-106
+    type: single
+    subtopic: "Spring Kafka"
+    level: basic
+    tags: [json-serializer, type-headers]
+    question: |
+      Với `JsonSerializer` của Spring Kafka dùng cấu hình mặc định, vì sao việc **đổi tên package** class sự kiện ở producer có thể làm consumer lỗi?
+    options:
+      - "JSON chứa cả mã nhị phân của class, và consumer cần đúng phiên bản bytecode đó để đọc"
+      - "Header kiểu mang tên đầy đủ của class, consumer dựa vào đó để chọn class giải mã"
+      - "Tên package được băm chung vào key, khiến message bị chuyển sang một partition khác"
+      - "Tên package là một phần của tên topic, khiến consumer đang đọc một topic cũ"
+    answer: [B]
+    explanation: |
+      Mặc định `JsonSerializer` thêm header **`__TypeId__`** chứa tên class đầy đủ, và `JsonDeserializer` dùng nó để chọn kiểu đích. Tên class nội bộ vì thế vô tình thành **hợp đồng** giữa hai service. Cách tránh: tắt header kiểu và khai kiểu mặc định ở consumer, hoặc dùng **type mapping** với tên logic ổn định.
+    article: art-spring-kafka-basics
+
+  - id: qz-kafka-107
+    type: multiple
+    subtopic: "Spring Kafka"
+    level: basic
+    tags: [listener-signature, record-metadata]
+    question: |
+      Trong `@KafkaListener`, cách nào lấy được **partition và offset** của record đang xử lý? (Chọn tất cả đáp án đúng)
+    options:
+      - "Đọc biến `static` mà `KafkaTemplate` cập nhật sau mỗi lần nhận"
+      - "Thêm tham số gắn `@Header` với các hằng trong `KafkaHeaders`"
+      - "Nhận tham số kiểu `ConsumerRecord` rồi gọi `partition()` và `offset()`"
+      - "Suy ra từ tên của thread đang chạy phương thức listener đó"
+    answer: [B, C]
+    explanation: |
+      Listener có thể nhận cả **`ConsumerRecord`** (đủ topic, partition, offset, key, value, headers, timestamp), hoặc nhận payload kèm tham số **`@Header(KafkaHeaders.RECEIVED_PARTITION)`**, `KafkaHeaders.OFFSET`. Log các giá trị này khi lỗi để tìm đúng record. `KafkaTemplate` dùng cho phía gửi, còn tên thread không nói lên offset.
+    article: art-spring-kafka-basics
+
+  - id: qz-kafka-108
+    type: single
+    subtopic: "Spring Kafka"
+    level: basic
+    tags: [ack-mode, batch]
+    question: |
+      `AckMode` **mặc định** của listener container trong Spring Kafka là `BATCH`. Offset được commit khi nào?
+    options:
+      - "Sau khi listener xử lý xong các record của một lần `poll`"
+      - "Khi code của listener tự gọi `acknowledge()`"
+      - "Sau mỗi một record mà listener vừa xử lý xong"
+      - "Ngay khi `poll` trả về, trước khi listener được gọi"
+    answer: [A]
+    explanation: |
+      **`BATCH`** commit sau khi **toàn bộ record của lần poll** đã được listener xử lý. Nhờ đó vẫn là at-least-once: chết giữa lô thì lô được giao lại (có thể gồm cả record đã xong). Muốn commit từng record dùng `RECORD`; muốn code tự quyết dùng `MANUAL` hoặc `MANUAL_IMMEDIATE`.
+    article: art-kafka-offset-commit
+
+  - id: qz-kafka-109
+    type: multiple
+    subtopic: "Spring Kafka"
+    level: basic
+    tags: [manual-ack, forgotten-ack]
+    question: |
+      Container dùng `AckMode.MANUAL`, nhưng listener **quên gọi `ack.acknowledge()`** ở mọi record. Triệu chứng thường thấy? (Chọn tất cả đáp án đúng)
+    options:
+      - "Consumer nhận đi nhận lại record đầu tiên ngay trong lúc đang chạy"
+      - "Khởi động lại thì nhiều record đã xử lý được giao lại"
+      - "Offset đã commit của group đứng yên nên lag hiển thị cứ tăng"
+      - "Consumer vẫn nhận tiếp record mới khi đang chạy"
+    answer: [B, C, D]
+    explanation: |
+      Việc **đọc tiếp** dựa vào position trong bộ nhớ, không dựa vào commit, nên consumer vẫn chạy và lỗi này **dễ bị bỏ sót**. Nhưng committed offset không tiến: công cụ giám sát báo lag tăng dần, và sau restart hay rebalance, group đọc lại từ chỗ commit cũ. Cần bảo đảm mọi nhánh xử lý thành công đều ack, hoặc dùng `AckMode` tự động.
+    article: art-kafka-offset-commit
+
+  - id: qz-kafka-110
+    type: single
+    subtopic: "Spring Kafka"
+    level: basic
+    tags: [auto-commit, listener-container]
+    question: |
+      Spring Kafka 3.x, bạn không cấu hình gì về auto commit. Ai commit offset?
+    options:
+      - "Không ai commit cả, cho tới khi bạn viết code gọi `commitSync` trong listener"
+      - "Listener container commit theo `AckMode`; auto commit của client được tắt"
+      - "Broker tự commit ngay khi nó gửi record tới cho consumer của container"
+      - "Client Kafka tự commit mỗi 5 giây, container không can thiệp vào offset"
+    answer: [B]
+    explanation: |
+      Từ Spring Kafka 2.3, nếu bạn không đặt tường minh, container cấu hình `enable.auto.commit=false` và **tự commit** theo `AckMode` (mặc định `BATCH`). Cách này gắn commit với **việc listener đã xử lý xong**, thay vì theo đồng hồ như auto commit của client gốc. Nếu bạn tự bật lại auto commit thì phải hiểu rủi ro của nó.
+    article: art-spring-kafka-basics
+
+  - id: qz-kafka-111
+    type: single
+    subtopic: "Spring Kafka"
+    level: basic
+    tags: [batch-listener]
+    question: |
+      Muốn listener nhận **cả lô record** một lần để ghi database theo batch. Cách làm trong Spring Kafka?
+    options:
+      - "Tăng `linger.ms` ở producer để broker giao nguyên lô cho một lời gọi"
+      - "Bật chế độ batch listener và khai tham số phương thức kiểu `List`"
+      - "Đặt `AckMode.BATCH` là đủ để mỗi lời gọi listener nhận một danh sách"
+      - "Tăng `concurrency` bằng kích thước lô để các thread gom record cho nhau"
+    answer: [B]
+    explanation: |
+      Cần **batch listener** (`spring.kafka.listener.type=batch` hoặc `batch = "true"`), khi đó phương thức nhận `List<...>`. **`AckMode.BATCH`** chỉ nói *khi nào commit*, listener vẫn được gọi từng record. `linger.ms` ảnh hưởng cách producer gom, không quyết định chữ ký listener. Với batch listener, xử lý lỗi giữa lô cần cơ chế riêng để chỉ ra record hỏng.
+    article: art-spring-kafka-basics
+
+  - id: qz-kafka-112
+    type: single
+    subtopic: "Replication"
+    level: basic
+    tags: [replication-factor, partition-replicas]
+    question: |
+      Topic có **6 partition**, replication factor **3**. Trên cả cluster, topic này có tổng cộng bao nhiêu **replica** của partition?
+    options:
+      - "18"
+      - "6"
+      - "9"
+      - "12"
+    answer: [A]
+    explanation: |
+      Replication factor tính **cho từng partition**: mỗi partition có 3 bản sao (1 leader và 2 follower), nên 6 × 3 = **18** replica, trong đó có 6 leader. Con số này quyết định dung lượng đĩa (nhân 3 dữ liệu) và số replica mỗi broker phải gánh. 9 hay 12 xuất phát từ việc cộng hoặc nhân nhầm hai tham số.
+    article: art-kafka-replication-isr
+
+  - id: qz-kafka-113
+    type: single
+    subtopic: "Replication"
+    level: basic
+    tags: [broker-failure, under-replicated]
+    question: |
+      Một broker chết. Nó chỉ giữ bản **follower** của partition P; leader của P ở broker khác và các bản còn lại vẫn đồng bộ, đủ mức tối thiểu. P bị ảnh hưởng thế nào?
+    options:
+      - "Kafka chuyển dữ liệu của P sang một partition khác của topic"
+      - "Vẫn đọc ghi qua leader cũ, nhưng bị thiếu một bản sao đồng bộ"
+      - "Ngừng nhận ghi cho tới khi broker kia khởi động lại và đuổi kịp"
+      - "Phải bầu leader mới cho P trước khi producer ghi tiếp được"
+    answer: [B]
+    explanation: |
+      Follower không phục vụ việc ghi, nên mất nó **không đổi leader** và client vẫn làm việc bình thường (miễn ISR còn đủ `min.insync.replicas`). Hậu quả là partition **under-replicated**: ít dự phòng hơn, thêm một sự cố nữa có thể nghiêm trọng. Kafka không tự chuyển bản sao sang broker khác nếu không có người reassign; broker quay lại thì follower đuổi kịp rồi vào lại ISR.
+    article: art-kafka-replication-isr
+
+  - id: qz-kafka-114
+    type: multiple
+    subtopic: "Schema"
+    level: basic
+    tags: [avro, protobuf, schema]
+    question: |
+      So với JSON không có schema, dùng **Avro hoặc Protobuf** kèm Schema Registry thường đem lại gì? (Chọn tất cả đáp án đúng)
+    options:
+      - "Thay đổi schema không tương thích có thể bị chặn trước khi phát hành"
+      - "Cấu trúc dữ liệu được khai báo rõ và sinh được kiểu cho code"
+      - "Consumer không cần quan tâm phiên bản vì schema nào cũng đọc được nhau"
+      - "Payload nhị phân thường gọn hơn do tên trường không lặp trong từng message"
+    answer: [A, B, D]
+    explanation: |
+      Schema tường minh là **hợp đồng** kiểm tra được: Registry áp chế độ tương thích khi đăng ký phiên bản mới, còn định dạng nhị phân tiết kiệm băng thông và đĩa. Nhưng **không phải thay đổi nào cũng tương thích**: đổi kiểu hay bỏ trường không có mặc định vẫn phá consumer. Đổi lại phải vận hành Registry và payload khó đọc bằng mắt hơn.
+    article: art-kafka-event-design-schema
+
+  - id: qz-kafka-115
+    type: single
+    subtopic: "Schema"
+    level: basic
+    tags: [event-naming, command-vs-event]
+    question: |
+      Tên nào thể hiện đúng một **sự kiện (event)** thay vì một mệnh lệnh?
+    options:
+      - "`PlaceOrder`"
+      - "`SendEmail`"
+      - "`UpdateStock`"
+      - "`OrderPlaced`"
+    answer: [D]
+    explanation: |
+      **Event** là **điều đã xảy ra**, thường đặt ở thì quá khứ (`OrderPlaced`, `PaymentFailed`): bên phát không quyết định ai sẽ phản ứng. **Command** yêu cầu một bên cụ thể làm việc gì (`PlaceOrder`, `SendEmail`, `UpdateStock`) và có thể bị từ chối. Phân biệt rõ giúp các service ít phụ thuộc nhau: thêm bên nghe mới không phải sửa bên phát.
+    article: art-kafka-event-design-schema
+
+  - id: qz-kafka-116
+    type: multiple
+    subtopic: "Schema"
+    level: basic
+    tags: [event-envelope, metadata]
+    question: |
+      Trường metadata nào **nên có** trong phong bì của một sự kiện nghiệp vụ? (Chọn tất cả đáp án đúng)
+    options:
+      - "Loại và phiên bản của sự kiện"
+      - "Thời điểm sự việc xảy ra theo bên phát"
+      - "Mật khẩu của người dùng để consumer tự xác thực lại"
+      - "Id duy nhất của sự kiện, dùng được để chống xử lý trùng"
+    answer: [A, B, D]
+    explanation: |
+      **`eventId`** giúp consumer nhận ra bản giao lại; **thời điểm xảy ra** khác thời điểm ghi vào Kafka; **loại và phiên bản** giúp định tuyến và tiến hoá. Thêm trace/correlation id cũng hữu ích. **Không đưa bí mật** vào sự kiện: message được lưu lâu, nhiều group đọc được, rất khó thu hồi.
+    article: art-kafka-event-design-schema
+
+  # ====================================================== TRUNG CẤP (60)
   - id: qz-kafka-15
     type: single
     subtopic: "Producer"
@@ -248,10 +1370,10 @@ quizzes:
     question: |
       Topic có replication factor 3, producer dùng `acks=all` và `min.insync.replicas=2`. Một lần ghi chỉ thành công khi nào?
     options:
-      - "Khi cả 3 replica đã ghi, bất kể ISR"
-      - "Khi chỉ leader đã ghi"
-      - "Khi ít nhất 2 replica trong ISR (kể cả leader) đã ghi message"
-      - "Ngay khi producer gửi, không chờ"
+      - "Khi cả 3 replica đã ghi, kể cả replica đã rời ISR"
+      - "Khi leader đã ghi, follower sao chép sau cũng được"
+      - "Khi cả ISR đã ghi, và ISR có từ 2 replica"
+      - "Ngay khi producer gửi đi, không chờ broker phản hồi"
     answer: [C]
     explanation: |
       `acks=all` đợi mọi replica **trong ISR** xác nhận; `min.insync.replicas=2` đặt số tối thiểu replica phải nằm trong ISR cho phép ghi. Nếu ISR còn dưới 2, broker từ chối ghi (`NotEnoughReplicas`) thay vì ghi vào ít bản sao hơn mức an toàn. RF=3 với min.isr=2 chịu được mất một broker mà không mất dữ liệu.
@@ -265,10 +1387,10 @@ quizzes:
     question: |
       Với `acks=1`, tình huống nào có thể làm mất message đã được producer coi là gửi thành công?
     options:
-      - "Consumer chậm"
-      - "Leader xác nhận rồi chết trước khi follower kịp sao chép; follower được bầu làm leader mới không có message đó"
-      - "Topic có quá nhiều partition"
-      - "Producer dùng key"
+      - "Consumer xử lý chậm hơn tốc độ producer gửi vào"
+      - "Leader xác nhận rồi chết khi follower chưa kịp sao chép"
+      - "Topic được cấu hình quá nhiều partition so với broker"
+      - "Producer gửi message kèm key để giữ thứ tự"
     answer: [B]
     explanation: |
       `acks=1` chỉ chờ leader ghi vào log của nó. Nếu leader chết ngay sau đó và chưa có follower nào sao chép, message mất khi một follower lên làm leader. `acks=all` kết hợp `min.insync.replicas` đảm bảo message nằm trên nhiều replica trước khi được xác nhận.
@@ -282,10 +1404,10 @@ quizzes:
     question: |
       Idempotent producer (`enable.idempotence=true`) tránh message trùng do retry bằng cách nào?
     options:
-      - "Broker nén message"
-      - "Consumer tự loại trùng"
-      - "Producer không bao giờ retry"
-      - "Producer được cấp producer id và gắn số thứ tự (sequence) cho từng message theo partition; broker bỏ qua message có sequence đã nhận"
+      - "Broker nén các lô giống nhau để trên đĩa còn lại một bản"
+      - "Consumer so nội dung từng message rồi bỏ bản đã xử lý"
+      - "Producer tắt hẳn retry, chấp nhận mất message khi lỗi mạng"
+      - "Broker lọc trùng theo producer id và số sequence"
     answer: [D]
     explanation: |
       Khi gửi lại do timeout hoặc mất ack, broker thấy cùng (producer id, partition, sequence) nên không ghi lần hai. Cấu hình này chỉ chống trùng **trong một phiên producer** tới một partition; từ Kafka 3.0 mặc định bật (cùng `acks=all`). Nó không thay thế idempotency ở tầng ứng dụng khi producer khởi động lại.
@@ -316,8 +1438,8 @@ quizzes:
     question: |
       Những yếu tố nào chính giúp Kafka đạt thông lượng cao?
     options:
-      - "Ghi và đọc tuần tự trên đĩa, tận dụng page cache của hệ điều hành, zero-copy khi gửi dữ liệu qua mạng, cùng batching và nén"
-      - "Lưu toàn bộ dữ liệu trong RAM của JVM"
+      - "Ghi tuần tự, page cache, zero-copy, batching và nén"
+      - "Giữ toàn bộ dữ liệu trong heap của JVM để consumer đọc thẳng từ RAM mà không chạm đĩa"
       - "Mỗi message là một file riêng"
       - "Không ghi dữ liệu xuống đĩa"
     answer: [A]
@@ -334,9 +1456,9 @@ quizzes:
       Log compaction khác retention theo thời gian ở điểm nào?
     options:
       - "Compaction nén file bằng gzip"
-      - "Compaction xoá mọi message cũ hơn một khoảng thời gian"
-      - "Compaction giữ lại ít nhất bản ghi mới nhất của mỗi key và xoá các bản ghi cũ hơn của key đó, không phụ thuộc tuổi message"
-      - "Compaction chỉ xoá message đã được consumer đọc"
+      - "Compaction xoá message cũ hơn một khoảng thời gian, kể cả bản mới nhất của key"
+      - "Giữ lại bản ghi mới nhất của từng key, không xét tuổi"
+      - "Compaction xoá những message mà consumer group đã đọc và commit offset xong"
     answer: [C]
     explanation: |
       Retention xoá segment theo tuổi hoặc dung lượng. Compaction phù hợp topic dạng "trạng thái hiện tại theo key" (hồ sơ người dùng, cấu hình): cuối cùng mỗi key còn bản ghi mới nhất, đủ để dựng lại trạng thái. Một message có thể tồn tại lâu hơn nó "cần", vì compaction chạy nền theo ngưỡng.
@@ -350,10 +1472,10 @@ quizzes:
     question: |
       Tombstone trong topic được compact là gì?
     options:
-      - "Một message bị hỏng"
-      - "Message có key và value là `null`, đánh dấu key đó cần bị xoá khi compaction chạy"
-      - "Một topic đã bị xoá"
-      - "Một consumer bị loại khỏi group"
+      - "Message bị hỏng mà broker đã đánh dấu bỏ"
+      - "Message có value `null` để đánh dấu xoá key"
+      - "Topic đã xoá nhưng còn tên trong metadata"
+      - "Consumer vừa bị loại khỏi consumer group"
     answer: [B]
     explanation: |
       Để xoá một key khỏi topic compacted, gửi message cùng key với value `null`. Compaction giữ tombstone một thời gian (`delete.retention.ms`) để consumer kịp thấy việc xoá, rồi loại bỏ cả nó. Đây là cơ chế biểu diễn "xoá" trong mô hình log.
@@ -368,9 +1490,9 @@ quizzes:
       `max.poll.interval.ms` quy định điều gì?
     options:
       - "Thời gian chờ kết nối tới broker"
-      - "Thời gian message tồn tại trong topic"
+      - "Thời gian một message được giữ trong topic trước khi broker xoá theo retention"
       - "Tần suất producer gửi lô"
-      - "Thời gian tối đa giữa hai lần gọi `poll()`; vượt quá thì consumer bị coi là hỏng và group rebalance"
+      - "Khoảng cách tối đa giữa hai lần gọi `poll()`"
     answer: [D]
     explanation: |
       Nếu xử lý một lô message lâu hơn `max.poll.interval.ms` (mặc định 5 phút), consumer rời khỏi group và các partition của nó bị giao cho consumer khác: message bị xử lý lại và có thể rebalance liên tục. Giảm `max.poll.records` hoặc tối ưu xử lý, thay vì chỉ nâng timeout.
@@ -384,10 +1506,10 @@ quizzes:
     question: |
       `session.timeout.ms` khác `max.poll.interval.ms` thế nào?
     options:
-      - "`session.timeout.ms` phát hiện consumer chết (mất heartbeat do thread riêng gửi), còn `max.poll.interval.ms` phát hiện consumer còn sống nhưng xử lý quá chậm"
-      - "Hai tham số hoàn toàn giống nhau"
+      - "`session.timeout.ms` bắt consumer chết, tham số kia bắt xử lý chậm"
+      - "Hai tham số đo cùng một việc, giá trị nhỏ hơn trong hai cái được dùng"
       - "`session.timeout.ms` đo thời gian xử lý, `max.poll.interval.ms` đo heartbeat"
-      - "Cả hai chỉ áp dụng cho producer"
+      - "Cả hai áp dụng cho producer trong lúc chờ broker xác nhận một lô message"
     answer: [A]
     explanation: |
       Heartbeat chạy ở thread nền và cho biết tiến trình còn sống; mất heartbeat quá `session.timeout.ms` thì coordinator loại consumer. `max.poll.interval.ms` bảo vệ trước tình huống tiến trình sống nhưng luồng xử lý bị kẹt (không gọi `poll`). Hai ngưỡng bổ sung cho nhau.
@@ -418,9 +1540,9 @@ quizzes:
     question: |
       Một khách hàng lớn chiếm 40% lưu lượng và key là `customerId` khiến một partition quá tải (hot partition). Hướng xử lý hợp lý nếu không cần thứ tự toàn bộ của khách đó?
     options:
-      - "Dùng đúng một partition cho mọi thứ"
-      - "Tăng RAM của consumer"
-      - "Thêm hậu tố hoặc salt vào key (ví dụ `customerId-n`) để phân tán qua nhiều partition, đổi lại mất thứ tự giữa các message của khách đó"
+      - "Dồn cả topic về một partition để consumer đỡ phải rebalance"
+      - "Tăng RAM cho consumer đang giữ partition nóng đó"
+      - "Thêm salt vào key để rải qua nhiều partition"
       - "Xoá key"
     answer: [C]
     explanation: |
@@ -435,10 +1557,10 @@ quizzes:
     question: |
       Tăng số partition của một topic đang chạy có rủi ro gì với thứ tự?
     options:
-      - "Không có rủi ro nào"
-      - "Ánh xạ key sang partition đổi (hash mod số partition mới), nên message mới cùng key có thể vào partition khác và phá thứ tự so với message cũ"
-      - "Kafka tự sắp xếp lại mọi message cũ"
-      - "Topic bị xoá"
+      - "Không có rủi ro, key cũ giữ nguyên partition"
+      - "Key có thể đổi partition, làm lệch thứ tự"
+      - "Kafka dời message cũ sang partition mới và đảo thứ tự của chúng"
+      - "Topic bị xoá và tạo lại, mất dữ liệu đang có"
     answer: [B]
     explanation: |
       Partition chỉ có thể tăng (không giảm). Sau khi tăng, cùng một key có thể rơi vào partition khác, nên đọc theo từng partition sẽ thấy các sự kiện của một đối tượng bị tách và có thể xử lý lệch thứ tự. Nên chọn số partition dư dả từ đầu, và tránh tăng giữa sự cố.
@@ -453,9 +1575,9 @@ quizzes:
       Dead letter topic (DLT) dùng để làm gì?
     options:
       - "Tăng tốc độ consumer"
-      - "Lưu mọi message thành công"
+      - "Lưu bản sao của message đã xử lý thành công để consumer khác đọc lại khi cần đối soát"
       - "Xoá message vĩnh viễn"
-      - "Lưu các message không xử lý được sau số lần thử quy định để phân tích hoặc xử lý lại sau, mà không chặn partition"
+      - "Giữ message xử lý hỏng để phân tích, không chặn partition"
     answer: [D]
     explanation: |
       Sau khi retry hết lượt, thay vì chặn hoặc bỏ mất message, đưa nó vào DLT kèm thông tin lỗi trong header (exception, topic gốc, offset). Cần có quy trình theo dõi DLT (cảnh báo) và cách phát lại sau khi sửa lỗi; DLT không được là "nghĩa địa" không ai xem.
@@ -469,9 +1591,9 @@ quizzes:
     question: |
       Retry không chặn (`@RetryableTopic`) khác retry chặn ở điểm nào?
     options:
-      - "Message lỗi được chuyển sang các retry topic riêng với độ trễ tăng dần, nên partition gốc tiếp tục xử lý message sau, đổi lại có thể làm lệch thứ tự"
-      - "Retry không chặn không bao giờ thử lại"
-      - "Retry chặn nhanh hơn trong mọi trường hợp"
+      - "Message lỗi sang retry topic, partition gốc vẫn chạy tiếp"
+      - "Retry không chặn bỏ qua message lỗi và commit offset mà không thử lại lần nào"
+      - "Retry chặn chuyển message sang topic khác, còn retry không chặn thử lại tại chỗ"
       - "Hai cách giống nhau"
     answer: [A]
     explanation: |
@@ -509,10 +1631,758 @@ quizzes:
       - "Message bị xoá ngay sau khi mọi consumer đã đọc xong"
     answer: [B, C]
     explanation: |
-      Partition gồm các **segment** file; retention chỉ xoá segment đã đóng và đủ cũ (hoặc vượt dung lượng), nên message có thể tồn tại lâu hơn `retention.ms` một chút. Kafka không theo dõi việc consumer đã đọc: dữ liệu được giữ theo chính sách, độc lập với tiến độ consumer.
+      Partition gồm các **segment** file; retention xoá **nguyên segment**, và theo thời gian thì một segment chỉ đủ cũ khi record **mới nhất** trong nó đã quá hạn, nên message cũ có thể tồn tại lâu hơn `retention.ms`. Kafka không theo dõi việc consumer đã đọc: dữ liệu được giữ theo chính sách, độc lập với tiến độ consumer.
     article: art-kafka-storage-retention
 
-  # ========================================================= NÂNG CAO (12)
+  - id: qz-kafka-117
+    type: single
+    subtopic: "Producer"
+    level: intermediate
+    tags: [delivery-timeout, retries]
+    question: |
+      Với client mới, cấu hình nào đặt **giới hạn tổng thời gian** cho một record từ lúc `send()` tới khi báo thành công hoặc thất bại, kể cả các lần retry?
+    options:
+      - "`retry.backoff.ms`"
+      - "`delivery.timeout.ms`"
+      - "`request.timeout.ms`"
+      - "`linger.ms`"
+    answer: [B]
+    explanation: |
+      **`delivery.timeout.ms`** (mặc định 2 phút) bao trùm thời gian chờ gom lô, gửi, chờ phản hồi và retry; vì `retries` mặc định rất lớn nên đây mới là giới hạn thực tế. `request.timeout.ms` chỉ cho **một request**, `retry.backoff.ms` là khoảng nghỉ giữa các lần thử, `linger.ms` là thời gian chờ gom lô. Lỗi tới tay ứng dụng nghĩa là producer đã hết cách, phải xử lý.
+    article: art-kafka-producer-reliability
+
+  - id: qz-kafka-118
+    type: single
+    subtopic: "Producer"
+    level: intermediate
+    tags: [max-in-flight, ordering, retries]
+    question: |
+      Producer **tắt idempotence**, bật retry và `max.in.flight.requests.per.connection=5`. Rủi ro nào về thứ tự trong một partition?
+    options:
+      - "Lô trước thất bại rồi được gửi lại sau khi lô sau đã ghi, làm đảo thứ tự"
+      - "Offset được gán theo thời điểm gọi `send` nên log có những offset bị đảo chỗ"
+      - "Broker từ chối request thứ hai trở đi, khiến thông lượng giảm còn một lô mỗi lần"
+      - "Consumer nhận các lô song song nên đọc chúng theo thứ tự ngẫu nhiên"
+    answer: [A]
+    explanation: |
+      Với nhiều request đang bay, lô 1 có thể lỗi trong khi lô 2 thành công; retry ghi lô 1 **sau** lô 2. **Idempotent producer** giải quyết bằng sequence number: broker từ chối lô tới sai thứ tự nên giữ được thứ tự với tối đa 5 request đang bay. Không dùng idempotence thì phải đặt `max.in.flight...=1`, đổi lấy thông lượng. Offset luôn tăng theo thứ tự **ghi**.
+    article: art-kafka-producer-reliability
+
+  - id: qz-kafka-119
+    type: single
+    subtopic: "Producer"
+    level: intermediate
+    tags: [idempotence, config-conflict]
+    question: |
+      Client 3.x trở lên: code chỉ đặt `acks=1`, **không** đặt `enable.idempotence`. Điều gì xảy ra?
+    options:
+      - "Idempotence bị tắt âm thầm do cấu hình xung đột với mặc định bật"
+      - "Producer ném `ConfigException` và không khởi tạo được cho tới khi sửa `acks`"
+      - "Idempotence vẫn bật và broker vẫn lọc trùng đầy đủ như khi dùng `acks=all`"
+      - "Producer tự nâng `acks` lên `all` để giữ idempotence đang bật theo mặc định"
+    answer: [A]
+    explanation: |
+      Idempotence cần `acks=all`, `retries > 0` và `max.in.flight ≤ 5`. Nếu bạn **không đặt tường minh** `enable.idempotence` mà đặt cấu hình xung đột, client **tắt** idempotence (chỉ ghi log). Nếu bạn đặt `enable.idempotence=true` cùng `acks=1` thì nhận **`ConfigException`**. Vì vậy nên khai `enable.idempotence=true` rõ ràng để cấu hình sai bị phát hiện ngay.
+    article: art-kafka-producer-reliability
+
+  - id: qz-kafka-120
+    type: multiple
+    subtopic: "Producer"
+    level: intermediate
+    tags: [min-insync-replicas, under-min-isr]
+    question: |
+      Topic RF 3, `min.insync.replicas=2`. Hai follower chết, ISR chỉ còn leader nên ghi `acks=all` bị từ chối. Trong lúc đó và sau đó, điều nào đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Producer `acks=all` vẫn ghi bình thường vào leader do leader còn sống"
+      - "Controller tự hạ `min.insync.replicas` xuống 1 để việc ghi được tiếp tục"
+      - "Khi follower bắt kịp và trở lại ISR, việc ghi `acks=all` tự tiếp tục được"
+      - "Consumer vẫn đọc được dữ liệu đã được commit trước đó"
+    answer: [C, D]
+    explanation: |
+      `min.insync.replicas` là **sàn cho việc ghi** với `acks=all`: dưới sàn thì broker trả lỗi thiếu replica đồng bộ (retriable, producer thử lại tới `delivery.timeout.ms`). Nó **không chặn đọc**, và không ai tự hạ giá trị này hộ bạn. Khi replica quay lại ISR đủ số, producer ghi tiếp được mà không cần can thiệp. Đây là đánh đổi có chủ đích: thà tạm không nhận ghi còn hơn xác nhận dữ liệu chỉ có một bản.
+    article: art-kafka-producer-reliability
+
+  - id: qz-kafka-121
+    type: single
+    subtopic: "Producer"
+    level: intermediate
+    tags: [max-block-ms, buffer-full, backpressure]
+    question: |
+      API gọi `kafkaTemplate.send()` ngay trong thread xử lý request. Cluster mất kết nối và bộ đệm producer **đầy**. Điều gì có thể xảy ra?
+    options:
+      - "Producer ghi tạm xuống đĩa, nhờ đó thread xử lý request không phải chờ"
+      - "`send()` chặn thread tới tối đa `max.block.ms`, nhiều request cùng treo"
+      - "`send()` vẫn trả về ngay, còn record cũ nhất trong đệm bị bỏ để lấy chỗ"
+      - "`send()` ném lỗi tức thì và producer tự đóng, không chờ thêm chút nào"
+    answer: [B]
+    explanation: |
+      `send()` "bất đồng bộ" **vẫn có thể chặn**: khi `buffer.memory` đầy (hoặc chưa lấy được metadata), nó chờ tối đa **`max.block.ms`** (mặc định 60 giây) rồi báo lỗi timeout. Thread pool của API cạn rất nhanh. Cách phòng: đặt `max.block.ms` thấp cho đường request, theo dõi bộ đệm, dùng **outbox** cho sự kiện không được mất, và có circuit breaker.
+    article: art-kafka-producer-reliability
+
+  - id: qz-kafka-122
+    type: single
+    subtopic: "Producer"
+    level: intermediate
+    tags: [application-retry, duplicate]
+    question: |
+      Producer đã bật idempotence. Client HTTP gọi lại API, và ứng dụng gọi `send()` **lần thứ hai** với cùng nội dung đơn hàng. Kafka xử lý thế nào?
+    options:
+      - "Ghi thành hai record, vì với producer đây là hai lần gửi khác nhau"
+      - "Bỏ bản thứ hai, vì broker so nội dung và thấy hai record giống hệt nhau"
+      - "Báo lỗi trùng cho producer, vì idempotence cấm gửi lại cùng một value"
+      - "Bỏ bản thứ hai, vì hai record có cùng key nên được coi là trùng lặp"
+    answer: [A]
+    explanation: |
+      Idempotent producer chỉ chống trùng do **chính client retry nội bộ** (cùng producer id và sequence). Mỗi lần ứng dụng gọi `send()` là một record mới với sequence mới; broker **không so nội dung hay key**. Chống trùng nghiệp vụ phải làm ở ứng dụng: idempotency key ở API, khoá duy nhất trong database, và consumer idempotent theo `eventId`.
+    article: art-kafka-producer-reliability
+
+  - id: qz-kafka-123
+    type: multiple
+    subtopic: "Producer"
+    level: intermediate
+    tags: [large-message, size-limits]
+    question: |
+      Cần cho phép record khoảng **3 MB** trên **một** topic (mặc định giới hạn khoảng 1 MB). Phát biểu nào đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Topic cần `max.message.bytes` đủ lớn cho lô record sau nén"
+      - "Producer cần nâng `max.request.size` đủ chứa record"
+      - "Nâng `fetch.max.bytes` ở consumer là đủ để producer gửi được"
+      - "Nâng `batch.size` ở producer thì broker tự nới giới hạn theo"
+    answer: [A, B]
+    explanation: |
+      Giới hạn nằm ở **nhiều chặng**: producer (`max.request.size`, tính trên dữ liệu trước nén) và broker/topic (`max.message.bytes` hoặc `message.max.bytes`, tính trên lô **sau nén**). Nên nâng **theo topic** thay vì cả cluster. `batch.size` chỉ là mục tiêu gom lô, không đổi giới hạn của broker. Với payload lớn hơn nhiều, cân nhắc **claim check**.
+    article: art-kafka-producer-reliability
+
+  - id: qz-kafka-124
+    type: single
+    subtopic: "Producer"
+    level: intermediate
+    tags: [callback, io-thread]
+    question: |
+      Callback của `producer.send(record, callback)` đang gọi một API HTTP chậm **2 giây**. Vì sao đây là vấn đề?
+    options:
+      - "Kafka huỷ record nếu callback chạy lâu hơn `linger.ms` đã cấu hình cho producer"
+      - "Callback chạy trên thread gọi `send`, khiến mỗi `send` mất thêm 2 giây"
+      - "Callback chạy trên thread I/O của producer, nên làm nghẽn việc gửi các lô khác"
+      - "Broker chờ callback chạy xong rồi mới ghi record, khiến độ trễ ghi tăng thêm 2 giây"
+    answer: [C]
+    explanation: |
+      Tài liệu client lưu ý callback được thực thi trên **thread I/O của producer**, nên phải **ngắn và không chặn**: khi nó đứng, việc gửi lô và xử lý phản hồi của mọi partition cũng đứng. Nếu cần làm việc nặng khi có kết quả, đẩy sang executor riêng. Lúc callback chạy, broker đã xử lý xong request rồi.
+    article: art-kafka-producer-reliability
+
+  - id: qz-kafka-125
+    type: single
+    subtopic: "Exactly-once"
+    level: intermediate
+    tags: [send-offsets-to-transaction, read-process-write]
+    question: |
+      Ứng dụng đọc topic A, biến đổi, ghi topic B bằng **transaction**. Offset đầu vào nên được commit thế nào để kết quả và offset là một khối nguyên tử?
+    options:
+      - "Gọi `consumer.commitSync()` trước `beginTransaction()` để tránh xử lý trùng"
+      - "Gọi `consumer.commitSync()` ngay sau khi `commitTransaction()` trả về thành công"
+      - "Gọi `sendOffsetsToTransaction` trong transaction rồi mới `commitTransaction`"
+      - "Bật `enable.auto.commit` để offset được lưu song song với transaction"
+    answer: [C]
+    explanation: |
+      Offset consumer chỉ là bản ghi trong `__consumer_offsets`, nên producer có thể **ghi nó trong cùng transaction** bằng `sendOffsetsToTransaction(offsets, groupMetadata)`. Commit transaction thì output và offset cùng hiện ra; abort thì cả hai cùng bị bỏ. Commit offset riêng bằng consumer tạo khe hở: chết giữa hai bước gây mất hoặc trùng. Consumer phía này phải tắt auto commit.
+    article: art-kafka-exactly-once
+
+  - id: qz-kafka-126
+    type: multiple
+    subtopic: "Exactly-once"
+    level: intermediate
+    tags: [abort, read-committed, read-uncommitted]
+    question: |
+      Producer ghi 3 record trong một transaction rồi **abort**. Hai consumer đọc topic đó thấy gì? (Chọn tất cả đáp án đúng)
+    options:
+      - "Consumer `read_uncommitted` vẫn nhận được 3 record này"
+      - "Consumer `read_committed` bỏ qua 3 record này"
+      - "3 record vẫn chiếm offset trong log, nên có khoảng offset bị nhảy"
+      - "Broker xoá vật lý 3 record ngay khi abort, trước khi ai đọc được"
+    answer: [A, B, C]
+    explanation: |
+      Transaction **không ngăn việc ghi**: record vào log ngay khi gửi, còn commit hay abort được đánh dấu bằng **control marker** ghi sau đó. `read_committed` lọc bỏ record của transaction bị abort; `read_uncommitted` (mặc định của client Java) thấy tất cả. Vì record và marker đều chiếm offset nên consumer thấy offset không liên tục.
+    article: art-kafka-exactly-once
+
+  - id: qz-kafka-127
+    type: single
+    subtopic: "Exactly-once"
+    level: intermediate
+    tags: [last-stable-offset, open-transaction]
+    question: |
+      Một transaction đang **mở** trên partition. Sau đó producer **khác, không dùng transaction** ghi thêm record vào partition ấy. Consumer `read_committed` thấy gì?
+    options:
+      - "Nhận lỗi và dừng đọc partition cho tới khi consumer được khởi động lại"
+      - "Nhận ngay các record không thuộc transaction, bỏ qua phần của transaction đang mở"
+      - "Chưa nhận được các record ghi sau đó cho tới khi transaction đang mở kết thúc"
+      - "Nhận được cả phần đang mở, rồi bị thu hồi lại nếu sau đó có abort"
+    answer: [C]
+    explanation: |
+      Consumer `read_committed` chỉ đọc tới **LSO (last stable offset)**: vị trí ngay trước transaction đang mở **sớm nhất**. Mọi thứ sau đó, kể cả record ngoài transaction, phải chờ. Một transaction **treo** vì vậy làm đứng cả partition với các consumer này (lag tăng dù không có lỗi) cho tới khi commit, abort hoặc bị coordinator huỷ sau `transaction.timeout.ms`.
+    article: art-kafka-exactly-once
+
+  - id: qz-kafka-128
+    type: single
+    subtopic: "Consumer group"
+    level: intermediate
+    tags: [max-poll-interval, calculation]
+    question: |
+      `max.poll.records=500`, `max.poll.interval.ms` mặc định, mỗi record xử lý tuần tự **tệ nhất 1 giây** vì gọi API ngoài. Nhận định nào đúng?
+    options:
+      - "An toàn, vì mỗi record chỉ mất 1 giây nên còn xa ngưỡng 300 giây của một lần poll"
+      - "Một lô tệ nhất mất 500 giây, vượt 300 giây nên consumer có thể bị loại khỏi group"
+      - "Broker tự giảm `max.poll.records` xuống khi thấy consumer xử lý một lô quá lâu"
+      - "An toàn, vì thread heartbeat vẫn chạy nên group coi consumer đang hoạt động tốt"
+    answer: [B]
+    explanation: |
+      Ngưỡng `max.poll.interval.ms` (mặc định **300 giây**) đo giữa **hai lần `poll`**, tức thời gian xử lý **cả lô**: 500 × 1 s = 500 s. Heartbeat ở thread nền không cứu được. Nên giữ `số record × thời gian xấu nhất` **nhỏ hơn hẳn** ngưỡng (ở đây ví dụ giảm còn 100 record), đặt timeout cho lời gọi ngoài, và chỉ nâng ngưỡng khi thật cần.
+    article: art-kafka-consumer-rebalancing
+
+  - id: qz-kafka-129
+    type: single
+    subtopic: "Consumer group"
+    level: intermediate
+    tags: [static-membership, fenced-instance-id]
+    question: |
+      Hai pod được cấu hình **cùng một** `group.instance.id` trong cùng group (giao thức cổ điển). Điều gì xảy ra?
+    options:
+      - "Hai pod cùng được coi là một thành viên và cùng đọc chung partition"
+      - "Instance mới chiếm id, instance cũ bị báo `FencedInstanceIdException`"
+      - "Coordinator tự đổi id của pod thứ hai thành một giá trị không trùng"
+      - "Cả group chuyển sang giao thức động và bỏ qua id đã khai ở hai pod"
+    answer: [B]
+    explanation: |
+      `group.instance.id` là **danh tính cố định** của một thành viên static, phải **duy nhất** trong group. Khi một instance khác vào với cùng id, coordinator coi đó là bản mới của thành viên ấy và **fence** bản cũ bằng `FencedInstanceIdException` (lỗi không thể tiếp tục). Trên Kubernetes nên lấy id từ tên pod ổn định (StatefulSet), tránh giá trị cố định chép cho mọi replica.
+    article: art-kafka-consumer-rebalancing
+
+  - id: qz-kafka-130
+    type: single
+    subtopic: "Consumer group"
+    level: intermediate
+    tags: [rebalance-listener, on-partitions-revoked]
+    question: |
+      Consumer gom kết quả trong bộ nhớ rồi mới ghi và commit theo lô. Trước khi **mất partition** do rebalance bình thường, nên xử lý ở đâu?
+    options:
+      - "Trong `onPartitionsAssigned` của consumer vừa mới được nhận chính partition đó"
+      - "Trong `onPartitionsRevoked`: ghi nốt phần đang gom rồi commit offset tương ứng"
+      - "Trong callback của producer gửi message vào topic mà consumer đang đọc"
+      - "Không cần làm gì, Kafka tự chuyển cả bộ nhớ đệm của consumer sang cho chủ mới"
+    answer: [B]
+    explanation: |
+      `ConsumerRebalanceListener.onPartitionsRevoked` được gọi **trước khi** partition bị giao cho người khác, là dịp cuối để **ghi phần dở và commit** (thường bằng `commitSync`). Chủ mới không có bộ nhớ của bạn, chỉ có committed offset. Trường hợp consumer đã **mất** quyền (quá hạn) thì `onPartitionsLost` được gọi và lúc đó commit không còn hợp lệ.
+    article: art-kafka-consumer-rebalancing
+
+  - id: qz-kafka-131
+    type: multiple
+    subtopic: "Consumer group"
+    level: intermediate
+    tags: [kip-848, consumer-protocol]
+    question: |
+      Phát biểu nào đúng về giao thức consumer group **mới** (KIP-848, `group.protocol=consumer`)? (Chọn tất cả đáp án đúng)
+    options:
+      - "Rebalance diễn ra tăng dần, không bắt cả group dừng chờ một lượt"
+      - "Consumer không còn commit offset vì broker tự suy ra tiến độ đã xử lý"
+      - "Heartbeat và session timeout của group được cấu hình phía broker"
+      - "Việc tính phương án gán partition chuyển về phía broker"
+    answer: [A, C, D]
+    explanation: |
+      Giao thức mới (sẵn sàng cho production từ **Kafka 4.0**) để **group coordinator** tính assignment và điều chỉnh từng thành viên qua heartbeat, thay cho các vòng JoinGroup/SyncGroup với consumer leader. Nhờ đó rebalance ít gián đoạn hơn. Các cấu hình phía client như `session.timeout.ms`, `heartbeat.interval.ms`, `partition.assignment.strategy` không dùng nữa. Commit offset vẫn là việc của consumer.
+    article: art-kafka-consumer-rebalancing
+
+  - id: qz-kafka-132
+    type: single
+    subtopic: "Consumer group"
+    level: intermediate
+    tags: [pause-resume, dependency-outage]
+    question: |
+      Database mà consumer ghi vào đang **bảo trì 20 phút**. Muốn tạm ngừng nhận record mà **không bị loại** khỏi group và không gây rebalance. Cách phù hợp?
+    options:
+      - "Cho thread poll ngủ 20 phút rồi quay lại đọc tiếp từ vị trí đang dang dở"
+      - "Gọi `unsubscribe` rồi `subscribe` lại sau mỗi vài giây trong lúc chờ"
+      - "Ngừng gọi `poll` và dựa vào thread heartbeat để giữ chỗ trong group"
+      - "`pause` các partition nhưng vẫn gọi `poll` đều, rồi `resume` khi sẵn sàng"
+    answer: [D]
+    explanation: |
+      **`pause()`** làm `poll()` không trả record của partition đó, nhưng bạn **vẫn gọi `poll` đều** nên không vi phạm `max.poll.interval.ms`, giữ nguyên assignment. Ngủ hoặc ngừng poll quá ngưỡng khiến consumer bị loại. Unsubscribe liên tục gây rebalance. Spring Kafka có `container.pause()`/`resume()`. Cần nhớ partition mới được gán không tự ở trạng thái pause.
+    article: art-kafka-consumer-rebalancing
+
+  - id: qz-kafka-133
+    type: single
+    subtopic: "Consumer group"
+    level: intermediate
+    tags: [range-assignor, imbalance]
+    question: |
+      Group có 2 consumer cùng subscribe 2 topic, **mỗi topic 3 partition**, dùng `RangeAssignor`. Phân bổ thường thấy?
+    options:
+      - "Một consumer giữ cả 6, consumer kia chờ dự phòng"
+      - "Một consumer giữ 4 partition, consumer kia giữ 2"
+      - "Mỗi consumer giữ đúng 3 partition, chia đều tổng số"
+      - "Một consumer giữ trọn một topic, consumer kia giữ topic còn lại"
+    answer: [B]
+    explanation: |
+      `RangeAssignor` chia **từng topic riêng**: topic 3 partition cho 2 consumer thì người đầu (theo thứ tự id) nhận 2, người sau nhận 1. Lặp lại trên mỗi topic, **cùng một người** luôn nhận phần dư, thành 4 và 2; càng nhiều topic càng lệch. Các assignor round-robin hay sticky cân bằng tổng số partition tốt hơn. Đổi lại, Range giữ cùng số partition của các topic về cùng consumer, tiện cho ghép dữ liệu.
+    article: art-kafka-consumer-rebalancing
+
+  - id: qz-kafka-134
+    type: single
+    subtopic: "Consumer group"
+    level: intermediate
+    tags: [assignment-strategy, cooperative]
+    question: |
+      Client Kafka 3.x trở lên, giao thức cổ điển, giữ **mặc định** `partition.assignment.strategy`. Muốn chuyển sang rebalance kiểu cooperative thì cần biết gì?
+    options:
+      - "Mặc định đang chọn `RangeAssignor`; cần bỏ nó khỏi danh sách"
+      - "Phải đổi `group.id` mới, do một group không thể đổi chiến lược gán partition"
+      - "Cooperative là cấu hình của broker, bật nó trong `server.properties` là đủ"
+      - "Mặc định đã chạy cooperative, bạn không cần đổi cấu hình nào ở phía consumer"
+    answer: [A]
+    explanation: |
+      Mặc định là danh sách **`[RangeAssignor, CooperativeStickyAssignor]`**: group chọn chiến lược đầu tiên mà mọi thành viên cùng hỗ trợ, tức **Range (eager)**. Vì danh sách đã có cooperative-sticky, một lượt **rolling deploy bỏ RangeAssignor** là chuyển được an toàn. Đổi `group.id` sẽ mất vị trí đọc, không cần thiết.
+    article: art-kafka-consumer-rebalancing
+
+  - id: qz-kafka-135
+    type: single
+    subtopic: "Offset commit"
+    level: intermediate
+    tags: [commit-async, no-retry]
+    question: |
+      Vì sao `commitAsync()` **không tự retry** khi một lần commit thất bại?
+    options:
+      - "Retry muộn có thể ghi đè một offset mới hơn đã commit thành công sau đó"
+      - "Thread gửi commit đã kết thúc ngay sau khi trả quyền cho vòng lặp poll"
+      - "Broker không cho phép một consumer gửi hai request commit trong một phiên"
+      - "Lỗi của commit bất đồng bộ thuộc loại vĩnh viễn nên thử lại là vô ích"
+    answer: [A]
+    explanation: |
+      Giả sử commit 100 lỗi tạm thời, trong khi commit 150 gửi sau đã thành công. Nếu client lặng lẽ **gửi lại 100**, vị trí bị **kéo lùi** và dẫn tới xử lý lại. Vì thế `commitAsync` chỉ báo lỗi qua callback. Muốn tự thử lại thì phải kiểm tra không có commit mới hơn; thường đơn giản nhất là dựa vào lần commit kế tiếp và `commitSync` khi đóng.
+    article: art-kafka-offset-commit
+
+  - id: qz-kafka-136
+    type: single
+    subtopic: "Offset commit"
+    level: intermediate
+    tags: [manual-immediate, ack-mode]
+    question: |
+      Trong Spring Kafka, `AckMode.MANUAL_IMMEDIATE` khác `MANUAL` ở điểm nào khi gọi `acknowledge()` trên thread của consumer?
+    options:
+      - "`MANUAL_IMMEDIATE` tự ack thay cho code, còn `MANUAL` mới cần bạn gọi `acknowledge`"
+      - "`MANUAL_IMMEDIATE` commit ngay lúc đó; `MANUAL` gom lại và commit sau khi xử lý lô"
+      - "`MANUAL_IMMEDIATE` commit trước khi listener chạy, còn `MANUAL` commit sau khi chạy"
+      - "`MANUAL_IMMEDIATE` cho exactly-once, còn `MANUAL` chỉ cho ngữ nghĩa at-least-once"
+    answer: [B]
+    explanation: |
+      Cả hai đều cần code gọi `acknowledge()`. Với **`MANUAL`**, ack được xếp hàng và commit theo kiểu như `BATCH`, tức sau khi các record của lần poll đã được xử lý. **`MANUAL_IMMEDIATE`** commit **ngay** khi gọi từ thread consumer, nên tốn nhiều request commit hơn. Không chế độ nào tạo ra exactly-once: chết sau tác dụng phụ mà trước commit vẫn giao lại.
+    article: art-kafka-offset-commit
+
+  - id: qz-kafka-137
+    type: single
+    subtopic: "Offset commit"
+    level: intermediate
+    tags: [commit-failed-exception, rebalance]
+    question: |
+      Consumer xử lý quá `max.poll.interval.ms` nên **đã bị loại** khỏi group. Xử lý xong, nó gọi `commitSync()`. Điều gì xảy ra (giao thức cổ điển)?
+    options:
+      - "Lời gọi trả về bình thường nhưng broker lặng lẽ bỏ qua giá trị được gửi lên"
+      - "Commit được broker xếp hàng và áp dụng khi consumer này tham gia lại group"
+      - "Commit thành công và ghi đè vị trí của chủ mới, vì offset gắn theo tên consumer"
+      - "Commit thất bại với `CommitFailedException`, vì partition có thể đã thuộc consumer khác"
+    answer: [D]
+    explanation: |
+      Rời group nghĩa là consumer **mất quyền sở hữu** partition. Coordinator từ chối commit từ thành viên không còn thuộc thế hệ hiện tại, và client ném **`CommitFailedException`**. Nhờ vậy nó không ghi đè tiến độ của chủ mới. Phần đã xử lý sẽ được chủ mới **xử lý lại**, nên tác dụng phụ cần idempotent. Hãy xử lý nguyên nhân (lô quá lớn, lời gọi chậm) thay vì chỉ bắt ngoại lệ.
+    article: art-kafka-consumer-rebalancing
+
+  - id: qz-kafka-138
+    type: single
+    subtopic: "Xử lý lỗi"
+    level: intermediate
+    tags: [default-error-handler, data-loss]
+    question: |
+      Listener Spring Kafka ném ngoại lệ (loại được phép retry) ở **mọi** lần thử, và bạn **không cấu hình** gì cho `DefaultErrorHandler`. Mặc định, chuyện gì xảy ra với record đó?
+    options:
+      - "Thử tổng cộng 10 lần liền nhau, sau đó ghi log và bỏ qua record"
+      - "Thử lại vô hạn tại offset đó cho tới khi listener xử lý thành công"
+      - "Dừng listener container ngay lần lỗi đầu và chờ người vận hành bật lại"
+      - "Thử 3 lần cách nhau 1 giây rồi tự gửi record vào dead letter topic"
+    answer: [A]
+    explanation: |
+      Mặc định là `FixedBackOff(0, 9)`: **1 lần đầu và 9 lần thử lại, không chờ**, hết lượt thì recoverer mặc định chỉ **ghi log** rồi đi tiếp. Một sự cố database vài giây có thể làm mất hàng loạt record. Production cần cấu hình **backoff** hợp lý, **recoverer** ghi vào DLT và danh sách ngoại lệ không nên retry. Không có DLT nào được tạo tự động.
+    article: art-kafka-error-handling
+
+  - id: qz-kafka-139
+    type: multiple
+    subtopic: "Xử lý lỗi"
+    level: intermediate
+    tags: [non-retryable-exceptions, classification]
+    question: |
+      Phát biểu nào đúng về **phân loại ngoại lệ** với `DefaultErrorHandler`? (Chọn tất cả đáp án đúng)
+    options:
+      - "Có thể khai thêm ngoại lệ nghiệp vụ không retry bằng `addNotRetryableExceptions`"
+      - "Một số lỗi như `DeserializationException` mặc định được coi là không nên retry"
+      - "Lỗi không retry vẫn được chuyển cho recoverer, ví dụ để đưa vào DLT"
+      - "Ngoại lệ không retry làm container dừng hẳn để tránh xử lý sai tiếp"
+    answer: [A, B, C]
+    explanation: |
+      Thử lại chỉ có ích khi **lần sau có thể khác**. Lỗi giải mã, chuyển kiểu hay dữ liệu vi phạm nghiệp vụ sẽ lỗi mãi, nên nên đi **thẳng tới recoverer**, đỡ chặn partition. Spring có sẵn một danh sách lỗi fatal (gồm lỗi deserialize, chuyển đổi message) và cho phép bổ sung. "Không retry" không có nghĩa là bỏ mất hay dừng consumer.
+    article: art-kafka-error-handling
+
+  - id: qz-kafka-140
+    type: single
+    subtopic: "Xử lý lỗi"
+    level: intermediate
+    tags: [dead-letter-publishing, partition-count]
+    question: |
+      `DeadLetterPublishingRecoverer` với **destination mặc định**. Cần lưu ý gì khi tạo dead letter topic?
+    options:
+      - "Record được dồn hết vào partition 0, do đó DLT được tạo với đúng một partition là đủ"
+      - "DLT phải dùng `cleanup.policy=compact` để recoverer ghi được thông tin lỗi"
+      - "Record được gửi vào cùng số partition gốc, nên DLT cần đủ số partition tương ứng"
+      - "Record được rải ngẫu nhiên, do đó số partition của DLT không liên quan gì tới topic gốc"
+    answer: [C]
+    explanation: |
+      Mặc định recoverer gửi tới topic DLT tương ứng, **cùng số hiệu partition** với record gốc. Nếu DLT ít partition hơn, partition đích không tồn tại và việc phát hành gặp vấn đề (hành vi cụ thể tuỳ phiên bản). Cách đơn giản là tạo DLT có **ít nhất bằng số partition** topic gốc, hoặc tự cung cấp hàm chọn đích. DLT cũng nên có retention dài.
+    article: art-kafka-error-handling
+
+  - id: qz-kafka-141
+    type: single
+    subtopic: "Xử lý lỗi"
+    level: intermediate
+    tags: [batch-listener, batch-listener-failed-exception]
+    question: |
+      **Batch listener** nhận 100 record, record ở vị trí thứ 60 bị lỗi. Muốn `DefaultErrorHandler` biết đúng record hỏng để không xử lý lại phần đã xong, nên làm gì?
+    options:
+      - "Đổi sang `AckMode.BATCH`, chế độ này tự đánh dấu từng record đã xử lý xong"
+      - "Ném `BatchListenerFailedException` kèm chỉ số hoặc chính record bị lỗi"
+      - "Ném một `RuntimeException` bất kỳ, handler tự suy ra vị trí từ stack trace"
+      - "Bắt lỗi, ghi log rồi trả về bình thường để container commit cả lô một lần"
+    answer: [B]
+    explanation: |
+      Với batch listener, framework **không biết** record nào trong danh sách gây lỗi. **`BatchListenerFailedException`** mang chỉ số hoặc record hỏng: handler **commit offset các record đứng trước**, rồi áp chính sách retry và recoverer từ record lỗi trở đi. Ngoại lệ thường khiến cả lô bị thử lại. Nuốt lỗi rồi trả về làm mất record. `AckMode.BATCH` chỉ nói thời điểm commit.
+    article: art-kafka-error-handling
+
+  - id: qz-kafka-142
+    type: single
+    subtopic: "Xử lý lỗi"
+    level: intermediate
+    tags: [dependency-outage, pause, dlt-flood]
+    question: |
+      Database sập 15 phút. Consumer đang retry vài lần rồi **đẩy vào DLT**. Vấn đề và hướng xử lý phù hợp?
+    options:
+      - "DLT đầy sẽ làm topic gốc bị xoá; nên đặt retention của DLT ngắn nhất có thể"
+      - "Retry làm database hồi phục chậm; nên bỏ qua record lỗi và commit để đi tiếp"
+      - "DLT làm tăng số partition của topic gốc; nên chuyển hẳn sang retry vô hạn"
+      - "Hàng loạt record tốt bị dồn vào DLT; nên tạm dừng tiêu thụ tới khi database hồi phục"
+    answer: [D]
+    explanation: |
+      DLT dành cho **record có vấn đề**, còn khi **phụ thuộc chung** sập thì record nào cũng lỗi như nhau: đẩy hết vào DLT tạo một đống phải phát lại, lại mất thứ tự. Phù hợp hơn là **pause consumer** (hoặc circuit breaker), để record nằm yên trong topic và xử lý tiếp khi hệ thống phục hồi, với điều kiện retention đủ dài.
+    article: art-kafka-error-handling
+
+  - id: qz-kafka-143
+    type: multiple
+    subtopic: "Xử lý lỗi"
+    level: intermediate
+    tags: [dlt-replay, reprocessing]
+    question: |
+      Đã sửa xong bug và cần **phát lại** record từ DLT. Điều nào nên làm? (Chọn tất cả đáp án đúng)
+    options:
+      - "Bảo đảm consumer chịu được xử lý trùng và dữ liệu cũ hơn trạng thái hiện tại"
+      - "Gửi về đích xử lý với key gốc để giữ cách chia partition theo thực thể"
+      - "Phát lại có kiểm soát tốc độ và theo dõi record nào lại lỗi"
+      - "Đổi key thành giá trị ngẫu nhiên để các record được xử lý song song hơn"
+    answer: [A, B, C]
+    explanation: |
+      Record trong DLT đã **lỡ nhịp**: có thể sự kiện mới hơn của cùng thực thể đã được xử lý, nên cần **kiểm tra phiên bản** để không ghi đè trạng thái mới bằng dữ liệu cũ, và idempotency vì một phần tác dụng phụ có thể đã xảy ra. Giữ **key gốc** để cùng thực thể về cùng partition. Phát ồ ạt dễ làm nghẽn consumer và phụ thuộc phía sau.
+    article: art-kafka-error-handling
+
+  - id: qz-kafka-144
+    type: single
+    subtopic: "Partition"
+    level: intermediate
+    tags: [version-guard, idempotent-update]
+    question: |
+      Sự kiện cập nhật trạng thái đơn hàng **có thể tới lệch thứ tự** (do retry topic). Mỗi sự kiện mang `version` tăng dần. Cách ghi database an toàn?
+    options:
+      - "`UPDATE ... SET status=?, version=:v WHERE id=? AND version < :v`"
+      - "`UPDATE ... SET status=?, version=version+1 WHERE id=?` cho mỗi sự kiện nhận được"
+      - "Bỏ qua sự kiện khi thời điểm consumer nhận nó muộn hơn lần cập nhật trước đó"
+      - "Đọc `version` hiện tại, so ở ứng dụng, rồi `UPDATE` theo `id` bằng một câu khác"
+    answer: [A]
+    explanation: |
+      Đặt điều kiện phiên bản **trong cùng câu `UPDATE`** để database kiểm và ghi **nguyên tử**: sự kiện cũ hơn khớp 0 dòng và bị bỏ qua. Đọc rồi so ở ứng dụng có khe hở khi hai thread cùng chạy. Tự tăng version mất ý nghĩa thứ tự của sự kiện. Thời điểm nhận không phản ánh thứ tự phát sinh.
+    article: art-kafka-partitioning-ordering
+
+  - id: qz-kafka-145
+    type: single
+    subtopic: "Partition"
+    level: intermediate
+    tags: [hash-function, polyglot-producers]
+    question: |
+      Service Java và service dùng thư viện **librdkafka** cùng gửi vào một topic với cùng key `customer-7`, đều dùng cấu hình partitioner mặc định. Điều cần cảnh giác?
+    options:
+      - "Không có gì, vì broker là bên băm key nên producer ngôn ngữ nào cũng ra một kết quả"
+      - "Hai thư viện có thể băm key khác nhau, nên cùng key rơi vào hai partition khác nhau"
+      - "Broker từ chối producer thứ hai vì key này đã gắn với producer gửi nó đầu tiên"
+      - "Offset của hai producer đè lên nhau vì chúng dùng chung một key trong partition"
+    answer: [B]
+    explanation: |
+      Partition được chọn **ở client**. Partitioner mặc định của Java dùng **murmur2**; mặc định của librdkafka dựa trên **CRC32**. Cùng key có thể đi hai nơi, **mất thứ tự** và làm sai các phép ghép theo partition, mà không có lỗi nào. Cách xử lý: cấu hình librdkafka dùng partitioner tương thích murmur2 (`murmur2_random`) và có test kiểm tra partition của vài key mẫu.
+    article: art-kafka-partitioning-ordering
+
+  - id: qz-kafka-146
+    type: single
+    subtopic: "Partition"
+    level: intermediate
+    tags: [cross-topic-ordering]
+    question: |
+      `OrderCreated` ở topic `order-created`, `OrderCancelled` ở topic `order-cancelled`, cùng key `orderId`. Consumer có đảm bảo nhận `Created` **trước** `Cancelled` không?
+    options:
+      - "Có, nếu producer gửi `Created` trước và chờ `acks=all` mới gửi tiếp"
+      - "Có, vì cùng key nên hai record được đưa vào cùng một partition logic"
+      - "Có, nếu một consumer subscribe cả hai topic trong cùng một group"
+      - "Không, vì Kafka không đảm bảo thứ tự giữa hai topic khác nhau"
+    answer: [D]
+    explanation: |
+      Thứ tự chỉ tồn tại **trong một partition của một topic**. Hai topic là hai log độc lập; dù producer ghi đúng thứ tự, consumer có thể kéo `Cancelled` trước (lag khác nhau, retry, fetch xen kẽ). Nếu cần thứ tự theo đơn hàng, đặt **các sự kiện của cùng aggregate vào một topic** với key `orderId`, hoặc để consumer chịu được việc tới sai thứ tự (version, trạng thái chờ).
+    article: art-kafka-partitioning-ordering
+
+  - id: qz-kafka-147
+    type: multiple
+    subtopic: "Partition"
+    level: intermediate
+    tags: [ordering-chain, parallel-processing]
+    question: |
+      Trường hợp nào có thể làm **mất thứ tự** xử lý của các record cùng key? (Chọn tất cả đáp án đúng)
+    options:
+      - "Hai instance producer cùng gửi cập nhật của một đơn mà không phối hợp"
+      - "Thêm một consumer group khác cùng đọc topic đó để làm báo cáo"
+      - "Consumer giao record của một partition cho thread pool xử lý song song tuỳ ý"
+      - "Record lỗi được chuyển sang retry topic trong khi record sau vẫn xử lý tiếp"
+    answer: [A, C, D]
+    explanation: |
+      Thứ tự là **chuỗi ba mắt xích**: producer ghi đúng thứ tự, cùng key vào cùng partition, consumer xử lý tuần tự. Thread pool không chia theo key phá mắt xích cuối; retry topic cho record sau vượt lên; hai producer độc lập thì thứ tự trong log là thứ tự **tới broker**, không nhất thiết là thứ tự nghiệp vụ. Một **group khác** có vị trí đọc riêng, không ảnh hưởng cách group hiện tại xử lý.
+    article: art-kafka-partitioning-ordering
+
+  - id: qz-kafka-148
+    type: single
+    subtopic: "Storage"
+    level: intermediate
+    tags: [segment-ms, active-segment, retention]
+    question: |
+      Topic ghi **thưa nhưng đều** (vài record mỗi giờ), `retention.ms` = **1 ngày**, mà record cũ **nhiều ngày** vẫn đọc được. Giải thích hợp lý nhất?
+    options:
+      - "`retention.ms` được tính từ lúc record được đọc lần cuối chứ không từ lúc được ghi"
+      - "Segment đang ghi vẫn có record mới, nên cả segment chưa bị coi là quá hạn"
+      - "Retention chạy khi đĩa gần đầy, khiến topic ít dữ liệu rất hiếm khi được dọn dẹp"
+      - "Broker giữ record lại do còn ít nhất một consumer group chưa commit qua chúng"
+    answer: [B]
+    explanation: |
+      Broker xoá **nguyên segment**, và một segment chỉ đủ cũ khi **record mới nhất** trong nó đã quá `retention.ms`. Topic ghi thưa mà đều thì segment đang ghi luôn có record mới; nó chỉ được cuộn khi đầy (`segment.bytes`) hoặc đủ tuổi (`segment.ms`, mặc định 7 ngày). Vì thế dữ liệu có thể sống cỡ **`retention.ms` + `segment.ms`**. (Nếu topic **ngừng ghi** quá thời hạn, broker có thể cuộn rồi xoá cả segment đang ghi.) Cần xoá đúng hạn thì đặt `segment.ms` nhỏ tương ứng.
+    article: art-kafka-storage-retention
+
+  - id: qz-kafka-149
+    type: single
+    subtopic: "Storage"
+    level: intermediate
+    tags: [tombstone, delete-retention, cache-rebuild]
+    question: |
+      Service dựng cache bằng cách đọc topic compact từ đầu. Lần dựng lại bị **chậm hơn `delete.retention.ms`** và đã có lúc dừng giữa chừng. Rủi ro nào?
+    options:
+      - "Compaction dừng hẳn trên topic để chờ service này đọc xong các tombstone"
+      - "Đọc trúng tombstone cũ sẽ làm cả topic bị xoá khỏi cluster lần nữa"
+      - "Bỏ lỡ tombstone đã bị dọn, nên dữ liệu đã xoá vẫn còn trong cache"
+      - "Offset bị đánh số lại giữa chừng nên cache nhận trùng toàn bộ dữ liệu"
+    answer: [C]
+    explanation: |
+      Tombstone chỉ được giữ **một khoảng** (`delete.retention.ms`, mặc định 24 giờ) sau khi segment được compact. Consumer đã đọc giá trị cũ, rồi mất quá lâu mới tới chỗ tombstone, có thể thấy nó **đã biến mất**: key bị xoá "sống lại" trong cache. Cần đọc xong trong khoảng đó, tăng `delete.retention.ms`, hoặc xây lại cache từ đầu thay vì đọc tiếp từ trạng thái cũ.
+    article: art-kafka-storage-retention
+
+  - id: qz-kafka-150
+    type: multiple
+    subtopic: "Storage"
+    level: intermediate
+    tags: [compaction-guarantees]
+    question: |
+      Phát biểu nào đúng về những gì **log compaction** bảo đảm? (Chọn tất cả đáp án đúng)
+    options:
+      - "Thứ tự tương đối giữa các record còn lại được giữ nguyên"
+      - "Mỗi thời điểm, topic có đúng một record cho mỗi key đã từng được ghi"
+      - "Đọc từ đầu sẽ gặp ít nhất giá trị mới nhất của mỗi key còn tồn tại"
+      - "Consumer vẫn có thể gặp nhiều bản của một key ở phần log chưa được dọn"
+    answer: [A, C, D]
+    explanation: |
+      Compaction chạy **nền** và chỉ trên segment đã đóng; phần mới ghi vẫn còn nhiều phiên bản. Vì vậy bảo đảm là "**không mất bản mới nhất**", không phải "chỉ còn đúng một bản". Nó cũng không đảo thứ tự hay đổi offset. Consumer đọc topic compact phải xử lý được việc gặp **nhiều bản** của một key và áp dụng bản sau đè bản trước.
+    article: art-kafka-storage-retention
+
+  - id: qz-kafka-151
+    type: single
+    subtopic: "Storage"
+    level: intermediate
+    tags: [record-timestamp, retention]
+    question: |
+      Một producer có đồng hồ sai, gửi record mang **timestamp ở tương lai một năm** vào topic dùng timestamp do producer đặt (cluster cho phép). Retention theo thời gian bị ảnh hưởng thế nào?
+    options:
+      - "Segment đó bị xoá ngay lập tức vì broker coi timestamp lạ là đã quá hạn"
+      - "Không ảnh hưởng, vì retention theo thời gian tính theo ngày tạo file trên đĩa"
+      - "Segment chứa record đó bị giữ lâu hơn dự kiến vì được coi là còn mới"
+      - "Toàn bộ topic ngừng nhận ghi cho tới khi đồng hồ của producer được chỉnh lại"
+    answer: [C]
+    explanation: |
+      Retention theo thời gian dựa vào **timestamp lớn nhất** trong segment. Với `message.timestamp.type=CreateTime`, giá trị đó do producer đặt: một record "từ tương lai" khiến cả segment **không bao giờ đủ cũ** trong thời gian dài, đĩa phình. Broker mới có giới hạn độ lệch timestamp cho phép; có thể dùng `LogAppendTime` nếu không cần thời điểm tạo của producer.
+    article: art-kafka-storage-retention
+
+  - id: qz-kafka-152
+    type: single
+    subtopic: "Storage"
+    level: intermediate
+    tags: [disk-capacity, calculation]
+    question: |
+      Topic nhận trung bình **10 MB/s sau nén**, retention **3 ngày**, replication factor **3**. Tổng dung lượng dữ liệu trên cả cluster xấp xỉ bao nhiêu (chưa tính dự phòng)?
+    options:
+      - "Khoảng 2,6 TB"
+      - "Khoảng 0,9 TB"
+      - "Khoảng 7,8 TB"
+      - "Khoảng 78 TB"
+    answer: [C]
+    explanation: |
+      10 MB/s × 86.400 s × 3 ngày ≈ **2,59 TB** cho một bản; nhân replication factor 3 được ≈ **7,8 TB** trên toàn cluster. Chọn 2,6 TB là quên nhân replication. Khi lập kế hoạch còn phải cộng chỉ mục, active segment, dư địa khi một broker hỏng, đợt tăng tải, và giữ đĩa không vượt khoảng an toàn.
+    article: art-kafka-storage-retention
+
+  - id: qz-kafka-153
+    type: single
+    subtopic: "Storage"
+    level: intermediate
+    tags: [zero-copy, tls]
+    question: |
+      Bật **TLS** cho kết nối giữa consumer và broker ảnh hưởng thế nào tới tối ưu **zero-copy** khi đọc?
+    options:
+      - "Zero-copy chạy nhanh hơn, do TLS nén dữ liệu lại trước khi đưa ra socket mạng"
+      - "Không đổi gì, do dữ liệu đã được mã hoá sẵn trên đĩa trước khi broker gửi đi"
+      - "Dữ liệu phải qua bộ nhớ broker để mã hoá, nên không còn gửi zero-copy được"
+      - "Consumer buộc phải đọc từ follower thì mới dùng lại được đường zero-copy"
+    answer: [C]
+    explanation: |
+      Zero-copy (`sendfile`) chuyển byte **thẳng từ page cache ra socket** vì broker không cần chạm vào nội dung. Với TLS, từng byte phải được **mã hoá trong tiến trình broker** trước khi gửi, nên mất đường tắt này và tốn thêm CPU. TLS vẫn thường cần cho bảo mật; hãy đo tải với cấu hình thật khi lập kế hoạch dung lượng.
+    article: art-kafka-storage-retention
+
+  - id: qz-kafka-154
+    type: single
+    subtopic: "Replication"
+    level: intermediate
+    tags: [replica-lag, isr-shrink]
+    question: |
+      Follower bị đưa **ra khỏi ISR** chủ yếu dựa trên tiêu chí nào?
+    options:
+      - "Không bắt kịp cuối log của leader trong quá `replica.lag.time.max.ms`"
+      - "Không nhận được heartbeat từ các consumer đang đọc partition"
+      - "Có độ trễ mạng tới leader cao hơn các follower còn lại"
+      - "Chậm hơn leader quá một số lượng message cố định được cấu hình"
+    answer: [A]
+    explanation: |
+      Tiêu chí là **thời gian**: follower không đuổi kịp log end offset của leader trong `replica.lag.time.max.ms` (mặc định 30 giây), kể cả vì ngừng fetch, thì bị loại khỏi ISR. Ngưỡng theo **số message** đã bị bỏ vì khi lưu lượng tăng đột biến, follower khoẻ cũng bị loại oan. Consumer không gửi heartbeat cho follower.
+    article: art-kafka-replication-isr
+
+  - id: qz-kafka-155
+    type: single
+    subtopic: "Replication"
+    level: intermediate
+    tags: [follower-fetching, rack, cost]
+    question: |
+      Cluster trải 3 AZ, consumer ở AZ nào cũng đọc từ leader khiến **chi phí truyền liên AZ** cao. Tính năng nào giúp?
+    options:
+      - "Cho producer ghi thẳng vào follower cùng AZ để dữ liệu không phải đi qua leader nữa"
+      - "Cho consumer đọc từ replica cùng rack bằng `client.rack` và replica selector ở broker"
+      - "Đặt `acks=0` để broker không phải sao chép dữ liệu giữa các AZ với nhau"
+      - "Giảm replication factor còn 1 rồi đặt consumer cạnh broker đang giữ bản duy nhất đó"
+    answer: [B]
+    explanation: |
+      **Follower fetching** (KIP-392): broker khai `broker.rack`, cấu hình `replica.selector.class` nhận biết rack, consumer khai `client.rack`; consumer được đọc từ **replica cùng AZ**, vẫn không vượt high watermark. Ghi **luôn** qua leader. RF 1 đánh đổi độ bền, còn `acks` không tắt việc sao chép.
+    article: art-kafka-replication-isr
+
+  - id: qz-kafka-156
+    type: single
+    subtopic: "Replication"
+    level: intermediate
+    tags: [broker-rack, rack-awareness]
+    question: |
+      Cấu hình **`broker.rack`** theo AZ giúp gì cho replication?
+    options:
+      - "Kafka cho sao chép giữa các broker cùng rack với nhau để giảm độ trễ khi ghi"
+      - "Kafka chuyển hết leader về một rack để các client chỉ cần nối tới AZ đó"
+      - "Kafka tự thêm replica mỗi khi một AZ mới được đưa vào cụm đang chạy"
+      - "Khi gán replica, Kafka cố trải các bản sao của partition qua nhiều rack khác nhau"
+    answer: [D]
+    explanation: |
+      Biết mỗi broker nằm ở rack/AZ nào, thuật toán gán replica **trải bản sao ra nhiều rack**, nên mất cả một AZ vẫn còn bản ở AZ khác. Không có thông tin này, ba bản có thể vô tình nằm cùng AZ. Cấu hình không tự di chuyển các partition **đã gán** từ trước; muốn sửa phải reassign.
+    article: art-kafka-replication-isr
+
+  - id: qz-kafka-157
+    type: single
+    subtopic: "Replication"
+    level: intermediate
+    tags: [rolling-restart, under-replicated]
+    question: |
+      Khởi động lại cuốn chiếu cluster 3 broker (RF 3, `min.insync.replicas=2`). Trước khi chuyển sang broker **kế tiếp** nên chờ điều gì?
+    options:
+      - "Broker vừa khởi động đã bắt kịp, không còn partition under-replicated"
+      - "Qua đúng 30 giây kể từ lúc broker vừa rồi được khởi động lại"
+      - "Consumer lag của các group trong cluster đã trở về bằng 0"
+      - "Tiến trình broker vừa khởi động đã mở lại được port lắng nghe"
+    answer: [A]
+    explanation: |
+      Tiến trình mở port **chưa** có nghĩa replica đã đồng bộ. Nếu tắt broker tiếp theo khi broker trước còn đang đuổi, một số partition chỉ còn **1 replica trong ISR**, dưới `min.insync.replicas`, và ghi `acks=all` bị từ chối. Điều kiện đúng là **under-replicated partitions bằng 0**. Chờ thời gian cố định là phỏng đoán; consumer lag đo việc khác.
+    article: art-kafka-replication-isr
+
+  - id: qz-kafka-158
+    type: single
+    subtopic: "Schema"
+    level: intermediate
+    tags: [backward-compatibility, upgrade-order]
+    question: |
+      Subject đặt chế độ tương thích **BACKWARD**. Nghĩa là gì và nên nâng cấp bên nào **trước**?
+    options:
+      - "Schema mới đọc được dữ liệu ghi bằng schema trước; nâng cấp producer trước"
+      - "Schema mới đọc được dữ liệu ghi bằng schema trước; nâng cấp consumer trước"
+      - "Schema cũ đọc được dữ liệu ghi bằng schema mới; nâng cấp producer trước"
+      - "Các phiên bản đọc được lẫn nhau theo cả hai chiều; thứ tự nâng cấp tuỳ ý"
+    answer: [B]
+    explanation: |
+      **BACKWARD**: người đọc dùng **schema mới** vẫn đọc được dữ liệu viết bằng **schema trước đó**. Vì vậy nâng **consumer trước**, rồi producer mới bắt đầu ghi theo schema mới. **FORWARD** là chiều ngược lại (consumer cũ đọc dữ liệu mới, nâng producer trước), **FULL** yêu cầu cả hai. Bản không có hậu tố `TRANSITIVE` chỉ so với phiên bản liền trước.
+    article: art-kafka-event-design-schema
+
+  - id: qz-kafka-159
+    type: single
+    subtopic: "Schema"
+    level: intermediate
+    tags: [enum-evolution, avro]
+    question: |
+      Producer thêm giá trị **mới** vào một `enum` Avro. Consumer vẫn dùng schema cũ, enum đó **không khai `default`**. Khi consumer đọc record mang giá trị mới?
+    options:
+      - "Consumer tự tải schema mới và sinh lại class trong lúc ứng dụng đang chạy"
+      - "Giá trị mới tự đổi thành phần tử đầu tiên của enum trong schema của consumer"
+      - "Trường đó tự thành chuỗi chứa tên giá trị mới để consumer xử lý tiếp bình thường"
+      - "Giải mã thất bại, vì reader không biết giá trị đó và không có mặc định để thay"
+    answer: [D]
+    explanation: |
+      Theo quy tắc phân giải schema của **Avro**, symbol mà reader không có sẽ gây **lỗi**, trừ khi enum của reader khai **`default`** (khi đó nhận giá trị mặc định). Vì vậy nên khai default (ví dụ `UNKNOWN`) **ngay từ phiên bản đầu**, và xử lý nó trong code; hoặc nâng cấp consumer trước. Không xử lý thì record này thành poison message chặn partition.
+    article: art-kafka-event-design-schema
+
+  - id: qz-kafka-160
+    type: multiple
+    subtopic: "Replication"
+    level: intermediate
+    tags: [preferred-leader, leader-balance]
+    question: |
+      Phát biểu nào đúng về **preferred leader**? (Chọn tất cả đáp án đúng)
+    options:
+      - "Broker vừa quay lại giành lại leader ngay, trước cả khi vào lại ISR"
+      - "Có thể bầu lại preferred leader, tự động hoặc bằng công cụ, để cân tải"
+      - "Sau khi một broker khởi động lại, leader có thể đang dồn ở các broker khác"
+      - "Đó là replica đứng đầu trong danh sách replica của partition"
+    answer: [B, C, D]
+    explanation: |
+      Replica **đầu tiên** trong danh sách là *preferred leader*; thuật toán gán trải chúng đều giữa các broker. Khi một broker khởi động lại, leader của nó đã chuyển sang nơi khác, nên tải lệch tới khi **bầu lại** (`auto.leader.rebalance.enable` hoặc `kafka-leader-election.sh`). Việc này chỉ thực hiện được khi preferred replica **đã trở lại ISR**, nếu không sẽ mất dữ liệu.
+    article: art-kafka-replication-isr
+
+  # ========================================================= NÂNG CAO (40)
   - id: qz-kafka-31
     type: single
     subtopic: "Replication"
@@ -521,10 +2391,10 @@ quizzes:
     question: |
       High watermark (HW) của một partition là gì?
     options:
-      - "Kích thước tối đa của partition"
-      - "Offset của message cũ nhất"
-      - "Offset mới nhất đã được sao chép tới mọi replica trong ISR; consumer chỉ đọc được các message tới HW"
-      - "Số lượng consumer"
+      - "Kích thước tối đa mà một partition được phép đạt"
+      - "Offset của message cũ nhất còn nằm trên đĩa"
+      - "Mốc đã sao chép đủ trong ISR, giới hạn consumer đọc"
+      - "Số consumer tối đa được đọc partition cùng lúc"
     answer: [C]
     explanation: |
       Message được coi là "đã commit" khi mọi replica trong ISR có nó; HW là ranh giới đó. Consumer không thấy message vượt HW vì chúng có thể mất nếu leader chết. Follower cập nhật HW theo thông tin từ leader, nên có khoảng trễ ngắn trước khi HW tiến lên.
@@ -538,9 +2408,9 @@ quizzes:
     question: |
       Unclean leader election (`unclean.leader.election.enable=true`) đánh đổi điều gì?
     options:
-      - "Tăng tính nhất quán và không có rủi ro"
-      - "Cho phép replica không nằm trong ISR (có thể thiếu dữ liệu) làm leader khi mọi replica đồng bộ đều chết: tăng khả dụng nhưng có thể mất message đã xác nhận"
-      - "Làm Kafka nhanh hơn gấp đôi"
+      - "Tăng tính nhất quán, replica được bầu làm leader chắc chắn có đủ dữ liệu"
+      - "Tăng khả dụng, đổi lại có thể mất message đã xác nhận"
+      - "Tăng thông lượng ghi lên gấp đôi, đổi lại tốn thêm một replica trên mỗi partition"
       - "Tắt replication"
     answer: [B]
     explanation: |
@@ -557,8 +2427,8 @@ quizzes:
     options:
       - "KRaft chỉ dùng để mã hoá"
       - "KRaft chỉ lưu message"
-      - "KRaft là một client của ZooKeeper"
-      - "Metadata của cụm được quản lý bởi một controller quorum dùng giao thức Raft ngay trong Kafka, không cần cụm ZooKeeper riêng"
+      - "KRaft là một client mới giúp Kafka gọi ZooKeeper nhanh hơn và ít tốn kết nối hơn trước"
+      - "Một controller quorum chạy Raft quản lý metadata trong Kafka"
     answer: [D]
     explanation: |
       Với KRaft, các controller lưu metadata (topic, partition, leader) trong một log nội bộ đồng thuận bằng Raft; broker đọc metadata từ đó. Lợi ích: vận hành một hệ thống thay vì hai, mở rộng số partition tốt hơn, khôi phục controller nhanh hơn. ZooKeeper đã bị loại ở Kafka 4.0.
@@ -589,10 +2459,10 @@ quizzes:
     question: |
       Zombie fencing trong Kafka transaction ngăn chặn điều gì?
     options:
-      - "Một instance cũ (zombie, tưởng đã chết nhưng vẫn chạy) ghi tiếp bằng cùng `transactional.id`: instance mới có epoch cao hơn nên broker từ chối ghi của instance cũ"
-      - "Consumer đọc trùng"
-      - "Broker hết bộ nhớ"
-      - "Message bị mã hoá sai"
+      - "Instance cũ ghi tiếp với cùng `transactional.id`"
+      - "Consumer đọc trùng message sau mỗi lần group rebalance"
+      - "Broker cạn bộ nhớ khi có quá nhiều transaction mở dở"
+      - "Message bị mã hoá sai khi hai producer dùng chung serializer"
     answer: [A]
     explanation: |
       Khi một instance khởi tạo transaction với `transactional.id`, broker tăng epoch cho id đó và vô hiệu hoá các producer cũ cùng id (`ProducerFencedException`). Nhờ vậy sau rebalance hoặc restart, instance bị coi là chết nhưng vẫn sống (GC dài, mạng chập chờn) không thể làm hỏng kết quả xử lý của instance mới.
@@ -623,10 +2493,10 @@ quizzes:
     question: |
       Transactional outbox giải quyết vấn đề dual write (ghi database rồi gửi Kafka) như thế nào?
     options:
-      - "Tắt database"
-      - "Gửi Kafka trước, ghi database sau"
-      - "Ghi sự kiện vào bảng outbox cùng transaction với dữ liệu nghiệp vụ; một tiến trình (relay hoặc CDC như Debezium) đọc bảng này rồi gửi vào Kafka"
-      - "Dùng hai transaction độc lập"
+      - "Tắt database và dùng Kafka làm nơi lưu trữ dữ liệu"
+      - "Gửi Kafka trước rồi mới ghi database, lỗi thì bỏ qua"
+      - "Ghi sự kiện vào bảng outbox cùng transaction rồi relay gửi"
+      - "Dùng hai transaction độc lập cho database và Kafka"
     answer: [C]
     explanation: |
       Ghi database và gửi Kafka là hai hệ thống nên không thể atomic: commit xong mà chết trước khi gửi thì mất sự kiện, gửi trước rồi rollback thì có sự kiện ma. Outbox đưa "việc cần gửi" thành bản ghi cùng transaction; relay gửi ít nhất một lần nên consumer cần xử lý idempotent.
@@ -640,9 +2510,9 @@ quizzes:
     question: |
       Rủi ro vận hành điển hình của Debezium với PostgreSQL là gì?
     options:
-      - "Debezium xoá dữ liệu nguồn"
-      - "Connector dừng lâu nhưng replication slot vẫn tồn tại nên PostgreSQL phải giữ lại WAL không dọn được, làm đầy đĩa của database"
-      - "Debezium làm Kafka mất message"
+      - "Debezium xoá các dòng ở bảng nguồn ngay sau khi đã gửi chúng vào topic Kafka"
+      - "Slot bị bỏ quên khiến WAL dồn lại và làm đầy đĩa"
+      - "Debezium khoá bảng nguồn suốt thời gian chạy, ứng dụng không ghi được dữ liệu"
       - "Không có rủi ro nào"
     answer: [B]
     explanation: |
@@ -657,10 +2527,10 @@ quizzes:
     question: |
       Kafka không có hàng đợi trễ sẵn. Cách thực tế để thử lại sau 30 phút hoặc gửi nhắc hẹn giờ?
     options:
-      - "Gửi message có header `delay` và Kafka tự trì hoãn"
-      - "Dùng `Thread.sleep` 30 phút trong consumer"
-      - "Đặt `retention.ms` bằng 30 phút"
-      - "Dùng retry topic theo bậc thời gian và consumer chờ đến hạn (pause/resume), hoặc lưu hẹn giờ ở database/scheduler rồi phát sự kiện khi đến hạn"
+      - "Gửi message kèm header `delay` để broker giữ lại tới đúng thời điểm"
+      - "Cho consumer gọi `Thread.sleep` 30 phút rồi mới xử lý message đó"
+      - "Đặt `retention.ms` 30 phút để message hiện ra khi vừa hết thời hạn"
+      - "Retry topic theo bậc, hoặc scheduler phát sự kiện đến hạn"
     answer: [D]
     explanation: |
       Kafka giao message ngay khi có; không có thuộc tính delay. `Thread.sleep` làm consumer vượt `max.poll.interval.ms` và gây rebalance. Giải pháp phổ biến: retry topic từng bậc (1 phút, 10 phút, 30 phút) có consumer kiểm tra thời điểm rồi `pause` partition, hoặc scheduler lưu lịch trong database/Redis.
@@ -674,10 +2544,10 @@ quizzes:
     question: |
       Cách thiết kế consumer idempotent thông dụng khi Kafka giao ít nhất một lần?
     options:
-      - "Lưu id message hoặc id nghiệp vụ đã xử lý (bảng có ràng buộc duy nhất) trong cùng transaction với tác dụng nghiệp vụ, hoặc dùng phép ghi idempotent như upsert"
-      - "Bỏ qua mọi message trùng id mà không cần lưu gì"
-      - "Tắt commit offset"
-      - "Chỉ chạy một consumer duy nhất vĩnh viễn"
+      - "Lưu id đã xử lý cùng transaction nghiệp vụ, hoặc upsert"
+      - "Bỏ qua message trùng id mà không cần lưu lại gì cả"
+      - "Tắt commit offset để broker tự theo dõi tiến độ"
+      - "Chạy duy nhất một consumer để không bao giờ trùng"
     answer: [A]
     explanation: |
       Để loại trùng phải **nhớ** đã xử lý gì. Ghi id đã xử lý và kết quả nghiệp vụ trong cùng transaction (unique constraint) làm cho việc xử lý lặp là no-op. Với một số thao tác, thiết kế phép ghi tự idempotent (`INSERT ... ON CONFLICT DO NOTHING`, đặt giá trị tuyệt đối thay vì tăng).
@@ -708,16 +2578,492 @@ quizzes:
     question: |
       Cần truyền một file 50 MB qua Kafka (giới hạn mặc định của message khoảng 1 MB). Cách thiết kế hợp lý?
     options:
-      - "Chia file thành 50 triệu message nhỏ không có thứ tự"
-      - "Tăng `message.max.bytes` lên 100 MB cho mọi topic"
-      - "Lưu file ở object storage (ví dụ S3) và chỉ gửi tham chiếu (URL, id, checksum) trong message (claim check)"
+      - "Chia file thành hàng triệu message không thứ tự"
+      - "Tăng `message.max.bytes` lên 100 MB cho toàn cụm để producer gửi nguyên file như bình thường"
+      - "Lưu file ở object storage, gửi tham chiếu qua Kafka"
       - "Nén file thành 1 byte"
     answer: [C]
     explanation: |
       Message lớn làm tăng độ trễ, tốn bộ nhớ broker và consumer, và dễ phá vỡ giới hạn. Mẫu **claim check**: payload lớn ở kho đối tượng, Kafka chỉ mang thông tin nhỏ, consumer tải khi cần. Nếu bắt buộc chia nhỏ phải có cơ chế ghép lại theo thứ tự và xử lý thiếu mảnh.
     article: art-kafka-real-world-problems
 
-  # ======================================================= CHUYÊN GIA (8)
+  - id: qz-kafka-161
+    type: single
+    subtopic: "Outbox & CDC"
+    level: advanced
+    tags: [polling-publisher, sequence-gap]
+    question: |
+      Relay đọc outbox bằng `WHERE id > :lastId ORDER BY id` rồi lưu `lastId`. `id` lấy từ sequence. Vì sao có thể **bỏ sót** sự kiện?
+    options:
+      - "Kafka tự loại bỏ những message có id không liên tục, buộc relay phải quay lại gửi từ đầu"
+      - "Sequence có thể cấp trùng một giá trị id cho hai giao dịch đang chạy đồng thời với nhau"
+      - "`ORDER BY id` không dùng được chỉ mục, khiến database trả về thiếu một số dòng"
+      - "Giao dịch nhận id nhỏ có thể commit sau giao dịch nhận id lớn, khi con trỏ đã vượt qua"
+    answer: [D]
+    explanation: |
+      Id được cấp **lúc insert**, còn dòng chỉ thấy được **lúc commit**. Giao dịch lấy id 10 nhưng commit chậm; relay đã thấy id 11, đặt `lastId=11`, và **không bao giờ** quay lại id 10. Cách đúng: chọn theo **trạng thái chưa phát** (cột đánh dấu hoặc xoá sau khi gửi), hoặc dùng CDC đọc WAL theo **thứ tự commit**. Khoảng trống id do rollback là bình thường.
+    article: art-kafka-outbox-cdc
+
+  - id: qz-kafka-162
+    type: single
+    subtopic: "Outbox & CDC"
+    level: advanced
+    tags: [polling-publisher, skip-locked, ordering]
+    question: |
+      Chạy **nhiều instance** relay, mỗi instance lấy một lô outbox bằng `FOR UPDATE SKIP LOCKED` rồi gửi Kafka. Điều gì cần lo?
+    options:
+      - "Dòng bị `SKIP LOCKED` bỏ qua sẽ không được instance nào đọc lại về sau"
+      - "Hai sự kiện của cùng aggregate có thể do hai instance gửi và đến Kafka sai thứ tự"
+      - "Hai instance cùng khoá được một dòng nên mỗi sự kiện đều bị gửi đúng hai lần"
+      - "Instance thứ hai phải chờ instance thứ nhất commit nên không chạy song song được"
+    answer: [B]
+    explanation: |
+      `SKIP LOCKED` cho các instance **lấy phần việc khác nhau** mà không chờ nhau, tăng thông lượng. Nhưng sự kiện số 1 và 2 của cùng đơn hàng có thể rơi vào hai lô; lô sau gửi xong trước thì **thứ tự bị đảo** ngay trước khi vào Kafka. Cần phân công theo aggregate (chia theo hash, hoặc một relay cho mỗi phần), hoặc consumer có version guard. Dòng bị bỏ qua được đọc lại khi hết khoá mà chưa xử lý.
+    article: art-kafka-outbox-cdc
+
+  - id: qz-kafka-163
+    type: single
+    subtopic: "Outbox & CDC"
+    level: advanced
+    tags: [replication-slot, max-slot-wal-keep-size]
+    question: |
+      Đặt `max_slot_wal_keep_size` cho PostgreSQL dùng Debezium. Nó **đổi** rủi ro nào lấy rủi ro nào?
+    options:
+      - "Bảo vệ connector khỏi mất dữ liệu, đổi lại database được phép dùng đĩa không có giới hạn"
+      - "Giảm độ trễ CDC, đổi lại mỗi thay đổi bị connector phát ra Kafka hai lần liên tiếp"
+      - "Giảm tải snapshot, đổi lại các bảng lớn không còn được đưa vào luồng thay đổi nữa"
+      - "Bảo vệ đĩa database, đổi lại slot tụt quá xa bị vô hiệu và connector mất đoạn thay đổi"
+    answer: [D]
+    explanation: |
+      Không có giới hạn, slot bị bỏ quên giữ WAL **tới đầy đĩa** và có thể làm dừng database chính. Đặt giới hạn thì database **bỏ WAL** khi vượt ngưỡng, slot trở nên không dùng được; connector không đọc tiếp được từ đó và phải **snapshot lại hoặc đối soát** để bù. Đó là đánh đổi nên chọn trước, kèm cảnh báo sớm khi độ trễ slot tăng, để xử lý trước khi chạm trần.
+    article: art-kafka-outbox-cdc
+
+  - id: qz-kafka-164
+    type: single
+    subtopic: "Outbox & CDC"
+    level: advanced
+    tags: [debezium, heartbeat, wal]
+    question: |
+      Debezium chỉ capture một bảng **rất ít thay đổi**, nhưng database khác trong cùng instance PostgreSQL ghi rất nhiều. WAL cứ tăng dù connector khoẻ. Biện pháp thường dùng?
+    options:
+      - "Bật heartbeat, kèm câu ghi định kỳ, để slot có sự kiện mà tiến vị trí xác nhận"
+      - "Tăng số task của connector để nhiều luồng cùng đọc chung một replication slot"
+      - "Giảm retention của topic đích để PostgreSQL biết được là có thể xoá WAL sớm"
+      - "Cho connector snapshot lại hằng giờ để các đoạn WAL cũ được đánh dấu đã đọc"
+    answer: [A]
+    explanation: |
+      WAL là **chung cho cả instance**, còn slot chỉ tiến khi connector **xác nhận** vị trí mới. Không có thay đổi nào ở bảng được capture thì connector không có gì để xác nhận, WAL do database khác sinh ra bị giữ lại. **Heartbeat** (`heartbeat.interval.ms`, cùng `heartbeat.action.query` ghi vào một bảng nhỏ được capture) tạo sự kiện để vị trí tiến lên. Retention của Kafka không liên quan WAL.
+    article: art-kafka-outbox-cdc
+
+  - id: qz-kafka-165
+    type: single
+    subtopic: "Outbox & CDC"
+    level: advanced
+    tags: [outbox-event-router, message-key]
+    question: |
+      Dùng **outbox event router** của Debezium với tên cột mặc định. Cột nào thường quyết định **key** của message Kafka?
+    options:
+      - "`type` của sự kiện"
+      - "`payload`"
+      - "`aggregateid`"
+      - "`id` của dòng outbox"
+    answer: [C]
+    explanation: |
+      Mặc định, router lấy **`aggregateid`** làm **key** (để sự kiện của cùng aggregate vào cùng partition, giữ thứ tự), dùng **`aggregatetype`** để chọn **topic**, còn `payload` thành value và `id` được đưa vào header để consumer **chống trùng**. Lấy id của dòng làm key sẽ rải sự kiện của một đơn ra nhiều partition. Tên cột và quy tắc có thể cấu hình lại.
+    article: art-kafka-outbox-cdc
+
+  - id: qz-kafka-166
+    type: single
+    subtopic: "Outbox & CDC"
+    level: advanced
+    tags: [outbox-cleanup, log-based-cdc]
+    question: |
+      Ứng dụng `INSERT` dòng outbox rồi `DELETE` nó **ngay trong cùng transaction**. Relay là Debezium đọc WAL. Sự kiện có bị mất không?
+    options:
+      - "Không, vì Debezium khoá dòng lại cho tới khi nó phát xong sự kiện lên Kafka"
+      - "Có, vì sau commit dòng không còn trong bảng nên connector không tìm thấy nó"
+      - "Có, vì PostgreSQL gộp insert và delete lại rồi không ghi gì xuống WAL cả"
+      - "Không, WAL vẫn ghi lại thao tác insert nên connector vẫn bắt được sự kiện"
+    answer: [D]
+    explanation: |
+      CDC dựa trên log đọc **nhật ký thay đổi**, không quét bảng: cả insert lẫn delete đều nằm trong WAL của transaction đã commit. Outbox event router bỏ qua sự kiện delete và phát sự kiện từ insert. Nhờ vậy bảng outbox gần như **luôn rỗng**, khỏi cần job dọn. Cách này **không dùng được** với polling publisher, vì nó chỉ thấy những dòng còn trong bảng.
+    article: art-kafka-outbox-cdc
+
+  - id: qz-kafka-167
+    type: multiple
+    subtopic: "Outbox & CDC"
+    level: advanced
+    tags: [table-cdc, public-contract]
+    question: |
+      Một đội định cho service khác tiêu thụ **CDC trực tiếp từ bảng nghiệp vụ** thay cho sự kiện outbox. Nhận định nào đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Sự kiện chỉ cho biết dòng đã đổi thế nào, không nói rõ ý định nghiệp vụ"
+      - "CDC bảng vẫn hợp lý để đồng bộ dữ liệu sang chỉ mục tìm kiếm do chính đội quản lý"
+      - "CDC bảng bảo đảm mỗi giao dịch nghiệp vụ tạo ra đúng một message duy nhất"
+      - "Cấu trúc bảng nội bộ thành hợp đồng công khai, đổi cột dễ làm vỡ bên tiêu thụ"
+    answer: [A, B, D]
+    explanation: |
+      CDC bảng phát **thay đổi dòng**: một nghiệp vụ chạm nhiều bảng sinh nhiều message, và bên nhận phải suy ra "đơn bị huỷ" từ việc cột đổi giá trị. Mọi thay đổi schema nội bộ lan ra ngoài. **Outbox** cho phép thiết kế sự kiện công khai có chủ đích, tách khỏi mô hình lưu trữ. Với đồng bộ dữ liệu **trong cùng đội** (cache, search), CDC bảng thường đủ và đơn giản.
+    article: art-kafka-outbox-cdc
+
+  - id: qz-kafka-168
+    type: multiple
+    subtopic: "Outbox & CDC"
+    level: advanced
+    tags: [postgres-failover, replication-slot, reconciliation]
+    question: |
+      PostgreSQL primary hỏng, standby được promote. Pipeline Debezium dùng logical replication cần chuẩn bị gì? (Chọn tất cả đáp án đúng)
+    options:
+      - "Xác nhận slot có tồn tại và dùng được trên primary mới, tuỳ phiên bản và cấu hình failover"
+      - "Không cần làm gì, vì offset của Kafka Connect đủ để tái tạo đoạn WAL đã mất"
+      - "Consumer chống trùng, vì khôi phục có thể phát lại sự kiện đã phát"
+      - "Có cách đối soát giữa database và topic để tìm sự kiện bị thiếu"
+    answer: [A, C, D]
+    explanation: |
+      Logical slot **không tự động có** trên standby ở nhiều phiên bản và cấu hình (PostgreSQL 17 bổ sung đồng bộ slot khi được cấu hình). Nếu slot mới được tạo sau khi promote, các thay đổi **ở giữa** có thể bị bỏ qua mà không có lỗi. Offset của Connect chỉ là **vị trí**, không chứa dữ liệu WAL. Vì vậy cần runbook failover, đối soát hoặc snapshot lại, và consumer idempotent.
+    article: art-kafka-outbox-cdc
+
+  - id: qz-kafka-169
+    type: multiple
+    subtopic: "Exactly-once"
+    level: advanced
+    tags: [transactional-id, zombie-fencing]
+    question: |
+      Mỗi lần khởi động, ứng dụng sinh `transactional.id` bằng **UUID ngẫu nhiên**. Hệ quả nào đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Transaction dở đó có thể chặn consumer `read_committed` tới khi hết hạn"
+      - "Transaction dở của id cũ không được dọn ngay khi ứng dụng khởi động lại"
+      - "Broker nhận ra hai id thuộc cùng ứng dụng nên tự huỷ transaction của id cũ"
+      - "Instance cũ còn sống không bị fence bởi instance thay thế mang id mới"
+    answer: [A, B, D]
+    explanation: |
+      Fencing và việc dọn transaction dở dựa trên **cùng một `transactional.id`**: khi `initTransactions()` với id đã có, coordinator tăng epoch, chặn producer cũ và kết thúc transaction còn mở. Id ngẫu nhiên khiến broker coi là **ứng dụng hoàn toàn mới**. Transaction mồ côi chỉ bị huỷ sau `transaction.timeout.ms`, trong lúc đó LSO đứng yên. Cần id **ổn định theo instance**.
+    article: art-kafka-exactly-once
+
+  - id: qz-kafka-170
+    type: single
+    subtopic: "Exactly-once"
+    level: advanced
+    tags: [consumer-group-metadata, eos-v2]
+    question: |
+      `sendOffsetsToTransaction` nhận cả **`ConsumerGroupMetadata`** (KIP-447). Điều đó giải quyết việc gì?
+    options:
+      - "Broker tự commit transaction khi group rebalance, nhờ đó không cần gọi `commitTransaction`"
+      - "Broker từ chối offset từ thành viên đã lỗi thời sau khi group rebalance"
+      - "Producer biết được partition đầu ra nào còn trống để rải đều record trong transaction"
+      - "Consumer phía sau đọc được record chưa commit mà vẫn giữ được ngữ nghĩa exactly-once"
+    answer: [B]
+    explanation: |
+      Trước đây, để fence đúng khi partition đổi chủ, người ta phải gắn `transactional.id` với **từng partition đầu vào**, tốn rất nhiều producer. Với metadata của group (generation, member id), coordinator **từ chối commit offset từ thế hệ cũ**: zombie sau rebalance không ghi được. Nhờ đó **mỗi instance một producer transactional** là đủ (mô hình `exactly_once_v2`).
+    article: art-kafka-exactly-once
+
+  - id: qz-kafka-171
+    type: single
+    subtopic: "Exactly-once"
+    level: advanced
+    tags: [external-offset-store, database-atomic]
+    question: |
+      Consumer chỉ ghi kết quả vào **một database quan hệ**. Cách nào để việc ghi kết quả và việc ghi nhận tiến độ trở thành **một thao tác nguyên tử**?
+    options:
+      - "Commit offset Kafka trước, rồi ghi database trong một transaction có mức cô lập cao nhất"
+      - "Đặt `isolation.level=read_committed` để database và Kafka cùng commit hoặc cùng huỷ"
+      - "Bật transaction của Kafka producer rồi bao câu lệnh `INSERT` database vào bên trong nó"
+      - "Lưu offset cùng transaction database với kết quả, rồi `seek` theo nó"
+    answer: [D]
+    explanation: |
+      Khi kết quả và offset **cùng nằm trong database**, một transaction cục bộ làm cả hai cùng thành công hoặc cùng huỷ. Lúc được gán partition, consumer đọc offset đã lưu và `seek` tới đó (`ConsumerRebalanceListener`), không dựa vào `__consumer_offsets`. Transaction Kafka **không bao** database. Cách phổ biến khác là khoá duy nhất theo `eventId` trong cùng transaction.
+    article: art-kafka-real-world-problems
+
+  - id: qz-kafka-172
+    type: single
+    subtopic: "Exactly-once"
+    level: advanced
+    tags: [dual-transaction, spring-transaction]
+    question: |
+      Method dùng **cả** transaction database lẫn transaction Kafka, được Spring đồng bộ commit nối tiếp. Nhận định nào đúng?
+    options:
+      - "Nguyên tử, vì Kafka giữ message cho tới khi nhận tín hiệu từ database"
+      - "Không nguyên tử: một bên có thể commit xong rồi bên kia mới thất bại"
+      - "Nguyên tử, vì Spring dùng two-phase commit giữa database và broker Kafka"
+      - "Không chạy được, vì Spring cấm hai transaction manager trong một ứng dụng"
+    answer: [B]
+    explanation: |
+      Kafka **không tham gia XA/2PC**. Đồng bộ transaction chỉ **xếp thứ tự hai lần commit**: lỗi hoặc crash giữa hai lần để lại một bên đã commit, bên kia chưa. Thứ tự nào cũng có một cửa sổ sai (mất hoặc trùng sự kiện). Giải pháp bền là **outbox** (một transaction database) cho chiều ghi, và **consumer idempotent** cho chiều đọc.
+    article: art-kafka-exactly-once
+
+  - id: qz-kafka-173
+    type: multiple
+    subtopic: "Exactly-once"
+    level: advanced
+    tags: [transaction-cost, commit-interval]
+    question: |
+      Phát biểu nào đúng về **chi phí** của transaction Kafka? (Chọn tất cả đáp án đúng)
+    options:
+      - "Consumer `read_committed` chỉ thấy record sau khi transaction commit, nên tăng độ trễ"
+      - "Gom nhiều record vào một transaction giúp chia nhỏ chi phí trên mỗi record"
+      - "Transaction càng kéo dài thì độ trễ đầu cuối của consumer càng giảm xuống"
+      - "Mỗi transaction thêm request tới coordinator và marker trên các partition liên quan"
+    answer: [A, B, D]
+    explanation: |
+      Chi phí của transaction gần như **tính theo số lần commit**: đăng ký partition, ghi trạng thái ở coordinator, ghi control marker. Mỗi record một transaction thì rất đắt; **gom theo lô** thì rẻ hơn tính trên mỗi record. Nhưng transaction dài làm consumer `read_committed` **chờ lâu hơn** (và dễ chạm `transaction.timeout.ms`), nên cần cân giữa thông lượng và độ trễ.
+    article: art-kafka-exactly-once
+
+  - id: qz-kafka-174
+    type: multiple
+    subtopic: "Bài toán thực tế"
+    level: advanced
+    tags: [request-reply, correlation-id]
+    question: |
+      Làm **request-reply** qua Kafka khi service gọi có nhiều instance. Điều nào cần có? (Chọn tất cả đáp án đúng)
+    options:
+      - "Cách đưa phản hồi về đúng instance đang chờ, như partition trả lời riêng"
+      - "Đặt các instance gọi chung một group đọc topic trả lời, chia tuỳ ý partition"
+      - "Mã tương quan để ghép phản hồi với đúng request đang chờ"
+      - "Thời hạn chờ và cách xử lý khi phản hồi tới muộn hoặc không tới"
+    answer: [A, C, D]
+    explanation: |
+      Kafka không có khái niệm trả lời, nên phải tự mang **correlation id** (và thường là topic/partition trả lời trong header). Nếu các instance **chung một group** trên topic trả lời, phản hồi có thể tới instance **không hề chờ** nó. `ReplyingKafkaTemplate` hỗ trợ mẫu này. Luôn cần timeout, và nếu thật sự cần đồng bộ độ trễ thấp thì HTTP/gRPC thường hợp hơn.
+    article: art-kafka-real-world-problems
+
+  - id: qz-kafka-175
+    type: single
+    subtopic: "Bài toán thực tế"
+    level: advanced
+    tags: [parallel-processing, low-watermark-commit]
+    question: |
+      Xử lý song song theo key trong một partition. Đã xong offset **10, 11, 13, 14**; offset **12** đang chạy. Có thể commit **giá trị nào** mà không mất record nếu crash?
+    options:
+      - "15"
+      - "12"
+      - "14"
+      - "13"
+    answer: [B]
+    explanation: |
+      Committed offset nghĩa là "**mọi thứ trước đó đã xong**". Chuỗi liên tục đã xong chỉ tới 11, nên commit cao nhất an toàn là **12** (đọc tiếp từ 12). Commit 15 sẽ đánh dấu cả offset 12 là xong dù nó đang chạy; crash lúc đó thì **mất** record. Khi khôi phục, 13 và 14 được xử lý lại, nên vẫn cần idempotency. Cũng phải giới hạn khoảng cách giữa phần xong và phần chưa xong.
+    article: art-kafka-real-world-problems
+
+  - id: qz-kafka-176
+    type: multiple
+    subtopic: "Bài toán thực tế"
+    level: advanced
+    tags: [backfill, quota, isolation]
+    question: |
+      Cần **backfill** 6 tháng dữ liệu cho một hệ thống mới trên cluster đang phục vụ đơn hàng. Biện pháp nào giúp cô lập tác động? (Chọn tất cả đáp án đúng)
+    options:
+      - "Tăng gấp đôi số partition ngay trước khi chạy để backfill xong nhanh hơn"
+      - "Đặt quota băng thông cho client chạy backfill"
+      - "Giới hạn tốc độ ghi vào hệ thống đích và theo dõi độ trễ của luồng chính"
+      - "Dùng consumer group riêng cho việc backfill"
+    answer: [B, C, D]
+    explanation: |
+      Đọc dữ liệu cũ kéo broker **đọc đĩa** và chiếm băng thông, còn ghi ồ ạt có thể làm nghẽn đích. **Group riêng** giữ offset tách bạch, **quota** trói mức tiêu thụ của client, và giới hạn phía đích bảo vệ hệ thống nhận. Tăng partition giữa chừng đổi vị trí của key, ảnh hưởng thứ tự của luồng đang chạy và khó hoàn tác.
+    article: art-kafka-real-world-problems
+
+  - id: qz-kafka-177
+    type: single
+    subtopic: "Bài toán thực tế"
+    level: advanced
+    tags: [claim-check, object-lifecycle]
+    question: |
+      Dùng **claim check**: payload ở object storage, Kafka mang đường dẫn. Thời hạn xoá object nên đặt thế nào?
+    options:
+      - "Xoá ngay khi consumer đầu tiên tải object về, để tiết kiệm dung lượng lưu trữ"
+      - "Bằng `max.poll.interval.ms`, vì quá hạn đó thì message coi như đã xử lý xong"
+      - "Đủ dài hơn khoảng message còn có thể được đọc hoặc phát lại, kể cả từ DLT"
+      - "Ngắn hơn retention của topic, để object được dọn trước khi message bị xoá đi"
+    answer: [C]
+    explanation: |
+      Message chỉ là **con trỏ**: object mất trước thì consumer đọc muộn, group mới, phát lại sau sự cố hay xử lý DLT đều **hỏng**. Vòng đời object phải phủ retention của topic (và DLT) cộng thời gian cần để khôi phục. Cũng nên **ghi object xong rồi mới phát sự kiện**, dùng tên object bất biến, và kiểm tra checksum.
+    article: art-kafka-real-world-problems
+
+  - id: qz-kafka-178
+    type: single
+    subtopic: "Bài toán thực tế"
+    level: advanced
+    tags: [deduplication, retention-window]
+    question: |
+      Consumer chống trùng bằng bảng `processed_events(event_id)` và job dọn bản ghi cũ. Nên giữ id **bao lâu**?
+    options:
+      - "Dài hơn khoảng thời gian một sự kiện còn có thể được giao hoặc phát lại"
+      - "Vài phút, vì Kafka chỉ giao trùng ngay sau lúc consumer vừa bị rebalance"
+      - "Cho tới khi offset của sự kiện được commit, sau đó nó không quay lại nữa"
+      - "Đúng bằng `session.timeout.ms`, vì sau khoảng đó không còn việc giao lại"
+    answer: [A]
+    explanation: |
+      Bản trùng có thể tới **rất muộn**: reset offset, phát lại từ DLT, relay outbox gửi lại, group mới đọc từ đầu. Dọn id sớm hơn cửa sổ đó thì sự kiện cũ được xử lý như **mới**. Nên đặt thời hạn theo retention của topic và quy trình phát lại, đánh chỉ mục để dọn hiệu quả; với nghiệp vụ nhạy cảm, thêm ràng buộc theo **khoá nghiệp vụ** tồn tại lâu dài.
+    article: art-kafka-real-world-problems
+
+  - id: qz-kafka-179
+    type: single
+    subtopic: "Replication"
+    level: advanced
+    tags: [high-watermark, calculation]
+    question: |
+      Leader có **log end offset 120**. Hai follower trong ISR có LEO **115** và **118**. Một follower thứ ba **ngoài ISR** có LEO 90. Consumer (đọc bình thường) đọc được tới record **offset nào**?
+    options:
+      - "117"
+      - "89"
+      - "119"
+      - "114"
+    answer: [D]
+    explanation: |
+      **High watermark** là LEO **nhỏ nhất trong ISR** (leader gồm trong đó): min(120, 115, 118) = **115**. HW là vị trí kế tiếp sau phần đã sao chép đủ, nên consumer đọc tới **offset 114**. Replica **ngoài ISR không kéo HW xuống**, nếu không một follower hỏng sẽ làm đứng cả partition. Với `read_committed` còn bị chặn thêm bởi LSO.
+    article: art-kafka-replication-isr
+
+  - id: qz-kafka-180
+    type: single
+    subtopic: "Replication"
+    level: advanced
+    tags: [leader-epoch, log-truncation]
+    question: |
+      Sau khi đổi leader, replica cũ quay lại. Vì sao Kafka dùng **leader epoch** để quyết định cắt log, thay vì cắt theo high watermark của chính replica đó?
+    options:
+      - "Leader epoch cho phép replica giữ lại record của mình rồi nối vào cuối log leader mới"
+      - "HW được lưu riêng ở controller, replica không biết giá trị nào sau khi khởi động lại"
+      - "HW trên follower có thể cũ, cắt theo nó dễ bỏ dữ liệu đã commit"
+      - "HW được tính theo đồng hồ hệ thống, khiến giá trị bị lệch nhau giữa các máy trong cụm"
+    answer: [C]
+    explanation: |
+      Follower biết HW **trễ một nhịp fetch**. Nếu khởi động lại rồi cắt tới HW cũ, nó có thể bỏ record đã committed; kết hợp với đổi leader liên tiếp, các log có thể **lệch nội dung** ở cùng offset. Với **leader epoch**, replica hỏi leader hiện tại: "epoch của tôi kết thúc ở offset nào?", rồi cắt **đúng điểm phân nhánh**, chỉ bỏ phần leader mới không có.
+    article: art-kafka-replication-isr
+
+  - id: qz-kafka-181
+    type: multiple
+    subtopic: "Replication"
+    level: advanced
+    tags: [kraft, controller-quorum]
+    question: |
+      Với **quorum controller KRaft**, phát biểu nào đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Quorum 3 controller còn hoạt động khi mất 1 controller"
+      - "Tăng từ 3 lên 4 controller không làm tăng số controller được phép mất"
+      - "Quorum 3 controller còn hoạt động khi chỉ còn lại đúng 1 controller"
+      - "Quorum 5 controller còn hoạt động khi mất 2 controller"
+    answer: [A, B, D]
+    explanation: |
+      Raft cần **đa số** để commit metadata: 3 node cần 2 (chịu mất 1), 5 node cần 3 (chịu mất 2), 4 node cần 3 nên vẫn **chỉ chịu mất 1** mà thêm chi phí. Vì vậy thường dùng 3 hoặc 5. Mất đa số thì cluster không thực hiện được thay đổi metadata (như bầu leader mới). Quorum controller tách biệt với ISR của partition dữ liệu.
+    article: art-kafka-replication-isr
+
+  - id: qz-kafka-182
+    type: single
+    subtopic: "Replication"
+    level: advanced
+    tags: [slow-follower, produce-latency]
+    question: |
+      Producer dùng `acks=all`. Một follower trong ISR có đĩa **chậm dần**. Độ trễ ghi biểu hiện thế nào?
+    options:
+      - "Không đổi, vì follower chậm bị loại khỏi ISR ngay ở request đầu tiên bị trễ"
+      - "Không đổi, vì leader trả lời ngay khi đủ số replica bằng `min.insync.replicas`"
+      - "Giảm, vì leader tự chuyển sang `acks=1` khi thấy một follower chậm hơn"
+      - "Tăng theo follower đó, cho tới khi nó đuổi kịp hoặc bị đưa ra khỏi ISR"
+    answer: [D]
+    explanation: |
+      `acks=all` chờ **toàn bộ ISR hiện tại**, không phải "đủ `min.insync.replicas`". Follower còn trong ISR thì mọi request phải đợi nó. Chỉ khi nó tụt quá `replica.lag.time.max.ms` mới bị loại, rồi độ trễ trở lại bình thường (và độ dự phòng giảm). Follower chậm nhưng vẫn kịp bám trong ngưỡng có thể làm **p99 cao kéo dài**.
+    article: art-kafka-replication-isr
+
+  - id: qz-kafka-183
+    type: single
+    subtopic: "Replication"
+    level: advanced
+    tags: [availability-zone, placement]
+    question: |
+      RF 3, `min.insync.replicas=2`, nhưng cluster chỉ trải **2 AZ**: hai replica ở AZ-1, một ở AZ-2. Mất **cả AZ-1** thì với `acks=all`?
+    options:
+      - "Ghi bình thường vì replica ở AZ-2 lên làm leader và đủ để xác nhận"
+      - "Ghi bình thường, do replication factor 3 đã đủ để chịu mất một AZ"
+      - "Kafka tự tạo thêm một replica ở AZ-2 rồi tiếp tục nhận ghi ngay"
+      - "Ghi bị từ chối vì còn một replica, thấp hơn mức tối thiểu là 2"
+    answer: [D]
+    explanation: |
+      Còn **1 replica** thì ISR < `min.insync.replicas=2`, nên ghi `acks=all` thất bại. (Thêm vào đó, nếu quorum controller cũng dồn ở AZ-1 thì còn không bầu được leader.) Với **3 AZ**, mỗi AZ một replica, mất một AZ vẫn còn 2 và ghi tiếp được. Kafka không tự thêm replica. "RF 3" chỉ có ý nghĩa khi tính tới **cách đặt** bản sao.
+    article: art-kafka-replication-isr
+
+  - id: qz-kafka-184
+    type: single
+    subtopic: "Storage"
+    level: advanced
+    tags: [delete-records, log-start-offset]
+    question: |
+      Một đoạn record **lỗi** nằm ở đầu partition và vài record lỗi khác nằm **giữa** log. `kafka-delete-records.sh` làm được gì?
+    options:
+      - "Xoá các record có cùng key với record lỗi, dù chúng nằm ở vị trí nào"
+      - "Xoá phần đầu log tới một offset chỉ định, không xoá riêng record nằm giữa"
+      - "Xoá phần cuối log tính từ offset chỉ định để producer ghi lại từ chỗ đó"
+      - "Xoá đúng từng record theo danh sách offset và giữ nguyên các record xung quanh"
+    answer: [B]
+    explanation: |
+      DeleteRecords chỉ **đẩy log start offset** lên: mọi record **trước** offset chỉ định trở nên không đọc được. Muốn bỏ đoạn lỗi ở giữa theo cách này thì mất luôn dữ liệu tốt đứng trước nó. Record lỗi ở giữa thường được xử lý ở **consumer** (bỏ qua có kiểm soát, DLT), hoặc phát lại sang topic sạch. Đây là thao tác không hoàn tác được.
+    article: art-kafka-storage-retention
+
+  - id: qz-kafka-185
+    type: single
+    subtopic: "Vận hành"
+    level: advanced
+    tags: [compression-type, broker-cpu]
+    question: |
+      Producer gửi lô nén **lz4**, topic đặt `compression.type=gzip`. Broker phải làm gì?
+    options:
+      - "Lưu cả hai bản lz4 và gzip để consumer chọn bản phù hợp khi đọc"
+      - "Giải nén rồi nén lại bằng gzip trước khi lưu, tốn thêm CPU của broker"
+      - "Lưu nguyên lô lz4, còn cấu hình của topic chỉ áp cho producer không nén"
+      - "Từ chối lô vì thuật toán nén của producer khác với cấu hình của topic"
+    answer: [B]
+    explanation: |
+      `compression.type` ở topic/broker mặc định là **`producer`** (giữ nguyên thuật toán client gửi). Đặt một thuật toán cụ thể khác thì broker phải **nén lại**, tốn CPU, tăng độ trễ ghi và có thể thành điểm nghẽn mà nhiều người không ngờ. Nên để `producer` và thống nhất thuật toán ở phía client, trừ khi có lý do rõ ràng.
+    article: art-kafka-operations-tuning
+
+  - id: qz-kafka-186
+    type: single
+    subtopic: "Vận hành"
+    level: advanced
+    tags: [page-cache, catch-up-read]
+    question: |
+      Một job đọc lại dữ liệu **cũ nhiều ngày**, đúng lúc đó độ trễ của các consumer đang theo sát đầu log **tăng**. Giải thích hợp lý?
+    options:
+      - "Đọc dữ liệu cũ buộc leader chuyển sang broker khác ở mỗi segment mới"
+      - "Broker khoá partition cho tới khi job đọc xong phần dữ liệu cũ nhất trong log"
+      - "Đọc dữ liệu cũ kéo từ đĩa, chiếm I/O và page cache vốn đang phục vụ dữ liệu mới"
+      - "Job làm offset của các consumer group khác bị lùi lại, khiến chúng phải đọc lại từ đầu"
+    answer: [C]
+    explanation: |
+      Consumer bám đầu log thường được phục vụ **từ page cache** (rất nhanh). Đọc dữ liệu cũ buộc broker **đọc đĩa** và nạp vào cache, có thể đẩy dữ liệu nóng ra và tranh I/O, băng thông. Biện pháp: **quota** cho job, chạy ngoài giờ cao điểm, dư địa đĩa/mạng, hoặc đọc từ follower hay lưu trữ phân tầng tuỳ hệ thống. Đọc không khoá partition hay đổi offset group khác.
+    article: art-kafka-operations-tuning
+
+  - id: qz-kafka-187
+    type: multiple
+    subtopic: "Spring Kafka"
+    level: advanced
+    tags: [database-transaction, send-before-commit]
+    question: |
+      Trong method `@Transactional` (database), code `save(order)` rồi `kafkaTemplate.send(...)` (producer không có transaction) trước khi method kết thúc. Rủi ro nào có thật? (Chọn tất cả đáp án đúng)
+    options:
+      - "Consumer nhận sự kiện rồi truy vấn trước khi dữ liệu được commit"
+      - "Gửi lỗi ở thread nền, giao dịch database vẫn commit nếu không ai kiểm tra"
+      - "Kafka tự gỡ sự kiện khi giao dịch database bị rollback"
+      - "Database rollback sau đó nhưng sự kiện đã gửi vẫn còn trong Kafka"
+    answer: [A, B, D]
+    explanation: |
+      Transaction database **không bao** Kafka. `send` không chờ commit: sự kiện có thể tới consumer **trước** khi dữ liệu hiện ra, và rollback **không thu hồi** được. Ngược lại, `send` bất đồng bộ lỗi mà không xử lý future thì database vẫn commit, sự kiện mất. Cần **outbox**; `@TransactionalEventListener(AFTER_COMMIT)` bỏ được sự kiện ma nhưng chưa chống mất.
+    article: art-spring-kafka-basics
+
+  - id: qz-kafka-188
+    type: single
+    subtopic: "Spring Kafka"
+    level: advanced
+    tags: [transactional-event-listener, after-commit]
+    question: |
+      Chuyển việc gửi Kafka sang `@TransactionalEventListener(phase = AFTER_COMMIT)`. Khoảng hở nào **vẫn còn**?
+    options:
+      - "Listener giữ khoá database trong lúc gửi, nên các giao dịch khác bị chặn lại"
+      - "Listener chạy trước commit, nên consumer có thể chưa thấy dữ liệu khi nhận"
+      - "Tiến trình chết sau khi database commit nhưng trước khi gửi xong, sự kiện bị mất"
+      - "Database rollback sau khi listener chạy, nên consumer nhận sự kiện không có thật"
+    answer: [C]
+    explanation: |
+      `AFTER_COMMIT` bảo đảm **không gửi cho giao dịch bị rollback**. Nhưng ý định "cần gửi" chỉ nằm **trong bộ nhớ**: crash, deploy hay Kafka lỗi kéo dài sau commit thì không có gì để gửi lại. Muốn không mất, phải **ghi ý định xuống database cùng transaction** (outbox) rồi có relay thử lại. Cách này giao ít nhất một lần nên consumer cần chống trùng.
+    article: art-spring-kafka-basics
+
+  # ======================================================= CHUYÊN GIA (20)
   - id: qz-kafka-43
     type: single
     subtopic: "Vận hành"
@@ -726,9 +3072,9 @@ quizzes:
     question: |
       Consumer lag tăng đột biến trên production. Bước điều tra đầu tiên hợp lý nhất là gì?
     options:
-      - "Khởi động lại toàn bộ cluster"
-      - "Xem lag theo từng partition: tăng đều ở mọi partition (tải tăng hoặc consumer chậm chung) hay dồn vào một vài partition (hot partition, consumer kẹt)"
-      - "Tăng số partition ngay lập tức"
+      - "Khởi động lại toàn bộ cluster để xoá trạng thái kẹt rồi theo dõi lag lần nữa"
+      - "Xem lag theo partition để biết lag đều hay dồn vài chỗ"
+      - "Tăng ngay số partition lên gấp đôi để group có thêm chỗ cho consumer mới"
       - "Xoá consumer group"
     answer: [B]
     explanation: |
@@ -745,7 +3091,7 @@ quizzes:
     options:
       - "Chỉ cần một cảnh báo khi lag vượt 1 triệu message cho mọi topic là đủ"
       - "Ngưỡng theo số message tuyệt đối có thể sai khi tốc độ vào thay đổi theo giờ"
-      - "Lag luôn phải bằng 0, mọi giá trị khác đều là sự cố"
+      - "Lag của một consumer khoẻ mạnh phải bằng 0, giá trị khác 0 kéo dài vài giây cũng được tính là sự cố"
       - "Lag tính theo thời gian (tuổi message cũ nhất chưa xử lý) phản ánh tác động tới người dùng tốt hơn số message"
     answer: [B, D]
     explanation: |
@@ -794,10 +3140,10 @@ quizzes:
     question: |
       Một consumer group đột ngột đọc lại toàn bộ topic từ đầu và gửi lại hàng triệu thông báo. Nguyên nhân phổ biến?
     options:
-      - "Đổi `group.id` (group mới không có offset) hoặc offset của group không hoạt động lâu đã hết hạn, kèm `auto.offset.reset=earliest`"
-      - "Producer gửi quá nhiều"
-      - "Broker thiếu RAM"
-      - "Topic có quá ít partition"
+      - "Group mất offset đã commit, kèm `auto.offset.reset=earliest`"
+      - "Producer gửi lại toàn bộ lịch sử message vào topic"
+      - "Broker thiếu RAM, page cache của consumer bị đẩy ra"
+      - "Topic có quá ít partition so với số consumer"
     answer: [A]
     explanation: |
       Offset chỉ gắn với group id và có thời hạn lưu cho group không hoạt động (`offsets.retention.minutes`, mặc định 7 ngày). Group mới hoặc offset hết hạn khiến consumer áp dụng `auto.offset.reset`; với `earliest`, nó bắt đầu từ đầu. Phòng ngừa: consumer idempotent, kiểm soát thay đổi group id, nới hạn lưu offset, và quy trình reset có phê duyệt.
@@ -812,8 +3158,8 @@ quizzes:
       Đĩa của một broker đầy. Cách xử lý đúng?
     options:
       - "Xoá thư mục dữ liệu của broker"
-      - "Xoá file segment bằng `rm` trực tiếp trên đĩa"
-      - "Giảm retention hoặc dung lượng giữ lại (hoặc mở rộng đĩa) để Kafka tự dọn segment; không xoá file segment bằng tay"
+      - "Xoá file segment cũ nhất bằng `rm` trên đĩa rồi khởi động lại broker để nó dựng lại index"
+      - "Giảm retention hoặc thêm đĩa để Kafka tự dọn segment"
       - "Tắt replication"
     answer: [C]
     explanation: |
@@ -848,8 +3194,212 @@ quizzes:
       - "Thêm consumer vượt quá số partition không tăng được thông lượng của group"
       - "Một consumer chậm làm lag tăng ở các partition nó đang giữ"
       - "Chuyển xử lý nặng sang thread pool riêng cần cẩn thận về thời điểm commit offset và thứ tự message"
-      - "Tăng `max.poll.records` luôn giải quyết được lag"
+      - "Tăng `max.poll.records` là đủ để giải quyết lag, kể cả khi thời gian xử lý mỗi message không đổi"
     answer: [A, B, C]
     explanation: |
       Số partition là trần song song của group. Khi tách xử lý sang thread pool, nếu commit offset trước khi xử lý xong thì có thể mất message khi crash, và xử lý song song làm lệch thứ tự trong cùng partition (cần gom theo key). `max.poll.records` lớn có thể làm vượt `max.poll.interval.ms` và gây rebalance, thậm chí tệ hơn.
     article: art-kafka-operations-tuning
+
+  - id: qz-kafka-189
+    type: single
+    subtopic: "Vận hành"
+    level: expert
+    tags: [capacity-planning, network]
+    question: |
+      Cluster nhận **50 MB/s** dữ liệu từ producer, RF **3**, có **4 consumer group** mỗi group đọc toàn bộ dữ liệu từ leader. Tổng lưu lượng **đi ra** của các broker (sao chép cộng tiêu thụ) xấp xỉ bao nhiêu?
+    options:
+      - "150 MB/s"
+      - "200 MB/s"
+      - "250 MB/s"
+      - "300 MB/s"
+    answer: [D]
+    explanation: |
+      Sao chép: mỗi leader gửi cho **2 follower** → 50 × 2 = **100 MB/s**. Tiêu thụ: **4 group** × 50 = **200 MB/s**. Tổng **300 MB/s**, gấp 6 lần lưu lượng vào. Thực tế còn tính phân bố giữa các broker, dư địa khi một broker hoặc AZ hỏng, và đợt đọc lại. Đọc từ follower đổi **nơi** phát sinh lưu lượng, không làm mất nó.
+    article: art-kafka-operations-tuning
+
+  - id: qz-kafka-190
+    type: multiple
+    subtopic: "Vận hành"
+    level: expert
+    tags: [request-metrics, total-time-ms]
+    question: |
+      Đọc các thành phần của **`TotalTimeMs`** cho request produce khi nghi broker chậm. Cách diễn giải nào đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "`ResponseSendTimeMs` cao: producer đang serialize object quá chậm"
+      - "`RequestQueueTimeMs` cao: request phải chờ thread xử lý đang bận"
+      - "`LocalTimeMs` cao: phần xử lý tại leader chậm, hay gặp khi ghi đĩa chậm"
+      - "`RemoteTimeMs` cao với `acks=all`: đang chờ follower sao chép"
+    answer: [B, C, D]
+    explanation: |
+      Chia `TotalTimeMs` giúp biết **chờ ở đâu**: hàng đợi request (thiếu thread xử lý hoặc chúng bị chặn), **local** (ghi log, đĩa, page cache), **remote** (với produce `acks=all` là chờ ISR), hàng đợi response và **gửi response** (mạng, thread mạng, client nhận chậm). Serialize diễn ra ở client **trước** khi request tới broker nên không nằm trong các số này.
+    article: art-kafka-operations-tuning
+
+  - id: qz-kafka-191
+    type: single
+    subtopic: "Vận hành"
+    level: expert
+    tags: [partition-reassignment, throttle]
+    question: |
+      Reassign partition có đặt **throttle** đã chạy xong dữ liệu, nhưng đội vận hành **không chạy bước `--verify`**. Hệ quả có thể gặp?
+    options:
+      - "Giới hạn sao chép còn lại trên cấu hình, về sau follower có thể không đuổi kịp"
+      - "Reassignment tự quay ngược lại về cách gán cũ sau một khoảng thời gian chờ"
+      - "Dữ liệu vừa chuyển bị đánh dấu tạm và bị xoá khi segment kế tiếp được cuộn"
+      - "Producer bị chặn ghi vào các partition đã chuyển cho tới khi có người xác nhận"
+    answer: [A]
+    explanation: |
+      Throttle được đặt thành **cấu hình động** trên broker/topic để bảo vệ lưu lượng sản xuất. Công cụ **gỡ nó ở bước `--verify`** khi reassignment đã hoàn tất. Bỏ quên thì giới hạn có thể vẫn áp lên việc sao chép của các replica đó; khi tải tăng, follower tụt lại, sinh **under-replicated** khó hiểu nhiều ngày sau. Nên đưa bước verify và kiểm tra cấu hình vào runbook.
+    article: art-kafka-operations-tuning
+
+  - id: qz-kafka-192
+    type: single
+    subtopic: "Vận hành"
+    level: expert
+    tags: [rolling-upgrade, metadata-version]
+    question: |
+      Nâng cấp cuốn chiếu cluster KRaft lên phiên bản mới. Vì sao thường **chưa nâng `metadata.version`** ngay sau khi đổi xong binary?
+    options:
+      - "Broker từ chối request của client phiên bản cũ ngay khi `metadata.version` được nâng"
+      - "Nó chỉ được phép nâng sau khi tất cả consumer group đã trở về lag bằng 0"
+      - "Giữ đường lùi trong thời gian theo dõi, vì nâng nó có thể khiến việc hạ cấp bị hạn chế"
+      - "Nâng nó sẽ xoá dữ liệu cũ của các topic để chuyển sang định dạng log mới"
+    answer: [C]
+    explanation: |
+      Đổi binary trước, giữ `metadata.version` cũ thì vẫn **quay về bản trước** được nếu phát hiện lỗi. Nâng `metadata.version` bật định dạng/tính năng metadata mới, và **hạ cấp có thể không còn khả dụng** (tuỳ thay đổi). Vì vậy chờ một **cửa sổ ổn định**, kiểm tra chỉ số, rồi mới finalize bằng `kafka-features.sh`. Đọc ghi chú nâng cấp của đúng phiên bản.
+    article: art-kafka-operations-tuning
+
+  - id: qz-kafka-193
+    type: multiple
+    subtopic: "Sự cố"
+    level: expert
+    tags: [rebalance-storm, feedback-loop]
+    question: |
+      Flash sale: consumer xử lý chậm do API phụ thuộc quá tải, vượt hạn poll, group **rebalance liên tục**, lag tăng. Hành động nào giúp **cắt vòng lặp**? (Chọn tất cả đáp án đúng)
+    options:
+      - "Đặt timeout ngắn cho lời gọi API và giới hạn số lời gọi đồng thời"
+      - "Khởi động lại các consumer vài phút một lần cho tới khi lag giảm"
+      - "Tạm dừng hoặc giảm tải tiêu thụ tới khi API phụ thuộc hồi phục"
+      - "Giảm `max.poll.records` để mỗi lô xong trong hạn poll"
+    answer: [A, C, D]
+    explanation: |
+      Đây là **vòng phản hồi dương**: chậm → bị loại → record giao lại → thêm tải cho phụ thuộc → càng chậm. Cắt bằng cách **giảm việc mỗi vòng** và **giảm áp lực** lên nút thắt. Khởi động lại liên tục tạo thêm rebalance và xử lý lặp. Thêm consumer cũng thường làm API phụ thuộc quá tải hơn. Sau sự cố, kiểm tra offset đã tiến đều rồi mới nới lại.
+    article: art-kafka-production-incidents
+
+  - id: qz-kafka-194
+    type: multiple
+    subtopic: "Sự cố"
+    level: expert
+    tags: [producer-buffer, api-outage, outbox]
+    question: |
+      Post-mortem: Kafka suy giảm làm **API thanh toán treo** do `send()` bị chặn khi bộ đệm đầy. Việc phòng ngừa nào hợp lý? (Chọn tất cả đáp án đúng)
+    options:
+      - "Nâng `max.block.ms` lên 10 phút để không request nào bị báo lỗi"
+      - "Ghi sự kiện vào outbox cùng transaction thanh toán, relay gửi sau"
+      - "Hạ `max.block.ms` trên đường request và xử lý lỗi gửi rõ ràng"
+      - "Cảnh báo theo bộ đệm còn trống và tỉ lệ record gửi lỗi"
+    answer: [B, C, D]
+    explanation: |
+      Bài học: đừng để **đường đồng bộ phục vụ người dùng** phụ thuộc vào khả năng gửi của Kafka. **Outbox** biến sự cố Kafka thành **độ trễ phát sự kiện** thay vì lỗi thanh toán; `max.block.ms` thấp giữ thread không bị giam; chỉ số bộ đệm báo trước khi nó đầy. Nâng thời gian chặn lên rất cao khiến thread bị giữ lâu hơn và sự cố lan rộng hơn.
+    article: art-kafka-production-incidents
+
+  - id: qz-kafka-195
+    type: single
+    subtopic: "Sự cố"
+    level: expert
+    tags: [retention, misconfiguration, data-loss]
+    question: |
+      Để giải phóng đĩa, ai đó đặt **nhầm** `retention.ms=60000` cho topic cần giữ 7 ngày. Mười phút sau họ **đặt lại** như cũ. Nhận định nào đúng?
+    options:
+      - "Dữ liệu tự hiện lại, vì broker giữ segment đã xoá cho tới hết retention ban đầu"
+      - "Dữ liệu được dựng lại từ `__consumer_offsets` khi consumer đọc lại các offset cũ"
+      - "Dữ liệu còn trên follower, vì cấu hình retention chỉ được leader áp dụng cho log"
+      - "Dữ liệu đã bị xoá không quay lại; phải khôi phục từ nguồn hoặc bản sao khác nếu có"
+    answer: [D]
+    explanation: |
+      Retention **xoá thật** các segment quá hạn (trên mọi replica, vì mỗi replica áp cùng cấu hình topic). Đặt lại giá trị chỉ ảnh hưởng **từ đó về sau**. `__consumer_offsets` chỉ chứa vị trí, không chứa nội dung. Cần phát lại từ database, outbox, kho lưu trữ hay cluster dự phòng. Phòng ngừa: giới hạn quyền đổi cấu hình, quản lý cấu hình topic bằng code có review, và cảnh báo khi retention thay đổi.
+    article: art-kafka-production-incidents
+
+  - id: qz-kafka-196
+    type: single
+    subtopic: "Sự cố"
+    level: expert
+    tags: [silent-stall, alerting]
+    question: |
+      Consumer **sống**, heartbeat tốt, không log lỗi, nhưng một thread xử lý bị **deadlock** khiến một partition không tiến suốt 6 giờ. Cảnh báo nào bắt được sớm và trực tiếp?
+    options:
+      - "Committed offset của partition không đổi trong khi log end offset vẫn tăng"
+      - "Số dòng log mức ERROR của ứng dụng consumer vượt một ngưỡng trong một phút"
+      - "CPU trung bình của các pod consumer vượt 80% liên tục trong năm phút"
+      - "Số thành viên của consumer group giảm so với số pod đã được triển khai"
+    answer: [A]
+    explanation: |
+      Sự cố **im lặng** không sinh lỗi, CPU có thể thấp và thành viên vẫn đủ. Dấu hiệu bản chất là **tiến độ**: có dữ liệu mới mà offset **không nhúc nhích**. Cảnh báo theo từng partition (hoặc tuổi record chưa xử lý) bắt được cả deadlock, kẹt I/O không timeout, poison message. Nên kèm đối soát nghiệp vụ để phát hiện khi offset tiến nhưng kết quả không được tạo.
+    article: art-kafka-production-incidents
+
+  - id: qz-kafka-197
+    type: single
+    subtopic: "Sự cố"
+    level: expert
+    tags: [under-min-isr, durability-tradeoff]
+    question: |
+      Hai trong ba broker chứa replica đang hỏng; RF 3, `min.insync.replicas=2` nên ghi bị từ chối. Ai đó đề xuất **tạm hạ xuống 1**. Điều phải chấp nhận là gì?
+    options:
+      - "Dữ liệu mới có thể nằm trên một bản, hỏng bản đó là mất dữ liệu đã xác nhận"
+      - "Không mất gì, do producer `acks=all` vẫn chờ đủ ba bản trước khi xác nhận cho client"
+      - "Dữ liệu cũ trên hai broker hỏng bị xoá ngay khi giá trị cấu hình được hạ xuống"
+      - "Ghi vẫn bị từ chối, do `min.insync.replicas` cần cả ba broker đang chạy mới đổi được"
+    answer: [A]
+    explanation: |
+      Hạ sàn đổi **độ bền lấy khả dụng**: ISR chỉ còn leader thì `acks=all` được xác nhận với **một bản**. Đây có thể là quyết định đúng cho dữ liệu chấp nhận mất, nhưng phải do **người có thẩm quyền** quyết, ghi lại, và **khôi phục cấu hình** ngay khi replica trở lại. Phương án thay thế là để producer giữ lại (outbox, retry) trong lúc sửa broker.
+    article: art-kafka-production-incidents
+
+  - id: qz-kafka-198
+    type: multiple
+    subtopic: "Sự cố"
+    level: expert
+    tags: [offset-reset-incident, containment]
+    question: |
+      Ai đó reset nhầm offset của group gửi email về `earliest` và **email cũ đang bị gửi lại**. Bước xử lý nào hợp lý? (Chọn tất cả đáp án đúng)
+    options:
+      - "Kiểm tra khoá chống gửi trùng trước khi cho chạy lại"
+      - "Xác định offset đúng từ bản lưu trước đó hoặc mốc thời gian sự cố rồi đặt lại"
+      - "Xoá topic nguồn để consumer không còn gì để đọc"
+      - "Dừng consumer của group hoặc tắt tính năng gửi để chặn tác dụng phụ"
+    answer: [A, B, D]
+    explanation: |
+      Thứ tự đúng: **chặn thiệt hại** (dừng gửi), **xác định điểm đúng** (offset đã lưu trước reset, hoặc thời điểm), reset khi group **đã dừng** và xem trước bằng dry-run, rồi mở lại với **chống trùng** vì vùng ranh giới có thể bị xử lý hai lần. Xoá topic phá dữ liệu của **mọi** consumer khác và không thu hồi được email đã gửi. Sau đó siết quyền và quy trình reset.
+    article: art-kafka-production-incidents
+
+  - id: qz-kafka-199
+    type: single
+    subtopic: "Schema"
+    level: expert
+    tags: [breaking-change, topic-versioning]
+    question: |
+      Cần đổi **không tương thích** cấu trúc của sự kiện trên topic công khai có nhiều đội tiêu thụ. Cách chuyển ít gián đoạn?
+    options:
+      - "Hẹn một giờ để mọi đội cùng deploy, sau đó phát định dạng mới vào topic đang dùng"
+      - "Xoá subject trong Schema Registry rồi đăng ký lại để consumer tự nhận schema mới"
+      - "Đổi chế độ tương thích thành `NONE` rồi phát schema mới vào đúng topic cũ trong một lần deploy"
+      - "Mở topic phiên bản mới, phát song song một thời gian, chuyển dần consumer rồi mới ngừng topic cũ"
+    answer: [D]
+    explanation: |
+      Thay đổi phá vỡ cần **giai đoạn hai phiên bản cùng tồn tại**: mỗi đội chuyển theo lịch của mình, và có đường lùi. Nên phát cả hai từ **cùng một nguồn** (outbox) để nhất quán, theo dõi ai còn đọc topic cũ, và tính điểm chuyển để không xử lý trùng. Tắt kiểm tra tương thích hay xoá subject không làm dữ liệu cũ trong log đổi định dạng.
+    article: art-kafka-event-design-schema
+
+  - id: qz-kafka-200
+    type: single
+    subtopic: "Partition"
+    level: expert
+    tags: [repartitioning, migration, ordering]
+    question: |
+      Phải tăng partition cho luồng sự kiện **có key** mà consumer cần đúng thứ tự theo key. Cách chuyển nào giữ được thứ tự?
+    options:
+      - "Sang topic mới nhiều partition hơn: ngừng ghi topic cũ, xả hết nó, rồi mới đọc topic mới"
+      - "Tăng partition rồi reset offset của group về đầu để Kafka phân lại dữ liệu cũ theo key"
+      - "Tăng partition ngay trên topic cũ lúc tải thấp, vì key đã ghi sẽ giữ nguyên vị trí"
+      - "Cho consumer đọc topic mới và topic cũ cùng lúc để việc chuyển đổi diễn ra nhanh hơn"
+    answer: [A]
+    explanation: |
+      Đổi số partition làm **key đổi chỗ**; sự kiện mới của một key có thể được xử lý trước sự kiện cũ còn tồn. Cách an toàn là có **ranh giới rõ ràng**: producer chuyển sang topic mới (sau khi ngừng ghi vào topic cũ), consumer **xử lý hết topic cũ** rồi mới bắt đầu topic mới. Đọc song song làm mất ranh giới đó. Kafka **không** phân lại dữ liệu đã ghi. Version guard là lớp bảo vệ thêm.
+    article: art-kafka-partitioning-ordering

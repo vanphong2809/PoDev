@@ -6,35 +6,49 @@ summary: "@Transactional hoạt động qua proxy ra sao, các mức propagation
 topic: spring
 subtopic: "Transaction"
 level: advanced
-readTimeMin: 21
+readTimeMin: 25
 tags: [spring, transactional, propagation, rollback, isolation, transactional-event-listener, outbox]
-updatedAt: 2026-11-12
+updatedAt: 2026-11-27
 relatedQuestions: [q-spring-19, q-spring-20, q-spring-21]
 relatedArticles: [spring-data-jpa-basics, spring-aop-proxy, spring-data-jpa-performance, spring-boot-production, spring-batch, spring-multi-tenancy]
 ---
 
-`@Transactional` là annotation được dùng nhiều nhất và hiểu sai nhiều nhất trong Spring. Nó trông như một công tắc "bật transaction", nhưng phía sau là proxy, quy tắc lan truyền giữa các method, quy tắc rollback theo loại exception, và một connection database bị giữ suốt thời gian method chạy. Các sự cố tiền bị trừ mà đơn không được lưu, log kiểm toán biến mất khi đơn lỗi, hay cạn connection pool dưới tải hầu hết bắt nguồn từ đây.
+`@Transactional` là annotation được dùng nhiều nhất, và cũng bị hiểu sai nhiều nhất trong Spring. Nó trông như một công tắc "bật transaction". Nhưng phía sau là cả một cơ chế: proxy, quy tắc lan truyền giữa các method, quy tắc rollback theo loại exception, và một connection database bị giữ suốt thời gian method chạy.
+
+Rất nhiều sự cố bắt nguồn từ đây: tiền bị trừ mà đơn không được lưu, log kiểm toán biến mất khi đơn lỗi, hay cạn connection pool khi tải cao.
 
 ## 1. Tổng quan: @Transactional là gì và tại sao cần hiểu sâu
 
-Mục này trả lời: transaction giải quyết vấn đề gì, Spring quản lý nó ra sao, và vì sao chỉ "đặt annotation" là chưa đủ.
+Mục này trả lời ba câu hỏi: transaction giải quyết vấn đề gì, Spring quản lý nó ra sao, và vì sao chỉ "đặt annotation" là chưa đủ.
 
 ### 1.1 Vấn đề cần giải quyết
 
-Luồng đặt hàng của **ShopNow** gồm: lưu đơn, trừ tồn kho, ghi log kiểm toán, gọi cổng thanh toán, gửi sự kiện `OrderPlaced` lên Kafka. Bốn sự cố trong một quý:
+Luồng đặt hàng của **ShopNow** gồm năm bước: lưu đơn, trừ tồn kho, ghi log kiểm toán, gọi cổng thanh toán, gửi sự kiện `OrderPlaced` lên Kafka. Trong một quý, đội gặp bốn sự cố:
 
-- Cổng thanh toán đã trừ tiền nhưng **đơn bị rollback** do lỗi ghi tồn kho xảy ra sau đó. Khách mất tiền, không có đơn.
-- Khi đơn lỗi, **log kiểm toán cũng bị rollback**, không còn dấu vết ai đã cố đặt đơn.
-- Một method bắt exception của method con để "xử lý êm", nhưng lúc commit lại nhận `UnexpectedRollbackException`.
-- Cổng thanh toán chậm 10 giây trong giờ cao điểm. Mọi API khác, kể cả API chỉ đọc, báo **`Connection is not available`** vì pool 10 connection bị giữ hết.
+- **Mất tiền, không có đơn.** Cổng thanh toán đã trừ tiền, nhưng **đơn bị rollback** do lỗi ghi tồn kho xảy ra ngay sau đó.
+- **Mất dấu vết.** Khi đơn lỗi, **log kiểm toán cũng bị rollback** theo. Không còn dấu vết nào cho biết ai đã cố đặt đơn.
+- **Lỗi lúc commit dù đã "xử lý".** Một method bắt exception của method con để "xử lý êm", nhưng lúc commit lại nhận `UnexpectedRollbackException`.
+- **Cạn connection.** Cổng thanh toán chậm 10 giây trong giờ cao điểm. Mọi API khác, kể cả API chỉ đọc, báo lỗi **`Connection is not available`**, vì cả 10 connection trong pool đều đang bị giữ.
 
 ### 1.2 @Transactional là gì
 
 **Transaction** là một nhóm thao tác database thực hiện theo kiểu **tất cả hoặc không**: hoặc mọi thay đổi được ghi (commit), hoặc không thay đổi nào được ghi (rollback).
 
-**`@Transactional`** là cách khai báo của Spring: method có annotation này chạy trong một transaction. Spring thực hiện bằng **proxy** (xem bài AOP): proxy lấy connection, mở transaction, gọi method thật, rồi commit hoặc rollback tuỳ kết quả. Annotation còn cấu hình **propagation** (gặp transaction đang có thì làm gì), **rollback rule** (exception nào thì rollback), **isolation**, **timeout** và **readOnly**.
+**`@Transactional`** là cách khai báo của Spring: method có annotation này sẽ chạy trong một transaction.
 
-Hình dung một phiên giao dịch ở quầy ngân hàng: nhân viên mở phiên, làm nhiều bước (rút từ tài khoản A, nạp vào tài khoản B), và chỉ khi mọi bước xong mới bấm "xác nhận"; có lỗi ở bất kỳ bước nào thì huỷ cả phiên. Trong lúc phiên mở, nhân viên **chiếm một quầy** (connection). Phép so sánh chỉ ra giới hạn quan trọng: phiên giao dịch chỉ huỷ được những gì **trong ngân hàng**; tiền đã chuyển sang ngân hàng khác (cổng thanh toán, Kafka) không thể "huỷ phiên" mà lấy lại.
+Spring thực hiện điều đó bằng **proxy** (xem bài AOP). Proxy lấy connection, mở transaction, gọi method thật, rồi commit hoặc rollback tuỳ kết quả.
+
+Annotation còn cho phép cấu hình năm thứ:
+
+- **propagation:** gặp một transaction đang chạy thì làm gì;
+- **rollback rule:** exception nào thì rollback;
+- **isolation:** mức cô lập giữa các transaction;
+- **timeout:** thời gian tối đa;
+- **readOnly:** transaction chỉ đọc.
+
+**Một hình ảnh để dễ nhớ:** hãy nghĩ tới một phiên giao dịch ở quầy ngân hàng. Nhân viên mở phiên, làm nhiều bước (rút từ tài khoản A, nạp vào tài khoản B), và chỉ bấm "xác nhận" khi mọi bước đã xong. Lỗi ở bất kỳ bước nào thì cả phiên bị huỷ. Trong suốt lúc phiên đang mở, nhân viên **chiếm một quầy**; quầy chính là connection.
+
+Phép so sánh này chỉ ra một giới hạn quan trọng. Phiên giao dịch chỉ huỷ được những gì xảy ra **trong ngân hàng đó**. Tiền đã chuyển sang ngân hàng khác (cổng thanh toán, Kafka) không thể lấy lại bằng cách "huỷ phiên".
 
 ```text
  Controller --> [Proxy] ------------------------------------> OrderService.placeOrder()
@@ -47,10 +61,10 @@ Hình dung một phiên giao dịch ở quầy ngân hàng: nhân viên mở phi
 
 ### 1.3 Dùng để làm gì
 
-- **Nhất quán dữ liệu**: lưu đơn và các dòng đơn, trừ tồn kho cùng nhau.
-- **Tách phần phải được ghi dù phần chính thất bại**: log kiểm toán, ghi nhận lần thử thanh toán.
-- **Giảm chi phí đọc**: `readOnly` cho luồng chỉ đọc.
-- **Gắn hành động sau commit**: gửi email, phát sự kiện chỉ khi dữ liệu đã thực sự được ghi.
+- **Giữ dữ liệu nhất quán:** lưu đơn, các dòng đơn, và trừ tồn kho cùng thành công hoặc cùng thất bại.
+- **Tách riêng phần phải được ghi dù phần chính thất bại:** log kiểm toán, ghi nhận lần thử thanh toán.
+- **Giảm chi phí đọc:** dùng `readOnly` cho các luồng chỉ đọc.
+- **Gắn hành động sau commit:** gửi email hay phát sự kiện chỉ khi dữ liệu đã thật sự được ghi.
 
 ### 1.4 Vì sao chọn @Transactional (và khi nào không)
 
@@ -63,8 +77,8 @@ Hình dung một phiên giao dịch ở quầy ngân hàng: nhân viên mở phi
 
 **Khi nào không đặt `@Transactional`:**
 
-- Method chủ yếu gọi hệ thống ngoài (HTTP, Kafka) và chỉ ghi database ở đầu hoặc cuối: tách phần ghi database thành transaction ngắn riêng.
-- Controller: transaction nên bắt đầu ở service, không kéo dài qua việc serialize JSON.
+- **Method chủ yếu gọi hệ thống ngoài** (HTTP, Kafka), chỉ ghi database ở đầu hoặc cuối. Hãy tách phần ghi database thành các transaction ngắn riêng.
+- **Controller.** Transaction nên bắt đầu ở service, không nên kéo dài qua cả việc serialize JSON.
 
 ### 1.5 Bài viết này đi qua những gì
 
@@ -96,33 +110,51 @@ Bảng dưới định nghĩa các khái niệm dùng trong bài.
 | **Transaction synchronization** | Cơ chế đăng ký hành động chạy sau commit/rollback | `@TransactionalEventListener` |
 | **Outbox** | Bảng lưu sự kiện cần gửi, ghi cùng transaction với dữ liệu | Bảng `outbox_events` |
 
-**Mô hình tư duy:** một transaction là **một connection bị giữ** từ lúc proxy mở tới lúc commit/rollback. Mọi thứ diễn ra trong khoảng đó (kể cả chờ HTTP) đều chiếm connection. Và transaction **chỉ bảo vệ database đó**: mọi tác động ra bên ngoài (tiền, message, email) không bị rollback.
+**Mô hình tư duy:** hãy nhớ hai câu.
+
+1. **Một transaction là một connection bị giữ**, từ lúc proxy mở cho tới lúc commit hoặc rollback. Mọi thứ diễn ra trong khoảng đó, kể cả việc ngồi chờ một lời gọi HTTP, đều đang chiếm connection.
+2. **Transaction chỉ bảo vệ database đó.** Mọi tác động ra bên ngoài (tiền đã trừ, message đã gửi, email đã đi) đều không bị rollback.
 
 ## 3. Cơ chế hoạt động
 
-Mục này đi qua: proxy xử lý một lời gọi ra sao, các mức propagation, và cách Spring quyết định rollback.
+Mục này đi qua năm phần: proxy xử lý một lời gọi ra sao, các mức propagation, cách Spring quyết định rollback, các tuỳ chọn `readOnly`/isolation/timeout, và cơ chế chạy việc sau commit.
 
 ### 3.1 Proxy xử lý một lời gọi
 
 Khi controller gọi `orderService.placeOrder()` (có `@Transactional`):
 
-1. **Proxy** đọc thuộc tính transaction của method (propagation, isolation, readOnly, timeout, rollback rule).
-2. Hỏi transaction manager: đã có transaction trên thread này chưa? (Spring lưu transaction hiện tại trong `ThreadLocal`.)
-3. Theo propagation, quyết định **tham gia**, **mở mới**, hay **tạm dừng** transaction hiện có.
-4. Nếu mở mới: lấy connection từ pool, `setAutoCommit(false)`, gắn connection và persistence context vào thread.
-5. Gọi method thật.
-6. Method trả về bình thường: nếu proxy này **mở** transaction thì flush và commit; nếu chỉ **tham gia** thì không làm gì (để method ngoài cùng commit).
-7. Method ném exception: kiểm tra rollback rule. Rollback: nếu proxy này mở transaction thì rollback; nếu chỉ tham gia thì **đánh dấu rollback-only**. Rồi ném exception tiếp.
-8. Trả connection về pool khi transaction mà proxy mở kết thúc.
+1. **Proxy đọc thuộc tính transaction** của method: propagation, isolation, readOnly, timeout, rollback rule.
+2. **Proxy hỏi transaction manager:** trên thread này đã có transaction nào chưa? Spring lưu transaction hiện tại trong một `ThreadLocal`.
+3. **Dựa vào propagation**, proxy quyết định: **tham gia** transaction đang có, **mở mới**, hay **tạm dừng** transaction đang có.
+4. **Nếu mở mới:** lấy connection từ pool, gọi `setAutoCommit(false)`, rồi gắn connection và persistence context vào thread.
+5. **Gọi method thật.**
+6. **Nếu method trả về bình thường:**
+   - proxy này là nơi **mở** transaction: flush và commit;
+   - proxy này chỉ **tham gia**: không làm gì, để method ngoài cùng commit.
+7. **Nếu method ném exception**, proxy kiểm tra rollback rule. Nếu exception này cần rollback:
+   - proxy này là nơi mở transaction: rollback;
+   - proxy này chỉ tham gia: **đánh dấu transaction là rollback-only**.
 
-Vì transaction gắn với **thread**, code chạy trên thread khác (`@Async`, `CompletableFuture.supplyAsync`, `parallelStream`) **không** nằm trong transaction đó.
+   Sau đó exception được ném tiếp ra ngoài.
+8. **Trả connection về pool**, khi transaction do chính proxy này mở đã kết thúc.
 
-Các thành phần đứng sau những bước trên (rút gọn):
+**Hệ quả quan trọng:** transaction gắn với **thread**. Code chạy trên thread khác (`@Async`, `CompletableFuture.supplyAsync`, `parallelStream`) **không** nằm trong transaction đó.
 
-- **Đọc thuộc tính (bước 1):** annotation trên method thắng annotation trên class; annotation trên interface chỉ được đọc trong một số trường hợp, nên đặt `@Transactional` trên class hoặc method của class cài đặt. Kết quả đọc được cache theo method, không tốn chi phí phản chiếu ở mỗi lời gọi.
-- **Transaction manager:** Spring Boot dùng `JpaTransactionManager` khi có JPA, `DataSourceTransactionManager` khi chỉ có JDBC. `JpaTransactionManager` còn gắn **connection JDBC** của transaction vào thread, nên `JdbcTemplate` và repository JPA gọi trong cùng method dùng **chung** một transaction và một connection.
-- **Nơi lưu trạng thái (bước 2):** `TransactionSynchronizationManager` giữ trong `ThreadLocal` các tài nguyên của transaction hiện tại (connection, `EntityManager`), cờ `readOnly`, tên transaction, và danh sách **synchronization**: các callback sẽ chạy trước và sau commit (mục 3.5).
-- **Thoát giữa chừng:** `TransactionAspectSupport.currentTransactionStatus().setRollbackOnly()` đánh dấu rollback mà không cần ném exception, dùng khi method muốn trả kết quả bình thường nhưng huỷ mọi thay đổi.
+#### Các thành phần đứng sau những bước trên
+
+**Đọc thuộc tính (bước 1).** Annotation trên method thắng annotation trên class. Annotation đặt trên interface chỉ được đọc trong một số trường hợp, nên hãy đặt `@Transactional` trên class cài đặt hoặc method của nó. Kết quả đọc được cache theo method, nên không tốn chi phí reflection ở mỗi lời gọi.
+
+**Transaction manager.** Spring Boot dùng `JpaTransactionManager` khi có JPA, và `DataSourceTransactionManager` khi chỉ có JDBC.
+
+`JpaTransactionManager` còn gắn **connection JDBC** của transaction vào thread. Nhờ vậy, `JdbcTemplate` và repository JPA được gọi trong cùng một method sẽ dùng **chung** một transaction và một connection.
+
+**Nơi lưu trạng thái (bước 2).** `TransactionSynchronizationManager` giữ trong `ThreadLocal` mọi thứ của transaction hiện tại:
+
+- các tài nguyên: connection, `EntityManager`;
+- cờ `readOnly` và tên transaction;
+- danh sách **synchronization**, tức các callback sẽ chạy trước và sau commit (mục 3.5).
+
+**Huỷ mà không cần ném exception.** Gọi `TransactionAspectSupport.currentTransactionStatus().setRollbackOnly()` để đánh dấu rollback. Cách này dùng khi method muốn trả kết quả bình thường nhưng vẫn huỷ mọi thay đổi.
 
 ### 3.2 Các mức propagation
 
@@ -148,50 +180,87 @@ Các thành phần đứng sau những bước trên (rút gọn):
 
 Hai lưu ý thực tế:
 
-- `REQUIRES_NEW` cần **connection thứ hai** trong lúc connection đầu vẫn bị giữ. Dưới tải, nhiều thread cùng giữ một connection và chờ connection thứ hai có thể **cạn pool và tự chặn nhau**.
-- `NESTED` dựa trên savepoint của JDBC; hỗ trợ đầy đủ với `DataSourceTransactionManager`, còn với JPA thì hạn chế. Kiểm tra với transaction manager và database của bạn trước khi dùng.
+- **`REQUIRES_NEW` cần connection thứ hai**, trong khi connection đầu tiên vẫn đang bị giữ. Khi tải cao, nhiều thread cùng giữ một connection và cùng chờ connection thứ hai. Pool có thể cạn và các thread tự chặn lẫn nhau (xem callout ở mục 5).
+- **`NESTED` dựa trên savepoint của JDBC.** Nó được hỗ trợ đầy đủ với `DataSourceTransactionManager`, nhưng hạn chế với JPA. Hãy kiểm tra với transaction manager và database của bạn trước khi dùng.
 
 ### 3.3 Rollback rule và `UnexpectedRollbackException`
 
-Mặc định, Spring **rollback với `RuntimeException` và `Error`**, **commit với checked exception**. Thay đổi bằng `rollbackFor`/`noRollbackFor`.
+Quy tắc mặc định của Spring:
 
-Kịch bản gây `UnexpectedRollbackException` (sự cố thứ ba ở mục 1.1):
+- **Rollback** khi gặp `RuntimeException` và `Error`.
+- **Commit** khi gặp checked exception.
 
-1. `placeOrder()` (`REQUIRED`) mở T1.
-2. Gọi `voucherService.redeem()` (`REQUIRED`, bean khác): tham gia T1.
-3. `redeem()` ném `VoucherExpiredException` (unchecked). Proxy của `redeem()` không mở T1 nên chỉ **đánh dấu T1 rollback-only**.
-4. `placeOrder()` bắt exception, quyết định "đặt đơn không có voucher", chạy tiếp và trả về bình thường.
-5. Proxy của `placeOrder()` cố commit T1, thấy cờ rollback-only, **rollback** và ném `UnexpectedRollbackException` để báo cho người gọi rằng "bạn tưởng đã commit nhưng không phải".
+Bạn thay đổi quy tắc này bằng `rollbackFor` và `noRollbackFor`.
 
-Bắt exception **không** xoá cờ rollback-only. Muốn method con thất bại mà không kéo method cha theo, method con phải chạy trong transaction riêng (`REQUIRES_NEW`), hoặc kiểm tra điều kiện trước để không ném exception.
+#### Kịch bản gây `UnexpectedRollbackException`
 
-Khi có cả `rollbackFor` và `noRollbackFor`, Spring chọn quy tắc **khớp gần nhất** trong cây kế thừa của exception thực tế. Ví dụ `@Transactional(rollbackFor = Exception.class, noRollbackFor = VoucherExpiredException.class)`: `VoucherExpiredException` khớp trực tiếp quy tắc thứ hai nên không rollback, mọi exception khác (kể cả checked) rollback. Quy tắc không ảnh hưởng tới việc exception có được ném tiếp hay không: exception vẫn lan ra ngoài như bình thường, chỉ quyết định số phận của transaction.
+Đây là sự cố thứ ba ở mục 1.1, diễn ra theo năm bước:
+
+1. `placeOrder()` (propagation `REQUIRED`) mở transaction T1.
+2. Nó gọi `voucherService.redeem()` (cũng `REQUIRED`, ở bean khác), method này tham gia T1.
+3. `redeem()` ném `VoucherExpiredException` (unchecked). Proxy của `redeem()` không phải nơi mở T1, nên nó chỉ **đánh dấu T1 là rollback-only**.
+4. `placeOrder()` bắt exception này, quyết định "đặt đơn không dùng voucher", chạy tiếp và trả về bình thường.
+5. Proxy của `placeOrder()` cố commit T1, thấy cờ rollback-only. Nó **rollback**, rồi ném `UnexpectedRollbackException` để báo cho người gọi: "bạn tưởng đã commit, nhưng thực ra không".
+
+**Điểm mấu chốt:** bắt exception **không** xoá được cờ rollback-only.
+
+Muốn method con thất bại mà không kéo method cha theo, có hai cách:
+
+- method con chạy trong transaction riêng (`REQUIRES_NEW`);
+- hoặc kiểm tra điều kiện trước, để method con không phải ném exception.
+
+#### Khi có cả `rollbackFor` và `noRollbackFor`
+
+Spring chọn quy tắc **khớp gần nhất** trong cây kế thừa của exception thực tế.
+
+Ví dụ: `@Transactional(rollbackFor = Exception.class, noRollbackFor = VoucherExpiredException.class)`.
+
+- `VoucherExpiredException` khớp trực tiếp với quy tắc thứ hai, nên không rollback.
+- Mọi exception khác, kể cả checked exception, đều rollback.
+
+Lưu ý: rollback rule chỉ quyết định số phận của transaction. Nó không ảnh hưởng tới việc exception có được ném tiếp hay không; exception vẫn lan ra ngoài như bình thường.
 
 ### 3.4 `readOnly`, isolation, timeout
 
-- **`readOnly = true`**: Spring đặt connection ở chế độ chỉ đọc và Hibernate chuyển session sang chế độ chỉ đọc: **không chụp snapshot, không dirty checking, không flush**. Giảm bộ nhớ và CPU cho luồng đọc nhiều entity. Với cấu hình định tuyến đọc/ghi, có thể dùng cờ này để chuyển sang replica.
-- **`isolation`**: mức cô lập của database cho transaction (mặc định theo database: PostgreSQL là Read Committed). Chi tiết các anomaly xem bài isolation level.
-- **`timeout`**: số giây tối đa; quá hạn thì transaction bị đánh dấu rollback (được kiểm tra ở các điểm như khi chạy câu lệnh).
+**`readOnly = true`.** Spring đặt connection ở chế độ chỉ đọc, và Hibernate chuyển session sang chế độ chỉ đọc. Kết quả: **không chụp snapshot, không dirty checking, không flush**. Luồng đọc nhiều entity vì thế tốn ít bộ nhớ và CPU hơn. Nếu hệ thống có cấu hình định tuyến đọc/ghi, cờ này còn dùng được để chuyển truy vấn sang replica.
 
-Chi tiết của `timeout`: Spring tính hạn chót lúc bắt đầu transaction, và mỗi câu lệnh JDBC (hoặc query JPA) được đặt **thời gian chờ còn lại** làm query timeout. Câu lệnh đang chạy quá hạn bị driver huỷ. Nhưng thời gian ứng dụng làm việc **ngoài** database (gọi HTTP, tính toán) không bị ngắt giữa chừng; nó chỉ được phát hiện ở câu lệnh tiếp theo. `timeout` vì vậy bảo vệ database khỏi câu lệnh chạy quá lâu, không thay thế được timeout của lời gọi mạng.
+**`isolation`.** Mức cô lập của database cho transaction. Mặc định theo database; với PostgreSQL là Read Committed. Chi tiết các anomaly xem bài Isolation level.
+
+**`timeout`.** Số giây tối đa của transaction. Cơ chế cụ thể:
+
+1. Spring tính hạn chót ngay lúc bắt đầu transaction.
+2. Mỗi câu lệnh JDBC (hoặc query JPA) được đặt query timeout bằng **thời gian còn lại** tới hạn chót.
+3. Câu lệnh nào chạy quá hạn bị driver huỷ.
+
+Nhưng thời gian ứng dụng làm việc **ngoài** database (gọi HTTP, tính toán) không bị ngắt giữa chừng. Nó chỉ bị phát hiện khi tới câu lệnh database tiếp theo.
+
+Vì vậy, `timeout` bảo vệ database khỏi các câu lệnh chạy quá lâu. Nó **không** thay thế được timeout của lời gọi mạng.
 
 ### 3.5 Synchronization: việc chạy trước và sau commit
 
-Mỗi transaction có một danh sách callback (*synchronization*) được gọi ở các thời điểm cố định. `@TransactionalEventListener` hoạt động trên cơ chế này:
+Mỗi transaction có một danh sách callback, gọi là *synchronization*, được gọi ở các thời điểm cố định. `@TransactionalEventListener` hoạt động dựa trên cơ chế này:
 
-1. `publishEvent(new OrderPaid(...))` trong transaction **không** gọi listener ngay; Spring đăng ký một synchronization mang theo sự kiện.
-2. Khi transaction kết thúc, synchronization gọi listener theo `phase` đã khai báo: `BEFORE_COMMIT` (còn trong transaction, lỗi ở đây làm transaction rollback), `AFTER_COMMIT` (mặc định), `AFTER_ROLLBACK`, `AFTER_COMPLETION` (sau commit hoặc rollback).
-3. Không có transaction nào đang chạy lúc phát sự kiện: listener **không** chạy, trừ khi khai báo `fallbackExecution = true`.
+1. Gọi `publishEvent(new OrderPaid(...))` bên trong transaction **không** chạy listener ngay. Spring chỉ đăng ký một synchronization mang theo sự kiện.
+2. Khi transaction kết thúc, synchronization gọi listener theo `phase` đã khai báo:
+   - `BEFORE_COMMIT`: vẫn còn trong transaction; lỗi ở đây làm transaction rollback;
+   - `AFTER_COMMIT` (mặc định): sau khi commit thành công;
+   - `AFTER_ROLLBACK`: sau khi rollback;
+   - `AFTER_COMPLETION`: sau khi kết thúc, dù commit hay rollback.
+3. Nếu lúc phát sự kiện không có transaction nào đang chạy, listener **không** chạy, trừ khi khai báo `fallbackExecution = true`.
 
-Một cái bẫy quan trọng: trong listener `AFTER_COMMIT`, transaction đã commit nhưng tài nguyên của nó (connection, `EntityManager`) **vẫn còn gắn với thread**. Code ghi database trong listener sẽ "tham gia" transaction đã kết thúc đó, và thay đổi **không bao giờ được commit**, không có lỗi nào báo. Listener cần ghi database phải gọi một method `@Transactional(propagation = REQUIRES_NEW)` ở bean khác.
+:::pitfall Ghi database trong listener AFTER_COMMIT bị mất âm thầm
+Trong listener `AFTER_COMMIT`, transaction đã commit, nhưng tài nguyên của nó (connection, `EntityManager`) **vẫn còn gắn với thread**.
+
+Code ghi database trong listener sẽ "tham gia" vào transaction đã kết thúc đó. Thay đổi **không bao giờ được commit**, và không có lỗi nào báo. Listener cần ghi database phải gọi một method `@Transactional(propagation = REQUIRES_NEW)` ở bean khác.
+:::
 
 ## 4. Sử dụng trong thực tế
 
-Các đoạn code dưới đây sửa bốn sự cố của ShopNow.
+Các đoạn code dưới đây sửa lần lượt bốn sự cố của ShopNow, rồi chỉ cách kiểm chứng bằng log và test.
 
 ### 4.1 Log kiểm toán không bị rollback theo đơn
 
-Log kiểm toán phải còn lại dù đơn lỗi, nên chạy trong transaction riêng ở **bean khác** (để đi qua proxy):
+Log kiểm toán phải còn lại kể cả khi đơn lỗi. Vì vậy nó chạy trong một transaction riêng (`REQUIRES_NEW`), và nằm ở một **bean khác** để lời gọi đi qua proxy:
 
 ```java
 @Service
@@ -214,11 +283,14 @@ public class OrderService {
 }
 ```
 
-Giữ phần trong `REQUIRES_NEW` **ngắn** (một câu insert), vì trong lúc đó transaction ngoài vẫn giữ connection.
+Hãy giữ phần chạy trong `REQUIRES_NEW` thật **ngắn**, ở đây chỉ một câu insert. Trong lúc nó chạy, transaction bên ngoài vẫn đang giữ connection của mình.
 
 ### 4.2 Không gọi cổng thanh toán bên trong transaction
 
-Phiên bản lỗi: gọi HTTP trong transaction. Nếu thanh toán thành công nhưng ghi tồn kho lỗi sau đó, tiền đã trừ mà đơn rollback; nếu cổng chậm 10 giây, connection bị giữ 10 giây.
+Phiên bản lỗi gọi HTTP ngay trong transaction. Nó gây ra hai vấn đề:
+
+- Thanh toán thành công nhưng ghi tồn kho lỗi sau đó: tiền đã trừ, mà đơn bị rollback.
+- Cổng thanh toán chậm 10 giây: connection bị giữ suốt 10 giây đó.
 
 ```java
 @Transactional
@@ -230,7 +302,7 @@ public Order placeOrder(CreateOrderRequest req) {
 }
 ```
 
-Phiên bản đúng tách thành các bước, mỗi bước ghi database là một transaction ngắn, và trạng thái đơn phản ánh tiến trình:
+Phiên bản đúng tách luồng thành nhiều bước. Mỗi bước ghi database là một transaction ngắn riêng, và trạng thái của đơn phản ánh tiến trình xử lý:
 
 ```java
 public Order placeOrder(CreateOrderRequest req) {                     // không @Transactional
@@ -244,11 +316,18 @@ public Order placeOrder(CreateOrderRequest req) {                     // không 
 }
 ```
 
-Khi bước 2 thành công mà bước 3 lỗi (mất kết nối database), đơn ở trạng thái `PENDING` với tham chiếu thanh toán có thể đối soát: một job định kỳ kiểm tra các đơn `PENDING` quá lâu với cổng thanh toán và hoàn tất hoặc hoàn tiền. Không còn trường hợp "tiền mất, không có dấu vết". Cổng thanh toán nên được gọi kèm **idempotency key** (mã đơn) để thử lại không trừ tiền hai lần.
+Điều gì xảy ra nếu thanh toán thành công, nhưng bước ghi `PAID` lỗi (ví dụ mất kết nối database)?
+
+- Đơn nằm ở trạng thái `PENDING`, kèm thông tin đủ để đối soát với cổng thanh toán.
+- Một job định kỳ tìm các đơn `PENDING` quá lâu, hỏi lại cổng thanh toán, rồi hoàn tất đơn hoặc hoàn tiền.
+
+Nhờ vậy không còn trường hợp "tiền mất, không có dấu vết".
+
+Thêm một điều: cổng thanh toán nên được gọi kèm **idempotency key** (ví dụ mã đơn), để lần thử lại không trừ tiền hai lần.
 
 ### 4.3 Hành động sau khi commit: `@TransactionalEventListener`
 
-Gửi email xác nhận chỉ khi đơn **đã thực sự được ghi**. Phát sự kiện trong transaction, xử lý sau commit:
+Yêu cầu: chỉ gửi email xác nhận khi đơn **đã thật sự được ghi**. Cách làm: phát sự kiện bên trong transaction, và xử lý nó sau commit.
 
 ```java
 @Transactional
@@ -266,11 +345,16 @@ class OrderPaidHandler {
 }
 ```
 
-Nếu transaction rollback, handler không chạy. Giới hạn: nếu ứng dụng chết ngay sau commit và trước khi handler chạy, email bị mất; với việc **bắt buộc phải xảy ra**, dùng outbox.
+Nếu transaction rollback, handler không chạy, nên không có email sai.
+
+Cách này có một giới hạn: nếu ứng dụng chết ngay sau commit, trước khi handler kịp chạy, email bị mất. Với những việc **bắt buộc phải xảy ra**, hãy dùng outbox (mục 4.4).
 
 ### 4.4 Gửi sự kiện Kafka chắc chắn: transactional outbox
 
-Ghi sự kiện vào bảng `outbox_events` **cùng transaction** với dữ liệu; một tiến trình riêng đọc bảng và gửi lên Kafka:
+Ý tưởng của outbox gồm hai phần:
+
+1. Ghi sự kiện vào bảng `outbox_events` **trong cùng transaction** với dữ liệu nghiệp vụ.
+2. Một tiến trình riêng đọc bảng này và gửi sự kiện lên Kafka.
 
 ```java
 @Transactional
@@ -290,11 +374,13 @@ void relay() {                                       // hoặc dùng CDC (Debezi
 }
 ```
 
-Đơn và sự kiện cùng được ghi hoặc cùng không. Tiến trình gửi có thể gửi trùng (gửi xong nhưng chưa kịp đánh dấu), nên consumer phải **idempotent**. Chi tiết outbox và saga nằm ở chủ đề System Design.
+Kết quả: đơn và sự kiện cùng được ghi, hoặc cùng không được ghi.
+
+Tiến trình gửi có thể gửi trùng: ví dụ gửi lên Kafka xong nhưng chết trước khi kịp đánh dấu `sent`. Vì vậy consumer phải **idempotent**, tức xử lý một sự kiện hai lần vẫn cho kết quả như một lần. Chi tiết về outbox và saga nằm ở chủ đề System Design.
 
 ### 4.5 Đọc log của transaction manager để xem chuyện gì thật sự xảy ra
 
-Khi không chắc một method có chạy trong transaction không, hoặc propagation có tác dụng không, bật log của transaction manager ở môi trường dev:
+Khi không chắc một method có chạy trong transaction không, hay propagation có tác dụng không, hãy bật log của transaction manager ở môi trường dev:
 
 ```yaml
 logging:
@@ -317,16 +403,18 @@ Rolling back JPA transaction on EntityManager [SessionImpl(1180)]
 
 Cách đọc:
 
-1. `Creating new transaction ... placeOrder`: proxy của `placeOrder` mở T1.
-2. `Suspending ... creating new transaction ... record`: `REQUIRES_NEW` của audit có tác dụng; audit có `EntityManager` riêng (`2043`) và **commit** độc lập.
-3. `Participating in existing transaction`: lời gọi `inventory.reserve` tham gia T1.
-4. `Rolling back ... SessionImpl(1180)`: T1 bị rollback, audit vẫn còn, đúng thiết kế ở mục 4.1.
+1. `Creating new transaction ... placeOrder`: proxy của `placeOrder` mở transaction T1.
+2. `Suspending ... creating new transaction ... record`: `REQUIRES_NEW` của audit có tác dụng. Audit có `EntityManager` riêng (`2043`) và **commit** độc lập.
+3. `Participating in existing transaction`: lời gọi `inventory.reserve` tham gia vào T1.
+4. `Rolling back ... SessionImpl(1180)`: T1 bị rollback. Audit vẫn còn, đúng như thiết kế ở mục 4.1.
 
-Nếu **không** thấy dòng `Creating new transaction` cho method bạn mong đợi, lời gọi đã không đi qua proxy (self-invocation, method `private`, bài AOP và proxy). Tắt log này ở production vì rất nhiều dòng.
+Nếu **không** thấy dòng `Creating new transaction` cho method bạn mong đợi, lời gọi đã không đi qua proxy. Nguyên nhân thường là self-invocation hoặc method `private` (xem bài AOP và proxy).
+
+Nhớ tắt log này ở production, vì nó sinh rất nhiều dòng.
 
 ### 4.6 Test hành vi transaction
 
-Ba hành vi quan trọng nhất của mục 4.1 và 4.3 cần test tích hợp với database thật (Testcontainers), và **không** đánh dấu `@Transactional` ở class test (bài Testing, mục 3.4):
+Các hành vi ở mục 4.1 và 4.3 cần được test tích hợp với database thật (Testcontainers). Quan trọng: **không** đánh dấu `@Transactional` ở class test. Nếu có, transaction của test sẽ bao trùm mọi thứ và che mất hành vi thật (xem bài Testing, mục 3.4).
 
 ```java
 @SpringBootTest
@@ -361,39 +449,51 @@ class OrderTransactionTest {
 }
 ```
 
-Test đầu hỏng nếu ai đó bỏ `REQUIRES_NEW` hoặc chuyển `record` vào cùng class với `placeOrder` (self-invocation). Thêm một test cho chiều ngược lại của test thứ hai: làm `markPaid` thất bại sau khi phát sự kiện và khẳng định `verifyNoInteractions(email)`, để chắc listener thật sự chờ commit.
+Giá trị của hai test này:
+
+- Test thứ nhất sẽ hỏng nếu ai đó bỏ `REQUIRES_NEW`, hoặc chuyển `record` vào cùng class với `placeOrder` (gây self-invocation).
+- Test thứ hai khẳng định email được gửi sau khi commit.
+
+Nên thêm một test cho chiều ngược lại của test thứ hai: làm `markPaid` thất bại sau khi đã phát sự kiện, rồi khẳng định `verifyNoInteractions(email)`. Test này chứng minh listener thật sự chờ commit.
 
 ## 5. Bẫy thường gặp và sự cố
 
-Mỗi bẫy dưới đây đều từng gây sự cố dữ liệu hoặc sự cố hiệu năng thật.
+Mỗi bẫy dưới đây đều từng gây ra sự cố dữ liệu hoặc sự cố hiệu năng thật.
 
 ### 5.1 Annotation không có tác dụng
 
-- **Triệu chứng:** dữ liệu được ghi từng phần khi có lỗi; log không thấy transaction.
-- **Nguyên nhân:** self-invocation (`this.method()`), method `private`/`final`, object không phải bean, hoặc gọi từ thread khác.
-- **Cách phát hiện:** `logging.level.org.springframework.transaction.interceptor=trace` in mỗi lần mở/đóng transaction.
-- **Cách sửa:** gọi qua bean khác, method public, hoặc `TransactionTemplate`.
+- **Triệu chứng:** khi có lỗi, dữ liệu vẫn được ghi một phần; log không thấy transaction nào.
+- **Nguyên nhân:** một trong bốn khả năng: self-invocation (`this.method()`); method `private`/`final`; object không phải bean; hoặc code chạy trên thread khác.
+- **Cách phát hiện:** đặt `logging.level.org.springframework.transaction.interceptor=trace` để in mỗi lần mở và đóng transaction.
+- **Cách sửa:** gọi qua bean khác; dùng method public; hoặc dùng `TransactionTemplate`.
 
 ### 5.2 Checked exception không rollback
 
-- **Triệu chứng:** một phần dữ liệu vẫn được commit khi method ném exception.
-- **Nguyên nhân:** exception là checked; mặc định Spring commit.
-- **Cách sửa:** exception nghiệp vụ là unchecked, hoặc `rollbackFor = Exception.class`.
+- **Triệu chứng:** method ném exception, nhưng một phần dữ liệu vẫn được commit.
+- **Nguyên nhân:** exception là checked exception, và mặc định Spring commit với loại này.
+- **Cách phát hiện:** log transaction manager ghi `Committing` thay vì `Rolling back` sau khi method ném exception.
+- **Cách sửa:** định nghĩa exception nghiệp vụ là unchecked; hoặc khai báo `rollbackFor = Exception.class`.
 
 ### 5.3 Bắt exception rồi nhận `UnexpectedRollbackException`
 
-- **Triệu chứng:** lỗi lúc commit dù code đã "xử lý" exception.
-- **Nguyên nhân:** method con cùng transaction đã đánh dấu rollback-only.
-- **Cách sửa:** method con chạy `REQUIRES_NEW`, hoặc kiểm tra trước để không ném exception; đừng dùng exception làm luồng điều khiển trong transaction.
+- **Triệu chứng:** lỗi xuất hiện lúc commit, dù code đã "xử lý" exception.
+- **Nguyên nhân:** một method con trong cùng transaction đã đánh dấu transaction là rollback-only (mục 3.3).
+- **Cách phát hiện:** stack trace của `UnexpectedRollbackException` kèm thông báo "Transaction silently rolled back because it has been marked as rollback-only"; tìm `catch` bao quanh lời gọi tới một method `@Transactional` khác.
+- **Cách sửa:** cho method con chạy `REQUIRES_NEW`, hoặc kiểm tra điều kiện trước để không phải ném exception. Đừng dùng exception làm luồng điều khiển bên trong transaction.
 
 ### 5.4 Transaction dài giữ connection
 
-- **Triệu chứng:** `Connection is not available, request timed out after 30000ms` khi một hệ thống ngoài chậm; metric `hikaricp.connections.pending` tăng.
-- **Nguyên nhân:** HTTP, Kafka, xử lý file, `Thread.sleep` bên trong transaction; hoặc Open Session in View giữ connection suốt request.
-- **Cách sửa:** chỉ đặt thao tác database trong transaction; gọi hệ thống ngoài ở ngoài; tắt OSIV.
+- **Triệu chứng:** lỗi `Connection is not available, request timed out after 30000ms` mỗi khi một hệ thống ngoài chậm; metric `hikaricp.connections.pending` tăng.
+- **Nguyên nhân:** có việc chậm nằm bên trong transaction: gọi HTTP, gửi Kafka, xử lý file, `Thread.sleep`. Hoặc Open Session in View (OSIV) đang giữ connection suốt cả request.
+- **Cách phát hiện:** metric `hikaricp.connections.usage` (thời gian giữ connection) cao bất thường; thread dump thấy thread đang giữ connection nhưng đứng chờ ở lời gọi HTTP.
+- **Cách sửa:** chỉ đặt thao tác database trong transaction; gọi hệ thống ngoài ở bên ngoài; tắt OSIV.
 
 :::pitfall REQUIRES_NEW dưới tải có thể tự khoá pool
-Mỗi request cần một connection cho transaction ngoài và thêm một connection cho `REQUIRES_NEW`. Pool 10 connection, 10 request đồng thời: mỗi request đã giữ một connection và chờ connection thứ hai, không ai trả connection, tất cả chờ tới timeout. Giữ `REQUIRES_NEW` ít và ngắn, đặt pool đủ lớn so với số luồng có thể lồng nhau, hoặc ghi audit bất đồng bộ.
+Mỗi request cần một connection cho transaction bên ngoài, và thêm một connection nữa cho `REQUIRES_NEW`.
+
+Giả sử pool có 10 connection và có 10 request đồng thời. Mỗi request đã giữ một connection và đang chờ connection thứ hai. Không ai trả connection, nên tất cả cùng chờ tới timeout.
+
+Cách phòng tránh: dùng `REQUIRES_NEW` ít và ngắn; đặt pool đủ lớn so với số luồng có thể lồng nhau; hoặc ghi audit bất đồng bộ.
 :::
 
 ## 6. Trade-off, so sánh và khi nào không dùng
@@ -419,24 +519,51 @@ Mỗi request cần một connection cho transaction ngoài và thêm một conn
 
 ## 7. Vận hành production
 
-Các tín hiệu và cấu hình cần có để phát hiện vấn đề transaction trước khi thành sự cố:
+Các tín hiệu và cấu hình dưới đây giúp phát hiện vấn đề transaction trước khi chúng thành sự cố.
 
-- **Metric connection pool** (HikariCP qua Micrometer): `hikaricp.connections.active`, `hikaricp.connections.pending`, `hikaricp.connections.usage` (thời gian giữ connection). Thời gian giữ connection dài là dấu hiệu transaction chứa việc chậm.
-- **Log transaction khi điều tra**: `org.springframework.orm.jpa.JpaTransactionManager=debug` in mỗi lần tạo, tham gia, tạm dừng, commit, rollback.
-- **Tắt Open Session in View**: `spring.jpa.open-in-view=false` (Boot mặc định bật và in cảnh báo lúc khởi động).
-- **Timeout**: đặt `timeout` cho transaction có nguy cơ chạy lâu, và luôn có timeout cho lời gọi HTTP.
-- **Phía database**: theo dõi transaction mở lâu (`pg_stat_activity` với `state = 'idle in transaction'` trên PostgreSQL) và đặt `idle_in_transaction_session_timeout`.
+**Metric của connection pool** (HikariCP, qua Micrometer):
+
+- `hikaricp.connections.active`: số connection đang được dùng;
+- `hikaricp.connections.pending`: số thread đang chờ connection;
+- `hikaricp.connections.usage`: thời gian giữ mỗi connection.
+
+Thời gian giữ connection dài là dấu hiệu transaction đang chứa việc chậm.
+
+**Log transaction khi điều tra.** Đặt `org.springframework.orm.jpa.JpaTransactionManager=debug` để in mỗi lần tạo, tham gia, tạm dừng, commit, rollback.
+
+**Tắt Open Session in View.** Đặt `spring.jpa.open-in-view=false`. Spring Boot mặc định bật OSIV, và in cảnh báo về nó lúc khởi động.
+
+**Timeout.** Đặt `timeout` cho các transaction có nguy cơ chạy lâu, và luôn đặt timeout cho lời gọi HTTP.
+
+**Phía database.** Theo dõi các transaction mở lâu: trên PostgreSQL, xem `pg_stat_activity` với `state = 'idle in transaction'`. Đặt thêm `idle_in_transaction_session_timeout` để database tự cắt những transaction bị bỏ quên.
 
 ## 8. Góc phỏng vấn
 
-`@Transactional` là chủ đề Spring được hỏi sâu nhất ở cấp Senior.
+`@Transactional` là chủ đề Spring được hỏi sâu nhất ở vòng phỏng vấn Senior.
 
 :::interview "Propagation REQUIRED, REQUIRES_NEW, NESTED khác nhau thế nào? Khi nào cần REQUIRES_NEW?"
-`REQUIRED`: tham gia transaction đang có hoặc mở mới; cha con chung số phận. `REQUIRES_NEW`: tạm dừng transaction hiện có, mở transaction độc lập trên connection khác; commit/rollback riêng. `NESTED`: savepoint trong cùng transaction, lỗi thì rollback về savepoint. Ví dụ `REQUIRES_NEW`: log kiểm toán, ghi nhận lần thử thanh toán phải còn khi đơn lỗi. Điểm cộng: cảnh báo `REQUIRES_NEW` cần connection thứ hai và có thể tự khoá pool, phải gọi qua bean khác.
+- **`REQUIRED`:** tham gia transaction đang có, hoặc mở mới nếu chưa có. Cha và con chung số phận.
+- **`REQUIRES_NEW`:** tạm dừng transaction hiện có, mở một transaction độc lập trên connection khác. Commit và rollback riêng.
+- **`NESTED`:** tạo savepoint trong cùng transaction; lỗi thì chỉ rollback về savepoint.
+
+Ví dụ cần `REQUIRES_NEW`: log kiểm toán, hay ghi nhận lần thử thanh toán, phải còn lại kể cả khi đơn lỗi.
+
+Điểm cộng: cảnh báo rằng `REQUIRES_NEW` cần thêm một connection và có thể tự khoá pool; và nó phải được gọi qua bean khác.
 :::
 
 :::interview "Gọi HTTP hoặc Kafka trong @Transactional có vấn đề gì?"
-Hai vấn đề: (1) tính đúng: transaction không rollback được tác động bên ngoài (tiền đã trừ, message đã gửi) và message có thể được gửi trước khi dữ liệu commit; (2) hiệu năng: connection bị giữ suốt thời gian chờ, dễ cạn pool. Cách làm: tách thành transaction ngắn với trạng thái trung gian và đối soát; `@TransactionalEventListener(AFTER_COMMIT)` cho việc không quan trọng; outbox cho sự kiện bắt buộc, consumer idempotent. Bị trừ điểm: "đặt `@Transactional` là rollback được hết".
+Có hai vấn đề:
+
+1. **Tính đúng.** Transaction không rollback được tác động bên ngoài, như tiền đã trừ hay message đã gửi. Ngoài ra, message có thể được gửi đi trước khi dữ liệu kịp commit.
+2. **Hiệu năng.** Connection bị giữ suốt thời gian chờ hệ thống ngoài, nên dễ cạn pool.
+
+Cách làm đúng:
+
+- tách thành các transaction ngắn, với trạng thái trung gian và cơ chế đối soát;
+- dùng `@TransactionalEventListener(AFTER_COMMIT)` cho việc không quan trọng;
+- dùng outbox cho sự kiện bắt buộc, kèm consumer idempotent.
+
+Bị trừ điểm: "đặt `@Transactional` là rollback được hết".
 :::
 
 ## Key takeaways

@@ -9,10 +9,10 @@ quizzes:
     question: |
       Elasticsearch là gì và mạnh nhất ở điểm nào?
     options:
-      - "Một search và analytics engine phân tán dựa trên Lucene, mạnh ở tìm kiếm toàn văn có xếp hạng, lọc và phân tích dữ liệu gần thời gian thực"
-      - "Một database quan hệ tuân thủ ACID đầy đủ"
-      - "Một hệ thống hàng đợi message"
-      - "Một công cụ build ứng dụng Java"
+      - "Search và analytics engine phân tán dựa trên Lucene"
+      - "Database quan hệ tuân thủ ACID đầy đủ cho giao dịch nhiều bảng"
+      - "Hệ thống hàng đợi message có lưu lại để consumer đọc lại"
+      - "Công cụ build và đóng gói ứng dụng Java thành container"
     answer: [A]
     explanation: |
       Elasticsearch xây trên thư viện Lucene, thêm lớp phân tán (shard, replica), REST API và các tính năng phân tích. Thế mạnh: tìm kiếm văn bản linh hoạt, lọc, thống kê (aggregation), log và metric. Nó không thay thế database quan hệ cho giao dịch nhiều bảng.
@@ -27,8 +27,8 @@ quizzes:
       Shard trong Elasticsearch là gì?
     options:
       - "Một loại truy vấn"
-      - "Một bản sao lưu ra đĩa ngoài"
-      - "Một phần của index, thực chất là một instance Lucene độc lập; chia index thành nhiều shard để phân tán dữ liệu và xử lý song song"
+      - "Một bản sao lưu của toàn bộ index được ghi định kỳ ra đĩa ngoài để khôi phục"
+      - "Một phần của index, là một index Lucene độc lập"
       - "Một cấu hình bảo mật"
     answer: [C]
     explanation: |
@@ -43,10 +43,10 @@ quizzes:
     question: |
       Replica shard dùng để làm gì?
     options:
-      - "Thay thế mapping"
-      - "Làm index nhỏ hơn"
+      - "Lưu mapping dự phòng để dùng khi mapping chính của index bị hỏng hoặc bị xoá"
+      - "Chia nhỏ primary ra nhiều phần để mỗi shard nhỏ lại và ghi được nhanh hơn"
       - "Mã hoá dữ liệu"
-      - "Bản sao của primary shard giúp chịu lỗi (mất node vẫn còn dữ liệu) và tăng thông lượng đọc; replica không được đặt cùng node với primary của nó"
+      - "Bản sao của primary để chịu lỗi và tăng sức đọc"
     answer: [D]
     explanation: |
       Replica được cấp phát trên node khác với primary tương ứng. Khi primary mất, một replica được thăng cấp. Truy vấn có thể được phục vụ bởi cả primary lẫn replica. Số replica đổi được bất cứ lúc nào, trong khi số primary thì không.
@@ -60,10 +60,10 @@ quizzes:
     question: |
       Có nên dùng Elasticsearch làm nơi lưu dữ liệu chính (nguồn sự thật) duy nhất không?
     options:
-      - "Có, luôn luôn"
-      - "Thường không: nó không có giao dịch ACID đa tài liệu và là nhất quán gần thời gian thực; nên giữ nguồn sự thật ở database và coi Elasticsearch là chỉ mục dựng lại được"
-      - "Có, vì nó nhanh nhất"
-      - "Không, vì nó không lưu được dữ liệu"
+      - "Có, Elasticsearch có giao dịch ACID trải trên nhiều document"
+      - "Thường không; nên giữ nguồn sự thật ở database"
+      - "Có, do tốc độ đọc cao giúp nó thay được database giao dịch"
+      - "Không, do nó không lưu được nội dung gốc của document"
     answer: [B]
     explanation: |
       Elasticsearch tối ưu cho tìm kiếm, không phải cho tính toàn vẹn giao dịch: thao tác ghi chỉ nguyên tử trên từng document, có độ trễ trước khi tìm thấy, và việc đổi mapping thường cần reindex. Mẫu thông dụng: database là nguồn sự thật, đồng bộ sang Elasticsearch qua outbox/CDC, và có thể dựng lại index từ nguồn khi cần.
@@ -77,10 +77,10 @@ quizzes:
     question: |
       Inverted index (chỉ mục đảo ngược) là gì?
     options:
-      - "Cấu trúc ánh xạ từng term (từ) tới danh sách các document chứa term đó, giúp tìm kiếm toàn văn nhanh mà không quét mọi document"
-      - "Một bản sao đảo ngược thứ tự của dữ liệu"
-      - "Một chỉ mục chỉ dành cho số"
-      - "Một cách nén ảnh"
+      - "Ánh xạ từ mỗi term tới các document chứa term đó"
+      - "Bản sao dữ liệu được xếp theo thứ tự ngược lại"
+      - "Chỉ mục cho các trường kiểu số và kiểu ngày"
+      - "Cấu trúc nén ảnh trước khi lưu vào index"
     answer: [A]
     explanation: |
       Thay vì đi từ document tới các từ trong nó, inverted index đi từ **từ** tới **danh sách document** (posting list, kèm tần suất và vị trí). Tìm "áo thun" chỉ cần tra hai term rồi giao hai danh sách. Đây là lõi của Lucene và lý do tìm kiếm toàn văn nhanh.
@@ -96,8 +96,8 @@ quizzes:
     options:
       - "Hai kiểu giống hệt nhau"
       - "`text` chỉ chứa số, `keyword` chỉ chứa chữ"
-      - "`text` được phân tích (tách từ, hạ chữ thường) để tìm kiếm toàn văn; `keyword` giữ nguyên giá trị để lọc chính xác, sắp xếp và aggregation"
-      - "`keyword` được phân tích còn `text` thì không"
+      - "`text` được phân tích để tìm toàn văn, `keyword` giữ nguyên"
+      - "`keyword` được tách từ và hạ chữ thường, còn `text` giữ nguyên giá trị để sắp xếp chính xác"
     answer: [C]
     explanation: |
       Trường chuỗi thường được map **cả hai** bằng multi-field: `name` là `text` để tìm, `name.raw` là `keyword` để lọc và sắp xếp. Dùng nhầm `text` cho trường định danh (mã SKU, email) khiến `term` query không khớp vì giá trị đã bị phân tích.
@@ -128,10 +128,10 @@ quizzes:
     question: |
       `_source` và doc values khác nhau thế nào?
     options:
-      - "`_source` chỉ chứa số"
-      - "Hai thứ giống nhau"
-      - "Doc values lưu bản sao lưu ra internet"
-      - "`_source` lưu JSON gốc của document để trả về kết quả; doc values là cấu trúc dạng cột phục vụ sắp xếp và aggregation"
+      - "`_source` lưu các term đã phân tích, còn doc values lưu JSON gốc để trả kết quả"
+      - "Hai tên gọi của cùng một cấu trúc"
+      - "Doc values là bản sao lưu của `_source` được đẩy sang node khác để khôi phục"
+      - "`_source` giữ JSON gốc; doc values dạng cột để sort"
     answer: [D]
     explanation: |
       Một document được lưu thành nhiều cấu trúc: inverted index (để tìm), doc values (cột, để sort và aggregate), và `_source` (bản gốc để hiển thị và reindex). Tắt `_source` tiết kiệm đĩa nhưng mất khả năng update, reindex và hiển thị nội dung gốc.
@@ -145,10 +145,10 @@ quizzes:
     question: |
       `match` query khác `term` query thế nào?
     options:
-      - "`term` phân tích còn `match` thì không"
-      - "`match` phân tích chuỗi truy vấn bằng analyzer của trường rồi tìm các term; `term` khớp chính xác giá trị không qua phân tích, nên `term` trên trường `text` thường không khớp"
-      - "Hai truy vấn hoàn toàn giống nhau"
-      - "`match` chỉ dùng cho số"
+      - "`term` phân tích chuỗi truy vấn, còn `match` so khớp nguyên văn"
+      - "`match` phân tích chuỗi truy vấn, `term` thì không"
+      - "Hai truy vấn cho cùng kết quả, `term` được giữ để tương thích cũ"
+      - "`match` dùng cho trường số, còn `term` dùng cho trường `text`"
     answer: [B]
     explanation: |
       Trường `text` lưu các term đã hạ chữ thường (`quick`, `brown`). `term: { title: "Quick" }` tìm đúng chuỗi `Quick` nên không khớp. Dùng `match` cho `text` và `term` cho `keyword`, số, ngày.
@@ -162,10 +162,10 @@ quizzes:
     question: |
       Vì sao vừa index một document xong mà tìm kiếm chưa thấy ngay?
     options:
-      - "Elasticsearch là near real-time: document chỉ tìm thấy được sau lần refresh kế tiếp (mặc định mỗi 1 giây)"
-      - "Vì document bị mất"
-      - "Vì mạng chậm"
-      - "Vì cần khởi động lại cluster"
+      - "Document chỉ tìm được sau lần refresh kế tiếp"
+      - "Vì document còn nằm ở client chưa gửi tới"
+      - "Vì mạng giữa các node đang chậm hơn thường"
+      - "Vì cluster cần khởi động lại để nạp dữ liệu"
     answer: [A]
     explanation: |
       Document mới được ghi vào bộ đệm trong bộ nhớ và translog; chỉ sau **refresh** nó mới nằm trong một segment tìm kiếm được. Mặc định `refresh_interval` là 1 giây. Có thể dùng `refresh=wait_for` cho thao tác cần thấy ngay, nhưng không nên lạm dụng.
@@ -179,10 +179,10 @@ quizzes:
     question: |
       Cập nhật một document trong Elasticsearch hoạt động thế nào ở bên dưới?
     options:
-      - "Xoá toàn bộ index"
-      - "Sửa trực tiếp từng trường trong segment"
-      - "Đánh dấu bản cũ là đã xoá và index lại toàn bộ document mới (segment bất biến, không sửa tại chỗ)"
-      - "Gửi email cho quản trị viên"
+      - "Xoá index rồi dựng lại từ đầu với giá trị mới"
+      - "Sửa tại chỗ từng trường trong segment hiện có"
+      - "Đánh dấu bản cũ là đã xoá rồi index lại bản mới"
+      - "Ghi thay đổi vào mapping rồi áp khi truy vấn"
     answer: [C]
     explanation: |
       Segment của Lucene bất biến nên mọi update (kể cả partial update) thực chất là đọc `_source`, ghép thay đổi, index bản mới và đánh dấu bản cũ đã xoá (dọn khi merge). Vì vậy update liên tục trên số lượng lớn tốn kém, nên gom cập nhật và tránh cập nhật trường nóng từng giây.
@@ -213,10 +213,10 @@ quizzes:
     question: |
       Vừa ghi document có `_id` là 1, ta gọi ngay `GET /products/_doc/1` (chưa tới lần refresh). Điều gì xảy ra?
     options:
-      - "Phải gọi `_flush` trước"
-      - "Lỗi 404 chắc chắn"
-      - "Phải chờ đúng 30 giây"
-      - "Vẫn lấy được document, vì GET theo id là realtime và không phụ thuộc refresh, trong khi search có thể chưa thấy"
+      - "Bị từ chối cho tới khi bạn gọi `_flush` trên index đó"
+      - "Trả về 404, do document chưa nằm trong segment nào"
+      - "Request bị treo cho tới lần refresh kế tiếp rồi mới trả lời"
+      - "Lấy được, GET theo id không phải chờ refresh"
     answer: [D]
     explanation: |
       GET theo `_id` đọc được cả dữ liệu chưa refresh (từ translog), nên trả về bản mới nhất. Chỉ truy vấn tìm kiếm mới bị trễ do refresh. Đây là lý do code đọc lại ngay sau khi ghi nên dùng GET theo id thay vì search.
@@ -265,10 +265,10 @@ quizzes:
     question: |
       Người dùng gõ "ca phe" muốn tìm ra sản phẩm "cà phê". Bộ lọc nào hỗ trợ việc này?
     options:
-      - "Token filter `asciifolding` (hoặc `icu_folding`) để bỏ dấu khi phân tích, thường giữ thêm một trường có dấu để ưu tiên khớp chính xác"
-      - "Tăng số replica"
-      - "Dùng `keyword` cho mọi trường"
-      - "Tắt analyzer"
+      - "Token filter `asciifolding` hoặc `icu_folding`"
+      - "Tăng số replica để mỗi shard thử nhiều cách khớp"
+      - "Chuyển trường tên sản phẩm sang kiểu `keyword`"
+      - "Tắt analyzer để giữ nguyên chuỗi người dùng gõ vào"
     answer: [A]
     explanation: |
       Bỏ dấu giúp khớp không phân biệt dấu, nhưng làm mất phân biệt các từ khác nghĩa chỉ khác dấu. Cách phổ biến: một trường có dấu và một trường bỏ dấu, truy vấn kết hợp hai trường với trọng số để khớp có dấu được xếp cao hơn.
@@ -283,8 +283,8 @@ quizzes:
       Vì sao thường áp dụng từ đồng nghĩa ở thời điểm search (bằng `synonym_graph`) thay vì lúc index?
     options:
       - "Vì index-time không thể dùng đồng nghĩa"
-      - "Vì search-time làm index nhỏ đi hàng trăm lần"
-      - "Đổi danh sách đồng nghĩa lúc search không cần reindex dữ liệu, còn đồng nghĩa lúc index buộc reindex khi danh sách thay đổi"
+      - "Lúc search, đồng nghĩa làm index nhỏ đi nhiều lần do token không còn được lưu xuống đĩa"
+      - "Đổi danh sách đồng nghĩa không buộc phải reindex"
       - "Vì synonym chỉ chạy được lúc search"
     answer: [C]
     explanation: |
@@ -300,9 +300,9 @@ quizzes:
       Làm gợi ý khi gõ (autocomplete) theo tiền tố bằng analyzer, cách thiết kế thường dùng?
     options:
       - "Không thể làm autocomplete"
-      - "Dùng `edge_ngram` cho cả hai phía mà không cân nhắc"
-      - "Dùng `term` trên trường `text`"
-      - "Dùng `edge_ngram` ở analyzer lúc index để sinh các tiền tố, và dùng analyzer khác (không ngram) lúc search để không khớp lung tung"
+      - "Dùng `edge_ngram` cho cả lúc index lẫn lúc search để hai bên sinh token giống hệt nhau"
+      - "Dùng truy vấn `term` trên trường `text` với đúng chuỗi người dùng đang gõ dở"
+      - "`edge_ngram` lúc index, analyzer không ngram lúc search"
     answer: [D]
     explanation: |
       Index "samsung" thành `s`, `sa`, `sam`, ...; người dùng gõ `sam` thì truy vấn thường chỉ tìm term `sam`. Nếu truy vấn cũng bị ngram sẽ khớp quá rộng. Lựa chọn khác: `search_as_you_type`, `completion` suggester (nhanh, cấu trúc riêng), và tiền tố `prefix` (chậm hơn).
@@ -317,7 +317,7 @@ quizzes:
       Phát biểu nào sau đây về cách BM25 chấm điểm là đúng? (Chọn tất cả đáp án đúng)
     options:
       - "Tần suất term trong document làm tăng điểm nhưng bão hoà (tham số `k1`), không tăng tuyến tính mãi"
-      - "Term hiếm có IDF thấp nên ít quan trọng hơn term phổ biến"
+      - "Term xuất hiện trong ít document có IDF thấp, nên đóng góp vào điểm ít hơn term có mặt ở phần lớn document"
       - "BM25 bỏ qua hoàn toàn độ dài field"
       - "Field ngắn hơn được ưu tiên hơn field dài khi cùng số lần xuất hiện term, nhờ chuẩn hoá độ dài (tham số `b`)"
     answer: [A, D]
@@ -333,10 +333,10 @@ quizzes:
     question: |
       Vì sao điểm số của cùng một document có thể khác nhau tuỳ shard chứa nó, và cách khắc phục?
     options:
-      - "Vì shard chạy trên hệ điều hành khác nhau"
-      - "IDF được tính từ thống kê của từng shard nên khác nhau khi dữ liệu phân bố lệch; dùng `search_type=dfs_query_then_fetch` (hoặc ít shard hơn) để dùng thống kê toàn cục"
+      - "Mỗi shard chạy một phiên bản BM25 khác nhau; ép cluster về cùng một phiên bản Lucene"
+      - "IDF tính theo từng shard; dùng `dfs_query_then_fetch`"
       - "Vì điểm số ngẫu nhiên"
-      - "Vì replica làm đổi điểm"
+      - "Replica tính điểm theo công thức riêng; đặt `number_of_replicas` về 0 để điểm khớp"
     answer: [B]
     explanation: |
       Mỗi shard tính BM25 bằng số document và tần suất term **cục bộ**. Với index nhỏ nhiều shard, thống kê lệch làm điểm kém ổn định. `dfs_query_then_fetch` thu thập thống kê toàn cục trước (tốn thêm một vòng), hoặc đơn giản giảm số shard khi dữ liệu nhỏ.
@@ -350,10 +350,10 @@ quizzes:
     question: |
       Kết quả xếp hạng không như mong đợi. Công cụ nào cho thấy chi tiết điểm số được tính ra sao?
     options:
-      - "`explain: true` trong request search hoặc `_explain` API, hiển thị từng thành phần đóng góp vào điểm"
-      - "`_cat/nodes`"
-      - "`_cluster/health`"
-      - "`_shrink`"
+      - "`explain: true` hoặc `_explain` API"
+      - "`_cat/nodes` hoặc `_cat/shards` API"
+      - "`_cluster/health` API của cluster"
+      - "`_nodes/stats` hoặc `_tasks` API"
     answer: [A]
     explanation: |
       Giải thích điểm cho biết term nào, field nào, IDF, TF, độ dài và boost đóng góp bao nhiêu, giúp xác định vì sao một document đứng trên một document khác. Từ đó điều chỉnh boost, analyzer, hoặc dùng `function_score` và `rank_feature` để kết hợp tín hiệu kinh doanh.
@@ -368,8 +368,8 @@ quizzes:
       Query context và filter context khác nhau thế nào, và vì sao filter thường nhanh hơn?
     options:
       - "Hai ngữ cảnh giống hệt nhau"
-      - "Filter context tính điểm phức tạp hơn"
-      - "Query context tính điểm liên quan (`_score`); filter context chỉ trả lời khớp hay không, không tính điểm và có thể được cache, nên nhanh hơn"
+      - "Filter context tính điểm phức tạp hơn nhưng bù lại chạy trên nhiều luồng nên xong sớm hơn"
+      - "Filter không tính điểm và cache được nên nhanh hơn"
       - "Filter chỉ dùng cho văn bản"
     answer: [C]
     explanation: |
@@ -385,7 +385,7 @@ quizzes:
       Phát biểu nào sau đây về `bool` query là đúng? (Chọn tất cả đáp án đúng)
     options:
       - "`should` kèm `minimum_should_match` quy định số mệnh đề tuỳ chọn tối thiểu phải khớp"
-      - "`must_not` làm tăng điểm cho document khớp"
+      - "`must_not` làm tăng điểm cho document khớp, theo cách tương tự một mệnh đề `should` được đảo ngược"
       - "`filter` bắt buộc khớp nhưng không tham gia tính điểm"
       - "`must` bắt buộc khớp và có tham gia tính điểm"
     answer: [A, C, D]
@@ -401,7 +401,7 @@ quizzes:
     question: |
       Phát biểu nào sau đây về độ chính xác của `terms` aggregation là đúng? (Chọn tất cả đáp án đúng)
     options:
-      - "`doc_count_error_upper_bound` luôn bằng 0 ở mọi cấu hình"
+      - "`doc_count_error_upper_bound` bằng 0 khi index có nhiều shard, do node điều phối đếm lại số liệu từ đầu"
       - "Trên nhiều shard, kết quả là xấp xỉ vì mỗi shard chỉ gửi về top `shard_size` bucket"
       - "Tăng `shard_size` giúp cải thiện độ chính xác, đổi lại tốn bộ nhớ hơn"
       - "Giảm `shard_size` luôn làm tăng độ chính xác"
@@ -418,10 +418,10 @@ quizzes:
     question: |
       `cardinality` aggregation đếm số giá trị duy nhất bằng cách nào và có chính xác không?
     options:
-      - "Chỉ đếm được số lượng document"
+      - "Đếm số document khớp truy vấn rồi trừ đi những document bị trùng `_id`"
       - "Quét và đếm chính xác tuyệt đối mọi giá trị trên mọi cấu hình"
       - "Đoán ngẫu nhiên"
-      - "Dùng thuật toán HyperLogLog++ cho kết quả xấp xỉ nhưng dùng bộ nhớ rất nhỏ và cố định, độ chính xác cao với số lượng nhỏ"
+      - "HyperLogLog++: kết quả xấp xỉ, tốn ít bộ nhớ"
     answer: [D]
     explanation: |
       Đếm chính xác số giá trị duy nhất trên dữ liệu phân tán đòi hỏi bộ nhớ tỉ lệ với số giá trị. HyperLogLog++ đánh đổi một sai số nhỏ lấy bộ nhớ gần như cố định; tham số `precision_threshold` chỉnh độ chính xác (rất chính xác dưới ngưỡng đó).
@@ -435,10 +435,10 @@ quizzes:
     question: |
       Translog của Elasticsearch dùng để làm gì?
     options:
-      - "Dịch giao diện sang ngôn ngữ khác"
-      - "Ghi lại các thao tác chưa được flush xuống đĩa để khôi phục sau sự cố, bảo đảm không mất dữ liệu đã được xác nhận"
-      - "Tăng tốc truy vấn aggregation"
-      - "Lưu cache của truy vấn"
+      - "Chuyển truy vấn từ SQL sang Query DSL khi chạy"
+      - "Ghi thao tác chưa flush để khôi phục sau sự cố"
+      - "Tăng tốc aggregation bằng cách lưu sẵn bucket"
+      - "Lưu cache kết quả của các truy vấn đã chạy"
     answer: [B]
     explanation: |
       Một thao tác ghi vào bộ đệm trong bộ nhớ và được ghi vào translog (fsync theo cấu hình) trước khi trả về. Refresh làm nó tìm thấy được, còn **flush** mới commit segment xuống đĩa và dọn translog. Khi node chết giữa hai lần flush, translog được phát lại lúc khởi động.
@@ -469,10 +469,10 @@ quizzes:
     question: |
       `refresh=wait_for` trên request ghi làm gì?
     options:
-      - "Request chỉ trả về sau khi một lần refresh đã làm document tìm thấy được, mà không ép refresh ngay"
-      - "Ép refresh ngay lập tức mỗi lần ghi"
-      - "Xoá document"
-      - "Tắt translog"
+      - "Chờ lần refresh làm document tìm được, không ép refresh"
+      - "Ép refresh ngay lập tức sau mỗi lần ghi document"
+      - "Chờ replica chép xong rồi mới xoá bản document cũ"
+      - "Chờ translog được xoá rồi mới trả lời request ghi"
     answer: [A]
     explanation: |
       Dùng khi luồng nghiệp vụ cần đọc lại ngay sau khi ghi qua search. Nó chờ chu kỳ refresh kế tiếp nên tăng độ trễ request (tối đa bằng `refresh_interval`), nhưng không tạo segment nhỏ liên tục như `refresh=true`. Với nhu cầu đọc theo id thì GET theo id đã realtime.
@@ -521,9 +521,9 @@ quizzes:
     question: |
       Vì sao tìm một term trong Elasticsearch/Lucene rất nhanh?
     options:
-      - "Vì mọi dữ liệu nằm trong một bảng băm duy nhất"
-      - "Vì quét tuần tự mọi document bằng nhiều luồng"
-      - "Từ điển term được tổ chức gọn dạng FST (nằm phần lớn trong bộ nhớ) để tìm term nhanh, rồi đọc danh sách posting đã nén, sắp xếp và có skip list để nhảy qua phần không cần"
+      - "Toàn bộ document được giữ trong một bảng băm trong heap nên tra bất kỳ từ nào cũng O(1)"
+      - "Các document được chia cho nhiều luồng quét song song nên thời gian giảm theo số lõi CPU"
+      - "Từ điển term dạng FST và posting list nén có skip list"
       - "Vì không bao giờ đọc đĩa"
     answer: [C]
     explanation: |
@@ -538,10 +538,10 @@ quizzes:
     question: |
       Doc values và inverted index khác nhau thế nào, và vì sao không nên sort hoặc aggregate trên trường `text`?
     options:
-      - "Trường `text` luôn có doc values nên sort nhanh nhất"
+      - "Trường `text` có sẵn doc values lớn hơn `keyword` nên sort được nhưng tốn đĩa hơn nhiều lần"
       - "Hai cấu trúc giống nhau"
       - "Doc values chỉ dùng để mã hoá"
-      - "Inverted index đi từ term tới document (để tìm); doc values đi từ document tới giá trị (để sort/aggregate); trường `text` không có doc values nên cần fielddata nạp vào heap, rất tốn bộ nhớ"
+      - "`text` không có doc values, sort cần fielddata rất tốn heap"
     answer: [D]
     explanation: |
       Sắp xếp và aggregation cần tra "giá trị của document này là gì", đúng hướng ngược của inverted index. Doc values (cột trên đĩa, mmap) phục vụ việc đó cho `keyword`, số, ngày. `text` bị phân tích thành nhiều term nên sort vô nghĩa; bật `fielddata` kéo toàn bộ term vào heap và dễ gây OOM, nên dùng multi-field `keyword`.
@@ -555,10 +555,10 @@ quizzes:
     question: |
       Một search request được thực thi trên nhiều shard thế nào (query then fetch)?
     options:
-      - "Mỗi shard trả toàn bộ `_source` của mọi document khớp"
-      - "Query phase: mỗi shard tìm và trả về id cùng điểm của top (from + size); node điều phối hợp nhất để chọn top toàn cục. Fetch phase: lấy `_source` của các document được chọn từ các shard chứa chúng"
-      - "Chỉ một shard được hỏi"
-      - "Node điều phối đọc trực tiếp ổ đĩa của shard"
+      - "Mỗi shard trả toàn bộ `_source` của document khớp để gộp lại"
+      - "Mỗi shard trả id và điểm top, rồi mới lấy `_source`"
+      - "Một shard đại diện được chọn để trả lời thay cho các shard khác"
+      - "Node điều phối đọc thẳng file segment trên đĩa của từng shard"
     answer: [B]
     explanation: |
       Tách hai pha giúp tránh truyền `_source` lớn của các document sau cùng không vào top. Chi phí query phase tăng theo `from + size` vì mỗi shard phải giữ và trả top đó, là gốc rễ vấn đề phân trang sâu.
@@ -572,9 +572,9 @@ quizzes:
     question: |
       Vì sao phân trang sâu bằng `from` lớn nguy hiểm, và cách thay thế?
     options:
-      - "Mỗi shard phải tạo và trả top `from + size` rồi hợp nhất nên tốn bộ nhớ và CPU (và bị chặn bởi `index.max_result_window` mặc định 10.000); dùng `search_after` kèm Point in Time để duyệt tuần tự"
-      - "Vì `from` làm mất dữ liệu"
-      - "Vì `from` chỉ chạy trên một shard"
+      - "Mỗi shard phải giữ top `from + size`; dùng `search_after`"
+      - "`from` lớn làm Elasticsearch xoá các document bị bỏ qua khỏi lần tìm sau; dùng `scroll`"
+      - "`from` lớn dồn truy vấn vào một shard duy nhất làm shard đó quá tải; dùng `routing`"
       - "Vì Elasticsearch không hỗ trợ phân trang"
     answer: [A]
     explanation: |
@@ -592,7 +592,7 @@ quizzes:
       - "Kiểu `nested` giữ liên kết giữa các trường của từng object nhưng cần dùng `nested` query"
       - "Phi chuẩn hoá (nhúng dữ liệu liên quan vào document) thường là lựa chọn ưu tiên để tránh join lúc truy vấn"
       - "Mảng object thường (không `nested`) bị làm phẳng, mất liên kết giữa các trường trong cùng một object"
-      - "Quan hệ parent-child (join) luôn nhanh hơn `nested` ở mọi trường hợp"
+      - "Quan hệ parent-child (join) cho truy vấn nhanh hơn `nested`, do document cha và con được lập chỉ mục tách rời nhau"
     answer: [A, B, C]
     explanation: |
       Mảng `[{"color":"red","size":"S"},{"color":"blue","size":"L"}]` bị làm phẳng thành `color:[red,blue]`, `size:[S,L]` nên truy vấn `red AND L` khớp sai. `nested` lập chỉ mục mỗi object như document ẩn. Join parent-child cho phép cập nhật con độc lập nhưng truy vấn chậm và tốn bộ nhớ hơn, chỉ dùng khi thật cần.
@@ -606,10 +606,10 @@ quizzes:
     question: |
       Cần đổi mapping của một index đang phục vụ production mà không gián đoạn. Quy trình thường dùng?
     options:
-      - "Xoá index rồi tạo lại khi người dùng đang truy cập"
-      - "Sửa mapping trực tiếp rồi khởi động lại cluster"
-      - "Tạo index mới với mapping đúng, reindex dữ liệu sang, rồi chuyển alias trỏ sang index mới một cách nguyên tử"
-      - "Không thể đổi mapping"
+      - "Xoá index cũ rồi tạo lại ngay lúc đang chạy"
+      - "Sửa mapping tại chỗ rồi restart cluster"
+      - "Tạo index mới, reindex sang rồi chuyển alias"
+      - "Không có cách đổi mapping của index"
     answer: [C]
     explanation: |
       Ứng dụng truy cập qua **alias** (không qua tên index thật). Reindex từ index cũ sang mới (có thể kèm đồng bộ phần thay đổi trong lúc chạy), kiểm tra, rồi `_aliases` đổi trỏ trong một thao tác nguyên tử; giữ index cũ một thời gian để rollback. Các thay đổi chỉ thêm trường mới thì cập nhật mapping trực tiếp được.
@@ -624,9 +624,9 @@ quizzes:
       Mapping explosion là gì và cách phòng tránh?
     options:
       - "Document bị nhân đôi"
-      - "Index bị nổ do quá nhiều replica"
+      - "Số replica tăng quá cao khiến mapping bị chép ra quá nhiều bản; giảm `number_of_replicas`"
       - "Cluster mất điện"
-      - "Số lượng trường trong mapping tăng không kiểm soát (thường do dynamic mapping với key tuỳ ý) làm tốn heap và chậm cluster; phòng bằng tắt hoặc siết dynamic, giới hạn `index.mapping.total_fields.limit`, hoặc dùng kiểu `flattened`"
+      - "Số trường trong mapping tăng mất kiểm soát; siết dynamic"
     answer: [D]
     explanation: |
       Mỗi trường duy nhất là một mục trong mapping (cluster state) được lưu trong bộ nhớ ở mọi node. Dùng object có key động (id người dùng làm tên trường) tạo hàng chục nghìn trường. Giải pháp: thiết kế dạng `key/value` trong mảng, `flattened`, hoặc `dynamic: strict`.
@@ -641,9 +641,9 @@ quizzes:
       Oversharding là gì và vì sao có hại?
     options:
       - "Tạo quá ít shard"
-      - "Tạo quá nhiều shard nhỏ so với lượng dữ liệu: mỗi shard tốn heap và tài nguyên cố định nên làm cluster chậm và kém ổn định; thường nhắm shard cỡ vài chục GB"
-      - "Dùng quá nhiều replica trên một node"
-      - "Dùng shard quá lớn so với RAM"
+      - "Quá nhiều shard nhỏ, mỗi shard tốn chi phí cố định"
+      - "Dùng nhiều replica trên một node đến mức các bản sao giành nhau cùng một ổ đĩa"
+      - "Dùng shard lớn hơn RAM của node đến mức việc khôi phục kéo dài hàng giờ liền"
     answer: [B]
     explanation: |
       Mỗi shard là một index Lucene với chi phí bộ nhớ, file handle và công việc trong cluster state; hàng nghìn shard vài trăm MB là lãng phí. Hướng dẫn phổ biến: shard khoảng 10 đến 50 GB, giới hạn số shard theo heap của node. Với dữ liệu theo thời gian dùng rollover thay vì tạo index nhỏ mỗi ngày.
@@ -657,9 +657,9 @@ quizzes:
     question: |
       Lưu log theo thời gian, cách tổ chức khuyến nghị trong Elasticsearch?
     options:
-      - "Data stream với ILM: rollover theo kích thước hoặc tuổi, chuyển dần dữ liệu qua các tầng hot, warm, cold và xoá khi hết hạn"
+      - "Data stream kèm ILM để rollover và xoá khi hết hạn"
       - "Một index khổng lồ duy nhất không bao giờ xoá"
-      - "Một index mỗi giây"
+      - "Tạo một index mới cho mỗi giây log, để lúc xoá dữ liệu cũ thì xoá được nguyên cả index"
       - "Lưu mọi thứ ở tầng hot mãi mãi"
     answer: [A]
     explanation: |
@@ -674,10 +674,10 @@ quizzes:
     question: |
       Xử lý người dùng gõ sai chính tả trong tìm kiếm sản phẩm bằng cách nào?
     options:
-      - "Chỉ khớp chính xác tuyệt đối"
-      - "Tắt analyzer"
-      - "Dùng `match` với `fuzziness: AUTO` (kèm `prefix_length` hợp lý) để chấp nhận sai lệch vài ký tự, và/hoặc gợi ý sửa chính tả (suggest) khi không có kết quả"
-      - "Xoá các từ gõ sai khỏi dữ liệu"
+      - "Dùng `term` để khớp chính xác chuỗi người dùng gõ"
+      - "Tắt analyzer để giữ nguyên lỗi gõ khi so khớp"
+      - "`match` với `fuzziness: AUTO`, thêm suggester"
+      - "Chạy job xoá các từ sai chính tả khỏi dữ liệu đã index"
     answer: [C]
     explanation: |
       Fuzziness dựa trên khoảng cách chỉnh sửa (Levenshtein): `AUTO` cho phép số sai lệch tăng theo độ dài từ. Cần giới hạn (`prefix_length`, `max_expansions`) vì truy vấn fuzzy tốn kém, và cân nhắc đưa kết quả khớp chính xác lên trên. Với không có kết quả, `phrase`/`term` suggester đưa ra "có phải bạn muốn tìm...".
@@ -726,10 +726,10 @@ quizzes:
     question: |
       Cách đồng bộ dữ liệu từ database sang Elasticsearch đáng tin cậy nhất là gì?
     options:
-      - "Chỉ ghi vào Elasticsearch"
-      - "Ghi vào database rồi ghi vào Elasticsearch trong cùng đoạn code, không xử lý lỗi"
-      - "Chép file thủ công mỗi tuần"
-      - "Outbox hoặc CDC (như Debezium) phát thay đổi qua hàng đợi, rồi consumer idempotent index theo `_id`; tránh dual write trực tiếp từ ứng dụng"
+      - "Ghi thẳng vào Elasticsearch, bỏ qua database"
+      - "Ghi database rồi ghi Elasticsearch ngay, bỏ qua lỗi"
+      - "Xuất file từ database rồi nạp lại hằng tuần"
+      - "Outbox hoặc CDC, consumer idempotent index theo `_id`"
     answer: [D]
     explanation: |
       Dual write (ghi hai nơi) không atomic: một bên thành công, bên kia lỗi sẽ lệch dữ liệu vô thời hạn. Outbox/CDC lấy thay đổi từ chính nhật ký của database nên không bỏ sót; consumer idempotent giúp chịu việc giao lặp. Cần thêm job đối soát định kỳ và khả năng dựng lại index từ nguồn.
@@ -743,10 +743,10 @@ quizzes:
     question: |
       Sự kiện cập nhật từ database đến Elasticsearch có thể không đúng thứ tự (bản cũ đến sau bản mới). Cách đảm bảo không ghi đè bản mới bằng bản cũ?
     options:
-      - "Luôn ghi đè bất kể thứ tự"
-      - "Dùng `version_type=external` với version lấy từ nguồn (ví dụ số phiên bản hoặc thời điểm cập nhật); Elasticsearch từ chối ghi nếu version không lớn hơn hiện có"
-      - "Chờ ngẫu nhiên vài giây"
-      - "Xoá toàn bộ index mỗi giờ"
+      - "Ghi đè theo thứ tự sự kiện đến, bản đến sau cùng thắng"
+      - "Dùng `version_type=external` với version từ nguồn"
+      - "Cho consumer chờ ngẫu nhiên vài giây trước khi index"
+      - "Đặt `refresh=true` để lần ghi trước được thấy trước lần sau"
     answer: [B]
     explanation: |
       External versioning biến Elasticsearch thành nơi chặn bản cũ: bản có version thấp hơn hoặc bằng bị từ chối (409) và consumer bỏ qua lỗi này. Cách này kết hợp với khoá phân vùng theo id để giữ thứ tự ở phía hàng đợi giúp giảm xung đột. Xoá cũng cần version (tombstone) để bản cũ không "hồi sinh" document.
@@ -777,10 +777,10 @@ quizzes:
     question: |
       Cluster Elasticsearch ở trạng thái yellow nghĩa là gì?
     options:
-      - "Mọi primary shard đã được gán (dữ liệu đầy đủ), nhưng một số replica chưa được gán"
-      - "Có primary shard chưa được gán, mất dữ liệu"
-      - "Mọi shard đều được gán đầy đủ"
-      - "Cluster đã bị tắt"
+      - "Primary đã được gán đủ, nhưng còn replica chưa gán"
+      - "Có primary chưa gán, một phần dữ liệu bị mất"
+      - "Primary và replica đều đã được gán đầy đủ"
+      - "Cluster đã tắt và ngừng nhận request"
     answer: [A]
     explanation: |
       **Green**: mọi shard được gán. **Yellow**: primary đủ nhưng thiếu replica (ví dụ chỉ có một node trong khi yêu cầu replica, hoặc node vừa rời); dữ liệu vẫn đọc ghi được nhưng thiếu dự phòng. **Red**: có primary chưa được gán, một phần dữ liệu không truy cập được.
@@ -797,7 +797,7 @@ quizzes:
       - "Red nghĩa là ít nhất một primary shard chưa được gán, dữ liệu của shard đó chưa truy cập được"
       - "`_cluster/allocation/explain` giải thích vì sao một shard chưa được gán"
       - "Ngưỡng dung lượng đĩa (disk watermark) có thể chặn việc gán shard cho node"
-      - "Red chỉ có nghĩa là thiếu replica, mọi dữ liệu vẫn đầy đủ"
+      - "Red nghĩa là cluster đang thiếu replica, còn dữ liệu trên các primary vẫn đầy đủ và truy cập được bình thường"
     answer: [A, B, C]
     explanation: |
       Điều tra theo thứ tự: `_cluster/health` và `_cat/shards` để xem shard nào, `allocation/explain` để biết lý do (node rời, đĩa đầy vượt watermark, thiếu quyền, ràng buộc cấp phát). Xử lý nguyên nhân gốc (đưa node trở lại, giải phóng đĩa) thay vì ép gán shard rỗng vì có thể mất dữ liệu.
@@ -812,8 +812,8 @@ quizzes:
       Nguyên tắc đặt heap JVM cho node Elasticsearch?
     options:
       - "Đặt heap thật nhỏ, dưới 1 GB cho mọi node"
-      - "Đặt heap bằng toàn bộ RAM"
-      - "Không quá 50% RAM và dưới ngưỡng khoảng 31 GB (giữ compressed oops), phần RAM còn lại để cho page cache của hệ điều hành mà Lucene dựa vào"
+      - "Đặt heap bằng toàn bộ RAM để Lucene giữ được các segment trong heap, khỏi phải đọc đĩa"
+      - "Heap không quá 50% RAM và dưới khoảng 31 GB"
       - "Đặt heap lớn hơn RAM vật lý"
     answer: [C]
     explanation: |
@@ -845,9 +845,9 @@ quizzes:
     question: |
       Sau khi bật một dashboard cho phép phân trang với `from` rất lớn và aggregation `terms` trên trường có hàng chục triệu giá trị khác nhau, cluster liên tục GC dài và circuit breaker kích hoạt. Hướng xử lý hợp lý nhất?
     options:
-      - "Tắt circuit breaker để request chạy được"
-      - "Giới hạn phân trang sâu và chuyển sang `search_after`, giới hạn kích cỡ aggregation và đổi sang `composite`/cardinality xấp xỉ, đồng thời dùng slow log để tìm truy vấn nặng thay vì nâng ngưỡng breaker"
-      - "Tăng heap lên bằng toàn bộ RAM"
+      - "Nâng ngưỡng hoặc tắt circuit breaker để các request nặng chạy xong và giải phóng heap"
+      - "Giới hạn phân trang sâu và aggregation, tìm truy vấn nặng"
+      - "Tăng heap lên gần bằng toàn bộ RAM để các bucket của aggregation có đủ chỗ chứa"
       - "Khởi động lại cluster mỗi giờ"
     answer: [B]
     explanation: |

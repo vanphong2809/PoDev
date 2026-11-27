@@ -10,9 +10,9 @@ quizzes:
       Khoá chính (`PRIMARY KEY`) bảo đảm điều gì?
     options:
       - "Cột đó luôn được mã hoá"
-      - "Cột đó luôn là số nguyên tự tăng"
-      - "Mỗi dòng có giá trị duy nhất (không trùng) và không `NULL` ở cột (hoặc tập cột) khoá chính"
-      - "Mỗi bảng có thể có nhiều khoá chính độc lập"
+      - "Cột khoá luôn là số nguyên tự tăng do database sinh ra khi chèn"
+      - "Giá trị ở khoá là duy nhất và không `NULL`"
+      - "Mỗi bảng được khai nhiều khoá chính độc lập để tra theo nhiều cách"
     answer: [C]
     explanation: |
       Khoá chính định danh duy nhất mỗi dòng: tự động có ràng buộc `UNIQUE` và `NOT NULL` kèm một index. Mỗi bảng chỉ có **một** khoá chính (có thể gồm nhiều cột). Nó không bắt buộc phải là số tự tăng; UUID hay mã nghiệp vụ ổn định cũng dùng được.
@@ -26,9 +26,9 @@ quizzes:
     question: |
       Khoá ngoại (`FOREIGN KEY`) đảm bảo điều gì?
     options:
-      - "Toàn vẹn tham chiếu: không thể có dòng con trỏ tới dòng cha không tồn tại, và không xoá được dòng cha khi còn dòng con (trừ khi cấu hình `ON DELETE`)"
-      - "Dữ liệu được sao chép sang bảng khác"
-      - "Truy vấn luôn nhanh hơn"
+      - "Dòng con không thể trỏ tới dòng cha không tồn tại"
+      - "Dữ liệu của dòng cha được sao chép sang bảng con để truy vấn khỏi phải JOIN"
+      - "Truy vấn JOIN luôn nhanh hơn"
       - "Cột khoá ngoại không bao giờ `NULL`"
     answer: [A]
     explanation: |
@@ -43,10 +43,10 @@ quizzes:
     question: |
       `LEFT JOIN` khác `INNER JOIN` thế nào?
     options:
-      - "`INNER JOIN` giữ mọi dòng của cả hai bảng"
-      - "`LEFT JOIN` chỉ trả dòng không khớp"
-      - "Hai phép nối cho cùng kết quả luôn luôn"
-      - "`LEFT JOIN` giữ mọi dòng của bảng bên trái, với cột bảng bên phải là `NULL` nếu không có dòng khớp; `INNER JOIN` chỉ giữ các dòng khớp ở cả hai bảng"
+      - "`INNER JOIN` giữ lại mọi dòng của cả hai bảng"
+      - "`LEFT JOIN` chỉ trả các dòng không khớp"
+      - "Hai phép nối cho cùng một kết quả"
+      - "`LEFT JOIN` giữ cả dòng bên trái không có dòng khớp"
     answer: [D]
     explanation: |
       Ví dụ liệt kê khách hàng kèm số đơn: `LEFT JOIN orders` giữ cả khách chưa có đơn (số đơn NULL/0), còn `INNER JOIN` loại họ ra. Lưu ý điều kiện trên bảng bên phải đặt ở `WHERE` sẽ vô tình biến `LEFT JOIN` thành `INNER JOIN`; hãy đặt trong `ON`.
@@ -60,10 +60,10 @@ quizzes:
     question: |
       `WHERE` và `HAVING` khác nhau thế nào?
     options:
-      - "`WHERE` lọc nhóm, `HAVING` lọc dòng"
-      - "`WHERE` lọc từng dòng trước khi nhóm; `HAVING` lọc các nhóm sau `GROUP BY` (thường theo kết quả hàm tổng hợp)"
-      - "Hai mệnh đề hoàn toàn giống nhau"
-      - "`HAVING` chỉ dùng được với `JOIN`"
+      - "`WHERE` lọc nhóm, còn `HAVING` lọc từng dòng"
+      - "`WHERE` lọc dòng, `HAVING` lọc nhóm"
+      - "Hai mệnh đề giống nhau, thay thế được cho nhau"
+      - "`HAVING` được dùng khi câu truy vấn có `JOIN`"
     answer: [B]
     explanation: |
       Thứ tự logic: `FROM`/`JOIN`, `WHERE`, `GROUP BY`, `HAVING`, `SELECT`, `ORDER BY`, `LIMIT`. Điều kiện không cần kết quả tổng hợp nên đặt ở `WHERE` (lọc sớm, nhanh hơn); `HAVING COUNT(*) > 5` chỉ có nghĩa sau khi đã nhóm.
@@ -79,7 +79,7 @@ quizzes:
     options:
       - "3NF loại bỏ phụ thuộc bắc cầu giữa các cột không phải khoá"
       - "Phi chuẩn hoá có thể hợp lý để tăng tốc đọc, đổi lại trùng lặp dữ liệu và khó giữ nhất quán"
-      - "Chuẩn hoá luôn làm mọi truy vấn nhanh hơn"
+      - "Chuẩn hoá lên bậc cao hơn làm truy vấn đọc nhanh hơn, do mỗi bảng nhỏ lại và số JOIN giảm đi"
       - "1NF yêu cầu mỗi ô chứa một giá trị nguyên tử, không có nhóm lặp"
     answer: [A, B, D]
     explanation: |
@@ -94,10 +94,10 @@ quizzes:
     question: |
       Thành phần nào của database chọn kế hoạch thực thi (dùng index nào, nối bằng thuật toán nào) cho một câu SQL?
     options:
-      - "Buffer pool"
-      - "Parser"
-      - "Planner (optimizer), dựa trên thống kê dữ liệu để ước lượng chi phí các phương án"
-      - "Trình điều khiển JDBC"
+      - "Buffer pool, dựa trên các page đang có sẵn trong bộ nhớ để chọn"
+      - "Parser, dựa trên thứ tự viết các bảng và điều kiện trong câu SQL"
+      - "Planner, dựa trên thống kê để ước lượng chi phí"
+      - "Driver JDBC, dựa trên cấu hình ở phía ứng dụng"
     answer: [C]
     explanation: |
       Luồng cơ bản: parser phân tích cú pháp, planner tạo và so sánh các kế hoạch theo **cost model** dựa trên thống kê (số dòng, phân bố giá trị), executor chạy kế hoạch đã chọn. Thống kê lỗi thời làm planner chọn sai (cần `ANALYZE`).
@@ -111,9 +111,9 @@ quizzes:
     question: |
       Vì sao cùng một truy vấn chạy lần thứ hai thường nhanh hơn lần đầu?
     options:
-      - "Các page dữ liệu đã được nạp vào buffer pool (bộ nhớ đệm), nên lần sau không phải đọc từ đĩa"
+      - "Page dữ liệu đã nằm trong bộ nhớ đệm, khỏi đọc đĩa"
       - "Database xoá dữ liệu cũ"
-      - "Câu truy vấn được dịch sang ngôn ngữ khác"
+      - "Database đã dịch câu SQL sang mã máy và lưu lại, lần sau không cần đọc dữ liệu nữa"
       - "Mạng nhanh hơn"
     answer: [A]
     explanation: |
@@ -128,10 +128,10 @@ quizzes:
     question: |
       Chữ **A** (Atomicity) trong ACID nghĩa là gì?
     options:
-      - "Dữ liệu được mã hoá"
-      - "Dữ liệu luôn nằm trong bộ nhớ"
-      - "Các transaction chạy tuần tự tuyệt đối"
-      - "Transaction được thực hiện trọn vẹn hoặc không có gì thay đổi (tất cả hoặc không)"
+      - "Dữ liệu được mã hoá trước khi ghi xuống đĩa"
+      - "Dữ liệu vừa commit luôn được giữ trong bộ nhớ"
+      - "Các transaction được chạy lần lượt, hết cái này tới cái kia"
+      - "Transaction làm trọn vẹn hoặc không đổi gì"
     answer: [D]
     explanation: |
       Atomicity: nếu một bước trong transaction thất bại, toàn bộ bị `ROLLBACK`, không để lại trạng thái dở dang (ví dụ trừ tiền A mà chưa cộng tiền B). **C**onsistency: dữ liệu luôn thoả ràng buộc; **I**solation: transaction đồng thời không làm hỏng nhau; **D**urability: đã commit thì không mất.
@@ -145,10 +145,10 @@ quizzes:
     question: |
       Autocommit là gì?
     options:
-      - "Tự động xoá dữ liệu cũ"
-      - "Chế độ mỗi câu lệnh chạy ngoài khối `BEGIN ... COMMIT` tự động là một transaction riêng và được commit ngay"
+      - "Database tự động xoá dữ liệu cũ sau mỗi lần commit để bảng không phình to"
+      - "Mỗi câu lệnh ngoài `BEGIN` là một transaction riêng"
       - "Tự động tạo index"
-      - "Tự động sao lưu mỗi giờ"
+      - "Database tự động sao lưu dữ liệu vừa commit sang một máy khác theo giờ"
     answer: [B]
     explanation: |
       Ở autocommit, hai câu `UPDATE` liên tiếp là hai transaction độc lập: lỗi ở câu thứ hai không hoàn tác câu đầu. Muốn nhiều thao tác cùng thành công hoặc thất bại phải bọc trong `BEGIN`/`COMMIT` (hoặc `@Transactional` trong Spring, vốn tắt autocommit trên connection).
@@ -163,8 +163,8 @@ quizzes:
       WAL (write-ahead log) giúp database không mất dữ liệu đã commit khi sập đột ngột như thế nào?
     options:
       - "Sao chép dữ liệu ra internet"
-      - "Ghi mọi dữ liệu vào RAM và bỏ đĩa"
-      - "Thay đổi được ghi tuần tự vào log và flush xuống đĩa trước khi báo COMMIT; sau sự cố database phát lại log để khôi phục"
+      - "Thay đổi được giữ trong RAM có pin dự phòng và ghi xuống đĩa khi database tắt bình thường"
+      - "Log được flush xuống đĩa trước khi báo COMMIT, rồi phát lại"
       - "Chỉ ghi log khi người dùng yêu cầu"
     answer: [C]
     explanation: |
@@ -179,10 +179,10 @@ quizzes:
     question: |
       Index B-Tree phù hợp với những kiểu truy vấn nào?
     options:
-      - "So sánh bằng, khoảng (`<`, `>`, `BETWEEN`), tiền tố của chuỗi và `ORDER BY` theo cột được index"
-      - "Chỉ so sánh bằng"
-      - "Chỉ tìm kiếm toàn văn"
-      - "Không hỗ trợ sắp xếp"
+      - "So sánh bằng, khoảng, tiền tố chuỗi và `ORDER BY`"
+      - "So sánh bằng, và không dùng được cho khoảng"
+      - "Tìm kiếm toàn văn trong các đoạn văn bản dài"
+      - "Truy vấn không cần kết quả được sắp xếp"
     answer: [A]
     explanation: |
       B-Tree là cây cân bằng giữ khoá có thứ tự: tra cứu O(log n), duyệt theo khoảng và trả dữ liệu đã sắp xếp mà không cần sort. Đó là loại index mặc định trong PostgreSQL/MySQL. Các kiểu khác (hash, GIN, BRIN) phục vụ bài toán đặc thù.
@@ -213,10 +213,10 @@ quizzes:
     question: |
       Có index trên cột `email` nhưng truy vấn `WHERE lower(email) = 'an@x.vn'` vẫn quét toàn bảng. Vì sao và cách xử lý?
     options:
-      - "Vì `lower` làm chuỗi dài hơn"
-      - "Vì index chỉ dùng cho số"
+      - "`lower` làm chuỗi dài hơn giới hạn của index; cần tăng độ dài cột `email`"
+      - "Index B-Tree không dùng được cho chuỗi; cần chuyển `email` sang BRIN index"
       - "Vì database bị lỗi"
-      - "Áp hàm lên cột làm index thường không dùng được; tạo expression index trên `lower(email)` hoặc chuẩn hoá dữ liệu khi ghi"
+      - "Hàm bọc cột làm mất tác dụng index; tạo expression index"
     answer: [D]
     explanation: |
       Index lưu giá trị gốc của cột; khi điều kiện bọc cột trong hàm (`lower`, `date(created_at)`, `col + 1`), planner không thể dùng thứ tự của index. Cách chữa: expression index `CREATE INDEX ON users (lower(email))`, viết lại điều kiện thành khoảng (`created_at >= ... AND < ...`), hoặc lưu giá trị đã chuẩn hoá.
@@ -233,7 +233,7 @@ quizzes:
       - "`LIKE 'abc%'` có thể dùng index B-Tree (với collation hoặc operator class phù hợp)"
       - "`LIKE '%abc'` (ký tự đại diện ở đầu) thường không dùng được index B-Tree thông thường"
       - "`SELECT *` luôn nhanh nhất vì không cần chọn cột"
-      - "Thêm index vào mọi cột luôn làm mọi truy vấn nhanh hơn"
+      - "Thêm index cho từng cột của bảng làm các truy vấn nhanh hơn, trong khi chi phí ghi giữ nguyên như cũ"
     answer: [A, B]
     explanation: |
       Tìm theo tiền tố tận dụng được thứ tự của B-Tree, tìm theo hậu tố hoặc chứa chuỗi giữa thì cần kỹ thuật khác (trigram GIN, full-text search). Mỗi index làm chậm ghi và tốn dung lượng; chỉ index những gì truy vấn thực sự cần. `SELECT *` kéo cả cột không cần, ngăn index-only scan.
@@ -248,10 +248,10 @@ quizzes:
     question: |
       Covering index với `INCLUDE` giúp ích gì?
     options:
-      - "Làm bảng nhỏ hơn"
-      - "Chứa đủ cột mà truy vấn cần nên có thể trả kết quả chỉ từ index (index-only scan), không phải quay lại bảng"
-      - "Tự động sắp xếp bảng"
-      - "Chặn mọi thao tác ghi"
+      - "Chuyển cột khỏi bảng để bảng nhỏ lại"
+      - "Cho phép index-only scan, khỏi quay lại bảng"
+      - "Giữ cho bảng được sắp xếp theo cột đó"
+      - "Chặn ghi vào các cột nằm trong `INCLUDE`"
     answer: [B]
     explanation: |
       Truy vấn lọc theo `customer_id` và chỉ lấy `status`, `total`: index `(customer_id) INCLUDE (status, total)` cho phép đọc hết từ index. Các cột `INCLUDE` không tham gia sắp xếp/tìm kiếm nên index gọn hơn so với đưa chúng vào khoá. Index-only scan còn phụ thuộc visibility map nên cần `VACUUM` đều.
@@ -265,10 +265,10 @@ quizzes:
     question: |
       Partial index (`CREATE INDEX ... WHERE status = 'PENDING'`) phù hợp khi nào?
     options:
-      - "Khi bảng không có dữ liệu"
-      - "Khi muốn index mọi dòng"
-      - "Khi truy vấn thường chỉ quan tâm một tập con nhỏ của bảng (ví dụ các đơn đang chờ xử lý), giúp index nhỏ, nhanh và ít tốn chi phí ghi"
-      - "Khi cần hai khoá chính"
+      - "Khi bảng đang trống và chưa có dữ liệu để thống kê"
+      - "Khi truy vấn cần đọc phần lớn các dòng của bảng"
+      - "Khi truy vấn hay lọc vào một tập con nhỏ"
+      - "Khi bảng cần có hai khoá chính độc lập với nhau"
     answer: [C]
     explanation: |
       Index chỉ chứa các dòng thoả điều kiện nên nhỏ hơn nhiều và nằm gọn trong bộ nhớ; chỉ dùng được khi điều kiện của truy vấn **suy ra** được điều kiện của index. Rất hợp cho bảng dạng hàng đợi (phần lớn dòng đã `DONE`), hay ràng buộc duy nhất có điều kiện (`UNIQUE ... WHERE deleted_at IS NULL`).
@@ -282,8 +282,8 @@ quizzes:
     question: |
       Index ảnh hưởng thế nào đến thao tác ghi?
     options:
-      - "Mỗi `INSERT`, `UPDATE` (cột được index) và `DELETE` phải cập nhật tất cả index liên quan, làm chậm ghi và tốn thêm dung lượng"
-      - "Index làm mọi thao tác ghi nhanh hơn"
+      - "Ghi phải cập nhật thêm index, chậm hơn và tốn chỗ"
+      - "Index giúp thao tác ghi nhanh hơn, do database tìm được chỗ chèn mà không cần quét bảng"
       - "Index không ảnh hưởng gì đến ghi"
       - "Index chỉ ảnh hưởng đến `SELECT`"
     answer: [A]
@@ -299,10 +299,10 @@ quizzes:
     question: |
       BRIN index phù hợp với bài toán nào?
     options:
-      - "Bảng có dữ liệu ngẫu nhiên không theo thứ tự"
-      - "Tìm kiếm chính xác từng dòng trong bảng nhỏ"
+      - "Bảng có giá trị phân bố ngẫu nhiên, không theo thứ tự ghi xuống đĩa của các dòng"
+      - "Tìm chính xác từng dòng theo khoá duy nhất trong bảng nhỏ được đọc liên tục"
       - "Tìm kiếm văn bản và JSONB"
-      - "Bảng rất lớn có dữ liệu tương quan với thứ tự vật lý (ví dụ cột thời gian trong bảng log chỉ append), cần index rất nhỏ cho truy vấn theo khoảng"
+      - "Bảng rất lớn, giá trị tương quan với thứ tự vật lý"
     answer: [D]
     explanation: |
       BRIN lưu giá trị nhỏ nhất và lớn nhất cho mỗi dải page, nên cực nhỏ và rẻ để duy trì, nhưng chỉ hiệu quả khi giá trị gắn với vị trí vật lý. GIN dành cho giá trị chứa nhiều phần tử (JSONB, mảng, full-text). B-Tree vẫn là lựa chọn mặc định cho truy vấn điểm và khoảng chính xác.
@@ -316,10 +316,10 @@ quizzes:
     question: |
       `SELECT ... FOR UPDATE SKIP LOCKED` thường dùng để làm gì?
     options:
-      - "Khoá toàn bộ bảng"
-      - "Nhiều worker cùng lấy việc từ một bảng hàng đợi: mỗi worker bỏ qua các dòng đang bị worker khác khoá và lấy dòng kế tiếp"
-      - "Xoá dòng"
-      - "Tạo index"
+      - "Khoá cả bảng để một worker xử lý toàn bộ hàng đợi"
+      - "Nhiều worker lấy việc từ bảng hàng đợi mà không chờ nhau"
+      - "Xoá các dòng đã bị worker khác khoá quá lâu"
+      - "Tạo index mà không chặn các worker đang ghi"
     answer: [B]
     explanation: |
       Không có `SKIP LOCKED`, các worker xếp hàng chờ cùng một dòng. Với nó, mỗi worker nhận một dòng khác nhau và xử lý song song, cho phép dùng PostgreSQL làm hàng đợi công việc nhỏ gọn. Lưu ý: giữ transaction ngắn, và kết quả không có thứ tự nghiêm ngặt.
@@ -333,10 +333,10 @@ quizzes:
     question: |
       Optimistic locking bằng cột `version` hoạt động thế nào?
     options:
-      - "Cấm mọi người khác đọc"
-      - "Khoá dòng ngay khi đọc"
-      - "Cập nhật kèm điều kiện `WHERE id = ? AND version = ?` và tăng version; nếu số dòng bị ảnh hưởng là 0 nghĩa là có người sửa trước và cần thử lại hoặc báo xung đột"
-      - "Tự động gộp mọi thay đổi"
+      - "Khoá không cho transaction khác đọc dòng cho tới khi bản mới được commit"
+      - "Khoá dòng ngay lúc đọc bằng version và giữ khoá đó tới khi commit"
+      - "Ghi kèm điều kiện version; 0 dòng nghĩa là xung đột"
+      - "Database tự gộp thay đổi của hai bên dựa trên số version của từng cột"
     answer: [C]
     explanation: |
       Optimistic locking không giữ khoá lúc đọc, chỉ **phát hiện xung đột** khi ghi. Phù hợp khi xung đột hiếm (nhiều người đọc, ít người cùng sửa một bản ghi) và người dùng sửa dữ liệu qua giao diện mất thời gian. JPA hỗ trợ bằng `@Version`.
@@ -367,10 +367,10 @@ quizzes:
     question: |
       Cách đơn giản và hiệu quả nhất để giảm deadlock giữa các transaction cùng cập nhật nhiều dòng là gì?
     options:
-      - "Luôn khoá và cập nhật các dòng theo cùng một thứ tự nhất quán (ví dụ sắp theo id), kèm giữ transaction ngắn"
+      - "Cập nhật các dòng theo cùng một thứ tự, giữ transaction ngắn"
       - "Tăng số lượng kết nối"
       - "Tắt transaction"
-      - "Cập nhật theo thứ tự ngẫu nhiên"
+      - "Cho mỗi transaction cập nhật theo thứ tự ngẫu nhiên để khoá được rải đều trên các dòng"
     answer: [A]
     explanation: |
       Deadlock cổ điển: transaction 1 khoá A rồi chờ B, transaction 2 khoá B rồi chờ A. Nếu mọi transaction đều khoá theo thứ tự tăng dần của khoá thì không thể tạo vòng chờ. Thêm: giữ transaction ngắn, không gọi dịch vụ ngoài khi đang giữ khoá, và thử lại khi gặp lỗi deadlock.
@@ -384,10 +384,10 @@ quizzes:
     question: |
       Vì sao cần connection pool, và vì sao `max_connections` của PostgreSQL không nên đặt quá lớn?
     options:
-      - "Vì mỗi kết nối chỉ chạy được một câu lệnh trong đời"
-      - "Vì pool làm dữ liệu an toàn hơn"
-      - "Vì PostgreSQL không hỗ trợ nhiều hơn 10 kết nối"
-      - "Mở kết nối mới tốn kém; mỗi kết nối PostgreSQL là một tiến trình riêng nên quá nhiều kết nối tốn bộ nhớ và tranh chấp, làm giảm hiệu năng thay vì tăng"
+      - "Mỗi kết nối chạy được một câu lệnh rồi bị server đóng lại"
+      - "Pool mã hoá dữ liệu, còn kết nối trực tiếp thì để ở dạng rõ"
+      - "PostgreSQL không cho mở quá 10 kết nối cùng một lúc"
+      - "Mỗi kết nối là một tiến trình tốn tài nguyên; pool tái dùng"
     answer: [D]
     explanation: |
       Tái sử dụng kết nối bằng pool tránh chi phí bắt tay, xác thực và khởi tạo mỗi lần. Số kết nối hoạt động tối ưu thường chỉ vài lần số lõi CPU; hàng trăm kết nối cùng chạy gây chuyển ngữ cảnh và tranh chấp. Ứng dụng nên giữ pool nhỏ, thêm proxy như PgBouncer khi có nhiều instance.
@@ -401,9 +401,9 @@ quizzes:
     question: |
       PgBouncer ở chế độ transaction pooling có nghĩa là gì?
     options:
-      - "Mỗi client luôn giữ một kết nối riêng suốt đời"
-      - "Kết nối thật tới PostgreSQL chỉ được gán cho client trong khoảng một transaction, nên nhiều client dùng chung ít kết nối thật; đổi lại không nên dựa vào trạng thái cấp session (`SET`, advisory lock theo session)"
-      - "PgBouncer lưu cache kết quả truy vấn"
+      - "Mỗi client giữ riêng một kết nối thật tới PostgreSQL cho tới khi nó ngắt kết nối"
+      - "Kết nối thật được gán cho client trong một transaction"
+      - "PgBouncer lưu kết quả của từng transaction để trả lại ngay cho câu truy vấn giống hệt"
       - "PgBouncer mã hoá dữ liệu"
     answer: [B]
     explanation: |
@@ -420,7 +420,7 @@ quizzes:
     options:
       - "Pool nhỏ vừa đủ thường cho hiệu năng tốt và ít gây tranh chấp trên database"
       - "Tổng kết nối tối đa của mọi instance (số instance nhân kích thước pool) phải nhỏ hơn `max_connections` của database"
-      - "Pool càng lớn thì ứng dụng càng nhanh"
+      - "Pool càng lớn thì ứng dụng càng nhanh, do mỗi request có sẵn kết nối riêng và database chạy song song nhiều hơn"
       - "Mỗi request nên mở kết nối mới để cách ly dữ liệu"
     answer: [A, B]
     explanation: |
@@ -435,10 +435,10 @@ quizzes:
     question: |
       Nên chọn SQL hay NoSQL dựa trên tiêu chí chính nào?
     options:
-      - "NoSQL luôn nhanh hơn SQL"
-      - "Chọn loại đang là xu hướng"
-      - "Mô hình dữ liệu và kiểu truy vấn: dữ liệu quan hệ, nhiều ràng buộc, truy vấn đa dạng và giao dịch thì SQL; truy cập theo khoá với khối lượng rất lớn hoặc cấu trúc linh hoạt thì NoSQL tương ứng"
-      - "SQL không mở rộng được"
+      - "Chọn NoSQL, loại này nhanh hơn SQL ở hầu hết bài toán"
+      - "Chọn loại đang được nhiều công ty lớn sử dụng"
+      - "Dựa vào mô hình dữ liệu và kiểu truy vấn"
+      - "Chọn NoSQL khi cần mở rộng, SQL không mở rộng được"
     answer: [C]
     explanation: |
       Không có lựa chọn "tốt nhất" tuyệt đối. Database quan hệ mạnh ở ràng buộc, JOIN, ACID và truy vấn ad hoc; NoSQL (document, key-value, wide-column, graph) tối ưu cho một số mẫu truy cập hoặc quy mô nhất định, đổi lại thường mất truy vấn linh hoạt hay giao dịch đa dòng. Thực tế nhiều hệ thống dùng nhiều loại cho các phần khác nhau.
@@ -452,10 +452,10 @@ quizzes:
     question: |
       Trong document database, khi nào nên nhúng (embed) dữ liệu con vào tài liệu cha thay vì tham chiếu (reference)?
     options:
-      - "Khi dữ liệu con luôn được đọc cùng với cha, có số lượng giới hạn và ít thay đổi độc lập; tham chiếu khi dữ liệu con lớn, dùng chung hoặc thay đổi nhiều"
-      - "Luôn nhúng mọi thứ"
-      - "Luôn tham chiếu mọi thứ"
-      - "Không có quy tắc nào"
+      - "Khi dữ liệu con ít, đọc cùng cha và không dùng chung"
+      - "Nhúng dữ liệu con ở mọi trường hợp để đọc một lần"
+      - "Tham chiếu ở mọi trường hợp để khỏi phải lưu trùng"
+      - "Khi dữ liệu con rất lớn và được nhiều cha dùng chung"
     answer: [A]
     explanation: |
       Embed cho đọc một lần là đủ và cập nhật nguyên tử trên một tài liệu, nhưng tài liệu phình to, dữ liệu trùng lặp ở nhiều nơi và khó cập nhật khi dùng chung. Ví dụ dòng sản phẩm trong đơn hàng nên nhúng (ảnh chụp giá lúc mua), còn thông tin khách hàng đổi theo thời gian nên tham chiếu.
@@ -471,8 +471,8 @@ quizzes:
     options:
       - "Vì dữ liệu bị mã hoá lại"
       - "Vì database bị lỗi"
-      - "Vì Read Committed không dùng snapshot"
-      - "Mỗi câu lệnh thấy snapshot tại thời điểm câu lệnh đó bắt đầu, nên nếu transaction khác commit giữa hai câu lệnh thì câu sau thấy giá trị mới (non-repeatable read)"
+      - "Vì Read Committed không dùng snapshot, câu đọc thấy cả dữ liệu mà bên khác chưa commit"
+      - "Mỗi câu lệnh lấy snapshot mới nên thấy dữ liệu vừa commit"
     answer: [D]
     explanation: |
       Read Committed chỉ đảm bảo không đọc dữ liệu chưa commit (không dirty read). Để có cái nhìn ổn định trong cả transaction cần Repeatable Read (một snapshot cho cả transaction) hoặc Serializable. Hiểu điều này giúp tránh các bug kiểu "kiểm tra rồi dùng" bị xen vào giữa.
@@ -487,7 +487,7 @@ quizzes:
       Nhìn từ phía database, phát biểu nào sau đây về N+1 query là đúng? (Chọn tất cả đáp án đúng)
     options:
       - "Cache không bao giờ giúp giảm N+1"
-      - "N+1 chỉ ảnh hưởng ứng dụng, database không bị ảnh hưởng gì"
+      - "N+1 là chi phí nằm ở phía ứng dụng, database không bị ảnh hưởng do từng câu truy vấn đều rất nhỏ và có dùng index"
       - "Hàng nghìn câu truy vấn nhỏ thường chậm hơn một câu nối hoặc `IN` vì mỗi câu tốn vòng mạng, parse và plan riêng"
       - "Gộp bằng `JOIN` hoặc `WHERE id IN (...)` giúp giảm số vòng truy vấn"
     answer: [C, D]
@@ -521,10 +521,10 @@ quizzes:
     question: |
       Vì sao trong PostgreSQL (MVCC) đọc không chặn ghi và ghi không chặn đọc?
     options:
-      - "Vì mọi thao tác chạy tuần tự trên một luồng"
-      - "Mỗi lần cập nhật tạo một phiên bản dòng mới; mỗi transaction đọc theo snapshot nên thấy phiên bản phù hợp mà không cần khoá chờ người ghi"
+      - "Vì lệnh đọc và ghi được xếp vào hàng đợi rồi chạy lần lượt trên một luồng duy nhất"
+      - "Cập nhật tạo phiên bản mới, người đọc dùng snapshot"
       - "Vì dữ liệu chỉ nằm trong RAM"
-      - "Vì PostgreSQL bỏ qua ràng buộc"
+      - "Vì người đọc được thấy cả giá trị đang ghi dở nên không cần chờ người ghi commit"
     answer: [B]
     explanation: |
       Với MVCC, `UPDATE` không sửa tại chỗ mà tạo phiên bản mới (đánh dấu phiên bản cũ hết hiệu lực bằng `xmax`); mỗi transaction thấy tập phiên bản hợp lệ theo snapshot của mình. Hai người ghi **cùng một dòng** vẫn chờ nhau (khoá dòng). Cái giá là các phiên bản cũ phải được dọn (`VACUUM`).
@@ -538,10 +538,10 @@ quizzes:
     question: |
       Vì sao một transaction chạy rất lâu gây bloat bảng trong PostgreSQL?
     options:
-      - "Vì nó xoá index"
-      - "Vì nó khoá toàn bộ ổ đĩa"
-      - "Transaction giữ snapshot cũ nên VACUUM không thể dọn các phiên bản dòng cũ mà snapshot đó còn có thể cần, bảng phình dần"
-      - "Vì nó làm database nén dữ liệu"
+      - "Transaction dài xoá index rồi dựng lại liên tục"
+      - "Transaction dài khoá toàn bộ ổ đĩa của bảng đó"
+      - "Snapshot cũ khiến VACUUM chưa dọn được phiên bản cũ"
+      - "Transaction dài khiến database phải nén dữ liệu lại"
     answer: [C]
     explanation: |
       VACUUM chỉ dọn dead tuple mà **không transaction nào còn cần**. Một transaction mở lâu (kể cả chỉ đọc, hay ở trạng thái `idle in transaction`) giữ mốc xmin cũ khiến các phiên bản dòng sau mốc đó không dọn được. Cũng liên quan tới nguy cơ transaction ID wraparound nếu VACUUM bị tụt lại quá lâu. Đặt `idle_in_transaction_session_timeout` và theo dõi transaction lâu.
@@ -555,10 +555,10 @@ quizzes:
     question: |
       Hai bác sĩ cùng kiểm tra "còn ít nhất 2 bác sĩ trực" rồi mỗi người tự xin nghỉ, kết quả chỉ còn 0 người trực. Đây là hiện tượng nào và isolation level nào ngăn được ở PostgreSQL?
     options:
-      - "Write skew; Repeatable Read (snapshot) không ngăn được, cần Serializable (hoặc khoá tường minh)"
-      - "Dirty read; Read Committed ngăn được"
-      - "Lost update; Read Committed ngăn được"
-      - "Phantom read; mọi isolation level ngăn được"
+      - "Write skew; cần Serializable hoặc khoá tường minh"
+      - "Dirty read; mức Read Committed của PostgreSQL ngăn được"
+      - "Lost update; Read Committed tự ngăn nhờ khoá dòng khi ghi"
+      - "Phantom read; isolation level nào của PostgreSQL cũng ngăn được"
     answer: [A]
     explanation: |
       Write skew: hai transaction đọc cùng tập dữ liệu thoả điều kiện, rồi ghi **các dòng khác nhau** khiến ràng buộc chung bị vi phạm; không có dòng nào bị ghi bởi cả hai nên cơ chế phát hiện xung đột ghi không thấy. Chỉ Serializable (SSI) phát hiện và huỷ một transaction (cần thử lại), hoặc khoá tường minh (`FOR UPDATE` trên tập đã đọc, ràng buộc ở database).
@@ -573,7 +573,7 @@ quizzes:
       Phát biểu nào sau đây về isolation level trong PostgreSQL là đúng? (Chọn tất cả đáp án đúng)
     options:
       - "Serializable có thể trả lỗi serialization failure để ứng dụng thử lại transaction"
-      - "Read Committed ngăn được mọi hiện tượng bất thường"
+      - "Read Committed ngăn được lost update và write skew, do mỗi câu lệnh đọc snapshot mới nhất đã commit"
       - "Lost update là khi hai transaction ghi đè thay đổi của nhau"
       - "Repeatable Read dùng một snapshot cho cả transaction nên ngăn non-repeatable read và phantom read"
     answer: [A, C, D]
@@ -590,9 +590,9 @@ quizzes:
       Cách ngắn gọn và an toàn nhất để tránh lost update khi trừ số dư tài khoản là gì?
     options:
       - "Tăng số instance ứng dụng"
-      - "Dùng câu `UPDATE` nguyên tử trên server, ví dụ `SET balance = balance - 100 WHERE id = ? AND balance >= 100`"
-      - "Dùng biến toàn cục trong ứng dụng"
       - "Đọc số dư lên ứng dụng, tính toán rồi ghi lại giá trị mới"
+      - "Dùng biến toàn cục trong ứng dụng"
+      - "Dùng `UPDATE` nguyên tử kèm điều kiện đủ tiền"
     answer: [D]
     explanation: |
       Mẫu "đọc - sửa ở ứng dụng - ghi" tạo khe cho lost update khi hai transaction cùng đọc số dư cũ. `UPDATE ... SET balance = balance - 100` được database thực hiện nguyên tử trên dòng (kèm điều kiện đủ tiền), không cần khoá tường minh. Các lựa chọn khác: `SELECT ... FOR UPDATE`, cột version, hoặc Serializable kèm retry.
@@ -606,10 +606,10 @@ quizzes:
     question: |
       Replication đồng bộ và bất đồng bộ trong PostgreSQL khác nhau thế nào?
     options:
-      - "Hai kiểu giống nhau"
-      - "Đồng bộ: primary chờ replica xác nhận đã nhận WAL rồi mới báo commit (an toàn dữ liệu hơn nhưng chậm hơn và phụ thuộc replica); bất đồng bộ: commit ngay, replica đuổi theo sau nên có thể mất dữ liệu khi failover"
-      - "Bất đồng bộ luôn an toàn hơn"
-      - "Đồng bộ không cần mạng"
+      - "Hai kiểu cho độ an toàn như nhau, chỉ khác file cấu hình"
+      - "Đồng bộ chờ replica xác nhận rồi mới báo commit"
+      - "Bất đồng bộ an toàn hơn, primary không phải phụ thuộc replica"
+      - "Đồng bộ ghi thẳng vào đĩa chung nên không cần mạng giữa hai node"
     answer: [B]
     explanation: |
       Bất đồng bộ cho độ trễ ghi thấp và primary không bị phụ thuộc vào replica nhưng có replication lag và cửa sổ mất dữ liệu. Đồng bộ (`synchronous_commit`, `synchronous_standby_names`) giảm RPO về gần 0, đổi lại mọi commit chịu thêm độ trễ mạng và primary có thể bị chặn nếu replica đồng bộ không phản hồi.
@@ -624,8 +624,8 @@ quizzes:
       Người dùng vừa lưu dữ liệu nhưng tải lại trang không thấy vì đọc từ replica đang trễ. Cách xử lý phù hợp?
     options:
       - "Tắt replication"
-      - "Tăng số replica"
-      - "Sau khi ghi, trong thời gian ngắn định tuyến đọc của người dùng đó về primary (hoặc chỉ đọc từ replica đã đạt vị trí WAL tương ứng) để bảo đảm read-your-writes"
+      - "Tăng số replica để tải đọc được chia nhỏ, nhờ đó độ trễ sao chép của mỗi node bằng 0"
+      - "Cho người vừa ghi đọc từ primary trong một khoảng ngắn"
       - "Bắt người dùng đợi 1 giờ"
     answer: [C]
     explanation: |
@@ -640,10 +640,10 @@ quizzes:
     question: |
       Split brain khi failover là gì và cách phòng tránh?
     options:
-      - "Hai node cùng tin mình là primary và cùng nhận ghi, gây phân kỳ dữ liệu; phòng bằng quorum, fencing (cô lập primary cũ) và công cụ quản lý HA như Patroni"
-      - "Database tách đôi bảng"
-      - "Hai replica đọc cùng dữ liệu"
-      - "Primary tự tắt"
+      - "Hai node cùng nhận ghi như primary; phòng bằng quorum, fencing"
+      - "Database tách một bảng thành đôi; phòng bằng khoá ngoại"
+      - "Hai replica trả dữ liệu khác nhau; phòng bằng tắt replica"
+      - "Primary tự tắt khi mất mạng; phòng bằng tăng timeout"
     answer: [A]
     explanation: |
       Khi mạng phân mảnh hoặc primary chỉ bị chậm, hệ thống có thể thăng cấp replica trong khi primary cũ vẫn sống và vẫn nhận ghi. Hai nhánh dữ liệu khác nhau rất khó hợp nhất. Cần cơ chế đồng thuận đáng tin (etcd/Consul qua Patroni), chặn primary cũ ghi (fencing, STONITH) và client chỉ ghi qua điểm vào được cập nhật.
@@ -657,10 +657,10 @@ quizzes:
     question: |
       Khi đọc `EXPLAIN ANALYZE`, dấu hiệu nào cho thấy thống kê của planner đã lỗi thời hoặc sai?
     options:
-      - "Thời gian thực thi dưới 1 giây"
+      - "Thời gian thực thi thấp hơn nhiều so với con số cost mà planner đưa ra"
       - "Truy vấn dùng index"
-      - "Kế hoạch có nhiều dòng chữ"
-      - "Số dòng ước lượng (`rows`) chênh lệch rất lớn so với số dòng thực tế (`actual rows`) ở một nút trong kế hoạch"
+      - "Kế hoạch có nhiều nút lồng nhau và nhiều phép nối hơn số bảng trong câu"
+      - "`rows` ước lượng lệch rất xa `actual rows`"
     answer: [D]
     explanation: |
       Planner chọn kế hoạch dựa trên ước lượng số dòng; ước lượng sai nhiều bậc dẫn tới chọn sai thuật toán (nested loop trên tập lớn). Cách xử lý: `ANALYZE` bảng, tăng `default_statistics_target` cho cột phân bố lệch, tạo thống kê mở rộng cho cột tương quan, hoặc viết lại truy vấn.
@@ -674,9 +674,9 @@ quizzes:
     question: |
       Vì sao `OFFSET` lớn làm phân trang chậm, và giải pháp phổ biến?
     options:
-      - "Vì OFFSET làm hỏng dữ liệu"
-      - "Database vẫn phải đọc và bỏ qua toàn bộ các dòng trước vị trí OFFSET; dùng keyset pagination (`WHERE (created_at, id) < (?, ?) ORDER BY ... LIMIT n`) để tìm thẳng bằng index"
-      - "Vì OFFSET chỉ chạy trên Windows"
+      - "`OFFSET` khoá các dòng bị bỏ qua cho tới hết transaction; dùng `READ UNCOMMITTED`"
+      - "Phải đọc rồi bỏ các dòng trước đó; dùng keyset pagination"
+      - "`OFFSET` làm planner bỏ index và sắp xếp lại bảng trên đĩa; dùng `VACUUM FULL`"
       - "Vì OFFSET khoá bảng"
     answer: [B]
     explanation: |
@@ -708,7 +708,7 @@ quizzes:
     question: |
       Phát biểu nào sau đây về phân trang trên bảng lớn là đúng? (Chọn tất cả đáp án đúng)
     options:
-      - "Keyset pagination cho phép nhảy thẳng tới trang bất kỳ dễ như `OFFSET`"
+      - "Keyset pagination cho phép nhảy thẳng tới trang bất kỳ theo số thứ tự trang, dễ dàng như khi đang dùng `OFFSET`"
       - "Keyset pagination cần cột sắp xếp ổn định và duy nhất (thường thêm `id` để phân xử khi trùng giá trị)"
       - "`COUNT(*)` trong PostgreSQL luôn hoàn thành tức thì ở mọi kích thước bảng"
       - "`OFFSET` lớn buộc database đọc và bỏ qua nhiều dòng trước khi trả kết quả"
@@ -760,10 +760,10 @@ quizzes:
     question: |
       Tiêu chí quan trọng nhất khi chọn shard key là gì?
     options:
-      - "Phân bố dữ liệu và tải đều giữa các shard, và phần lớn truy vấn chỉ cần một shard (chứa shard key trong điều kiện)"
-      - "Chọn cột có tên ngắn nhất"
-      - "Chọn cột thay đổi liên tục"
-      - "Chọn ngẫu nhiên mỗi lần"
+      - "Chia đều tải và đa số truy vấn chạm một shard"
+      - "Cột có tên và kiểu dữ liệu ngắn nhất để tiết kiệm dung lượng"
+      - "Cột được cập nhật liên tục để dữ liệu tự cân bằng giữa các shard"
+      - "Giá trị ngẫu nhiên sinh lại ở mỗi truy vấn để tải được rải đều"
     answer: [A]
     explanation: |
       Shard key xấu gây hot shard (lệch tải) hoặc buộc hầu hết truy vấn phải hỏi mọi shard (scatter-gather). Ví dụ SaaS nhiều khách thường chọn `tenant_id`; nhưng tenant rất lớn gây lệch nên cần chiến lược riêng. Khoá cũng khó đổi sau này nên cần cân nhắc kỹ.
@@ -795,9 +795,9 @@ quizzes:
       Cách an toàn để thêm ràng buộc `NOT NULL` cho một cột trong bảng hàng trăm triệu dòng mà không khoá ghi lâu?
     options:
       - "Xoá bảng rồi tạo lại"
-      - "Chạy `ALTER TABLE ... SET NOT NULL` ngay trong giờ cao điểm"
+      - "Thêm `CHECK ... NOT VALID`, `VALIDATE`, rồi mới `SET NOT NULL`"
       - "Tắt database rồi chạy migration"
-      - "Thêm `CHECK (col IS NOT NULL) NOT VALID`, rồi `VALIDATE CONSTRAINT` riêng (khoá nhẹ), sau đó mới `SET NOT NULL` (PostgreSQL 12+ dùng ràng buộc đã validate để bỏ qua bước quét)"
+      - "Chạy `ALTER TABLE ... SET NOT NULL` vào giờ cao điểm"
     answer: [B]
     explanation: |
       `SET NOT NULL` trực tiếp phải quét toàn bộ bảng khi giữ khoá mạnh (`ACCESS EXCLUSIVE`), chặn mọi truy vấn. Tách thành: thêm CHECK `NOT VALID` (chỉ áp cho dòng mới, nhanh), `VALIDATE` (quét nhưng chỉ khoá nhẹ, cho phép đọc ghi), rồi `SET NOT NULL` gần như tức thì và bỏ CHECK. Cần backfill dữ liệu NULL trước đó theo lô nhỏ.
@@ -830,7 +830,7 @@ quizzes:
     options:
       - "Mẫu expand/contract: thêm cột mới, ghi cả hai, backfill, chuyển đọc sang cột mới, rồi xoá cột cũ"
       - "DDL cần khoá mạnh có thể bị chặn bởi một transaction dài và đồng thời chặn mọi truy vấn xếp sau nó"
-      - "Đổi tên cột trực tiếp luôn an toàn khi nhiều phiên bản ứng dụng cùng chạy"
+      - "Đổi tên cột trực tiếp là an toàn khi nhiều phiên bản ứng dụng cùng chạy, do thao tác sửa metadata gần như tức thì"
       - "Đặt `lock_timeout` để DDL không xếp hàng chờ khoá quá lâu và chặn mọi truy vấn đứng sau nó"
     answer: [A, B, D]
     explanation: |

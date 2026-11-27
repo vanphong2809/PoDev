@@ -6,36 +6,54 @@ summary: "Ánh xạ quan hệ giữa entity cho đúng: phía sở hữu khoá n
 topic: spring
 subtopic: "Data JPA"
 level: intermediate
-readTimeMin: 23
+readTimeMin: 25
 tags: [jpa, hibernate, entity-relationship, cascade, orphan-removal, mappedby]
-updatedAt: 2026-11-22
+updatedAt: 2026-11-27
 relatedQuestions: [q-spring-35, q-spring-36]
 relatedArticles: [spring-data-jpa-basics, spring-data-jpa-performance, spring-data-jpa-queries, ddd-aggregates-domain-events]
 ---
 
-Thêm một dòng sản phẩm vào đơn hàng, gọi `save()`, không có lỗi gì, nhưng trong database cột `order_id` vẫn `NULL`. Xoá một dòng đơn hàng, và sản phẩm tương ứng biến mất khỏi danh mục. Đó là hai sự cố có thật ở rất nhiều dự án dùng JPA, và cả hai đều đến từ việc ánh xạ quan hệ sai. Bài này giải thích cách JPA hiểu quan hệ giữa entity để bạn ánh xạ đúng ngay từ đầu.
+Thêm một dòng sản phẩm vào đơn hàng, gọi `save()`, không có lỗi gì, nhưng trong database cột `order_id` vẫn là `NULL`. Xoá một dòng đơn hàng, và sản phẩm tương ứng biến mất khỏi danh mục.
+
+Đó là hai sự cố có thật ở rất nhiều dự án dùng JPA, và cả hai đều đến từ việc ánh xạ quan hệ sai. Bài này giải thích cách JPA hiểu quan hệ giữa các entity, để bạn ánh xạ đúng ngay từ đầu.
 
 ## 1. Tổng quan: quan hệ entity trong JPA là gì và tại sao cần
 
-Mục này trả lời: quan hệ giữa các bảng được thể hiện trong code Java thế nào, vì sao dễ sai, và khi nào không nên ánh xạ quan hệ.
+Mục này trả lời ba câu hỏi: quan hệ giữa các bảng được thể hiện trong code Java thế nào, vì sao dễ sai, và khi nào không nên ánh xạ quan hệ.
 
 ### 1.1 Vấn đề cần giải quyết
 
-Database của **ShopNow** có các bảng liên kết bằng khoá ngoại: một đơn hàng (`orders`) có nhiều dòng (`order_items`), mỗi đơn thuộc một khách (`customers`), mỗi sản phẩm thuộc nhiều danh mục (`product_categories`). Trong code Java, đội muốn viết `order.getItems()` thay vì tự viết câu `JOIN`.
+Database của **ShopNow** có các bảng liên kết với nhau bằng khoá ngoại:
 
-Sau khi ánh xạ "theo cảm tính", đội gặp ba lỗi trong một tuần:
+- một đơn hàng (`orders`) có nhiều dòng (`order_items`);
+- mỗi đơn thuộc về một khách (`customers`);
+- mỗi sản phẩm thuộc nhiều danh mục (qua bảng `product_categories`).
 
-- Code thêm `OrderItem` vào `order.getItems()` rồi lưu, nhưng cột `order_id` của dòng mới là `NULL`. Đơn hàng mất dòng sản phẩm.
-- Một lập trình viên thêm `cascade = CascadeType.ALL` lên quan hệ từ `OrderItem` tới `Product` "cho tiện". Khi khách xoá một dòng khỏi giỏ, Hibernate xoá luôn sản phẩm khỏi danh mục (hoặc ném lỗi khoá ngoại nếu sản phẩm còn ở đơn khác).
-- Bỏ một danh mục khỏi sản phẩm sinh ra 1 câu `DELETE` xoá toàn bộ liên kết danh mục của sản phẩm đó, rồi 9 câu `INSERT` thêm lại 9 liên kết còn lại.
+Trong code Java, đội muốn viết `order.getItems()` thay vì tự viết câu `JOIN`. Sau khi ánh xạ "theo cảm tính", đội gặp ba lỗi chỉ trong một tuần:
+
+- **Mất dòng sản phẩm.** Code thêm `OrderItem` vào `order.getItems()` rồi lưu, nhưng cột `order_id` của dòng mới là `NULL`. Đơn hàng mất dòng sản phẩm đó.
+- **Xoá nhầm sản phẩm.** Một lập trình viên thêm `cascade = CascadeType.ALL` lên quan hệ từ `OrderItem` tới `Product` "cho tiện". Khi khách xoá một dòng khỏi giỏ, Hibernate xoá luôn sản phẩm khỏi danh mục, hoặc ném lỗi khoá ngoại nếu sản phẩm còn nằm trong đơn khác.
+- **SQL thừa.** Bỏ một danh mục khỏi sản phẩm sinh ra 1 câu `DELETE` xoá **toàn bộ** liên kết danh mục của sản phẩm đó, rồi 9 câu `INSERT` để thêm lại 9 liên kết còn lại.
 
 ### 1.2 Quan hệ entity trong JPA là gì
 
-**Quan hệ entity** (entity relationship) là cách JPA biểu diễn khoá ngoại giữa các bảng bằng field tham chiếu giữa các object Java. Thay vì field `Long customerId`, entity `Order` có field `Customer customer`; thay vì tự truy vấn bảng `order_items`, `Order` có `List<OrderItem> items`. Hibernate dịch qua lại giữa hai thế giới khi đọc và ghi.
+**Quan hệ entity** (entity relationship) là cách JPA biểu diễn khoá ngoại giữa các bảng, bằng các field tham chiếu giữa object Java. Ví dụ:
 
-Có bốn loại annotation: `@ManyToOne`, `@OneToMany`, `@OneToOne`, `@ManyToMany`. Quan hệ có thể **một chiều** (chỉ một entity tham chiếu entity kia) hoặc **hai chiều** (cả hai tham chiếu nhau).
+- thay vì field `Long customerId`, entity `Order` có field `Customer customer`;
+- thay vì tự truy vấn bảng `order_items`, `Order` có field `List<OrderItem> items`.
 
-Hình dung sổ hộ khẩu. Trong database, thông tin "người này thuộc hộ nào" chỉ được ghi ở **một chỗ**: dòng của từng người có số hộ khẩu (khoá ngoại). Danh sách thành viên in ở trang đầu cuốn sổ chỉ là bản tóm tắt suy ra từ đó. Nếu bạn viết thêm tên vào danh sách tóm tắt mà không ghi số hộ khẩu vào dòng của người đó, về mặt pháp lý người đó vẫn chưa thuộc hộ. JPA hoạt động giống vậy: chỉ phía giữ khoá ngoại mới quyết định dữ liệu được ghi.
+Khi đọc và ghi, Hibernate dịch qua lại giữa thế giới object và thế giới bảng.
+
+Có bốn loại annotation quan hệ: `@ManyToOne`, `@OneToMany`, `@OneToOne`, `@ManyToMany`. Một quan hệ có thể là:
+
+- **một chiều:** chỉ một entity tham chiếu tới entity kia;
+- **hai chiều:** cả hai entity tham chiếu lẫn nhau.
+
+**Một hình ảnh để dễ nhớ:** hãy nghĩ tới sổ hộ khẩu.
+
+Thông tin "người này thuộc hộ nào" chỉ được ghi **chính thức ở một chỗ**: trên dòng của từng người có số hộ khẩu (giống khoá ngoại). Danh sách thành viên in ở trang đầu cuốn sổ chỉ là bản tóm tắt suy ra từ các dòng đó.
+
+Nếu bạn viết thêm một cái tên vào danh sách tóm tắt, mà không ghi số hộ khẩu vào dòng của người đó, thì về mặt pháp lý người đó vẫn chưa thuộc hộ. JPA hoạt động y như vậy: chỉ phía giữ khoá ngoại mới quyết định dữ liệu được ghi xuống database.
 
 ```text
   Java (object)                         Database (bảng)
@@ -47,10 +65,10 @@ Hình dung sổ hộ khẩu. Trong database, thông tin "người này thuộc h
 
 ### 1.3 Dùng để làm gì
 
-- **Aggregate cha con**: đơn hàng và các dòng đơn, giỏ hàng và sản phẩm trong giỏ, lưu và xoá cùng nhau.
-- **Tham chiếu tới dữ liệu dùng chung**: dòng đơn trỏ tới sản phẩm, đơn trỏ tới khách; vòng đời độc lập.
-- **Quan hệ nhiều nhiều**: sản phẩm và danh mục, người dùng và vai trò.
-- **Tách dữ liệu ít dùng sang bảng phụ**: đơn hàng và thông tin thanh toán chi tiết (một một).
+- **Aggregate cha con:** đơn hàng và các dòng đơn, giỏ hàng và sản phẩm trong giỏ. Cha và con được lưu, xoá cùng nhau.
+- **Tham chiếu tới dữ liệu dùng chung:** dòng đơn trỏ tới sản phẩm, đơn trỏ tới khách. Hai bên có vòng đời độc lập.
+- **Quan hệ nhiều nhiều:** sản phẩm và danh mục, người dùng và vai trò.
+- **Tách dữ liệu ít dùng sang bảng phụ:** đơn hàng và thông tin thanh toán chi tiết (quan hệ một một).
 
 ### 1.4 Vì sao ánh xạ quan hệ (và khi nào không)
 
@@ -63,8 +81,8 @@ Hình dung sổ hộ khẩu. Trong database, thông tin "người này thuộc h
 
 **Khi nào không nên ánh xạ quan hệ:**
 
-- Hai entity thuộc **hai aggregate khác nhau** (ví dụ `Order` và `Customer` theo DDD): giữ `customerId` để tránh vô tình sửa cả khách hàng khi lưu đơn, và để tránh tải dây chuyền.
-- Quan hệ có **rất nhiều phần tử** (một khách có 200.000 đơn): đừng ánh xạ `Customer.orders`; truy vấn có phân trang khi cần.
+- **Hai entity thuộc hai aggregate khác nhau**, ví dụ `Order` và `Customer` theo DDD. Chỉ giữ `customerId` để tránh vô tình sửa cả khách hàng khi lưu đơn, và tránh việc tải dây chuyền.
+- **Quan hệ có rất nhiều phần tử**, ví dụ một khách có 200.000 đơn. Đừng ánh xạ `Customer.orders`; khi cần thì truy vấn có phân trang.
 
 ### 1.5 Bài viết này đi qua những gì
 
@@ -95,7 +113,13 @@ Bảng dưới gom các thuật ngữ dùng trong bài.
 | **Fetch type** | Tải dữ liệu liên quan ngay (`EAGER`) hay khi dùng tới (`LAZY`) | `@ManyToOne(fetch = LAZY)` |
 | **Bag** | Collection kiểu `List` không có cột thứ tự; Hibernate không phân biệt được từng phần tử trong bảng nối | `List<Category>` trong `@ManyToMany` |
 
-**Mô hình tư duy:** với mỗi quan hệ, hỏi ba câu. (1) **Khoá ngoại nằm ở bảng nào?** Field tương ứng ở entity đó là owning side. (2) **Vòng đời có gắn với nhau không?** Có (dòng đơn sống chết theo đơn) thì cascade và orphanRemoval từ cha; không (sản phẩm tồn tại độc lập) thì tuyệt đối không cascade. (3) **Có cần đi theo chiều ngược lại không?** Không cần thì đừng ánh xạ chiều ngược.
+**Mô hình tư duy:** với mỗi quan hệ, hãy hỏi ba câu:
+
+1. **Khoá ngoại nằm ở bảng nào?** Field tương ứng ở entity của bảng đó là owning side.
+2. **Vòng đời của hai bên có gắn với nhau không?**
+   - Có, ví dụ dòng đơn sống chết theo đơn: đặt cascade và orphanRemoval từ phía cha.
+   - Không, ví dụ sản phẩm tồn tại độc lập: tuyệt đối không cascade.
+3. **Có cần đi theo chiều ngược lại không?** Không cần thì đừng ánh xạ chiều ngược.
 
 ## 3. Cơ chế hoạt động
 
@@ -103,7 +127,9 @@ Mục này giải thích Hibernate dựa vào đâu để sinh câu `INSERT`, `U
 
 ### 3.1 Hibernate chỉ nhìn owning side khi ghi khoá ngoại
 
-Trong quan hệ hai chiều, cùng một khoá ngoại `order_items.order_id` được biểu diễn ở **hai** chỗ trong Java: `OrderItem.order` và `Order.items`. Hai chỗ này có thể mâu thuẫn nhau (ví dụ item nằm trong list của đơn A nhưng field `order` trỏ tới đơn B). Để không phải đoán, JPA quy định: **chỉ owning side được dùng để ghi**.
+Trong quan hệ hai chiều, cùng một khoá ngoại `order_items.order_id` được biểu diễn ở **hai** chỗ trong Java: `OrderItem.order` và `Order.items`.
+
+Hai chỗ này có thể mâu thuẫn nhau. Ví dụ, item nằm trong list của đơn A, nhưng field `order` của nó lại trỏ tới đơn B. Để không phải đoán bên nào đúng, JPA quy định: **chỉ owning side được dùng để ghi**.
 
 Sơ đồ dưới đây cho thấy chuyện gì xảy ra khi code chỉ thêm item vào list (phía nghịch) mà không gán `item.order`.
 
@@ -118,17 +144,19 @@ Hibernate -> Database: INSERT order_items(order_id = NULL, ...)
 note Database: dòng đơn không thuộc đơn nào
 ```
 
-Các bước:
+Diễn giải từng bước:
 
-1. Code thêm `item` vào `order.items`. Nhờ cascade `PERSIST` trên `items`, Hibernate biết phải lưu `item`.
-2. Khi flush, Hibernate dựng câu `INSERT` cho `order_items` từ các field của **chính `OrderItem`**. Cột `order_id` lấy từ `item.order`.
-3. `item.order` là `null` nên cột `order_id` là `NULL` (hoặc lỗi nếu cột `NOT NULL`, đây là trường hợp may mắn).
+1. Code thêm `item` vào `order.items`. Nhờ cascade `PERSIST` trên `items`, Hibernate biết cần lưu `item`.
+2. Khi flush, Hibernate dựng câu `INSERT` cho bảng `order_items` từ các field của **chính `OrderItem`**. Cột `order_id` được lấy từ `item.order`.
+3. `item.order` đang là `null`, nên cột `order_id` là `NULL`. Nếu cột có ràng buộc `NOT NULL` thì bạn nhận lỗi ngay; đó là trường hợp may mắn.
 
-Ngược lại, nếu bạn chỉ gán `item.setOrder(order)` mà không thêm vào list, database vẫn đúng, nhưng trong cùng persistence context, `order.getItems()` không chứa item mới cho tới khi tải lại. Vì vậy quy tắc là **luôn cập nhật cả hai phía**, thường qua method tiện ích ở phía cha.
+**Trường hợp ngược lại** cũng có vấn đề. Nếu bạn chỉ gán `item.setOrder(order)` mà không thêm item vào list, database vẫn đúng. Nhưng trong cùng persistence context, `order.getItems()` không chứa item mới, cho tới khi tải lại từ database.
+
+Vì vậy quy tắc là **luôn cập nhật cả hai phía**, thường qua một method tiện ích đặt ở phía cha (mục 4.1).
 
 ### 3.2 Cascade lan truyền thao tác theo mũi tên
 
-**Cascade** áp dụng khi thao tác trên entity "nguồn" được lặp lại trên entity "đích" theo hướng của field có khai báo cascade.
+**Cascade** nghĩa là: thao tác thực hiện trên entity "nguồn" được lặp lại trên entity "đích". Hướng lan truyền đi theo field có khai báo cascade.
 
 | CascadeType | Khi gọi trên entity nguồn | Thì cũng làm với entity đích |
 |---|---|---|
@@ -138,14 +166,17 @@ Ngược lại, nếu bạn chỉ gán `item.setOrder(order)` mà không thêm v
 | `REFRESH`, `DETACH` | `refresh()`, `detach()` | tương ứng |
 | `ALL` | Tất cả các thao tác trên | |
 
-Hệ quả: cascade đi theo **chiều của field**. Đặt cascade trên `Order.items` nghĩa là "thao tác trên đơn thì làm luôn trên dòng đơn": đúng, vì dòng đơn thuộc về đơn. Đặt cascade `REMOVE` trên `OrderItem.product` nghĩa là "xoá dòng đơn thì xoá luôn sản phẩm": sai hoàn toàn, vì sản phẩm dùng chung cho mọi đơn. Đây là lỗi thứ hai ở mục 1.1.
+Điểm quan trọng: cascade đi theo **chiều của field**. Hai ví dụ cho thấy sự khác biệt:
+
+- **Cascade trên `Order.items`** nghĩa là "thao tác trên đơn thì làm luôn trên các dòng đơn". Điều này đúng, vì dòng đơn thuộc về đơn.
+- **Cascade `REMOVE` trên `OrderItem.product`** nghĩa là "xoá dòng đơn thì xoá luôn sản phẩm". Điều này sai hoàn toàn, vì sản phẩm được dùng chung cho mọi đơn. Đây chính là lỗi thứ hai ở mục 1.1.
 
 ### 3.3 orphanRemoval khác cascade REMOVE thế nào
 
-Hai tuỳ chọn này hay bị nhầm:
+Hai tuỳ chọn này hay bị nhầm với nhau:
 
-- **`CascadeType.REMOVE`**: khi **xoá cha** bằng `remove()`, xoá luôn các con. Bỏ con khỏi collection thì **không** xoá con.
-- **`orphanRemoval = true`**: ngoài việc xoá con khi xoá cha, còn xoá con khi nó **bị tách khỏi collection** (`items.remove(item)`) hoặc khi field `@OneToOne` được gán sang giá trị khác hay `null`.
+- **`CascadeType.REMOVE`:** khi **xoá cha** bằng `remove()`, các con bị xoá theo. Nhưng nếu chỉ bỏ một con ra khỏi collection, con đó **không** bị xoá.
+- **`orphanRemoval = true`:** làm mọi việc của `REMOVE`, và thêm một việc nữa: xoá con khi nó **bị tách khỏi collection** (`items.remove(item)`), hoặc khi field `@OneToOne` được gán sang giá trị khác hay `null`.
 
 ```text
                               cascade=REMOVE     orphanRemoval=true
@@ -154,11 +185,13 @@ Hai tuỳ chọn này hay bị nhầm:
  (*) item vẫn còn trong DB, vẫn trỏ tới đơn nếu không đổi item.order
 ```
 
-Hệ quả: với aggregate thật sự (dòng đơn không thể tồn tại nếu không có đơn), dùng cả hai: `cascade = ALL, orphanRemoval = true`. Khi đó, thao tác trên collection trong Java phản ánh đúng dữ liệu trong database.
+Hệ quả: với một aggregate thật sự, nơi dòng đơn không thể tồn tại nếu không có đơn, hãy dùng cả hai: `cascade = ALL, orphanRemoval = true`. Khi đó, mọi thao tác trên collection trong Java phản ánh đúng dữ liệu trong database.
 
 ### 3.4 Vì sao `@ManyToMany` với `List` sinh nhiều SQL thừa
 
-Bảng nối `product_categories(product_id, category_id)` không có khoá riêng cho từng dòng. Khi collection là `List` không có cột thứ tự (Hibernate gọi là **bag**), Hibernate không biết dòng nào trong bảng ứng với phần tử nào đã bị bỏ, nên chọn cách an toàn: xoá hết liên kết của sản phẩm đó rồi chèn lại toàn bộ phần tử còn lại.
+Bảng nối `product_categories(product_id, category_id)` không có khoá riêng cho từng dòng.
+
+Khi collection là một `List` không có cột thứ tự (Hibernate gọi loại này là **bag**), Hibernate không xác định được dòng nào trong bảng ứng với phần tử vừa bị bỏ. Nó chọn cách an toàn: xoá hết liên kết của sản phẩm đó, rồi chèn lại toàn bộ các phần tử còn lại.
 
 ```text
 product.getCategories().remove(sale)   // List, 10 danh mục
@@ -169,7 +202,12 @@ Với Set<Category>:
   -> DELETE FROM product_categories WHERE product_id = 42 AND category_id = 7
 ```
 
-Hệ quả: dùng `Set` cho `@ManyToMany`, kèm `equals`/`hashCode` ổn định (xem [Spring Data JPA cơ bản](spring-data-jpa-basics), mục bẫy `equals`/`hashCode`). Khi bảng nối cần thêm cột (thứ tự hiển thị, ngày gắn), chuyển sang một entity trung gian với hai `@ManyToOne`.
+Với `Set`, mỗi phần tử là duy nhất, nên Hibernate xoá đúng một dòng.
+
+Hai quy tắc rút ra:
+
+- Dùng `Set` cho `@ManyToMany`, kèm `equals`/`hashCode` ổn định (xem bài [Spring Data JPA cơ bản](spring-data-jpa-basics), mục bẫy `equals`/`hashCode`).
+- Khi bảng nối cần thêm cột (thứ tự hiển thị, ngày gắn), chuyển sang một entity trung gian với hai `@ManyToOne` (mục 4.4).
 
 ### 3.5 Giá trị mặc định của fetch type
 
@@ -180,7 +218,9 @@ Hệ quả: dùng `Set` cho `@ManyToMany`, kèm `equals`/`hashCode` ổn định
 | `@OneToMany` | `LAZY` | Giữ nguyên |
 | `@ManyToMany` | `LAZY` | Giữ nguyên |
 
-Mặc định `EAGER` của `@ManyToOne` là nguồn gốc của nhiều câu truy vấn ngầm. Chi tiết về N+1 và cách tải dữ liệu hiệu quả nằm ở [Hiệu năng Spring Data JPA](spring-data-jpa-performance); bài này chỉ nhấn mạnh: khai báo `fetch = FetchType.LAZY` cho mọi `@ManyToOne` như một thói quen.
+Mặc định `EAGER` của `@ManyToOne` là nguồn gốc của nhiều câu truy vấn ngầm. Chi tiết về lỗi N+1 và cách tải dữ liệu hiệu quả nằm ở bài [Hiệu năng Spring Data JPA](spring-data-jpa-performance).
+
+Bài này chỉ nhấn mạnh một thói quen: luôn khai báo `fetch = FetchType.LAZY` cho mọi `@ManyToOne`.
 
 ## 4. Sử dụng trong thực tế
 
@@ -188,7 +228,13 @@ Mục này ánh xạ các entity của ShopNow theo từng loại quan hệ, m�
 
 ### 4.1 Aggregate đơn hàng: `@OneToMany` và `@ManyToOne` hai chiều
 
-Đoạn code dưới đây ánh xạ `Order` và `OrderItem`. Để ý ba điểm: `mappedBy` ở phía cha, `@JoinColumn` ở phía con, và hai method `addItem`/`removeItem` giữ hai phía đồng bộ.
+Đoạn code dưới đây ánh xạ `Order` và `OrderItem`. Để ý ba điểm:
+
+- `mappedBy` ở phía cha;
+- `@JoinColumn` ở phía con;
+- hai method `addItem`/`removeItem` giữ hai phía luôn đồng bộ.
+
+Phía cha trước:
 
 ```java
 @Entity
@@ -214,9 +260,9 @@ public class Order {
 }
 ```
 
-`getItems()` trả về danh sách chỉ đọc để không ai thêm item mà quên gán `order`. Mọi thay đổi phải đi qua `addItem`/`removeItem`, đúng tinh thần aggregate: cha kiểm soát các con.
+`getItems()` trả về một danh sách chỉ đọc, để không ai thêm item từ bên ngoài mà quên gán `order`. Mọi thay đổi phải đi qua `addItem`/`removeItem`. Đây đúng là tinh thần của aggregate: cha kiểm soát các con.
 
-Phía con giữ khoá ngoại. Để ý `fetch = LAZY` và việc constructor nhận luôn `Order` để `order` không bao giờ là `null`.
+Phía con giữ khoá ngoại. Để ý hai điểm: `fetch = LAZY`, và constructor nhận luôn `Order`, nên field `order` không bao giờ là `null`.
 
 ```java
 @Entity
@@ -243,11 +289,14 @@ public class OrderItem {
 }
 ```
 
-Kết quả: `order.addItem(product, 2)` rồi commit sinh đúng một `INSERT INTO order_items (order_id, product_id, quantity, ...)` với `order_id` đúng. Quan hệ tới `Product` không có cascade, nên không có thao tác nào trên dòng đơn chạm tới sản phẩm.
+Kết quả:
+
+- `order.addItem(product, 2)` rồi commit sinh đúng một câu `INSERT INTO order_items (order_id, product_id, quantity, ...)`, với `order_id` có giá trị đúng.
+- Quan hệ tới `Product` không có cascade, nên không thao tác nào trên dòng đơn có thể chạm tới sản phẩm.
 
 ### 4.2 Tham chiếu sản phẩm mà không cần tải nó
 
-Khi tạo đơn từ request chỉ có `productId`, bạn không cần tải toàn bộ sản phẩm chỉ để gán quan hệ. `getReferenceById` trả về một proxy chỉ có id, đủ để Hibernate ghi khoá ngoại.
+Khi tạo đơn từ một request chỉ chứa `productId`, bạn không cần tải cả sản phẩm chỉ để gán quan hệ. `getReferenceById` trả về một proxy chỉ chứa id, và chừng đó đủ để Hibernate ghi khoá ngoại.
 
 ```java
 @Transactional
@@ -261,11 +310,14 @@ public Long placeOrder(PlaceOrderRequest req) {
 }
 ```
 
-Lưu ý: nếu `productId` không tồn tại, lỗi chỉ xuất hiện khi flush (vi phạm khoá ngoại) hoặc khi truy cập field của proxy (`EntityNotFoundException`). Khi cần kiểm tra giá hay tồn kho của sản phẩm, bạn vẫn phải tải nó thật.
+Hai lưu ý khi dùng cách này:
+
+- Nếu `productId` không tồn tại, lỗi không xuất hiện ngay. Nó chỉ lộ ra khi flush (vi phạm khoá ngoại), hoặc khi truy cập field của proxy (`EntityNotFoundException`).
+- Khi cần kiểm tra giá hay tồn kho của sản phẩm, bạn vẫn phải tải sản phẩm thật.
 
 ### 4.3 `@ManyToMany` với `Set` cho sản phẩm và danh mục
 
-Đoạn code dưới đây ánh xạ quan hệ nhiều nhiều, phía `Product` là owning side (có `@JoinTable`). Để ý collection là `Set` và **không** có cascade `REMOVE`.
+Đoạn code dưới đây ánh xạ quan hệ nhiều nhiều. Phía `Product` là owning side, vì nó khai báo `@JoinTable`. Để ý collection là `Set`, và **không** có cascade `REMOVE`.
 
 ```java
 @Entity
@@ -294,11 +346,13 @@ public class Category {
 }
 ```
 
-`removeCategory` giờ chỉ sinh một câu `DELETE` cho đúng một dòng trong bảng nối. Nếu danh mục có hàng chục nghìn sản phẩm, cân nhắc **bỏ** `Category.products` (chỉ để một chiều) vì thêm một phần tử vào `Set` có thể buộc Hibernate tải toàn bộ collection lên để kiểm tra trùng.
+Giờ `removeCategory` chỉ sinh một câu `DELETE` cho đúng một dòng trong bảng nối.
+
+Một cân nhắc thêm: nếu một danh mục có hàng chục nghìn sản phẩm, hãy **bỏ** `Category.products` và chỉ giữ quan hệ một chiều. Lý do: thêm một phần tử vào `Set` có thể buộc Hibernate tải toàn bộ collection lên để kiểm tra trùng.
 
 ### 4.4 Bảng nối có thêm cột: chuyển sang entity trung gian
 
-ShopNow muốn lưu thứ tự hiển thị của sản phẩm trong từng danh mục. `@ManyToMany` không thêm được cột, nên tạo entity `ProductCategory` với khoá ghép.
+ShopNow muốn lưu thứ tự hiển thị của sản phẩm trong từng danh mục. `@ManyToMany` không cho thêm cột vào bảng nối, nên cần một entity riêng, `ProductCategory`, với khoá ghép từ hai id.
 
 ```java
 @Entity
@@ -320,11 +374,17 @@ public class ProductCategory {
 public record ProductCategoryId(Long productId, Long categoryId) implements Serializable {}
 ```
 
-`@MapsId` báo rằng khoá ghép lấy giá trị từ hai quan hệ, không cần cột riêng. Khi đó `Product` có `@OneToMany(mappedBy = "product", cascade = ALL, orphanRemoval = true) Set<ProductCategory>`, và mọi thay đổi trên liên kết trở thành thao tác trên một entity bình thường. Record dùng được cho `@EmbeddedId` từ Hibernate 6.2.
+Cách hoạt động:
+
+- `@MapsId` báo rằng các phần của khoá ghép lấy giá trị từ hai quan hệ, không cần cột riêng.
+- Phía `Product` khai báo `@OneToMany(mappedBy = "product", cascade = ALL, orphanRemoval = true) Set<ProductCategory>`.
+- Từ đây, mọi thay đổi trên liên kết trở thành thao tác trên một entity bình thường.
+
+Lưu ý phiên bản: dùng record cho `@EmbeddedId` được hỗ trợ từ Hibernate 6.2.
 
 ### 4.5 `@OneToOne` dùng chung khoá chính
 
-Thông tin thanh toán chi tiết (`PaymentDetail`) chỉ cần khi xem một đơn, nên tách bảng riêng. Cách hiệu quả nhất là để `PaymentDetail` dùng chung khoá chính với `Order` bằng `@MapsId`.
+Thông tin thanh toán chi tiết (`PaymentDetail`) chỉ cần khi xem một đơn, nên được tách ra bảng riêng. Cách hiệu quả nhất là để `PaymentDetail` dùng chung khoá chính với `Order`, bằng `@MapsId`.
 
 ```java
 @Entity
@@ -341,11 +401,17 @@ public class PaymentDetail {
 }
 ```
 
-Tránh ánh xạ chiều ngược `Order.paymentDetail` với `mappedBy`: ở phía nghịch của `@OneToOne`, Hibernate không biết có bản ghi hay không nếu không truy vấn (vì phải quyết định trả `null` hay proxy), nên mỗi lần tải `Order` sẽ kèm thêm một câu truy vấn dù khai báo `LAZY` (trừ khi bật bytecode enhancement). Khi cần chi tiết thanh toán, gọi `paymentDetailRepository.findById(orderId)`: vì dùng chung khoá, không cần cột khoá ngoại nào khác.
+**Tránh ánh xạ chiều ngược** `Order.paymentDetail` với `mappedBy`. Lý do như sau.
+
+Ở phía nghịch của `@OneToOne`, khi tải `Order`, Hibernate phải quyết định field `paymentDetail` là `null` hay là một proxy. Muốn biết, nó phải truy vấn xem có bản ghi không. Vì vậy mỗi lần tải `Order` sẽ kèm thêm một câu truy vấn, dù bạn đã khai báo `LAZY` (trừ khi bật bytecode enhancement).
+
+Thay vào đó, khi cần chi tiết thanh toán, gọi `paymentDetailRepository.findById(orderId)`. Vì hai bảng dùng chung khoá chính, không cần thêm cột khoá ngoại nào.
 
 ### 4.6 Xoá đơn hàng có nhiều dòng một cách hiệu quả
 
-`orderRepository.delete(order)` với `cascade = ALL` tải mọi item lên rồi xoá **từng dòng một**. Với vài chục dòng thì ổn; với job dọn hàng triệu đơn cũ thì quá chậm. Đoạn code dưới đây xoá theo lô bằng truy vấn trực tiếp.
+`orderRepository.delete(order)` với `cascade = ALL` tải mọi item lên, rồi xoá **từng dòng một**. Với vài chục dòng thì ổn. Với job dọn hàng triệu đơn cũ thì quá chậm.
+
+Đoạn code dưới đây xoá theo lô bằng truy vấn trực tiếp:
 
 ```java
 public interface OrderItemRepository extends JpaRepository<OrderItem, Long> {
@@ -361,50 +427,62 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
 }
 ```
 
-Gọi `deleteByOrderIds` trước, `deleteByIds` sau, trong cùng transaction, theo lô 1.000 id. Truy vấn trực tiếp bỏ qua cascade và persistence context, nên `clearAutomatically` dọn persistence context để không còn entity cũ. Một lựa chọn khác là khai báo `ON DELETE CASCADE` ở khoá ngoại trong database; khi đó hãy ghi rõ trong code để người đọc biết việc xoá con do database làm.
+Cách dùng:
+
+- Gọi `deleteByOrderIds` trước, `deleteByIds` sau, trong cùng một transaction, mỗi lần một lô khoảng 1.000 id. Thứ tự này đảm bảo không vi phạm khoá ngoại.
+- Truy vấn trực tiếp bỏ qua cascade và persistence context. `clearAutomatically` dọn persistence context sau đó, để không còn entity cũ nào nằm lại.
+
+Một lựa chọn khác là khai báo `ON DELETE CASCADE` cho khoá ngoại ngay trong database. Khi đó, hãy ghi chú rõ trong code để người đọc biết việc xoá con do database làm.
 
 ## 5. Bẫy thường gặp và sự cố
 
-Các bẫy dưới đây làm mất dữ liệu hoặc sinh ra lượng SQL lớn bất ngờ; chúng đều đến từ việc hiểu sai owning side và cascade.
+Các bẫy dưới đây hoặc làm mất dữ liệu, hoặc sinh ra lượng SQL lớn bất ngờ. Chúng đều bắt nguồn từ việc hiểu sai owning side và cascade.
 
 ### 5.1 Chỉ cập nhật phía nghịch
 
 - **Triệu chứng:** dòng mới có khoá ngoại `NULL`, hoặc lỗi `null value in column "order_id" violates not-null constraint`.
-- **Nguyên nhân:** chỉ gọi `order.getItems().add(item)`, không gán `item.setOrder(order)`. Hibernate chỉ đọc owning side.
-- **Cách phát hiện:** bật log SQL trong test (`spring.jpa.show-sql` hoặc nhóm log `sql`), xem giá trị cột khoá ngoại trong câu `INSERT`; test repository với database thật.
-- **Cách sửa:** gom thay đổi vào method tiện ích (`addItem`) cập nhật cả hai phía; trả collection chỉ đọc ra ngoài.
+- **Nguyên nhân:** code chỉ gọi `order.getItems().add(item)`, không gán `item.setOrder(order)`. Hibernate chỉ đọc owning side để ghi khoá ngoại.
+- **Cách phát hiện:** bật log SQL trong test (`spring.jpa.show-sql` hoặc nhóm log `sql`) và xem giá trị cột khoá ngoại trong câu `INSERT`; viết test repository chạy trên database thật.
+- **Cách sửa:** gom mọi thay đổi vào method tiện ích (`addItem`) cập nhật cả hai phía; chỉ trả collection dạng chỉ đọc ra ngoài.
 
 ### 5.2 Cascade sang entity dùng chung
 
-- **Triệu chứng:** xoá dòng đơn làm mất sản phẩm, hoặc lỗi `violates foreign key constraint` khi xoá; sửa đơn hàng vô tình ghi đè dữ liệu khách hàng (cascade `MERGE`).
-- **Nguyên nhân:** `cascade = ALL` hoặc `REMOVE`/`MERGE` trên `@ManyToOne` hay `@ManyToMany` trỏ tới entity có vòng đời độc lập.
-- **Cách phát hiện:** tìm `cascade` trên mọi `@ManyToOne` và `@ManyToMany` khi review; với mỗi chỗ hỏi "xoá entity này có được phép xoá entity kia không?".
-- **Cách sửa:** chỉ đặt cascade từ cha xuống con trong cùng aggregate. Quan hệ tới dữ liệu dùng chung không có cascade.
+- **Triệu chứng:** có ba dạng:
+  - xoá dòng đơn làm mất luôn sản phẩm;
+  - lỗi `violates foreign key constraint` khi xoá;
+  - sửa đơn hàng vô tình ghi đè dữ liệu khách hàng (do cascade `MERGE`).
+- **Nguyên nhân:** đặt `cascade = ALL`, hoặc `REMOVE`/`MERGE`, trên `@ManyToOne` hay `@ManyToMany` trỏ tới một entity có vòng đời độc lập.
+- **Cách phát hiện:** khi review, tìm `cascade` trên mọi `@ManyToOne` và `@ManyToMany`. Với mỗi chỗ, hỏi: "xoá entity này có được phép xoá luôn entity kia không?".
+- **Cách sửa:** chỉ đặt cascade từ cha xuống con trong cùng một aggregate. Quan hệ tới dữ liệu dùng chung không bao giờ có cascade.
 
 :::pitfall `CascadeType.ALL` không phải "cho tiện"
-Cascade nói rằng hai entity có chung vòng đời. Đặt nó lên `@ManyToOne` tới sản phẩm, khách hàng hay danh mục là tuyên bố "xoá đơn thì xoá luôn sản phẩm". Hibernate sẽ làm đúng như vậy.
+Cascade là lời tuyên bố rằng hai entity có chung vòng đời. Đặt nó lên `@ManyToOne` tới sản phẩm, khách hàng hay danh mục nghĩa là tuyên bố "xoá đơn thì xoá luôn sản phẩm".
+
+Và Hibernate sẽ làm đúng như vậy.
 :::
 
 ### 5.3 Gán collection mới khi có orphanRemoval
 
 - **Triệu chứng:** lỗi `A collection with cascade="all-delete-orphan" was no longer referenced by the owning entity instance`.
-- **Nguyên nhân:** code gọi `order.setItems(newList)` thay thế cả object collection. Hibernate đang theo dõi collection cũ để tìm con mồ côi, giờ mất dấu nó.
-- **Cách phát hiện:** lỗi xuất hiện khi flush, stack trace chỉ tới chỗ gán lại collection.
-- **Cách sửa:** không có setter cho collection; sửa nội dung bằng `items.clear()` rồi `items.addAll(...)`, hoặc tốt hơn là thêm, bớt từng phần tử qua method của cha.
+- **Nguyên nhân:** code gọi `order.setItems(newList)`, thay thế cả object collection. Hibernate đang theo dõi collection cũ để phát hiện con mồ côi, và giờ mất dấu nó.
+- **Cách phát hiện:** lỗi xuất hiện khi flush; stack trace chỉ tới chỗ gán lại collection.
+- **Cách sửa:** không viết setter cho collection. Muốn thay nội dung, dùng `items.clear()` rồi `items.addAll(...)`. Tốt hơn nữa là thêm, bớt từng phần tử qua method của cha.
 
 ### 5.4 JSON lặp vô hạn và `toString()` tràn stack
 
-- **Triệu chứng:** API trả `StackOverflowError` hoặc JSON lồng nhau hàng nghìn cấp; log treo khi in entity.
-- **Nguyên nhân:** trả entity hai chiều trực tiếp ra JSON (`Order` → `items` → `order` → ...), hoặc dùng Lombok `@Data`/`@ToString` sinh `toString()` duyệt cả hai chiều.
+- **Triệu chứng:** API trả `StackOverflowError`, hoặc JSON lồng nhau hàng nghìn cấp; log bị treo khi in entity.
+- **Nguyên nhân:** có hai nguồn:
+  - trả entity hai chiều trực tiếp ra JSON, khiến Jackson đi vòng `Order` → `items` → `order` → ... mãi không dừng;
+  - dùng Lombok `@Data`/`@ToString`, sinh ra `toString()` duyệt cả hai chiều.
 - **Cách phát hiện:** lỗi xuất hiện ngay khi gọi API hoặc khi log entity.
 - **Cách sửa:** trả DTO thay vì entity; không dùng `@Data` trên entity, tự viết `toString()` chỉ gồm field đơn giản.
 
 ### 5.5 Collection quá lớn bị tải toàn bộ
 
 - **Triệu chứng:** thêm một đơn mới cho khách VIP mất vài giây, bộ nhớ tăng vọt.
-- **Nguyên nhân:** ánh xạ `Customer.orders` hai chiều; `customer.getOrders().add(order)` khiến Hibernate tải toàn bộ 200.000 đơn của khách lên.
-- **Cách phát hiện:** log SQL thấy câu `SELECT ... FROM orders WHERE customer_id = ?` không giới hạn ngay trước câu `INSERT`.
-- **Cách sửa:** bỏ chiều `@OneToMany` khi phía "nhiều" không có giới hạn; chỉ giữ `Order.customer` (hoặc `customerId`) và truy vấn có phân trang khi cần danh sách đơn.
+- **Nguyên nhân:** `Customer.orders` được ánh xạ hai chiều. Lời gọi `customer.getOrders().add(order)` khiến Hibernate tải toàn bộ 200.000 đơn của khách lên bộ nhớ.
+- **Cách phát hiện:** log SQL có câu `SELECT ... FROM orders WHERE customer_id = ?` không có giới hạn, ngay trước câu `INSERT`.
+- **Cách sửa:** bỏ chiều `@OneToMany` khi phía "nhiều" không có giới hạn. Chỉ giữ `Order.customer` (hoặc `customerId`), và truy vấn có phân trang khi cần danh sách đơn.
 
 ## 6. Trade-off, so sánh và khi nào không dùng
 
@@ -433,20 +511,32 @@ Có cần đi chiều ngược?
 Bảng nối cần thêm cột? -> entity trung gian thay vì @ManyToMany
 ```
 
-Ánh xạ quan hệ là công cụ cho **ghi dữ liệu trong một aggregate**. Với màn hình đọc dữ liệu phức tạp (danh sách đơn kèm tên khách, tổng tiền), truy vấn thẳng ra DTO thường đơn giản và nhanh hơn duyệt đồ thị entity; xem [Truy vấn với Spring Data JPA](spring-data-jpa-queries).
+Cuối cùng, hãy nhớ: ánh xạ quan hệ là công cụ cho việc **ghi dữ liệu trong một aggregate**.
+
+Với màn hình đọc dữ liệu phức tạp, như danh sách đơn kèm tên khách và tổng tiền, truy vấn thẳng ra DTO thường đơn giản và nhanh hơn việc duyệt đồ thị entity. Xem bài [Truy vấn với Spring Data JPA](spring-data-jpa-queries).
 
 ## 7. Góc phỏng vấn
 
 Câu hỏi về quan hệ entity kiểm tra bạn có thật sự hiểu JPA hay chỉ chép annotation từ ví dụ.
 
 :::interview "Owning side là gì? Vì sao thêm item vào `order.getItems()` rồi lưu mà `order_id` vẫn NULL?"
-**Câu trả lời tốt:** Trong quan hệ hai chiều, cùng một khoá ngoại được biểu diễn ở hai field. JPA chỉ đọc **owning side**, tức field có `@JoinColumn` (ở `@OneToMany`/`@ManyToOne` thì luôn là phía `@ManyToOne`), để ghi khoá ngoại. Phía có `mappedBy` chỉ để đọc. Thêm vào list mà không gán `item.order` thì cascade vẫn lưu item nhưng `order_id` lấy từ `item.order` đang `null`. Cách sửa: method `addItem` ở phía cha cập nhật cả hai phía, và không cho bên ngoài sửa collection trực tiếp.
+**Câu trả lời tốt:**
+
+- Trong quan hệ hai chiều, cùng một khoá ngoại được biểu diễn ở hai field.
+- Để ghi khoá ngoại, JPA chỉ đọc **owning side**, tức field có `@JoinColumn`. Với cặp `@OneToMany`/`@ManyToOne`, owning side luôn là phía `@ManyToOne`. Phía có `mappedBy` chỉ để đọc.
+- Thêm item vào list mà không gán `item.order`: cascade vẫn lưu item, nhưng `order_id` lấy từ `item.order`, mà field này đang `null`.
+- Cách sửa: method `addItem` ở phía cha cập nhật cả hai phía, và không cho bên ngoài sửa collection trực tiếp.
 
 **Câu trả lời bị trừ điểm:** "Phải gọi `save()` cho từng item", hoặc "đổi sang EAGER".
 :::
 
 :::interview "`cascade = REMOVE` khác `orphanRemoval = true` thế nào? Khi nào không được dùng cascade?"
-**Câu trả lời tốt:** Cascade REMOVE xoá con khi xoá cha. orphanRemoval làm điều đó và còn xoá con khi nó bị bỏ khỏi collection hoặc bị thay trong `@OneToOne`. Dùng cả hai cho con thuộc hẳn về cha (dòng đơn). Không bao giờ cascade từ con sang dữ liệu dùng chung (`@ManyToOne` tới sản phẩm, `@ManyToMany` tới danh mục), vì xoá một dòng đơn sẽ xoá sản phẩm hoặc gặp lỗi khoá ngoại.
+**Câu trả lời tốt:**
+
+- **Cascade `REMOVE`** xoá con khi xoá cha.
+- **`orphanRemoval`** làm điều đó, và còn xoá con khi nó bị bỏ khỏi collection, hoặc bị thay thế trong `@OneToOne`.
+- **Dùng cả hai** cho con thuộc hẳn về cha, như dòng đơn.
+- **Không bao giờ cascade** từ con sang dữ liệu dùng chung (`@ManyToOne` tới sản phẩm, `@ManyToMany` tới danh mục). Nếu làm vậy, xoá một dòng đơn sẽ xoá luôn sản phẩm, hoặc gặp lỗi khoá ngoại.
 
 **Câu trả lời bị trừ điểm:** "Hai cái như nhau", hoặc "luôn để `CascadeType.ALL` cho chắc".
 :::

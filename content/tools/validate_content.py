@@ -55,6 +55,9 @@ QUIZ_TOPIC_LEVEL_QUOTA = {
     "spring": QUIZ_LEVEL_QUOTA_200,
     "design-pattern": QUIZ_LEVEL_QUOTA_200,
     "solid-clean": QUIZ_LEVEL_QUOTA_200,
+    "system-design": QUIZ_LEVEL_QUOTA_200,
+    "security": QUIZ_LEVEL_QUOTA_200,
+    "kafka": QUIZ_LEVEL_QUOTA_200,
 }
 QUIZ_TYPES = {"single", "multiple"}
 

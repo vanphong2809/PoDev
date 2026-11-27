@@ -6,40 +6,49 @@ summary: "Các cách viết truy vấn trong Spring Data JPA và khi nào dùng 
 topic: spring
 subtopic: "Data JPA"
 level: intermediate
-readTimeMin: 22
+readTimeMin: 25
 tags: [spring-data-jpa, jpql, derived-query, specification, native-query, dynamic-query]
-updatedAt: 2026-11-22
+updatedAt: 2026-11-27
 relatedQuestions: [q-spring-37, q-spring-38]
 relatedArticles: [spring-data-jpa-basics, spring-data-jpa-relationships, spring-data-jpa-performance, database-index-basics, spring-multi-tenancy]
 ---
 
-Màn hình quản trị đơn hàng có tám ô lọc, ô nào cũng có thể để trống: trạng thái, khoảng ngày, khách hàng, tổng tiền, mã giảm giá. Viết một method repository cho mỗi tổ hợp là không thể; nối chuỗi SQL bằng tay thì mở cửa cho SQL injection. Bài này đi qua mọi cách viết truy vấn mà Spring Data JPA cung cấp, từ method tên dài tới Specification, để bạn chọn đúng công cụ cho từng việc.
+Màn hình quản trị đơn hàng có tám ô lọc, ô nào cũng có thể để trống: trạng thái, khoảng ngày, khách hàng, tổng tiền, mã giảm giá... Viết một method repository cho mỗi tổ hợp bộ lọc là không thể. Còn nối chuỗi SQL bằng tay thì mở cửa cho SQL injection.
+
+Bài này đi qua mọi cách viết truy vấn mà Spring Data JPA cung cấp, từ method có tên dài tới Specification, để bạn chọn đúng công cụ cho từng việc.
 
 ## 1. Tổng quan: truy vấn trong Spring Data JPA là gì và tại sao cần chọn đúng cách
 
-Mục này trả lời: Spring Data JPA cho bạn những cách nào để lấy dữ liệu, mỗi cách giải quyết bài toán gì, và khi nào nên bỏ JPA để viết SQL.
+Mục này trả lời ba câu hỏi: Spring Data JPA cho bạn những cách nào để lấy dữ liệu, mỗi cách giải quyết bài toán gì, và khi nào nên bỏ JPA để viết SQL.
 
 ### 1.1 Vấn đề cần giải quyết
 
 Back-office của **ShopNow** có ba nhu cầu truy vấn khác nhau:
 
-- Các truy vấn đơn giản, cố định: "lấy đơn theo mã", "10 đơn mới nhất của khách".
-- Truy vấn cố định nhưng phức tạp: "doanh thu theo ngày của 30 ngày gần nhất", cần `GROUP BY` và hàm của PostgreSQL.
-- Màn hình tìm kiếm đơn với 8 bộ lọc tuỳ chọn, có phân trang và sắp xếp theo cột người dùng chọn.
+- **Truy vấn đơn giản, cố định:** "lấy đơn theo mã", "10 đơn mới nhất của khách".
+- **Truy vấn cố định nhưng phức tạp:** "doanh thu theo ngày của 30 ngày gần nhất", cần `GROUP BY` và hàm riêng của PostgreSQL.
+- **Truy vấn động:** màn hình tìm kiếm đơn với 8 bộ lọc tuỳ chọn, có phân trang, và sắp xếp theo cột người dùng chọn.
 
-Đội ban đầu viết mọi thứ bằng tên method, tới lúc có method `findByStatusAndCreatedAtBetweenAndCustomerEmailContainingIgnoreCaseAndTotalGreaterThanEqualOrderByCreatedAtDesc` thì không ai đọc nổi. Với màn hình tìm kiếm, một lập trình viên nối chuỗi `"... where email like '%" + keyword + "%'"`, và một bài kiểm thử bảo mật đã rút được toàn bộ bảng khách hàng qua ô tìm kiếm đó.
+Ban đầu đội viết mọi thứ bằng tên method. Tới lúc xuất hiện method `findByStatusAndCreatedAtBetweenAndCustomerEmailContainingIgnoreCaseAndTotalGreaterThanEqualOrderByCreatedAtDesc` thì không ai đọc nổi nữa.
+
+Với màn hình tìm kiếm, một lập trình viên nối chuỗi kiểu `"... where email like '%" + keyword + "%'"`. Trong một đợt kiểm thử bảo mật, người kiểm thử đã rút được toàn bộ bảng khách hàng qua chính ô tìm kiếm đó.
 
 ### 1.2 Truy vấn trong Spring Data JPA là gì
 
-**Spring Data JPA** cho phép bạn khai báo repository dưới dạng interface; Spring tự sinh phần cài đặt lúc khởi động. Với truy vấn, có năm cách chính:
+**Spring Data JPA** cho phép bạn khai báo repository dưới dạng interface; Spring tự sinh phần cài đặt lúc khởi động. Riêng phần truy vấn, có năm cách chính:
 
-- **Derived query**: Spring đọc **tên method** (`findByStatus`) và tự tạo truy vấn.
-- **`@Query` với JPQL**: bạn viết truy vấn bằng **JPQL**, ngôn ngữ giống SQL nhưng thao tác trên entity và field Java thay vì bảng và cột.
-- **`@Query` với native SQL**: viết SQL thật của database, dùng được mọi tính năng riêng (hàm cửa sổ, JSON của PostgreSQL).
-- **Specification**: dựng điều kiện `WHERE` bằng code Java, ghép được từng mảnh, phù hợp bộ lọc động.
-- **Query by Example** và **Querydsl**: hai lựa chọn khác cho truy vấn động (Querydsl cần thêm thư viện và sinh code).
+- **Derived query:** Spring đọc **tên method** (như `findByStatus`) và tự tạo truy vấn.
+- **`@Query` với JPQL:** bạn tự viết truy vấn bằng **JPQL**. JPQL là ngôn ngữ giống SQL, nhưng thao tác trên entity và field Java thay vì bảng và cột.
+- **`@Query` với native SQL:** bạn viết SQL thật của database, nên dùng được mọi tính năng riêng như hàm cửa sổ hay JSON của PostgreSQL.
+- **Specification:** dựng điều kiện `WHERE` bằng code Java, ghép được từng mảnh. Rất hợp cho bộ lọc động.
+- **Query by Example** và **Querydsl:** hai lựa chọn khác cho truy vấn động. Querydsl cần thêm thư viện và một bước sinh code.
 
-Hình dung như gọi món ở nhà hàng. Derived query là thực đơn có sẵn: gọi tên món là xong, nhưng chỉ có những món trong thực đơn. JPQL là dặn đầu bếp công thức theo cách nói chung của nghề. Native SQL là vào bếp tự nấu: làm được mọi thứ, nhưng đổi bếp (đổi database) thì phải học lại. Specification là quầy tự chọn: khách thích gì lấy nấy, ghép tuỳ ý.
+**Một hình ảnh để dễ nhớ:** hãy nghĩ tới việc gọi món ở nhà hàng.
+
+- **Derived query** là thực đơn có sẵn: gọi tên món là xong, nhưng chỉ có những món trong thực đơn.
+- **JPQL** là dặn đầu bếp công thức, bằng ngôn ngữ chung của nghề nấu ăn.
+- **Native SQL** là tự vào bếp nấu: làm được mọi thứ, nhưng đổi sang bếp khác (đổi database) thì phải học lại.
+- **Specification** là quầy tự chọn: khách thích gì lấy nấy, ghép tuỳ ý.
 
 ```text
    Repository interface
@@ -53,11 +62,11 @@ Hình dung như gọi món ở nhà hàng. Derived query là thực đơn có s�
 
 ### 1.3 Dùng để làm gì
 
-- **Tra cứu theo khoá nghiệp vụ**: tìm đơn theo mã đơn, khách theo email (derived query).
-- **Truy vấn có join và điều kiện cố định**: đơn chưa thanh toán quá 24 giờ kèm thông tin khách (`@Query` JPQL).
-- **Báo cáo, thống kê**: doanh thu theo ngày, top sản phẩm bán chạy (JPQL với DTO hoặc native SQL).
-- **Tìm kiếm nhiều bộ lọc tuỳ chọn**: màn hình quản trị, trang lọc sản phẩm (Specification hoặc Querydsl).
-- **Truy vấn dùng tính năng riêng của database**: tìm trong cột JSONB, full-text search của PostgreSQL (native SQL).
+- **Tra cứu theo khoá nghiệp vụ**, như tìm đơn theo mã, khách theo email: dùng derived query.
+- **Truy vấn có join và điều kiện cố định**, như đơn chưa thanh toán quá 24 giờ kèm thông tin khách: dùng `@Query` JPQL.
+- **Báo cáo, thống kê**, như doanh thu theo ngày, top sản phẩm bán chạy: dùng JPQL trả DTO, hoặc native SQL.
+- **Tìm kiếm với nhiều bộ lọc tuỳ chọn**, như màn hình quản trị, trang lọc sản phẩm: dùng Specification hoặc Querydsl.
+- **Truy vấn dùng tính năng riêng của database**, như tìm trong cột JSONB, full-text search của PostgreSQL: dùng native SQL.
 
 ### 1.4 Vì sao chọn cách nào (và khi nào không)
 
@@ -71,8 +80,8 @@ Hình dung như gọi món ở nhà hàng. Derived query là thực đơn có s�
 
 **Khi nào không nên dùng JPA để truy vấn:**
 
-- Báo cáo nặng quét hàng triệu dòng, nhiều bảng: dùng `JdbcClient` (Spring 6.1+) hoặc jOOQ, hoặc chuyển sang kho dữ liệu phân tích; tải entity vào persistence context chỉ tốn bộ nhớ.
-- Tìm kiếm toàn văn có xếp hạng độ liên quan trên dữ liệu lớn: dùng công cụ chuyên dụng như Elasticsearch.
+- **Báo cáo nặng**, quét hàng triệu dòng trên nhiều bảng. Tải entity vào persistence context lúc này chỉ tốn bộ nhớ. Hãy dùng `JdbcClient` (Spring 6.1+) hoặc jOOQ, hoặc chuyển sang một kho dữ liệu phân tích.
+- **Tìm kiếm toàn văn có xếp hạng độ liên quan** trên dữ liệu lớn: dùng công cụ chuyên dụng như Elasticsearch.
 
 ### 1.5 Bài viết này đi qua những gì
 
@@ -102,7 +111,18 @@ Bảng dưới gom các thuật ngữ dùng trong bài.
 | **Projection** | Chỉ lấy một số cột vào interface hoặc record thay vì cả entity | `record OrderRow(Long id, String code)` |
 | **`@Modifying`** | Đánh dấu `@Query` là câu `UPDATE`/`DELETE` | Huỷ hàng loạt đơn quá hạn |
 
-**Mô hình tư duy:** mọi cách đều kết thúc bằng một câu SQL có tham số được bind. Câu hỏi khi chọn cách là: **truy vấn cố định hay động**, **cần tính năng riêng của database không**, **trả về entity để sửa hay DTO để hiển thị**. Cố định và đơn giản → derived; cố định và phức tạp → `@Query`; động → Specification; cần SQL riêng → native.
+**Mô hình tư duy:** dù viết bằng cách nào, kết quả cuối cùng vẫn là một câu SQL có tham số được bind. Khi chọn cách viết, hãy trả lời ba câu hỏi:
+
+1. Truy vấn **cố định** hay **động**?
+2. Có cần **tính năng riêng** của database không?
+3. Trả về **entity để sửa**, hay **DTO để hiển thị**?
+
+Từ đó suy ra lựa chọn:
+
+- cố định và đơn giản: derived query;
+- cố định và phức tạp: `@Query`;
+- động: Specification;
+- cần SQL riêng của database: native query.
 
 ## 3. Cơ chế hoạt động
 
@@ -110,16 +130,19 @@ Mục này giải thích điều gì xảy ra phía sau một method repository,
 
 ### 3.1 Spring sinh cài đặt repository lúc khởi động
 
-1. Spring quét các interface kế thừa `Repository` (thường là `JpaRepository`) và tạo một **proxy** cho mỗi interface.
-2. Với từng method, Spring chọn chiến lược theo thứ tự: có `@Query` thì dùng nó; nếu không, có named query trùng tên thì dùng; nếu không nữa thì **phân tích tên method**.
-3. Truy vấn JPQL (viết tay hoặc suy ra từ tên) được Hibernate **phân tích ngay lúc khởi động**. Sai tên field hay sai cú pháp làm ứng dụng không khởi động được, kèm thông báo chỉ rõ method nào.
-4. Native query thì không được Hibernate hiểu, nên lỗi cú pháp hoặc sai tên cột chỉ lộ ra khi method được gọi lần đầu.
+1. Spring quét các interface kế thừa `Repository` (thường là `JpaRepository`), và tạo một **proxy** cho mỗi interface.
+2. Với từng method, Spring chọn cách tạo truy vấn theo thứ tự ưu tiên:
+   - có `@Query` thì dùng nó;
+   - nếu không, có named query trùng tên thì dùng named query;
+   - nếu vẫn không, **phân tích tên method**.
+3. Truy vấn JPQL, dù viết tay hay suy ra từ tên, được Hibernate **phân tích ngay lúc khởi động**. Sai tên field hay sai cú pháp làm ứng dụng không khởi động được, kèm thông báo chỉ rõ method nào.
+4. Native query thì Hibernate không hiểu được. Lỗi cú pháp hay sai tên cột chỉ lộ ra khi method được gọi lần đầu.
 
-Hệ quả thực tế: test khởi động ứng dụng (hoặc `@DataJpaTest`) đã bắt được phần lớn lỗi của derived query và JPQL. Native query cần test chạy thật với database giống production (Testcontainers).
+**Hệ quả thực tế:** một test chỉ cần khởi động ứng dụng (hoặc `@DataJpaTest`) là đã bắt được phần lớn lỗi của derived query và JPQL. Riêng native query cần test chạy thật trên database giống production, ví dụ bằng Testcontainers.
 
 ### 3.2 Tên method được phân tích ra sao
 
-Spring tách tên method thành **chủ ngữ** và **vị ngữ**:
+Spring tách tên method thành hai phần: **chủ ngữ** (làm gì, lấy bao nhiêu) và **vị ngữ** (điều kiện và sắp xếp). Ví dụ:
 
 ```text
 findTop10ByCustomerIdAndStatusInOrderByCreatedAtDesc(Long customerId, List<Status> s)
@@ -131,13 +154,19 @@ findTop10ByCustomerIdAndStatusInOrderByCreatedAtDesc(Long customerId, List<Statu
    order by o.createdAt desc  fetch first 10 rows
 ```
 
-Các từ khoá hay dùng: `And`, `Or`, `Between`, `LessThan`, `GreaterThanEqual`, `IsNull`, `In`, `Like`, `Containing`, `StartingWith`, `IgnoreCase`, `OrderBy...Asc/Desc`, `Top`/`First`, `exists...By`, `count...By`, `delete...By`. `CustomerId` được hiểu là đi theo quan hệ `customer` rồi tới field `id`. Mỗi điều kiện ứng với một tham số theo thứ tự.
+Ba quy tắc khi đọc tên method:
 
-Hệ quả: derived query rất tốt cho 1–2 điều kiện. Từ 3 điều kiện trở lên, tên trở nên khó đọc và nên chuyển sang `@Query`.
+- `CustomerId` được hiểu là đi theo quan hệ `customer`, rồi tới field `id` của nó.
+- Mỗi điều kiện ứng với một tham số của method, theo đúng thứ tự.
+- Các từ khoá hay dùng: `And`, `Or`, `Between`, `LessThan`, `GreaterThanEqual`, `IsNull`, `In`, `Like`, `Containing`, `StartingWith`, `IgnoreCase`, `OrderBy...Asc/Desc`, `Top`/`First`, `exists...By`, `count...By`, `delete...By`.
+
+Hệ quả: derived query rất tốt cho 1–2 điều kiện. Từ 3 điều kiện trở lên, tên method trở nên khó đọc, và nên chuyển sang `@Query`.
 
 ### 3.3 Specification ghép điều kiện thành một câu WHERE
 
-**Specification** là một hàm nhận `root` (entity gốc), `query` và `CriteriaBuilder`, trả về một điều kiện (`Predicate`). Ghép nhiều Specification bằng `and`/`or` tạo ra cây điều kiện; Hibernate dịch cả cây thành một câu SQL duy nhất, mọi giá trị đều là tham số được bind.
+**Specification** là một hàm nhận ba thứ: `root` (entity gốc), `query`, và `CriteriaBuilder`. Hàm này trả về một điều kiện (`Predicate`).
+
+Bạn ghép nhiều Specification bằng `and`/`or` để tạo thành một cây điều kiện. Hibernate dịch cả cây thành **một** câu SQL duy nhất, trong đó mọi giá trị đều là tham số được bind.
 
 ```text
  spec = all()                                   (luôn đúng)
@@ -149,11 +178,22 @@ Hệ quả: derived query rất tốt cho 1–2 điều kiện. Từ 3 điều k
       and lower(c.email) like ?
 ```
 
-Điểm mấu chốt: bộ lọc nào **trống thì không thêm điều kiện**, nên câu SQL cuối cùng chỉ chứa đúng những điều kiện người dùng chọn. Database nhận câu SQL gọn, chọn được index phù hợp, khác hẳn kiểu viết một câu `(:status is null or o.status = :status)` cho mọi bộ lọc (xem mục 5.3).
+Điểm mấu chốt: bộ lọc nào **để trống thì không thêm điều kiện**. Câu SQL cuối cùng chỉ chứa đúng những điều kiện người dùng đã chọn.
+
+Database nhận được câu SQL gọn, nên chọn được index phù hợp. Cách này khác hẳn kiểu viết một câu `(:status is null or o.status = :status)` cho mọi bộ lọc; mục 5.3 giải thích vì sao kiểu đó chậm.
 
 ### 3.4 Phân trang sinh thêm câu đếm
 
-Khi method trả `Page<T>`, Spring chạy **hai** câu: câu lấy dữ liệu có `LIMIT/OFFSET` và câu `select count(...)` để biết tổng số phần tử. Với `@Query` có join phức tạp, Spring tự suy ra câu đếm bằng cách sửa câu gốc, đôi khi suy sai hoặc ra câu đếm chậm; khi đó bạn khai báo `countQuery` riêng. Trả `Slice<T>` thì không có câu đếm: Spring lấy dư một phần tử để biết còn trang sau hay không. Với bảng rất lớn, `OFFSET` lớn cũng chậm; chi tiết về phân trang bằng keyset nằm ở [Hiệu năng Spring Data JPA](spring-data-jpa-performance).
+Khi method trả về `Page<T>`, Spring chạy **hai** câu SQL:
+
+1. câu lấy dữ liệu, có `LIMIT/OFFSET`;
+2. câu `select count(...)` để biết tổng số phần tử.
+
+Với `@Query` có join phức tạp, Spring tự suy ra câu đếm bằng cách sửa câu gốc. Đôi khi nó suy sai, hoặc ra một câu đếm rất chậm. Khi đó bạn khai báo `countQuery` riêng.
+
+Nếu method trả về `Slice<T>`, không có câu đếm nào. Spring chỉ lấy dư một phần tử để biết còn trang sau hay không.
+
+Một lưu ý nữa: với bảng rất lớn, `OFFSET` lớn cũng chậm. Cách phân trang bằng keyset nằm ở bài [Hiệu năng Spring Data JPA](spring-data-jpa-performance).
 
 ## 4. Sử dụng trong thực tế
 
@@ -161,7 +201,11 @@ Mục này viết các truy vấn của ShopNow theo độ phức tạp tăng d�
 
 ### 4.1 Derived query cho tra cứu đơn giản
 
-Đoạn code dưới đây khai báo các truy vấn tra cứu thường ngày. Để ý kiểu trả về: `Optional` khi tối đa một kết quả, `List` khi nhiều, `boolean` cho kiểm tra tồn tại.
+Đoạn code dưới đây khai báo các truy vấn tra cứu thường ngày. Để ý cách chọn kiểu trả về:
+
+- `Optional` khi có tối đa một kết quả;
+- `List` khi có thể có nhiều kết quả;
+- `boolean` khi chỉ cần kiểm tra tồn tại.
 
 ```java
 public interface OrderRepository extends JpaRepository<Order, Long>,
@@ -177,11 +221,14 @@ public interface OrderRepository extends JpaRepository<Order, Long>,
 }
 ```
 
-`existsBy...` sinh câu chỉ lấy một dòng nên rẻ hơn `findBy...` rồi kiểm tra rỗng. `JpaSpecificationExecutor` thêm các method `findAll(Specification, Pageable)` dùng ở mục 4.5.
+Hai điểm đáng chú ý:
+
+- `existsBy...` sinh câu SQL chỉ lấy tối đa một dòng, nên rẻ hơn `findBy...` rồi kiểm tra danh sách rỗng.
+- `JpaSpecificationExecutor` thêm vào repository các method như `findAll(Specification, Pageable)`, dùng ở mục 4.5.
 
 ### 4.2 `@Query` với JPQL cho truy vấn có join
 
-Khi cần join và nhiều điều kiện cố định, viết JPQL rõ ràng hơn tên method dài. Đoạn code dưới đây tìm đơn chờ thanh toán quá hạn, kèm khách hàng trong cùng câu truy vấn. Để ý `join fetch` và named parameter.
+Khi cần join và nhiều điều kiện cố định, viết JPQL rõ ràng hơn một tên method dài. Đoạn code dưới đây tìm các đơn chờ thanh toán quá hạn, kèm thông tin khách hàng trong cùng một câu truy vấn. Để ý `join fetch` và các named parameter.
 
 ```java
 @Query("""
@@ -195,11 +242,15 @@ List<Order> findStaleOrders(@Param("status") OrderStatus status,
                             @Param("before") Instant before);
 ```
 
-Giá trị `:status`, `:before` được bind thành tham số JDBC, không bao giờ ghép vào chuỗi SQL. `join fetch` tải luôn `customer` để tránh truy vấn thêm cho từng đơn. Text block (Java 15+) giúp JPQL nhiều dòng dễ đọc.
+Ba điểm trong đoạn code:
+
+- Giá trị của `:status`, `:before` được bind thành tham số JDBC, không bao giờ bị ghép vào chuỗi SQL. Nhờ vậy không có SQL injection.
+- `join fetch` tải luôn `customer` trong cùng câu, tránh phải chạy thêm một truy vấn cho từng đơn.
+- Text block (`"""`, có từ Java 15) giúp JPQL nhiều dòng dễ đọc.
 
 ### 4.3 Trả DTO thay vì entity cho màn hình danh sách
 
-Màn hình danh sách chỉ cần vài cột, không cần entity đầy đủ (và không định sửa gì). Đoạn code dưới đây dùng **constructor expression** của JPQL để tạo trực tiếp record.
+Màn hình danh sách chỉ cần vài cột, và không định sửa gì, nên không cần entity đầy đủ. Đoạn code dưới đây dùng **constructor expression** của JPQL (`select new ...`) để tạo thẳng record từ kết quả truy vấn.
 
 ```java
 public record OrderRow(Long id, String code, String customerEmail,
@@ -214,11 +265,17 @@ public record OrderRow(Long id, String code, String customerEmail,
 Page<OrderRow> findRowsByCustomer(@Param("customerId") Long customerId, Pageable pageable);
 ```
 
-Kết quả: SQL chỉ chọn 6 cột, không có entity nào vào persistence context, không có dirty checking, không có nguy cơ lazy loading. Spring Data cũng hỗ trợ **interface projection** và **class-based projection** cho derived query; so sánh chi tiết các loại projection nằm ở bài hiệu năng.
+Kết quả:
+
+- câu SQL chỉ chọn 6 cột;
+- không entity nào đi vào persistence context, nên không tốn chi phí dirty checking;
+- không có nguy cơ lỗi lazy loading.
+
+Spring Data cũng hỗ trợ **interface projection** và **class-based projection** cho derived query. So sánh chi tiết các loại projection nằm ở bài Hiệu năng Spring Data JPA.
 
 ### 4.4 Native SQL cho báo cáo dùng tính năng riêng
 
-Báo cáo doanh thu theo ngày cần `date_trunc` và `generate_series` của PostgreSQL để ra đủ 30 ngày, kể cả ngày không có đơn. JPQL không làm được, nên dùng native query trả về interface projection.
+Báo cáo doanh thu theo ngày cần ra đủ 30 dòng, kể cả những ngày không có đơn nào. Việc này cần hàm `generate_series` và `date_trunc` của PostgreSQL. JPQL không có các hàm này, nên dùng native query trả về một interface projection.
 
 ```java
 public interface DailyRevenue {
@@ -236,11 +293,15 @@ public interface DailyRevenue {
 List<DailyRevenue> revenueLast30Days();
 ```
 
-Alias cột (`day`, `revenue`) phải khớp tên getter của interface. Truy vấn này gắn chặt với PostgreSQL, nên cần test với PostgreSQL thật (Testcontainers), không dùng H2. Điều kiện `date_trunc('day', o.created_at) = d` không dùng được index thông thường trên `created_at`; với bảng lớn, viết lại thành khoảng `o.created_at >= d and o.created_at < d + interval '1 day'`.
+Ba điều cần lưu ý:
+
+- **Alias cột phải khớp tên getter.** Cột `day` ứng với `getDay()`, cột `revenue` ứng với `getRevenue()`.
+- **Phải test với PostgreSQL thật.** Truy vấn gắn chặt với PostgreSQL, nên test bằng Testcontainers, không dùng H2.
+- **Cẩn thận với index.** Điều kiện `date_trunc('day', o.created_at) = d` không dùng được index thông thường trên `created_at`. Với bảng lớn, hãy viết lại thành khoảng: `o.created_at >= d and o.created_at < d + interval '1 day'`.
 
 ### 4.5 Màn hình tìm kiếm đơn với Specification
 
-Đây là lời giải cho màn hình 8 bộ lọc. Đầu tiên, định nghĩa từng mảnh điều kiện nhỏ, mỗi mảnh làm đúng một việc.
+Đây là lời giải cho màn hình 8 bộ lọc ở mục 1.1. Bước đầu tiên là định nghĩa từng mảnh điều kiện nhỏ, mỗi mảnh làm đúng một việc:
 
 ```java
 public final class OrderSpecs {
@@ -268,9 +329,11 @@ public final class OrderSpecs {
 }
 ```
 
-Mỗi mảnh nhận giá trị qua tham số và để Criteria API bind giá trị, nên không có SQL injection. `customerEmailStartsWith` còn thoát ký tự `%` và `_` để người dùng không thể biến từ khoá thành mẫu tìm kiếm quét toàn bảng.
+Mỗi mảnh nhận giá trị qua tham số, và để Criteria API tự bind giá trị đó. Vì vậy không có SQL injection.
 
-Tiếp theo, service ghép các mảnh dựa trên những bộ lọc người dùng thật sự điền. Để ý điểm xuất phát "luôn đúng" và việc giới hạn kích thước trang.
+Riêng `customerEmailStartsWith` còn thoát hai ký tự đặc biệt `%` và `_`. Nếu không, người dùng có thể gõ `%` để biến từ khoá thành một mẫu tìm kiếm quét toàn bảng.
+
+Bước tiếp theo: service ghép các mảnh lại, chỉ với những bộ lọc người dùng thật sự điền. Để ý hai chỗ: điểm xuất phát là một điều kiện "luôn đúng", và kích thước trang bị giới hạn.
 
 ```java
 @Transactional(readOnly = true)
@@ -291,22 +354,37 @@ public Page<Order> search(OrderFilter f, int page, int size, String sortField) {
 }
 ```
 
-Kết quả: lọc theo trạng thái và ngày tạo sinh câu `where o.status=? and o.created_at between ? and ?`; không điền gì sinh câu không có điều kiện nhưng vẫn có `limit 100`. Danh sách cột được sắp xếp được kiểm soát để người dùng không gửi `sort=password` hoặc sắp theo cột không có index trên bảng hàng triệu dòng. Khi màn hình cần DTO thay vì entity, một cách chắc chắn là dùng Specification để lấy danh sách id của trang hiện tại, rồi truy vấn DTO theo các id đó; hoặc chuyển sang Querydsl, vốn chọn cột tự do trong truy vấn động.
+Kết quả với vài tổ hợp bộ lọc:
+
+- Lọc theo trạng thái và ngày tạo: sinh câu `where o.status=? and o.created_at between ? and ?`.
+- Không điền bộ lọc nào: sinh câu không có điều kiện, nhưng vẫn có `limit 100`.
+
+Danh sách cột được phép sắp xếp được kiểm soát bằng `allowedSort`. Nhờ vậy người dùng không thể gửi `sort=password`, hay sắp theo một cột không có index trên bảng hàng triệu dòng.
+
+**Khi màn hình cần DTO thay vì entity**, có hai cách chắc chắn:
+
+- dùng Specification để lấy danh sách id của trang hiện tại, rồi truy vấn DTO theo các id đó;
+- hoặc chuyển sang Querydsl, vốn cho phép chọn cột tự do trong truy vấn động.
 
 ### 4.6 Cập nhật hàng loạt bằng `@Modifying`
 
-Job ban đêm huỷ mọi đơn chờ thanh toán quá 24 giờ. Tải từng entity lên để đổi trạng thái là lãng phí; một câu `UPDATE` là đủ.
+Job ban đêm huỷ mọi đơn chờ thanh toán quá 24 giờ. Tải từng entity lên để đổi trạng thái là lãng phí; một câu `UPDATE` là đủ. Để ý giá trị enum trong JPQL được viết bằng tên đầy đủ của class enum:
 
 ```java
 @Modifying(clearAutomatically = true, flushAutomatically = true)
 @Query("""
-       update Order o set o.status = 'CANCELLED', o.cancelledAt = :now
-       where o.status = 'PENDING_PAYMENT' and o.createdAt < :before
+       update Order o set o.status = com.shopnow.order.OrderStatus.CANCELLED, o.cancelledAt = :now
+       where o.status = com.shopnow.order.OrderStatus.PENDING_PAYMENT and o.createdAt < :before
        """)
 int cancelStaleOrders(@Param("before") Instant before, @Param("now") Instant now);
 ```
 
-`flushAutomatically` ghi các thay đổi đang chờ trước khi chạy câu `UPDATE`; `clearAutomatically` xoá persistence context sau đó để không còn entity mang trạng thái cũ. Câu `UPDATE` bỏ qua callback (`@PreUpdate`), auditing và optimistic lock (`@Version` không tự tăng); nếu hệ thống dựa vào những cơ chế đó, bạn phải tự cập nhật chúng trong câu truy vấn. Cách dùng `@Modifying` cơ bản đã có ở [Spring Data JPA cơ bản](spring-data-jpa-basics).
+Hai tuỳ chọn của `@Modifying` giữ persistence context nhất quán:
+
+- `flushAutomatically` ghi các thay đổi đang chờ xuống database **trước** khi chạy câu `UPDATE`.
+- `clearAutomatically` xoá persistence context **sau** đó, để không còn entity nào mang trạng thái cũ.
+
+Lưu ý: câu `UPDATE` này bỏ qua callback (`@PreUpdate`), auditing, và optimistic lock (`@Version` không tự tăng). Nếu hệ thống dựa vào những cơ chế đó, bạn phải tự cập nhật chúng ngay trong câu truy vấn. Cách dùng `@Modifying` cơ bản đã có ở bài [Spring Data JPA cơ bản](spring-data-jpa-basics).
 
 ## 5. Bẫy thường gặp và sự cố
 
@@ -315,41 +393,51 @@ Các bẫy dưới đây hoặc mở lỗ hổng bảo mật, hoặc làm truy v
 ### 5.1 Nối chuỗi vào truy vấn
 
 - **Triệu chứng:** kiểm thử bảo mật rút được dữ liệu qua ô tìm kiếm; log có câu SQL lạ chứa `' OR '1'='1`.
-- **Nguyên nhân:** dựng JPQL hoặc SQL bằng cách nối giá trị người dùng nhập (`"... where email like '%" + keyword + "%'"`), kể cả qua `EntityManager.createQuery`. JPQL cũng bị injection như SQL.
-- **Cách phát hiện:** tìm `createQuery(` và `createNativeQuery(` có dấu `+` trong code; công cụ quét tĩnh (SonarQube, Semgrep) có quy tắc riêng.
-- **Cách sửa:** luôn dùng named parameter hoặc Specification; phần không bind được (tên cột sắp xếp) phải lấy từ danh sách cho phép như mục 4.5.
+- **Nguyên nhân:** dựng JPQL hoặc SQL bằng cách nối giá trị người dùng nhập, kiểu `"... where email like '%" + keyword + "%'"`, kể cả khi dùng `EntityManager.createQuery`. Lưu ý JPQL cũng bị injection y như SQL.
+- **Cách phát hiện:** tìm các lời gọi `createQuery(` và `createNativeQuery(` có dấu `+` trong code; các công cụ quét tĩnh (SonarQube, Semgrep) có quy tắc riêng cho lỗi này.
+- **Cách sửa:** luôn dùng named parameter hoặc Specification. Phần không bind được (như tên cột sắp xếp) phải lấy từ một danh sách cho phép, như mục 4.5.
 
 :::pitfall `Sort` từ request cũng là đầu vào người dùng
-`Pageable` nhận trực tiếp từ query string cho phép người dùng sắp theo bất kỳ field nào của entity, kể cả field nhạy cảm hoặc biểu thức tốn kém. Kiểm tra field sắp xếp theo danh sách cho phép.
+Nếu nhận `Pageable` trực tiếp từ query string, người dùng có thể sắp xếp theo bất kỳ field nào của entity, kể cả field nhạy cảm hoặc biểu thức tốn kém.
+
+Hãy kiểm tra field sắp xếp theo một danh sách cho phép.
 :::
 
 ### 5.2 `LIKE '%từ khoá%'` trên bảng lớn
 
-- **Triệu chứng:** ô tìm kiếm chạy nhanh lúc đầu, vài tháng sau mất 5–10 giây; CPU database tăng vọt khi nhiều người tìm cùng lúc.
-- **Nguyên nhân:** `Containing` (sinh `like '%x%'`) và `lower(...)` không dùng được index B-tree thông thường, database phải quét toàn bảng.
-- **Cách phát hiện:** `EXPLAIN ANALYZE` thấy `Seq Scan` trên bảng lớn; slow query log.
-- **Cách sửa:** đổi yêu cầu sang "bắt đầu bằng" (`StartingWith`) kèm index phù hợp (PostgreSQL: index trên `lower(email)` với `text_pattern_ops`); dùng index trigram (`pg_trgm`) nếu thật sự cần tìm giữa chuỗi; hoặc dùng công cụ tìm kiếm chuyên dụng.
+- **Triệu chứng:** ô tìm kiếm chạy nhanh lúc đầu, vài tháng sau mất 5–10 giây; CPU của database tăng vọt khi nhiều người tìm cùng lúc.
+- **Nguyên nhân:** `Containing` sinh ra `like '%x%'`. Mẫu bắt đầu bằng `%` và hàm `lower(...)` đều không dùng được index B-tree thông thường, nên database phải quét toàn bảng.
+- **Cách phát hiện:** `EXPLAIN ANALYZE` cho thấy `Seq Scan` trên bảng lớn; câu truy vấn xuất hiện trong slow query log.
+- **Cách sửa:** chọn một trong ba hướng:
+  - đổi yêu cầu sang "bắt đầu bằng" (`StartingWith`), kèm index phù hợp. Với PostgreSQL: index trên `lower(email)` với `text_pattern_ops`;
+  - nếu thật sự cần tìm ở giữa chuỗi, dùng index trigram (`pg_trgm`);
+  - hoặc dùng công cụ tìm kiếm chuyên dụng.
 
 ### 5.3 Một câu truy vấn "tất cả trong một" với `IS NULL OR`
 
-- **Triệu chứng:** màn hình tìm kiếm chậm với mọi tổ hợp bộ lọc dù từng cột đều có index.
-- **Nguyên nhân:** viết một `@Query` duy nhất kiểu `where (:status is null or o.status = :status) and (:email is null or c.email = :email) ...`. Với prepared statement, database thường lập một kế hoạch chung cho mọi tổ hợp giá trị, và kế hoạch an toàn nhất là quét toàn bảng. Một số driver còn lỗi kiểu dữ liệu khi tham số là `null`.
-- **Cách phát hiện:** `EXPLAIN` với vài tổ hợp tham số; thời gian truy vấn không thay đổi dù lọc rất hẹp.
-- **Cách sửa:** dựng truy vấn động bằng Specification hoặc Querydsl để câu SQL chỉ chứa điều kiện thật sự dùng.
+- **Triệu chứng:** màn hình tìm kiếm chậm với mọi tổ hợp bộ lọc, dù từng cột đều có index.
+- **Nguyên nhân:** cả màn hình dùng một `@Query` duy nhất, kiểu `where (:status is null or o.status = :status) and (:email is null or c.email = :email) ...`.
+
+  Với prepared statement, database thường lập **một kế hoạch chung** cho mọi tổ hợp giá trị. Kế hoạch an toàn nhất cho mọi tổ hợp lại là quét toàn bảng. Ngoài ra, một số driver còn báo lỗi kiểu dữ liệu khi tham số là `null`.
+- **Cách phát hiện:** chạy `EXPLAIN` với vài tổ hợp tham số; thời gian truy vấn gần như không đổi dù bộ lọc rất hẹp.
+- **Cách sửa:** dựng truy vấn động bằng Specification hoặc Querydsl, để câu SQL chỉ chứa những điều kiện thật sự được dùng.
 
 ### 5.4 Câu đếm chậm hơn câu lấy dữ liệu
 
-- **Triệu chứng:** API danh sách mất 3 giây; log SQL cho thấy câu lấy 20 dòng mất 20 ms, câu `count` mất gần 3 giây.
-- **Nguyên nhân:** trả `Page<T>` trên bảng hàng chục triệu dòng; câu đếm phải đếm mọi dòng khớp điều kiện. Câu đếm tự suy ra từ `@Query` có thể còn giữ cả `join fetch` hoặc `order by` thừa.
-- **Cách phát hiện:** bật log SQL hoặc metric theo câu truy vấn, so thời gian của câu `count`.
-- **Cách sửa:** dùng `Slice<T>` khi giao diện chỉ cần "trang sau"; khai báo `countQuery` gọn hơn; hiển thị số ước lượng ("hơn 10.000 kết quả") thay vì con số chính xác.
+- **Triệu chứng:** API danh sách mất 3 giây. Log SQL cho thấy câu lấy 20 dòng chỉ mất 20 ms, còn câu `count` mất gần 3 giây.
+- **Nguyên nhân:** method trả `Page<T>` trên bảng hàng chục triệu dòng, nên câu đếm phải đếm mọi dòng khớp điều kiện. Thêm nữa, câu đếm tự suy ra từ `@Query` có thể còn giữ cả `join fetch` hoặc `order by` thừa.
+- **Cách phát hiện:** bật log SQL hoặc metric theo từng câu truy vấn, rồi so thời gian của câu `count` với câu lấy dữ liệu.
+- **Cách sửa:**
+  - dùng `Slice<T>` khi giao diện chỉ cần nút "trang sau";
+  - khai báo `countQuery` gọn hơn;
+  - hiển thị số ước lượng ("hơn 10.000 kết quả") thay vì con số chính xác.
 
 ### 5.5 Derived query xoá từng dòng
 
 - **Triệu chứng:** `deleteByCreatedAtBefore(date)` chạy hàng giờ, bộ nhớ tăng cao.
-- **Nguyên nhân:** derived delete (`deleteBy...`) của Spring Data **tải mọi entity khớp điều kiện** rồi gọi `remove()` cho từng cái, để giữ cascade và callback. Một triệu dòng là một triệu entity và một triệu câu `DELETE`.
-- **Cách phát hiện:** log SQL thấy một câu `SELECT` rồi hàng loạt `DELETE ... WHERE id = ?`.
-- **Cách sửa:** dùng `@Modifying @Query("delete from ...")` theo lô; nhớ rằng cách này bỏ qua cascade nên phải tự xoá bảng con trước.
+- **Nguyên nhân:** derived delete (`deleteBy...`) của Spring Data **tải mọi entity khớp điều kiện**, rồi gọi `remove()` cho từng cái. Nó làm vậy để cascade và callback vẫn chạy. Kết quả: một triệu dòng là một triệu entity trong bộ nhớ và một triệu câu `DELETE`.
+- **Cách phát hiện:** log SQL có một câu `SELECT`, rồi tới hàng loạt câu `DELETE ... WHERE id = ?`.
+- **Cách sửa:** dùng `@Modifying @Query("delete from ...")`, chạy theo từng lô. Nhớ rằng cách này bỏ qua cascade, nên phải tự xoá dữ liệu ở bảng con trước.
 
 ## 6. Trade-off, so sánh và khi nào không dùng
 
@@ -374,20 +462,37 @@ Mục này tổng hợp cách chọn công cụ truy vấn theo yêu cầu.
 | Điều kiện khoảng, `OR`, join | Có | Có | Rất hạn chế |
 | Độ dễ đọc | Trung bình | Tốt | Tốt cho trường hợp đơn giản |
 
-Specification là lựa chọn mặc định hợp lý vì có sẵn. Khi dự án có nhiều màn hình tìm kiếm phức tạp, Querydsl đáng để thêm. Query by Example chỉ hợp với form lọc so khớp bằng (không có khoảng ngày, không có `OR`).
+Gợi ý chọn:
+
+- **Specification** là lựa chọn mặc định hợp lý, vì có sẵn, không cần thêm gì.
+- **Querydsl** đáng để thêm khi dự án có nhiều màn hình tìm kiếm phức tạp.
+- **Query by Example** chỉ hợp với form lọc so khớp bằng, không có khoảng ngày, không có `OR`.
 
 ## 7. Góc phỏng vấn
 
 Câu hỏi về truy vấn JPA thường bắt đầu bằng "có những cách nào" và kết thúc bằng một bài toán thiết kế như màn hình tìm kiếm.
 
 :::interview "Spring Data JPA có những cách viết truy vấn nào? Khi nào dùng cách nào?"
-**Câu trả lời tốt:** Derived query cho 1–2 điều kiện đơn giản, Spring kiểm tra lúc khởi động. `@Query` JPQL cho truy vấn cố định có join; trả DTO bằng constructor expression khi chỉ để hiển thị. Native query khi cần tính năng riêng của database, chấp nhận gắn với database đó và phải test với database thật. Specification hoặc Querydsl cho bộ lọc động. `@Modifying` cho cập nhật hàng loạt, lưu ý nó bỏ qua persistence context, callback và `@Version`. Mọi giá trị đều đi qua tham số được bind.
+**Câu trả lời tốt:**
+
+- **Derived query** cho 1–2 điều kiện đơn giản; Spring kiểm tra nó ngay lúc khởi động.
+- **`@Query` JPQL** cho truy vấn cố định có join; trả DTO bằng constructor expression khi chỉ để hiển thị.
+- **Native query** khi cần tính năng riêng của database; chấp nhận gắn với database đó, và phải test với database thật.
+- **Specification hoặc Querydsl** cho bộ lọc động.
+- **`@Modifying`** cho cập nhật hàng loạt; lưu ý nó bỏ qua persistence context, callback và `@Version`.
+
+Dù dùng cách nào, mọi giá trị đều phải đi qua tham số được bind.
 
 **Câu trả lời bị trừ điểm:** chỉ biết derived query, hoặc "dùng native query cho nhanh" mà không nêu trade-off.
 :::
 
 :::interview "Làm màn hình tìm kiếm đơn hàng có 8 bộ lọc tuỳ chọn, bạn làm thế nào?"
-**Câu trả lời tốt:** Dùng Specification: mỗi bộ lọc là một mảnh điều kiện nhỏ, chỉ ghép vào khi người dùng điền, nên câu SQL cuối cùng chỉ chứa điều kiện cần thiết và database chọn được index phù hợp. Mọi giá trị được bind; tên cột sắp xếp lấy từ danh sách cho phép; kích thước trang có giới hạn. Với bảng lớn, tôi tránh `like '%x%'`, cân nhắc `Slice` thay cho `Page` để bỏ câu đếm, và tạo index cho các tổ hợp lọc phổ biến dựa trên thống kê thật. Nếu yêu cầu là tìm kiếm toàn văn có xếp hạng, tôi đề xuất Elasticsearch.
+**Câu trả lời tốt:**
+
+1. **Dùng Specification.** Mỗi bộ lọc là một mảnh điều kiện nhỏ, chỉ được ghép vào khi người dùng điền. Câu SQL cuối cùng chỉ chứa điều kiện cần thiết, nên database chọn được index phù hợp.
+2. **An toàn:** mọi giá trị đều được bind; tên cột sắp xếp lấy từ danh sách cho phép; kích thước trang có giới hạn.
+3. **Hiệu năng với bảng lớn:** tránh `like '%x%'`; cân nhắc `Slice` thay cho `Page` để bỏ câu đếm; tạo index cho các tổ hợp lọc phổ biến, dựa trên thống kê sử dụng thật.
+4. **Biết giới hạn:** nếu yêu cầu là tìm kiếm toàn văn có xếp hạng độ liên quan, đề xuất Elasticsearch.
 
 **Câu trả lời bị trừ điểm:** một câu `@Query` với `(:x is null or ...)` cho mọi field, hoặc nối chuỗi SQL.
 :::
