@@ -8,7 +8,7 @@ subtopic: "Transaction"
 level: basic
 readTimeMin: 24
 tags: [transaction, acid, commit, rollback, autocommit, wal, durability]
-updatedAt: 2026-11-13
+updatedAt: 2026-11-27
 relatedQuestions: [q-database-13, q-database-14, q-database-02]
 relatedArticles: [database-query-execution-basics, database-locking, database-isolation-levels, database-connections-and-pooling]
 ---
@@ -169,7 +169,7 @@ WAL cũ hơn checkpoint gần nhất không còn cần cho crash recovery, nhưn
 
 Ở chế độ **autocommit** (mặc định của `psql` và của driver JDBC), mỗi câu lệnh là một transaction riêng: chạy xong là commit. Hai câu `UPDATE` chuyển tiền chạy ở chế độ này là **hai** transaction; crash giữa hai câu thì tiền biến mất (sự cố thứ hai). Muốn nhóm nhiều câu, phải mở transaction tường minh (`BEGIN`, hoặc `setAutoCommit(false)` trong JDBC, hoặc `@Transactional` trong Spring).
 
-Một transaction tường minh có bốn trạng thái nhìn thấy được trong `pg_stat_activity.state`: `active` (đang chạy câu lệnh), `idle in transaction` (đã `BEGIN`, đang chờ ứng dụng gửi câu tiếp theo), `idle in transaction (aborted)` (đã lỗi, chờ `ROLLBACK`), và `idle` khi transaction đã kết thúc. Trạng thái `idle in transaction` kéo dài là dấu hiệu ứng dụng giữ transaction trong lúc làm việc khác (gọi API bên ngoài, chờ người dùng); trong thời gian đó các khoá đã lấy vẫn bị giữ và VACUUM không dọn được dữ liệu cũ.
+Một transaction tường minh có bốn trạng thái nhìn thấy được trong `pg_stat_activity.state`: `active` (đang chạy câu lệnh), `idle in transaction` (đã `BEGIN`, đang chờ ứng dụng gửi câu tiếp theo), `idle in transaction (aborted)` (đã lỗi, chờ `ROLLBACK`), và `idle` khi transaction đã kết thúc. Trạng thái `idle in transaction` kéo dài là dấu hiệu ứng dụng giữ transaction trong lúc làm việc khác (gọi API bên ngoài, chờ người dùng); trong thời gian đó các khoá đã lấy vẫn bị giữ, và nếu transaction còn giữ snapshot hoặc đã được cấp xid thì VACUUM không dọn được dữ liệu cũ (bài MVCC, mục 3.4; với PgJDBC, transaction chỉ đọc ở Read Committed cũng có thể rơi vào trường hợp này).
 
 ### 3.5 Mỗi chữ trong ACID do cơ chế nào đảm bảo
 

@@ -8,7 +8,7 @@ subtopic: "Query plan"
 level: expert
 readTimeMin: 43
 tags: [postgresql, explain, query-plan, index, statistics, performance]
-updatedAt: 2026-11-13
+updatedAt: 2026-11-27
 relatedQuestions: [q-database-05, q-database-29]
 relatedArticles: [database-query-execution-basics, database-index-advanced]
 ---
@@ -605,9 +605,11 @@ ALTER ROLE shopnow_reporting SET plan_cache_mode = force_custom_plan;
 |---|---|
 | `WHERE date(created_at) = '2026-11-12'` | `WHERE created_at >= '2026-11-12' AND created_at < '2026-11-13'` |
 | `WHERE total_amount + 0 > 100` | `WHERE total_amount > 100` |
-| `WHERE phone = 84901234567` (cột kiểu text) | `WHERE phone = '84901234567'` |
+| `WHERE id = 42.0` (cột `bigint`; từ Java là `setBigDecimal`) | `WHERE id = 42` (`setLong`) |
 | `WHERE name LIKE 'Ngu%'` với collation không phải `C` | Index với `text_pattern_ops` |
 | `WHERE seller_id = 1 OR customer_id = 2` | Index riêng từng cột (BitmapOr) hoặc `UNION ALL` |
+
+Không phải cứ lệch kiểu là plan chậm đi. Trên PostgreSQL, so cột `text` với một số (`phone = 84901234567`) **báo lỗi** `42883 operator does not exist`, nên cần viết `phone = '84901234567'`. Chuyện câu lệnh vẫn chạy nhưng âm thầm bỏ index trong trường hợp này là hành vi của MySQL.
 
 ### 5.6 Sắp xếp và băm tràn ra đĩa
 

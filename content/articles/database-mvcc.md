@@ -6,9 +6,9 @@ summary: "MVCC cho phép đọc không chặn ghi bằng cách giữ nhiều phi
 topic: database
 subtopic: "MVCC"
 level: advanced
-readTimeMin: 28
+readTimeMin: 30
 tags: [mvcc, postgresql, snapshot, vacuum, autovacuum, bloat, wraparound, innodb]
-updatedAt: 2026-11-13
+updatedAt: 2026-11-27
 relatedQuestions: [q-database-24, q-database-25]
 relatedArticles: [database-locking, database-isolation-levels, database-replication, database-zero-downtime-migration]
 ---
@@ -94,7 +94,7 @@ Bảng dưới định nghĩa các thuật ngữ dùng trong bài.
 | **Visibility** | Phiên bản có được nhìn thấy với một snapshot không | v1 thấy được với báo cáo bắt đầu sớm |
 | **Dead tuple** | Phiên bản không còn snapshot nào thấy được | v1 sau khi mọi transaction cũ kết thúc |
 | **VACUUM** | Dọn dead tuple, cập nhật visibility map, đóng băng xid cũ | Autovacuum chạy định kỳ |
-| **xmin horizon** | xid cũ nhất mà còn snapshot đang dùng; VACUUM chỉ dọn phiên bản chết trước mốc này | Bị giữ bởi transaction dài |
+| **xmin horizon** | Mốc xid cũ nhất còn phải giữ lại; VACUUM chỉ dọn phiên bản chết trước mốc này | Bị giữ bởi transaction dài |
 | **Bloat** | Dung lượng bị chiếm bởi dead tuple và chỗ trống không dùng | Bảng 18 GB cho 200.000 dòng |
 | **Freeze** | Đánh dấu phiên bản đủ cũ là "nhìn thấy được với mọi người", để tái sử dụng xid | Chống wraparound |
 
@@ -153,7 +153,7 @@ Hint bit có một hệ quả bất ngờ: lần **đọc** đầu tiên sau m�
 
 Autovacuum (hoặc lệnh `VACUUM`) duyệt bảng và:
 
-1. Xác định **xmin horizon**: xid của snapshot cũ nhất còn đang dùng trên toàn cụm (gồm cả các replica dùng `hot_standby_feedback` và replication slot).
+1. Xác định **xmin horizon**: mốc xid cũ nhất mà lần dọn này còn phải giữ lại. Với bảng thường, mốc này tính từ snapshot đang được giữ và xid đang mở của các phiên **trong cùng database**, từ prepared transaction, và từ `xmin` mà replica gửi về qua `hot_standby_feedback` (kể cả `xmin` lưu trong replication slot vật lý).
 2. Phiên bản có `xmax` đã commit **trước** mốc đó: không còn ai thấy được, là dead tuple. Đánh dấu chỗ trống của nó để dòng mới dùng lại; xoá mục index trỏ tới nó.
 3. Cập nhật **visibility map** (page nào toàn dòng ai cũng thấy: dùng cho index-only scan) và **free space map**.
 4. **Freeze** các phiên bản đủ cũ (mục 3.5).
@@ -178,7 +178,7 @@ Autovacuum được **điều tiết** để không chiếm hết I/O: mỗi pag
 ```flow
 title: Một transaction bỏ quên chặn VACUUM, bảng phình dần
 actors: Admin tool (T0), PostgreSQL, Orders, Autovacuum
-Admin tool (T0) -> PostgreSQL: BEGIN; SELECT ... (rồi để đó cả ngày) | T0 giữ một snapshot cũ; xmin horizon của cả cụm bị kẹt tại thời điểm T0 bắt đầu.
+Admin tool (T0) -> PostgreSQL: BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT ... (rồi để đó cả ngày) | T0 giữ một snapshot cũ; xmin horizon của database bị kẹt tại thời điểm T0 chụp snapshot.
 Orders -> PostgreSQL: UPDATE inventory ... (hàng triệu lần) | Mỗi lần cập nhật tạo một phiên bản mới và để lại một phiên bản cũ.
 Autovacuum -> PostgreSQL: VACUUM inventory | Autovacuum vẫn chạy đều đặn.
 PostgreSQL --> Autovacuum: 0 dead tuple dọn được | Phiên bản cũ có thể vẫn cần cho snapshot của T0, nên không được xoá.
@@ -187,7 +187,19 @@ PostgreSQL --> Orders: kết quả, chậm hơn mỗi ngày | Bảng và index p
 note: T0 kết thúc thì VACUUM dọn được, nhưng file đã phình không tự co lại
 ```
 
-Các nguồn giữ xmin horizon thường gặp: transaction `idle in transaction` bỏ quên, truy vấn phân tích chạy nhiều giờ, replica bật `hot_standby_feedback` đang chạy truy vấn dài, replication slot của một consumer CDC đã ngừng đọc.
+Không phải phiên `idle in transaction` nào cũng cản VACUUM. Điều quyết định là nó còn **giữ snapshot** hoặc đã **được cấp xid** hay không. Bảng dưới đây là kết quả đo trên PostgreSQL 16:
+
+| Phiên đang rảnh giữa transaction | Cản dọn? | Còn giữ gì |
+|---|---|---|
+| Đã ghi, hoặc đã `SELECT ... FOR UPDATE` | Có | xid |
+| Repeatable Read hay Serializable, đã chạy câu đầu | Có | snapshot |
+| Còn cursor đang mở | Có | snapshot |
+| Read Committed chỉ đọc, qua extended protocol (PgJDBC mặc định) | Có | snapshot của câu gần nhất |
+| Read Committed chỉ đọc, qua simple protocol (gõ lệnh trong `psql`) | Không | không giữ gì |
+
+Hai dòng cuối dễ gây bất ngờ. Read Committed chụp snapshot mới cho mỗi câu lệnh, nhưng với **extended protocol** (giao thức tách một lần chạy thành các bước Parse, Bind, Execute), snapshot của truy vấn gần nhất còn được giữ cho tới khi phiên chạy lệnh tiếp theo hoặc transaction kết thúc. Ứng dụng đã đọc hết và đóng `ResultSet` cũng vậy (đo với PgJDBC 42.7.8; `psql` dùng `\bind` cho cùng kết quả). Vì thế, đừng thử bằng cách gõ lệnh trong `psql` rồi kết luận cho ứng dụng Java, và đừng chỉ suy từ isolation level: hãy xem `backend_xmin` và `backend_xid` của phiên (mục 4.2).
+
+Các nguồn giữ xmin horizon thường gặp: transaction bỏ quên (thường ở trạng thái `idle in transaction`), truy vấn phân tích chạy nhiều giờ, prepared transaction treo, replica bật `hot_standby_feedback` đang chạy truy vấn dài, và slot vật lý của một replica đã chết nhưng còn lưu `xmin`. Replication slot **logical** (của consumer CDC) thì khác: nó giữ `catalog_xmin` nên chỉ cản dọn các bảng hệ thống, không cản bảng nghiệp vụ. Rủi ro lớn hơn của một slot logical bị bỏ quên là giữ WAL cho tới khi đầy đĩa.
 
 ### 3.5 Transaction ID wraparound
 
@@ -252,16 +264,24 @@ SELECT ctid, xmin, xmax, product_id, qty FROM inventory WHERE product_id = 101;
 Đoạn truy vấn dưới đây liệt kê những gì đang giữ xmin horizon, theo độ tuổi:
 
 ```sql
--- Transaction và session giữ snapshot lâu nhất
-SELECT pid, state, now() - xact_start AS tx_age, backend_xmin, left(query, 60) AS query
+-- Phiên đang giữ snapshot (backend_xmin) hoặc đã được cấp xid (backend_xid)
+SELECT datname, pid, state, now() - xact_start AS tx_age,
+       backend_xmin, backend_xid, left(query, 60) AS query
 FROM pg_stat_activity
-WHERE backend_xmin IS NOT NULL
-ORDER BY age(backend_xmin) DESC
+WHERE (backend_xmin IS NOT NULL OR backend_xid IS NOT NULL)
+  AND pid <> pg_backend_pid()
+ORDER BY greatest(age(backend_xmin), age(backend_xid)) DESC
 LIMIT 5;
 
+-- Transaction đã PREPARE nhưng chưa COMMIT hay ROLLBACK
+SELECT gid, database, prepared, age(transaction) FROM pg_prepared_xacts;
+
 -- Replication slot đang giữ phiên bản cũ
-SELECT slot_name, active, xmin, catalog_xmin, restart_lsn FROM pg_replication_slots;
+SELECT slot_name, slot_type, active, xmin, catalog_xmin, restart_lsn
+FROM pg_replication_slots;
 ```
+
+Phải lọc cả hai cột. Một phiên Read Committed đã `UPDATE` rồi bị bỏ quên có thể chỉ có `backend_xid`, còn `backend_xmin` để trống, nên truy vấn chỉ lọc `backend_xmin` sẽ bỏ sót đúng thủ phạm. Khi truy một bảng nghiệp vụ, chú ý các phiên có `datname` là database chứa bảng đó, và các slot có cột `xmin` khác trống.
 
 Với ShopNow, kết quả cho thấy một session của công cụ quản trị ở trạng thái `idle in transaction` 26 giờ. Kết thúc nó (`SELECT pg_terminate_backend(pid)`) cho phép VACUUM dọn lần tới. Phòng ngừa: `idle_in_transaction_session_timeout = '10min'` và giới hạn thời gian cho truy vấn phân tích (`statement_timeout`) hoặc chạy chúng trên replica không bật `hot_standby_feedback`.
 
@@ -356,9 +376,9 @@ Các bẫy dưới đây là nguyên nhân phổ biến của sự cố hiệu n
 ### 5.1 Transaction bỏ quên
 
 - **Triệu chứng:** bảng và index phình dần; truy vấn chậm dần qua nhiều ngày; `n_dead_tup` tăng dù autovacuum vẫn chạy.
-- **Nguyên nhân:** session `idle in transaction`, truy vấn phân tích nhiều giờ, replication slot không còn ai đọc.
-- **Cách phát hiện:** `pg_stat_activity` (`backend_xmin` cũ, `state`), `pg_replication_slots`.
-- **Cách sửa:** kết thúc session; đặt `idle_in_transaction_session_timeout`; xoá slot không dùng; đưa truy vấn phân tích dài sang replica hoặc hệ thống phân tích riêng.
+- **Nguyên nhân:** session `idle in transaction` còn giữ snapshot hoặc đã có xid, truy vấn phân tích nhiều giờ, prepared transaction treo, slot vật lý bỏ quên còn lưu `xmin`. Slot logical bỏ quên thì cản dọn bảng hệ thống và giữ WAL.
+- **Cách phát hiện:** `pg_stat_activity` (`backend_xmin`, `backend_xid`, `state`), `pg_prepared_xacts`, `pg_replication_slots`.
+- **Cách sửa:** kết thúc session; `COMMIT PREPARED` hoặc `ROLLBACK PREPARED` giao dịch treo; đặt `idle_in_transaction_session_timeout`; xoá slot không dùng; đưa truy vấn phân tích dài sang replica hoặc hệ thống phân tích riêng.
 
 ### 5.2 Tắt autovacuum vì "nó làm chậm hệ thống"
 
@@ -421,7 +441,7 @@ MVCC là câu hỏi phân biệt người "dùng PostgreSQL" với người "v�
 :::
 
 :::interview "VACUUM để làm gì? Vì sao transaction chạy lâu nguy hiểm?"
-VACUUM dọn dead tuple không còn snapshot nào cần, cập nhật visibility map, freeze xid cũ để chống wraparound. Transaction dài (kể cả idle in transaction, replication slot bỏ quên) giữ xmin horizon nên VACUUM không dọn được: bảng và index phình, truy vấn chậm dần, và freeze không tiến được, đến mức PostgreSQL phải dừng nhận ghi để chống wraparound. Cách phòng: timeout cho transaction rảnh, theo dõi tuổi transaction và tuổi xid, điều chỉnh autovacuum. Bị trừ điểm: "VACUUM để giải phóng dung lượng về hệ điều hành".
+VACUUM dọn dead tuple không còn snapshot nào cần, cập nhật visibility map, freeze xid cũ để chống wraparound. Transaction dài (kể cả `idle in transaction` khi còn giữ snapshot hoặc đã có xid), prepared transaction treo và `xmin` mà replica để lại sẽ giữ xmin horizon, nên VACUUM không dọn được: bảng và index phình, truy vấn chậm dần, và freeze không tiến được, đến mức PostgreSQL phải dừng nhận ghi để chống wraparound. Cách phòng: timeout cho transaction rảnh, theo dõi tuổi transaction và tuổi xid, điều chỉnh autovacuum. Điểm cộng: biết rằng với PgJDBC, transaction Read Committed chỉ đọc đang rảnh vẫn có thể còn giữ snapshot, và slot logical chỉ cản dọn bảng hệ thống nhưng giữ WAL. Bị trừ điểm: "VACUUM để giải phóng dung lượng về hệ điều hành".
 :::
 
 ## Key takeaways
@@ -429,6 +449,6 @@ VACUUM dọn dead tuple không còn snapshot nào cần, cập nhật visibility
 - MVCC giữ nhiều phiên bản dòng: `UPDATE` tạo phiên bản mới, phiên bản cũ ở lại cho các snapshot cũ.
 - Snapshot quyết định phiên bản nào nhìn thấy được; vì vậy đọc không chặn ghi và ngược lại.
 - VACUUM dọn phiên bản chết, cập nhật visibility map và freeze xid; nó thường không trả dung lượng cho hệ điều hành.
-- Transaction chạy lâu, idle in transaction và replication slot bỏ quên giữ xmin horizon, khiến bảng phình.
+- Transaction dài, kể cả đang rảnh mà còn giữ snapshot hoặc xid, và `xmin` do replica để lại giữ xmin horizon, khiến bảng phình.
 - xid 32-bit cần được freeze định kỳ; để tuổi xid quá cao thì PostgreSQL buộc phải dừng nhận ghi.
 - Theo dõi tuổi transaction, tỉ lệ dead tuple và tuổi xid; điều chỉnh autovacuum theo từng bảng.

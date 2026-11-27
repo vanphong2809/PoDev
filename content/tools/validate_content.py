@@ -58,6 +58,8 @@ QUIZ_TOPIC_LEVEL_QUOTA = {
     "system-design": QUIZ_LEVEL_QUOTA_200,
     "security": QUIZ_LEVEL_QUOTA_200,
     "kafka": QUIZ_LEVEL_QUOTA_200,
+    "redis": QUIZ_LEVEL_QUOTA_200,
+    "database": QUIZ_LEVEL_QUOTA_200,
 }
 QUIZ_TYPES = {"single", "multiple"}
 

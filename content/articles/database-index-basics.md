@@ -8,7 +8,7 @@ subtopic: "Index"
 level: basic
 readTimeMin: 24
 tags: [index, b-tree, composite-index, leftmost-prefix, seq-scan, selectivity]
-updatedAt: 2026-11-13
+updatedAt: 2026-11-27
 relatedQuestions: [q-database-01, q-database-12]
 relatedArticles: [database-query-execution-basics, database-index-advanced, spring-data-jpa-queries]
 ---
@@ -168,7 +168,7 @@ Có index không có nghĩa là index được dùng. Planner bỏ qua index khi
 
 1. **Biểu thức trên cột**: `WHERE lower(email) = ...` hoặc `WHERE created_at::date = ...`. Index lưu giá trị gốc của cột, không lưu kết quả của hàm, nên không tìm được. (Đây là truy vấn chậm thứ hai.) Cách sửa: viết lại điều kiện, hoặc tạo **expression index** trên đúng biểu thức (bài Index nâng cao).
 2. **`LIKE` bắt đầu bằng ký tự đại diện**: `LIKE '%@gmail.com'` không có tiền tố để tìm trong dữ liệu đã sắp xếp. `LIKE 'an%'` thì dùng được (với collation phù hợp hoặc toán tử `text_pattern_ops`).
-3. **Lệch kiểu dữ liệu**: so sánh cột `bigint` với tham số kiểu `numeric` hoặc chuỗi khiến database phải chuyển kiểu cột.
+3. **Lệch kiểu dữ liệu**: trên PostgreSQL, so cột `bigint` với tham số `numeric` hoặc `double precision` khiến database đổi kiểu **giá trị của cột** (`Filter: ((id)::numeric = ...)`), nên không tra được index. Từ Java, đó là `setBigDecimal` hoặc `setDouble` cho một cột `bigint`. Không phải cặp lệch kiểu nào cũng vậy: `int` với `bigint` vẫn dùng index, và hằng viết trong nháy (`id = '42'`) được hiểu theo kiểu của cột. Còn tham số kiểu chuỗi (`setString`) cho cột số, hay so cột `text` với một số, thì PostgreSQL **báo lỗi** `operator does not exist` chứ không chạy chậm. MySQL dễ dãi hơn: so cột chuỗi với một số vẫn chạy, nhưng phải đổi giá trị cột sang số nên không tra được index.
 4. **Selectivity thấp**: điều kiện trả về phần lớn bảng (`status = 'PAID'` khi 90% đơn đã thanh toán). Nhảy cóc qua index rồi đọc gần như mọi page còn đắt hơn đọc tuần tự cả bảng.
 5. **Không thoả leftmost prefix** của composite index.
 6. **Bảng quá nhỏ** hoặc **statistics sai** khiến planner ước lượng nhầm.

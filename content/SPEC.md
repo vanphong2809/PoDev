@@ -141,7 +141,7 @@ Bộ câu hỏi trắc nghiệm 4 phương án, tách riêng khỏi câu hỏi p
 
 | Mức | Tổng | `basic` | `intermediate` | `advanced` | `expert` | Chọn nhiều (`multiple`) | Chủ đề |
 |---|---|---|---|---|---|---|---|
-| Mở rộng (đích của mọi chủ đề) | **200** | 80 | 60 | 40 | 20 | khoảng 60 (48–80) | `java`, `spring`, `design-pattern`, `solid-clean`, `system-design`, `security`, `kafka` |
+| Mở rộng (đích của mọi chủ đề) | **200** | 80 | 60 | 40 | 20 | khoảng 60 (48–80) | `java`, `spring`, `design-pattern`, `solid-clean`, `system-design`, `security`, `kafka`, `redis`, `database` |
 | Ban đầu (chưa mở rộng) | 50 | 14 | 16 | 12 | 8 | khoảng 15 (12–20) | các chủ đề còn lại |
 
 Mở rộng xong chủ đề nào thì thêm chủ đề đó vào `QUIZ_TOPIC_LEVEL_QUOTA` của validator và cập nhật bảng trên. Trong một chủ đề, hai câu không được hỏi cùng một ý (validator chỉ bắt được trường hợp trùng nguyên văn câu hỏi, code và phương án).

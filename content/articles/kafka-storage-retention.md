@@ -8,7 +8,7 @@ subtopic: "Core"
 level: intermediate
 readTimeMin: 28
 tags: [kafka, segment, retention, log-compaction, tombstone, page-cache, zero-copy]
-updatedAt: 2026-11-13
+updatedAt: 2026-11-27
 relatedQuestions: [q-kafka-17, q-kafka-18]
 relatedArticles: [kafka-fundamentals, kafka-offset-commit, kafka-producer-reliability, kafka-replication-isr, kafka-operations-tuning, kafka-production-incidents]
 ---
@@ -30,7 +30,7 @@ Các tình huống ở **ShopNow**:
 
 ### 1.2 Lưu trữ của Kafka là gì
 
-Mỗi partition là một **thư mục** trên đĩa của broker. Trong thư mục là chuỗi các **segment**: mỗi segment là một file `.log` chứa record nối tiếp nhau, kèm hai file chỉ mục nhỏ. Chỉ segment cuối cùng (**active segment**) nhận ghi. Khi segment đủ lớn hoặc đủ già, nó được đóng lại và segment mới được mở. Việc xoá dữ liệu diễn ra theo **từng segment đã đóng**, theo một trong hai chính sách: xoá segment quá hạn (`delete`) hoặc nén lại chỉ giữ bản mới nhất mỗi key (`compact`).
+Mỗi partition là một **thư mục** trên đĩa của broker. Trong thư mục là chuỗi các **segment**: mỗi segment là một file `.log` chứa record nối tiếp nhau, kèm hai file chỉ mục nhỏ. Chỉ segment cuối cùng (**active segment**) nhận ghi. Khi segment đủ lớn hoặc đủ già, nó được đóng lại và segment mới được mở. Việc dọn dữ liệu theo cấu hình topic làm trên **cả segment**, theo một trong hai chính sách: bỏ nguyên segment quá hạn hoặc vượt dung lượng (`delete`), hoặc viết lại segment, chỉ giữ bản mới nhất mỗi key (`compact`).
 
 Hình dung một cuốn sổ cái đóng thành nhiều tập. Bạn chỉ viết vào tập cuối; viết đầy thì đóng tập, mở tập mới. Mỗi tập có một trang mục lục ở đầu ghi "dòng số 1.000 ở trang 12". Dọn dẹp thì vứt nguyên tập cũ nhất (delete), hoặc chép lại các tập cũ, chỉ giữ dòng mới nhất cho mỗi khách (compact). Không bao giờ sửa hay xoá một dòng riêng lẻ giữa tập.
 
@@ -60,7 +60,7 @@ Phần lớn lập trình viên chỉ cần biết retention của topic mình d
 | Thuật ngữ | Giải thích | Mặc định |
 |---|---|---|
 | **Segment** | Một file `.log` của partition, kèm chỉ mục | `segment.bytes` 1 GB, `segment.ms` 7 ngày |
-| **Active segment** | Segment đang nhận ghi; không bị xoá hay compact | — |
+| **Active segment** | Segment đang nhận ghi; không bị compact, và retention theo thời gian chỉ xoá khi mọi record trong nó đã quá hạn | — |
 | **Base offset** | Offset đầu tiên của segment, cũng là tên file | `00000000000000881203.log` |
 | **Offset index** | Chỉ mục thưa offset → vị trí byte | Một mục mỗi ~4 KB (`index.interval.bytes`) |
 | **Time index** | Chỉ mục thưa timestamp → offset | Dùng cho tìm theo thời gian |
@@ -106,9 +106,9 @@ Khi leader nhận một batch:
 2. Gán offset cho các record trong batch.
 3. Nối batch vào cuối active segment (ghi vào page cache, hệ điều hành tự đẩy xuống đĩa sau).
 4. Nếu số byte đã ghi từ mục index gần nhất vượt `index.interval.bytes` (4 KB), thêm một mục vào offset index và time index.
-5. **Cuộn segment** khi một trong các điều kiện thoả: active segment vượt `segment.bytes` (1 GB); hoặc tuổi của segment (tính từ record đầu tiên) vượt `segment.ms` (7 ngày); hoặc chỉ mục đầy (`segment.index.bytes` 10 MB). Segment cũ được đóng, chỉ mục được cắt gọn, segment mới mang tên là offset kế tiếp.
+5. **Cuộn segment** khi một trong các điều kiện thoả: active segment vượt `segment.bytes` (1 GB); hoặc tuổi của segment (tính từ record đầu tiên) vượt `segment.ms` (7 ngày); hoặc chỉ mục đầy (`segment.index.bytes` 10 MB). Segment cũ được đóng, chỉ mục được cắt gọn, segment mới mang tên là offset kế tiếp. Các điều kiện này được xét **khi có batch mới** ghi vào, nên với topic không ai ghi, `segment.ms` không tự cuộn segment.
 
-Hệ quả thực tế: topic ít dữ liệu (vài MB mỗi tuần) có thể giữ cùng một active segment tới 7 ngày; dữ liệu trong đó **không thể bị xoá** cho tới khi segment cuộn. Đó là lý do dữ liệu sống lâu hơn `retention.ms` (mục 5.3).
+Hệ quả thực tế: topic ít dữ liệu nhưng **vẫn ghi đều** (vài MB mỗi tuần) có thể giữ cùng một active segment tới 7 ngày. Khi segment còn nhận record mới, retention chưa xoá nó, nên các record cũ bên trong vẫn còn dù đã quá `retention.ms`. Đó là lý do dữ liệu sống lâu hơn `retention.ms` (mục 5.3).
 
 ### 3.3 Đọc: tìm offset bằng chỉ mục
 
@@ -127,9 +127,9 @@ Hệ quả thực tế: đọc ở bất kỳ offset nào đều rẻ, vì chỉ
 
 Một thread nền chạy mỗi `log.retention.check.interval.ms` (5 phút) với chính sách `delete`:
 
-1. Duyệt các segment **đã đóng** của từng partition, từ cũ tới mới.
-2. **Theo thời gian**: segment có timestamp **lớn nhất** trong nó cũ hơn `retention.ms` thì đủ điều kiện xoá. Timestamp lấy theo `message.timestamp.type` (mặc định `CreateTime`, do producer đặt).
-3. **Theo dung lượng**: nếu tổng kích thước partition vượt `retention.bytes`, xoá segment cũ nhất cho tới khi dưới ngưỡng.
+1. Duyệt segment của từng partition từ cũ tới mới; chỉ xoá được một đoạn **liên tục từ đầu log**.
+2. **Theo thời gian**: segment có timestamp **lớn nhất** trong nó cũ hơn `retention.ms` thì đủ điều kiện xoá. Timestamp lấy theo `message.timestamp.type` (mặc định `CreateTime`, do producer đặt). Active segment cũng được xét: nếu cả record mới nhất của nó đã quá hạn, broker cuộn sang segment mới rồi xoá segment cũ.
+3. **Theo dung lượng**: khi partition vượt `retention.bytes`, broker xoá segment cũ nhất **nếu phần còn lại vẫn không nhỏ hơn ngưỡng**. Vì vậy partition không bị cắt xuống dưới ngưỡng, mà thường giữ từ `retention.bytes` tới khoảng `retention.bytes` + `segment.bytes`. Nếu chỉ có một active segment, dù nó đã vượt ngưỡng nhiều lần, nó vẫn chưa bị xoá theo dung lượng.
 4. Segment bị xoá được đổi tên thêm hậu tố `.deleted`, xoá thật sau `file.delete.delay.ms` (1 phút).
 5. **Log-start offset** của partition tăng lên base offset của segment cũ nhất còn lại.
 
@@ -147,7 +147,7 @@ Retention thread -> Retention thread: log-start offset = 880.412 | Record cũ nh
 note Retention thread: consumer có committed offset 500.000 sẽ gặp OffsetOutOfRange và nhảy theo auto.offset.reset
 ```
 
-Hệ quả thực tế: (a) dữ liệu sống **ít nhất** `retention.ms` và **tối đa** khoảng `retention.ms + segment.ms` cộng thời gian kiểm tra; (b) timestamp do producer đặt quyết định việc xoá: một producer có đồng hồ lệch về tương lai giữ segment không bị xoá; lệch về quá khứ làm dữ liệu bị xoá sớm. Kafka 3.6 thêm `log.message.timestamp.before.max.ms` và `log.message.timestamp.after.max.ms` để từ chối record có timestamp quá lệch.
+Hệ quả thực tế: (a) với retention theo thời gian, dữ liệu sống **ít nhất** `retention.ms` (trừ khi `retention.bytes` cắt trước) và **tối đa** khoảng `retention.ms + segment.ms` cộng thời gian kiểm tra. Mức tối đa xảy ra ở topic ghi thưa mà đều. Nếu topic **ngừng ghi** quá `retention.ms`, cả active segment bị cuộn rồi xoá, partition có thể rỗng (các hành vi ở mục này đã đo trên Kafka 4.1.1); (b) timestamp do producer đặt quyết định việc xoá: một producer có đồng hồ lệch về tương lai giữ segment không bị xoá; lệch về quá khứ làm dữ liệu bị xoá sớm. Kafka 3.6 thêm `log.message.timestamp.before.max.ms` và `log.message.timestamp.after.max.ms` để từ chối record có timestamp quá lệch.
 
 ### 3.5 Log compaction và tombstone
 
@@ -424,8 +424,8 @@ Kiểm chứng: `kafka-get-offsets.sh --time -2` (earliest) trả về đúng c�
 ### 5.3 Dữ liệu sống lâu hơn retention, vi phạm yêu cầu xoá
 
 - **Triệu chứng:** kiểm tra định kỳ thấy record 50 ngày tuổi trong topic đặt retention 30 ngày.
-- **Nguyên nhân gốc:** topic ít dữ liệu, active segment chưa đạt 1 GB và `segment.ms` mặc định 7 ngày; hoặc producer có đồng hồ lệch về tương lai làm timestamp lớn nhất của segment trẻ mãi.
-- **Khắc phục ngay:** giảm `segment.ms` để cuộn segment; kiểm tra timestamp bằng `kafka-dump-log.sh`.
+- **Nguyên nhân gốc:** topic ghi thưa mà đều, active segment chưa đạt 1 GB và `segment.ms` mặc định 7 ngày, record mới liên tục khiến cả segment chưa đủ cũ; hoặc producer có đồng hồ lệch về tương lai làm timestamp lớn nhất của segment trẻ mãi.
+- **Khắc phục ngay:** giảm `segment.ms` để segment cuộn ở lần ghi kế tiếp; kiểm tra timestamp bằng `kafka-dump-log.sh`. Cách này không giúp với segment chứa timestamp tương lai, vì nó vẫn bị coi là còn mới; khi đó cân nhắc cắt đầu log (mục 4.8).
 - **Phòng ngừa:** với yêu cầu pháp lý, tính thời gian sống tối đa = `retention.ms` + `segment.ms` + chu kỳ; giới hạn timestamp lệch bằng `log.message.timestamp.after.max.ms`; không đưa dữ liệu cá nhân thô vào event nếu không cần (mã hoá theo khoá từng khách, xoá khoá là "xoá" dữ liệu).
 
 ### 5.4 Tombstone bị bỏ trước khi consumer thấy, dữ liệu đã xoá sống lại
@@ -469,13 +469,13 @@ Năm yếu tố: ghi tuần tự chỉ nối thêm vào segment, không cập nh
 :::
 
 :::interview "Retention và log compaction khác nhau thế nào? Tombstone là gì?"
-Retention (`cleanup.policy=delete`) xoá cả segment đã đóng khi record mới nhất trong segment cũ hơn `retention.ms` hoặc partition vượt `retention.bytes`; dữ liệu bị xoá bất kể đã đọc hay chưa. Compaction (`compact`) giữ ít nhất bản mới nhất của mỗi key bằng cách viết lại segment, offset giữ nguyên, dùng cho dữ liệu dạng trạng thái hiện tại, bắt buộc có key. Tombstone là record có value null, nghĩa là xoá key; nó được giữ thêm `delete.retention.ms` để consumer kịp thấy rồi mới bị bỏ. Điểm cộng: active segment không bị xoá hay compact, nên dữ liệu có thể sống lâu hơn retention; consumer dừng quá `delete.retention.ms` có thể bỏ lỡ lệnh xoá.
+Retention (`cleanup.policy=delete`) xoá nguyên segment: theo thời gian khi record mới nhất trong segment cũ hơn `retention.ms`, theo dung lượng khi bỏ segment cũ nhất mà partition vẫn còn ít nhất `retention.bytes`; dữ liệu bị xoá bất kể đã đọc hay chưa. Compaction (`compact`) giữ ít nhất bản mới nhất của mỗi key bằng cách viết lại segment, offset giữ nguyên, dùng cho dữ liệu dạng trạng thái hiện tại, bắt buộc có key. Tombstone là record có value null, nghĩa là xoá key; nó được giữ thêm `delete.retention.ms` để consumer kịp thấy rồi mới bị bỏ. Điểm cộng: active segment không bị compact; retention theo thời gian chỉ cuộn rồi xoá nó khi cả segment đã quá hạn, nên topic ghi thưa mà đều giữ record lâu hơn retention; consumer dừng quá `delete.retention.ms` có thể bỏ lỡ lệnh xoá.
 :::
 
 ## Key takeaways
 
-- Partition là chuỗi segment; chỉ active segment nhận ghi; xoá và compact chỉ xảy ra trên segment đã đóng.
-- Dữ liệu sống tối đa khoảng `retention.ms` + `segment.ms`; topic ít dữ liệu hoặc timestamp lệch giữ dữ liệu lâu hơn dự kiến.
+- Partition là chuỗi segment; chỉ active segment nhận ghi và nó không bị compact; retention xoá theo nguyên segment.
+- Topic ghi thưa mà đều có thể giữ record tới khoảng `retention.ms` + `segment.ms`; timestamp lệch về tương lai còn giữ lâu hơn.
 - Topic compact giữ bản mới nhất theo key, bắt buộc key, không xoá tức thì; tombstone chỉ sống `delete.retention.ms`.
 - Kafka nhanh nhờ ghi tuần tự, page cache, zero-copy, batching đầu cuối và song song theo partition.
 - Đặt retention theo nghiệp vụ cho từng topic, dự trù đĩa theo dữ liệu sau nén nhân RF, cảnh báo đĩa sớm.

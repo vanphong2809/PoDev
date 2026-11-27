@@ -733,13 +733,13 @@ questions:
     estimatedSeconds: 180
     article: art-kafka-storage-retention
     short: |
-      Retention (`cleanup.policy=delete`) xoá cả **segment đã đóng** khi record mới nhất trong segment cũ hơn `retention.ms` hoặc partition vượt `retention.bytes`, bất kể đã đọc chưa. Compaction (`compact`) giữ **ít nhất bản mới nhất mỗi key** bằng cách viết lại segment, offset giữ nguyên, bắt buộc có key. Tombstone là record có value null, nghĩa là xoá key; nó được giữ thêm `delete.retention.ms` rồi mới bị bỏ.
+      Retention (`cleanup.policy=delete`) xoá **nguyên segment**: khi record mới nhất trong segment cũ hơn `retention.ms`, hoặc bỏ segment cũ nhất mà partition vẫn còn ít nhất `retention.bytes`; bất kể đã đọc chưa. Compaction (`compact`) giữ **ít nhất bản mới nhất mỗi key** bằng cách viết lại segment, offset giữ nguyên, bắt buộc có key. Tombstone là record có value null, nghĩa là xoá key; nó được giữ thêm `delete.retention.ms` rồi mới bị bỏ.
     detail: |
-      **Segment:** partition là chuỗi file `.log` kèm chỉ mục; chỉ active segment nhận ghi; cuộn khi vượt `segment.bytes` (1 GB) hoặc `segment.ms` (7 ngày). Active segment không bị xoá hay compact.
+      **Segment:** partition là chuỗi file `.log` kèm chỉ mục; chỉ active segment nhận ghi; cuộn khi vượt `segment.bytes` (1 GB) hoặc `segment.ms` (7 ngày), xét lúc có batch mới. Active segment không bị compact; retention theo thời gian chỉ cuộn rồi xoá nó khi cả segment đã quá hạn.
 
       **Retention:**
       - Thread kiểm tra mỗi 5 phút; xoá theo segment, không theo record.
-      - Dữ liệu sống tối đa khoảng `retention.ms` + `segment.ms`; topic ít dữ liệu giữ lâu hơn dự kiến.
+      - Topic ghi thưa mà đều có thể giữ record tới khoảng `retention.ms` + `segment.ms`, lâu hơn dự kiến.
       - Timestamp do producer đặt quyết định tuổi; đồng hồ lệch làm xoá sớm hoặc giữ mãi.
 
       **Compaction:**

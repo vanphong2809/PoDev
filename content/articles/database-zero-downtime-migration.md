@@ -6,9 +6,9 @@ summary: "Vì sao một câu ALTER TABLE có thể làm cả hệ thống treo, 
 topic: database
 subtopic: "Migration"
 level: expert
-readTimeMin: 28
+readTimeMin: 29
 tags: [migration, zero-downtime, alter-table, lock-timeout, create-index-concurrently, backfill, expand-contract]
-updatedAt: 2026-11-13
+updatedAt: 2026-11-27
 relatedQuestions: [q-database-33, q-database-34]
 relatedArticles: [database-locking, database-mvcc]
 ---
@@ -151,13 +151,20 @@ Vì sao một số thao tác chỉ sửa metadata:
 
 **`CREATE INDEX CONCURRENTLY` hoạt động thế nào** (rút gọn), giải thích vì sao nó chậm và có thể để lại index hỏng:
 
-1. Thêm index vào catalog ở trạng thái **chưa hợp lệ**: các câu ghi mới bắt đầu cập nhật index, nhưng truy vấn chưa dùng nó.
-2. **Chờ** mọi transaction đang chạy có thể đã bắt đầu ghi mà chưa biết tới index kết thúc.
-3. **Quét bảng lần 1** để dựng index từ một snapshot.
-4. **Chờ** tiếp, rồi **quét lần 2** để bổ sung các dòng được ghi trong lúc quét lần 1.
-5. **Chờ** mọi transaction có snapshot cũ hơn lần quét 2 kết thúc, rồi đánh dấu index **hợp lệ**.
+1. Thêm index vào catalog ở trạng thái **chưa hợp lệ** (`indisvalid = false`, `indisready = false`): truy vấn chưa đọc nó, lệnh ghi cũng chưa thêm mục vào nó.
+2. **Chờ** các transaction đang ghi vào bảng này kết thúc.
+3. **Quét bảng lần 1** để dựng index từ một snapshot, rồi bật `indisready`: từ đây các câu ghi mới phải cập nhật index.
+4. **Chờ** tiếp các transaction đang ghi vào bảng, rồi **quét lần 2** để bổ sung các dòng được ghi trong lúc quét lần 1.
+5. **Chờ** các transaction còn giữ snapshot cũ hơn lần quét 2 kết thúc, rồi đánh dấu index **hợp lệ**.
 
-Mỗi bước chờ phụ thuộc vào transaction dài nhất đang chạy trên **toàn cụm**, kể cả transaction trên bảng khác. Một phiên `idle in transaction` bỏ quên làm `CREATE INDEX CONCURRENTLY` treo vô thời hạn ở bước chờ. Lỗi ở bất kỳ bước nào (vi phạm unique, deadlock, bị huỷ) để lại index **INVALID**: không dùng để đọc nhưng **vẫn được cập nhật** ở mỗi lần ghi.
+Hai loại chờ khác nhau. Bước 2 và 4 chỉ chờ transaction đã ghi vào **chính bảng đó**. Bước 5 chờ snapshot cũ của các phiên **trong cùng database**, kể cả phiên chỉ đụng tới bảng khác. Vì vậy một phiên `idle in transaction` bỏ quên có thể làm lệnh treo vô thời hạn nếu nó đã ghi vào bảng đang tạo index, hoặc còn giữ snapshot cũ. Với PgJDBC, transaction chỉ đọc ở Read Committed cũng có thể còn giữ snapshot (bài MVCC, mục 3.4). Đo trên PostgreSQL 16, phiên ở database khác không làm lệnh phải chờ.
+
+Lỗi giữa chừng (vi phạm unique, deadlock, bị huỷ) để lại index **INVALID**: planner không dùng nó để đọc. Nó có còn được cập nhật hay không tuỳ chỗ hỏng:
+
+- **Hỏng trước khi dựng xong ở bước 3** (ví dụ bảng đã có sẵn khoá trùng, hoặc bị huỷ lúc chờ ở bước 2): `indisready = false`, lệnh ghi không thêm mục mới vào index.
+- **Hỏng sau đó** (ví dụ bị huỷ lúc chờ ở bước 5): `indisready = true`, index vẫn được cập nhật ở mỗi lần ghi, và nếu là unique thì vẫn từ chối khoá trùng.
+
+Dù rơi vào trường hợp nào, hãy xoá index đó (`DROP INDEX CONCURRENTLY`) rồi tạo lại.
 
 ### 3.3 Hai phiên bản ứng dụng cùng chạy
 
@@ -238,7 +245,7 @@ CREATE INDEX CONCURRENTLY order_lines_product_id_idx ON order_lines (product_id)
 Lưu ý khi dùng `CONCURRENTLY`:
 
 - Không chạy được **bên trong transaction**. Với PostgreSQL, Flyway nhận ra câu `CREATE INDEX CONCURRENTLY` và chạy file đó ngoài transaction; để câu này **một mình trong một file** (trộn với câu khác cần `mixed=true` và file mất tính nguyên tử). Liquibase cần `runInTransaction="false"` trên changeset.
-- Chạy lâu hơn (quét bảng hai lần) và phải chờ các transaction đang chạy kết thúc.
+- Chạy lâu hơn (quét bảng hai lần) và phải chờ một số transaction đang chạy kết thúc (mục 3.2).
 - Thất bại giữa chừng để lại index ở trạng thái `INVALID`: kiểm tra, `DROP INDEX CONCURRENTLY`, rồi tạo lại.
 
 ```sql

@@ -449,7 +449,7 @@ questions:
       **Vì sao:**
       - Index lưu giá trị gốc đã sắp xếp; biểu thức trên cột tạo giá trị mới không có trong index. Sửa: viết điều kiện thành khoảng trên cột gốc (`created_at >= '2026-11-13' AND created_at < '2026-11-14'`), chuẩn hoá dữ liệu lúc ghi, hoặc expression index.
       - `LIKE '%gmail.com'` không có tiền tố để tìm trong dữ liệu đã sắp xếp. `LIKE 'an%'` dùng được (collation phù hợp hoặc `text_pattern_ops`); tìm chuỗi con dùng trigram (GIN `pg_trgm`).
-      - Lệch kiểu buộc database ép kiểu cột.
+      - Lệch kiểu có thể buộc database đổi kiểu **giá trị cột**: PostgreSQL với cột `bigint` nhận tham số `numeric` (Java `setBigDecimal`), MySQL khi so cột chuỗi với số. Không phải cặp nào cũng vậy: trên PostgreSQL `int` với `bigint` vẫn dùng index, còn `text` so với số thì báo lỗi.
       - Selectivity thấp: `status = 'PAID'` khi 90% đơn đã thanh toán; nhảy cóc qua index rồi đọc gần như mọi page đắt hơn Seq Scan.
       - Composite `(status, created_at)` không giúp điều kiện chỉ trên `created_at`.
       - Statistics cũ sau khi nạp dữ liệu lớn: chạy `ANALYZE`.
@@ -921,9 +921,9 @@ questions:
     estimatedSeconds: 240
     article: art-database-mvcc
     short: |
-      **VACUUM** dọn dead tuple không còn snapshot nào cần, cập nhật visibility map, và **freeze** xid cũ. Transaction dài (kể cả `idle in transaction`), truy vấn nhiều giờ, replication slot bỏ quên giữ **xmin horizon** nên VACUUM không dọn được: bảng và index **phình** (bloat), truy vấn chậm dần. xid là số 32-bit; không freeze kịp thì tới gần giới hạn **wraparound**, PostgreSQL buộc phải **dừng nhận ghi** để bảo vệ dữ liệu.
+      **VACUUM** dọn dead tuple không còn snapshot nào cần, cập nhật visibility map, và **freeze** xid cũ. Transaction dài (kể cả `idle in transaction` khi còn giữ snapshot hoặc đã có xid), truy vấn nhiều giờ, prepared transaction treo và `xmin` mà replica để lại giữ **xmin horizon**, nên VACUUM không dọn được: bảng và index **phình** (bloat), truy vấn chậm dần. xid là số 32-bit; không freeze kịp thì tới gần giới hạn **wraparound**, PostgreSQL buộc phải **dừng nhận ghi** để bảo vệ dữ liệu.
     detail: |
-      **Nguồn giữ xmin horizon:** session `idle in transaction`, truy vấn phân tích dài, replica bật `hot_standby_feedback` chạy truy vấn dài, replication slot không ai đọc (`pg_replication_slots`).
+      **Nguồn giữ xmin horizon:** phiên trong cùng database còn giữ snapshot (Repeatable Read, cursor mở, truy vấn phân tích dài) hoặc đã có xid vì ghi; prepared transaction treo (`pg_prepared_xacts`); replica bật `hot_standby_feedback`, kể cả `xmin` còn nằm trong slot vật lý khi replica đã chết. Với PgJDBC (extended protocol), transaction Read Committed chỉ đọc đang rảnh cũng có thể còn giữ snapshot, nên hãy xem `backend_xmin` và `backend_xid` thay vì suy từ isolation level. Slot logical (CDC) giữ `catalog_xmin`: chỉ cản dọn bảng hệ thống, nhưng vẫn giữ WAL.
 
       **Autovacuum:** chạy khi dead tuple vượt `50 + 20%` số dòng (mặc định); bảng lớn hoặc nóng cần ngưỡng riêng (`autovacuum_vacuum_scale_factor = 0.01`), cost limit đủ cao, đủ worker.
 
@@ -935,10 +935,11 @@ questions:
     code:
       language: sql
       text: |
-        SELECT pid, state, now() - xact_start AS tx_age, left(query, 60) AS query
+        SELECT datname, pid, state, now() - xact_start AS tx_age, left(query, 60) AS query
         FROM pg_stat_activity
-        WHERE backend_xmin IS NOT NULL
-        ORDER BY age(backend_xmin) DESC LIMIT 5;
+        WHERE (backend_xmin IS NOT NULL OR backend_xid IS NOT NULL)
+          AND pid <> pg_backend_pid()
+        ORDER BY greatest(age(backend_xmin), age(backend_xid)) DESC LIMIT 5;
 
         SELECT datname, age(datfrozenxid) AS xid_age FROM pg_database ORDER BY xid_age DESC;
     followups:
@@ -1256,7 +1257,7 @@ questions:
 
       **Backfill theo lô:** cập nhật 5–10 nghìn dòng mỗi lô theo khoảng `id`, nghỉ giữa lô, theo dõi replication lag và autovacuum; không chạy một `UPDATE` 500 triệu dòng (transaction khổng lồ, bloat, lag).
 
-      **`CREATE INDEX CONCURRENTLY` thất bại:** để lại index `INVALID` vẫn làm chậm ghi; phải `DROP INDEX CONCURRENTLY` rồi tạo lại. Không chạy được trong transaction (Flyway: tắt transaction cho migration đó).
+      **`CREATE INDEX CONCURRENTLY` thất bại:** để lại index `INVALID` không dùng để đọc; tuỳ chỗ hỏng, nó có thể vẫn bị cập nhật ở mỗi lần ghi (và vẫn chặn khoá trùng nếu là unique). Phải `DROP INDEX CONCURRENTLY` rồi tạo lại. Không chạy được trong transaction (Flyway: tắt transaction cho migration đó).
     code:
       language: sql
       text: |

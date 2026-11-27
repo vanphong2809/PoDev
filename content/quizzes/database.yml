@@ -1,6 +1,6 @@
 topic: database
 quizzes:
-  # ============================================================ CƠ BẢN (14)
+  # ============================================================ CƠ BẢN (80)
   - id: qz-database-01
     type: single
     subtopic: "SQL"
@@ -239,7 +239,1129 @@ quizzes:
       Tìm theo tiền tố tận dụng được thứ tự của B-Tree, tìm theo hậu tố hoặc chứa chuỗi giữa thì cần kỹ thuật khác (trigram GIN, full-text search). Mỗi index làm chậm ghi và tốn dung lượng; chỉ index những gì truy vấn thực sự cần. `SELECT *` kéo cả cột không cần, ngăn index-only scan.
     article: art-database-index-basics
 
-  # ====================================================== TRUNG CẤP (16)
+  - id: qz-database-51
+    type: single
+    subtopic: "SQL"
+    level: basic
+    tags: [sql-null, comparison, three-valued-logic]
+    question: |
+      Bảng `users` có vài dòng chưa có số điện thoại. Câu `SELECT * FROM users WHERE phone = NULL` trả về gì trong PostgreSQL (cấu hình mặc định)?
+    options:
+      - "Đúng các dòng có `phone` đang là `NULL`"
+      - "Lỗi cú pháp, vì `NULL` không được phép đứng sau dấu `=` trong SQL"
+      - "Không dòng nào, vì so sánh bằng với `NULL` cho UNKNOWN"
+      - "Mọi dòng của bảng, vì `NULL` khớp với giá trị bất kỳ"
+    answer: [C]
+    explanation: |
+      `NULL` nghĩa là **không biết**, nên `phone = NULL` không đúng cũng không sai mà là **UNKNOWN**, kể cả khi `phone` đang là `NULL`. `WHERE` chỉ giữ dòng có điều kiện `TRUE`. Muốn tìm dòng chưa có giá trị phải viết `phone IS NULL`.
+    article: art-database-relational-basics
+
+  - id: qz-database-52
+    type: single
+    subtopic: "SQL"
+    level: basic
+    tags: [sql-null, where, inequality]
+    question: |
+      Bảng có ba dòng với `phone` lần lượt là `'0900'`, `'0911'` và `NULL`. `WHERE phone <> '0900'` trả về những dòng nào?
+    options:
+      - "Không dòng nào, do cột có chứa `NULL`"
+      - "Cả ba dòng của bảng"
+      - "Một dòng: `'0911'`"
+      - "Hai dòng: `'0911'` và dòng `NULL`"
+    answer: [C]
+    explanation: |
+      Với dòng `NULL`, phép `NULL <> '0900'` cho **UNKNOWN** nên dòng bị loại giống như `FALSE`. Đây là bug hay gặp khi viết "mọi khách trừ số này". Nếu muốn tính cả dòng chưa có số, dùng `phone IS DISTINCT FROM '0900'` hoặc thêm `OR phone IS NULL`.
+    article: art-database-relational-basics
+
+  - id: qz-database-53
+    type: single
+    subtopic: "SQL"
+    level: basic
+    tags: [count, aggregate, sql-null]
+    question: |
+      Bảng `customers` có 5 dòng, trong đó 2 dòng có `email` là `NULL`. `SELECT COUNT(*), COUNT(email) FROM customers` trả về gì?
+    options:
+      - "`5` và `2`"
+      - "`5` và `5`"
+      - "`5` và `3`"
+      - "`3` và `3`"
+    answer: [C]
+    explanation: |
+      `COUNT(*)` đếm **số dòng**, không quan tâm giá trị. `COUNT(email)` đếm số dòng có `email` **khác `NULL`**. Các hàm `SUM`, `AVG`, `MIN`, `MAX` cũng bỏ qua `NULL`, nên `AVG` chia cho số giá trị có thật chứ không phải tổng số dòng.
+    article: art-database-relational-basics
+
+  - id: qz-database-54
+    type: single
+    subtopic: "SQL"
+    level: basic
+    tags: [sum, coalesce, empty-set]
+    question: |
+      Khách chưa có đơn nào. `SELECT SUM(total) FROM orders WHERE customer_id = 42` trả về gì, và cách để nhận số 0?
+    options:
+      - "Báo lỗi vì không có dữ liệu; cần kiểm tra bằng `COUNT(*)` trước"
+      - "Không trả dòng nào; cần thêm `GROUP BY customer_id`"
+      - "Trả `NULL`; bọc bằng `COALESCE(SUM(total), 0)`"
+      - "Trả `0` sẵn, nên không cần xử lý gì thêm"
+    answer: [C]
+    explanation: |
+      Hàm tổng hợp không có `GROUP BY` luôn trả **một dòng**, và `SUM` trên tập rỗng là **`NULL`** chứ không phải 0. Trong Java, giá trị này dễ gây `NullPointerException` hoặc bị đọc thành 0 một cách tình cờ. `COUNT` thì khác: tập rỗng cho 0.
+    article: art-database-relational-basics
+
+  - id: qz-database-55
+    type: single
+    subtopic: "SQL"
+    level: basic
+    tags: [unique-constraint, sql-null, postgresql]
+    question: |
+      Cột `phone` có ràng buộc `UNIQUE` thông thường trong PostgreSQL và cho phép `NULL`. Chèn hai dòng đều có `phone` là `NULL` thì sao?
+    options:
+      - "Cả hai chèn được, vì các `NULL` được coi là khác nhau"
+      - "Dòng thứ hai ghi đè lên dòng đầu để giữ tính duy nhất"
+      - "Cả hai bị từ chối, vì cột `UNIQUE` tự động cấm `NULL`"
+      - "Dòng thứ hai bị từ chối do trùng giá trị với dòng đầu"
+    answer: [A]
+    explanation: |
+      Theo mặc định, `UNIQUE` coi mỗi `NULL` là **một giá trị khác nhau**, nên nhiều dòng `NULL` không vi phạm. Nếu nghiệp vụ muốn tối đa một dòng `NULL`, PostgreSQL 15 trở lên có `UNIQUE NULLS NOT DISTINCT`. `PRIMARY KEY` thì khác vì nó kèm `NOT NULL`.
+    article: art-database-relational-basics
+
+  - id: qz-database-56
+    type: single
+    subtopic: "SQL"
+    level: basic
+    tags: [check-constraint, sql-null, not-null]
+    question: |
+      Cột `quantity integer CHECK (quantity > 0)` **không** khai `NOT NULL`. Chèn `quantity = NULL` thì sao?
+    options:
+      - "Chèn được, vì `CHECK` chỉ từ chối khi điều kiện là `FALSE`"
+      - "Bị từ chối, vì `NULL` không lớn hơn 0 nên đã vi phạm ràng buộc `CHECK`"
+      - "Chèn được, nhưng dòng bị đánh dấu để kiểm tra lại khi `COMMIT`"
+      - "Chèn được, và database đổi `NULL` thành 0 trước khi lưu"
+    answer: [A]
+    explanation: |
+      `NULL > 0` cho **UNKNOWN**. Khác với `WHERE`, ràng buộc `CHECK` **chấp nhận** cả `TRUE` lẫn UNKNOWN và chỉ chặn `FALSE`. Muốn cột luôn có giá trị dương phải khai cả `NOT NULL` lẫn `CHECK (quantity > 0)`.
+    article: art-database-relational-basics
+
+  - id: qz-database-57
+    type: multiple
+    subtopic: "SQL"
+    level: basic
+    tags: [foreign-key, on-delete, referential-action]
+    question: |
+      Phát biểu nào đúng về hành vi khi **xoá dòng cha** đang được khoá ngoại tham chiếu? (Chọn tất cả đáp án đúng)
+    options:
+      - "`ON DELETE CASCADE` xoá luôn các dòng con"
+      - "Không khai `ON DELETE` thì lệnh xoá bị từ chối khi còn dòng con"
+      - "Không khai gì thì dòng con thành dòng mồ côi"
+      - "`ON DELETE SET NULL` đặt cột khoá ngoại của dòng con thành `NULL`"
+    answer: [A, B, D]
+    explanation: |
+      Mặc định là **`NO ACTION`**: database từ chối nếu sau câu lệnh vẫn còn dòng con trỏ tới dòng cha. Khoá ngoại không bao giờ để lại dòng con "mồ côi". `CASCADE` tiện nhưng nguy hiểm vì một lệnh xoá có thể lan sang rất nhiều bảng, nên chọn theo ý nghĩa nghiệp vụ.
+    article: art-database-relational-basics
+
+  - id: qz-database-58
+    type: single
+    subtopic: "SQL"
+    level: basic
+    tags: [many-to-many, junction-table, schema-design]
+    question: |
+      Sinh viên học nhiều môn và mỗi môn có nhiều sinh viên. Cách mô hình hoá phù hợp trong database quan hệ?
+    options:
+      - "Bảng nối chứa hai khoá ngoại, kèm ràng buộc duy nhất trên cặp đó"
+      - "Thêm các cột `course_1`, `course_2`, `course_3` vào bảng sinh viên"
+      - "Cột `course_ids` trong bảng sinh viên, lưu danh sách id cách nhau bằng dấu phẩy"
+      - "Một khoá ngoại `student_id` đặt trong bảng môn học"
+    answer: [A]
+    explanation: |
+      Quan hệ **nhiều–nhiều** cần **bảng nối** (ví dụ `enrollments(student_id, course_id)`), có thể kèm thuộc tính riêng như điểm hay ngày đăng ký. Chuỗi id trong một cột không đặt được khoá ngoại và khó truy vấn. Một khoá ngoại ở bảng môn chỉ biểu diễn được một–nhiều.
+    article: art-database-relational-basics
+
+  - id: qz-database-59
+    type: single
+    subtopic: "SQL"
+    level: basic
+    tags: [logical-order, alias, where]
+    question: |
+      Câu `SELECT price * qty AS amount FROM lines WHERE amount > 100` báo lỗi không tìm thấy cột `amount`. Vì sao?
+    options:
+      - "`amount` là từ khoá dành riêng nên không đặt làm bí danh được"
+      - "Bí danh chỉ dùng được khi cột gốc có index"
+      - "Phép nhân trong `SELECT` cần bảng tạm trước khi đặt tên"
+      - "Về logic, `WHERE` được xử lý trước `SELECT` nên chưa có bí danh"
+    answer: [D]
+    explanation: |
+      Thứ tự **logic**: `FROM`/`JOIN`, `WHERE`, `GROUP BY`, `HAVING`, `SELECT`, `ORDER BY`, `LIMIT`. Bí danh sinh ra ở bước `SELECT`, nên `ORDER BY amount` dùng được còn `WHERE amount > 100` thì không. Cách viết: lặp lại biểu thức `price * qty > 100` hoặc bọc trong subquery.
+    article: art-database-relational-basics
+
+  - id: qz-database-60
+    type: single
+    subtopic: "SQL"
+    level: basic
+    tags: [group-by, aggregate, error]
+    question: |
+      Trong PostgreSQL, câu `SELECT city, name, COUNT(*) FROM customers GROUP BY city` (với `name` không phải khoá) sẽ thế nào?
+    options:
+      - "Trả mỗi thành phố một dòng, `name` lấy từ khách được chèn đầu tiên"
+      - "Trả mỗi khách một dòng, kèm số khách cùng thành phố"
+      - "Tự thêm `name` vào `GROUP BY` rồi trả kết quả theo cặp"
+      - "Báo lỗi, vì `name` không được nhóm và không nằm trong hàm tổng hợp"
+    answer: [D]
+    explanation: |
+      Sau `GROUP BY city` mỗi nhóm chỉ còn **một dòng**, trong khi một thành phố có nhiều `name`, nên database không biết chọn giá trị nào. PostgreSQL báo lỗi; MySQL cũng vậy khi bật `ONLY_FULL_GROUP_BY` (mặc định). Ngoại lệ hợp lệ: nhóm theo khoá chính thì được chọn các cột khác của bảng đó.
+    article: art-database-relational-basics
+
+  - id: qz-database-61
+    type: single
+    subtopic: "SQL"
+    level: basic
+    tags: [left-join, count, aggregate]
+    question: |
+      Đếm số đơn của từng khách bằng `customers c LEFT JOIN orders o ... GROUP BY c.id`. Khách **chưa có đơn** sẽ được đếm ra sao?
+    options:
+      - "`COUNT(o.id)` cho 0, còn `COUNT(*)` cho 1"
+      - "`COUNT(o.id)` và `COUNT(*)` đều cho 1"
+      - "`COUNT(o.id)` và `COUNT(*)` đều cho 0"
+      - "Khách đó không xuất hiện trong kết quả"
+    answer: [A]
+    explanation: |
+      `LEFT JOIN` vẫn giữ khách chưa có đơn dưới dạng **một dòng** với các cột của `orders` là `NULL`. `COUNT(*)` đếm dòng đó nên ra 1, tức báo sai là có một đơn. `COUNT(o.id)` bỏ qua `NULL` nên ra đúng 0. Đây là lỗi rất hay gặp trong báo cáo.
+    article: art-database-relational-basics
+
+  - id: qz-database-62
+    type: single
+    subtopic: "SQL"
+    level: basic
+    tags: [union, union-all, deduplication]
+    question: |
+      Ghép kết quả của hai câu truy vấn mà biết chắc **không có dòng trùng**, hoặc cần giữ cả dòng trùng. Nên dùng gì?
+    options:
+      - "`JOIN` hai kết quả theo cột đầu tiên"
+      - "`UNION ALL`, vì bỏ được bước loại dòng trùng"
+      - "`INTERSECT`, vì giữ lại các dòng của cả hai bên"
+      - "`UNION`, vì nó ghép nhanh hơn do trả ít dòng"
+    answer: [B]
+    explanation: |
+      `UNION` **loại dòng trùng** trên toàn bộ kết quả, thường phải sắp xếp hoặc băm nên tốn thêm bộ nhớ và thời gian. `UNION ALL` chỉ nối hai tập lại, giữ nguyên số dòng. `JOIN` ghép theo **cột** chứ không nối thêm dòng, còn `INTERSECT` chỉ giữ phần chung.
+    article: art-database-relational-basics
+
+  - id: qz-database-63
+    type: single
+    subtopic: "SQL"
+    level: basic
+    tags: [normalization, second-normal-form, composite-key]
+    question: |
+      Bảng `order_lines(order_id, product_id, quantity, product_name)` có khoá chính `(order_id, product_id)`, trong đó `product_name` là **tên hiện tại** của sản phẩm. Vi phạm dạng chuẩn nào đầu tiên?
+    options:
+      - "Không vi phạm, vì mỗi ô chỉ chứa một giá trị"
+      - "3NF, vì `quantity` phụ thuộc vào `product_name`"
+      - "1NF, vì bảng có khoá chính gồm nhiều hơn một cột"
+      - "2NF, vì `product_name` chỉ phụ thuộc một phần khoá chính"
+    answer: [D]
+    explanation: |
+      **2NF** đòi mọi cột không khoá phụ thuộc vào **toàn bộ** khoá. `product_name` chỉ cần `product_id` là xác định được, nên tên bị lặp ở mọi dòng bán sản phẩm đó và đổi tên phải sửa nhiều nơi. Cách sửa là để tên trong bảng `products`.
+    article: art-database-relational-basics
+
+  - id: qz-database-64
+    type: single
+    subtopic: "SQL"
+    level: basic
+    tags: [denormalization, historical-data, order-line]
+    question: |
+      Bảng dòng đơn hàng lưu `unit_price` dù bảng `products` đã có `price`. Đánh giá nào đúng?
+    options:
+      - "Thừa, vì database tự lưu lịch sử giá của `products` để tra lại"
+      - "Sai chuẩn hoá, nên bỏ cột và luôn `JOIN` lấy giá từ `products`"
+      - "Hợp lý, miễn là có trigger cập nhật lại mỗi khi giá sản phẩm đổi"
+      - "Hợp lý, vì giá lúc mua là dữ kiện khác với giá hiện tại"
+    answer: [D]
+    explanation: |
+      Giá trên đơn là **sự thật tại thời điểm giao dịch**; giá sản phẩm sau này đổi thì đơn cũ không được đổi theo. Nếu `JOIN` lấy giá hiện tại, tổng tiền của đơn cũ sẽ sai. Dùng trigger đồng bộ lại cũng gây đúng lỗi đó. PostgreSQL không tự giữ lịch sử để truy vấn.
+    article: art-database-relational-basics
+
+  - id: qz-database-65
+    type: single
+    subtopic: "SQL"
+    level: basic
+    tags: [unique-constraint, race-condition, integrity]
+    question: |
+      Code kiểm tra email chưa tồn tại bằng `SELECT` rồi mới `INSERT`. Vì sao vẫn nên có `UNIQUE` ở database?
+    options:
+      - "Thiếu `UNIQUE` thì cột email không lưu được chuỗi có ký tự `@`"
+      - "`UNIQUE` giúp `INSERT` nhanh hơn vì bỏ được bước ghi vào index"
+      - "Hai request đồng thời có thể cùng qua bước kiểm tra rồi cùng chèn"
+      - "Câu `SELECT` trong ứng dụng không đọc được dữ liệu người khác đã commit trước đó"
+    answer: [C]
+    explanation: |
+      Giữa lúc kiểm tra và lúc chèn có **khe hở**: request khác chen vào, cả hai đều thấy email chưa tồn tại. Ràng buộc `UNIQUE` được database kiểm tra ngay khi ghi, kể cả với giao dịch chưa commit. Code vẫn có thể kiểm tra trước để báo lỗi thân thiện, rồi bắt lỗi trùng.
+    article: art-database-relational-basics
+
+  - id: qz-database-66
+    type: single
+    subtopic: "Query execution"
+    level: basic
+    tags: [page, storage, io]
+    question: |
+      Khi cần một dòng dữ liệu chưa có trong bộ nhớ, PostgreSQL đọc đơn vị nào từ bảng?
+    options:
+      - "Từng cột một, mỗi cột nằm ở một file riêng"
+      - "Cả page chứa dòng đó, mặc định 8 KB"
+      - "Cả file dữ liệu của bảng, rồi lọc trong bộ nhớ"
+      - "Đúng số byte của dòng đó"
+    answer: [B]
+    explanation: |
+      Dữ liệu được tổ chức và đọc theo **page** 8 KB, mỗi page chứa nhiều dòng. Vì thế chi phí truy vấn thường đo bằng **số page** phải chạm tới. Dòng càng rộng thì mỗi page chứa càng ít dòng, quét cùng số dòng phải đọc nhiều page hơn.
+    article: art-database-query-execution-basics
+
+  - id: qz-database-67
+    type: single
+    subtopic: "Query execution"
+    level: basic
+    tags: [select-star, toast, wide-row]
+    question: |
+      Bảng sản phẩm có cột `description` rất dài. API danh sách chỉ cần `id`, `name`, `price`. Vì sao tránh `SELECT *`?
+    options:
+      - "Đỡ đọc và gửi cột lớn không dùng, kể cả phần lưu ngoài trong TOAST"
+      - "`SELECT *` khoá các dòng được đọc cho tới khi `COMMIT`"
+      - "`SELECT *` làm planner không dùng được index nào của bảng"
+      - "`SELECT *` bỏ qua điều kiện `WHERE` nên trả về thừa dòng"
+    answer: [A]
+    explanation: |
+      Giá trị lớn được PostgreSQL nén hoặc chuyển sang bảng phụ **TOAST**. Lấy cột đó buộc đọc thêm và giải nén, rồi gửi qua mạng và ánh xạ vào object. `SELECT *` còn làm mất cơ hội **index-only scan**. Nó không đổi cách lọc dòng và không lấy khoá dòng.
+    article: art-database-query-execution-basics
+
+  - id: qz-database-68
+    type: single
+    subtopic: "Query execution"
+    level: basic
+    tags: [n-plus-one, round-trip, latency]
+    question: |
+      Một API chạy 1 câu lấy 50 đơn rồi 50 câu lấy chi tiết từng đơn. Mỗi câu chạy 1 ms trong database, mỗi round trip mạng thêm 2 ms. Tổng thời gian chờ database xấp xỉ bao nhiêu nếu chạy tuần tự?
+    options:
+      - "Khoảng 51 ms"
+      - "Khoảng 3 ms"
+      - "Khoảng 153 ms"
+      - "Khoảng 102 ms"
+    answer: [C]
+    explanation: |
+      Có 51 câu, mỗi câu tốn 1 ms thực thi cộng 2 ms đi về, tức 51 × 3 = **153 ms**; trong đó mạng chiếm hai phần ba. Không câu nào "chậm" trong log database, nhưng **số lượng câu** làm API chậm. Gộp phần chi tiết thành một câu `IN` còn khoảng hai round trip.
+    article: art-database-query-execution-basics
+
+  - id: qz-database-69
+    type: multiple
+    subtopic: "Query execution"
+    level: basic
+    tags: [prepared-statement, parameter-binding, sql-injection]
+    question: |
+      Lợi ích nào đúng khi dùng `PreparedStatement` với tham số `?` thay vì ghép giá trị vào chuỗi SQL? (Chọn tất cả đáp án đúng)
+    options:
+      - "Kết quả của câu truy vấn được cache lại ở driver cho lần gọi sau"
+      - "Không phải tự xử lý dấu nháy trong chuỗi do người dùng nhập"
+      - "Giá trị được truyền như dữ liệu nên không bị hiểu là câu lệnh SQL"
+      - "Cùng một câu chạy nhiều lần có thể đỡ chi phí phân tích và lập kế hoạch"
+    answer: [B, C, D]
+    explanation: |
+      Tham số được gửi **tách khỏi** câu lệnh nên chặn được SQL injection qua giá trị và khỏi tự escape. Câu đã chuẩn bị có thể được giữ lại để lần sau chỉ gửi tham số. Đó là cache **câu lệnh hoặc kế hoạch**, không phải cache kết quả: mỗi lần vẫn đọc dữ liệu hiện tại.
+    article: art-database-query-execution-basics
+
+  - id: qz-database-70
+    type: multiple
+    subtopic: "Query execution"
+    level: basic
+    tags: [order-by, determinism, result-order]
+    question: |
+      Phát biểu nào đúng về **thứ tự dòng** trả về khi câu `SELECT` **không có** `ORDER BY`? (Chọn tất cả đáp án đúng)
+    options:
+      - "Thứ tự có thể đổi khi planner chuyển sang plan khác"
+      - "Database không bảo đảm một thứ tự nào"
+      - "Dùng `LIMIT` lúc này có thể trả về những dòng khác nhau giữa các lần"
+      - "Kết quả được xếp theo khoá chính nếu bảng có khai khoá chính"
+    answer: [A, B, C]
+    explanation: |
+      Không có `ORDER BY` thì thứ tự là **tuỳ plan**: Seq Scan, Index Scan, quét song song hay trạng thái bảng sau `UPDATE` và `VACUUM` đều có thể làm nó đổi. Test đang "đúng thứ tự" chỉ là tình cờ. Cần thứ tự thì phải ghi rõ, và thêm cột duy nhất để phân xử khi trùng.
+    article: art-database-query-execution-basics
+
+  - id: qz-database-71
+    type: single
+    subtopic: "Query execution"
+    level: basic
+    tags: [statistics, analyze, planner]
+    question: |
+      Lệnh `ANALYZE orders` trong PostgreSQL làm gì?
+    options:
+      - "Chạy lại các truy vấn gần nhất để đo thời gian"
+      - "Xoá các dòng chết và thu nhỏ file của bảng"
+      - "Sắp xếp lại vật lý các dòng của bảng theo thứ tự khoá chính"
+      - "Lấy mẫu bảng để cập nhật thống kê cho planner"
+    answer: [D]
+    explanation: |
+      `ANALYZE` đọc **một mẫu** dòng và lưu thống kê (giá trị phổ biến, số giá trị khác nhau, histogram) mà planner dùng để ước lượng số dòng. Autovacuum cũng tự chạy nó theo ngưỡng thay đổi. Đừng nhầm với `EXPLAIN ANALYZE` (chạy câu lệnh để đo) hay `VACUUM` (dọn dòng chết).
+    article: art-database-query-execution-basics
+
+  - id: qz-database-72
+    type: single
+    subtopic: "Query execution"
+    level: basic
+    tags: [pg-stat-statements, monitoring, n-plus-one]
+    question: |
+      Muốn tìm trên PostgreSQL câu SQL được gọi **rất nhiều lần** dù mỗi lần đều nhanh. Công cụ phù hợp?
+    options:
+      - "`EXPLAIN` chạy cho từng bảng của database"
+      - "Slow query log với ngưỡng đặt ở một giây"
+      - "`pg_stat_statements`, sắp theo `calls`"
+      - "View `pg_locks`, sắp theo số khoá đang giữ"
+    answer: [C]
+    explanation: |
+      `pg_stat_statements` gộp thống kê theo **mẫu câu lệnh**: số lần gọi, tổng thời gian, số dòng. Câu 1 ms chạy hàng triệu lần có thể tốn tài nguyên nhất mà **không bao giờ** lọt vào slow query log. `EXPLAIN` chỉ xem một câu cụ thể, còn `pg_locks` cho biết ai đang giữ hay chờ khoá.
+    article: art-database-query-execution-basics
+
+  - id: qz-database-73
+    type: single
+    subtopic: "Transaction"
+    level: basic
+    tags: [idle-in-transaction, pg-stat-activity, state]
+    question: |
+      Trong `pg_stat_activity`, một phiên có `state` là `idle in transaction` đang ở tình trạng nào?
+    options:
+      - "Transaction đã commit và đang chờ ghi page xuống đĩa"
+      - "Đang chạy một câu SQL nằm bên trong transaction"
+      - "Không có transaction, chỉ là kết nối đang rảnh trong pool"
+      - "Đã mở transaction và đang chờ client gửi lệnh tiếp theo"
+    answer: [D]
+    explanation: |
+      `idle in transaction` nghĩa là transaction **còn mở** nhưng server **không có gì để chạy**: bóng đang ở phía ứng dụng. Kết nối rảnh bình thường có trạng thái `idle`, còn đang chạy câu lệnh là `active`. Trạng thái này kéo dài thì khoá đã lấy vẫn bị giữ và connection không dùng được cho việc khác, nên đáng cảnh báo.
+    article: art-database-transactions-acid
+
+  - id: qz-database-74
+    type: single
+    subtopic: "Transaction"
+    level: basic
+    tags: [aborted-transaction, error-state, postgresql]
+    question: |
+      Trong PostgreSQL, một câu trong transaction bị lỗi trùng khoá. Ứng dụng không dùng savepoint và gửi tiếp một câu `SELECT`. Điều gì xảy ra?
+    options:
+      - "`SELECT` chạy và database tự `COMMIT` phần làm được"
+      - "`SELECT` chạy bình thường, vì lỗi huỷ riêng câu bị trùng"
+      - "Bị từ chối cho tới khi transaction được `ROLLBACK`"
+      - "Connection bị đóng, ứng dụng phải mở một kết nối mới rồi gửi lại"
+    answer: [C]
+    explanation: |
+      PostgreSQL đánh dấu cả transaction là **đã hỏng** và trả lỗi `current transaction is aborted` cho mọi câu tiếp theo. Chỉ `ROLLBACK`, hoặc `ROLLBACK TO SAVEPOINT` nếu đã đặt trước đó, mới đưa về trạng thái dùng được. Code bắt lỗi rồi chạy tiếp trong cùng transaction sẽ vấp đúng chỗ này.
+    article: art-database-transactions-acid
+
+  - id: qz-database-75
+    type: single
+    subtopic: "Transaction"
+    level: basic
+    tags: [consistency, constraint, acid]
+    question: |
+      Chữ **C** (Consistency) trong ACID nói về điều gì?
+    options:
+      - "Mọi replica trả về cùng một giá trị tại cùng một thời điểm"
+      - "Mọi client thấy dữ liệu của nhau ngay cả khi chưa commit"
+      - "Dữ liệu đi từ trạng thái hợp lệ sang trạng thái hợp lệ"
+      - "Thời gian chạy của cùng một transaction ổn định giữa các lần"
+    answer: [C]
+    explanation: |
+      Chữ C của ACID là **dữ liệu thoả các quy tắc**: ràng buộc `NOT NULL`, `CHECK`, `UNIQUE`, khoá ngoại và quy tắc nghiệp vụ do ứng dụng giữ. Nó khác chữ C trong định lý **CAP**, vốn nói về việc các node trong hệ phân tán thấy cùng dữ liệu. Thấy dữ liệu chưa commit là vi phạm isolation.
+    article: art-database-transactions-acid
+
+  - id: qz-database-76
+    type: single
+    subtopic: "Transaction"
+    level: basic
+    tags: [savepoint, partial-rollback]
+    question: |
+      Trong một transaction dài vài bước, có **một bước phụ được phép lỗi** mà không muốn huỷ các bước trước. Công cụ phù hợp?
+    options:
+      - "`COMMIT` ngay trước bước đó rồi `ROLLBACK` nếu bước phụ lỗi"
+      - "Bật autocommit giữa chừng để bước phụ chạy tách ra"
+      - "Đặt `SAVEPOINT` trước bước đó, lỗi thì `ROLLBACK TO SAVEPOINT`"
+      - "Bắt exception ở ứng dụng rồi chạy tiếp, không cần làm gì thêm"
+    answer: [C]
+    explanation: |
+      **Savepoint** đánh dấu một điểm trong transaction để quay về, giữ nguyên phần trước đó. `COMMIT` giữa chừng thì phần trước đã thành vĩnh viễn, mất tính nguyên tử. Trong PostgreSQL, chỉ bắt exception là chưa đủ vì transaction đã chuyển sang trạng thái lỗi. Savepoint có chi phí, không nên đặt hàng loạt vô ích.
+    article: art-database-transactions-acid
+
+  - id: qz-database-77
+    type: multiple
+    subtopic: "Transaction"
+    level: basic
+    tags: [transaction-scope, external-call, best-practice]
+    question: |
+      Những việc nào **không nên** đặt bên trong một transaction database đang mở? (Chọn tất cả đáp án đúng)
+    options:
+      - "Gọi HTTP sang cổng thanh toán và chờ phản hồi"
+      - "Chờ người dùng bấm xác nhận trên màn hình"
+      - "Xử lý một file lớn tải lên trong nhiều phút"
+      - "Trừ kho và ghi dòng đơn hàng của cùng một đơn"
+    answer: [A, B, C]
+    explanation: |
+      Transaction mở giữ **connection**, **khoá dòng** và có thể cản VACUUM trong suốt thời gian chờ. Gọi hệ thống ngoài, chờ người dùng hay xử lý lâu làm khoá bị giữ không giới hạn. Ngược lại, trừ kho và ghi dòng đơn là hai thao tác **phải đi cùng nhau**, đúng là việc của transaction.
+    article: art-database-transactions-acid
+
+  - id: qz-database-78
+    type: single
+    subtopic: "Transaction"
+    level: basic
+    tags: [isolation, acid, concurrency]
+    question: |
+      Chữ **I** (Isolation) trong ACID quan tâm tới điều gì?
+    options:
+      - "Dữ liệu của mỗi người dùng được đặt trong một database riêng"
+      - "Các transaction chạy đồng thời ảnh hưởng lẫn nhau tới mức nào"
+      - "Mỗi câu SQL được gửi qua một kết nối mạng tách biệt"
+      - "Dữ liệu đã commit còn nguyên sau khi máy chủ khởi động lại"
+    answer: [B]
+    explanation: |
+      **Isolation** quy định một transaction được thấy gì từ các transaction **đang chạy cùng lúc**. Nó có nhiều **mức**: mức càng cao càng ít hiện tượng bất thường nhưng có thể phải chờ hoặc thử lại nhiều hơn. Còn nguyên sau khi khởi động lại là **Durability**. Isolation không liên quan việc tách database hay kết nối theo người dùng.
+    article: art-database-transactions-acid
+
+  - id: qz-database-79
+    type: single
+    subtopic: "Index"
+    level: basic
+    tags: [index, concept, lookup]
+    question: |
+      Về bản chất, một index B-Tree trên cột `customer_id` là gì?
+    options:
+      - "Bản sao đầy đủ của bảng được sắp theo `customer_id`"
+      - "Bộ nhớ đệm kết quả của các truy vấn đã chạy gần đây"
+      - "Cấu trúc riêng giữ giá trị cột đã sắp xếp, trỏ về dòng"
+      - "Quy tắc buộc giá trị `customer_id` không được trùng nhau"
+    answer: [C]
+    explanation: |
+      Trong PostgreSQL, index là một **cấu trúc tách khỏi bảng**, lưu khoá theo thứ tự kèm địa chỉ dòng. Nhờ có thứ tự, database đi vài tầng cây là tới đúng chỗ thay vì đọc cả bảng. Nó không chứa mọi cột (trừ cột được đưa vào), không cache kết quả, và chỉ cấm trùng khi là index `UNIQUE`.
+    article: art-database-index-basics
+
+  - id: qz-database-80
+    type: multiple
+    subtopic: "Index"
+    level: basic
+    tags: [primary-key, unique, automatic-index]
+    question: |
+      Trong PostgreSQL, khai báo nào **tự động** tạo ra một index? (Chọn tất cả đáp án đúng)
+    options:
+      - "`FOREIGN KEY` trên cột của bảng con"
+      - "`NOT NULL` trên một cột hay được lọc"
+      - "`PRIMARY KEY`"
+      - "`UNIQUE`"
+    answer: [C, D]
+    explanation: |
+      Để kiểm tra trùng nhanh, PostgreSQL tạo index unique cho **khoá chính** và ràng buộc **`UNIQUE`**. Khoá ngoại **không** được tự tạo index ở bảng con (MySQL InnoDB thì có), nên thường phải tự tạo để `JOIN` và xoá dòng cha không phải quét cả bảng. `NOT NULL` chỉ là ràng buộc.
+    article: art-database-index-basics
+
+  - id: qz-database-81
+    type: single
+    subtopic: "Index"
+    level: basic
+    tags: [order-by, backward-scan, limit]
+    question: |
+      Có index B-Tree trên `created_at` (tăng dần). Truy vấn `ORDER BY created_at DESC LIMIT 10` dùng index được không?
+    options:
+      - "Không, `LIMIT` buộc sắp xếp cả bảng trong bộ nhớ"
+      - "Được, nhưng phải đọc hết index rồi mới đảo thứ tự"
+      - "Không, phải có thêm một index khai báo `DESC`"
+      - "Được, vì index đọc ngược từ cuối và dừng sau 10 dòng"
+    answer: [D]
+    explanation: |
+      Các page lá của B-Tree nối với nhau theo cả hai chiều, nên **quét ngược** rẻ như quét xuôi. Lấy 10 mục cuối là xong, không cần sắp xếp. Chiều khai báo chỉ quan trọng khi sắp xếp **trộn chiều** nhiều cột, ví dụ `ORDER BY a ASC, b DESC`.
+    article: art-database-index-basics
+
+  - id: qz-database-82
+    type: single
+    subtopic: "Index"
+    level: basic
+    tags: [selectivity, seq-scan, planner]
+    question: |
+      90% đơn hàng có `status = 'PAID'` và cột `status` đã có index. Truy vấn lấy mọi cột của các đơn `PAID` lại dùng **Seq Scan**. Giải thích hợp lý?
+    options:
+      - "Phải đọc gần hết bảng, nên đọc tuần tự rẻ hơn đi qua index"
+      - "Index trên cột kiểu chuỗi không dùng được cho phép so sánh bằng"
+      - "Planner không dùng index khi truy vấn trả hơn 1.000 dòng"
+      - "Index đã hỏng và cần `REINDEX` thì planner mới chọn lại"
+    answer: [A]
+    explanation: |
+      Khi điều kiện giữ lại **phần lớn bảng**, đi qua index nghĩa là đọc index rồi vẫn chạm gần như mọi page theo kiểu ngẫu nhiên. Đọc tuần tự một lượt rẻ hơn. Planner quyết định theo **chi phí ước lượng**, không có ngưỡng số dòng cố định. Với giá trị hiếm trên cùng cột đó, index lại có ích.
+    article: art-database-index-basics
+
+  - id: qz-database-83
+    type: single
+    subtopic: "Index"
+    level: basic
+    tags: [small-table, seq-scan, testing]
+    question: |
+      Trên máy dev, bảng chỉ có vài trăm dòng. Vừa tạo index nhưng `EXPLAIN` vẫn báo Seq Scan. Kết luận đúng?
+    options:
+      - "Chưa nói lên gì, vì đọc vài page cả bảng vốn đã rẻ"
+      - "Cột này không bao giờ dùng được index, kể cả khi bảng lớn"
+      - "PostgreSQL chỉ bắt đầu dùng index sau khi khởi động lại server"
+      - "Index tạo sai cú pháp, cần xoá đi rồi tạo lại"
+    answer: [A]
+    explanation: |
+      Bảng nhỏ chỉ vài page, nên planner thường thấy đọc thẳng cả bảng rẻ hơn. Plan **phụ thuộc kích thước và phân bố dữ liệu**. Muốn đánh giá index phải thử trên dữ liệu gần giống production và đã `ANALYZE`. Tạo index xong không cần khởi động lại để nó được cân nhắc.
+    article: art-database-index-basics
+
+  - id: qz-database-84
+    type: single
+    subtopic: "Index"
+    level: basic
+    tags: [b-tree, logarithmic, scaling]
+    question: |
+      Bảng lớn lên từ 1 triệu tới 100 triệu dòng. Số page phải đọc để tìm **một khoá** qua index B-Tree thay đổi thế nào?
+    options:
+      - "Tăng khoảng 10.000 lần, theo bình phương số dòng"
+      - "Tăng rất ít, thường chỉ thêm một vài tầng cây"
+      - "Giữ nguyên là một page, bất kể bảng lớn cỡ nào"
+      - "Tăng khoảng 100 lần, tỉ lệ thuận với số dòng"
+    answer: [B]
+    explanation: |
+      B-Tree có **hàng trăm nhánh** mỗi nút, nên chiều cao tăng theo **logarit** số khoá: thêm một tầng chứa được nhiều gấp hàng trăm lần. Vì vậy tra một khoá vẫn nhanh khi bảng lớn lên, trong khi Seq Scan chậm tuyến tính. Vẫn phải đi từ gốc xuống lá rồi đọc bảng, nên không phải chỉ một page.
+    article: art-database-index-basics
+
+  - id: qz-database-85
+    type: single
+    subtopic: "Index"
+    level: basic
+    tags: [index-usage, explain, verification]
+    question: |
+      Vừa thêm index cho một truy vấn chậm. Cách kiểm tra trực tiếp nhất xem truy vấn đó **có dùng** index không?
+    options:
+      - "Đo thời gian chạy một lần và so với trí nhớ trước đó"
+      - "Xem plan bằng `EXPLAIN` với đúng câu và tham số đó"
+      - "Kiểm tra index có xuất hiện trong `\\d` của bảng"
+      - "Xem dung lượng index có tăng sau khi chạy truy vấn"
+    answer: [B]
+    explanation: |
+      `EXPLAIN` (hoặc `EXPLAIN ANALYZE`) cho thấy planner **chọn node nào** và index nào. Thời gian một lần chạy dễ bị nhiễu bởi cache. Index xuất hiện trong định nghĩa bảng chỉ chứng minh nó tồn tại. Theo thời gian dài, `pg_stat_user_indexes.idx_scan` cho biết index nào chưa từng được dùng.
+    article: art-database-index-basics
+
+  - id: qz-database-86
+    type: single
+    subtopic: "Locking"
+    level: basic
+    tags: [row-lock, concurrent-update, blocking]
+    question: |
+      Transaction A đã `UPDATE` dòng số 101 và chưa commit. Transaction B cũng `UPDATE` đúng dòng đó trong PostgreSQL. B thế nào?
+    options:
+      - "Sửa một bản sao riêng, hai bản được gộp khi commit"
+      - "Chờ tới khi A commit hoặc rollback"
+      - "Nhận lỗi ngay vì dòng đang bị sửa"
+      - "Ghi đè ngay lên giá trị chưa commit của A"
+    answer: [B]
+    explanation: |
+      `UPDATE` lấy **khoá dòng** và giữ tới hết transaction. Người ghi thứ hai trên cùng dòng phải **chờ**, rồi xử lý tiếp theo kết quả của A và isolation level của B. Nó chỉ báo lỗi ngay nếu dùng `NOWAIT` với khoá tường minh. PostgreSQL không tự gộp hai bản sửa.
+    article: art-database-locking
+
+  - id: qz-database-87
+    type: single
+    subtopic: "Locking"
+    level: basic
+    tags: [lock-duration, commit, transaction]
+    question: |
+      Khoá dòng do `UPDATE` hoặc `SELECT ... FOR UPDATE` lấy được **nhả ra khi nào**?
+    options:
+      - "Ngay khi câu lệnh lấy khoá chạy xong"
+      - "Khi transaction kết thúc"
+      - "Khi ứng dụng đọc hết kết quả của câu lệnh"
+      - "Sau `lock_timeout` tính từ lúc lấy được khoá"
+    answer: [B]
+    explanation: |
+      Khoá dòng sống **tới hết transaction**, nên transaction càng dài thì người khác chờ càng lâu. `lock_timeout` là giới hạn cho phía **đang chờ** lấy khoá, không phải thời hạn của khoá đang giữ. Đây là lý do không đặt việc chậm giữa lúc lấy khoá và lúc commit.
+    article: art-database-locking
+
+  - id: qz-database-88
+    type: single
+    subtopic: "Locking"
+    level: basic
+    tags: [table-lock, truncate, access-exclusive]
+    question: |
+      Trong PostgreSQL, thao tác nào đang chạy trong một transaction chưa kết thúc sẽ khiến `SELECT` **thường** trên cùng bảng phải chờ?
+    options:
+      - "`TRUNCATE` bảng đó"
+      - "`INSERT` thêm nhiều dòng vào bảng"
+      - "`UPDATE` mọi dòng của bảng"
+      - "`SELECT ... FOR UPDATE` trên mọi dòng"
+    answer: [A]
+    explanation: |
+      `TRUNCATE` lấy khoá bảng **`ACCESS EXCLUSIVE`**, mức xung đột với mọi mức khác, kể cả `ACCESS SHARE` mà `SELECT` thường cần. `INSERT`, `UPDATE` và `SELECT ... FOR UPDATE` lấy khoá bảng nhẹ hơn và khoá dòng, nên người đọc thường vẫn chạy nhờ **MVCC**. Nhiều dạng `ALTER TABLE` cũng cần `ACCESS EXCLUSIVE`.
+    article: art-database-locking
+
+  - id: qz-database-89
+    type: single
+    subtopic: "Locking"
+    level: basic
+    tags: [for-update, read-then-write, pessimistic-locking]
+    question: |
+      Cần **đọc** số dư, tính toán phức tạp trong code, rồi **ghi** lại. Muốn chặn transaction khác sửa dòng đó trong lúc tính, câu đọc nên là?
+    options:
+      - "`SELECT COUNT(*)` để khoá bảng trước khi đọc số dư"
+      - "`SELECT ... FOR UPDATE` trong cùng transaction với lệnh ghi"
+      - "`SELECT` thường, đặt trong một transaction riêng trước lệnh ghi"
+      - "`SELECT` thường ở autocommit, lặp lại hai lần để so sánh"
+    answer: [B]
+    explanation: |
+      `FOR UPDATE` **khoá dòng ngay lúc đọc**, nên người khác muốn sửa hoặc cũng `FOR UPDATE` phải chờ tới khi transaction này kết thúc. Khoá chỉ có ý nghĩa nếu đọc và ghi nằm **trong cùng transaction**. Đọc hai lần ở autocommit vẫn để khe hở, và `COUNT(*)` không khoá dòng nào.
+    article: art-database-locking
+
+  - id: qz-database-90
+    type: single
+    subtopic: "MVCC"
+    level: basic
+    tags: [innodb, undo-log, old-version]
+    question: |
+      Trong **MySQL InnoDB**, phiên bản cũ của dòng, thứ mà người đọc có snapshot cũ cần tới, được dựng từ đâu?
+    options:
+      - "File dump của lần sao lưu"
+      - "Undo log"
+      - "Binlog dùng cho replication"
+      - "Bản sao dòng trên replica"
+    answer: [B]
+    explanation: |
+      InnoDB **sửa dòng tại chỗ** và ghi thông tin cũ vào **undo log**; người đọc cần bản cũ thì đi ngược chuỗi undo để dựng lại. Purge thread dọn khi không còn ai cần. PostgreSQL chọn cách khác: giữ phiên bản cũ **ngay trong bảng** và dọn bằng VACUUM. Binlog phục vụ replication và khôi phục.
+    article: art-database-mvcc
+
+  - id: qz-database-91
+    type: multiple
+    subtopic: "MVCC"
+    level: basic
+    tags: [vacuum, dead-tuple, space-reuse]
+    question: |
+      Vai trò nào thuộc về `VACUUM` (thường, không `FULL`) trong PostgreSQL? (Chọn tất cả đáp án đúng)
+    options:
+      - "Cập nhật visibility map, thứ mà index-only scan dựa vào"
+      - "Biến chỗ của dead tuple thành chỗ trống dùng lại được"
+      - "Freeze phiên bản đủ cũ để tránh xid wraparound"
+      - "Sắp xếp lại các dòng theo thứ tự của khoá chính"
+    answer: [A, B, C]
+    explanation: |
+      `VACUUM` dọn **dead tuple** cho bảng và index, đánh dấu page mà mọi dòng đều hiển thị, và **freeze** dòng cũ. Nó thường **không** thu nhỏ file hay sắp xếp lại dữ liệu; việc viết lại bảng là của `VACUUM FULL`, `CLUSTER` hoặc công cụ như `pg_repack`. Autovacuum làm các việc này tự động, đừng tắt.
+    article: art-database-mvcc
+
+  - id: qz-database-92
+    type: single
+    subtopic: "MVCC"
+    level: basic
+    tags: [delete, disk-space, bloat]
+    question: |
+      Sau khi `DELETE` một nửa số dòng của bảng lớn, dung lượng file của bảng thường **không giảm** ngay. Vì sao?
+    options:
+      - "Lệnh `DELETE` chưa thật sự có hiệu lực cho tới khi database được khởi động lại"
+      - "PostgreSQL luôn giữ bản sao dòng đã xoá để khôi phục khi cần"
+      - "Dòng bị xoá mới chỉ thành phiên bản chết, chỗ đó chưa được trả lại"
+      - "`DELETE` chỉ ẩn dòng ở ứng dụng còn database coi là chưa xoá"
+    answer: [C]
+    explanation: |
+      Dòng bị xoá chỉ được đánh dấu, vì transaction khác có thể còn cần thấy nó. Sau đó `VACUUM` biến chỗ đó thành **chỗ trống để dùng lại** trong chính bảng, thường không trả cho hệ điều hành (trừ các page trống ở cuối file). Xoá dữ liệu theo lịch với khối lượng lớn nên cân nhắc **partition** rồi `DROP`.
+    article: art-database-mvcc
+
+  - id: qz-database-93
+    type: single
+    subtopic: "Isolation"
+    level: basic
+    tags: [dirty-read, anomaly]
+    question: |
+      **Dirty read** là hiện tượng gì?
+    options:
+      - "Đọc được dữ liệu transaction khác ghi nhưng chưa commit"
+      - "Hai transaction ghi đè lên thay đổi của nhau trên một dòng"
+      - "Chạy lại cùng điều kiện và thấy xuất hiện thêm dòng mới"
+      - "Đọc lại cùng một dòng và thấy giá trị đã commit khác trước"
+    answer: [A]
+    explanation: |
+      **Dirty read** là thấy dữ liệu **chưa commit**, thứ có thể bị rollback và coi như chưa từng tồn tại. Ba hiện tượng còn lại lần lượt là non-repeatable read, phantom read và lost update, đều có thể xảy ra với dữ liệu đã commit. PostgreSQL không cho dirty read ở mức nào, kể cả khi khai `READ UNCOMMITTED`.
+    article: art-database-isolation-levels
+
+  - id: qz-database-94
+    type: single
+    subtopic: "Isolation"
+    level: basic
+    tags: [default-isolation, postgresql, mysql]
+    question: |
+      Isolation level **mặc định** của PostgreSQL và của MySQL (InnoDB) lần lượt là gì?
+    options:
+      - "Read Committed và Repeatable Read"
+      - "Read Committed và Serializable"
+      - "Serializable và Repeatable Read"
+      - "Repeatable Read và Read Committed"
+    answer: [A]
+    explanation: |
+      PostgreSQL mặc định **Read Committed**: mỗi câu lệnh một snapshot. InnoDB mặc định **Repeatable Read**. Cùng tên mức nhưng hai bên cài đặt khác nhau, nên đừng mang giả định từ database này sang database kia. Không bên nào mặc định Serializable.
+    article: art-database-isolation-levels
+
+  - id: qz-database-95
+    type: multiple
+    subtopic: "Connection"
+    level: basic
+    tags: [connection-cost, handshake, authentication]
+    question: |
+      Những chi phí nào phát sinh khi **mở một connection mới** tới PostgreSQL? (Chọn tất cả đáp án đúng)
+    options:
+      - "Xác thực người dùng"
+      - "Server nạp cả database vào bộ nhớ riêng"
+      - "Bắt tay TCP, cộng thêm TLS nếu kết nối có mã hoá"
+      - "Server tạo một tiến trình backend riêng cho kết nối"
+    answer: [A, C, D]
+    explanation: |
+      Mỗi connection mới phải qua **TCP**, (thường) **TLS**, gói khởi tạo, **xác thực** và việc fork một **tiến trình backend**; backend mới còn có cache catalog rỗng. Dữ liệu được đọc theo nhu cầu qua buffer pool dùng chung, không nạp riêng cho từng kết nối. Pool tồn tại để khỏi trả các chi phí này ở mỗi request.
+    article: art-database-connections-and-pooling
+
+  - id: qz-database-96
+    type: single
+    subtopic: "Connection"
+    level: basic
+    tags: [connection-pool, close, hikaricp]
+    question: |
+      Ứng dụng dùng connection pool như HikariCP. Gọi `connection.close()` trên connection lấy từ pool thì thường điều gì xảy ra?
+    options:
+      - "Cả pool bị đóng và phải khởi tạo lại từ đầu"
+      - "Kết nối TCP tới database bị đóng ngay lập tức"
+      - "Connection bị giữ lại cho đúng thread vừa gọi tới khi thread chết"
+      - "Connection được trả về pool để lần sau dùng lại"
+    answer: [D]
+    explanation: |
+      Pool trả cho ứng dụng một **lớp bọc**; `close()` của nó nghĩa là **trả lại pool**. Hikari còn khôi phục các thuộc tính đã đổi và rollback transaction dở dang trước khi giao cho người khác. Vì vậy vẫn **phải** gọi `close()` (nên dùng try-with-resources), nếu không connection bị rò rỉ.
+    article: art-database-connections-and-pooling
+
+  - id: qz-database-97
+    type: single
+    subtopic: "Connection"
+    level: basic
+    tags: [connection-leak, pool-exhaustion]
+    question: |
+      Một đường xử lý lỗi quên trả connection về pool. Sau một thời gian chạy, triệu chứng điển hình là gì?
+    options:
+      - "Request chờ lấy connection rồi hết hạn, dù database đang rảnh"
+      - "Database tự khởi động lại khi pool đầy"
+      - "Truy vấn trả kết quả cũ do dùng lại connection"
+      - "Dữ liệu đã commit trước đó dần biến mất khỏi bảng"
+    answer: [A]
+    explanation: |
+      Connection bị **rò rỉ** không bao giờ quay lại pool, nên số connection khả dụng giảm dần tới 0. Request mới xếp hàng chờ và nhận lỗi hết thời gian (với Hikari là `connectionTimeout`), trong khi database gần như không có việc. Dùng try-with-resources và bật `leakDetectionThreshold` để tìm chỗ quên.
+    article: art-database-connections-and-pooling
+
+  - id: qz-database-98
+    type: single
+    subtopic: "Connection"
+    level: basic
+    tags: [hikaricp, connection-timeout, configuration]
+    question: |
+      `connectionTimeout` của HikariCP giới hạn điều gì?
+    options:
+      - "Thời gian một luồng chờ để mượn được connection từ pool"
+      - "Thời gian chạy tối đa của một câu SQL trên connection"
+      - "Thời gian connection được nằm rảnh trước khi bị đóng bớt"
+      - "Thời gian một connection được sống trước khi bị thay mới"
+    answer: [A]
+    explanation: |
+      Hết `connectionTimeout` (mặc định 30 giây) mà không có connection rảnh, luồng gọi nhận `SQLTransientConnectionException`. Ba ý còn lại thuộc các cấu hình khác: giới hạn câu lệnh (`statement_timeout` phía database), `maxLifetime` và `idleTimeout`. Request web thường nên đặt giá trị **ngắn hơn** mặc định để lỗi sớm thay vì dồn luồng chờ.
+    article: art-database-connections-and-pooling
+
+  - id: qz-database-99
+    type: single
+    subtopic: "Replication"
+    level: basic
+    tags: [primary, replica, read-only]
+    question: |
+      Trong streaming replication của PostgreSQL, một **replica** (hot standby) nhận được loại truy vấn nào?
+    options:
+      - "Cả đọc lẫn ghi, ghi được gộp ngược về primary"
+      - "Ghi vào các bảng mà primary đang không dùng tới"
+      - "Truy vấn chỉ đọc"
+      - "Không truy vấn nào cho tới khi được promote"
+    answer: [C]
+    explanation: |
+      Replica **phát lại WAL** của primary nên chỉ phục vụ **đọc**; lệnh ghi bị từ chối. Nhờ vậy dữ liệu chỉ có một nguồn thay đổi và không phải gộp xung đột. Muốn một bản sao nhận ghi phải **promote** nó thành primary mới. Logical replication là cơ chế khác, ở đó bên nhận ghi được.
+    article: art-database-replication
+
+  - id: qz-database-100
+    type: single
+    subtopic: "Replication"
+    level: basic
+    tags: [backup, delete, replication]
+    question: |
+      Đội nói: "Đã có 2 replica nên **không cần sao lưu**". Phản biện đúng nhất?
+    options:
+      - "Lệnh xoá nhầm cũng được sao chép sang replica"
+      - "Hai replica thì đủ, cần ít nhất ba mới thay được sao lưu"
+      - "Replica chỉ chép bảng được đọc gần đây nên thiếu dữ liệu"
+      - "Replica không lưu index nên không dùng để khôi phục được"
+    answer: [A]
+    explanation: |
+      Replication sao chép **mọi** thay đổi, gồm cả `DELETE` thiếu `WHERE` hay `DROP TABLE`, và thường chỉ sau chốc lát. Nó bảo vệ khỏi **hỏng máy**, không bảo vệ khỏi lỗi logic. Cần **base backup** cộng lưu trữ WAL để khôi phục về trước lúc sai, và phải thử khôi phục định kỳ.
+    article: art-database-replication
+
+  - id: qz-database-101
+    type: single
+    subtopic: "Replication"
+    level: basic
+    tags: [replication-lag, stale-read]
+    question: |
+      **Replication lag** nghĩa là gì?
+    options:
+      - "Khoảng replica đi sau primary"
+      - "Độ trễ mạng giữa ứng dụng và database chính"
+      - "Thời gian primary cần để thực thi một câu truy vấn đọc"
+      - "Thời gian khởi động lại replica sau khi bị tắt"
+    answer: [A]
+    explanation: |
+      Lag là phần thay đổi mà primary đã có nhưng replica **chưa phát lại**, đo theo thời gian hoặc theo vị trí WAL (LSN). Trong khoảng đó đọc từ replica thấy dữ liệu **cũ**. Cần đo và cảnh báo lag, và đừng giả định nó luôn gần 0: một thao tác ghi lớn có thể làm nó tăng vọt.
+    article: art-database-replication
+
+  - id: qz-database-102
+    type: multiple
+    subtopic: "Replication"
+    level: basic
+    tags: [read-scaling, high-availability, purpose]
+    question: |
+      Thêm read replica giúp ích cho những việc nào? (Chọn tất cả đáp án đúng)
+    options:
+      - "Chia bớt tải đọc chấp nhận được dữ liệu hơi cũ"
+      - "Chia lệnh ghi sang các replica để ghi nhanh"
+      - "Chạy báo cáo nặng tách khỏi primary"
+      - "Có sẵn bản sao để chuyển sang khi primary hỏng"
+    answer: [A, C, D]
+    explanation: |
+      Replica giúp **mở rộng đọc**, tăng **sẵn sàng** và tách tải phân tích. Nó **không** mở rộng ghi: mọi lệnh ghi vẫn vào primary, và mỗi replica còn phải phát lại toàn bộ lượng ghi đó. Khi một primary không chịu nổi tải ghi mới phải tính tới tối ưu, tăng cấu hình, rồi sharding.
+    article: art-database-replication
+
+  - id: qz-database-103
+    type: single
+    subtopic: "Replication"
+    level: basic
+    tags: [restore-drill, rto, rpo]
+    question: |
+      **RPO** của một phương án khôi phục sự cố nói về điều gì?
+    options:
+      - "Lượng dữ liệu tối đa chấp nhận mất"
+      - "Số bản sao lưu cần giữ lại trước khi được xoá"
+      - "Tỉ lệ request được phép lỗi trong một tháng"
+      - "Thời gian tối đa để hệ thống hoạt động trở lại"
+    answer: [A]
+    explanation: |
+      **RPO** (Recovery Point Objective) trả lời "mất tối đa bao nhiêu dữ liệu gần nhất"; **RTO** (Recovery Time Objective) trả lời "bao lâu thì chạy lại được". RPO gần 0 thường cần replication đồng bộ hoặc lưu WAL liên tục. Cả hai phải được **đo bằng diễn tập khôi phục**, không chỉ ghi trên giấy.
+    article: art-database-replication
+
+  - id: qz-database-104
+    type: single
+    subtopic: "Data modeling"
+    level: basic
+    tags: [key-value, access-pattern]
+    question: |
+      Loại database nào hợp nhất cho nhu cầu **chỉ tra theo một khoá**, như phiên đăng nhập, với độ trễ rất thấp?
+    options:
+      - "Kho dữ liệu cột để phân tích"
+      - "Key-value"
+      - "Search engine"
+      - "Graph"
+    answer: [B]
+    explanation: |
+      **Key-value** tối ưu cho "giá trị của khoá X là gì": đơn giản, nhanh, dễ chia theo khoá, và thường có TTL. Đổi lại nó trả lời kém các câu hỏi không theo khoá. Graph dành cho duyệt quan hệ nhiều bước, search engine cho tìm toàn văn, kho cột cho quét và tổng hợp lượng lớn.
+    article: art-database-sql-vs-nosql
+
+  - id: qz-database-105
+    type: single
+    subtopic: "Data modeling"
+    level: basic
+    tags: [graph-database, relationships]
+    question: |
+      Bài toán nào là thế mạnh điển hình của **graph database**?
+    options:
+      - "Đếm lượt xem trang với tốc độ ghi cực cao"
+      - "Gợi ý dựa trên bạn của bạn bè"
+      - "Lưu file ảnh lớn kèm tên file để tải xuống"
+      - "Cộng tổng doanh thu trên hàng tỉ dòng theo ngày"
+    answer: [B]
+    explanation: |
+      Graph database lưu **đỉnh và cạnh** nên đi qua nhiều lớp quan hệ rất tự nhiên, thứ mà SQL phải viết thành nhiều `JOIN` hoặc truy vấn đệ quy. Tổng hợp số liệu lớn hợp với kho phân tích, file lớn hợp với object storage, còn bộ đếm ghi dày hợp với key-value.
+    article: art-database-sql-vs-nosql
+
+  - id: qz-database-106
+    type: single
+    subtopic: "Data modeling"
+    level: basic
+    tags: [search-engine, source-of-truth]
+    question: |
+      Dùng Elasticsearch cho ô tìm kiếm sản phẩm trong hệ thống bán hàng. Cách bố trí dữ liệu thường được khuyến nghị?
+    options:
+      - "Ghi giá và tồn kho vào Elasticsearch trước, database chép lại sau"
+      - "Để người dùng chọn đọc từ nơi nào, hai bên được ghi độc lập"
+      - "Chỉ lưu ở Elasticsearch, bỏ database chính cho đỡ trùng lặp"
+      - "Dữ liệu gốc ở database chính, index tìm kiếm được đồng bộ từ đó"
+    answer: [D]
+    explanation: |
+      Search engine mạnh ở **tìm toàn văn và xếp hạng**, không được thiết kế làm nguồn dữ liệu gốc cho nghiệp vụ cần transaction và ràng buộc. Giữ **nguồn sự thật** ở database chính rồi đồng bộ sang index (outbox, CDC, job) để khi index lệch hay hỏng còn dựng lại được. Hai nơi ghi độc lập sẽ phân kỳ.
+    article: art-database-sql-vs-nosql
+
+  - id: qz-database-107
+    type: multiple
+    subtopic: "Data modeling"
+    level: basic
+    tags: [schema-on-read, document-database]
+    question: |
+      Document database cho phép các document trong cùng collection có cấu trúc khác nhau. Hệ quả nào cần tính tới? (Chọn tất cả đáp án đúng)
+    options:
+      - "Đổi cấu trúc cần kế hoạch chuyển đổi hoặc đánh phiên bản dữ liệu"
+      - "Có thể bổ sung luật kiểm tra để chặn document sai lúc ghi"
+      - "Database sẽ tự viết lại document cũ theo dạng mới"
+      - "Code đọc phải xử lý được cả document theo cấu trúc cũ"
+    answer: [A, B, D]
+    explanation: |
+      Schema **không biến mất** mà dời từ database sang **code đọc** (schema-on-read). Document cũ vẫn nằm đó với cấu trúc cũ cho tới khi được chuyển đổi, nên mọi phiên bản code phải hiểu chúng. MongoDB cho khai báo validator để lấy lại một phần bảo đảm lúc ghi, nhưng không tự viết lại dữ liệu cũ.
+    article: art-database-sql-vs-nosql
+
+  - id: qz-database-108
+    type: single
+    subtopic: "Data modeling"
+    level: basic
+    tags: [embed, unbounded-array, document-limit]
+    question: |
+      Trong document database, nhúng **toàn bộ lịch sử đơn hàng** của khách vào document khách hàng. Vấn đề chính?
+    options:
+      - "Document database không cho phép lưu mảng bên trong document"
+      - "Mảng lớn mãi làm document phình và chạm giới hạn kích thước"
+      - "Đọc một khách sẽ không lấy được đơn nào nếu câu đọc thiếu phép `JOIN`"
+      - "Mỗi phần tử mảng cần một collection riêng thì mới đọc được"
+    answer: [B]
+    explanation: |
+      Quan hệ một–**rất nhiều** không giới hạn không nên embed. Document lớn dần làm đọc và ghi tốn hơn, và MongoDB giới hạn mỗi document **16 MB**. Nên để đơn hàng ở collection riêng tham chiếu tới khách, hoặc chỉ nhúng một tập con có giới hạn như vài đơn gần nhất.
+    article: art-database-sql-vs-nosql
+
+  - id: qz-database-109
+    type: single
+    subtopic: "Partitioning & sharding"
+    level: basic
+    tags: [partitioning, sharding, difference]
+    question: |
+      Khác biệt cốt lõi giữa **partitioning** và **sharding**?
+    options:
+      - "Partitioning tạo thêm bản sao để đọc, sharding tạo bản sao để dự phòng"
+      - "Partitioning chia bảng trong một database, sharding chia ra nhiều máy"
+      - "Partitioning dành cho NoSQL, sharding dành cho database quan hệ"
+      - "Partitioning chia theo cột, sharding chia theo kiểu dữ liệu"
+    answer: [B]
+    explanation: |
+      **Partitioning** chia một bảng thành nhiều phần **trong cùng một database**, giúp pruning và quản lý vòng đời dữ liệu, nhưng vẫn chung giới hạn của một máy. **Sharding** đưa dữ liệu ra **nhiều database độc lập** để vượt giới hạn đó, đổi lại truy vấn và transaction chéo shard khó hơn nhiều. Tạo bản sao là việc của replication.
+    article: art-database-partitioning-sharding
+
+  - id: qz-database-110
+    type: multiple
+    subtopic: "Partitioning & sharding"
+    level: basic
+    tags: [partition-types, range, list, hash]
+    question: |
+      Ghép đúng kiểu partition với nhu cầu. Phát biểu nào đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "List hợp khi chia theo tập giá trị rời rạc như mã quốc gia"
+      - "Hash hợp để chia khá đều theo khoá không có trục thời gian"
+      - "Range hợp với dữ liệu theo thời gian cần xoá phần cũ"
+      - "Hash giúp xoá nhanh dữ liệu cũ hơn một năm bằng cách bỏ một partition"
+    answer: [A, B, C]
+    explanation: |
+      **Range** chia theo khoảng, **List** theo danh sách giá trị, **Hash** theo giá trị băm. Với hash, dòng cũ và mới **trộn lẫn** trong mọi partition, nên không có partition nào chứa riêng dữ liệu cũ để bỏ đi. Muốn xoá theo tuổi phải partition theo range trên cột thời gian.
+    article: art-database-partitioning-sharding
+
+  - id: qz-database-111
+    type: single
+    subtopic: "Partitioning & sharding"
+    level: basic
+    tags: [scale-up, sharding, last-resort]
+    question: |
+      Database bắt đầu chậm khi bảng đạt vài chục triệu dòng. Bước nào nên làm **trước** khi nghĩ tới sharding?
+    options:
+      - "Tìm truy vấn chậm, sửa index và câu lệnh theo số đo"
+      - "Tắt khoá ngoại và index để lệnh ghi chạy nhanh hơn"
+      - "Chia ngay thành nhiều shard để mỗi bảng còn ít dòng"
+      - "Chuyển toàn bộ sang một NoSQL vì SQL không chịu được cỡ này"
+    answer: [A]
+    explanation: |
+      Vài chục triệu dòng thường vẫn **nằm trong khả năng** của một database được lập chỉ mục tốt. Sharding thêm rất nhiều phức tạp (định tuyến, truy vấn chéo, resharding), nên là bước cuối sau tối ưu truy vấn, tăng cấu hình, replica đọc, cache và partitioning. Bỏ index sẽ làm truy vấn đọc tệ hơn.
+    article: art-database-partitioning-sharding
+
+  - id: qz-database-112
+    type: single
+    subtopic: "Migration"
+    level: basic
+    tags: [rolling-deploy, backward-compatibility, schema]
+    question: |
+      Vì sao trong rolling deploy, thay đổi schema phải **dùng được với cả code cũ và code mới**?
+    options:
+      - "Database lưu hai bản schema và chọn theo phiên bản của client"
+      - "Có lúc hai phiên bản cùng dùng một database"
+      - "Migration chạy hai lần, mỗi lần cho một phiên bản ứng dụng"
+      - "Code cũ được nạp lại tự động mỗi khi bảng bị thay đổi"
+    answer: [B]
+    explanation: |
+      Rolling deploy thay instance **dần dần**, nên pod cũ và pod mới cùng phục vụ trên **một schema**. Thay đổi làm code cũ lỗi (đổi tên hay xoá cột) sẽ gây lỗi ngay trong lúc deploy, và còn chặn đường rollback. Cách làm là **expand/contract**: thêm trước, dọn sau ở một bản phát hành khác.
+    article: art-database-zero-downtime-migration
+
+  - id: qz-database-113
+    type: single
+    subtopic: "Migration"
+    level: basic
+    tags: [migration-tool, versioning, flyway]
+    question: |
+      Lợi ích chính của việc quản lý schema bằng công cụ migration có **đánh phiên bản** (như Flyway, Liquibase)?
+    options:
+      - "Mọi câu DDL tự động chạy mà không lấy khoá nào trên bảng"
+      - "Dữ liệu tự quay về đúng như cũ khi ứng dụng bị rollback"
+      - "Công cụ tự phát hiện rồi viết lại các câu DDL nguy hiểm thành dạng an toàn tương đương"
+      - "Mọi môi trường áp cùng chuỗi thay đổi theo thứ tự và biết đã chạy tới đâu"
+    answer: [D]
+    explanation: |
+      Migration có phiên bản biến thay đổi schema thành **mã nguồn**: được review, chạy theo thứ tự, và công cụ ghi lại phiên bản nào đã áp dụng. Nó **không** làm DDL an toàn hơn: khoá, quét bảng và tính tương thích vẫn do người viết lo. Rollback ứng dụng cũng không tự hoàn tác dữ liệu.
+    article: art-database-zero-downtime-migration
+
+  - id: qz-database-114
+    type: single
+    subtopic: "Query plan"
+    level: basic
+    tags: [explain, explain-analyze, execution]
+    question: |
+      `EXPLAIN` và `EXPLAIN ANALYZE` trong PostgreSQL khác nhau ở điểm nào?
+    options:
+      - "`EXPLAIN ANALYZE` cập nhật thống kê của bảng rồi mới in plan"
+      - "Hai lệnh cho cùng kết quả, khác nhau ở định dạng hiển thị"
+      - "`EXPLAIN` chạy thật câu lệnh, `EXPLAIN ANALYZE` thì chỉ ước lượng"
+      - "`EXPLAIN ANALYZE` chạy thật câu lệnh và báo số liệu đo được"
+    answer: [D]
+    explanation: |
+      `EXPLAIN` chỉ cho thấy plan planner **định** chạy với chi phí và số dòng **ước lượng**. `EXPLAIN ANALYZE` **thực thi** rồi in thêm thời gian và số dòng **thật** ở từng node, nên với `UPDATE`/`DELETE` dữ liệu bị thay đổi thật. Cập nhật thống kê là việc của lệnh `ANALYZE`.
+    article: art-postgres-explain-analyze
+
+  - id: qz-database-115
+    type: single
+    subtopic: "Query plan"
+    level: basic
+    tags: [seq-scan, rows-removed, missing-index]
+    question: |
+      `EXPLAIN ANALYZE` cho thấy `Seq Scan` trên bảng 5 triệu dòng, trả **3 dòng** và ghi `Rows Removed by Filter: 4999997`. Gợi ý hợp lý nhất?
+    options:
+      - "Tăng `work_mem` để việc lọc diễn ra trong bộ nhớ"
+      - "Chạy `VACUUM FULL` để số dòng bị loại giảm xuống"
+      - "Xem xét index phù hợp với điều kiện lọc đó"
+      - "Thêm `LIMIT 3` để database chỉ đọc đúng ba dòng"
+    answer: [C]
+    explanation: |
+      Database đọc **cả 5 triệu dòng** rồi bỏ gần hết, dấu hiệu rõ của việc thiếu đường truy cập cho điều kiện **chọn lọc cao**. Index đúng cột giúp đi thẳng tới 3 dòng. `LIMIT 3` không chỉ cho database biết 3 dòng đó ở đâu, `work_mem` phục vụ sort và hash, còn `VACUUM FULL` không đổi số dòng sống.
+    article: art-postgres-explain-analyze
+
+  - id: qz-database-116
+    type: single
+    subtopic: "Phân trang"
+    level: basic
+    tags: [keyset-pagination, cursor]
+    question: |
+      Danh sách đơn sắp theo `id` tăng dần, trang trước kết thúc ở `id = 5000`. Theo **keyset pagination**, trang kế được lấy thế nào?
+    options:
+      - "`WHERE id < 5000 ORDER BY id LIMIT 20`"
+      - "`ORDER BY id LIMIT 20 OFFSET 5000`"
+      - "`WHERE id > 5000 LIMIT 20` không cần sắp xếp"
+      - "`WHERE id > 5000 ORDER BY id LIMIT 20`"
+    answer: [D]
+    explanation: |
+      Keyset dùng **giá trị cuối cùng đã thấy** làm điểm bắt đầu, nên index trên `id` nhảy thẳng tới đó. `OFFSET 5000` đếm theo **vị trí**: phải đọc rồi bỏ 5.000 dòng, và `id` không liên tục thì vị trí cũng không khớp giá trị. Thiếu `ORDER BY` thì không biết 20 dòng nào được trả về.
+    article: art-database-index-advanced
+
+  # ====================================================== TRUNG CẤP (60)
   - id: qz-database-15
     type: single
     subtopic: "Index"
@@ -424,7 +1546,7 @@ quizzes:
       - "Mỗi request nên mở kết nối mới để cách ly dữ liệu"
     answer: [A, B]
     explanation: |
-      Pool quá lớn khiến database bị quá tải bởi hàng trăm truy vấn chạy đồng thời, và khi scale ngang (nhiều pod) tổng kết nối có thể vượt `max_connections` làm một số instance không lấy được kết nối. Hãy tính theo ngân sách toàn hệ thống, kể cả khi rolling update có thêm instance.
+      Pool quá lớn khiến database bị quá tải bởi hàng trăm truy vấn chạy đồng thời, và khi scale ngang (nhiều pod) tổng kết nối có thể vượt `max_connections` làm một số instance không lấy được kết nối. Hãy tính theo ngân sách toàn hệ thống, kể cả khi rolling update có thêm instance. Nếu đi qua PgBouncer, tổng kết nối phía ứng dụng được phép lớn hơn; con số cần so với `max_connections` là số kết nối PgBouncer mở tới database.
     article: art-database-connections-and-pooling
 
   - id: qz-database-26
@@ -512,7 +1634,755 @@ quizzes:
       "Nhanh hơn" phụ thuộc kiểu truy vấn, dữ liệu và cách thiết kế. Document database thường linh hoạt schema (dù có thể bổ sung validation), đổi lại ứng dụng phải gánh phần toàn vẹn. Chọn theo mẫu truy cập, nhất quán và quy mô thay vì theo thương hiệu.
     article: art-database-sql-vs-nosql
 
-  # ========================================================= NÂNG CAO (12)
+  - id: qz-database-117
+    type: single
+    subtopic: "Index"
+    level: intermediate
+    tags: [composite-index, column-order, equality-range]
+    question: |
+      Truy vấn hay chạy: `WHERE shop_id = ? AND created_at >= ?`. Index B-Tree nào thường thu hẹp phạm vi đọc tốt nhất?
+    options:
+      - "`(created_at)` kèm `INCLUDE (shop_id)`"
+      - "`(shop_id, created_at)`"
+      - "`(shop_id)` kèm `INCLUDE (created_at)`"
+      - "`(created_at, shop_id)`"
+    answer: [B]
+    explanation: |
+      Cột so sánh **bằng** đặt trước, cột **khoảng** đặt sau: database nhảy tới đoạn của shop đó rồi đọc liền từ mốc thời gian. Nếu `created_at` đứng trước, nó phải đọc mọi mục từ mốc đó của **tất cả** shop rồi mới lọc. Cột trong `INCLUDE` không giúp thu hẹp đoạn đọc.
+    article: art-database-index-basics
+
+  - id: qz-database-118
+    type: single
+    subtopic: "Index"
+    level: intermediate
+    tags: [bitmap-heap-scan, access-path]
+    question: |
+      Plan hiện `Bitmap Index Scan` rồi `Bitmap Heap Scan` cho truy vấn trả vài chục nghìn dòng. Cách đọc nào đúng?
+    options:
+      - "Kết quả ra đúng thứ tự khoá index nên không cần `Sort` nữa"
+      - "Plan bị lỗi, vì chỉ `Index Scan` mới là cách dùng index đúng"
+      - "Database dựng một index kiểu bitmap mới trên đĩa cho truy vấn này"
+      - "Gom vị trí dòng khớp rồi đọc các page theo thứ tự, mỗi page một lần"
+    answer: [D]
+    explanation: |
+      PostgreSQL đọc index để dựng **bitmap trong bộ nhớ** đánh dấu page cần đọc, rồi đọc page theo thứ tự vật lý. Cách này hợp với số dòng **trung bình** và cho phép kết hợp nhiều index bằng `BitmapAnd`/`BitmapOr`. Đổi lại **thứ tự của index bị mất**, nên cần sort nếu có `ORDER BY`.
+    article: art-database-index-basics
+
+  - id: qz-database-119
+    type: single
+    subtopic: "Index"
+    level: intermediate
+    tags: [index-only-scan, heap-fetches, visibility-map]
+    question: |
+      Plan là `Index Only Scan` nhưng `Heap Fetches` gần bằng số dòng trả về, và bảng vừa được cập nhật rất nhiều. Nguyên nhân hợp lý?
+    options:
+      - "Index thiếu cột nên planner phải lấy thêm cột đó từ bảng"
+      - "Index bị phân mảnh nên mỗi mục tìm được phải đọc lại từ bảng để kiểm tra thêm lần hai"
+      - "`shared_buffers` đầy nên index bị đẩy ra và đọc lại từ bảng"
+      - "Nhiều page chưa được đánh dấu all-visible nên vẫn phải đọc bảng"
+    answer: [D]
+    explanation: |
+      Index không biết dòng có **hiển thị** với transaction hiện tại hay không. PostgreSQL chỉ bỏ qua heap khi **visibility map** đánh dấu cả page là all-visible. Mọi thay đổi trên page xoá dấu đó, và `VACUUM` mới bật lại. Nếu thiếu cột thì plan đã là `Index Scan`. Cách sửa thường là cho autovacuum chạy sát hơn trên bảng này.
+    article: art-database-index-advanced
+
+  - id: qz-database-120
+    type: single
+    subtopic: "Index"
+    level: intermediate
+    tags: [partial-unique-index, constraint, soft-delete]
+    question: |
+      Yêu cầu: mỗi khách có **tối đa một** giỏ hàng `status = 'OPEN'`, còn giỏ đã đóng thì bao nhiêu cũng được. Cách để database đảm bảo trong PostgreSQL?
+    options:
+      - "Index thường trên `(customer_id, status)` để kiểm tra nhanh hơn"
+      - "Unique index trên `customer_id` kèm `WHERE status = 'OPEN'`"
+      - "Ràng buộc `UNIQUE (customer_id)` trên toàn bảng giỏ hàng"
+      - "`CHECK` đếm số giỏ đang mở của khách bằng một subquery"
+    answer: [B]
+    explanation: |
+      **Partial unique index** chỉ áp tính duy nhất cho các dòng thoả điều kiện, nên giỏ đã đóng không bị ràng buộc. `UNIQUE (customer_id)` sẽ cấm cả lịch sử giỏ cũ. PostgreSQL **không cho** `CHECK` chứa subquery, còn index thường không chặn được hai request cùng chèn giỏ mở.
+    article: art-database-index-advanced
+
+  - id: qz-database-121
+    type: single
+    subtopic: "Index"
+    level: intermediate
+    tags: [gin, jsonb, containment]
+    question: |
+      Cột `attributes jsonb`. Truy vấn thường gặp: `WHERE attributes @> '{"color": "red"}'`. Index phù hợp?
+    options:
+      - "BRIN trên cột `attributes`"
+      - "Hash index trên cột `attributes`"
+      - "B-Tree trên cột `attributes`"
+      - "GIN trên cột `attributes`"
+    answer: [D]
+    explanation: |
+      Toán tử **chứa** `@>` hỏi "document nào có cặp khoá giá trị này", đúng kiểu câu hỏi của **inverted index** GIN: từ phần tử tra ra các dòng. B-Tree và hash chỉ so sánh **cả giá trị** `jsonb`, còn BRIN cần dữ liệu tương quan với thứ tự vật lý. Đổi lại GIN làm ghi tốn hơn.
+    article: art-database-index-advanced
+
+  - id: qz-database-122
+    type: multiple
+    subtopic: "Index"
+    level: intermediate
+    tags: [hot-update, fillfactor, write-amplification]
+    question: |
+      Phát biểu nào đúng về **HOT update** trong PostgreSQL? (Chọn tất cả đáp án đúng)
+    options:
+      - "HOT update sửa đè lên dòng cũ nên không để lại phiên bản chết"
+      - "Cần các cột bị đổi giá trị không nằm trong index B-Tree hay GIN nào"
+      - "Cần page chứa dòng cũ còn đủ chỗ cho phiên bản mới"
+      - "Giảm `fillfactor` chừa thêm chỗ, giúp HOT dễ xảy ra hơn"
+    answer: [B, C, D]
+    explanation: |
+      Khi thoả cả hai điều kiện, phiên bản mới nằm **cùng page** và **không phải thêm mục index mới**. Nó vẫn tạo phiên bản mới như mọi `UPDATE`; phiên bản chết được dọn ngay trong page (pruning). Vì thế index trên cột hay đổi, như `updated_at`, làm mất lợi ích này cho mọi lần cập nhật cột đó.
+    article: art-database-index-advanced
+
+  - id: qz-database-123
+    type: single
+    subtopic: "Index"
+    level: intermediate
+    tags: [type-mismatch, mysql, implicit-conversion]
+    question: |
+      Trong **MySQL**, cột `phone VARCHAR(20)` có index. Truy vấn `WHERE phone = 84901234567` (so với **số**) lại phải quét hết thay vì tra thẳng bằng index. Vì sao?
+    options:
+      - "Index chỉ dùng khi truy vấn có thêm `LIMIT` đi kèm"
+      - "Hằng số quá dài nên bị cắt, làm planner bỏ index để an toàn"
+      - "Mỗi giá trị chuỗi phải đổi sang số để so nên không tra được index"
+      - "MySQL không hỗ trợ dùng index B-Tree trên cột `VARCHAR` khi so sánh bằng với một hằng số"
+    answer: [C]
+    explanation: |
+      So chuỗi với số, MySQL chuyển **giá trị cột** sang số. Nhiều chuỗi khác nhau cùng đổi ra một số (như `'1'`, `'01'`, `'1a'`), nên index sắp theo chuỗi **không dùng để tìm** được. Truyền đúng kiểu `'84901234567'` thì index hoạt động. PostgreSQL xử lý khác: so `text` với số nguyên bị **báo lỗi** thay vì ngầm chuyển.
+    article: art-database-index-basics
+
+  - id: qz-database-124
+    type: single
+    subtopic: "SQL"
+    level: intermediate
+    tags: [not-in, sql-null, not-exists]
+    question: |
+      `SELECT * FROM customers WHERE id NOT IN (SELECT customer_id FROM orders)` trả **rỗng**, dù biết chắc có khách chưa đặt đơn. Bảng `orders` có vài dòng `customer_id` là `NULL`. Cách sửa đúng?
+    options:
+      - "Viết lại bằng `NOT EXISTS` với điều kiện nối theo khách"
+      - "Đổi `NOT IN` thành `<> ALL` trên cùng subquery đó"
+      - "Thêm index cho `orders.customer_id` rồi chạy lại câu cũ"
+      - "Thêm `DISTINCT` vào subquery để bỏ các giá trị lặp lại"
+    answer: [A]
+    explanation: |
+      `id NOT IN (..., NULL)` tương đương một chuỗi `<>` nối bằng `AND`, trong đó `id <> NULL` là **UNKNOWN**, nên không dòng nào thành `TRUE`. `<> ALL` có cùng ngữ nghĩa, `DISTINCT` vẫn giữ lại một `NULL`. `NOT EXISTS` chỉ hỏi có dòng khớp hay không nên không mắc bẫy; lọc `customer_id IS NOT NULL` trong subquery cũng được.
+    article: art-database-relational-basics
+
+  - id: qz-database-125
+    type: single
+    subtopic: "SQL"
+    level: intermediate
+    tags: [join-fanout, sum, double-counting]
+    question: |
+      Một đơn có **3** dòng hàng và **2** lần thanh toán. Truy vấn `JOIN` cả hai bảng vào đơn rồi `SUM(payments.amount)`. Kết quả so với số tiền đã trả?
+    options:
+      - "Gấp 6 lần"
+      - "Đúng bằng số đã trả"
+      - "Gấp 3 lần"
+      - "Gấp 2 lần"
+    answer: [C]
+    explanation: |
+      Hai quan hệ một–nhiều cùng nối vào đơn tạo ra **3 × 2 = 6 dòng**; mỗi khoản thanh toán lặp **3 lần** theo số dòng hàng, nên tổng bị nhân 3. Cách sửa: tổng hợp từng phía trong subquery hoặc CTE trước rồi mới `JOIN`. `SUM(DISTINCT ...)` là cách chữa sai vì hai khoản có thể trùng số tiền.
+    article: art-database-relational-basics
+
+  - id: qz-database-126
+    type: single
+    subtopic: "Query execution"
+    level: intermediate
+    tags: [executor, limit, early-stop]
+    question: |
+      Vì sao truy vấn có `LIMIT 20` đôi khi **dừng rất sớm**, còn lúc khác vẫn đọc hàng triệu dòng?
+    options:
+      - "`LIMIT` có tác dụng sớm khi bảng có khai khoá chính, còn lại đọc hết"
+      - "Database chỉ dừng sớm ở lần chạy thứ hai, khi dữ liệu đã được cache"
+      - "Dừng sớm được khi dòng đến đã đúng thứ tự, khỏi sort cả tập"
+      - "`LIMIT` được xử lý ở client nên database lúc nào cũng đọc hết bảng"
+    answer: [C]
+    explanation: |
+      Executor chạy kiểu **kéo**: đủ 20 dòng thì `Limit` ngừng xin node con. Nếu index trả dòng **đã đúng thứ tự** thì đọc rất ít. Nếu phía dưới có `Sort` hay tổng hợp trên toàn tập, node đó phải đọc hết đầu vào trước khi trả dòng đầu tiên. Bộ lọc ít dòng khớp cũng buộc đọc nhiều.
+    article: art-database-query-execution-basics
+
+  - id: qz-database-127
+    type: multiple
+    subtopic: "Query execution"
+    level: intermediate
+    tags: [buffers, cold-cache, measurement]
+    question: |
+      Đo một truy vấn trên PostgreSQL để so trước và sau khi tối ưu. Cách làm nào tránh bị **cache** đánh lừa? (Chọn tất cả đáp án đúng)
+    options:
+      - "Dùng `EXPLAIN (ANALYZE, BUFFERS)`, so cả số page chạm tới"
+      - "Lấy thời gian của lần chạy đầu trước tối ưu so với lần thứ hai sau tối ưu"
+      - "Phân biệt `shared hit` với `read` khi đọc kết quả"
+      - "Chạy nhiều lần và nêu rõ đang đo lúc cache nóng hay lạnh"
+    answer: [A, C, D]
+    explanation: |
+      Lần đầu có thể phải đọc đĩa, lần sau đọc từ RAM, nên so **lần đầu** của bản cũ với **lần hai** của bản mới cho kết quả đẹp giả tạo. `BUFFERS` cho biết số page lấy từ buffer pool (`hit`) và phải xin hệ điều hành (`read`). **Tổng page chạm tới** là chỉ số ổn định hơn thời gian.
+    article: art-database-query-execution-basics
+
+  - id: qz-database-128
+    type: single
+    subtopic: "Query execution"
+    level: intermediate
+    tags: [prepared-statement, prepare-threshold, pgjdbc]
+    question: |
+      Với PgJDBC ở cấu hình mặc định, khi nào một `PreparedStatement` chạy lặp lại bắt đầu dùng **prepared statement phía server**?
+    options:
+      - "Sau khi cùng câu đó đã chạy đủ `prepareThreshold` lần"
+      - "Ngay lần đầu, vì lớp `PreparedStatement` luôn ánh xạ sang server"
+      - "Không bao giờ, trừ khi ứng dụng tự gửi lệnh SQL `PREPARE`"
+      - "Khi câu lệnh có từ 5 tham số `?` trở lên"
+    answer: [A]
+    explanation: |
+      Mặc định `prepareThreshold = 5`: vài lần đầu driver gửi câu chưa đặt tên, sau đó mới giữ **prepared statement có tên** ở server để khỏi parse lại. Điều này giải thích hiện tượng hành vi **đổi sau vài lần chạy**, và là thứ cần xem xét khi đi qua PgBouncer ở chế độ transaction pooling.
+    article: art-database-query-execution-basics
+
+  - id: qz-database-129
+    type: single
+    subtopic: "Query plan"
+    level: intermediate
+    tags: [hash-join, batches, work-mem]
+    question: |
+      `EXPLAIN ANALYZE` cho thấy node `Hash` của một `Hash Join` có **`Batches: 16`**. Điều đó nói lên gì?
+    options:
+      - "Bảng băm không vừa bộ nhớ được phép nên phải chia lô qua file tạm"
+      - "Phép nối được chia cho đúng 16 worker chạy song song"
+      - "Planner đã thử 16 kế hoạch trước khi chọn `Hash Join`"
+      - "Kết quả được trả về client thành 16 đợt cho đỡ tốn mạng"
+    answer: [A]
+    explanation: |
+      `Batches: 1` là bảng băm nằm gọn trong bộ nhớ. Lớn hơn 1 nghĩa là dữ liệu bị **chia lô và ghi tạm ra đĩa**, thêm I/O. Nguyên nhân thường là `work_mem` nhỏ so với phía dựng bảng băm, hoặc **ước lượng thấp** số dòng. Có thể tăng `work_mem` riêng cho truy vấn, lọc bớt cột và dòng, hoặc sửa thống kê.
+    article: art-postgres-explain-analyze
+
+  - id: qz-database-130
+    type: single
+    subtopic: "Query plan"
+    level: intermediate
+    tags: [loops, nested-loop, reading-plan]
+    question: |
+      Trong `EXPLAIN ANALYZE`, node bên trong của `Nested Loop` ghi `actual time=0.01..0.05 rows=2 loops=40000`. Đọc đúng là gì?
+    options:
+      - "Tổng cộng khoảng 40 giây, vì mỗi vòng tốn 1 ms"
+      - "Node chạy một lần, đọc 40.000 dòng rồi giữ lại 2"
+      - "Cả node chỉ tốn 0,05 ms và trả đúng 2 dòng"
+      - "Chạy 40.000 lần, tổng khoảng 2 giây và 80.000 dòng"
+    answer: [D]
+    explanation: |
+      `actual time` và `rows` là **trung bình mỗi vòng**; phải nhân với `loops`. 0,05 ms × 40.000 ≈ **2.000 ms** và 2 × 40.000 = **80.000 dòng**. Một node trông "rất nhanh" có thể là chỗ tốn nhất plan. Số vòng quá lớn thường đến từ ước lượng thấp số dòng ở phía ngoài.
+    article: art-postgres-explain-analyze
+
+  - id: qz-database-131
+    type: single
+    subtopic: "Phân trang"
+    level: intermediate
+    tags: [offset, concurrent-insert, duplicate-rows]
+    question: |
+      Feed sắp mới nhất trước, phân trang bằng `LIMIT 20 OFFSET n`. Giữa lúc xem trang 1 và trang 2 có **5 bài mới** được đăng. Người dùng thấy gì ở trang 2?
+    options:
+      - "Gặp lại 5 bài cuối của trang 1"
+      - "Bị bỏ sót 5 bài cũ nằm ngay sau trang 1"
+      - "Thấy đúng 20 bài tiếp theo, không trùng cũng không sót"
+      - "Thấy 5 bài mới đăng ở đầu trang 2"
+    answer: [A]
+    explanation: |
+      `OFFSET` đếm theo **vị trí**. Năm bài mới chèn lên đầu đẩy mọi bài lùi 5 chỗ, nên vị trí 21 giờ là bài từng ở vị trí 16: người dùng **thấy lại 5 bài**. Nếu có bài bị xoá thì ngược lại là bị sót. **Keyset** bám theo giá trị của bài cuối đã xem nên không bị xê dịch.
+    article: art-database-index-advanced
+
+  - id: qz-database-132
+    type: multiple
+    subtopic: "Locking"
+    level: intermediate
+    tags: [lock-timeout, statement-timeout]
+    question: |
+      Phát biểu nào đúng về `lock_timeout` và `statement_timeout` trong PostgreSQL? (Chọn tất cả đáp án đúng)
+    options:
+      - "`lock_timeout` buộc bên đang giữ khoá phải nhả khoá khi hết hạn"
+      - "Hết `lock_timeout`, câu đang chờ bị huỷ và rời hàng đợi"
+      - "`statement_timeout` tính cả thời gian chờ khoá lẫn thời gian thực thi"
+      - "`lock_timeout` giới hạn thời gian chờ để lấy được khoá"
+    answer: [B, C, D]
+    explanation: |
+      `lock_timeout` chỉ đo **thời gian chờ khoá** của câu đang xin; hết hạn thì **chính câu đó** lỗi, còn người giữ khoá không bị ảnh hưởng. `statement_timeout` giới hạn **toàn bộ** thời gian của một câu lệnh. Với migration, `lock_timeout` ngắn giúp DDL không đứng chờ rồi chặn cả hàng truy vấn phía sau.
+    article: art-database-locking
+
+  - id: qz-database-133
+    type: single
+    subtopic: "Locking"
+    level: intermediate
+    tags: [advisory-lock, scheduled-job, singleton]
+    question: |
+      Ba instance cùng có job đối soát lúc 2 giờ. Chỉ **một** instance được chạy, instance khác bỏ qua ngay. Dùng PostgreSQL, lựa chọn phù hợp cho job gói trong một transaction?
+    options:
+      - "`pg_advisory_xact_lock(key)`, để các instance còn lại bỏ qua ngay"
+      - "Biến `static boolean` trong code, đặt `true` khi job đang chạy"
+      - "`LOCK TABLE` trên mọi bảng mà job đối soát cần đọc"
+      - "`pg_try_advisory_xact_lock(key)`, nhận `false` thì bỏ qua"
+    answer: [D]
+    explanation: |
+      `pg_try_advisory_xact_lock` **thử lấy** và trả ngay `true`/`false`, tự nhả khi transaction kết thúc. Bản không có `try` sẽ **chờ**, rồi chạy job lần nữa sau khi bên đầu xong. Biến `static` chỉ có trong một JVM. Khoá bảng thì chặn cả nghiệp vụ bình thường. Job vẫn nên idempotent, phòng lịch lệch giờ giữa các instance.
+    article: art-database-locking
+
+  - id: qz-database-134
+    type: multiple
+    subtopic: "Locking"
+    level: intermediate
+    tags: [nowait, skip-locked, for-update]
+    question: |
+      Phát biểu nào đúng về tuỳ chọn của `SELECT ... FOR UPDATE`? (Chọn tất cả đáp án đúng)
+    options:
+      - "`SKIP LOCKED` đọc được dữ liệu chưa commit"
+      - "`SKIP LOCKED` bỏ qua dòng đang bị khoá và lấy dòng khác"
+      - "`NOWAIT` báo lỗi ngay nếu dòng đang bị khoá"
+      - "Mặc định, câu lệnh chờ tới khi bên giữ khoá kết thúc"
+    answer: [B, C, D]
+    explanation: |
+      Ba hành vi khi gặp dòng đã khoá: **chờ** (mặc định), **lỗi ngay** (`NOWAIT`), **bỏ qua** (`SKIP LOCKED`). `SKIP LOCKED` không đọc gì ở các dòng đó, nên kết quả là một cái nhìn **không đầy đủ**: hợp cho hàng đợi công việc, không hợp cho truy vấn cần đúng toàn bộ như tính tổng.
+    article: art-database-locking
+
+  - id: qz-database-135
+    type: single
+    subtopic: "Locking"
+    level: intermediate
+    tags: [innodb, index, locked-rows]
+    question: |
+      Trong **MySQL InnoDB** (mức Repeatable Read mặc định), chạy `UPDATE orders SET ... WHERE note = 'x'` khi cột `note` **không có index**. Rủi ro về khoá là gì?
+    options:
+      - "Khoá các bản ghi đã quét, gần như cả bảng"
+      - "Không lấy khoá nào, vì quét toàn bảng chỉ đọc theo snapshot"
+      - "Khoá đúng các dòng khớp, giống hệt khi `note` đã có index"
+      - "InnoDB tự tạo index tạm trên `note` rồi khoá theo index đó"
+    answer: [A]
+    explanation: |
+      InnoDB khoá **bản ghi index mà nó quét qua**. Không có index phù hợp, nó quét clustered index và ở Repeatable Read giữ khoá cả những bản ghi và khoảng trống đã đi qua, làm `UPDATE`/`INSERT` khác bị chặn. Vì vậy index cho điều kiện của `UPDATE` còn là chuyện **tranh chấp khoá**. PostgreSQL chỉ khoá dòng thật sự được sửa.
+    article: art-database-locking
+
+  - id: qz-database-136
+    type: single
+    subtopic: "Isolation"
+    level: intermediate
+    tags: [read-committed, atomic-update, recheck]
+    question: |
+      PostgreSQL, Read Committed. `stock = 1`. A và B cùng chạy `UPDATE items SET stock = stock - 1 WHERE id = 7 AND stock >= 1`. A commit trước. B ra sao?
+    options:
+      - "Dùng giá trị đã thấy trước khi chờ, nên `stock` thành `-1`"
+      - "Nhận lỗi serialization, transaction của B bị huỷ và phải được chạy lại"
+      - "Xét lại điều kiện trên bản mới nhất, không khớp nên sửa 0 dòng"
+      - "Ghi `stock = 0` đè lên, báo đã sửa thành công 1 dòng"
+    answer: [C]
+    explanation: |
+      B chờ khoá dòng của A. Sau khi A commit, ở Read Committed B đi tới **phiên bản mới nhất** và **đánh giá lại `WHERE`**: `stock = 0` không còn thoả, nên cập nhật 0 dòng. Ứng dụng phải **kiểm tra số dòng bị ảnh hưởng** để biết đã hết hàng. Lỗi serialization chỉ xuất hiện từ Repeatable Read trở lên.
+    article: art-database-isolation-levels
+
+  - id: qz-database-137
+    type: single
+    subtopic: "Isolation"
+    level: intermediate
+    tags: [repeatable-read, serialization-failure, retry]
+    question: |
+      PostgreSQL, **Repeatable Read**. Transaction của bạn `UPDATE` một dòng mà transaction khác đã sửa và commit **sau khi** bạn chụp snapshot. Điều gì xảy ra và nên làm gì?
+    options:
+      - "Câu `UPDATE` tự áp lên bản mới nhất; không cần xử lý gì"
+      - "Câu `UPDATE` âm thầm sửa 0 dòng; cần đọc lại để kiểm tra"
+      - "Nhận lỗi `40001`; rollback rồi chạy lại cả transaction"
+      - "Nhận lỗi `40001`; chạy lại riêng câu `UPDATE` trong transaction đó"
+    answer: [C]
+    explanation: |
+      Ghi lên dòng đã đổi ngoài snapshot sẽ gây lỗi **`could not serialize access due to concurrent update`**. Transaction lúc này đã hỏng nên **không thể** chạy lại riêng một câu: phải rollback và làm lại **từ đầu**, kể cả phần đọc, để có snapshot mới. Vòng retry cần giới hạn số lần và có backoff.
+    article: art-database-isolation-levels
+
+  - id: qz-database-138
+    type: multiple
+    subtopic: "Isolation"
+    level: intermediate
+    tags: [mysql, repeatable-read, lost-update]
+    question: |
+      Phát biểu nào đúng về **Repeatable Read của MySQL InnoDB**? (Chọn tất cả đáp án đúng)
+    options:
+      - "Sửa dòng đã đổi sau snapshot thì bị báo lỗi serialization"
+      - "`SELECT` thường đọc theo snapshot của transaction"
+      - "Đọc bằng `SELECT` thường, tính trong code rồi ghi vẫn có thể mất cập nhật"
+      - "`UPDATE` làm việc trên bản mới nhất đã commit"
+    answer: [B, C, D]
+    explanation: |
+      InnoDB phân biệt **consistent read** (theo snapshot) với **current read** của `UPDATE`/`FOR UPDATE` (bản mới nhất). Nó **không** huỷ transaction khi bạn ghi giá trị tính từ snapshot cũ, nên lost update lọt qua lặng lẽ. Cùng đoạn code trên PostgreSQL Repeatable Read sẽ nhận lỗi `40001`. Cách chữa: `FOR UPDATE`, cột version, hoặc câu `UPDATE` nguyên tử.
+    article: art-database-isolation-levels
+
+  - id: qz-database-139
+    type: single
+    subtopic: "Isolation"
+    level: intermediate
+    tags: [report, snapshot, read-skew]
+    question: |
+      Báo cáo đối soát chạy nhiều câu `SELECT` trên `orders` rồi `payments` và hay **lệch số** vì dữ liệu đổi giữa chừng. Trên PostgreSQL, cách sửa gọn nhất?
+    options:
+      - "Chạy từng câu ở autocommit nhưng gửi sát nhau"
+      - "Chạy cả báo cáo trong một transaction Repeatable Read"
+      - "Chạy cả báo cáo trong một transaction Read Committed"
+      - "Khoá `ACCESS EXCLUSIVE` hai bảng trong lúc báo cáo chạy"
+    answer: [B]
+    explanation: |
+      Ở Read Committed, **mỗi câu lệnh** có snapshot riêng, nên gói trong transaction vẫn lệch. Repeatable Read giữ **một snapshot** cho mọi câu: tất cả nhìn cùng một thời điểm mà không chặn người ghi. Khoá `ACCESS EXCLUSIVE` cũng cho số khớp nhưng chặn cả đọc lẫn ghi. Báo cáo dài vẫn cản VACUUM, nên có thể chạy trên replica.
+    article: art-database-isolation-levels
+
+  - id: qz-database-140
+    type: multiple
+    subtopic: "Transaction"
+    level: intermediate
+    tags: [synchronous-commit, durability, tradeoff]
+    question: |
+      Phát biểu nào đúng khi đặt `synchronous_commit = off` trong PostgreSQL? (Chọn tất cả đáp án đúng)
+    options:
+      - "`COMMIT` được báo thành công trước khi WAL chắc chắn nằm trên đĩa"
+      - "Có thể đặt riêng cho một transaction ít quan trọng"
+      - "Crash sẽ làm hỏng file dữ liệu của database"
+      - "Server crash có thể làm mất vài giao dịch vừa được báo thành công"
+    answer: [A, B, D]
+    explanation: |
+      Đây là đánh đổi **độ bền lấy độ trễ**: WAL được flush muộn một chút. Crash làm mất **một khoảng giao dịch cuối**, nhưng database vẫn **nhất quán**, không hỏng. Khác với `fsync = off`, thứ có thể làm hỏng dữ liệu. Dùng `SET LOCAL synchronous_commit = off` cho log hoạt động, giữ mặc định cho đơn hàng và thanh toán.
+    article: art-database-transactions-acid
+
+  - id: qz-database-141
+    type: single
+    subtopic: "Transaction"
+    level: intermediate
+    tags: [transactional-ddl, postgresql, mysql]
+    question: |
+      Trong một transaction, chạy `CREATE TABLE t2 (...)` rồi `ROLLBACK`. So sánh **PostgreSQL** và **MySQL InnoDB**?
+    options:
+      - "PostgreSQL bỏ luôn bảng; MySQL đã commit ngầm nên bảng vẫn còn"
+      - "Cả hai đều bỏ bảng, vì DDL nằm trong transaction"
+      - "Cả hai đều giữ bảng, vì DDL không thể rollback ở đâu"
+      - "PostgreSQL giữ bảng; MySQL bỏ bảng khi rollback"
+    answer: [A]
+    explanation: |
+      PostgreSQL hỗ trợ **DDL trong transaction** (phần lớn câu lệnh, trừ vài câu như `CREATE INDEX CONCURRENTLY`). MySQL thực hiện **implicit commit** khi gặp DDL: phần trước đó cũng bị commit theo. Vì vậy một file migration lỗi giữa chừng trên MySQL có thể để schema ở trạng thái **áp dụng một nửa**.
+    article: art-database-transactions-acid
+
+  - id: qz-database-142
+    type: single
+    subtopic: "Transaction"
+    level: intermediate
+    tags: [checkpoint, wal, recovery-time]
+    question: |
+      Tăng `max_wal_size` và `checkpoint_timeout` để checkpoint **thưa hơn** thì đánh đổi chính là gì?
+    options:
+      - "Commit nhanh hơn hẳn, nhưng dữ liệu đã commit có thể bị mất khi crash"
+      - "Tốn ít đĩa cho WAL hơn, nhưng truy vấn đọc chậm đi"
+      - "Khôi phục sau crash nhanh hơn, nhưng mỗi lần commit phải ghi page"
+      - "Giảm bớt I/O lúc chạy, nhưng khôi phục sau crash có thể lâu hơn"
+    answer: [D]
+    explanation: |
+      Checkpoint đẩy page bẩn xuống file và là **điểm bắt đầu phát lại** khi khôi phục. Thưa hơn thì ít đợt ghi page và ít full-page image, nhưng phải **giữ và phát lại nhiều WAL hơn** sau crash. Độ bền không đổi vì commit vẫn flush WAL. Cần đo thời gian khôi phục so với RTO.
+    article: art-database-transactions-acid
+
+  - id: qz-database-143
+    type: multiple
+    subtopic: "MVCC"
+    level: intermediate
+    tags: [vacuum-full, lock, pg-repack]
+    question: |
+      Bảng 80 GB phình to sau đợt xoá lớn, hệ thống đang phục vụ. Nhận định nào đúng về `VACUUM FULL`? (Chọn tất cả đáp án đúng)
+    options:
+      - "Cần thêm dung lượng đĩa trống để chứa bản viết lại"
+      - "Viết lại bảng và chặn cả đọc lẫn ghi trong suốt thời gian chạy"
+      - "Công cụ như `pg_repack` thu hồi chỗ mà khoá mạnh chỉ trong chốc lát"
+      - "Chạy song song với truy vấn như `VACUUM` thường, chỉ chậm hơn"
+    answer: [A, B, C]
+    explanation: |
+      `VACUUM FULL` tạo **bản sao mới** của bảng và index, nên giữ khoá **`ACCESS EXCLUSIVE`** và cần đĩa trống tương ứng. `VACUUM` thường chạy song song với đọc ghi nhưng hiếm khi trả dung lượng. `pg_repack` dựng bản mới trong khi bảng vẫn dùng được. Trước đó hãy hỏi: chỗ trống có sớm được dùng lại không.
+    article: art-database-mvcc
+
+  - id: qz-database-144
+    type: single
+    subtopic: "MVCC"
+    level: intermediate
+    tags: [autovacuum, scale-factor, large-table]
+    question: |
+      Với ngưỡng mặc định (`50 + 20%` số dòng), autovacuum bắt đầu dọn bảng **100 triệu dòng** khi có khoảng bao nhiêu dòng chết?
+    options:
+      - "Khoảng 20 triệu"
+      - "Khoảng 200 nghìn"
+      - "Khoảng 50"
+      - "Khoảng 2 triệu"
+    answer: [A]
+    explanation: |
+      Ngưỡng là `autovacuum_vacuum_threshold` (50) cộng `autovacuum_vacuum_scale_factor` (0,2) nhân số dòng, tức khoảng **20 triệu**. Bảng lớn vì thế tích rất nhiều rác trước khi được dọn, rồi dọn một đợt nặng. Nên **hạ scale factor riêng cho bảng đó** bằng `ALTER TABLE ... SET (...)`. PostgreSQL 18 còn có thêm một trần tuyệt đối cho ngưỡng này.
+    article: art-database-mvcc
+
+  - id: qz-database-145
+    type: multiple
+    subtopic: "MVCC"
+    level: intermediate
+    tags: [bloat, monitoring, xmin-horizon]
+    question: |
+      `n_dead_tup` của một bảng tăng mãi dù autovacuum vẫn chạy đều trên bảng đó. Nơi nào nên kiểm tra để tìm thứ **đang cản việc dọn**? (Chọn tất cả đáp án đúng)
+    options:
+      - "`pg_stat_activity`: phiên có transaction hay snapshot mở từ lâu"
+      - "`pg_replication_slots`: slot không còn ai đọc đang giữ mốc cũ"
+      - "`pg_stat_user_indexes`: index có `idx_scan = 0` đang giữ dòng chết"
+      - "`pg_prepared_xacts`: transaction đã `PREPARE` mà chưa kết thúc"
+    answer: [A, B, D]
+    explanation: |
+      VACUUM chỉ dọn phiên bản **cũ hơn mốc xmin horizon**. Mốc này bị giữ bởi transaction hay snapshot dài, **replication slot** còn lưu `xmin` (như slot vật lý của replica đã chết; slot logical chỉ giữ mốc cho bảng hệ thống), replica có `hot_standby_feedback`, và **prepared transaction** treo. Index không dùng làm việc dọn tốn công hơn nhưng không quyết định phiên bản nào được phép dọn.
+    article: art-database-mvcc
+
+  - id: qz-database-146
+    type: single
+    subtopic: "Isolation"
+    level: intermediate
+    tags: [unique-constraint, exclusion-constraint, invariant]
+    question: |
+      Quy tắc: một phòng họp **không được có hai lịch đặt chồng giờ**. Trong PostgreSQL, cách để database tự chặn mà không phụ thuộc isolation level?
+    options:
+      - "`SELECT` kiểm tra chồng giờ rồi `INSERT` ở Read Committed"
+      - "`UNIQUE (room_id, start_at, end_at)` trên bảng đặt lịch"
+      - "`CHECK (start_at < end_at)` trên bảng đặt lịch"
+      - "Exclusion constraint trên phòng và khoảng thời gian"
+    answer: [D]
+    explanation: |
+      **Exclusion constraint** (dùng GiST, thường cần `btree_gist`) cấm hai dòng cùng `room_id` có khoảng thời gian **giao nhau** (`&&`). `UNIQUE` chỉ chặn trùng **y hệt**, `CHECK` chỉ xét trong một dòng, còn kiểm tra rồi chèn ở Read Committed để hai request cùng lọt. Ràng buộc đúng cho mọi đường ghi.
+    article: art-database-isolation-levels
+
+  - id: qz-database-147
+    type: single
+    subtopic: "Connection"
+    level: intermediate
+    tags: [littles-law, pool-sizing, capacity]
+    question: |
+      Dịch vụ nhận **600 request/giây**, mỗi request **giữ connection trung bình 20 ms**. Theo định luật Little, trung bình có bao nhiêu connection đang bận?
+    options:
+      - "Khoảng 120"
+      - "Khoảng 30"
+      - "Khoảng 600"
+      - "Khoảng 12"
+    answer: [D]
+    explanation: |
+      Số đang bận trung bình = tốc độ đến × thời gian giữ = 600 × 0,02 = **12**. Pool cần dư để chịu đỉnh và biến động, nhưng không cần hàng trăm. Nếu mỗi request giữ connection 2 giây vì gọi API ngoài trong transaction, con số thành 1.200: khi đó phải sửa **thời gian giữ** chứ không phải nới pool.
+    article: art-database-connections-and-pooling
+
+  - id: qz-database-148
+    type: multiple
+    subtopic: "Connection"
+    level: intermediate
+    tags: [pgbouncer, transaction-pooling, session-state]
+    question: |
+      Ứng dụng chuyển sang PgBouncer **transaction pooling**. Những cách dùng nào **dễ hỏng**? (Chọn tất cả đáp án đúng)
+    options:
+      - "Lấy advisory lock theo phiên rồi nhả ở một transaction khác"
+      - "`BEGIN`, chạy vài câu lệnh liên tiếp rồi `COMMIT`"
+      - "Dùng `LISTEN` để chờ thông báo trên connection đó"
+      - "Chạy `SET` ngoài transaction và trông chờ nó còn ở câu sau"
+    answer: [A, C, D]
+    explanation: |
+      Ở chế độ này connection thật chỉ gắn với client **trong một transaction**; giữa hai transaction có thể đổi sang connection khác. Mọi **trạng thái theo phiên** vì thế không đáng tin. Còn các câu trong cùng một transaction đi trên cùng connection. Cần trạng thái thì dùng `SET LOCAL`, `pg_advisory_xact_lock`, hoặc kết nối thẳng cho phần `LISTEN`.
+    article: art-database-connections-and-pooling
+
+  - id: qz-database-149
+    type: single
+    subtopic: "Connection"
+    level: intermediate
+    tags: [hikaricp, pending, metrics]
+    question: |
+      `hikaricp_connections_pending` lớn hơn 0 kéo dài trong khi CPU database thấp. Bước điều tra hợp lý nhất?
+    options:
+      - "Rút `connectionTimeout` thật ngắn để hàng đợi biến mất"
+      - "Tăng `max_connections` của database lên gấp mười ngay"
+      - "Chạy `VACUUM FULL` toàn bộ để giải phóng connection"
+      - "Xem mỗi lần giữ connection bao lâu và code làm gì trong lúc đó"
+    answer: [D]
+    explanation: |
+      Luồng đang **chờ connection** nhưng database rảnh, nên thường là connection bị **giữ lâu mà không chạy gì**: gọi dịch vụ ngoài trong transaction, xử lý nặng khi đang giữ, hoặc rò rỉ. Metric thời gian sử dụng và `pg_stat_activity` (`idle in transaction`) chỉ ra điều đó. Rút timeout chỉ biến chờ thành lỗi.
+    article: art-database-connections-and-pooling
+
+  - id: qz-database-150
+    type: single
+    subtopic: "Replication"
+    level: intermediate
+    tags: [replication-slot, disk-full, wal-retention]
+    question: |
+      Đĩa của **primary** đầy dần vì thư mục WAL phình to. Một replica gắn **replication slot** đã tắt từ tuần trước. Giải thích?
+    options:
+      - "Mỗi lần thử gửi thất bại, primary ghi thêm một bản WAL mới"
+      - "Primary chép WAL sang bảng thường để chờ replica quay lại"
+      - "Slot buộc primary giữ phần WAL mà replica đó chưa nhận"
+      - "Replica tắt khiến primary ngừng checkpoint cho tới khi nó nối lại"
+    answer: [C]
+    explanation: |
+      **Replication slot** cam kết giữ WAL cho tới khi bên tiêu thụ xác nhận. Consumer chết thì WAL **tích tụ vô hạn** theo mặc định, và đầy đĩa làm primary dừng. Cần cảnh báo slot `active = false`, xoá slot không dùng, và đặt `max_slot_wal_keep_size` làm trần (khi đó replica tụt quá xa phải dựng lại).
+    article: art-database-replication
+
+  - id: qz-database-151
+    type: multiple
+    subtopic: "Replication"
+    level: intermediate
+    tags: [recovery-conflict, hot-standby, query-cancel]
+    question: |
+      Báo cáo dài trên replica hay bị huỷ với `canceling statement due to conflict with recovery`. Phát biểu nào đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Báo cáo trên replica đang khoá bảng của primary nên primary huỷ nó"
+      - "Phát lại WAL cần dọn các phiên bản dòng mà báo cáo còn đang cần"
+      - "Tăng `max_standby_streaming_delay` cho báo cáo thêm thời gian, đổi lại lag tăng"
+      - "Bật `hot_standby_feedback` giảm xung đột này, đổi lại primary có thể phình thêm"
+    answer: [B, C, D]
+    explanation: |
+      Replica phải chọn giữa **dừng phát lại** để truy vấn chạy tiếp (lag tăng) và **huỷ truy vấn** để theo kịp. Sau `max_standby_streaming_delay` thì truy vấn bị huỷ. `hot_standby_feedback` báo primary đừng dọn các phiên bản còn cần, nên rác dồn ở primary. Truy vấn trên replica không lấy khoá trên primary.
+    article: art-database-replication
+
+  - id: qz-database-152
+    type: single
+    subtopic: "Replication"
+    level: intermediate
+    tags: [pitr, human-error, wal-archive]
+    question: |
+      Lúc 14:32 ai đó chạy `DELETE` thiếu `WHERE`. Hệ thống có base backup hằng đêm và **lưu trữ WAL liên tục**. Cách lấy lại trạng thái ngay trước đó?
+    options:
+      - "Chạy `ROLLBACK` cho transaction đã commit trong log của primary"
+      - "Dựng bản khôi phục từ base backup rồi phát lại WAL tới trước 14:32"
+      - "Promote replica đang chạy đồng bộ, vì nó vẫn chưa kịp nhận được lệnh xoá đó"
+      - "Khôi phục base backup đêm qua là đủ, giao dịch trong ngày tự có lại"
+    answer: [B]
+    explanation: |
+      Đây là **point-in-time recovery**: khôi phục base backup rồi phát lại WAL tới mốc chỉ định (`recovery_target_time`), thường trên một **cụm riêng** rồi trích dữ liệu cần lấy lại. Replica đồng bộ đã nhận cả lệnh xoá. Transaction đã commit không rollback được. Chỉ dùng backup đêm qua thì mất toàn bộ thay đổi từ đó.
+    article: art-database-replication
+
+  - id: qz-database-153
+    type: single
+    subtopic: "Replication"
+    level: intermediate
+    tags: [read-after-write, lsn, routing]
+    question: |
+      Muốn đọc từ replica nhưng người vừa ghi **phải thấy ngay** dữ liệu của mình. Cách nào bảo đảm được điều đó mà không đẩy mọi lượt đọc về primary?
+    options:
+      - "Bật `synchronous_commit = on` mà không khai replica đồng bộ"
+      - "Cho ứng dụng đợi cố định 100 ms rồi đọc từ replica bất kỳ"
+      - "Nhớ LSN sau commit, đọc replica đã replay tới đó"
+      - "Chọn replica có tải CPU thấp nhất cho lượt đọc kế tiếp"
+    answer: [C]
+    explanation: |
+      LSN là **vị trí trong WAL**. Nếu replica đã `replay` tới LSN của lần ghi thì chắc chắn đọc thấy nó; chưa tới thì chờ hoặc đọc primary. Đợi cố định chỉ là **đoán**, vì lag có lúc tăng vọt. `synchronous_commit = on` mà không có `synchronous_standby_names` thì commit chỉ chờ flush **cục bộ**.
+    article: art-database-replication
+
+  - id: qz-database-154
+    type: single
+    subtopic: "Partitioning & sharding"
+    level: intermediate
+    tags: [partition-key, unique-constraint, primary-key]
+    question: |
+      Trong PostgreSQL, bảng `orders` partition theo `created_at`. Khai `PRIMARY KEY (id)` bị báo lỗi. Vì sao?
+    options:
+      - "Bảng đã chia partition thì không được phép khai khoá chính ở bất kỳ dạng nào"
+      - "Cột `id` phải có kiểu thời gian thì mới làm khoá chính được"
+      - "Khoá chính chỉ khai được trên từng partition sau khi đã nạp dữ liệu"
+      - "Ràng buộc duy nhất trên bảng partition phải chứa cột partition"
+    answer: [D]
+    explanation: |
+      PostgreSQL **không có index toàn cục**: mỗi partition có index riêng, nên chỉ bảo đảm được duy nhất **trong từng partition**. Muốn khai trên bảng cha, khoá phải gồm cả cột partition, ví dụ `(id, created_at)`. Hệ quả: database không còn bảo đảm riêng `id` là duy nhất giữa các tháng, nên cần sinh `id` từ sequence chung hay UUID.
+    article: art-database-partitioning-sharding
+
+  - id: qz-database-155
+    type: single
+    subtopic: "Partitioning & sharding"
+    level: intermediate
+    tags: [missing-partition, insert-error, pg-partman]
+    question: |
+      Bảng partition theo tháng, **không** có partition `DEFAULT`. Sang tháng mới mà job tạo partition không chạy. `INSERT` dòng của tháng mới thì sao?
+    options:
+      - "Dòng nằm ở bảng cha cho tới khi partition được tạo"
+      - "Báo lỗi không tìm được partition cho dòng đó"
+      - "Database tự tạo partition mới đúng khoảng rồi chèn vào"
+      - "Dòng được chèn vào partition của tháng gần nhất"
+    answer: [B]
+    explanation: |
+      PostgreSQL **không tự tạo** partition. Không partition nào khớp và không có `DEFAULT` thì `INSERT` lỗi `no partition of relation ... found for row`, tức **ngừng ghi được**. Nên tạo sẵn vài kỳ, giám sát số partition tương lai còn lại, hoặc dùng `pg_partman`. Bảng cha không chứa dữ liệu.
+    article: art-database-partitioning-sharding
+
+  - id: qz-database-156
+    type: multiple
+    subtopic: "Partitioning & sharding"
+    level: intermediate
+    tags: [shard-key, scatter-gather, lookup]
+    question: |
+      Đơn hàng được shard theo `customer_id`. Có nhiều lượt tra đơn **chỉ theo `order_id`**. Những cách nào tránh hỏi mọi shard? (Chọn tất cả đáp án đúng)
+    options:
+      - "Giữ bảng tra từ `order_id` sang `customer_id`"
+      - "Đánh index `order_id` trên từng shard để router chọn"
+      - "Nhúng số shard logic vào chính mã đơn khi sinh mã"
+      - "Đổi isolation level để các shard chia sẻ dữ liệu cho nhau"
+    answer: [A, C]
+    explanation: |
+      Router chỉ chọn được một shard khi biết **shard key** hoặc thông tin suy ra shard. Mã đơn có nhúng shard, hoặc **bảng tra** (có thể cache), cung cấp đúng thông tin đó. Index ở từng shard làm mỗi shard tìm nhanh, nhưng router **vẫn phải hỏi tất cả** vì không biết đơn nằm ở đâu.
+    article: art-database-partitioning-sharding
+
+  - id: qz-database-157
+    type: single
+    subtopic: "Migration"
+    level: intermediate
+    tags: [add-column, default, table-rewrite]
+    question: |
+      Trên PostgreSQL 11 trở lên, câu thêm cột nào buộc **viết lại toàn bộ bảng**?
+    options:
+      - "`ADD COLUMN retries integer NOT NULL DEFAULT 0`"
+      - "`ADD COLUMN currency text DEFAULT 'VND'`"
+      - "`ADD COLUMN token uuid DEFAULT gen_random_uuid()`"
+      - "`ADD COLUMN gift_note text`"
+    answer: [C]
+    explanation: |
+      Default **hằng số** được lưu một lần trong catalog và trả ra khi đọc dòng cũ, nên chỉ sửa metadata, kể cả khi kèm `NOT NULL`. `gen_random_uuid()` là hàm **volatile**: mỗi dòng cũ cần một giá trị riêng nên phải viết lại bảng khi đang giữ `ACCESS EXCLUSIVE`. Cách an toàn: thêm cột không default, đặt default sau, rồi backfill theo lô.
+    article: art-database-zero-downtime-migration
+
+  - id: qz-database-158
+    type: multiple
+    subtopic: "Migration"
+    level: intermediate
+    tags: [foreign-key, not-valid, validate-constraint]
+    question: |
+      Thêm khoá ngoại vào bảng lớn bằng `NOT VALID` rồi `VALIDATE CONSTRAINT`. Phát biểu nào đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Bước `VALIDATE` quét dữ liệu cũ mà vẫn cho phép đọc ghi"
+      - "Bước `NOT VALID` không phải quét dữ liệu cũ nên xong nhanh"
+      - "Ngay sau bước `NOT VALID`, dòng ghi mới đã bị kiểm tra"
+      - "Trước bước `VALIDATE`, ràng buộc chưa chặn lệnh ghi nào"
+    answer: [A, B, C]
+    explanation: |
+      `NOT VALID` bỏ qua việc kiểm tra **dữ liệu đã có** nhưng **áp ngay** cho dòng thêm hay sửa từ đó về sau; khoá cần lấy được giữ rất ngắn. `VALIDATE` sau đó quét dữ liệu cũ với khoá nhẹ, không chặn đọc ghi thông thường. Vẫn nên đặt `lock_timeout`, và dọn dữ liệu vi phạm trước khi validate.
+    article: art-database-zero-downtime-migration
+
+  - id: qz-database-159
+    type: multiple
+    subtopic: "Migration"
+    level: intermediate
+    tags: [backfill, batch, replication-lag]
+    question: |
+      Cần backfill một cột mới cho **300 triệu dòng** đang phục vụ traffic. Cách làm nào phù hợp? (Chọn tất cả đáp án đúng)
+    options:
+      - "Một câu `UPDATE` cả bảng trong một transaction"
+      - "Làm cho job chạy lại được từ chỗ dở và không làm sai dòng đã xử lý"
+      - "Chia lô nhỏ theo khoảng khoá chính, mỗi lô một transaction"
+      - "Điều tốc theo replication lag và tải của database"
+    answer: [B, C, D]
+    explanation: |
+      Một `UPDATE` khổng lồ giữ **khoá dòng** rất lâu, sinh cả loạt dead tuple và WAL, kéo replica trễ, và lỗi giữa chừng là mất hết công. Lô nhỏ commit liên tục cho VACUUM và replica theo kịp. Job phải **idempotent** và ghi tiến độ. Trước khi backfill, code mới nên đã ghi cột đó cho dữ liệu phát sinh.
+    article: art-database-zero-downtime-migration
+
+  - id: qz-database-160
+    type: single
+    subtopic: "Data modeling"
+    level: intermediate
+    tags: [jsonb, hybrid-schema, postgresql]
+    question: |
+      Sản phẩm có vài trường cố định (giá, tồn kho) và **thuộc tính khác nhau theo ngành hàng**. Đội đang dùng PostgreSQL. Hướng nào thường hợp lý để bắt đầu?
+    options:
+      - "Thêm một cột mới cho mỗi thuộc tính của mọi ngành hàng"
+      - "Chuyển ngay toàn hệ thống sang document database"
+      - "Trường cố định là cột có ràng buộc, phần linh hoạt để trong `jsonb`"
+      - "Gộp cả giá và tồn kho vào một cột text chứa JSON để khỏi đổi schema"
+    answer: [C]
+    explanation: |
+      `jsonb` cho phần **thay đổi nhiều** mà vẫn đánh index được (GIN), còn giá và tồn kho giữ **kiểu và ràng buộc** của cột thường, cùng transaction với đơn hàng. Cột text mất kiểm tra và khó truy vấn. Hàng trăm cột thưa rất khó quản lý. Thêm một database mới kéo theo chi phí đồng bộ và vận hành.
+    article: art-database-sql-vs-nosql
+
+  # ========================================================= NÂNG CAO (40)
   - id: qz-database-31
     type: single
     subtopic: "MVCC"
@@ -544,7 +2414,7 @@ quizzes:
       - "Transaction dài khiến database phải nén dữ liệu lại"
     answer: [C]
     explanation: |
-      VACUUM chỉ dọn dead tuple mà **không transaction nào còn cần**. Một transaction mở lâu (kể cả chỉ đọc, hay ở trạng thái `idle in transaction`) giữ mốc xmin cũ khiến các phiên bản dòng sau mốc đó không dọn được. Cũng liên quan tới nguy cơ transaction ID wraparound nếu VACUUM bị tụt lại quá lâu. Đặt `idle_in_transaction_session_timeout` và theo dõi transaction lâu.
+      VACUUM chỉ dọn dead tuple mà **không transaction nào còn cần**. Một transaction mở lâu giữ mốc xmin cũ chừng nào nó còn giữ snapshot hoặc đã được cấp xid vì có ghi, kể cả khi đang `idle in transaction`; các phiên bản chết sau mốc đó chưa dọn được. Chỉ đọc không có nghĩa là an toàn: với PgJDBC mặc định, transaction Read Committed đang rảnh vẫn còn giữ snapshot của truy vấn gần nhất, trong khi gõ lệnh trong `psql` thì snapshot được nhả sau mỗi câu. Cũng liên quan tới nguy cơ transaction ID wraparound nếu VACUUM bị tụt lại quá lâu. Đặt `idle_in_transaction_session_timeout` và theo dõi transaction lâu.
     article: art-database-mvcc
 
   - id: qz-database-33
@@ -717,7 +2587,483 @@ quizzes:
       `COUNT(*)` chính xác phải quét (index-only scan nếu có) vì MVCC cần kiểm tra khả năng nhìn thấy từng dòng, nên chậm với bảng lớn; có thể dùng ước lượng từ thống kê khi chấp nhận xấp xỉ. Keyset đánh đổi khả năng nhảy trang lấy hiệu năng ổn định cho "trang tiếp theo".
     article: art-database-index-advanced
 
-  # ======================================================= CHUYÊN GIA (8)
+  - id: qz-database-161
+    type: single
+    subtopic: "MVCC"
+    level: advanced
+    tags: [xmin-horizon, backend-xid, diagnostics]
+    question: |
+      Trong `pg_stat_activity`, một phiên `idle in transaction` có `backend_xmin` **trống** nhưng `backend_xid` **có giá trị**. Cách hiểu đúng?
+    options:
+      - "Phiên không thể cản VACUUM, vì `backend_xmin` của nó đang trống"
+      - "Phiên chỉ đọc dữ liệu, nên nó giữ connection chứ không giữ gì khác"
+      - "Phiên đang chạy một câu lệnh nên `backend_xmin` chưa kịp được ghi"
+      - "Phiên đã được cấp xid nên vẫn có thể giữ mốc dọn, cần tính cả cột này"
+    answer: [D]
+    explanation: |
+      Mốc dọn dẹp tính cả **snapshot đang giữ** (`backend_xmin`) lẫn **xid đang mở** (`backend_xid`). Ví dụ điển hình là transaction Read Committed đã `UPDATE` rồi bị bỏ quên: không còn snapshot nào, nhưng xid vẫn giữ mốc, nên dòng chết sinh ra sau đó chưa dọn được. Truy vấn giám sát chỉ lọc `backend_xmin IS NOT NULL` sẽ **bỏ sót** nó. Lọc cả hai cột, và xem thêm `pg_prepared_xacts` cùng replication slot.
+    article: art-database-mvcc
+
+  - id: qz-database-162
+    type: multiple
+    subtopic: "MVCC"
+    level: advanced
+    tags: [wraparound, freeze, transaction-id]
+    question: |
+      Phát biểu nào đúng về **transaction ID wraparound** trong PostgreSQL? (Chọn tất cả đáp án đúng)
+    options:
+      - "`VACUUM` freeze phiên bản cũ để chúng không còn phụ thuộc việc so xid"
+      - "xid dài 32 bit và được so sánh theo kiểu vòng tròn"
+      - "Sát giới hạn, server từ chối lệnh cần cấp xid mới để bảo vệ dữ liệu"
+      - "Tắt `autovacuum` thì không còn lượt dọn nào chống wraparound"
+    answer: [A, B, C]
+    explanation: |
+      Vì xid quay vòng, phiên bản quá cũ có thể bị coi là ở **tương lai**. **Freeze** đánh dấu chúng luôn nhìn thấy được. Khi tuổi vượt `autovacuum_freeze_max_age`, PostgreSQL vẫn chạy autovacuum chống wraparound **kể cả khi autovacuum bị tắt**. Nếu nó không theo kịp, thường do transaction dài hay slot bỏ quên, hệ thống ngừng nhận ghi. Cần cảnh báo theo `age(datfrozenxid)`.
+    article: art-database-mvcc
+
+  - id: qz-database-163
+    type: single
+    subtopic: "Isolation"
+    level: advanced
+    tags: [ssi, false-positive, index]
+    question: |
+      Dùng Serializable, tỉ lệ lỗi `40001` cao dù các transaction thường đụng dữ liệu **khác nhau**. Plan cho thấy câu đọc đang **Seq Scan** cả bảng. Giải thích hợp lý?
+    options:
+      - "Seq Scan khoá cả bảng theo kiểu độc quyền nên người ghi bị huỷ"
+      - "Seq Scan đọc dữ liệu chưa commit nên SSI phải huỷ transaction đó"
+      - "Seq Scan đánh dấu đọc cả bảng, nên ghi ở đâu cũng tạo phụ thuộc"
+      - "Serializable chạy các transaction lần lượt nên bên đến sau bị huỷ"
+    answer: [C]
+    explanation: |
+      SSI ghi dấu những gì đã **đọc** bằng predicate lock, không chặn ai. Đọc cả bảng thì dấu ở **mức bảng**, nên một lượt ghi bất kỳ cũng có thể tạo cạnh phụ thuộc và dẫn tới **huỷ nhầm**. Index phù hợp thu dấu về vài dòng và khoảng index. Transaction ngắn và đọc ít cũng giúp. Dù vậy ứng dụng vẫn phải retry.
+    article: art-database-isolation-levels
+
+  - id: qz-database-164
+    type: single
+    subtopic: "Isolation"
+    level: advanced
+    tags: [write-skew, for-update, phantom]
+    question: |
+      Quy tắc: mỗi người **tối đa một** lượt đặt đang hiệu lực. Code chạy `SELECT ... FOR UPDATE` tìm lượt hiện có; **không thấy dòng nào** thì `INSERT`. Ở Read Committed, hai request đồng thời vẫn tạo hai lượt. Vì sao?
+    options:
+      - "Hai transaction cùng khoá được một dòng nên khoá mất tác dụng"
+      - "`FOR UPDATE` chỉ khoá dòng đang có, không khoá được dòng chưa tồn tại"
+      - "Khoá được nhả ngay sau `SELECT`, trước khi câu `INSERT` kịp chạy"
+      - "`FOR UPDATE` bị bỏ qua khi transaction đang ở Read Committed"
+    answer: [B]
+    explanation: |
+      Truy vấn trả **rỗng** thì chẳng có gì để khoá, nên cả hai đi tiếp và chèn. Cách chặn: **partial unique index**, hoặc khoá một **dòng cha** có sẵn (dòng người dùng) trước khi kiểm tra, advisory lock theo id người dùng, hoặc Serializable kèm retry. Khoá của `FOR UPDATE` vẫn giữ tới hết transaction.
+    article: art-database-isolation-levels
+
+  - id: qz-database-165
+    type: multiple
+    subtopic: "Isolation"
+    level: advanced
+    tags: [serializable, retry, side-effects]
+    question: |
+      Chuyển một luồng đặt hàng sang **Serializable** trên PostgreSQL. Những việc nào nên làm để luồng chạy đúng và ổn định? (Chọn tất cả đáp án đúng)
+    options:
+      - "Đưa việc gọi hệ thống ngoài ra khỏi phần sẽ bị chạy lại"
+      - "Giữ kết quả đã đọc ở lần chạy lỗi để lần retry khỏi phải đọc lại"
+      - "Cho các transaction cùng đụng quy tắc đó cũng chạy ở Serializable"
+      - "Giữ transaction ngắn và đọc gọn để bớt xung đột bị huỷ"
+    answer: [A, C, D]
+    explanation: |
+      Lỗi `40001` là **một phần thiết kế**, nên phải retry toàn bộ, gồm cả phần **đọc**: dữ liệu đọc ở lần lỗi có thể chính là thứ đã cũ. Tác động bên ngoài (gửi email, trừ tiền qua cổng) sẽ **lặp lại** nếu nằm trong phần retry. Bảo đảm của SSI chỉ trọn khi **mọi bên tham gia** cùng dùng Serializable.
+    article: art-database-isolation-levels
+
+  - id: qz-database-166
+    type: single
+    subtopic: "Locking"
+    level: advanced
+    tags: [for-key-share, foreign-key, lock-compatibility]
+    question: |
+      PostgreSQL. T1 đang `UPDATE products SET qty = qty - 1 WHERE id = 101` và chưa commit; `qty` không thuộc khoá nào. T2 `INSERT` một dòng `order_lines` có khoá ngoại trỏ tới sản phẩm 101. T2 ra sao?
+    options:
+      - "Chèn được ngay, vì khoá của kiểm tra khoá ngoại không xung đột"
+      - "Chờ T1, vì dòng cha đang bị `UPDATE` giữ khoá độc quyền"
+      - "Chờ T1, vì khoá ngoại lấy `FOR UPDATE` trên dòng cha"
+      - "Lỗi vi phạm khoá ngoại, vì dòng cha đang được sửa dở"
+    answer: [A]
+    explanation: |
+      `UPDATE` **không đổi cột khoá** lấy `FOR NO KEY UPDATE`; kiểm tra khoá ngoại chỉ cần **`FOR KEY SHARE`**, hai mức này **tương thích**. PostgreSQL tách chúng ra để ghi dòng con không bị nghẽn bởi cập nhật thường ở dòng cha. Nhưng nếu T1 dùng `SELECT ... FOR UPDATE` thì T2 **phải chờ**, nên khi chỉ cần chặn ghi đồng thời, `FOR NO KEY UPDATE` thường là lựa chọn nhẹ hơn.
+    article: art-database-locking
+
+  - id: qz-database-167
+    type: multiple
+    subtopic: "Locking"
+    level: advanced
+    tags: [deadlock, bulk-update, lock-order]
+    question: |
+      Phát biểu nào đúng về **deadlock** trong PostgreSQL? (Chọn tất cả đáp án đúng)
+    options:
+      - "Transaction bị huỷ cần được chạy lại từ đầu nếu muốn hoàn thành"
+      - "Khoá do kiểm tra khoá ngoại lấy cũng có thể góp vào một vòng chờ"
+      - "Hai câu `UPDATE` nhiều dòng quét theo thứ tự khác nhau có thể deadlock"
+      - "Đặt `deadlock_timeout` thật lớn thì vòng chờ sẽ tự tan, khỏi huỷ ai"
+    answer: [A, B, C]
+    explanation: |
+      Vòng chờ không chỉ đến từ thứ tự câu lệnh trong code: **một câu** cập nhật nhiều dòng cũng khoá lần lượt, và **khoá ngoại** lấy khoá trên dòng cha. `deadlock_timeout` chỉ là **thời gian chờ trước khi kiểm tra**; vòng chờ không tự tan, tăng nó chỉ làm phát hiện muộn hơn. Phòng bằng thứ tự khoá cố định và transaction ngắn.
+    article: art-database-locking
+
+  - id: qz-database-168
+    type: single
+    subtopic: "Locking"
+    level: advanced
+    tags: [job-queue, skip-locked, long-job]
+    question: |
+      Hàng đợi trên PostgreSQL: worker lấy job bằng `FOR UPDATE SKIP LOCKED` rồi xử lý **10 phút trong cùng transaction**. Thiết kế nào thường bền hơn?
+    options:
+      - "Giữ nguyên transaction và đặt `idle_in_transaction_session_timeout` bằng 1 giây"
+      - "Bỏ `SKIP LOCKED` để các worker xếp hàng chờ cùng một job đầu tiên"
+      - "Nhận job bằng transaction ngắn, ghi người nhận và hạn thuê, rồi xử lý bên ngoài"
+      - "Xoá job rồi `COMMIT` trước khi xử lý, worker chết thì coi như job đã xong"
+    answer: [C]
+    explanation: |
+      Transaction 10 phút giữ **connection** và **mốc xmin**, khiến bảng hàng đợi và cả các bảng khác phình. Mẫu **lease**: đánh dấu `running` kèm hạn rồi commit ngay, gia hạn khi còn chạy, job quá hạn được nhận lại. Đổi lại job có thể chạy **hai lần**, nên xử lý phải idempotent và nên kiểm tra mình còn giữ lease khi ghi kết quả.
+    article: art-database-locking
+
+  - id: qz-database-169
+    type: single
+    subtopic: "Index"
+    level: advanced
+    tags: [uuid, page-split, primary-key]
+    question: |
+      Bảng ghi rất nhiều, đang dùng khoá chính **UUIDv4**. Vì sao đổi sang khoá **tăng theo thời gian** (như UUIDv7 hay sequence) thường giúp ghi tốt hơn?
+    options:
+      - "Chèn dồn về cuối B-Tree nên ít tách page hơn"
+      - "UUIDv4 trùng nhau thường xuyên nên database phải thử chèn lại"
+      - "Khoá tăng dần không cần được ghi vào index khoá chính"
+      - "B-Tree không sắp xếp được UUIDv4 nên mỗi lần chèn phải quét hết"
+    answer: [A]
+    explanation: |
+      Khoá **ngẫu nhiên** chèn rải khắp cây: phải giữ nhiều page nóng trong cache, tách page ở khắp nơi, page đầy thưa và index to hơn, kèm nhiều full-page image trong WAL. Khoá **tăng dần** chủ yếu chạm các page cuối. UUIDv7 giữ được tính sinh phân tán. Đổi lại, nó để lộ thời điểm tạo, và ở hệ phân tán có thể dồn ghi vào một vùng.
+    article: art-database-index-basics
+
+  - id: qz-database-170
+    type: single
+    subtopic: "Query plan"
+    level: advanced
+    tags: [order-by-limit, skewed-data, filter]
+    question: |
+      `WHERE seller_id = ? ORDER BY created_at DESC LIMIT 20` nhanh với đa số seller nhưng rất chậm với seller **đã lâu không bán**. Plan quét ngược index `created_at` và lọc `seller_id`. Cách sửa trúng gốc?
+    options:
+      - "Tạo thêm index `(created_at, seller_id)` để có đủ cả hai cột"
+      - "Giảm `LIMIT` xuống 10 để plan hiện tại dừng sớm hơn hẳn"
+      - "Tăng `work_mem` để việc lọc theo `seller_id` diễn ra trong bộ nhớ"
+      - "Tạo index `(seller_id, created_at)` để lọc và sắp xếp ngay trên index"
+    answer: [D]
+    explanation: |
+      Planner cược rằng dòng khớp **rải đều** nên đi theo thời gian sẽ sớm đủ 20. Seller lâu không bán thì phải lội qua rất nhiều dòng của người khác. Index `(seller_id, created_at)` nhảy tới đúng seller và đọc theo thời gian, dừng sau 20. `(created_at, seller_id)` vẫn phải đi từ mới nhất, còn `work_mem` không liên quan việc quét này.
+    article: art-postgres-explain-analyze
+
+  - id: qz-database-171
+    type: single
+    subtopic: "Query plan"
+    level: advanced
+    tags: [correlated-columns, extended-statistics, estimate]
+    question: |
+      Điều kiện `country = 'VN' AND city = 'Hanoi'` được ước lượng **thấp hơn thực tế nhiều lần**, dẫn tới chọn Nested Loop. Hai cột phụ thuộc nhau. Biện pháp nhắm đúng nguyên nhân?
+    options:
+      - "Đổi thứ tự hai điều kiện trong mệnh đề `WHERE`"
+      - "Tạo thêm hai index đơn, một cho mỗi cột"
+      - "Chạy `VACUUM FULL` để thống kê được tính lại cho đúng"
+      - "Tạo extended statistics trên hai cột rồi `ANALYZE`"
+    answer: [D]
+    explanation: |
+      Mặc định planner coi các điều kiện là **độc lập** và **nhân** tỉ lệ với nhau; cột phụ thuộc nhau làm kết quả thấp giả. `CREATE STATISTICS` (kiểu `dependencies`, `mcv`) rồi `ANALYZE` cho planner biết quan hệ giữa chúng. Hai index đơn không thêm thông tin về tương quan, và thứ tự viết điều kiện không đổi ước lượng.
+    article: art-postgres-explain-analyze
+
+  - id: qz-database-172
+    type: multiple
+    subtopic: "Query plan"
+    level: advanced
+    tags: [generic-plan, prepared-statement, skew]
+    question: |
+      Truy vấn chạy nhanh trong `psql` khi viết giá trị trực tiếp, nhưng trong ứng dụng lại chậm **sau vài lần chạy** với một giá trị hiếm. Những điều nào đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Server có thể đã chuyển sang generic plan không xét giá trị cụ thể"
+      - "`plan_cache_mode = force_custom_plan` buộc lập plan theo giá trị thật"
+      - "Chạy `ANALYZE` liên tục trước mỗi truy vấn là cách sửa gọn và rẻ nhất"
+      - "Tái hiện được bằng `PREPARE` rồi `EXPLAIN EXECUTE` trong `psql`"
+    answer: [A, B, D]
+    explanation: |
+      Prepared statement phía server dùng **custom plan** vài lần đầu, sau đó có thể chuyển sang **generic plan** nếu chi phí ước lượng không cao hơn đáng kể. Với dữ liệu lệch, plan chung hợp với giá trị "trung bình" nhưng tệ với giá trị hiếm. Hãy ép custom plan **đúng phạm vi** (session, role hay transaction). `ANALYZE` trước mỗi câu vừa tốn kém vừa không đổi cơ chế chọn plan.
+    article: art-postgres-explain-analyze
+
+  - id: qz-database-173
+    type: single
+    subtopic: "Query plan"
+    level: advanced
+    tags: [work-mem, sort-spill, memory]
+    question: |
+      Báo cáo hiện `Sort Method: external merge  Disk: 180MB`. Đề xuất tăng `work_mem` từ 4 MB lên 512 MB cho **toàn server** có rủi ro gì?
+    options:
+      - "`work_mem` là bộ nhớ chung nên mọi kết nối phải chia nhau 512 MB"
+      - "Nhiều node trên nhiều kết nối cùng dùng có thể làm cạn RAM"
+      - "Giá trị lớn buộc mọi sort, kể cả sort nhỏ, cấp đủ 512 MB ngay"
+      - "Tăng `work_mem` làm các index B-Tree phải được tạo lại"
+    answer: [B]
+    explanation: |
+      `work_mem` là **giới hạn cho mỗi thao tác** sort hay hash, không phải cho cả server hay mỗi kết nối. Một truy vấn có nhiều node, thêm worker song song, nhân với hàng trăm kết nối có thể dùng gấp rất nhiều lần con số đặt. Bộ nhớ được cấp **theo nhu cầu**. Nên tăng riêng cho transaction báo cáo bằng `SET LOCAL work_mem`.
+    article: art-postgres-explain-analyze
+
+  - id: qz-database-174
+    type: single
+    subtopic: "Index"
+    level: advanced
+    tags: [brin, correlation, physical-order]
+    question: |
+      BRIN trên `created_at` từng chạy rất tốt. Sau một đợt **cập nhật và nạp lại dữ liệu cũ** làm dòng nằm xáo trộn trên đĩa, truy vấn theo ngày đọc gần cả bảng. Giải thích?
+    options:
+      - "BRIN lưu vị trí từng dòng, nên dòng di chuyển làm con trỏ bị hỏng"
+      - "Khoảng min/max của nhiều cụm page giờ phủ rộng nên không loại được"
+      - "BRIN tự chuyển thành B-Tree khi dữ liệu xáo trộn rồi bị planner bỏ"
+      - "Dữ liệu cũ chèn lại không được đưa vào index BRIN cho tới khi tạo mới"
+    answer: [B]
+    explanation: |
+      BRIN chỉ lưu **tóm tắt min/max cho mỗi dải page**. Nó hiệu quả khi giá trị **tương quan với vị trí vật lý**; khi dòng cũ và mới trộn vào cùng dải, khoảng min/max phình rộng và chồng nhau, nên phải đọc nhiều dải. BRIN không lưu TID từng dòng. Muốn lấy lại phải sắp lại dữ liệu (viết lại bảng) hoặc dùng B-Tree.
+    article: art-database-index-advanced
+
+  - id: qz-database-175
+    type: multiple
+    subtopic: "Replication"
+    level: advanced
+    tags: [synchronous-replication, availability, quorum]
+    question: |
+      Primary cấu hình replication đồng bộ với **đúng một** replica đồng bộ, `synchronous_commit = on`. Replica đó mất mạng. Phát biểu nào đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Các lệnh `COMMIT` ghi dữ liệu sẽ treo chờ xác nhận"
+      - "Khai nhiều ứng viên, ví dụ `ANY 1 (r1, r2)`, giúp đỡ bị kẹt vì một replica"
+      - "Lượt đọc trên primary vẫn có thể chạy được"
+      - "Primary tự hạ xuống bất đồng bộ sau vài giây để tiếp tục nhận ghi"
+    answer: [A, B, C]
+    explanation: |
+      PostgreSQL **không tự** hạ mức bảo đảm: commit chờ cho tới khi có standby đồng bộ xác nhận, hoặc người vận hành đổi `synchronous_standby_names`. Đó là đánh đổi **sẵn sàng ghi lấy không mất dữ liệu**. Vì vậy nên có ít nhất hai ứng viên và chọn một bất kỳ (`ANY 1`). Lượt đọc không cần xác nhận từ standby.
+    article: art-database-replication
+
+  - id: qz-database-176
+    type: single
+    subtopic: "Replication"
+    level: advanced
+    tags: [remote-apply, synchronous-commit, visibility]
+    question: |
+      Với một replica đồng bộ, mức `synchronous_commit` nào khiến `COMMIT` chỉ trả về khi thay đổi **đã đọc được trên replica đó**?
+    options:
+      - "`remote_write`"
+      - "`remote_apply`"
+      - "`local`"
+      - "`on`"
+    answer: [B]
+    explanation: |
+      `local` chỉ chờ flush trên primary. `remote_write` chờ standby nhận và ghi WAL ra hệ điều hành. `on` chờ standby **flush WAL xuống đĩa**, nhưng có thể **chưa phát lại** nên truy vấn trên đó chưa thấy. `remote_apply` chờ standby **replay** xong. Đổi lại độ trễ commit cao hơn, và chỉ bảo đảm cho các replica đồng bộ đang được chờ.
+    article: art-database-replication
+
+  - id: qz-database-177
+    type: multiple
+    subtopic: "Replication"
+    level: advanced
+    tags: [failover, timeline, pg-rewind]
+    question: |
+      Sau khi promote replica, primary cũ sống lại và còn **vài giao dịch chưa kịp gửi đi**. Phát biểu nào đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "`pg_rewind` có thể đưa node cũ về điểm rẽ để làm replica của node mới"
+      - "Cần trích các giao dịch chỉ có ở nhánh cũ trước khi dựng lại node đó"
+      - "Trỏ node cũ về node mới thì giao dịch thiếu tự được gộp"
+      - "Hai node đã rẽ thành hai nhánh lịch sử khác nhau"
+    answer: [A, B, D]
+    explanation: |
+      Promote tạo **timeline mới**. WAL của primary cũ sau điểm rẽ **không gộp** được vào nhánh mới. `pg_rewind` (cần chuẩn bị từ trước, như `wal_log_hints` hoặc data checksum) đưa node cũ về điểm chung rồi đi theo primary mới, và **bỏ** phần chỉ có ở nhánh cũ. Vì thế phải đối soát các giao dịch đó trước. Cũng phải chắc node cũ không còn nhận ghi.
+    article: art-database-replication
+
+  - id: qz-database-178
+    type: multiple
+    subtopic: "Replication"
+    level: advanced
+    tags: [logical-replication, upgrade, limitation]
+    question: |
+      Dùng **logical replication** để chuyển sang cụm PostgreSQL phiên bản mới. Những việc nào phải **tự lo**? (Chọn tất cả đáp án đúng)
+    options:
+      - "Đưa thay đổi schema (DDL) sang bên nhận"
+      - "Bảo đảm bảng có khoá chính hoặc replica identity để chép `UPDATE`, `DELETE`"
+      - "Tự chép lại mỗi dòng được `INSERT` sau khi subscription đã chạy"
+      - "Đồng bộ giá trị sequence trước khi chuyển ghi sang cụm mới"
+    answer: [A, B, D]
+    explanation: |
+      Logical replication gửi **thay đổi ở mức dòng** của các bảng được publish, gồm cả `INSERT` phát sinh, nên chạy được giữa hai phiên bản chính khác nhau. Nó **không** chép DDL và giá trị sequence; quên sequence thì sau khi chuyển dễ lỗi trùng khoá. Bảng thiếu định danh dòng thì `UPDATE`/`DELETE` không áp được.
+    article: art-database-replication
+
+  - id: qz-database-179
+    type: single
+    subtopic: "Connection"
+    level: advanced
+    tags: [pool-deadlock, nested-connection, requires-new]
+    question: |
+      Pool có 10 connection. Mỗi request giữ một connection cho transaction ngoài, rồi gọi hàm **cần thêm một connection** khác (như `REQUIRES_NEW`) trong khi vẫn giữ cái đầu. Mười request đến cùng lúc thì sao?
+    options:
+      - "Hàm bên trong tự dùng lại connection của transaction ngoài"
+      - "Cả mười chờ connection thứ hai mà không ai nhả cái đầu"
+      - "Pool tự mở thêm mười connection vượt giới hạn cho các hàm trong"
+      - "Database phát hiện deadlock và huỷ một transaction để giải toả"
+    answer: [B]
+    explanation: |
+      Đây là **deadlock trên pool**: mọi connection đang bị giữ bởi người đang **chờ thêm** connection. Database không thấy vòng chờ nào vì nó nằm trong ứng dụng; chỉ khi hết `connectionTimeout` mới có người nhận lỗi. Sửa bằng cách tránh lấy connection lồng nhau, đưa phần việc phụ ra sau transaction ngoài, hoặc ít nhất cỡ pool theo số connection mỗi luồng cần.
+    article: art-database-connections-and-pooling
+
+  - id: qz-database-180
+    type: single
+    subtopic: "Connection"
+    level: advanced
+    tags: [prepared-statement, pgbouncer, transaction-pooling]
+    question: |
+      Sau khi chèn PgBouncer transaction pooling, ứng dụng Java thỉnh thoảng lỗi `prepared statement "S_1" does not exist`. Nguyên nhân và hướng xử lý?
+    options:
+      - "PostgreSQL không hỗ trợ prepared statement qua mạng; phải ghép chuỗi SQL"
+      - "PgBouncer xoá bảng chứa câu chuẩn bị; cần tạo lại bảng đó mỗi giờ"
+      - "Pool của ứng dụng quá nhỏ; tăng pool lên thì câu chuẩn bị được giữ lại"
+      - "Câu chuẩn bị ở connection khác; bật hỗ trợ ở PgBouncer, hoặc tắt ở driver"
+    answer: [D]
+    explanation: |
+      Prepared statement phía server **gắn với một connection thật**. Ở transaction pooling, lượt sau có thể chạy trên connection khác, nơi câu đó chưa tồn tại. PgBouncer **1.21+** theo dõi được prepared statement ở mức giao thức khi `max_prepared_statements` khác 0; nếu không, đặt `prepareThreshold=0` cho PgJDBC. Ghép chuỗi SQL thì mở cửa cho injection.
+    article: art-database-connections-and-pooling
+
+  - id: qz-database-181
+    type: single
+    subtopic: "Migration"
+    level: advanced
+    tags: [create-index-concurrently, idle-transaction, wait]
+    question: |
+      `CREATE INDEX CONCURRENTLY` trên bảng nhỏ chạy mãi không xong, trong khi **không ai** truy vấn bảng đó. Nghi vấn hợp lý?
+    options:
+      - "Nó cần `ACCESS EXCLUSIVE` nên phải chờ ứng dụng được tắt"
+      - "Autovacuum phải dọn xong cả database thì lệnh mới được chạy"
+      - "Bảng quá nhỏ nên `CONCURRENTLY` lặp lại việc quét vô hạn"
+      - "Nó đang chờ một transaction cũ, có thể ở bảng khác, kết thúc"
+    answer: [D]
+    explanation: |
+      Lệnh này có vài **pha chờ**: phải đợi các transaction đang chạy có thể còn thấy trạng thái cũ kết thúc, trong đó có transaction **không đụng tới bảng này** nhưng giữ snapshot cũ. Một phiên `idle in transaction` bỏ quên có thể làm nó treo. Xem `pg_stat_progress_create_index` và `pg_stat_activity`. Nếu huỷ giữa chừng, nhớ dọn index **INVALID** còn lại.
+    article: art-database-zero-downtime-migration
+
+  - id: qz-database-182
+    type: single
+    subtopic: "Migration"
+    level: advanced
+    tags: [flyway, transaction, lock-duration]
+    question: |
+      Một file migration chạy trong **một transaction**: `ALTER TABLE orders ADD COLUMN ...` rồi `UPDATE orders SET ...` cho 50 triệu dòng. Vì sao API trên `orders` treo suốt?
+    options:
+      - "`ADD COLUMN` viết lại bảng, nên câu `UPDATE` phải chạy lại hai lần"
+      - "`UPDATE` tự nâng khoá dòng thành khoá bảng khi sửa quá nhiều dòng"
+      - "Công cụ migration khoá toàn database trong khi chạy bất kỳ file nào"
+      - "Khoá `ACCESS EXCLUSIVE` của `ALTER` được giữ tới khi cả transaction xong"
+    answer: [D]
+    explanation: |
+      Khoá được giữ tới **cuối transaction**, không phải cuối câu lệnh. `ALTER` nhanh nhưng khoá mạnh của nó kéo dài suốt thời gian backfill, chặn cả `SELECT`. PostgreSQL không nâng khoá dòng thành khoá bảng. Tách thành **các migration riêng**, và chạy backfill theo lô ngoài transaction của DDL.
+    article: art-database-zero-downtime-migration
+
+  - id: qz-database-183
+    type: single
+    subtopic: "Migration"
+    level: advanced
+    tags: [alter-type, bigint, expand-contract]
+    question: |
+      Khoá `id` kiểu `integer` của bảng rất lớn sắp chạm giới hạn. Vì sao không nên chạy thẳng `ALTER COLUMN id TYPE bigint` giữa giờ phục vụ?
+    options:
+      - "PostgreSQL không cho đổi từ `integer` sang `bigint` ở bảng đã có dữ liệu"
+      - "Nó viết lại bảng và index trong khi giữ khoá chặn cả đọc lẫn ghi"
+      - "Nó chỉ sửa catalog, nhưng dòng cũ sẽ đọc ra sai giá trị"
+      - "Nó xoá hết các giá trị `id` cũ rồi cấp lại từ đầu theo thứ tự cho mọi dòng"
+    answer: [B]
+    explanation: |
+      `integer` (4 byte) và `bigint` (8 byte) lưu khác nhau, nên PostgreSQL phải **viết lại bảng** và dựng lại index dưới `ACCESS EXCLUSIVE`. Với bảng lớn là downtime dài. Cách trực tuyến: thêm cột mới, đồng bộ bằng trigger, backfill theo lô, dựng index `CONCURRENTLY`, rồi đổi chỗ trong một khoá ngắn. Cần xử lý cả **khoá ngoại** trỏ tới, và nên làm sớm trước khi cạn số.
+    article: art-database-zero-downtime-migration
+
+  - id: qz-database-184
+    type: single
+    subtopic: "Partitioning & sharding"
+    level: advanced
+    tags: [detach-concurrently, retention, lock]
+    question: |
+      Cần bỏ partition cũ của bảng đang phục vụ mà **hạn chế chặn** truy vấn trên bảng cha. Cách phù hợp (PostgreSQL 14+, không có partition `DEFAULT`)?
+    options:
+      - "`VACUUM FULL` partition cũ để nó tự biến mất khỏi bảng cha"
+      - "`DELETE` toàn bộ dòng của partition đó trong một câu lệnh"
+      - "`TRUNCATE` bảng cha rồi nạp lại phần dữ liệu còn muốn giữ"
+      - "`DETACH PARTITION ... CONCURRENTLY` rồi xử lý bảng đã tách"
+    answer: [D]
+    explanation: |
+      `DETACH ... CONCURRENTLY` dùng khoá nhẹ hơn trên bảng cha nên truy vấn khác vẫn chạy; đổi lại **không chạy được trong transaction** và không dùng được khi có partition `DEFAULT`. `DROP` thẳng một partition cần khoá mạnh trên bảng cha trong chốc lát. `DELETE` hàng loạt sinh dead tuple và WAL lớn, còn `TRUNCATE` bảng cha xoá mọi partition.
+    article: art-database-partitioning-sharding
+
+  - id: qz-database-185
+    type: single
+    subtopic: "Partitioning & sharding"
+    level: advanced
+    tags: [partition-pruning, function-on-key, query]
+    question: |
+      Bảng partition theo tháng trên `created_at`. Truy vấn `WHERE date_trunc('month', created_at) = '2026-11-01'` quét **mọi** partition. Cách viết nào cho phép pruning?
+    options:
+      - "`extract(month FROM created_at) = 11 AND extract(year FROM created_at) = 2026`"
+      - "`created_at::text LIKE '2026-11%'`"
+      - "`created_at >= '2026-11-01' AND created_at < '2026-12-01'`"
+      - "`to_char(created_at, 'YYYY-MM') = '2026-11'`"
+    answer: [C]
+    explanation: |
+      Pruning so điều kiện **trực tiếp trên cột partition** với ranh giới khai báo. Khi cột bị bọc trong hàm hay ép kiểu, planner không suy được khoảng nên giữ lại mọi partition. Dạng **khoảng nửa mở** `>= đầu tháng` và `< đầu tháng sau` vừa pruning được, vừa dùng được index, vừa không sót giá trị cuối ngày cuối tháng.
+    article: art-database-partitioning-sharding
+
+  - id: qz-database-186
+    type: single
+    subtopic: "Transaction"
+    level: advanced
+    tags: [outbox, dual-write, atomicity]
+    question: |
+      Sau khi ghi đơn hàng cần phát sự kiện sang message broker. Gửi **trước** commit thì có thể phát sự kiện cho đơn bị rollback; gửi **sau** commit thì có thể mất khi crash. Mẫu thiết kế nào xử lý khe hở này?
+    options:
+      - "Nâng transaction lên Serializable để message broker cùng tham gia commit và rollback"
+      - "Outbox: ghi sự kiện vào bảng cùng transaction, tiến trình khác đọc rồi gửi"
+      - "Gọi broker bên trong transaction và đặt timeout thật dài cho nó"
+      - "Gửi sự kiện hai lần, một trước và một sau khi commit cho chắc"
+    answer: [B]
+    explanation: |
+      Database và broker là **hai hệ thống**, không có commit chung nếu không dùng giao thức riêng. **Outbox** biến việc "ghi đơn và ghi ý định gửi" thành **một transaction** database; relay (polling hay CDC) gửi sau và thử lại. Đổi lại sự kiện có thể được gửi **nhiều lần**, nên bên nhận phải idempotent. Serializable không kéo dài sang broker.
+    article: art-database-isolation-levels
+
+  - id: qz-database-187
+    type: single
+    subtopic: "Data modeling"
+    level: advanced
+    tags: [cassandra, query-first, denormalization]
+    question: |
+      Trong **Cassandra**, cần xem lịch sử mua theo **người dùng** và cũng theo **sản phẩm**. Cách mô hình hoá thường dùng?
+    options:
+      - "Một bảng chuẩn hoá rồi `JOIN` với bảng sản phẩm khi cần đọc"
+      - "Hai bảng cùng dữ liệu, mỗi bảng một partition key theo truy vấn của nó"
+      - "Một partition duy nhất chứa tất cả để truy vấn kiểu nào cũng được"
+      - "Một bảng theo người dùng, lọc theo sản phẩm bằng `ALLOW FILTERING`"
+    answer: [B]
+    explanation: |
+      Cassandra được thiết kế **theo truy vấn**: đọc hiệu quả khi biết partition key, và không có `JOIN`. Vì vậy dữ liệu được **ghi trùng** vào mỗi bảng phục vụ một kiểu đọc, ứng dụng chịu trách nhiệm giữ chúng khớp. `ALLOW FILTERING` có thể phải hỏi khắp cluster, còn một partition duy nhất tạo hot spot và phình vô hạn.
+    article: art-database-sql-vs-nosql
+
+  - id: qz-database-188
+    type: multiple
+    subtopic: "Data modeling"
+    level: advanced
+    tags: [quorum, replication-factor, consistency-level]
+    question: |
+      Hệ lưu mỗi dữ liệu trên **RF = 3** bản sao. Cặp mức nhất quán nào bảo đảm tập bản sao được đọc **giao** với tập đã xác nhận ghi (không xét sự cố phụ)? (Chọn tất cả đáp án đúng)
+    options:
+      - "Ghi `ONE`, đọc `QUORUM`"
+      - "Ghi `ALL`, đọc `ONE`"
+      - "Ghi `ONE`, đọc `ONE`"
+      - "Ghi `QUORUM`, đọc `QUORUM`"
+    answer: [B, D]
+    explanation: |
+      Hai tập chắc chắn giao nhau khi **R + W > RF**. `QUORUM` là 2: 2 + 2 > 3. `ALL` với `ONE`: 3 + 1 > 3. Còn `ONE`/`ONE` là 2, và ghi `ONE` đọc `QUORUM` là 1 + 2 = 3, **không lớn hơn** 3, nên có thể đọc đúng hai bản chưa nhận ghi. `ALL` khi ghi đổi lại sẽ lỗi nếu một bản sao không sẵn sàng.
+    article: art-database-sql-vs-nosql
+
+  # ======================================================= CHUYÊN GIA (20)
   - id: qz-database-43
     type: multiple
     subtopic: "Partitioning & sharding"
@@ -853,3 +3199,207 @@ quizzes:
     explanation: |
       Với replication bất đồng bộ, bản ghi chưa kịp tới replica sẽ mất khi failover. Một bản sao lưu chưa từng được khôi phục thử chỉ là giả định: cần diễn tập khôi phục định kỳ và đo thời gian thực tế (RTO), cùng kiểm tra điểm khôi phục (RPO). Vận hành tốt gồm giám sát lag, kiểm tra HA, và runbook failover đã diễn tập.
     article: art-database-replication
+
+  - id: qz-database-189
+    type: multiple
+    subtopic: "MVCC"
+    level: expert
+    tags: [autovacuum-tuning, large-table, throughput]
+    question: |
+      Một bảng 500 triệu dòng được cập nhật dày. Đã xác nhận **không có gì giữ mốc xmin**; autovacuum chạy gần như liên tục trên bảng nhưng dead tuple vẫn tăng. Những hướng nào hợp lý? (Chọn tất cả đáp án đúng)
+    options:
+      - "Nới giới hạn chi phí để worker làm được nhiều I/O hơn, trong sức của đĩa"
+      - "Kiểm tra bộ nhớ của vacuum nếu mỗi lượt phải quét index nhiều vòng"
+      - "Tăng `autovacuum_max_workers` để nhiều worker cùng dọn bảng này"
+      - "Giảm lượng rác sinh ra: bỏ index thừa, tạo điều kiện cho HOT update"
+    answer: [A, B, D]
+    explanation: |
+      Autovacuum **bị điều tiết** theo chi phí, nên nới `cost_limit` hay giảm `cost_delay` (có thể riêng cho bảng) thường là đòn chính, miễn đĩa chịu được. Thiếu bộ nhớ chứa TID chết, nhất là trước PostgreSQL 17, làm **mỗi index bị quét nhiều lần**. Bớt index và tăng HOT giảm việc phải dọn. Thêm worker không giúp vì **một bảng chỉ do một autovacuum worker** xử lý tại một thời điểm.
+    article: art-database-mvcc
+
+  - id: qz-database-190
+    type: single
+    subtopic: "MVCC"
+    level: expert
+    tags: [wraparound, incident-response, vacuum]
+    question: |
+      Log cảnh báo `database must be vacuumed within ... transactions`. Autovacuum chống wraparound đã chạy lâu mà tuổi xid **không giảm**. Việc nên làm **trước tiên**?
+    options:
+      - "Khởi động lại server để bộ đếm xid được đặt lại về 0"
+      - "Chạy `VACUUM FULL` toàn database trong khi ứng dụng vẫn ghi"
+      - "Tìm và gỡ thứ giữ mốc xmin cũ, rồi theo dõi `VACUUM` freeze tiến triển"
+      - "Huỷ tiến trình autovacuum đó để lấy lại I/O cho ứng dụng"
+    answer: [C]
+    explanation: |
+      VACUUM **không freeze được** phiên bản mới hơn mốc xmin horizon, nên transaction dài, prepared transaction hay slot bỏ quên phải được gỡ trước. Huỷ autovacuum chống wraparound chỉ làm mất thời gian còn lại. `VACUUM FULL` cần khoá mạnh, thêm đĩa và còn tiêu xid. Khởi động lại **không** reset xid. Sau đó tìm bảng có `age(relfrozenxid)` lớn nhất để theo dõi.
+    article: art-database-mvcc
+
+  - id: qz-database-191
+    type: single
+    subtopic: "Isolation"
+    level: expert
+    tags: [lost-update, atomic-guard, idempotency]
+    question: |
+      API trừ ví chạy `UPDATE wallet SET balance = balance - 100 WHERE id = ? AND balance >= 100`, không bao giờ âm tiền. Nhưng khi client **timeout rồi gửi lại**, đôi khi bị trừ hai lần. Cần bổ sung gì?
+    options:
+      - "Khoá idempotency có ràng buộc duy nhất, ghi cùng transaction với lệnh trừ"
+      - "Thêm `FOR UPDATE` trước câu trừ để request lặp phải chờ bên đầu"
+      - "Kiểm tra bằng `SELECT` xem vừa có giao dịch 100 đồng nào chưa"
+      - "Nâng lên Serializable để database nhận ra hai request giống nhau"
+    answer: [A]
+    explanation: |
+      Câu `UPDATE` nguyên tử chống **đua giữa hai lần trừ**, nhưng không biết hai request là **cùng một ý định**. Isolation và khoá chỉ xếp thứ tự chúng, cả hai vẫn hợp lệ. Cần mã yêu cầu do client giữ nguyên khi gửi lại, chèn vào bảng có `UNIQUE` **trong cùng transaction**; trùng thì trả kết quả cũ. `SELECT` kiểm tra rồi mới làm vẫn có khe hở.
+    article: art-database-isolation-levels
+
+  - id: qz-database-192
+    type: multiple
+    subtopic: "Locking"
+    level: expert
+    tags: [hot-row, contention, sharded-counter]
+    question: |
+      Flash sale: hàng nghìn giao dịch cùng trừ **một dòng tồn kho**. CPU database thấp nhưng p99 rất cao, nhiều phiên chờ khoá `transactionid`. Hướng nào xử lý đúng **điểm nghẽn**? (Chọn tất cả đáp án đúng)
+    options:
+      - "Đưa việc chậm, như gọi dịch vụ ngoài, ra khỏi đoạn đang giữ khoá"
+      - "Xếp hàng yêu cầu ở phía trước để giới hạn số giao dịch tranh cùng lúc"
+      - "Chia tồn kho ra nhiều dòng và rút ngắn đoạn giữ khoá"
+      - "Tăng mạnh kích thước pool để thêm giao dịch cùng trừ dòng đó song song"
+    answer: [A, B, C]
+    explanation: |
+      Mọi lượt ghi lên **một dòng** phải đi **lần lượt**, nên thông lượng bị giới hạn bởi thời gian giữ khoá. Rút ngắn thời gian đó, **chia dòng nóng** (chấp nhận phải tìm ngăn còn hàng và cộng tổng khi đọc), hoặc điều tiết đầu vào. Thêm connection chỉ làm hàng chờ dài hơn và tốn tài nguyên.
+    article: art-database-locking
+
+  - id: qz-database-193
+    type: single
+    subtopic: "Connection"
+    level: expert
+    tags: [incident, pool-exhaustion, slow-query]
+    question: |
+      Một truy vấn bỗng chậm gấp 50 lần. Vài phút sau **mọi** endpoint, kể cả endpoint không dùng bảng đó, đều lỗi hết hạn chờ connection. Phản ứng nào hợp lý?
+    options:
+      - "Khởi động lại lần lượt từng pod cho tới khi lỗi hết hạn chờ không còn xuất hiện nữa"
+      - "Huỷ hoặc chặn truy vấn đó, đặt `statement_timeout`, rồi sửa nguyên nhân"
+      - "Tăng pool mỗi pod lên gấp mười để request nào cũng có connection"
+      - "Tăng `connectionTimeout` lên vài phút để request chờ được lâu hơn"
+    answer: [B]
+    explanation: |
+      Truy vấn chậm **giữ connection lâu**, theo định luật Little số connection bận tăng 50 lần ở phần traffic đó, nên pool chung cạn và kéo theo endpoint khác. Cần **cắt nguồn giữ** và giới hạn thời gian câu lệnh, rồi sửa plan hay index. Nới pool dồn thêm tải lên database đang khổ. Tách pool theo loại việc giúp khoanh vùng lần sau.
+    article: art-database-connections-and-pooling
+
+  - id: qz-database-194
+    type: single
+    subtopic: "Replication"
+    level: expert
+    tags: [logical-slot, failover, cdc]
+    question: |
+      CDC đọc từ một **logical replication slot** trên primary **PostgreSQL 16**; cụm có một standby vật lý. Sau khi promote standby, CDC báo slot **không tồn tại**. Cách hiểu và xử lý đúng?
+    options:
+      - "Tạo lại slot cùng tên là nó tự phát lại mọi thay đổi từ vị trí cũ"
+      - "Standby đã phát lại WAL nên CDC không thể thiếu sự kiện nào"
+      - "Slot có sẵn nhưng bị ẩn; khởi động lại primary mới là nó hiện ra"
+      - "Slot logical không được chép sang standby; phải tạo lại và bù phần có thể đã lỡ"
+    answer: [D]
+    explanation: |
+      Slot là **trạng thái của server**; ở PostgreSQL 16, streaming replication không mang slot logical sang standby. Slot mới chỉ bắt đầu từ **thời điểm tạo**, nên thay đổi nằm giữa vị trí CDC đã đọc và lúc đó **không được phát lại**: cần snapshot lại hoặc đối soát. PostgreSQL 17 bổ sung **đồng bộ slot cho failover**, phải cấu hình mới có. Hãy đưa trường hợp này vào diễn tập failover.
+    article: art-database-replication
+
+  - id: qz-database-195
+    type: single
+    subtopic: "Replication"
+    level: expert
+    tags: [patroni, etcd, quorum-loss]
+    question: |
+      Cụm PostgreSQL dùng Patroni và etcd. etcd **mất đa số** trong khi các máy PostgreSQL vẫn khoẻ (không bật chế độ dự phòng cho trường hợp này). Primary chuyển sang không nhận ghi. Đánh giá đúng?
+    options:
+      - "Replica sẽ tự bầu một primary mới ngay, không cần tới etcd"
+      - "Đây là lỗi của Patroni, vì máy PostgreSQL còn khoẻ thì phải tiếp tục nhận ghi như thường"
+      - "Chủ đích: không giữ được khoá leader thì thà ngừng ghi để tránh hai primary"
+      - "etcd lưu dữ liệu bảng, nên mất đa số là mất dữ liệu cần ghi"
+    answer: [C]
+    explanation: |
+      Primary được làm primary nhờ **gia hạn leader key** trong etcd. Không gia hạn được, nó không biết mình có đang bị cô lập hay không, nên **tự hạ cấp**; không ai khác giành được khoá lúc này. Đổi sẵn sàng lấy **an toàn dữ liệu**. Patroni có `failsafe_mode` cho trường hợp mất DCS, cần hiểu điều kiện trước khi bật. Vì vậy etcd phải được đặt trên các miền lỗi độc lập.
+    article: art-database-replication
+
+  - id: qz-database-196
+    type: multiple
+    subtopic: "Migration"
+    level: expert
+    tags: [app-rollback, forward-fix, schema-compatibility]
+    question: |
+      Migration của bản v3 thêm cột `channel text NOT NULL` **không có default** (bảng lúc đó trống nên chạy được). v3 lỗi, đội rollback **ứng dụng** về v2. Nhận định nào đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Có thể sửa tiến bằng migration mới đặt default hoặc bỏ `NOT NULL`"
+      - "Rollback ứng dụng sẽ kéo schema về trạng thái mà v2 từng chạy"
+      - "`INSERT` của v2 sẽ lỗi, vì v2 không cấp giá trị cho cột mới"
+      - "Nên yêu cầu mỗi trạng thái schema chạy được với bản ứng dụng liền trước"
+    answer: [A, C, D]
+    explanation: |
+      Rollback code **không** hoàn tác schema. v2 không biết cột `channel`, nên câu `INSERT` bỏ trống nó bị **vi phạm `NOT NULL`**. Sửa nhanh và ít rủi ro thường là **forward fix**: đặt default hoặc cho phép `NULL`. Bài học: cột mới phải có default hay nullable cho tới khi mọi bản đang chạy, **kể cả bản có thể rollback về**, đều ghi nó.
+    article: art-database-zero-downtime-migration
+
+  - id: qz-database-197
+    type: single
+    subtopic: "Partitioning & sharding"
+    level: expert
+    tags: [resharding, cutover, stale-routing]
+    question: |
+      Dời một shard logic sang cụm mới. Sau khi đổi ánh xạ, **một router vẫn dùng ánh xạ cũ**, còn cụm cũ vẫn mở ghi. Điều gì xảy ra và thiết kế cutover cần gì?
+    options:
+      - "Lượt ghi lạc vào cụm cũ; phải khoá ghi ở nguồn và xác nhận mọi router đã đổi"
+      - "Cụm cũ tự chuyển tiếp lượt ghi sang cụm mới nên chỉ chậm hơn chút"
+      - "Logical replication sẽ chép lượt ghi đó sang, kể cả khi đã dừng nó"
+      - "Lượt ghi bị cụm mới từ chối ngay, vì hai cụm vẫn dùng chung các ràng buộc duy nhất"
+    answer: [A]
+    explanation: |
+      Dữ liệu ghi vào nguồn **sau cutover** sẽ không ai đọc: mất ghi âm thầm. Hai lớp bảo vệ: **fence ở nguồn** (thu quyền ghi hoặc đặt chỉ đọc cho shard đó) để router cũ nhận lỗi rõ ràng, và đổi ánh xạ có **phiên bản** với xác nhận từ mọi router trước khi mở ghi. Hai cụm độc lập không tự chuyển tiếp hay chia sẻ ràng buộc.
+    article: art-database-partitioning-sharding
+
+  - id: qz-database-198
+    type: single
+    subtopic: "Query plan"
+    level: expert
+    tags: [plan-regression, bulk-load, statistics]
+    question: |
+      Ngay sau job nạp **20 triệu dòng** của một khách mới, trang của khách đó chậm từ 20 ms lên 30 giây; vài giờ sau **tự hết**. `EXPLAIN` lúc chậm ước lượng 1 dòng. Giải thích và phòng ngừa?
+    options:
+      - "Thống kê còn cũ; chạy `ANALYZE` ở cuối job"
+      - "Index bị khoá trong lúc nạp; `REINDEX` sau mỗi lần chạy job"
+      - "Cache còn lạnh; chạy `SELECT *` toàn bảng sau khi nạp để làm nóng"
+      - "Dead tuple do `INSERT` quá nhiều; chạy `VACUUM FULL` sau mỗi job"
+    answer: [A]
+    explanation: |
+      Planner vẫn dùng thống kê **cũ**, trong đó `customer_id` mới gần như không tồn tại, nên ước lượng 1 dòng và chọn plan chỉ hợp cho vài dòng. Autovacuum chạy `ANALYZE` sau đó nên triệu chứng **tự hết**. Chủ động `ANALYZE` ở cuối job. Cache lạnh không làm **ước lượng** sai, còn `INSERT` thành công không tạo dead tuple.
+    article: art-postgres-explain-analyze
+
+  - id: qz-database-199
+    type: multiple
+    subtopic: "Transaction"
+    level: expert
+    tags: [commit-unknown, timeout, idempotency]
+    question: |
+      Ứng dụng gửi `COMMIT` rồi **mất kết nối** trước khi nhận phản hồi. Phát biểu nào đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Ứng dụng không thể suy ra giao dịch đã commit hay chưa từ lỗi mạng đó"
+      - "Mất kết nối bảo đảm database đã rollback nên chạy lại ngay là an toàn"
+      - "Thiết kế thao tác idempotent giúp việc thử lại an toàn"
+      - "Cần tra lại theo một mã nghiệp vụ duy nhất trước khi quyết định làm lại"
+    answer: [A, C, D]
+    explanation: |
+      Phản hồi có thể mất **sau khi** server đã ghi bản ghi commit, nên kết quả là **không rõ**. Chạy lại mù quáng có thể tạo đơn hay trừ tiền hai lần. Gắn mã yêu cầu có ràng buộc `UNIQUE` để kiểm tra hoặc để lần chạy lại bị nhận ra. Nếu mất kết nối **trước khi** gửi `COMMIT` thì server mới huỷ transaction đó.
+    article: art-database-transactions-acid
+
+  - id: qz-database-200
+    type: multiple
+    subtopic: "Index"
+    level: expert
+    tags: [unused-index, replica, safe-drop]
+    question: |
+      Muốn xoá một index lớn có `idx_scan = 0` trên **primary**. Những việc nào nên làm trước khi xoá? (Chọn tất cả đáp án đúng)
+    options:
+      - "Dựa vào số ở primary vì nó đã gộp cả replica"
+      - "Kiểm tra số lần dùng trên cả các replica đang phục vụ đọc"
+      - "Xem mốc reset thống kê, tính cả job chạy theo tháng hay quý"
+      - "Kiểm tra index có đang bảo đảm ràng buộc duy nhất hay không"
+    answer: [B, C, D]
+    explanation: |
+      Thống kê sử dụng được tính **riêng trên từng server**: index có thể không ai dùng ở primary nhưng phục vụ báo cáo trên replica. Index **unique** vẫn làm việc ngăn trùng dù không được quét. Bộ đếm mới reset hay việc chạy thưa cũng cho số 0 giả. Khi xoá dùng `DROP INDEX CONCURRENTLY` và giữ sẵn câu tạo lại.
+    article: art-database-index-advanced
