@@ -6,14 +6,14 @@ summary: "Garbage collector làm gì, G1 và ZGC khác nhau ở đâu, đọc GC
 topic: java
 subtopic: "JVM & GC"
 level: advanced
-readTimeMin: 27
+readTimeMin: 33
 tags: [gc, g1, zgc, jvm, latency, tuning, gc-log]
-updatedAt: 2026-11-12
+updatedAt: 2026-11-27
 relatedQuestions: [q-java-05, q-java-21]
 relatedArticles: [jvm-memory-and-classloading, jvm-production-diagnostics, java-virtual-threads, jvm-gc-fundamentals]
 ---
 
-Chọn garbage collector là quyết định đánh đổi giữa **throughput**, **latency** và **bộ nhớ**; không có bộ thu gom "tốt nhất". Khi p99 của một API tăng vọt theo chu kỳ, Senior phải đọc được GC log, chứng minh có phải do GC không, và chọn giữa tuning G1 hay chuyển sang ZGC dựa trên số liệu chứ không dựa trên cảm tính.
+Chọn bộ dọn rác (garbage collector) là một sự đánh đổi giữa **throughput** (lượng việc làm được), **latency** (độ trễ) và **bộ nhớ**; không có bộ nào "tốt nhất" cho mọi trường hợp. Giả sử độ trễ của một API cứ tăng vọt theo chu kỳ. Ở mức Senior, bạn cần đọc được log GC, chứng minh GC có phải thủ phạm không, rồi dựa trên số liệu để quyết định: tinh chỉnh G1, hay chuyển sang ZGC.
 
 ## 1. Tổng quan: garbage collector là gì và tại sao cần quan tâm
 
@@ -21,17 +21,35 @@ Mục này giải thích GC làm gì, vì sao nó ảnh hưởng tới latency, 
 
 ### 1.1 Vấn đề cần giải quyết
 
-API tìm kiếm sản phẩm của **ShopNow** có p50 khoảng 25 ms, nhưng p99 dao động 250–400 ms và dashboard cho thấy các "gai" latency lặp lại khoảng 30 giây một lần. Service chạy G1 với heap 8 GB, giữ một cache sản phẩm khoảng 3 GB trong bộ nhớ.
+API tìm kiếm sản phẩm của **ShopNow** có độ trễ như sau:
 
-Đội đầu tiên nghi database. Truy vấn chậm không tương ứng với các gai. Sau đó đội tăng heap lên 12 GB: gai thưa hơn nhưng **dài hơn**. Cuối cùng, GC log cho thấy mỗi gai trùng với một lần G1 tạm dừng ứng dụng 150–300 ms, và có lúc một lần **Full GC 2,1 giây** làm load balancer đánh dấu instance là không khoẻ.
+- **p50** (một nửa số request nhanh hơn mức này) khoảng 25 ms;
+- **p99** (99% request nhanh hơn mức này) dao động 250–400 ms.
 
-Với API có SLO p99 dưới 100 ms, mỗi lần dừng như vậy là vi phạm SLO cho mọi request đang xử lý trong khoảng đó.
+Dashboard còn cho thấy độ trễ vọt lên thành "gai", lặp lại khoảng 30 giây một lần. Service dùng bộ GC tên **G1**, heap 8 GB, trong đó giữ một cache sản phẩm khoảng 3 GB.
+
+Quá trình tìm nguyên nhân:
+
+1. Đội nghi database trước. Nhưng thời điểm truy vấn chậm không khớp với các gai.
+2. Đội tăng heap lên 12 GB. Gai thưa hơn, nhưng lại **dài hơn**.
+3. Cuối cùng, log GC cho thấy mỗi gai trùng với một lần G1 **dừng ứng dụng** 150–300 ms. Có lúc còn có một lần **Full GC kéo dài 2,1 giây**, khiến load balancer đánh dấu instance là không khoẻ.
+
+API này cam kết (**SLO**) p99 dưới 100 ms. Vì vậy mỗi lần dừng dài như thế khiến mọi request đang xử lý trong khoảng đó vượt mức cam kết.
 
 ### 1.2 Garbage collector là gì
 
-**Garbage collector** (GC) là thành phần của JVM tự động tìm các object không còn được dùng tới và thu hồi bộ nhớ của chúng. Bạn chỉ `new`, không bao giờ `free`. Để biết object nào còn dùng, GC phải lần theo các tham chiếu từ các **gốc** (biến cục bộ trên stack, field static...). Trong một số pha, GC cần **dừng toàn bộ thread ứng dụng** (stop-the-world) để có cái nhìn nhất quán; thời gian dừng đó chính là các gai latency.
+**Garbage collector** (GC) là bộ phận của JVM tự tìm những object không còn được dùng và thu hồi bộ nhớ của chúng. Bạn chỉ tạo object bằng `new`, không bao giờ phải tự giải phóng.
 
-Hình dung nhân viên dọn dẹp trong một siêu thị đang mở cửa. Cách đơn giản: đóng cửa siêu thị vài phút, dọn sạch rồi mở lại (stop-the-world). Cách tinh vi: dọn trong lúc khách vẫn mua sắm, chỉ chặn một lối đi trong vài giây (concurrent). Cách thứ hai ít làm phiền khách hơn nhưng cần nhiều nhân viên hơn và phải phối hợp phức tạp. Phép so sánh đúng ở chỗ GC đồng thời tốn thêm tài nguyên; nó không thể hiện việc GC còn **dồn** (compact) object để chống phân mảnh bộ nhớ.
+Để biết object nào còn được dùng, GC lần theo các tham chiếu từ những **gốc** (GC root), như biến cục bộ trên stack hay field `static`. Trong một số giai đoạn, GC cần **dừng mọi thread của ứng dụng** để nhìn thấy dữ liệu ở một trạng thái nhất quán. Việc dừng này gọi là **stop-the-world**. Khi một lần dừng kéo dài, người dùng thấy nó dưới dạng gai độ trễ.
+
+**Một hình ảnh để dễ nhớ** là dọn vệ sinh một siêu thị đang mở cửa:
+
+| Cách dọn | Trong GC | Đổi lại |
+|---|---|---|
+| Đóng cửa vài phút, dọn xong mới mở lại | Stop-the-world | Khách phải chờ |
+| Dọn trong lúc khách vẫn mua sắm, thỉnh thoảng chỉ chặn trong giây lát | **Concurrent** (chạy đồng thời) | Cần nhiều nhân viên hơn, phối hợp phức tạp hơn |
+
+Phép so sánh đúng ở chỗ: GC chạy đồng thời tốn thêm tài nguyên. Điều nó chưa thể hiện là GC còn có việc **dồn** các object lại cho liền nhau (compact), để bộ nhớ không bị chia thành nhiều khoảng trống vụn.
 
 ```text
  Thread ứng dụng: ====request====|  pause  |====request====|p|====
@@ -41,12 +59,10 @@ Hình dung nhân viên dọn dẹp trong một siêu thị đang mở cửa. Cá
 
 ### 1.3 Dùng để làm gì
 
-Hiểu GC giúp bạn:
-
-- **Giải thích gai latency** theo chu kỳ của API.
-- **Chọn GC và kích thước heap** cho từng loại service (API, batch, cache lớn).
-- **Chẩn đoán leak và tình trạng thiếu heap** từ GC log.
-- **Ước lượng chi phí hạ tầng**: GC đồng thời tốn thêm CPU và RAM.
+- **Giải thích các gai độ trễ** lặp theo chu kỳ của một API.
+- **Chọn bộ GC và kích thước heap** cho từng loại service: API, batch, cache lớn.
+- **Chẩn đoán rò rỉ bộ nhớ hoặc thiếu heap** từ log GC.
+- **Ước lượng chi phí hạ tầng**, vì GC chạy đồng thời cần thêm CPU và RAM.
 
 ### 1.4 Vì sao chọn G1 hay ZGC (và khi nào không cái nào)
 
@@ -97,7 +113,11 @@ Các thuật ngữ dưới đây xuất hiện liên tục trong GC log và tài
 | **Barrier** | Đoạn mã nhỏ JIT chèn vào lúc đọc/ghi tham chiếu để GC theo dõi thay đổi | Load barrier của ZGC |
 | **Headroom** | Phần heap trống dự phòng để GC kịp làm việc | Heap 8 GB, live set 3 GB |
 
-**Mô hình tư duy:** chi phí của GC phụ thuộc chủ yếu vào **lượng object còn sống** phải xử lý, không phải lượng rác. GC thế hệ (generational) rẻ vì Young chứa chủ yếu rác: chép vài object sống, bỏ cả vùng. Pause dài xuất hiện khi phải xử lý nhiều object sống trong lúc ứng dụng đang dừng. ZGC giải quyết bằng cách làm gần như mọi việc **trong lúc ứng dụng vẫn chạy**, trả giá bằng CPU và headroom.
+**Mô hình tư duy**, gồm ba ý nối tiếp nhau:
+
+1. Chi phí của GC phụ thuộc chủ yếu vào **lượng object còn sống** phải xử lý, không phải lượng rác. GC theo thế hệ rẻ vì vùng Young phần lớn là rác: chỉ cần chép số ít object sống rồi bỏ cả vùng cũ.
+2. Một lần dừng bị kéo dài khi có **nhiều object sống phải xử lý trong lúc ứng dụng đang đứng yên**.
+3. ZGC tránh điều đó bằng cách làm gần như mọi việc **trong khi ứng dụng vẫn chạy**, và trả giá bằng CPU cùng **headroom** (phần heap để trống dự phòng).
 
 ## 3. Cơ chế hoạt động
 
@@ -105,7 +125,9 @@ Mục này mô tả từng bước của G1 và ZGC, đủ để hiểu mỗi d�
 
 ### 3.1 G1: heap chia thành region
 
-G1 chia heap thành khoảng 2.048 **region** bằng nhau, kích thước 1–32 MB (luỹ thừa của 2) do JVM tự chọn theo kích thước heap; từ JDK 18 có thể đặt tay lớn hơn qua `-XX:G1HeapRegionSize`. Mỗi region đóng một vai trò, và vai trò đổi linh hoạt giữa các chu kỳ:
+G1 chia heap thành nhiều **region** (ô nhớ) bằng nhau. JVM tự chọn kích thước region theo kích thước heap, sao cho có khoảng 2.048 region. Mỗi region lớn từ 1 đến 32 MB và là luỹ thừa của 2. Từ JDK 18, bạn có thể đặt tay kích thước lớn hơn bằng `-XX:G1HeapRegionSize`.
+
+Mỗi region đóng một vai trò, và vai trò này đổi được qua các chu kỳ:
 
 ```text
  +---+---+---+---+---+---+---+---+---+---+---+---+
@@ -115,42 +137,80 @@ G1 chia heap thành khoảng 2.048 **region** bằng nhau, kích thước 1–32
   H = Humongous (object lớn)  trống = Free
 ```
 
-Vì Young và Old không phải vùng liền mạch cố định, G1 có thể đổi kích thước Young theo từng chu kỳ để bám mục tiêu pause.
+Vì Young và Old không phải hai khối liền nhau cố định, G1 có thể **thay đổi kích thước Young** sau mỗi chu kỳ để giữ thời gian dừng quanh mức mục tiêu.
 
 ### 3.2 Một chu kỳ của G1
 
-1. **Young collection (STW)**: khi Eden đầy, G1 dừng ứng dụng, chép object sống trong Eden và Survivor sang region Survivor mới hoặc lên Old (nếu đủ tuổi), rồi giải phóng toàn bộ region cũ. Thời gian dừng tỉ lệ với **lượng object sống** phải chép.
-2. **Concurrent marking**: khi heap đạt ngưỡng **IHOP** (Initiating Heap Occupancy Percent, mặc định tự thích nghi, khởi điểm 45%), G1 bắt đầu đánh dấu object sống trong Old **song song với ứng dụng**, dùng thuật toán SATB (snapshot-at-the-beginning).
-3. **Remark và Cleanup (STW ngắn)**: hoàn tất đánh dấu, tính mỗi region Old có bao nhiêu rác.
-4. **Mixed collection (STW)**: các lần thu gom tiếp theo xử lý Young **cộng thêm** một số region Old nhiều rác nhất. Tên "Garbage First" đến từ đây: ưu tiên region nhiều rác nhất để thu hồi nhiều nhất với ít công sức nhất.
+Một chu kỳ đầy đủ gồm bốn giai đoạn. Ký hiệu **STW** nghĩa là ứng dụng bị dừng trong giai đoạn đó.
 
-G1 cố giữ mỗi pause dưới `-XX:MaxGCPauseMillis` (mặc định **200 ms**). Đây là **mục tiêu mềm**: G1 điều chỉnh kích thước Young và số region Old trong mỗi mixed collection để bám mục tiêu, nhưng không cam kết.
+**1. Young collection (STW).** Khi Eden đầy, G1 dừng ứng dụng. Nó chép các object còn sống trong Eden và Survivor sang region Survivor mới, hoặc lên Old nếu đã đủ "tuổi", rồi giải phóng toàn bộ các region cũ. Thời gian dừng phụ thuộc chủ yếu vào **lượng object sống** phải chép.
 
-Để thu gom từng region độc lập, G1 cần biết tham chiếu nào từ region khác trỏ vào region đang thu gom. Nó duy trì **remembered set** cho mỗi region, cập nhật qua **write barrier** mỗi lần ứng dụng gán tham chiếu. Chi phí này là vài phần trăm CPU và bộ nhớ.
+**2. Concurrent marking (chạy đồng thời).** Khi heap đạt một ngưỡng gọi là **IHOP** (khởi điểm 45%, mặc định tự điều chỉnh), G1 bắt đầu đánh dấu những object còn sống trong Old **trong lúc ứng dụng vẫn chạy**. Nó dùng thuật toán SATB (snapshot-at-the-beginning).
 
-Khi mọi thứ thất bại (hết chỗ để chép object sống), G1 rơi vào **Full GC**: dừng ứng dụng và dồn toàn bộ heap. Từ JDK 10, Full GC của G1 chạy đa luồng, nhưng với heap vài GB vẫn mất hàng giây.
+**3. Remark và Cleanup (STW ngắn).** Hoàn tất việc đánh dấu, và tính xem mỗi region Old chứa bao nhiêu rác.
 
-Các chi tiết của G1 giải thích nhiều dòng trong log và nhiều quyết định tuning:
+**4. Mixed collection (STW).** Những lần dọn tiếp theo xử lý Young **kèm thêm** một số region Old có nhiều rác. Tên "Garbage First" đến từ đây: ưu tiên region nhiều rác nhất, để thu hồi được nhiều nhất với ít công nhất.
 
-- **Một Young pause gồm các pha** (thấy khi bật `-Xlog:gc+phases=debug`): *Pre Evacuate* (chuẩn bị), *Merge Heap Roots* (gom remembered set của các region sắp thu gom), *Evacuate Collection Set* (phần lớn thời gian: lần theo root và **chép object sống**), *Post Evacuate* (dọn dẹp, giải phóng region, xử lý tham chiếu). Pha chép chiếm gần hết thời gian nghĩa là có nhiều object sống; pha Merge Heap Roots lớn nghĩa là remembered set phình (nhiều tham chiếu chéo giữa các region).
-- **Luồng làm việc**: pause dùng `ParallelGCThreads` thread (mặc định bằng số CPU khi không quá 8; nhiều hơn thì là 8 cộng 5/8 phần CPU vượt quá 8); marking song song dùng `ConcGCThreads` (khoảng một phần tư số trên). Cả hai tính theo số CPU JVM thấy được, kể cả giới hạn của container.
-- **IHOP thích nghi**: G1 đo thời gian một lần marking và tốc độ promote lên Old, rồi tự chọn ngưỡng bắt đầu marking sao cho marking xong **trước khi** heap đầy. Ứng dụng có tải đổi đột ngột (cache nạp ồ ạt) làm dự đoán sai, marking bắt đầu muộn, và mixed collection không kịp dọn Old.
-- **Vùng dự trữ**: G1 giữ khoảng 10% heap trống (`G1ReservePercent`) làm chỗ chép object, giảm nguy cơ *evacuation failure* (hết chỗ chép giữa chừng). Khi evacuation failure xảy ra, object không chép được ở lại region cũ, và G1 thường phải chạy Full GC ngay sau đó, đúng như dòng `GC(51)` rồi `GC(52)` ở mục 4.2.
-- **Humongous object** được cấp thẳng vào một dãy region liên tiếp. Nếu nó chết sớm và là mảng không chứa tham chiếu (`byte[]`, `long[]`), G1 có thể dọn ngay ở Young GC kế tiếp; các trường hợp khác phải chờ chu kỳ marking. Dãy region liên tiếp cũng khó tìm khi heap phân mảnh, một nguồn khác của Full GC.
+#### Mục tiêu thời gian dừng
+
+G1 cố giữ mỗi lần dừng dưới `-XX:MaxGCPauseMillis` (mặc định **200 ms**). Đây là **mục tiêu mềm**: G1 điều chỉnh kích thước Young và số region Old trong mỗi mixed collection để đạt được, nhưng không bảo đảm.
+
+#### Remembered set
+
+Muốn dọn riêng một số region, G1 phải biết những tham chiếu nào ở region **khác** đang trỏ vào chúng. Nó lưu thông tin này trong **remembered set**, được cập nhật nhờ **write barrier** (đoạn code nhỏ chạy kèm mỗi khi ứng dụng gán tham chiếu). Việc này tốn thêm một ít CPU và bộ nhớ.
+
+#### Full GC: phương án cuối
+
+Khi mọi cách khác thất bại, ví dụ không còn chỗ để chép object sống, G1 phải chạy **Full GC**: dừng ứng dụng và dồn lại toàn bộ heap. Từ JDK 10, Full GC của G1 dùng nhiều thread, nhưng với heap vài GB vẫn có thể mất hàng giây.
+
+#### Những chi tiết giúp đọc log và tinh chỉnh
+
+**Các giai đoạn bên trong một lần dừng Young** (xem được khi bật `-Xlog:gc+phases=debug`):
+
+| Giai đoạn | Làm gì | Nếu chiếm nhiều thời gian thì |
+|---|---|---|
+| Pre Evacuate | Chuẩn bị | |
+| Merge Heap Roots | Gom remembered set của các region sắp dọn | Remembered set quá lớn, tức có nhiều tham chiếu chéo giữa các region |
+| Evacuate Collection Set | Lần theo từ root và **chép object sống**; thường chiếm phần lớn thời gian | Có nhiều object sống |
+| Post Evacuate | Dọn dẹp, giải phóng region, xử lý các tham chiếu đặc biệt | |
+
+**Số thread GC:**
+
+- Khi dừng ứng dụng, GC dùng `ParallelGCThreads` thread. Mặc định bằng số CPU nếu không quá 8; nếu nhiều hơn thì bằng 8 cộng 5/8 số CPU vượt quá 8.
+- Khi đánh dấu đồng thời, GC dùng `ConcGCThreads` thread, khoảng một phần tư con số trên.
+- Cả hai được tính theo số CPU JVM nhìn thấy, có tính giới hạn của container.
+
+**IHOP tự điều chỉnh.** G1 đo thời gian một lần đánh dấu và tốc độ object được chuyển lên Old, rồi chọn thời điểm bắt đầu đánh dấu sao cho xong **trước khi** heap đầy. Nếu tải đổi đột ngột (ví dụ cache được nạp dồn dập), dự đoán bị sai: việc đánh dấu bắt đầu quá muộn, và mixed collection không kịp dọn Old.
+
+**Vùng dự trữ.** G1 để dành khoảng 10% heap (`G1ReservePercent`) làm chỗ chép object, để giảm khả năng bị **evacuation failure** (hết chỗ giữa lúc đang chép). Khi lỗi này xảy ra, những object không chép được phải ở lại region cũ, và nếu bộ nhớ vẫn không đủ, G1 phải chạy Full GC. Đó đúng là chuỗi `GC(51)` rồi `GC(52)` trong log ở mục 4.2.
+
+**Humongous object** (object rất lớn, từ nửa region trở lên) được cấp thẳng vào một dãy region liền nhau. Nếu nó chết sớm và là mảng không chứa tham chiếu (như `byte[]`, `long[]`), G1 có thể dọn nó ngay ở lần dọn Young kế tiếp; trường hợp khác thường phải đợi chu kỳ đánh dấu. Ngoài ra, khi heap bị phân mảnh, tìm được một dãy region liền nhau trở nên khó, đây cũng là một nguồn gây Full GC.
 
 ### 3.3 ZGC: gần như mọi thứ chạy đồng thời
 
-ZGC (sẵn sàng cho production từ JDK 15) nhắm pause **dưới 1 ms** và **không tăng theo kích thước heap** (hỗ trợ tới 16 TB). Mọi việc tốn thời gian đều chạy song song với ứng dụng:
+ZGC (dùng được cho production từ JDK 15) đặt mục tiêu mỗi lần dừng **dưới 1 ms**, và thời gian dừng **không tăng theo kích thước heap** (hỗ trợ heap tới 16 TB). Mọi việc tốn thời gian đều chạy đồng thời với ứng dụng.
 
-1. **Pause Mark Start (STW rất ngắn)**: đồng bộ, chuẩn bị đánh dấu.
-2. **Concurrent Mark**: lần theo tham chiếu, đánh dấu object sống, song song với ứng dụng. Từ JDK 16, cả việc quét stack của thread cũng chạy song song.
-3. **Pause Mark End (STW rất ngắn)**.
-4. **Concurrent Relocate**: chép object sống từ các vùng nhiều rác sang vùng mới **trong lúc ứng dụng vẫn đang đọc chúng**.
+Các giai đoạn chính của một chu kỳ:
 
-Bước 4 nghe như không thể: nếu object đang bị dời đi, ứng dụng đọc tham chiếu cũ thì sao? ZGC dùng hai kỹ thuật:
+| Giai đoạn | Ứng dụng có bị dừng? | Làm gì |
+|---|---|---|
+| Pause Mark Start | Dừng rất ngắn | Đồng bộ, chuẩn bị đánh dấu |
+| Concurrent Mark | Không | Lần theo tham chiếu và đánh dấu object sống. Từ JDK 16, cả việc quét stack của thread cũng làm đồng thời |
+| Pause Mark End | Dừng rất ngắn | Chốt kết quả đánh dấu |
+| Chuẩn bị dời object | Không | Chọn những vùng có nhiều rác |
+| Pause Relocate Start | Dừng rất ngắn | Bắt đầu giai đoạn dời |
+| Concurrent Relocate | Không | Chép object sống từ các vùng đã chọn sang vùng mới, **trong khi ứng dụng vẫn đang đọc chúng** |
 
-- **Colored pointer**: một số bit trong con trỏ 64-bit lưu trạng thái GC của tham chiếu đó (đã đánh dấu chưa, đã cập nhật địa chỉ mới chưa).
-- **Load barrier**: mỗi lần ứng dụng đọc một tham chiếu từ heap, JIT chèn một kiểm tra nhỏ. Nếu bit màu cho thấy tham chiếu đã lỗi thời, barrier tìm địa chỉ mới, **sửa luôn tham chiếu đó** (self-healing) rồi trả về. Lần đọc sau đi nhanh.
+Giai đoạn cuối nghe có vẻ không thể làm được: đang dời một object, mà ứng dụng đọc theo địa chỉ cũ thì sao? ZGC giải quyết bằng hai kỹ thuật.
+
+**Colored pointer** (con trỏ có "màu"). Một số bit trong con trỏ 64 bit được dùng để ghi trạng thái GC của chính tham chiếu đó, ví dụ đã được đánh dấu chưa, địa chỉ đã được cập nhật chưa.
+
+**Load barrier** (đoạn kiểm tra chạy kèm khi đọc). Mỗi lần ứng dụng đọc một tham chiếu từ heap, một đoạn kiểm tra nhỏ do JIT chèn vào sẽ chạy:
+
+1. Xem các bit màu của tham chiếu.
+2. Nếu tham chiếu còn hợp lệ, dùng luôn.
+3. Nếu đã lỗi thời, tìm địa chỉ mới của object, rồi **sửa luôn tham chiếu đó** (gọi là self-healing).
+4. Lần đọc sau đi theo đường nhanh.
 
 ```text
  Ứng dụng đọc order.customer
@@ -162,24 +222,39 @@ Bước 4 nghe như không thể: nếu object đang bị dời đi, ứng dụn
                    sửa tham chiếu trong order, rồi dùng
 ```
 
-Các chi tiết khác của ZGC:
+#### Một số khác biệt khác của ZGC
 
-- **Page thay cho region cố định:** ZGC chia heap thành page nhỏ (2 MB, cho object nhỏ), trung bình (32 MB) và page lớn riêng cho từng object rất lớn. Không có khái niệm humongous gây rắc rối như G1.
-- **Khi nào bắt đầu một chu kỳ:** ZGC không đợi heap đầy. Nó ước lượng tốc độ cấp phát và thời gian một chu kỳ, rồi bắt đầu đủ sớm để thu hồi xong trước khi hết chỗ (quy tắc *allocation rate*), cộng các chu kỳ chủ động khi ứng dụng rảnh (*proactive*) và theo hẹn giờ nếu cấu hình `ZCollectionInterval`. `-XX:SoftMaxHeapSize` cho ZGC một mục tiêu mềm thấp hơn `-Xmx`: cố giữ heap dưới mức đó, chỉ vượt khi cần để tránh stall.
-- **Bộ nhớ trông lớn hơn thực tế ở ZGC cũ:** ZGC không phân thế hệ ánh xạ cùng vùng heap vào ba dải địa chỉ ảo (multi-mapping) để dùng bit màu, nên công cụ đo RSS có thể báo gấp ba heap thật. Generational ZGC không dùng cơ chế này nữa.
-- **Shenandoah** (Red Hat) đạt mục tiêu tương tự bằng cách khác: cũng dời object song song và dùng barrier khi đọc tham chiếu, nhưng không dùng bit màu trong con trỏ. Có trong các bản OpenJDK của nhiều nhà cung cấp; JDK 25 đưa chế độ phân thế hệ của Shenandoah thành chính thức.
+**Page thay cho region cố định.** ZGC chia heap thành các **page** nhiều cỡ: page nhỏ 2 MB cho object nhỏ, page trung bình cho object cỡ vừa, và page lớn dành riêng cho mỗi object rất lớn. Nó không gặp rắc rối kiểu humongous như G1.
+
+**Khi nào bắt đầu một chu kỳ.** ZGC không đợi heap đầy. Nó ước lượng tốc độ cấp phát và thời gian cần cho một chu kỳ, rồi bắt đầu đủ sớm để thu hồi xong trước khi hết chỗ (trong log là nguyên nhân kiểu *allocation rate*). Ngoài ra còn có chu kỳ chủ động (*proactive*) khi thích hợp, và chu kỳ theo hẹn giờ nếu cấu hình `ZCollectionInterval`. Cờ `-XX:SoftMaxHeapSize` đặt một mục tiêu mềm thấp hơn `-Xmx`: ZGC cố giữ heap dưới mức đó, và chỉ vượt qua khi cần để tránh thread phải chờ.
+
+**Số đo bộ nhớ ở ZGC kiểu cũ.** Bản ZGC không chia thế hệ ánh xạ cùng một vùng heap vào ba dải địa chỉ ảo khác nhau để phục vụ các bit màu. Vì vậy công cụ đo RSS có thể báo số lớn gấp nhiều lần heap thật. Generational ZGC không dùng cách này nữa.
+
+**Shenandoah** (do Red Hat phát triển) theo đuổi cùng mục tiêu bằng cách khác: cũng dời object đồng thời và dùng barrier, nhưng không dùng bit màu trong con trỏ. Nó có trong bản OpenJDK của nhiều nhà cung cấp; tới JDK 25, chế độ chia thế hệ của Shenandoah trở thành chính thức.
 
 ### 3.4 Generational ZGC
 
-ZGC ban đầu thu gom **toàn bộ heap** mỗi chu kỳ, kể cả khi đa số rác nằm ở object mới. JDK 21 thêm **Generational ZGC** (JEP 439, bật bằng `-XX:+UseZGC -XX:+ZGenerational`), tách Young và Old để thu gom Young thường xuyên và rẻ, giống ý tưởng của G1 nhưng vẫn đồng thời. Chế độ này dùng thêm **store barrier** bên cạnh load barrier. Từ JDK 23 generational là mặc định khi bật ZGC, và JDK 24 gỡ hẳn chế độ không phân thế hệ.
+Ban đầu, mỗi chu kỳ ZGC xử lý **toàn bộ heap**, kể cả khi phần lớn rác nằm trong những object mới tạo. JDK 21 bổ sung **Generational ZGC** (JEP 439): chia thành Young và Old, để dọn Young thường xuyên với chi phí thấp. Ý tưởng giống G1, nhưng vẫn chạy đồng thời. Chế độ này dùng thêm **store barrier** (đoạn kiểm tra khi ghi) bên cạnh load barrier.
 
-Với service web tạo nhiều object ngắn hạn, Generational ZGC giảm đáng kể CPU và nhu cầu headroom so với ZGC cũ.
+Cách bật thay đổi theo phiên bản:
+
+| Phiên bản | Cách dùng |
+|---|---|
+| JDK 21–22 | `-XX:+UseZGC -XX:+ZGenerational` |
+| JDK 23 | `-XX:+UseZGC`; chia thế hệ đã là mặc định |
+| JDK 24 trở đi | Chỉ còn chế độ chia thế hệ |
+
+Với một service web tạo ra rất nhiều object sống ngắn, Generational ZGC giảm đáng kể lượng CPU và lượng headroom cần có so với ZGC cũ.
 
 ### 3.5 Cái giá của ZGC
 
-- **CPU**: barrier trên mỗi lần đọc tham chiếu và các thread GC chạy song song làm giảm throughput so với G1, thường vài phần trăm tới hơn mười phần trăm tuỳ workload.
-- **Headroom**: GC chạy song song với ứng dụng, nên ứng dụng tiếp tục cấp phát trong lúc GC đang thu hồi. Nếu cấp phát nhanh hơn thu hồi và heap cạn, thread ứng dụng bị **chặn lại chờ** (**Allocation Stall**). Một allocation stall có thể dài hơn nhiều so với pause của G1.
-- **Bộ nhớ**: với heap nhỏ, ZGC thường cần nhiều RAM hơn G1 để đạt cùng hiệu quả.
+Thời gian dừng cực ngắn không miễn phí. Có ba khoản phải trả:
+
+**CPU.** Barrier chạy ở mỗi lần đọc tham chiếu, và các thread GC chạy song song với ứng dụng. Vì vậy thông lượng thường thấp hơn G1, mức chênh lệch tuỳ loại tải, có thể từ vài phần trăm tới hơn mười phần trăm.
+
+**Headroom.** Trong lúc GC đang thu hồi, ứng dụng vẫn tiếp tục cấp phát. Nếu cấp phát nhanh hơn thu hồi và heap hết chỗ, thread của ứng dụng phải **đứng chờ**, gọi là **Allocation Stall**. Một lần stall có thể dài hơn rất nhiều so với một lần dừng thông thường.
+
+**Bộ nhớ.** Với heap nhỏ, ZGC thường cần nhiều RAM hơn G1 để đạt cùng hiệu quả.
 
 ### 3.6 Chọn bộ thu gom: bảng so sánh
 
@@ -192,7 +267,14 @@ Với service web tạo nhiều object ngắn hạn, Generational ZGC giảm đ�
 | Heap phù hợp | Nhỏ tới trung bình | Vài trăm MB tới vài chục GB | Vài GB tới hàng TB |
 | Hợp với | Job batch, xử lý dữ liệu, chỉ cần xong nhanh | Mặc định hợp lý cho đa số service | API có SLO độ trễ chặt, heap lớn |
 
-Cách dùng bảng: bắt đầu bằng G1 (mặc định), đo. Chỉ đổi khi số liệu cho thấy GC là nguyên nhân: pause G1 vượt ngân sách độ trễ dù đã đủ heap thì thử ZGC; job batch mà throughput quan trọng hơn pause thì thử Parallel. Đổi bộ thu gom mà không đo trước và sau thường chỉ đổi vấn đề này lấy vấn đề khác.
+**Cách dùng bảng:**
+
+1. Bắt đầu bằng G1 (mặc định) và đo.
+2. Chỉ đổi khi số liệu cho thấy GC là nguyên nhân:
+   - G1 đã đủ heap mà thời gian dừng vẫn vượt mức cho phép: thử ZGC;
+   - job batch cần thông lượng hơn là thời gian dừng ngắn: thử Parallel.
+
+Đổi bộ GC mà không đo trước và sau thường chỉ là đổi vấn đề này lấy vấn đề khác.
 
 ## 4. Sử dụng trong thực tế
 
@@ -200,14 +282,14 @@ Phần này áp dụng vào search API của ShopNow: bật log, đo, tuning G1,
 
 ### 4.1 Bật GC log
 
-Luôn bật GC log ở production; chi phí rất nhỏ. Đoạn cấu hình dưới đây ghi log có thời gian, xoay vòng 5 file mỗi file 20 MB:
+Mọi phân tích đều bắt đầu từ log GC, nên hãy luôn bật nó trên production; chi phí rất nhỏ. Cấu hình dưới đây ghi log kèm thời gian, và xoay vòng 5 file, mỗi file 20 MB:
 
 ```bash
 java -Xlog:gc*,safepoint:file=/logs/gc.log:time,uptime,level,tags:filecount=5,filesize=20m \
      -XX:+UseG1GC -Xms8g -Xmx8g -jar search-service.jar
 ```
 
-Tag `safepoint` giúp phân biệt pause do GC với pause do các safepoint khác (bài chẩn đoán JVM production đi sâu hơn).
+Tag `safepoint` giúp phân biệt lần dừng do GC với lần dừng vì lý do khác (bài Chẩn đoán JVM production nói kỹ hơn).
 
 ### 4.2 Đọc GC log của G1
 
@@ -222,18 +304,27 @@ Log của ShopNow trong khoảng có gai latency:
 [203.2s][info][gc] GC(52) Pause Full (G1 Compaction Pause) 8150M->3600M(8192M) 2104.9ms
 ```
 
-Cách đọc từng dòng: số thứ tự GC, loại pause, nguyên nhân, heap trước → sau (tổng heap), thời gian dừng. Từ log này:
+Mỗi dòng gồm, theo thứ tự: số thứ tự lần GC, loại lần dừng, nguyên nhân, mức heap trước và sau (kèm tổng heap trong ngoặc), và thời gian dừng.
 
-1. Sau mỗi lần GC, heap còn khoảng **3,2–3,6 GB**: đó là xấp xỉ live set.
-2. Young pause tăng từ 38 ms lên 182 ms: nhiều object sống sót qua Young (cache đang nạp thêm sản phẩm).
-3. `G1 Humongous Allocation`: có object lớn, kích hoạt marking sớm.
-4. `Evacuation Failure` rồi `Pause Full` 2,1 giây: G1 hết chỗ để chép object; đây là thủ phạm của sự cố health check.
+Đoạn log này kể một câu chuyện:
+
+**1. Ước lượng live set** (lượng dữ liệu thật sự còn sống). Con số đáng tin nhất là sau lần `Pause Full`, khi mọi rác đã được dọn: khoảng **3,6 GB**. Mức heap sau các lần dọn Young (từ 3,2 GB tăng dần tới 7,8 GB) còn gồm cả rác đang nằm trong Old chưa được dọn, nên không được coi là live set.
+
+**2. Lần dừng Young dài dần**, từ 38 ms lên 182 ms. Lý do là nhiều object sống sót qua Young hơn (cache đang nạp thêm sản phẩm).
+
+**3. `G1 Humongous Allocation`:** có object rất lớn được cấp phát, làm G1 khởi động việc đánh dấu.
+
+**4. Heap sau GC tăng dần** (4,1, rồi 4,8, rồi 7,8 GB): G1 dọn Old không kịp so với tốc độ nó đầy lên.
+
+**5. `Evacuation Failure` rồi `Pause Full` 2,1 giây:** G1 hết chỗ để chép object. Đây chính là thủ phạm của sự cố kiểm tra sức khoẻ.
 
 ### 4.3 Tuning kích thước heap
 
-Quy tắc khởi điểm thường dùng (kinh nghiệm, cần kiểm chứng trên tải thật): heap khoảng **3–4 lần live set** cho G1, để Young có chỗ và marking có thời gian hoàn tất trước khi heap đầy. Live set 3,6 GB nghĩa là heap 8 GB đang **quá chật** cho G1 với tốc độ cấp phát hiện tại.
+Một quy tắc khởi điểm hay dùng (dựa trên kinh nghiệm, phải kiểm chứng trên tải thật): với G1, heap bằng khoảng **3–4 lần live set**. Phần dư giúp Young đủ rộng, và việc đánh dấu có đủ thời gian hoàn tất trước khi heap đầy. Live set 3,6 GB cho thấy heap 8 GB đang **quá chật** so với tốc độ cấp phát hiện tại.
 
-Đoạn cấu hình dưới đây là bước tuning đầu tiên cho G1. Để ý ba nhóm cờ: heap cố định, mục tiêu pause thấp hơn mặc định, và region lớn hơn để giảm humongous.
+Có thể bạn thắc mắc: ở mục 1.1, tăng heap lên 12 GB làm gai dài hơn kia mà? Lần đó chỉ tăng heap. Có thêm chỗ, G1 có thể chọn Young lớn hơn, và mục tiêu dừng vẫn là 200 ms. Lần này, tăng heap đi kèm việc hạ mục tiêu thời gian dừng.
+
+Cấu hình dưới đây là bước tinh chỉnh đầu tiên. Hãy để ý ba nhóm cờ: cố định kích thước heap, hạ mục tiêu thời gian dừng, và tăng kích thước region để bớt humongous object.
 
 ```bash
 java -XX:+UseG1GC \
@@ -249,18 +340,21 @@ java -XX:+UseG1GC \
 
 | Cờ | Tác dụng |
 |---|---|
-| `-Xms14g -Xmx14g` | Heap cố định, không co giãn lúc chạy |
-| `-XX:+AlwaysPreTouch` | Cấp sẵn trang nhớ lúc khởi động |
-| `-XX:MaxGCPauseMillis=100` | Mục tiêu pause mềm, thấp hơn mặc định 200 ms |
-| `-XX:G1HeapRegionSize=16m` | Chỉ object từ 8 MB trở lên mới là humongous (trước đây là từ 2 MB với region 4 MB) |
+| `-Xms14g -Xmx14g` | Giữ heap cố định, không co giãn khi đang chạy |
+| `-XX:+AlwaysPreTouch` | Cấp sẵn bộ nhớ thật cho heap ngay lúc khởi động |
+| `-XX:MaxGCPauseMillis=100` | Mục tiêu dừng mềm, thấp hơn mức mặc định 200 ms |
+| `-XX:G1HeapRegionSize=16m` | Chỉ object từ 8 MB trở lên mới là humongous (với region 4 MB như trước, ngưỡng là 2 MB) |
 
-Giảm `MaxGCPauseMillis` khiến G1 thu nhỏ Young và chạy Young GC thường xuyên hơn: pause ngắn hơn nhưng tổng thời gian GC tăng, throughput giảm. Đặt quá thấp (10–20 ms) G1 không đạt được và chỉ tốn CPU.
+Hai lưu ý:
 
-Với ShopNow, sau bước này Full GC biến mất và p99 xuống khoảng 130 ms (số liệu minh hoạ), vẫn chưa đạt SLO 100 ms do Young pause khi cache biến động.
+- **Heap lớn hơn cần máy hoặc pod lớn hơn.** Giới hạn bộ nhớ của pod phải đủ cho 14 GB heap cộng thêm phần ngoài heap (xem bài Bộ nhớ JVM).
+- **Hạ `MaxGCPauseMillis` có giá của nó.** G1 sẽ thu nhỏ Young và dọn thường xuyên hơn: mỗi lần dừng ngắn hơn, nhưng tổng thời gian GC tăng và thông lượng giảm. Đặt quá thấp (10–20 ms), G1 không đạt nổi mà chỉ tốn thêm CPU.
+
+Sau bước này, ShopNow không còn Full GC, và p99 xuống khoảng 130 ms (số liệu minh hoạ). Mức này vẫn chưa đạt SLO 100 ms, vì lần dừng Young còn dài khi cache biến động.
 
 ### 4.4 Thử ZGC
 
-Đoạn cấu hình dưới đây bật Generational ZGC trên JDK 21. Trên JDK 23 trở lên, bỏ cờ `-XX:+ZGenerational` vì generational đã là mặc định.
+Bước tiếp theo là thử ZGC. Cấu hình dưới đây bật Generational ZGC trên JDK 21. Từ JDK 23, bỏ cờ `-XX:+ZGenerational` vì chia thế hệ đã là mặc định.
 
 ```bash
 java -XX:+UseZGC -XX:+ZGenerational \
@@ -270,18 +364,21 @@ java -XX:+UseZGC -XX:+ZGenerational \
      -jar search-service.jar
 ```
 
-ZGC có rất ít tham số cần chỉnh; quan trọng nhất là **kích thước heap** (đủ headroom). Log ZGC cần tìm:
+ZGC có rất ít tham số cần chỉnh, quan trọng nhất là **kích thước heap**, sao cho đủ headroom. Hai loại dòng log cần phân biệt (đã rút gọn):
 
 ```text
 [...][info][gc] GC(120) Major Collection (Proactive) 9012M(64%)->4120M(29%) 1.832s
 [...][info][gc] Allocation Stall (http-nio-8080-exec-17) 12.403ms
 ```
 
-Dòng đầu là một chu kỳ thu gom **đồng thời** 1,8 giây: không phải pause, ứng dụng vẫn chạy. Dòng thứ hai mới là vấn đề: một thread bị chặn 12 ms vì hết heap. Có allocation stall thì tăng heap hoặc giảm allocation rate.
+| Dòng log | Ý nghĩa | Có đáng lo không |
+|---|---|---|
+| `Major Collection ... 1.832s` | Một chu kỳ dọn **đồng thời** kéo dài 1,8 giây. Đây không phải thời gian dừng; ứng dụng vẫn chạy | Bình thường |
+| `Allocation Stall (...) 12.403ms` | Một thread phải đứng chờ 12 ms vì heap hết chỗ | **Có.** Cần tăng heap hoặc giảm tốc độ cấp phát |
 
 ### 4.5 Giảm allocation rate từ code
 
-Tuning GC tốt nhất là tạo ít rác hơn. Hai thay đổi trong search API của ShopNow:
+Cách tinh chỉnh GC hiệu quả thường là **tạo ít rác hơn**. Dưới đây là hai thay đổi trong search API của ShopNow:
 
 ```java
 // Trước: mỗi request tạo List trung gian, boxing, và một chuỗi JSON lớn rồi mới ghi ra
@@ -294,16 +391,24 @@ long[] ids = hits.stream().mapToLong(Hit::productId).toArray();
 objectMapper.writeValue(response.getOutputStream(), toResponse(ids));
 ```
 
-Ghi thẳng vào stream tránh tạo một `String` vài MB cho mỗi response lớn; với region 4 MB, chuỗi từ 2 MB trở lên đã là humongous object. Dùng metric `jvm.gc.memory.allocated` để đo trước và sau.
+| Thay đổi | Lợi ích |
+|---|---|
+| Dùng `long[]` qua `mapToLong` thay vì `List<Long>` | Không phải tạo object `Long` cho từng phần tử |
+| Ghi JSON thẳng vào output stream | Không phải tạo một `String` vài MB cho mỗi response lớn. Với region 4 MB, một mảng từ 2 MB trở lên đã là humongous object |
+
+Đo hiệu quả bằng metric `jvm.gc.memory.allocated` trước và sau khi sửa.
 
 ### 4.6 So sánh G1 và ZGC bằng số liệu
 
-Quyết định chuyển search API sang ZGC cần một phép đo công bằng, không chỉ đọc log:
+Quyết định chuyển sang ZGC cần một **phép đo công bằng**, chỉ đọc log là chưa đủ:
 
-1. **Cùng điều kiện:** cùng phiên bản ứng dụng, cùng loại máy và giới hạn CPU, cùng kích thước heap, cùng dữ liệu cache sau khi đã làm nóng.
-2. **Tải cố định theo tốc độ**, không theo số kết nối: công cụ như `wrk2` hoặc Gatling ở chế độ tốc độ cố định (ví dụ 2.000 request/giây) đo độ trễ tính cả thời gian request **lẽ ra** đã được gửi trong lúc hệ thống bị dừng. Công cụ "gửi request tiếp khi request trước xong" bỏ sót đúng những khoảng pause cần đo (hiện tượng *coordinated omission*).
-3. **Chạy đủ lâu** để có nhiều chu kỳ thu gom Old (30–60 phút), không chỉ vài phút đầu.
-4. **Ghi lại đủ chỉ số:** p50, p99, p99.9 độ trễ; CPU trung bình của pod; RSS của tiến trình; số lần và tổng thời gian pause; với ZGC, số lần và tổng thời gian allocation stall.
+**1. Cùng điều kiện:** cùng phiên bản ứng dụng, cùng loại máy và giới hạn CPU, cùng kích thước heap, cache đã được làm nóng với cùng dữ liệu.
+
+**2. Bắn tải theo tốc độ cố định**, ví dụ 2.000 request/giây, bằng `wrk2` hoặc Gatling ở chế độ này. Khi đo, độ trễ của một request được tính từ lúc nó **lẽ ra phải được gửi**. Công cụ kiểu "xong request trước mới gửi request sau" sẽ ngừng gửi đúng lúc hệ thống bị dừng, nên bỏ sót chính những khoảng cần đo. Lỗi đo này gọi là **coordinated omission**.
+
+**3. Chạy đủ lâu** (30–60 phút) để có nhiều chu kỳ dọn Old, không chỉ vài phút đầu.
+
+**4. Ghi lại đủ số liệu:** độ trễ p50, p99, p99.9; CPU trung bình của pod; RSS của tiến trình; số lần và tổng thời gian dừng; với ZGC thêm số lần và tổng thời gian allocation stall.
 
 Kết quả của ShopNow (số liệu minh hoạ):
 
@@ -316,17 +421,27 @@ Kết quả của ShopNow (số liệu minh hoạ):
 | Pause dài nhất | 240 ms | 0,4 ms |
 | Allocation stall | Không áp dụng | 0 |
 
-Đọc kết quả: ZGC đổi khoảng 14% CPU lấy p99 giảm hơn ba lần và đạt SLO 100 ms; p50 gần như không đổi vì phần lớn request không gặp pause nào. Nếu dịch vụ không có SLO ở p99 chặt, phần CPU thêm đó không đáng trả.
+**Đọc kết quả:**
+
+- ZGC tốn thêm khoảng 14% CPU, đổi lại p99 giảm hơn ba lần và đạt SLO 100 ms.
+- p50 gần như không đổi, vì phần lớn request vốn không gặp lần dừng nào.
+- Nếu service không có yêu cầu chặt ở p99, phần CPU tăng thêm đó không đáng để trả.
 
 ### 4.7 GC trong container: CPU quyết định nhiều hơn bạn nghĩ
 
-Số thread GC (mục 3.2) và khả năng chạy song song của ZGC đều phụ thuộc số CPU JVM thấy được. Trong Kubernetes:
+Số thread GC (mục 3.2) và khả năng chạy đồng thời của ZGC đều phụ thuộc vào số CPU mà JVM nhìn thấy. Trong Kubernetes có ba điều cần biết.
 
-1. JVM đọc **giới hạn CPU** của container (`limits.cpu`) để tính số CPU. Pod giới hạn 2 CPU có `ParallelGCThreads=2`, dù máy chủ có 64 nhân. Kiểm tra bằng `jcmd <pid> VM.flags | tr ' ' '\n' | grep -E 'ParallelGCThreads|ConcGCThreads'`.
-2. **CPU throttling**: giới hạn CPU được thực thi theo từng khoảng 100 ms. Khi ứng dụng và các thread GC cùng chạy mạnh trong một khoảng, container dùng hết hạn mức và **bị dừng tới hết khoảng đó**: một "pause" vài chục mili giây không hề xuất hiện trong GC log. Metric `container_cpu_cfs_throttled_periods_total` tăng là dấu hiệu.
-3. ZGC cần CPU dư để các thread GC chạy song song với ứng dụng. Giới hạn CPU sát mức sử dụng trung bình làm ZGC không theo kịp tốc độ cấp phát, dẫn tới allocation stall, kết quả tệ hơn cả G1.
+**1. JVM tính số CPU theo giới hạn của container** (`limits.cpu`). Pod giới hạn 2 CPU có `ParallelGCThreads=2`, cho dù máy chủ có 64 nhân. Kiểm tra bằng lệnh `jcmd <pid> VM.flags | tr ' ' '\n' | grep -E 'ParallelGCThreads|ConcGCThreads'`.
 
-Cách xử lý thực tế: đặt `limits.cpu` có dư (hoặc không đặt giới hạn CPU, chỉ đặt `requests`, nếu chính sách cụm cho phép), và khi cần, cố định số CPU JVM dùng để tính toán bằng `-XX:ActiveProcessorCount=<n>`. Sau mỗi thay đổi, kiểm tra lại cả GC log lẫn metric throttling: pause trong GC log ngắn mà p99 vẫn cao thường là do throttling.
+**2. CPU throttling** (bị bóp CPU). Giới hạn CPU được áp theo từng chu kỳ, thường là 100 ms. Khi ứng dụng và các thread GC cùng chạy mạnh, container có thể dùng hết phần được cấp trước khi chu kỳ kết thúc, và **bị tạm dừng cho tới hết chu kỳ**. Bạn có một lần "dừng" hàng chục ms mà log GC **không ghi lại** như một lần dừng do GC. Dấu hiệu là metric `container_cpu_cfs_throttled_periods_total` tăng.
+
+**3. ZGC cần CPU dư** để thread GC chạy song song với ứng dụng. Nếu đặt giới hạn CPU sát với mức dùng trung bình, ZGC không theo kịp tốc độ cấp phát và gây allocation stall, kết quả còn tệ hơn G1.
+
+**Cách xử lý:**
+
+- Đặt `limits.cpu` có phần dư. Nếu chính sách của cụm cho phép, có thể chỉ đặt `requests` mà không đặt giới hạn CPU.
+- Khi cần, cố định số CPU JVM dùng để tính toán bằng `-XX:ActiveProcessorCount=<n>`. Cờ này không cấp thêm CPU thật.
+- Sau mỗi thay đổi, kiểm tra cả log GC lẫn metric throttling. Nếu thời gian dừng trong log GC ngắn mà p99 vẫn cao, throttling là một nghi phạm đáng kiểm tra.
 
 ## 5. Bẫy thường gặp và sự cố
 
@@ -334,33 +449,36 @@ Mỗi sự cố dưới đây có dấu hiệu rõ trong GC log.
 
 ### 5.1 Humongous allocation
 
-- **Triệu chứng:** log có nhiều `G1 Humongous Allocation`; marking bắt đầu sớm; heap phân mảnh.
-- **Nguyên nhân:** object từ **nửa kích thước region** trở lên (mảng byte lớn, chuỗi JSON lớn, `ArrayList` khổng lồ) được cấp vào các region liền nhau riêng biệt.
-- **Cách phát hiện:** `-Xlog:gc+humongous=debug`; JFR sự kiện cấp phát object lớn.
-- **Cách sửa:** chia nhỏ hoặc stream dữ liệu; tăng `G1HeapRegionSize`.
+- **Triệu chứng:** log có nhiều dòng `G1 Humongous Allocation`; việc đánh dấu bắt đầu sớm; heap bị phân mảnh.
+- **Nguyên nhân:** những object từ **nửa region** trở lên (mảng byte lớn, chuỗi JSON lớn, mảng bên trong một `ArrayList` khổng lồ) phải được cấp vào các region liền nhau dành riêng.
+- **Cách phát hiện:** bật `-Xlog:gc+humongous=debug`; dùng JFR để xem sự kiện cấp phát object lớn.
+- **Cách sửa:** chia nhỏ hoặc xử lý dữ liệu theo dòng; tăng `G1HeapRegionSize`.
 
 ### 5.2 Evacuation failure và Full GC
 
-- **Triệu chứng:** `Evacuation Failure` (JDK cũ ghi `To-space exhausted`) rồi `Pause Full` vài giây.
-- **Nguyên nhân:** không còn region trống để chép object sống: heap quá chật so với live set, IHOP quá cao nên marking bắt đầu muộn, hoặc leak.
-- **Cách phát hiện:** heap sau GC tiến sát tổng heap; live set tăng dần theo thời gian (leak).
-- **Cách sửa:** tăng heap; nếu live set tăng mãi thì tìm leak bằng heap dump trước khi tăng heap.
+- **Triệu chứng:** log có `Evacuation Failure` (JDK cũ ghi là `To-space exhausted`), sau đó là `Pause Full` kéo dài vài giây.
+- **Nguyên nhân:** không còn region trống để chép object sống. Có ba khả năng: heap quá chật so với live set; việc đánh dấu bắt đầu muộn vì IHOP quá cao; hoặc rò rỉ bộ nhớ.
+- **Cách phát hiện:** mức heap sau GC tiến sát tổng heap. Nếu live set tăng dần theo thời gian thì nghi rò rỉ.
+- **Cách sửa:** tăng heap. Nhưng nếu live set cứ tăng mãi, hãy dùng heap dump tìm chỗ rò rỉ **trước khi** tăng heap.
 
 ### 5.3 Allocation stall của ZGC
 
-- **Triệu chứng:** p99 xấu đi sau khi chuyển sang ZGC dù không có pause dài trong log.
-- **Nguyên nhân:** heap thiếu headroom; ứng dụng cấp phát nhanh hơn ZGC thu hồi.
-- **Cách phát hiện:** dòng `Allocation Stall` trong log; JFR sự kiện `ZAllocationStall`.
-- **Cách sửa:** tăng heap, giảm allocation rate; trên JDK 21 bật `ZGenerational`.
+- **Triệu chứng:** chuyển sang ZGC xong, p99 lại tệ đi, dù log không có lần dừng nào dài.
+- **Nguyên nhân:** heap thiếu headroom, hoặc ZGC thiếu CPU, nên ứng dụng cấp phát nhanh hơn tốc độ thu hồi.
+- **Cách phát hiện:** có dòng `Allocation Stall` trong log, hoặc sự kiện JFR `ZAllocationStall`.
+- **Cách sửa:** tăng heap, giảm tốc độ cấp phát, bảo đảm đủ CPU; trên JDK 21 nhớ bật `ZGenerational`.
 
 ### 5.4 Cố định kích thước Young
 
-- **Triệu chứng:** pause của G1 dao động mạnh, không bám `MaxGCPauseMillis`.
-- **Nguyên nhân:** đặt `-Xmn`, `-XX:NewSize` hoặc `-XX:NewRatio` cố định, làm G1 mất khả năng tự chỉnh Young.
-- **Cách sửa:** bỏ các cờ này, chỉ đặt mục tiêu pause.
+- **Triệu chứng:** thời gian dừng của G1 dao động mạnh và không bám được `MaxGCPauseMillis`.
+- **Nguyên nhân:** cấu hình cố định kích thước Young bằng `-Xmn`, `-XX:NewSize` hoặc `-XX:NewRatio`, nên G1 không còn tự điều chỉnh được Young.
+- **Cách phát hiện:** xem lại toàn bộ cờ JVM đang chạy (`jcmd <pid> VM.flags`), kể cả biến môi trường như `JAVA_TOOL_OPTIONS`.
+- **Cách sửa:** bỏ các cờ đó, chỉ đặt mục tiêu thời gian dừng.
 
 :::pitfall Tăng heap để "hết GC"
-Tăng heap làm GC thưa đi nhưng không làm chúng rẻ hơn, và với leak thì chỉ trì hoãn sự cố. Trên container, heap lớn hơn còn lấy mất chỗ của vùng ngoài heap và dẫn tới OOMKilled. Luôn đo live set và allocation rate trước khi đổi kích thước heap.
+Tăng heap làm GC xảy ra thưa hơn, nhưng không làm mỗi lần dọn rẻ đi. Nếu đang rò rỉ thì nó chỉ trì hoãn sự cố. Trong container, heap lớn hơn còn lấy mất chỗ của phần ngoài heap, và có thể dẫn tới OOMKilled.
+
+Hãy luôn đo live set và tốc độ cấp phát trước khi đổi kích thước heap.
 :::
 
 ## 6. Trade-off, so sánh và khi nào không dùng
@@ -401,7 +519,11 @@ Phần này là checklist quan sát và quy trình thay đổi GC an toàn.
 | `jvm.memory.used{area=heap}` | Heap đang dùng |
 | CPU của process | Chi phí của GC đồng thời |
 
-Cảnh báo khi: pause max vượt ngân sách latency, live set tăng liên tục qua nhiều ngày (dấu hiệu leak), hoặc có Full GC.
+Nên đặt cảnh báo cho ba tình huống:
+
+- lần dừng dài nhất vượt mức độ trễ cho phép;
+- live set tăng liên tục qua nhiều ngày (dấu hiệu rò rỉ);
+- có Full GC.
 
 **Quy trình chuyển G1 sang ZGC:**
 
@@ -412,7 +534,9 @@ Cảnh báo khi: pause max vượt ngân sách latency, live set tăng liên t�
 5. Rollout dần nếu p99 cải thiện và chi phí CPU/RAM chấp nhận được; giữ đường lui về G1.
 
 :::tip Xms bằng Xmx và AlwaysPreTouch
-Ở production, đặt `-Xms` bằng `-Xmx` để heap không co giãn lúc chạy, và `-XX:+AlwaysPreTouch` để hệ điều hành cấp sẵn trang nhớ lúc khởi động thay vì lúc đang phục vụ request. Đổi lại, thời gian khởi động tăng với heap lớn.
+Với service cần độ trễ ổn định trên production, nên đặt `-Xms` bằng `-Xmx` để heap không co giãn khi đang chạy.
+
+Kèm theo `-XX:+AlwaysPreTouch` để hệ điều hành cấp bộ nhớ ngay lúc khởi động, thay vì trong lúc đang phục vụ request. Cái giá là khởi động lâu hơn khi heap lớn.
 :::
 
 ## 8. Góc phỏng vấn
@@ -420,16 +544,32 @@ Cảnh báo khi: pause max vượt ngân sách latency, live set tăng liên t�
 Câu hỏi GC ở mức Senior thường bắt đầu từ một triệu chứng latency, không phải từ định nghĩa.
 
 :::interview "G1 hay ZGC cho service cần latency thấp?"
-Trả lời có cấu trúc: (1) SLO là gì, p99 hay throughput; (2) bằng chứng gai latency trùng pause trong GC log; (3) kích thước heap, live set, allocation rate; (4) G1 bám mục tiêu pause mềm, pause tỉ lệ object sống; ZGC đồng thời bằng colored pointer và load barrier, pause dưới 1 ms nhưng tốn CPU và headroom, sự cố đặc trưng là allocation stall; (5) kế hoạch canary và đo. Bị trừ điểm: "ZGC mới hơn nên tốt hơn" hoặc "ZGC không có pause".
+**Đừng chọn ngay.** Trả lời theo thứ tự:
+
+1. Mục tiêu là gì: độ trễ p99 hay thông lượng?
+2. Có bằng chứng gai độ trễ **trùng** với lần dừng trong log GC không?
+3. Kích thước heap, live set và tốc độ cấp phát là bao nhiêu?
+4. So sánh cơ chế: G1 bám một mục tiêu dừng mềm, thời gian dừng phụ thuộc lượng object sống. ZGC làm đồng thời nhờ colored pointer và load barrier, dừng dưới 1 ms nhưng tốn thêm CPU và headroom, sự cố đặc trưng là allocation stall.
+5. Kế hoạch triển khai thử trên một phần instance (canary) và đo.
+
+**Câu trả lời bị trừ điểm:** "ZGC mới hơn nên tốt hơn", hoặc "ZGC không hề dừng ứng dụng".
 :::
 
 :::interview "Bạn tuning GC cho một service thế nào?"
-Bắt đầu bằng đo: bật GC log, lấy live set và allocation rate. Đặt `Xms = Xmx`, heap 3–4 lần live set cho G1; chỉ đặt `MaxGCPauseMillis`, không cố định Young. Xử lý humongous bằng region lớn hơn hoặc sửa code. Giảm allocation từ code trước khi đổi GC. Kiểm tra cùng tải trước và sau mỗi thay đổi, mỗi lần chỉ đổi một tham số.
+**Các bước:**
+
+1. Đo trước: bật log GC, xác định live set và tốc độ cấp phát.
+2. Đặt `Xms` bằng `Xmx`; với G1, bắt đầu với heap khoảng 3–4 lần live set.
+3. Chỉ đặt `MaxGCPauseMillis`, không cố định kích thước Young.
+4. Xử lý humongous bằng region lớn hơn hoặc sửa code.
+5. Giảm cấp phát từ code trước khi nghĩ tới đổi bộ GC.
+
+**Nguyên tắc:** mỗi lần chỉ đổi một thứ, và so sánh trước, sau ở cùng mức tải.
 :::
 
 ## Key takeaways
 
-- Pause GC tỉ lệ với lượng object sống phải xử lý, không phải lượng rác.
+- Pause của G1 phụ thuộc chủ yếu lượng object sống phải chép, không phải lượng rác.
 - G1 chia heap thành region, bám mục tiêu pause mềm 200 ms; sợ humongous object và evacuation failure.
 - ZGC làm gần như mọi việc đồng thời, pause dưới 1 ms; trả bằng CPU, headroom và rủi ro allocation stall.
 - Generational ZGC có từ JDK 21 (cờ `ZGenerational`), mặc định từ JDK 23.

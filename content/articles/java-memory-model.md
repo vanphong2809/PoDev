@@ -6,7 +6,7 @@ summary: "Vì sao thread này không thấy thay đổi của thread kia, happen
 topic: java
 subtopic: "Concurrency/JMM"
 level: advanced
-readTimeMin: 33
+readTimeMin: 39
 tags: [jmm, happens-before, volatile, synchronized, atomic, cas, safe-publication]
 updatedAt: 2026-11-27
 relatedQuestions: [q-java-03, q-java-04]
@@ -346,7 +346,7 @@ Các đoạn code dưới đây sửa lần lượt ba lỗi của flash sale, r
 
 ### 4.1 Cờ đóng sale: `volatile`
 
-Một thread ghi, nhiều thread đọc, giá trị mới không phụ thuộc giá trị cũ: đây đúng là trường hợp của `volatile`.
+Đoạn này sửa lỗi thứ nhất: worker không biết sale đã đóng. Tình huống có ba đặc điểm: chỉ thread admin **ghi**, nhiều thread khác chỉ **đọc**, và giá trị mới không phụ thuộc vào giá trị cũ. Đây đúng là việc dành cho `volatile`:
 
 ```java
 public class FlashSaleGate {
@@ -362,11 +362,13 @@ public class FlashSaleGate {
 }
 ```
 
-Không cần khoá vì không có thao tác ghép. Trong thực tế có thể dùng `AtomicBoolean` cho rõ ý, hoặc cơ chế interrupt của thread.
+Vì `saleOpen` là `volatile`, mỗi vòng lặp phải đọc lại biến, và lần đọc đó thấy được giá trị admin đã ghi. Không cần khoá vì không có thao tác ghép kiểu "đọc rồi ghi dựa trên giá trị vừa đọc".
+
+Cũng cần hiểu giới hạn: cờ chỉ được kiểm tra **giữa hai đơn**. Đơn đang xử lý dở vẫn chạy tiếp cho xong. Nếu worker đang bị chặn bên trong `processNextOrder()`, ví dụ chờ đơn mới từ hàng đợi, nó chỉ thấy cờ sau khi thoát ra; khi đó cần interrupt (bài Thread cơ bản). Trong code thật, bạn cũng có thể dùng `AtomicBoolean` để thể hiện ý định rõ hơn.
 
 ### 4.2 Bộ đếm tồn kho: CAS, không cho xuống dưới 0
 
-Phiên bản sai, kể cả khi khai báo `volatile`:
+Đoạn này sửa lỗi thứ hai: bán vượt số lượng. Phiên bản dưới đây vẫn **sai**, dù đã khai báo `volatile`:
 
 ```java
 private volatile int remaining = 1000;
@@ -380,7 +382,9 @@ boolean tryReserve() {
 }
 ```
 
-Phiên bản đúng: kiểm tra và trừ trong cùng một thao tác CAS.
+Lỗi nằm ở khoảng hở giữa **kiểm tra** và **trừ**. Khi chỉ còn 1 chiếc, hai thread có thể cùng thấy `remaining > 0`, và cả hai cùng nhận đơn. `volatile` giúp mỗi thread đọc được giá trị mới, nhưng không ngăn được thread khác chen vào giữa hai bước.
+
+Phiên bản đúng gộp việc kiểm tra và trừ bằng CAS:
 
 ```java
 private final AtomicInteger remaining = new AtomicInteger(1000);
@@ -397,11 +401,18 @@ boolean tryReserve() {
 }
 ```
 
-Có thể viết gọn bằng `remaining.getAndUpdate(v -> v > 0 ? v - 1 : v) > 0`. Lưu ý: cách này chỉ đúng với **một instance**. Khi chạy nhiều instance, tồn kho phải nằm ở Redis (`DECR` + kiểm tra) hoặc database (`UPDATE ... SET remaining = remaining - 1 WHERE remaining > 0`).
+Điểm mấu chốt là `compareAndSet(current, current - 1)`: nó chỉ trừ khi giá trị **vẫn đúng bằng** `current`, tức là đúng giá trị vừa được kiểm tra. Nếu thread khác đã đổi nó, lệnh thất bại và vòng lặp kiểm tra lại từ đầu.
+
+Có thể viết gọn thành `remaining.getAndUpdate(v -> v > 0 ? v - 1 : v) > 0`. Method này trả về giá trị **trước** khi cập nhật, nên lớn hơn 0 nghĩa là lần gọi này đã giữ được một chiếc. Hàm truyền vào có thể bị gọi lại nhiều lần khi tranh chấp, nên nó không được có tác dụng phụ.
+
+**Giới hạn quan trọng:** cách này chỉ đúng khi chạy **một instance**. Với nhiều instance, mỗi nơi có một bộ đếm riêng, nên tồn kho phải đặt ở nơi dùng chung:
+
+- **Database:** `UPDATE ... SET remaining = remaining - 1 WHERE remaining > 0`, rồi kiểm tra có dòng nào được cập nhật không.
+- **Redis:** việc kiểm tra và trừ cũng phải nguyên tử, ví dụ bằng một Lua script. Nếu chỉ `DECR` rồi mới kiểm tra, bộ đếm có thể xuống âm và phải bù lại.
 
 ### 4.3 Bất biến nhiều biến: `synchronized`
 
-Khi cần cập nhật **đồng thời** số đã bán và doanh thu để báo cáo luôn khớp, một biến atomic không đủ:
+**Bất biến** (invariant) ở đây là một quy tắc luôn phải đúng. Ví dụ báo cáo yêu cầu **số đã bán** và **doanh thu** luôn khớp với nhau. Muốn vậy, hai field phải được cập nhật như một khối. Dùng hai biến atomic riêng không đủ, vì thread đọc có thể chen vào giữa hai lần cập nhật.
 
 ```java
 public class SaleStats {
@@ -419,11 +430,19 @@ public class SaleStats {
 }
 ```
 
-Nếu `snapshot()` không `synchronized`, thread đọc có thể thấy `sold` mới với `revenue` cũ, và còn không được bảo đảm thấy giá trị mới nào cả.
+Cả hai method dùng chung một khoá là `this`, nên trong lúc `record` đang cập nhật thì `snapshot` phải chờ, và ngược lại.
+
+Nhiều người bỏ `synchronized` ở method đọc vì nghĩ "chỉ đọc thì không sao". Khi đó có hai vấn đề:
+
+- Thread đọc có thể thấy `sold` mới đi cùng `revenue` cũ.
+- Thread đọc cũng không còn được bảo đảm thấy giá trị mới nào cả, vì không có quan hệ happens-before.
 
 ### 4.4 Nạp lại cấu hình: công bố object bất biến qua `volatile`
 
-Cách sửa lỗi `NullPointerException` ở mục 1.1: object cấu hình **bất biến** (mọi field `final`, collection đã sao chép), và tham chiếu được công bố qua `volatile`. Thread đọc luôn thấy hoặc bản cũ trọn vẹn, hoặc bản mới trọn vẹn.
+Đoạn này sửa lỗi thứ ba: `NullPointerException` khi nạp lại quy tắc giá. **Công bố** (publish) một object nghĩa là làm cho thread khác nhìn thấy nó. Cách sửa gồm hai phần, thiếu phần nào cũng không đủ:
+
+1. Object cấu hình là **bất biến**: không sửa được sau khi tạo, và collection bên trong được sao chép.
+2. Tham chiếu tới object đó được công bố qua một biến **`volatile`**.
 
 ```java
 public record PricingRules(List<Promotion> promotions, BigDecimal vatRate) {
@@ -444,11 +463,24 @@ public class PricingRulesHolder {
 }
 ```
 
-Mẫu này (copy-on-write snapshot) là cách đơn giản và nhanh nhất cho dữ liệu đọc nhiều, ghi hiếm. Khi cần cập nhật dựa trên giá trị cũ (thêm một khuyến mãi vào danh sách hiện có), dùng `AtomicReference.updateAndGet`.
+(`PricingRules.empty()` là một method static trả về bộ quy tắc rỗng, được lược bỏ cho gọn.)
+
+Object mới được tạo **xong hoàn toàn** rồi mới gán vào `current`. Nhờ vậy thread đọc chỉ có thể thấy một trong hai: bản cũ trọn vẹn, hoặc bản mới trọn vẹn.
+
+Một lưu ý khi dùng: trong một request, hãy gọi `current()` **một lần** rồi giữ kết quả vào biến cục bộ. Nếu gọi nhiều lần, bạn có thể lấy danh sách khuyến mãi từ bản cũ và thuế suất từ bản mới.
+
+Mẫu này (thay cả bản chụp mỗi khi có thay đổi, gọi là copy-on-write snapshot) đơn giản và nhanh, hợp với dữ liệu **đọc nhiều, ghi hiếm**. Khi giá trị mới được tính **từ giá trị cũ**, ví dụ thêm một khuyến mãi vào danh sách đang có, `volatile` không đủ vì hai thread có thể ghi đè nhau. Khi đó dùng `AtomicReference.updateAndGet`.
 
 ### 4.5 Double-checked locking và các lựa chọn thay thế
 
-Mẫu **double-checked locking** (DCL) muốn tạo object lười mà không phải khoá mỗi lần đọc. Thiếu `volatile`, thread khác có thể thấy tham chiếu khác `null` nhưng trỏ tới object chưa chạy xong constructor (mục 3.1, ý 3).
+**Double-checked locking** (DCL, kiểm tra hai lần có khoá) là mẫu tạo object **lười** (chỉ tạo khi cần lần đầu) mà không phải khoá ở mỗi lần đọc. Ý tưởng:
+
+1. Kiểm tra lần một, **không khoá**. Nếu object đã có thì dùng luôn.
+2. Nếu chưa có thì lấy khoá.
+3. Kiểm tra lần hai **trong khoá**, vì thread khác có thể vừa tạo xong trong lúc mình chờ.
+4. Vẫn chưa có thì mới tạo.
+
+Mẫu này **bắt buộc** biến phải là `volatile`. Lý do: lần kiểm tra đầu nằm ngoài khoá. Nếu không có `volatile`, thread khác có thể thấy tham chiếu đã khác `null`, nhưng object chưa được khởi tạo xong (mục 3.1, nguồn 3).
 
 ```java
 public final class TaxCalculator {
@@ -469,7 +501,11 @@ public final class TaxCalculator {
 }
 ```
 
-Biến `local` giúp chỉ đọc biến volatile một lần trên đường nhanh. Thực tế có hai cách gọn hơn, dựa vào bảo đảm của class initialization (JVM khởi tạo class đúng một lần, có khoá):
+Biến `local` không ảnh hưởng tới tính đúng. Nó giúp trường hợp phổ biến (object đã có) chỉ phải đọc biến `volatile` một lần.
+
+#### Hai cách đơn giản hơn
+
+JVM bảo đảm mỗi class chỉ được **khởi tạo đúng một lần**, an toàn khi nhiều thread cùng dùng. Hai cách sau tận dụng bảo đảm đó, nên bạn không phải tự khoá:
 
 ```java
 public final class TaxCalculator {
@@ -483,11 +519,16 @@ public final class TaxCalculator {
 public enum TaxCalculatorSingleton { INSTANCE; }        // enum: an toàn cả với serialization
 ```
 
-Trong ứng dụng Spring, bean singleton do container tạo và công bố an toàn; tự viết singleton hiếm khi cần.
+| Cách | Đặc điểm |
+|---|---|
+| **Holder class** | Vẫn tạo lười: class `Holder` chỉ được khởi tạo khi `get()` được gọi lần đầu |
+| **Enum** | Ngắn nhất; serialization không tạo ra instance thứ hai |
+
+Trong ứng dụng Spring, container tạo và công bố bean singleton một cách an toàn, nên hiếm khi bạn cần tự viết singleton. Lưu ý điều này chỉ nói về việc **tạo** bean. Các field sửa được bên trong bean vẫn phải tự bảo vệ.
 
 ### 4.6 Truyền dữ liệu giữa thread qua công cụ có sẵn happens-before
 
-Job nhập đơn hàng đọc file ở một thread và xử lý ở bốn thread khác. Object `ImportedOrder` là class bình thường, không `final`, không `volatile`:
+Không phải lúc nào cũng cần `volatile` hay `synchronized`. Xét job nhập đơn hàng: một thread đọc file, bốn thread khác xử lý. Class `ImportedOrder` là một class bình thường, field không `final`, không `volatile`:
 
 ```java
 class ImportedOrder {                 // field thường, có setter
@@ -509,13 +550,22 @@ ImportedOrder o = queue.take();
 process(o.getCode(), o.getTotalVnd()); // thấy đúng giá trị, không cần đồng bộ thêm
 ```
 
-Điều kiện để an toàn: sau khi `put`, thread đọc file **không sửa** object đó nữa. Nếu nó tiếp tục sửa, các lần sửa sau `put` không có happens-before với thread xử lý, và lại thành data race. Quy tắc thực tế: object đi qua hàng đợi được coi như đã **chuyển quyền sở hữu** sang thread nhận.
+Code này đúng vì `BlockingQueue` tạo sẵn quan hệ happens-before (bảng ở mục 3.2). Chuỗi cụ thể là:
 
-Cùng nguyên tắc áp dụng cho `CompletableFuture`: object do `supplyAsync` tạo ra được thread gọi `join()` thấy đầy đủ; và cho `ExecutorService.submit`: dữ liệu chuẩn bị trước khi nộp task được task thấy đầy đủ.
+1. Thread đọc file ghi các field, rồi gọi `put`.
+2. `put` happens-before lần `take` lấy ra đúng object đó.
+3. Theo quy tắc bắc cầu, thread xử lý thấy đủ các field đã ghi.
+
+**Điều kiện để an toàn:** sau khi `put`, thread đọc file **không được sửa** object đó nữa. Những lần sửa sau `put` không có quan hệ happens-before với thread xử lý, nên lại thành data race. Quy tắc dễ nhớ: object đã đưa vào hàng đợi coi như đã **giao quyền sở hữu** cho thread nhận.
+
+Nguyên tắc này cũng đúng với hai công cụ khác:
+
+- Dữ liệu chuẩn bị **trước** khi gửi task bằng `ExecutorService.submit` được task nhìn thấy đầy đủ.
+- Object do task của `supplyAsync` tạo ra được thread gọi `join()` nhìn thấy đầy đủ.
 
 ### 4.7 Tái hiện đổi thứ tự bằng jcstress
 
-Lập luận về JMM dễ sai; công cụ **jcstress** của OpenJDK chạy một đoạn code đồng thời hàng triệu lần với các cách xen kẽ khác nhau rồi thống kê mọi kết quả quan sát được. Test cho ví dụ store buffer ở mục 3.1:
+Lập luận về JMM rất dễ sai. **jcstress**, một công cụ của OpenJDK, giúp kiểm chứng bằng thực nghiệm: nó chạy một đoạn code đồng thời rất nhiều lần, rồi thống kê mọi kết quả quan sát được. Test dưới đây tái hiện ví dụ store buffer ở mục 3.1:
 
 ```java
 @JCStressTest
@@ -530,26 +580,36 @@ public class StoreBufferTest {
 }
 ```
 
-Chạy trên máy x86 bình thường, báo cáo cho thấy kết quả `0, 0` xuất hiện hàng nghìn lần. Đổi `x`, `y` thành `volatile` và đánh dấu `0, 0` là `FORBIDDEN`: test qua, vì volatile cấm đổi thứ tự ghi rồi đọc.
+Cách đọc các annotation:
+
+| Annotation | Ý nghĩa |
+|---|---|
+| `@State` | Object chứa dữ liệu dùng chung giữa các thread |
+| `@Actor` | Mỗi method được một thread riêng chạy |
+| `@Outcome` | Khai báo một kết quả `r1, r2` và cách đánh giá nó: chấp nhận được, đáng chú ý, hay cấm |
+
+Khi chạy trên máy x86 thông thường, báo cáo thường cho thấy kết quả `0, 0` có xuất hiện. Sau đó thử đổi `x`, `y` thành `volatile` và đánh dấu `0, 0` là `FORBIDDEN`. Test qua, vì với biến `volatile`, JMM không cho phép kết quả này.
 
 Cách dùng jcstress trong dự án:
 
-1. Viết test jcstress cho **các lớp đồng bộ tự viết** (bộ đếm lock-free, cấu trúc công bố cấu hình), không cần cho code chỉ dùng `java.util.concurrent`.
-2. Chạy trên **cả x86 và ARM** nếu production chạy ARM (mục 3.1, bảng kiến trúc): có lỗi chỉ lộ ra trên ARM.
-3. Một lần chạy không thấy kết quả lạ **không chứng minh** code đúng; jcstress là công cụ tìm lỗi, không phải công cụ chứng minh.
+1. Chỉ viết test jcstress cho **công cụ đồng bộ tự viết**, như bộ đếm không dùng khoá hoặc cấu trúc công bố cấu hình. Code chỉ dùng `java.util.concurrent` không cần.
+2. Nếu production chạy ARM thì chạy trên **cả ARM**, không chỉ x86 (xem bảng ở mục 3.1), vì có lỗi chỉ lộ ra trên ARM.
+3. Chạy mà không thấy kết quả lạ **không chứng minh** code đúng. jcstress dùng để tìm lỗi, không dùng để chứng minh không có lỗi.
 
 ### 4.8 Đo hiệu ứng false sharing
 
-Job thống kê dùng tám thread, mỗi thread đếm số đơn của một vùng vào một phần tử riêng của mảng:
+Ví dụ này minh hoạ false sharing ở mục 3.6. Một job thống kê dùng tám thread, mỗi thread đếm số đơn của một vùng vào **một phần tử riêng** của mảng:
 
 ```java
-long[] countsByRegion = new long[8];               // 8 phần tử long = 64 byte: chung một cache line
+long[] countsByRegion = new long[8];               // 8 phần tử long = 64 byte, có thể chung cache line
 
 // thread i
 for (Order o : partition(i)) countsByRegion[i]++;
 ```
 
-Không có data race (mỗi thread ghi một phần tử riêng, kết quả đọc sau `join()`), nhưng chạy chậm hơn hẳn so với một thread. Cách sửa không cần thay đổi logic: mỗi thread đếm vào biến **cục bộ** và chỉ ghi vào mảng một lần ở cuối.
+Về tính đúng, code này không sai: không có data race, vì mỗi thread ghi một phần tử riêng, và kết quả chỉ được đọc sau khi `join()`. Vấn đề là **tốc độ**: các phần tử nằm sát nhau, nên các core liên tục giành nhau cùng những cache line. Chương trình có thể chạy chậm hơn nhiều so với mong đợi, thậm chí chậm hơn khi chỉ dùng một thread.
+
+Cách sửa không đổi logic. Mỗi thread đếm bằng một biến **cục bộ**, và chỉ ghi vào mảng một lần ở cuối:
 
 ```java
 // thread i
@@ -558,7 +618,9 @@ for (Order o : partition(i)) local++;
 countsByRegion[i] = local;                          // một lần ghi duy nhất
 ```
 
-Kiểm chứng bằng JMH với hai phiên bản và cùng dữ liệu: phiên bản biến cục bộ thường nhanh hơn nhiều lần trên máy nhiều nhân (con số cụ thể phụ thuộc CPU). Kết quả này cũng giải thích vì sao `LongAdder` nhanh hơn `AtomicLong` khi nhiều thread cùng tăng.
+Để kiểm chứng, đo cả hai phiên bản bằng **JMH** với cùng dữ liệu. Trên máy nhiều nhân, bản dùng biến cục bộ thường nhanh hơn rõ rệt; chênh lệch cụ thể tuỳ CPU. Cần lưu ý với vòng lặp đơn giản như trên, JIT có thể tự tối ưu làm kết quả đo khác đi, nên hãy đo trên đúng đoạn code thật của bạn.
+
+Cùng một ý tưởng (giảm việc nhiều core ghi vào cùng một chỗ) giải thích vì sao `LongAdder` chịu tranh chấp tốt hơn `AtomicLong` khi nhiều thread cùng tăng.
 
 ## 5. Bẫy thường gặp và sự cố
 
@@ -566,49 +628,55 @@ Các bẫy này hiếm khi tái hiện được trong test, nên phải nhận r
 
 ### 5.1 Tin rằng `volatile` thay được khoá
 
-- **Triệu chứng:** bộ đếm thiếu, giới hạn bị vượt (bán quá số lượng).
-- **Nguyên nhân:** `volatile` chỉ cho visibility; `x++`, `if (x > 0) x--` là thao tác ghép.
-- **Cách phát hiện:** tìm biến `volatile` xuất hiện trong `++`, `--`, `+=` hoặc trong cặp kiểm tra rồi ghi.
-- **Cách sửa:** `Atomic*` (một biến) hoặc khoá (nhiều biến).
+- **Triệu chứng:** bộ đếm bị thiếu, hoặc giới hạn bị vượt (bán quá số lượng).
+- **Nguyên nhân:** `volatile` chỉ bảo đảm visibility và thứ tự. Các thao tác như `x++` hay `if (x > 0) x--` gồm nhiều bước, thread khác vẫn chen vào giữa được.
+- **Cách phát hiện:** tìm các biến `volatile` được dùng với `++`, `--`, `+=`, hoặc được kiểm tra rồi mới ghi.
+- **Cách sửa:** với một biến, dùng `Atomic*`; với nhiều biến phải khớp nhau, dùng khoá.
 
 ### 5.2 Đồng bộ trên các khoá khác nhau
 
 - **Triệu chứng:** đã có `synchronized` mà dữ liệu vẫn sai.
-- **Nguyên nhân:** phương thức ghi `synchronized` trên `this`, phương thức đọc `synchronized` trên `SomeClass.class` (phương thức static), hoặc một bên không đồng bộ. Hai monitor khác nhau không tạo happens-before.
-- **Cách phát hiện:** SpotBugs `IS2_INCONSISTENT_SYNC`; ghi chú `@GuardedBy("this")` để reviewer và Error Prone kiểm tra.
-- **Cách sửa:** mỗi trạng thái chung có đúng **một** khoá bảo vệ, dùng cho cả đọc lẫn ghi.
+- **Nguyên nhân:** hai bên không dùng cùng một khoá. Ví dụ method ghi khoá trên `this`, còn method đọc là `static synchronized` nên khoá trên object `Class`; hoặc một bên không đồng bộ. Hai monitor khác nhau không tạo ra quan hệ happens-before.
+- **Cách phát hiện:** công cụ SpotBugs có cảnh báo `IS2_INCONSISTENT_SYNC`. Ghi chú `@GuardedBy("this")` lên field cũng giúp người review và công cụ Error Prone kiểm tra.
+- **Cách sửa:** mỗi trạng thái dùng chung có đúng **một** khoá bảo vệ, dùng cho cả đọc lẫn ghi.
 
 ### 5.3 Rò rỉ `this` trong constructor
 
-- **Triệu chứng:** listener nhận sự kiện từ object có field `final` vẫn là `null`.
-- **Nguyên nhân:** constructor đăng ký `this` vào event bus hoặc khởi động thread dùng `this` trước khi constructor kết thúc. Bảo đảm của field `final` không còn hiệu lực.
-- **Cách sửa:** đăng ký trong phương thức khởi tạo riêng (`@PostConstruct`, factory method) sau khi constructor xong.
+- **Triệu chứng:** một listener nhận sự kiện từ object và thấy field `final` của object đó vẫn là `null`.
+- **Nguyên nhân:** constructor để lộ `this` ra ngoài trước khi chạy xong, ví dụ đăng ký `this` vào event bus hoặc khởi động một thread dùng `this`. Nơi khác dùng được object khi nó chưa hoàn chỉnh, và bảo đảm của field `final` không còn áp dụng.
+- **Cách phát hiện:** xem trong constructor có chỗ nào truyền `this` ra ngoài hay không, kể cả gián tiếp qua lambda hoặc class ẩn danh.
+- **Cách sửa:** đợi constructor chạy xong rồi mới đăng ký, ví dụ trong một factory method, hoặc trong method `@PostConstruct` với bean Spring.
 
 ### 5.4 Khoá trên object dùng chung hoặc bị gán lại
 
-- **Triệu chứng:** hai module không liên quan chặn nhau; hoặc khoá không có tác dụng.
-- **Nguyên nhân:** `synchronized ("LOCK")` (literal nằm trong String pool, ai cũng dùng chung), `synchronized (Integer.valueOf(1))` (cache), hoặc khoá trên một field rồi gán field đó object mới.
-- **Cách sửa:** khoá trên một `private final Object lock = new Object()`.
+- **Triệu chứng:** hai module không liên quan lại chặn nhau; hoặc khoá hoàn toàn không có tác dụng.
+- **Nguyên nhân:** có hai kiểu chọn khoá sai.
+  - Khoá trên object mà nơi khác cũng dùng được: `synchronized ("LOCK")` (chuỗi literal nằm trong String pool) hoặc `synchronized (Integer.valueOf(1))` (giá trị nằm trong cache).
+  - Khoá trên một field rồi sau đó gán cho field một object mới. Các thread khi đó khoá trên những object khác nhau.
+- **Cách phát hiện:** xem mỗi biểu thức trong `synchronized (...)` trỏ tới object nào, và object đó có bị gán lại không.
+- **Cách sửa:** khoá trên một field riêng, không đổi: `private final Object lock = new Object()`.
 
 :::pitfall "Chạy trên máy tôi vẫn đúng"
-x86 có mô hình bộ nhớ khá chặt, nên nhiều data race không lộ ra trên laptop. Chuyển sang server ARM hoặc JIT tối ưu khác đi sau khi warm-up, lỗi mới xuất hiện. Một chương trình có data race là **sai theo đặc tả**, bất kể nó chạy đúng bao nhiêu lần.
+x86 ít đổi thứ tự hơn ARM, nên nhiều data race không lộ ra trên laptop dùng x86. Lỗi có thể chỉ xuất hiện khi chuyển sang server ARM, hoặc sau khi JIT đã tối ưu mạnh hơn lúc ứng dụng chạy lâu.
+
+Một chương trình có data race không có bảo đảm đúng từ đặc tả, dù nó đã chạy đúng bao nhiêu lần.
 :::
 
 ## 6. Trade-off, so sánh và khi nào không dùng
 
-Bảng chọn công cụ theo hình dạng của dữ liệu chung:
+Để chọn công cụ, hãy bắt đầu từ **hình dạng** của dữ liệu dùng chung:
 
 | Hình dạng dữ liệu chung | Lựa chọn | Lý do |
 |---|---|---|
-| Cờ một chiều (bật/tắt, dừng) | `volatile boolean` / `AtomicBoolean` | Chỉ cần visibility |
-| Một biến đếm, tranh chấp thấp | `AtomicLong` | Nguyên tử, không khoá |
-| Biến đếm metric, tranh chấp rất cao, đọc ít | `LongAdder` | Phân tán tranh chấp |
-| Một tham chiếu tới object bất biến | `volatile` / `AtomicReference` | Công bố an toàn, đọc không khoá |
-| Nhiều biến phải nhất quán với nhau | `synchronized` / `ReentrantLock` | Cần loại trừ tương hỗ |
-| Map/queue dùng chung | `ConcurrentHashMap`, `BlockingQueue` | Thư viện đã xử lý JMM |
-| Trạng thái chung giữa nhiều instance | Database / Redis | JMM chỉ có tác dụng trong một JVM |
+| Cờ bật/tắt hoặc cờ dừng | `volatile boolean` hoặc `AtomicBoolean` | Chỉ cần thread khác nhìn thấy |
+| Một biến đếm, ít tranh chấp | `AtomicLong` | Nguyên tử, không dùng khoá |
+| Bộ đếm số liệu (metric), tranh chấp rất cao, ít khi đọc | `LongAdder` | Chia nhỏ để giảm tranh chấp |
+| Một tham chiếu tới object bất biến | `volatile` hoặc `AtomicReference` | Công bố an toàn, đọc không cần khoá |
+| Nhiều biến phải khớp với nhau | `synchronized` hoặc `ReentrantLock` | Cần loại trừ lẫn nhau |
+| Map hoặc hàng đợi dùng chung | `ConcurrentHashMap`, `BlockingQueue` | Thư viện đã lo phần JMM |
+| Trạng thái dùng chung giữa nhiều instance | Database hoặc Redis | JMM chỉ có tác dụng trong một JVM |
 
-**Cây quyết định nhanh:**
+Cùng ý đó, trình bày thành cây quyết định:
 
 ```text
 Dữ liệu có bị nhiều thread chạm vào không?
@@ -620,28 +688,54 @@ Dữ liệu có bị nhiều thread chạm vào không?
                         không -> khoá (synchronized / ReentrantLock)
 ```
 
-Cách tốt nhất để không phải lý luận về JMM là **tránh chia sẻ trạng thái có thể thay đổi**: bất biến, giới hạn trong một thread, hoặc giao cho thư viện concurrent.
+Ở nhánh `volatile` còn một điều kiện: nếu chỉ một thread ghi thì dùng `volatile` là đủ cho một biến. Với nhiều thread ghi, `volatile` chỉ đúng khi giá trị mới không phụ thuộc giá trị cũ.
+
+Cách tốt nhất để không phải lập luận về JMM là **không chia sẻ trạng thái sửa được**. Bạn có ba hướng: làm dữ liệu bất biến; giữ dữ liệu trong phạm vi một thread; hoặc giao việc chia sẻ cho các thư viện concurrent.
 
 ## 7. Vận hành production
 
-Bug JMM gần như không thể debug bằng breakpoint (dừng thread là thay đổi thời điểm). Cách tiếp cận thực tế:
+Bug về JMM rất khó debug bằng breakpoint: dừng một thread lại là đã làm thay đổi thời điểm chạy, và lỗi có thể biến mất. Vì vậy cách tiếp cận thực tế là ngăn chặn và phát hiện từ nhiều phía:
 
-- **Review có checklist**: mọi field có thể thay đổi trong bean singleton phải trả lời được "khoá nào bảo vệ nó" hoặc "nó volatile/atomic vì sao đủ".
-- **Static analysis**: SpotBugs (nhóm `MT_CORRECTNESS`), Error Prone với annotation `@GuardedBy`, `@ThreadSafe`.
-- **Stress test**: **jcstress** (OpenJDK) chạy một đoạn code hàng triệu lần trên nhiều thread và thống kê các kết quả quan sát được, phát hiện được cả kết quả chỉ xuất hiện trên một số CPU.
-- **Metric nghiệp vụ đối soát**: với bộ đếm quan trọng (tồn kho, doanh thu), so định kỳ với nguồn sự thật (database) và cảnh báo khi lệch.
-- **Thread dump** khi treo: thread `RUNNABLE` mãi trong một vòng lặp đọc cờ là dấu hiệu thiếu `volatile`.
+**1. Review code theo câu hỏi cố định.** Với mỗi field sửa được trong một bean singleton, người viết phải trả lời được: "khoá nào bảo vệ nó?" hoặc "vì sao `volatile` hay atomic là đủ?"
+
+**2. Phân tích code tĩnh.** Dùng SpotBugs (nhóm cảnh báo `MT_CORRECTNESS`), hoặc Error Prone với annotation `@GuardedBy`.
+
+**3. Stress test.** Dùng jcstress cho các công cụ đồng bộ tự viết (mục 4.7). Nó tìm được cả những kết quả chỉ xuất hiện trên một số loại CPU.
+
+**4. Đối soát số liệu nghiệp vụ.** Với các bộ đếm quan trọng như tồn kho, doanh thu, hãy so định kỳ với nguồn dữ liệu gốc (database) và cảnh báo khi lệch.
+
+**5. Xem thread dump khi có gì đó treo.** Nếu một thread cứ ở `RUNNABLE` trong một vòng lặp đọc cờ dù cờ đã đổi, hãy kiểm tra cờ đó có thiếu `volatile` không.
 
 ## 8. Góc phỏng vấn
 
 JMM là chủ đề để phân biệt Middle và Senior. Người phỏng vấn muốn nghe bạn tách bạch **visibility, atomicity, ordering** và lý luận bằng happens-before.
 
 :::interview "volatile, synchronized và Atomic khác nhau thế nào?"
-Trả lời theo ba trục: `volatile` cho visibility và ordering, không cho atomicity với thao tác ghép; `Atomic*` cho atomicity của một biến bằng CAS, kèm visibility; `synchronized` cho loại trừ tương hỗ và visibility, dùng cho bất biến nhiều biến. Minh hoạ bằng `count++` trên biến `volatile` bị mất cập nhật. Điểm cộng: nhắc `LongAdder` cho tranh chấp cao và ABA. Bị trừ điểm: "volatile là synchronized nhẹ".
+**So sánh theo ba tính chất** (visibility, ordering, atomicity):
+
+- `volatile`: có visibility và ordering; **không** làm thao tác ghép thành nguyên tử.
+- `Atomic*`: nguyên tử cho **một** biến nhờ CAS, kèm visibility.
+- `synchronized`: loại trừ lẫn nhau và visibility; dùng khi nhiều biến phải khớp nhau.
+
+**Ví dụ minh hoạ:** `count++` trên biến `volatile` vẫn bị mất cập nhật.
+
+**Điểm cộng:** nhắc `LongAdder` khi tranh chấp cao, và vấn đề ABA.
+
+**Câu trả lời bị trừ điểm:** nói "`volatile` là `synchronized` phiên bản nhẹ".
 :::
 
 :::interview "Happens-before là gì? Vì sao double-checked locking cần volatile?"
-Định nghĩa: A hb B thì mọi hiệu ứng của A thấy được ở B; không phải thứ tự thời gian. Kể các quy tắc chính (program order, monitor, volatile, start/join, final, bắc cầu). DCL: `new` gồm cấp phát, constructor, gán tham chiếu; thiếu `volatile`, thread khác có thể thấy tham chiếu trước khi constructor xong vì lần đọc đầu không nằm trong khối `synchronized`. Kết thúc bằng phương án holder class hoặc enum.
+**Định nghĩa:** nếu A happens-before B thì mọi thay đổi A đã làm, B đều thấy. Đây không phải là thứ tự theo thời gian.
+
+**Các quy tắc chính:** program order, monitor lock, volatile, thread start và join, bắc cầu; thêm bảo đảm riêng cho field `final`.
+
+**Giải thích DCL theo thứ tự:**
+
+1. `new` gồm ba bước: cấp bộ nhớ, chạy constructor, gán tham chiếu.
+2. Lần kiểm tra đầu tiên nằm **ngoài** khối `synchronized`.
+3. Thiếu `volatile`, thread khác có thể thấy tham chiếu trước khi thấy kết quả của constructor.
+
+**Kết thúc bằng:** đề xuất cách đơn giản hơn là holder class hoặc enum.
 :::
 
 Câu nối tiếp hay gặp: "Data race là gì?", "Safe publication có những cách nào?" (qua `volatile`, `final`, khoá, cấu trúc concurrent, khởi tạo static), "Vì sao code đúng trên x86 lại sai trên ARM?".

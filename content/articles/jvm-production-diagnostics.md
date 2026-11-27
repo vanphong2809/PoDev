@@ -6,14 +6,14 @@ summary: "Quy trình và công cụ điều tra sự cố Java trên production:
 topic: java
 subtopic: "JVM & GC"
 level: expert
-readTimeMin: 31
+readTimeMin: 36
 tags: [jvm, troubleshooting, thread-dump, heap-dump, jfr, async-profiler, safepoint, memory-leak]
-updatedAt: 2026-11-12
+updatedAt: 2026-11-27
 relatedQuestions: [q-java-20, q-java-23, q-java-24]
 relatedArticles: [jvm-memory-and-classloading, jvm-gc-g1-vs-zgc]
 ---
 
-Khi service Java gặp sự cố trên production, phản xạ đầu tiên của nhiều đội là khởi động lại. Service sống lại, nhưng mọi bằng chứng (thread đang làm gì, heap chứa gì) cũng biến mất, và sự cố quay lại tuần sau. Senior được kỳ vọng làm ngược lại: thu bằng chứng trước, dựa vào công cụ của JVM để đi từ triệu chứng tới nguyên nhân gốc, rồi mới sửa. Bài này là runbook cho ba loại sự cố hay gặp nhất: CPU 100%, memory leak và p99 tăng đột biến theo chu kỳ.
+Khi một service Java gặp sự cố trên production, phản xạ đầu tiên của nhiều đội là khởi động lại. Service chạy lại bình thường, nhưng mọi bằng chứng (thread đang làm gì, heap đang chứa gì) cũng mất theo, và tuần sau sự cố quay lại. Ở mức Senior, bạn được kỳ vọng làm ngược lại: **thu bằng chứng trước**, dùng công cụ của JVM để lần từ triệu chứng tới nguyên nhân gốc, rồi mới sửa. Bài này là **runbook** (sổ tay các bước xử lý) cho ba loại sự cố hay gặp: CPU 100%, rò rỉ bộ nhớ, và độ trễ p99 tăng vọt theo chu kỳ.
 
 ## 1. Tổng quan: chẩn đoán JVM production là gì và tại sao cần
 
@@ -23,17 +23,35 @@ Mục này giải thích vì sao cần một quy trình chẩn đoán có hệ t
 
 Order service của **ShopNow** (Spring Boot, Java 21, chạy trên Kubernetes) gặp ba sự cố trong một tháng:
 
-- **Thứ hai**: một pod dùng 100% CPU, latency mọi API tăng gấp 10 lần. Khởi động lại thì hết, hai ngày sau lặp lại trên pod khác.
-- **Giữa tháng**: heap tăng chậm từ 2 GB lên 5,5 GB trong 4 ngày, GC chạy ngày càng dày, cuối cùng `OutOfMemoryError`. Đội đặt lịch khởi động lại mỗi đêm "cho chắc".
-- **Cuối tháng**: p99 của API đặt hàng nhảy từ 80 ms lên 600 ms theo chu kỳ khoảng 60 giây. GC log cho thấy pause GC chỉ 10–20 ms.
+| Thời điểm | Sự cố |
+|---|---|
+| Thứ hai | Một pod dùng 100% CPU, độ trễ mọi API tăng gấp 10 lần. Khởi động lại thì hết, hai ngày sau lại xảy ra ở pod khác |
+| Giữa tháng | Trong 4 ngày, heap tăng dần từ 2 GB lên 5,5 GB, GC chạy ngày càng dày, cuối cùng là `OutOfMemoryError`. Đội đặt lịch khởi động lại hằng đêm "cho chắc" |
+| Cuối tháng | p99 của API đặt hàng nhảy từ 80 ms lên 600 ms, lặp lại khoảng 60 giây một lần. Log GC cho thấy mỗi lần GC chỉ dừng 10–20 ms |
 
-Ba sự cố có chung một vấn đề: đội **đoán** nguyên nhân rồi thử sửa. Mỗi lần thử mất một vòng deploy, và khởi động lại xoá sạch bằng chứng. Tổng thời gian khắc phục cả ba là khoảng ba tuần.
+Cả ba bị xử lý theo cùng một kiểu sai: đội **đoán** nguyên nhân rồi thử sửa. Mỗi lần thử tốn một vòng triển khai, còn mỗi lần khởi động lại thì xoá sạch bằng chứng. Tổng cộng mất khoảng ba tuần mới khắc phục xong cả ba.
 
 ### 1.2 Chẩn đoán JVM production là gì
 
-**Chẩn đoán JVM production** là quá trình thu thập dữ liệu từ một JVM đang chạy (hoặc vừa chết) để trả lời ba câu hỏi: các thread đang làm gì, bộ nhớ đang bị giữ bởi cái gì, và thời gian đang bị tiêu vào đâu. JDK có sẵn bộ công cụ cho việc này, phần lớn chạy được trên production với chi phí thấp.
+**Chẩn đoán JVM production** là việc thu thập dữ liệu từ một JVM đang chạy, hoặc vừa chết, để trả lời ba câu hỏi:
 
-Hình dung việc khám bệnh. Bác sĩ không kê thuốc chỉ dựa vào "tôi thấy mệt": họ đo nhiệt độ, xét nghiệm máu, chụp X-quang, rồi mới kết luận. Thread dump giống một tấm chụp X-quang tức thời, heap dump như xét nghiệm toàn diện (chính xác nhưng tốn kém, làm bệnh nhân khó chịu), JFR như máy đo theo dõi liên tục 24 giờ. Phép so sánh dừng ở chỗ: với JVM bạn thường **được khám lại** nhiều lần, miễn là không "khởi động lại bệnh nhân" quá sớm.
+1. Các thread **đang làm gì**?
+2. Bộ nhớ **đang bị cái gì giữ**?
+3. Thời gian **đang bị tiêu vào đâu**?
+
+JDK có sẵn bộ công cụ cho việc này, và phần lớn dùng được trên production với chi phí thấp.
+
+**Một hình ảnh để dễ nhớ** là đi khám bệnh. Bác sĩ không kê thuốc chỉ vì bạn nói "tôi thấy mệt"; họ đo, xét nghiệm rồi mới kết luận:
+
+| Công cụ khám | Công cụ JVM | Đặc điểm |
+|---|---|---|
+| Phim chụp X-quang | Thread dump | Hình ảnh tại **một khoảnh khắc** |
+| Xét nghiệm tổng quát | Heap dump | Rất chi tiết, nhưng tốn kém và làm "bệnh nhân" khó chịu |
+| Máy theo dõi liên tục 24 giờ | JFR (Java Flight Recorder) | Ghi lại diễn biến theo thời gian |
+
+Phép so sánh này khác thực tế ở một điểm: với JVM, bạn thường **được khám nhiều lần**, miễn là đừng "khởi động lại bệnh nhân" quá sớm.
+
+Quy trình chung gồm bốn bước:
 
 ```text
   Triệu chứng (metric, alert)
@@ -50,11 +68,13 @@ Hình dung việc khám bệnh. Bác sĩ không kê thuốc chỉ dựa vào "t�
 
 ### 1.3 Dùng để làm gì
 
-- **CPU cao bất thường**: tìm đúng thread và đúng dòng code đang tiêu CPU.
-- **Memory leak**: tìm object nào đang tích luỹ và ai đang giữ chúng.
-- **Gai latency**: phân biệt GC, safepoint, CPU throttling, lock và chờ downstream.
-- **Service treo**: phát hiện deadlock, pool cạn thread, chờ connection.
-- **Hậu kiểm sau sự cố**: phân tích heap dump hoặc bản ghi JFR khi JVM đã chết.
+| Tình huống | Chẩn đoán giúp bạn |
+|---|---|
+| CPU cao bất thường | Tìm đúng thread và đúng dòng code đang ngốn CPU |
+| Rò rỉ bộ nhớ | Tìm loại object đang tích lại, và cái gì đang giữ chúng |
+| Độ trễ tăng vọt | Phân biệt do GC, safepoint, bị bóp CPU, tranh khoá, hay chờ hệ thống phía sau |
+| Service bị treo | Phát hiện deadlock, thread pool cạn, chờ kết nối |
+| Xem lại sau sự cố | Phân tích heap dump hoặc bản ghi JFR khi JVM đã chết |
 
 ### 1.4 Vì sao cần quy trình (và khi nào công cụ JVM không phải nơi bắt đầu)
 
@@ -103,7 +123,16 @@ Bảng dưới định nghĩa các khái niệm dùng trong các runbook.
 | **Time to safepoint (TTSP)** | Thời gian chờ thread cuối cùng tới được safepoint | Một vòng lặp dài trì hoãn mọi thread khác |
 | **CPU throttling** | Kernel tạm dừng tiến trình vì đã dùng hết quota CPU trong chu kỳ | Pod có `limits.cpu: 2` |
 
-**Mô hình tư duy:** mỗi công cụ trả lời **một** câu hỏi. Thread dump: "các thread đang ở đâu ngay lúc này". Heap dump: "ai đang giữ bộ nhớ". Profiler/JFR: "thời gian đi đâu trong một khoảng". GC/safepoint log: "JVM đã dừng ứng dụng khi nào và bao lâu". Chọn sai công cụ cho câu hỏi là nguồn gốc của phần lớn cuộc điều tra kéo dài.
+**Mô hình tư duy:** mỗi công cụ trả lời một loại câu hỏi riêng.
+
+| Công cụ | Câu hỏi nó trả lời |
+|---|---|
+| Thread dump | **Ngay lúc này**, các thread đang ở đâu? |
+| Heap dump | Cái gì đang giữ bộ nhớ? |
+| Profiler, JFR | **Trong một khoảng thời gian**, thời gian tiêu vào đâu? |
+| Log GC và safepoint | JVM đã dừng ứng dụng **khi nào**, **bao lâu**? |
+
+Dùng nhầm công cụ cho câu hỏi là một nguyên nhân khiến cuộc điều tra kéo dài.
 
 ## 3. Cơ chế hoạt động
 
@@ -111,60 +140,98 @@ Hiểu công cụ hoạt động thế nào giúp bạn biết dùng nó lúc n�
 
 ### 3.1 Thread dump
 
-Khi bạn chạy `jcmd <pid> Thread.print` (hoặc `jstack`, hoặc gửi `kill -3`):
+Bạn lấy thread dump bằng `jcmd <pid> Thread.print`, bằng `jstack`, hoặc gửi tín hiệu `kill -3`. Với `jcmd`, các bước như sau:
 
-1. Công cụ gắn vào JVM qua **attach API** (một socket cục bộ trong thư mục tạm, cần cùng user với tiến trình).
-2. JVM đưa mọi thread tới **safepoint** (dừng ngắn, thường vài ms).
-3. Duyệt stack của từng thread, ghi tên, trạng thái, khoá đang giữ và khoá đang chờ.
-4. Cho ứng dụng chạy tiếp.
+1. Công cụ kết nối vào JVM qua **attach API** (một kênh giao tiếp nội bộ trên cùng máy; cần chạy cùng user với tiến trình Java).
+2. JVM đưa các thread về **safepoint**, tức dừng trong thời gian ngắn.
+3. JVM đi qua stack của từng thread, ghi tên, trạng thái, khoá đang giữ và khoá đang chờ.
+4. Ứng dụng chạy tiếp.
 
-Một thread dump chỉ là **một khoảnh khắc**. Thread `RUNNABLE` ở một dòng code trong một dump có thể chỉ tình cờ đi qua đó. Ba dump cách nhau vài giây mà thread vẫn ở cùng chỗ mới là bằng chứng.
+**Một thread dump chỉ là một khoảnh khắc.** Thread đang `RUNNABLE` ở một dòng code trong một dump có thể chỉ tình cờ đi ngang qua đó. Chỉ khi lấy ba dump cách nhau vài giây mà thread **vẫn ở cùng chỗ**, đó mới là bằng chứng.
 
-Thread dump cũng in mục `Found one Java-level deadlock` nếu phát hiện vòng chờ monitor hoặc `ReentrantLock`. Với virtual thread (Java 21), `Thread.print` không liệt kê chúng; dùng `jcmd <pid> Thread.dump_to_file -format=json <file>`.
+Nếu phát hiện một vòng chờ giữa các monitor hoặc `ReentrantLock`, thread dump in thêm mục `Found one Java-level deadlock`.
 
-**Attach API bên trong** (Linux, rút gọn): công cụ tạo file `.attach_pid<pid>` trong thư mục làm việc hoặc thư mục tạm của tiến trình, rồi gửi tín hiệu `SIGQUIT`. JVM thấy file đó thì khởi động thread **"Attach Listener"** (chỉ tạo lần đầu cần dùng), mở một Unix socket `/tmp/.java_pid<pid>` và nhận lệnh qua đó. Điều này giải thích các lỗi hay gặp khi chẩn đoán trong container:
+**Với virtual thread** (Java 21), `Thread.print` không liệt kê đầy đủ chúng. Hãy dùng `jcmd <pid> Thread.dump_to_file -format=json <file>`.
 
-- **Khác user**: công cụ phải chạy cùng user (uid) với tiến trình Java; chạy `jcmd` bằng root trong container mà ứng dụng chạy bằng user khác có thể bị từ chối.
-- **Khác namespace**: container debug (sidecar, `kubectl debug`) phải thấy được tiến trình (chung PID namespace) **và** chung thư mục `/tmp` với nó; thiếu một trong hai là `jcmd` báo không tìm thấy tiến trình hoặc treo.
-- **`-XX:+DisableAttachMechanism`** tắt hẳn cơ chế này; khi đó chỉ còn `kill -3` (in thread dump ra stdout của JVM) và các công cụ đã được cấu hình sẵn lúc khởi động.
-- Nếu **JVM không phản hồi** attach (đã treo ở safepoint, hết bộ nhớ native), mọi lệnh `jcmd` cũng treo theo; khi đó `kill -3` và log là nguồn thông tin cuối cùng.
+#### Attach API bên trong (Linux, rút gọn)
+
+Phần này giải thích vì sao `jcmd` hay thất bại trong container.
+
+1. Công cụ tạo một file đánh dấu `.attach_pid<pid>`, rồi gửi tín hiệu `SIGQUIT` cho JVM.
+2. JVM thấy file đó thì bật thread **"Attach Listener"** (nếu chưa có), thread này mở một Unix socket `/tmp/.java_pid<pid>`.
+3. Công cụ gửi lệnh qua socket.
+
+| Triệu chứng trong container | Nguyên nhân |
+|---|---|
+| Bị từ chối | **Khác user:** công cụ phải chạy cùng user (uid) với tiến trình Java. Chạy `jcmd` bằng root trong khi ứng dụng chạy bằng user khác có thể bị từ chối |
+| Không tìm thấy tiến trình, hoặc treo | **Khác namespace:** container debug (sidecar, `kubectl debug`) phải thấy được tiến trình (chung PID namespace) **và** truy cập được `/tmp` của nó |
+| Không attach được | JVM chạy với `-XX:+DisableAttachMechanism`. Khi đó còn `kill -3` (in thread dump ra stdout của JVM) và những gì đã bật sẵn lúc khởi động |
+| Mọi lệnh `jcmd` đều treo | JVM **không phản hồi** (kẹt ở safepoint, hết bộ nhớ native). Lúc này `kill -3` và log là nguồn thông tin còn lại |
 
 ### 3.2 Heap dump
 
-`jcmd <pid> GC.heap_dump <file>`:
+Lệnh `jcmd <pid> GC.heap_dump <file>` làm ba việc:
 
-1. Mặc định chạy một **Full GC** trước để chỉ ghi object còn sống (tuỳ chọn `-all` ghi cả object không còn tham chiếu).
-2. Dừng ứng dụng và ghi toàn bộ heap ra disk. File có kích thước **xấp xỉ heap đang dùng**: heap 6 GB cho file khoảng 6 GB.
-3. Thời gian dừng từ vài giây tới vài phút tuỳ kích thước heap và tốc độ disk.
+1. Mặc định chạy một lần **Full GC** trước, để chỉ ghi những object còn sống. Tuỳ chọn `-all` ghi cả object không còn ai tham chiếu.
+2. **Dừng ứng dụng** và ghi heap ra đĩa. File có kích thước **xấp xỉ lượng heap đang dùng**: heap dùng 6 GB cho file khoảng 6 GB.
+3. Thời gian dừng từ vài giây tới vài phút, tuỳ kích thước heap và tốc độ đĩa.
 
-Công cụ phân tích (Eclipse MAT) xây **dominator tree**: object X "dominate" object Y nếu mọi đường từ GC root tới Y đều đi qua X. Retained size của X là tổng kích thước những gì X dominate. Leak thường hiện ra là một vài object có retained size rất lớn.
+**Phân tích.** Eclipse MAT dựng **dominator tree** từ file dump. Hai khái niệm cần hiểu:
 
-Heap dump chứa **mọi dữ liệu** trong bộ nhớ: token, mật khẩu đang xử lý, thông tin khách hàng. Nó phải được xử lý như dữ liệu nhạy cảm.
+- Object X **dominate** object Y nếu mọi đường đi từ GC root tới Y đều phải qua X.
+- **Retained size** của X là tổng kích thước những gì X dominate (kể cả X). Đó cũng là lượng bộ nhớ sẽ được giải phóng nếu X bị thu hồi.
+
+Rò rỉ thường lộ ra dưới dạng một vài object có retained size lớn bất thường.
+
+**Cảnh báo bảo mật:** heap dump chứa **mọi dữ liệu đang nằm trong bộ nhớ**, gồm token, mật khẩu đang xử lý, thông tin khách hàng. Phải coi nó là dữ liệu nhạy cảm.
 
 ### 3.3 JFR và sampling profiler
 
-**JFR** (mã nguồn mở từ JDK 11) ghi các **sự cố** do JVM phát ra: GC, cấp phát object, lock contention, I/O, mẫu stack định kỳ, safepoint, biên dịch JIT. Dữ liệu ghi vào bộ đệm vòng trong bộ nhớ rồi xả ra disk. Với cấu hình `default`, chi phí khoảng 1% nên có thể **bật liên tục** ở production, chỉ giữ vài giờ gần nhất.
+Hai loại công cụ này cho biết thời gian và tài nguyên được dùng vào đâu **trong một khoảng thời gian**.
 
-**Sampling profiler** định kỳ (ví dụ mỗi 10 ms) lấy stack của các thread đang chạy rồi thống kê. Có một sai lệch kinh điển: profiler cũ chỉ lấy mẫu được khi thread tới **safepoint**, nên kết quả nghiêng về các điểm có safepoint và bỏ sót vòng lặp nóng (**safepoint bias**). **async-profiler** tránh sai lệch này bằng cách dùng tín hiệu hệ điều hành và API nội bộ của HotSpot để lấy stack ở bất kỳ thời điểm nào, kể cả phần native và kernel. Method sampling của JFR cũng không cần safepoint.
+#### JFR
 
-async-profiler có nhiều chế độ: `cpu` (thời gian trên CPU), `wall` (thời gian thực, gồm cả chờ), `alloc` (ai cấp phát nhiều), `lock` (ai chờ khoá lâu).
+**JFR** (Java Flight Recorder, mã nguồn mở từ JDK 11) ghi lại các **sự kiện** do JVM phát ra: GC, cấp phát object, tranh khoá, I/O, mẫu stack định kỳ, safepoint, biên dịch JIT. Dữ liệu được ghi vào bộ đệm trong bộ nhớ rồi đẩy ra đĩa. Với cấu hình `default`, chi phí thường quanh 1%, nên có thể **bật liên tục** trên production và chỉ giữ vài giờ gần nhất.
 
-**Bên trong JFR** (rút gọn):
+#### Sampling profiler
 
-1. Mỗi sự kiện được ghi vào **bộ đệm của chính thread** phát ra nó, không cần khoá; bộ đệm đầy thì chuyển sang bộ đệm chung.
-2. Bộ đệm chung được xả định kỳ thành các **chunk** trong một thư mục tạm (repository) trên disk; `maxage` và `maxsize` quyết định giữ bao nhiêu chunk.
-3. Mỗi loại sự kiện có cấu hình riêng: bật/tắt, có lấy stack trace không, và **ngưỡng** (ví dụ chỉ ghi lần chờ khoá dài hơn 20 ms). Hai bộ cấu hình có sẵn: `default` (chi phí khoảng 1%) và `profile` (nhiều sự kiện hơn, ngưỡng thấp hơn, chi phí khoảng 2%, hợp cho một lần ghi ngắn khi đang điều tra).
-4. Từ JDK 14, **JFR Event Streaming** cho phép chính ứng dụng (hoặc một agent) đọc sự kiện gần như thời gian thực, ví dụ đẩy thời gian GC pause hay sự kiện pinning thành metric.
+**Sampling profiler** cứ sau một khoảng ngắn lại lấy mẫu stack của các thread đang chạy, rồi thống kê. Có một sai lệch nổi tiếng: một số profiler chỉ lấy được mẫu khi thread đã tới **safepoint**. Kết quả bị nghiêng về những điểm có safepoint, và bỏ sót các vòng lặp nóng. Lỗi này gọi là **safepoint bias**.
 
-Cách async-profiler lấy mẫu không bị safepoint bias: trên Linux nó dùng `perf_events` (hoặc bộ hẹn giờ của tiến trình khi không có quyền dùng perf) để ngắt thread ở thời điểm bất kỳ, rồi gọi một API nội bộ của HotSpot (`AsyncGetCallTrace`) có thể dựng stack Java an toàn ngay cả khi thread không ở safepoint. Trong container, `perf_events` thường bị chặn bởi cấu hình bảo mật (`perf_event_paranoid`, seccomp); async-profiler tự lùi về chế độ hẹn giờ (`itimer`), vẫn không bị safepoint bias nhưng không thấy được phần kernel.
+**async-profiler** tránh được lỗi này bằng cách dùng tín hiệu của hệ điều hành kết hợp một API nội bộ của HotSpot, nhờ đó lấy được stack ở thời điểm bất kỳ. JFR cũng lấy mẫu mà không cần đợi safepoint.
+
+async-profiler có nhiều chế độ:
+
+| Chế độ | Đo cái gì |
+|---|---|
+| `cpu` | Thời gian chạy trên CPU |
+| `wall` | Thời gian thực tế, gồm cả lúc chờ |
+| `alloc` | Code nào cấp phát nhiều bộ nhớ |
+| `lock` | Chỗ nào phải chờ khoá lâu |
+
+#### Bên trong JFR (rút gọn)
+
+1. Mỗi sự kiện được ghi vào **bộ đệm riêng của thread** phát ra nó, nên không cần khoá. Đầy thì chuyển sang bộ đệm chung.
+2. Bộ đệm chung định kỳ được ghi thành các **chunk** trong một thư mục trên đĩa. Hai tham số `maxage` và `maxsize` quyết định giữ lại bao nhiêu.
+3. Mỗi loại sự kiện có cấu hình riêng: bật hay tắt, có ghi stack trace không, và **ngưỡng** (ví dụ chỉ ghi những lần chờ khoá dài hơn 20 ms). Có sẵn hai bộ cấu hình:
+
+| Bộ cấu hình | Đặc điểm | Dùng khi |
+|---|---|---|
+| `default` | Chi phí thấp, khoảng 1% | Bật liên tục |
+| `profile` | Nhiều sự kiện hơn, ngưỡng thấp hơn, chi phí cao hơn (khoảng 2% trở lên) | Ghi ngắn khi đang điều tra |
+
+4. Từ JDK 14, **JFR Event Streaming** cho phép ứng dụng (hoặc agent) đọc sự kiện gần như tức thời, ví dụ biến thời gian dừng GC hay sự kiện pinning thành metric.
+
+#### async-profiler trong container
+
+Trên Linux, async-profiler dùng `perf_events` để ngắt thread ở thời điểm bất kỳ, rồi gọi API nội bộ `AsyncGetCallTrace` của HotSpot, API này dựng được stack Java dù thread không ở safepoint. Trong container, `perf_events` thường bị cấu hình bảo mật chặn (`perf_event_paranoid`, seccomp). Khi đó bạn có thể chọn chế độ lấy mẫu theo bộ hẹn giờ (`itimer`): vẫn không bị safepoint bias, nhưng không thấy phần thời gian trong kernel.
 
 ### 3.4 Safepoint và vì sao nó gây pause không phải GC
 
-Một số việc của JVM cần **mọi thread Java đứng yên** ở trạng thái nhất quán: phần stop-the-world của GC, thread dump, heap dump, deoptimization của JIT, nạp lại class (agent). Quy trình:
+Một số công việc của JVM cần **mọi thread Java đứng yên** ở trạng thái nhất quán. Không chỉ GC, mà còn thread dump, heap dump, huỷ tối ưu của JIT, hay việc agent nạp lại class. Quy trình dừng như sau:
 
 1. JVM bật cờ "yêu cầu safepoint".
-2. Mỗi thread Java, khi chạy tới một **điểm kiểm tra** (cuối vòng lặp, lúc gọi/trả hàm), thấy cờ và tự dừng. Thread đang chạy native code hoặc đang chờ I/O được tính là đã ở safepoint.
-3. Khi **thread cuối cùng** dừng, JVM làm việc của mình.
+2. Mỗi thread chạy tới một **điểm kiểm tra** (ví dụ cuối vòng lặp, lúc kết thúc method), thấy cờ thì tự dừng. Thread đang chạy code native hoặc đang chờ I/O được coi là đã dừng.
+3. Khi **thread cuối cùng** đã dừng, JVM mới làm công việc của mình.
 4. JVM cho mọi thread chạy tiếp.
 
 ```text
@@ -175,18 +242,38 @@ Một số việc của JVM cần **mọi thread Java đứng yên** ở trạng
                  tổng thời gian ứng dụng bị dừng
 ```
 
-Tổng thời gian ứng dụng dừng = **time to safepoint** + thời gian làm việc. GC log chỉ báo phần thứ hai. Nếu một thread chạy vòng lặp dài mà JIT đã bỏ bớt điểm kiểm tra, mọi thread khác phải chờ nó: pause dài nhưng GC log trông bình thường. Đó là một lý do log `safepoint` cần bật cùng GC log.
+Sơ đồ cho thấy tổng thời gian ứng dụng bị dừng gồm hai phần:
+
+| Phần | Là gì | Log GC có thể hiện không |
+|---|---|---|
+| **Time to safepoint** (TTSP) | Chờ thread cuối cùng dừng lại | **Không** |
+| Thời gian làm việc | JVM thực hiện công việc, ví dụ dọn rác | Có |
+
+Giả sử một thread đang chạy một đoạn dài mà không đi qua điểm kiểm tra nào. Mọi thread khác phải đứng chờ nó: người dùng thấy dừng lâu, còn log GC trông hoàn toàn bình thường. Vì vậy nên bật log `safepoint` cùng log GC.
 
 ### 3.5 CPU throttling trong container
 
-Kubernetes thực thi `limits.cpu` bằng **CFS quota** của Linux: với `limits.cpu: 2`, tiến trình được dùng tối đa 200 ms CPU trong mỗi chu kỳ 100 ms (tổng trên mọi core). Nếu dùng hết quota sớm, ví dụ GC chạy 8 thread song song trong 25 ms, **mọi thread** của tiến trình bị kernel dừng tới hết chu kỳ. Từ bên trong JVM, không có gì báo hiệu điều này: không có GC pause, không có safepoint, request chỉ đơn giản là chậm.
+Kubernetes thực thi `limits.cpu` bằng cơ chế **CFS quota** của Linux. Ví dụ `limits.cpu: 2` nghĩa là trong mỗi chu kỳ 100 ms, tiến trình được dùng tối đa **200 ms thời gian CPU**, tính cộng trên mọi nhân.
+
+Chuyện gì xảy ra khi dùng hết sớm:
+
+1. Giả sử GC chạy 8 thread song song trong 25 ms. Tổng thời gian CPU là 8 × 25 = 200 ms.
+2. Hạn mức của chu kỳ đã hết, dù mới trôi qua 25 ms.
+3. Kernel dừng **mọi thread** của tiến trình cho tới hết chu kỳ, tức khoảng 75 ms nữa.
+
+Nhìn từ **bên trong** JVM thì khó thấy dấu hiệu gì rõ ràng: không phải một lần dừng GC, cũng không phải safepoint, request chỉ đơn giản là chậm đi. Dấu hiệu rõ nhất nằm ở metric của container.
 
 ### 3.6 Số liệu JVM đi từ đâu tới dashboard
 
-Metric JVM trên Grafana (`jvm.memory.used`, `jvm.gc.pause`, `jvm.threads.live`) không phải do JFR hay `jcmd` tạo ra, mà từ **MXBean**: các object quản lý JVM tự cung cấp qua `java.lang.management` (`MemoryMXBean`, `GarbageCollectorMXBean`, `ThreadMXBean`...). Micrometer đọc MXBean định kỳ (và nghe thông báo GC), Spring Boot Actuator xuất chúng ở `/actuator/prometheus`. Hệ quả:
+Các biểu đồ JVM trên Grafana (`jvm.memory.used`, `jvm.gc.pause`, `jvm.threads.live`) không lấy từ JFR hay `jcmd`. Đường đi của chúng là:
 
-- Metric là **giá trị gom theo chu kỳ** (thường 15–60 giây), đủ để thấy xu hướng nhưng không thấy từng request; khi metric chỉ ra "có vấn đề lúc 10:41", JFR và log mới cho biết "vì sao".
-- Actuator còn có hai endpoint chẩn đoán: `threaddump` (trả thread dump qua HTTP) và `heapdump` (tải về **toàn bộ heap**). Endpoint `heapdump` lộ ra ngoài là một lỗ hổng nghiêm trọng: ai gọi được nó sẽ có mọi token, mật khẩu, dữ liệu khách hàng đang nằm trong bộ nhớ (mục 3.2). Mục 4.5 cấu hình để chỉ mạng nội bộ dùng được.
+1. JVM cung cấp số liệu qua các **MXBean**, tức các object quản lý trong `java.lang.management` (`MemoryMXBean`, `GarbageCollectorMXBean`, `ThreadMXBean`...).
+2. **Micrometer** đọc các MXBean (và lắng nghe thông báo GC).
+3. **Spring Boot Actuator** xuất số liệu tại `/actuator/prometheus`, hệ thống giám sát lấy về định kỳ.
+
+**Hệ quả 1: metric chỉ cho thấy xu hướng.** Metric được lấy theo chu kỳ (thường 15–60 giây), nên không thấy được từng request. Metric báo "có vấn đề lúc 10:41"; JFR và log mới trả lời "vì sao".
+
+**Hệ quả 2: cẩn thận với endpoint chẩn đoán.** Actuator còn có `threaddump` (trả thread dump qua HTTP) và `heapdump` (tải về **toàn bộ heap**). Để lộ `heapdump` là một lỗ hổng nghiêm trọng, vì ai gọi được nó sẽ lấy được token, mật khẩu, dữ liệu khách hàng đang nằm trong bộ nhớ (mục 3.2). Mục 4.5 hướng dẫn cấu hình an toàn.
 
 ## 4. Sử dụng trong thực tế
 
@@ -194,18 +281,29 @@ Ba runbook dưới đây giải quyết ba sự cố của ShopNow. Mọi lệnh
 
 ### 4.1 Runbook CPU 100%
 
-**Bước 1: tìm thread nóng.** Trong pod, liệt kê thread theo CPU rồi đổi id sang hệ 16 để khớp với thread dump:
+#### Bước 1: tìm thread đang ngốn CPU
+
+Trong pod, liệt kê các thread theo mức dùng CPU, rồi tìm thread tương ứng trong thread dump:
 
 ```bash
 top -H -b -n 1 -p <pid> | head -20        # cột PID ở đây là id của thread
-printf '%x\n' 48213                        # ví dụ thread 48213 -> bc55
 jcmd <pid> Thread.print > dump1.txt
-grep -A 30 'nid=0xbc55' dump1.txt          # stack của thread nóng
+grep -A 30 'nid=48213 ' dump1.txt         # JDK 21: nid là số thập phân, giống top
+
+# JDK 17: thread dump in nid ở hệ 16, phải đổi trước khi tìm
+printf '%x\n' 48213                        # -> bc55
+grep -A 30 'nid=0xbc55 ' dump1.txt
 ```
 
-Lặp lại `Thread.print` hai lần nữa cách nhau 5 giây. Thread vẫn `RUNNABLE` ở cùng vùng code là nghi phạm chính. Nếu thread nóng có tên `GC Thread#`, `G1 Conc` hoặc `ZWorker`, vấn đề là **GC chạy liên tục** (thường do heap gần đầy), chuyển sang runbook memory.
+Trường `nid` trong thread dump là id của thread ở hệ điều hành. **Định dạng của nó khác nhau giữa các phiên bản:** JDK 17 in dạng hệ 16 (`nid=0xbc55`), còn JDK 21 in dạng thập phân (`nid=48213`). Nhiều tài liệu cũ chỉ nói cách đổi sang hệ 16; trên JDK 21 làm vậy sẽ không tìm thấy gì.
 
-**Bước 2: xác nhận bằng profiler.** Thread dump cho biết thread nào, profiler cho biết **phân bố thời gian** chính xác:
+Sau đó lấy thêm hai thread dump, cách nhau khoảng 5 giây. Thread nào vẫn `RUNNABLE` ở cùng một vùng code là nghi phạm chính.
+
+**Trường hợp đặc biệt:** nếu thread ngốn CPU có tên kiểu `GC Thread#`, `G1 Conc` hay `ZWorker`, thì vấn đề là **GC đang chạy liên tục**, thường vì heap gần đầy. Khi đó chuyển sang runbook rò rỉ bộ nhớ (mục 4.2).
+
+#### Bước 2: xác nhận bằng profiler
+
+Thread dump cho biết **thread nào**. Profiler cho biết **thời gian được dùng ra sao** trong cả một khoảng. Chọn một trong hai lệnh:
 
 ```bash
 asprof -d 30 -e cpu -f /tmp/cpu.html <pid>                       # async-profiler 3.x
@@ -213,28 +311,40 @@ asprof -d 30 -e cpu -f /tmp/cpu.html <pid>                       # async-profile
 jcmd <pid> JFR.start name=cpu settings=profile duration=60s filename=/tmp/cpu.jfr
 ```
 
-Mở `cpu.html` (flame graph): tìm "đỉnh" rộng nhất. Với ShopNow, 92% thời gian nằm trong `java.util.regex.Pattern$Loop.match` gọi từ `AddressValidator.isValid`.
+Mở file `cpu.html`, đó là một **flame graph**: chiều ngang của mỗi ô thể hiện tỉ lệ thời gian, ô nằm trên là method được gọi bởi ô nằm dưới. Hãy tìm những ô **rộng** ở phía trên. Ở ShopNow, 92% thời gian nằm trong `java.util.regex.Pattern$Loop.match`, được gọi từ `AddressValidator.isValid`.
 
-**Bước 3: tìm nguyên nhân.** Biểu thức kiểm tra địa chỉ có dạng `^(\w+\s?)*,\s*(\w+\s?)*$`. Với một chuỗi địa chỉ dài không khớp, các nhóm lặp lồng nhau khiến regex thử số cách tách tăng theo cấp số nhân (**catastrophic backtracking**). Một request chiếm một core trong nhiều phút; vài request như vậy làm pod đầy CPU.
+#### Bước 3: tìm nguyên nhân
 
-Nguyên nhân CPU 100% hay gặp:
+Biểu thức chính quy kiểm tra địa chỉ có dạng `^(\w+\s?)*,\s*(\w+\s?)*$`. Chuyện xảy ra với một chuỗi địa chỉ dài mà **không khớp**:
 
-| Dấu hiệu trong flame graph / dump | Nguyên nhân |
+1. Các nhóm lặp lồng nhau cho phép chia cùng một chuỗi theo rất nhiều cách.
+2. Trước khi kết luận "không khớp", bộ xử lý regex phải thử hết các cách đó.
+3. Số cách tăng theo cấp số nhân theo độ dài chuỗi.
+
+Hiện tượng này gọi là **catastrophic backtracking**. Một request như vậy có thể chiếm trọn một nhân CPU trong thời gian rất dài, và chỉ vài request là pod đầy CPU.
+
+#### Các nguyên nhân CPU 100% hay gặp
+
+| Dấu hiệu trong flame graph hoặc thread dump | Nguyên nhân |
 |---|---|
-| `Pattern$Loop`, `Pattern$Curly` | Regex backtracking |
-| `HashMap.getNode` trên Java 7 hoặc vòng lặp tự viết | Vòng lặp vô hạn |
-| Thread GC chiếm CPU | Heap gần đầy, GC liên tục |
-| Jackson/serializer trên object rất lớn | Serialize dữ liệu khổng lồ |
-| `Logger`, `String.format` | Log quá nhiều ở hot path |
-| `Unsafe.park` quay vòng, CAS thất bại liên tục | Tranh chấp spin |
+| `Pattern$Loop`, `Pattern$Curly` | Regex bị backtracking |
+| `HashMap.get`, `HashMap.getEntry` chạy mãi (Java 7), hoặc một vòng lặp tự viết | Vòng lặp vô hạn |
+| Thread GC chiếm CPU | Heap gần đầy, GC chạy liên tục |
+| Jackson hoặc bộ serialize khác trên object rất lớn | Serialize lượng dữ liệu khổng lồ |
+| `Logger`, `String.format` | Ghi log quá nhiều ở đoạn code chạy liên tục |
+| Vòng lặp thử CAS thất bại liên tục | Nhiều thread tranh nhau theo kiểu quay vòng chờ |
 
-Cách sửa của ShopNow: viết lại regex không có nhóm lặp lồng nhau, giới hạn độ dài input trước khi kiểm tra, và thêm test với chuỗi dài.
+**Cách sửa ở ShopNow:** viết lại regex để không còn nhóm lặp lồng nhau, giới hạn độ dài dữ liệu đầu vào trước khi kiểm tra, và thêm test với chuỗi dài.
 
 ### 4.2 Runbook memory leak
 
-**Bước 1: xác nhận là leak, không phải heap nhỏ.** Dấu hiệu leak là **live set tăng dần** (heap sau mỗi lần GC Old ngày càng cao), không phải heap dùng nhiều. Kiểm tra metric `jvm.gc.live.data.size` qua nhiều ngày, hoặc dòng "heap sau GC" trong GC log.
+#### Bước 1: xác nhận đúng là rò rỉ, không phải heap quá nhỏ
 
-**Bước 2: so sánh histogram.** Cách rẻ và nhanh: chụp histogram số object theo class hai lần cách nhau vài giờ rồi so.
+Heap dùng nhiều chưa phải là rò rỉ. Dấu hiệu của rò rỉ là **live set tăng dần**, tức lượng heap còn lại sau mỗi lần dọn Old ngày một cao. Xem metric `jvm.gc.live.data.size` trong nhiều ngày, hoặc mức heap sau GC trong log GC.
+
+#### Bước 2: so sánh histogram
+
+Đây là cách nhanh và rẻ hơn heap dump. **Histogram** liệt kê mỗi class có bao nhiêu object. Chụp hai lần, cách nhau vài giờ, rồi so sánh:
 
 ```bash
 jcmd <pid> GC.class_histogram > histo-0900.txt
@@ -242,9 +352,11 @@ jcmd <pid> GC.class_histogram > histo-0900.txt
 jcmd <pid> GC.class_histogram > histo-1200.txt
 ```
 
-Lệnh này kích hoạt Full GC (để chỉ đếm object sống), nên chạy trên instance đã rút khỏi load balancer nếu heap lớn. Class nào tăng đều đặn là manh mối. Với ShopNow, số `OrderDraft` tăng từ 120.000 lên 410.000.
+Lệnh này buộc JVM chạy Full GC (để chỉ đếm object còn sống). Nếu heap lớn, hãy chạy trên một instance đã được rút khỏi load balancer. Class nào có số object tăng đều là manh mối. Ở ShopNow, số object `OrderDraft` tăng từ 120.000 lên 410.000.
 
-**Bước 3: heap dump và tìm GC root.** Lấy heap dump trên instance đã rút khỏi traffic:
+#### Bước 3: lấy heap dump và tìm GC root
+
+Histogram cho biết **cái gì** đang tăng. Heap dump cho biết **ai đang giữ** nó. Lấy dump trên instance đã ngừng nhận request:
 
 ```bash
 jcmd <pid> GC.heap_dump /dumps/order-$(date +%s).hprof
@@ -256,7 +368,13 @@ Trong Eclipse MAT:
 2. **Dominator tree**: sắp theo retained size, mở object lớn nhất.
 3. **Path to GC Roots** (loại trừ weak/soft reference): xem chuỗi tham chiếu từ GC root tới các `OrderDraft`.
 
-Chuỗi tìm được: `static` field `DraftAutosaveScheduler.pending` → `ConcurrentHashMap` → `OrderDraft`. Map lưu bản nháp đơn hàng để tự động lưu mỗi phút, nhưng chỉ xoá khi người dùng đặt hàng thành công. Người dùng bỏ giỏ hàng thì bản nháp ở lại mãi mãi.
+Chuỗi tham chiếu tìm được là:
+
+1. field `static` tên `DraftAutosaveScheduler.pending`;
+2. trỏ tới một `ConcurrentHashMap`;
+3. map này giữ các `OrderDraft`.
+
+**Nguyên nhân:** map lưu các bản nháp đơn hàng để tự động lưu mỗi phút, nhưng chỉ xoá bản nháp khi người dùng **đặt hàng thành công**. Người nào bỏ giỏ hàng giữa chừng thì bản nháp nằm lại mãi.
 
 Các nguồn leak phổ biến trong service Java:
 
@@ -270,33 +388,48 @@ Cách sửa của ShopNow: thay map bằng Caffeine cache với `expireAfterWrit
 
 ### 4.3 Runbook p99 tăng đột biến theo chu kỳ
 
-Gai latency có chu kỳ đều là manh mối mạnh: **thứ gì đó chạy định kỳ**. Danh sách nghi phạm theo thứ tự kiểm tra:
+Gai độ trễ xuất hiện **đều đặn** là một manh mối mạnh: có thứ gì đó **chạy theo định kỳ**. Kiểm tra các nghi phạm theo thứ tự sau.
 
-**Bước 1: GC và safepoint.** Bật log safepoint cùng GC log:
+#### Bước 1: GC và safepoint
+
+Bật log safepoint cùng với log GC:
 
 ```bash
 -Xlog:gc*,safepoint:file=/logs/gc.log:time,uptime,level,tags:filecount=5,filesize=20m
 ```
 
-Đặt thời điểm của gai latency (từ metric hoặc trace) cạnh log. Một dòng safepoint dạng:
+Lấy thời điểm xảy ra gai (từ metric hoặc trace) rồi đối chiếu với log. Giả sử gặp một dòng safepoint như sau (đã ngắt dòng cho dễ đọc):
 
 ```text
 [3605.112s][info][safepoint] Safepoint "G1CollectForAllocation", Time since last: 59871234567 ns,
   Reaching safepoint: 412345678 ns, At safepoint: 14123456 ns, Total: 426469134 ns
 ```
 
-cho thấy GC chỉ làm việc 14 ms (`At safepoint`) nhưng phải **chờ 412 ms** để mọi thread tới safepoint (`Reaching safepoint`). Nghĩa là có thread chạy đoạn code dài không có điểm kiểm tra. JFR (sự kiện `jdk.SafepointBegin` và method sampling) giúp tìm thread đó.
+| Phần trong log | Giá trị (đơn vị nano giây) | Nghĩa là |
+|---|---|---|
+| `At safepoint` | khoảng 14 ms | GC thật sự chỉ làm việc 14 ms |
+| `Reaching safepoint` | khoảng 412 ms | **Phải chờ 412 ms** cho mọi thread dừng lại |
 
-**Bước 2: CPU throttling.** Với ShopNow, safepoint và GC đều ngắn. Metric container mới là manh mối:
+Một dòng như vậy nghĩa là có thread chạy một đoạn dài không qua điểm kiểm tra nào. JFR (sự kiện `jdk.SafepointBegin` cùng với mẫu stack) giúp tìm ra thread đó.
+
+#### Bước 2: CPU bị bóp
+
+Ở ShopNow, cả safepoint lẫn GC đều ngắn, nên không phải bước 1. Manh mối nằm ở metric của container:
 
 ```text
 rate(container_cpu_cfs_throttled_periods_total[1m])
   / rate(container_cpu_cfs_periods_total[1m])
 ```
 
-Tỉ lệ chu kỳ bị throttle tăng vọt đúng mỗi 60 giây. Trùng với lúc một job `@Scheduled(fixedRate = 60_000)` tính lại bảng xếp hạng sản phẩm, dùng `parallelStream()` trên 8 thread của common pool (JVM thấy 8 CPU vì `-XX:ActiveProcessorCount=8` bị đặt nhầm), trong khi `limits.cpu` chỉ là 2. Job dùng hết quota trong vài chục ms đầu của mỗi chu kỳ 100 ms, và kernel dừng **mọi** thread, kể cả thread xử lý đặt hàng.
+Công thức này cho **tỉ lệ số chu kỳ bị bóp CPU**. Ở ShopNow, tỉ lệ này tăng vọt đúng mỗi 60 giây. Ghép các mảnh lại:
 
-**Bước 3: các nghi phạm định kỳ khác.**
+1. Một job `@Scheduled(fixedRate = 60_000)` tính lại bảng xếp hạng sản phẩm mỗi 60 giây, dùng `parallelStream()`.
+2. Cờ `-XX:ActiveProcessorCount=8` bị đặt nhầm, nên JVM tưởng mình có 8 CPU, và job chạy trên 8 thread cùng lúc (common pool cộng thread gọi).
+3. Trong khi đó `limits.cpu` thật chỉ là 2.
+4. Job dùng hết hạn mức CPU ngay trong vài chục ms đầu của mỗi chu kỳ 100 ms.
+5. Kernel dừng **mọi thread**, kể cả những thread đang xử lý đặt hàng.
+
+#### Bước 3: các nghi phạm định kỳ khác
 
 | Nghi phạm | Cách kiểm tra |
 |---|---|
@@ -306,11 +439,15 @@ Tỉ lệ chu kỳ bị throttle tăng vọt đúng mỗi 60 giây. Trùng với
 | Log rotation, ghi disk đồng bộ | I/O wait của node |
 | Health check nặng | Log truy cập endpoint health |
 
-Cách sửa của ShopNow: bỏ `ActiveProcessorCount` đặt nhầm, chạy job xếp hạng trên executor riêng 1 thread, và tách job sang một deployment riêng có tài nguyên riêng.
+**Cách sửa ở ShopNow:**
+
+1. Bỏ cờ `ActiveProcessorCount` đặt nhầm.
+2. Cho job xếp hạng chạy trên một executor riêng chỉ có 1 thread.
+3. Về lâu dài, tách job sang một deployment riêng có tài nguyên riêng.
 
 ### 4.4 Bật JFR liên tục và lấy bản ghi khi có sự cố
 
-Ba runbook ở trên đều chạy **sau khi** sự cố đã được phát hiện. Với sự cố ngắn (gai 2 phút lúc 3 giờ sáng), lúc kỹ sư vào xem thì mọi thứ đã bình thường. JFR chạy liên tục giữ sẵn dữ liệu của vài giờ gần nhất:
+Cả ba runbook trên đều bắt đầu **sau khi** đã phát hiện sự cố. Nhưng với một sự cố ngắn, như gai kéo dài 2 phút lúc 3 giờ sáng, tới lúc kỹ sư vào xem thì mọi thứ đã bình thường trở lại. Giải pháp là để JFR **chạy liên tục**, luôn giữ sẵn dữ liệu của vài giờ gần nhất:
 
 ```bash
 java -XX:StartFlightRecording=name=continuous,settings=default,disk=true,maxage=6h,maxsize=1g,dumponexit=true,filename=/recordings/ \
@@ -325,16 +462,19 @@ jfr summary /recordings/incident-0312.jfr                     # số lượng t�
 jfr print --events jdk.GarbageCollection,jdk.SafepointBegin /recordings/incident-0312.jfr | less
 ```
 
-Các điểm quyết định:
+Bốn điểm quyết định:
 
-1. **`maxage=6h, maxsize=1g`**: đủ dài để bao trùm khoảng từ lúc sự cố tới lúc có người xử lý, đủ nhỏ để không đầy disk; thư mục `/recordings` nên là volume còn lại sau khi container khởi động lại.
-2. **`dumponexit=true`** ghi bản ghi ra file khi JVM tắt bình thường; khi JVM bị giết cứng (OOMKilled) thì không kịp, nên dữ liệu trong repository trên disk là thứ duy nhất còn lại.
-3. **Phân tích bằng JDK Mission Control** (JMC): mở file `.jfr`, các trang "Automated Analysis", "Method Profiling", "Memory", "Lock Instances" trả lời phần lớn câu hỏi của ba runbook mà không cần chạm vào service lần nữa.
-4. **Dữ liệu trong bản ghi**: JFR mặc định không ghi nội dung object, nhưng ghi tên class, method, đường dẫn file, có thể cả tham số dòng lệnh và biến môi trường (sự kiện `jdk.InitialEnvironmentVariable`). Kiểm tra trước khi gửi file ra ngoài đội, hoặc tắt các sự kiện đó trong file cấu hình riêng.
+**1. `maxage=6h, maxsize=1g`.** Đủ dài để bao được khoảng từ lúc sự cố xảy ra tới lúc có người xử lý, mà vẫn đủ nhỏ để không đầy đĩa. Thư mục `/recordings` nên là một volume vẫn còn sau khi container khởi động lại.
+
+**2. `dumponexit=true`** ghi bản ghi ra file khi JVM tắt bình thường. Khi bị giết đột ngột (như OOMKilled), JVM không kịp ghi. Lúc đó thứ có thể còn lại là các chunk tạm trên đĩa, nếu thư mục chứa chúng nằm trên volume còn giữ lại.
+
+**3. Phân tích bằng JDK Mission Control** (JMC). Mở file `.jfr`, các trang "Automated Analysis", "Method Profiling", "Memory", "Lock Instances" trả lời được phần lớn câu hỏi trong ba runbook, mà không cần đụng vào service nữa.
+
+**4. Cẩn thận với dữ liệu trong bản ghi.** JFR ghi tên class, method, đường dẫn file, và có thể cả tham số dòng lệnh cùng **biến môi trường** (sự kiện `jdk.InitialEnvironmentVariable`), trong đó có thể có mật khẩu hay khoá bí mật. Hãy kiểm tra trước khi gửi file ra ngoài đội, hoặc tắt các sự kiện này trong một file cấu hình riêng.
 
 ### 4.5 Bảo vệ các endpoint chẩn đoán của Actuator
 
-Cấu hình dưới đây tách endpoint quản trị sang cổng riêng, chỉ mở những gì cần cho giám sát, và giữ `heapdump`, `threaddump` cho mạng nội bộ:
+Như đã nói ở mục 3.6, endpoint chẩn đoán để lộ ra ngoài là rất nguy hiểm. Cấu hình dưới đây đưa các endpoint quản trị sang một cổng riêng, chỉ mở những gì giám sát cần, và **không mở** `heapdump`:
 
 ```yaml
 management:
@@ -350,12 +490,15 @@ management:
         enabled: true                  # /actuator/health/liveness, /readiness cho Kubernetes
 ```
 
-Các điểm quyết định:
+Bốn điểm quyết định:
 
-1. **Cổng 8081 riêng** cho phép NetworkPolicy của Kubernetes chỉ cho Prometheus và mạng quản trị gọi tới, trong khi cổng 8080 phục vụ người dùng.
-2. **`heapdump` không được mở qua HTTP.** Khi cần heap dump, dùng `jcmd` trong pod (mục 4.2), nơi đã có kiểm soát quyền truy cập của cụm. Nếu bắt buộc mở, đặt sau Spring Security với vai trò quản trị và ghi log mỗi lần gọi.
-3. **`threaddump`** ít nhạy cảm hơn nhưng vẫn lộ cấu trúc nội bộ và đôi khi giá trị tham số trong tên thread; chỉ mở ở cổng quản trị.
-4. Kiểm chứng bằng test: gọi `GET /actuator/heapdump` ở cổng ứng dụng và cổng quản trị đều phải trả 404; một bài kiểm tra bảo mật tự động (quét endpoint) trong pipeline bắt lỗi khi ai đó lỡ thêm `include: "*"`.
+**1. Dùng cổng 8081 riêng.** Cổng 8080 phục vụ người dùng; còn cổng 8081 được giới hạn bằng NetworkPolicy của Kubernetes, chỉ cho Prometheus và mạng quản trị gọi tới. Đổi cổng **chưa đủ** bảo vệ, phải có phần giới hạn mạng này.
+
+**2. Không mở `heapdump` qua HTTP.** Khi cần heap dump, dùng `jcmd` ngay trong pod (mục 4.2), nơi đã có phân quyền của cụm. Nếu bắt buộc phải mở, đặt nó sau Spring Security với vai trò quản trị, và ghi log mỗi lần có người gọi.
+
+**3. `threaddump`** ít nhạy cảm hơn, nhưng vẫn lộ cấu trúc bên trong ứng dụng, và đôi khi lộ cả thông tin nằm trong tên thread. Chỉ mở ở cổng quản trị.
+
+**4. Kiểm chứng bằng test:** gọi `GET /actuator/heapdump` ở cả cổng ứng dụng lẫn cổng quản trị đều phải nhận 404. Thêm một bước quét endpoint tự động trong pipeline để phát hiện nếu ai đó lỡ cấu hình `include: "*"`.
 
 ### 4.6 Bộ công cụ tối thiểu cho mỗi service
 
@@ -382,13 +525,15 @@ Các sai lầm dưới đây làm cuộc điều tra kéo dài hoặc gây thêm
 
 - **Triệu chứng:** sự cố lặp lại, không ai biết nguyên nhân.
 - **Nguyên nhân:** áp lực khôi phục dịch vụ.
-- **Cách sửa:** quy định trong runbook: trước khi restart, lấy **ba thread dump** (vài giây) và histogram; nếu nghi leak và có thể, rút pod khỏi load balancer (bỏ label của Service) để giữ nó lại điều tra trong khi pod khác phục vụ.
+- **Cách phát hiện:** biên bản sau sự cố không có dữ liệu nào ngoài biểu đồ.
+- **Cách sửa:** ghi vào runbook rằng trước khi khởi động lại phải lấy **ba thread dump** (chỉ mất vài giây) và một histogram. Nếu nghi rò rỉ và điều kiện cho phép, hãy rút pod khỏi load balancer (bỏ label mà Service dùng để chọn pod) để giữ nó lại điều tra, trong khi các pod khác phục vụ.
 
 ### 5.2 Heap dump trên instance đang phục vụ traffic
 
 - **Triệu chứng:** lấy heap dump làm service dừng vài chục giây, health check thất bại, pod bị giết giữa chừng, disk đầy.
 - **Nguyên nhân:** heap dump dừng ứng dụng và ghi file cỡ heap.
-- **Cách sửa:** rút instance khỏi traffic trước; kiểm tra dung lượng disk; tạm nới `livenessProbe` hoặc lấy dump khi pod đã được tách riêng.
+- **Cách phát hiện:** thời điểm pod bị khởi động lại trùng với lúc lấy dump.
+- **Cách sửa:** rút instance khỏi luồng request trước; kiểm tra còn đủ dung lượng đĩa; và chú ý `livenessProbe`, vì nó có thể khiến pod bị khởi động lại ngay giữa lúc đang ghi dump, kể cả khi pod không còn nhận request.
 
 :::pitfall Heap dump là dữ liệu nhạy cảm
 Heap dump chứa dữ liệu khách hàng, token và mật khẩu đang nằm trong bộ nhớ. Không tải về máy cá nhân, không đính kèm vào ticket công khai. Lưu ở nơi có kiểm soát truy cập và xoá sau khi điều tra xong.
@@ -398,19 +543,22 @@ Heap dump chứa dữ liệu khách hàng, token và mật khẩu đang nằm tr
 
 - **Triệu chứng:** "sửa" một đoạn code vô tội vì nó xuất hiện trong dump.
 - **Nguyên nhân:** một dump chỉ là khoảnh khắc; thread có thể tình cờ đi qua đó.
-- **Cách sửa:** lấy nhiều dump cách nhau, hoặc dùng profiler để có phân bố thời gian.
+- **Cách phát hiện:** kết luận chỉ dựa trên một file dump.
+- **Cách sửa:** lấy nhiều dump cách nhau vài giây, hoặc dùng profiler để biết thời gian phân bố ra sao.
 
 ### 5.4 Image không có công cụ
 
 - **Triệu chứng:** `jcmd: command not found` trong pod; hoặc attach thất bại.
 - **Nguyên nhân:** image chỉ có JRE hoặc distroless; attach API cần cùng user và cùng thư mục tạm với tiến trình Java.
-- **Cách sửa:** chuẩn bị trước: image có `jcmd`, hoặc dùng `kubectl debug` gắn container tạm có JDK chia sẻ process namespace; công cụ nhỏ như `jattach` gửi lệnh tương đương `jcmd` mà không cần JDK. Luôn bật sẵn các cờ ở mục 7.1 để có dữ liệu cả khi không vào được pod.
+- **Cách phát hiện:** diễn tập runbook trên staging **trước khi** có sự cố thật.
+- **Cách sửa:** chuẩn bị sẵn một trong các phương án: image có `jcmd`; hoặc `kubectl debug` để gắn một container tạm có JDK, chia sẻ process namespace với ứng dụng; hoặc công cụ nhỏ như `jattach`, gửi được các lệnh kiểu `jcmd` mà không cần JDK. Ngoài ra, luôn bật sẵn các cờ ở mục 7.1 để vẫn có dữ liệu khi không vào được pod.
 
 ### 5.5 Tin vào profiler có safepoint bias
 
 - **Triệu chứng:** profiler chỉ ra một hàm, tối ưu xong CPU không giảm.
 - **Nguyên nhân:** profiler cũ dựa trên safepoint không thấy vòng lặp nóng giữa các safepoint.
-- **Cách sửa:** dùng async-profiler hoặc JFR; đối chiếu với thread dump.
+- **Cách phát hiện:** kiểm tra công cụ đang dùng lấy mẫu bằng cách nào; kết quả của nó không khớp với những gì thread dump cho thấy.
+- **Cách sửa:** dùng async-profiler hoặc JFR, và đối chiếu với thread dump.
 
 ## 6. Trade-off, so sánh và khi nào không dùng
 
@@ -428,7 +576,14 @@ Bảng chọn công cụ theo câu hỏi và mức an toàn trên production:
 | NMT | Bộ nhớ ngoài heap | Vài % | Bật từ lúc khởi động |
 | Debugger từ xa | Trạng thái chi tiết | Dừng thread | Không bao giờ trên production |
 
-**APM/trace hay công cụ JVM:** APM (OpenTelemetry, Datadog) trả lời "request chậm ở service nào, span nào"; công cụ JVM trả lời "bên trong JVM chuyện gì xảy ra". Bắt đầu với trace để khoanh vùng service, chuyển sang công cụ JVM khi thời gian nằm **bên trong** service mà không thuộc span gọi ra ngoài.
+**Dùng APM (trace) hay công cụ JVM?** Hai loại trả lời hai câu hỏi khác nhau:
+
+| Loại | Trả lời |
+|---|---|
+| APM, trace phân tán (OpenTelemetry, Datadog) | Request chậm ở **service nào**, bước nào (span nào)? |
+| Công cụ JVM | **Bên trong** JVM đang xảy ra chuyện gì? |
+
+Trình tự hợp lý: dùng trace để khoanh vùng service trước. Khi thấy thời gian nằm **bên trong** service, không thuộc lời gọi nào ra ngoài, mới chuyển sang công cụ JVM.
 
 ## 7. Vận hành production
 
@@ -453,7 +608,9 @@ volumeMounts:
     mountPath: /diag
 ```
 
-JFR ghi liên tục và chỉ giữ 6 giờ gần nhất; khi sự cố xảy ra, chạy `jcmd <pid> JFR.dump filename=/diag/incident.jfr` để lưu lại khoảng thời gian đó. Thư mục `/diag` phải là volume tồn tại qua lần restart, nếu không heap dump khi OOM sẽ mất cùng pod.
+Cách dùng khi có sự cố: JFR đang ghi liên tục và giữ khoảng 6 giờ gần nhất (trong giới hạn dung lượng). Chạy `jcmd <pid> JFR.dump filename=/diag/incident.jfr` để lưu khoảng đó thành file.
+
+Có một điều kiện không được quên: `/diag` phải là volume **còn lại sau khi pod khởi động lại**, nếu không heap dump ghi lúc hết bộ nhớ sẽ mất theo pod.
 
 ### 7.2 Metric và cảnh báo
 
@@ -483,7 +640,11 @@ Timeline dưới đây là một case study minh hoạ, ghép từ runbook ở m
  T+3d    Fix lâu dài: tách job xếp hạng sang deployment riêng
 ```
 
-Ba bài học: (1) loại trừ GC bằng số liệu thay vì giả định; (2) JVM không thấy throttling, phải nhìn từ phía container; (3) bản ghi JFR liên tục cho phép nhìn lại đúng khoảnh khắc sự cố mà không cần tái hiện.
+Ba bài học:
+
+1. Loại trừ GC bằng **số liệu**, không bằng giả định.
+2. Việc bị bóp CPU khó thấy từ trong JVM; phải nhìn từ phía container.
+3. Bản ghi JFR liên tục cho phép xem lại đúng thời điểm sự cố mà không cần tái hiện.
 
 Post-mortem nên ghi rõ: dữ liệu nào đã giúp tìm nguyên nhân, dữ liệu nào lẽ ra cần mà không có, và runbook cần bổ sung gì.
 
@@ -492,11 +653,27 @@ Post-mortem nên ghi rõ: dữ liệu nào đã giúp tìm nguyên nhân, dữ l
 Ở cấp Senior+, người phỏng vấn đưa ra một sự cố và nghe **quy trình** của bạn: thu gì, theo thứ tự nào, loại trừ ra sao.
 
 :::interview "Service Java bị CPU 100% trên production. Bạn làm gì?"
-Trả lời theo bước: (1) giảm ảnh hưởng (scale thêm, rút pod khỏi traffic) nhưng **không restart ngay**; (2) `top -H` tìm thread nóng, đổi id sang hex, đối chiếu `nid` trong 2–3 thread dump; (3) nếu là thread GC thì chuyển sang hướng bộ nhớ; (4) async-profiler hoặc JFR 30–60 giây để có flame graph; (5) sửa nguyên nhân (regex, vòng lặp, serialize lớn), thêm test và metric. Bị trừ điểm: chỉ nói "xem log" hoặc "tăng CPU".
+**Trả lời theo các bước:**
+
+1. Giảm ảnh hưởng (thêm instance, rút pod lỗi khỏi luồng request) nhưng **chưa khởi động lại ngay**.
+2. Dùng `top -H` tìm thread ngốn CPU, rồi tìm theo `nid` trong 2–3 thread dump (JDK 17 in `nid` ở hệ 16, JDK 21 in số thập phân).
+3. Nếu đó là thread GC thì điều tra theo hướng bộ nhớ.
+4. Chạy async-profiler hoặc JFR 30–60 giây để có flame graph.
+5. Sửa nguyên nhân (regex, vòng lặp, serialize dữ liệu lớn), thêm test và metric.
+
+**Câu trả lời bị trừ điểm:** chỉ nói "xem log" hoặc "tăng CPU".
 :::
 
 :::interview "p99 tăng theo chu kỳ nhưng GC pause ngắn. Bạn nghi gì?"
-Liệt kê và cách loại trừ từng nghi phạm: time-to-safepoint (log safepoint, `Reaching safepoint`), CPU throttling của container (metric CFS), job định kỳ, cache hết hạn đồng loạt, connection pool thay connection. Nhấn mạnh việc đặt các nguồn dữ liệu cạnh nhau theo thời gian. Điểm cộng: giải thích vì sao JVM không thấy throttling.
+**Nêu từng nghi phạm kèm cách loại trừ:**
+
+- Time to safepoint: xem `Reaching safepoint` trong log safepoint.
+- Container bị bóp CPU: xem metric CFS.
+- Job chạy định kỳ, cache hết hạn cùng lúc, connection pool thay kết nối.
+
+**Điều cần nhấn mạnh:** đặt các nguồn dữ liệu lên cùng một trục thời gian để đối chiếu.
+
+**Điểm cộng:** giải thích vì sao việc bị bóp CPU khó thấy từ bên trong JVM.
 :::
 
 Câu nối tiếp hay gặp: "Retained size khác shallow size thế nào?", "Vì sao không nên dùng `jmap -histo:live` lúc cao điểm?", "Làm sao điều tra khi pod đã chết?".
@@ -504,7 +681,7 @@ Câu nối tiếp hay gặp: "Retained size khác shallow size thế nào?", "V�
 ## Key takeaways
 
 - Thu bằng chứng trước khi restart: ít nhất 2–3 thread dump; rút instance khỏi traffic nếu cần điều tra sâu.
-- CPU 100%: `top -H` → hex → `nid` trong thread dump, rồi xác nhận bằng async-profiler hoặc JFR.
+- CPU 100%: `top -H` rồi tìm `nid` trong thread dump (JDK 17 dạng hex, JDK 21 thập phân), xác nhận bằng profiler.
 - Leak là live set tăng dần; so histogram, rồi heap dump và path to GC roots trong MAT.
 - GC log không thấy time-to-safepoint và CPU throttling; bật log safepoint và theo dõi metric CFS.
 - Bật sẵn GC log, JFR liên tục và heap dump khi OOM vào volume tồn tại sau khi pod chết.
