@@ -1,6 +1,6 @@
 topic: solid-clean
 quizzes:
-  # ============================================================ CƠ BẢN (14)
+  # ============================================================ CƠ BẢN (80)
   - id: qz-solid-clean-01
     type: single
     subtopic: "SOLID"
@@ -9,10 +9,10 @@ quizzes:
     question: |
       Single Responsibility Principle (SRP) phát biểu điều gì?
     options:
-      - "Một method không được vượt quá 5 dòng"
-      - "Một lớp chỉ được có đúng một phương thức"
+      - "Một method không được dài quá 5 dòng, nếu dài hơn thì phải tách ra"
+      - "Một lớp chỉ được có đúng một phương thức `public`"
       - "Một file chỉ được chứa một lớp"
-      - "Một lớp chỉ nên có một lý do để thay đổi, tức là phục vụ một nhóm người dùng hoặc một mối quan tâm"
+      - "Một lớp chỉ nên có một lý do để thay đổi"
     answer: [D]
     explanation: |
       SRP không có nghĩa là "một lớp một method", mà là **một lý do để thay đổi**: nếu thay đổi quy tắc tính thuế và thay đổi định dạng hoá đơn đều buộc phải sửa cùng một lớp thì lớp đó có hai trách nhiệm. Tách chúng ra để thay đổi này không làm hỏng chỗ kia và dễ kiểm thử riêng.
@@ -26,10 +26,10 @@ quizzes:
     question: |
       Open/Closed Principle (OCP) nói gì?
     options:
-      - "Thực thể phần mềm nên mở cho việc mở rộng nhưng đóng đối với việc sửa đổi: thêm hành vi mới bằng code mới thay vì sửa code đã chạy ổn"
+      - "Mở cho việc mở rộng, đóng với việc sửa đổi"
       - "Mọi lớp phải là `final`"
-      - "Mọi lớp phải có thể sửa tuỳ ý bất cứ lúc nào"
-      - "Code không bao giờ được thay đổi sau khi phát hành"
+      - "Mọi lớp nên cho sửa tuỳ ý bất cứ lúc nào"
+      - "Code đã phát hành thì không bao giờ được thay đổi, kể cả để sửa lỗi"
     answer: [A]
     explanation: |
       OCP khuyến khích thiết kế điểm mở rộng (interface, đa hình) để thêm hành vi (loại giảm giá, kênh thông báo mới) bằng lớp mới, không phải sửa chuỗi `if-else` trong code cũ đã được kiểm thử. Không có nghĩa là cấm mọi sửa đổi; sửa lỗi hay refactor vẫn bình thường.
@@ -54,10 +54,10 @@ quizzes:
             }
         }
     options:
-      - "Lớp chỉ chứa `validate`"
-      - "`OrderService`: kiểm tra nghiệp vụ, lưu DB, gửi email và sinh PDF, mỗi việc thay đổi vì lý do khác nhau"
-      - "Lớp chỉ chứa `saveToDatabase`"
-      - "Lớp `Order` chỉ chứa dữ liệu đơn hàng"
+      - "`OrderValidator` có nhiều method `validate` cho đơn hàng"
+      - "`OrderService` kiểm tra nghiệp vụ, lưu DB, gửi email và sinh PDF"
+      - "`OrderRepository` có nhiều method lưu và tìm đơn hàng"
+      - "Lớp `Order` chỉ chứa dữ liệu của đơn hàng cùng getter của chúng"
     answer: [B]
     explanation: |
       Lớp này có ít nhất bốn lý do thay đổi (luật đơn hàng, schema/DB, mẫu email, định dạng PDF). Nên tách thành các thành phần riêng (`OrderValidator`, `OrderRepository`, `NotificationSender`, `InvoiceGenerator`) và để `OrderService` chỉ điều phối use case.
@@ -88,9 +88,9 @@ quizzes:
     question: |
       "High cohesion" (độ gắn kết cao) của một module nghĩa là gì?
     options:
-      - "Module chứa nhiều chức năng không liên quan để tiện dùng"
-      - "Module phụ thuộc vào thật nhiều module khác"
-      - "Các thành phần trong module liên quan chặt chẽ và cùng phục vụ một mục đích rõ ràng"
+      - "Module gom nhiều chức năng không liên quan vào một chỗ để nơi khác dùng cho tiện"
+      - "Module phụ thuộc vào thật nhiều module khác nên tận dụng lại được nhiều code"
+      - "Các thành phần liên quan chặt chẽ, cùng phục vụ một mục đích"
       - "Module không có test"
     answer: [C]
     explanation: |
@@ -105,9 +105,9 @@ quizzes:
     question: |
       Vì sao nên hướng tới "low coupling" (ghép nối lỏng) giữa các module?
     options:
-      - "Thay đổi trong một module ít lan sang module khác, nên dễ sửa, dễ test và dễ thay thế"
-      - "Để mọi module có thể truy cập trực tiếp vào dữ liệu của nhau"
-      - "Để giảm số lượng file"
+      - "Thay đổi ít lan sang module khác"
+      - "Để mọi module truy cập thẳng được dữ liệu của nhau"
+      - "Để giảm tổng số file và số lớp trong dự án"
       - "Để tăng tốc độ biên dịch bằng mọi giá"
     answer: [A]
     explanation: |
@@ -126,10 +126,10 @@ quizzes:
       text: |
         String city = order.getCustomer().getAddress().getCity();
     options:
-      - "Nên đổi tất cả sang `static`"
-      - "Dòng code này hoàn toàn tốt, không cần sửa"
-      - "Nên khai báo mọi trường là `public` để gọi ngắn hơn"
-      - "Chuỗi gọi xuyên qua nhiều đối tượng làm lộ cấu trúc nội bộ; nên cho `Order` cung cấp phương thức như `shippingCity()` che chuỗi này"
+      - "Có vi phạm; nên đổi mọi method trong chuỗi sang `static`"
+      - "Không vi phạm, vì mọi method trong chuỗi đều là getter `public`"
+      - "Nên khai báo mọi trường `public` để gọi ngắn hơn"
+      - "Có vi phạm; cho `Order` một method như `shippingCity()`"
     answer: [D]
     explanation: |
       Law of Demeter ("chỉ nói chuyện với bạn bè trực tiếp") hạn chế việc đi sâu vào cấu trúc của đối tượng khác: caller bị ràng buộc vào `Order → Customer → Address`. Cho `Order` tự trả lời `shippingCity()` thì cấu trúc bên trong đổi mà caller không phải sửa. Lưu ý: chuỗi trên API fluent (builder, stream) không phải vi phạm.
@@ -160,10 +160,10 @@ quizzes:
     question: |
       "God class" là code smell nào?
     options:
-      - "Một lớp có tên quá ngắn"
-      - "Một lớp quá lớn, biết và làm quá nhiều việc, nhiều lớp khác phụ thuộc vào nó"
-      - "Một lớp không có comment"
-      - "Một lớp được kế thừa bởi đúng một lớp"
+      - "Một lớp có tên quá ngắn, không rõ nghĩa"
+      - "Một lớp biết và làm quá nhiều việc"
+      - "Một lớp không có comment nào giải thích"
+      - "Một lớp được kế thừa bởi đúng một lớp con"
     answer: [B]
     explanation: |
       God class (hay Blob) gom quá nhiều trách nhiệm và dữ liệu, thường hàng nghìn dòng, ai cũng phải sửa nó nên dễ xung đột và khó test. Cách xử lý: trích xuất lớp theo trách nhiệm (Extract Class), chuyển hành vi về nơi chứa dữ liệu, áp dụng SRP.
@@ -212,8 +212,8 @@ quizzes:
       Năm nguyên lý SOLID gồm những gì?
     options:
       - "Single Responsibility, Open/Closed, Liskov Substitution, Interface Segregation, Dependency Inversion"
-      - "Singleton, Observer, Layered, Interface, Decorator"
-      - "Simple, Orthogonal, Lean, Isolated, Dynamic"
+      - "Singleton Pattern, Observer Pattern, Layered Design, Interface Mapping, Decorator Pattern"
+      - "Simple Design, Orthogonal Code, Lean Modules, Isolated Tests, Dynamic Binding"
       - "Security, Optimization, Logging, Integration, Deployment"
     answer: [A]
     explanation: |
@@ -246,15 +246,1356 @@ quizzes:
       "Primitive obsession" là smell gì?
     options:
       - "Đặt tên biến bằng tiếng Việt"
-      - "Quá thích dùng kiểu đối tượng thay vì kiểu nguyên thuỷ"
-      - "Khai báo biến quá sớm"
-      - "Dùng kiểu nguyên thuỷ hoặc `String` cho khái niệm nghiệp vụ (tiền, email, số điện thoại) thay vì tạo kiểu riêng"
+      - "Quá thích bọc mọi giá trị trong kiểu đối tượng, kể cả khi kiểu nguyên thuỷ đã đủ dùng"
+      - "Khai báo biến quá sớm so với nơi dùng"
+      - "Dùng `String` hay số thô cho khái niệm nghiệp vụ như tiền, email"
     answer: [D]
     explanation: |
       Dùng `long amount` và `String email` khắp nơi khiến quy tắc (không âm, đúng định dạng, đơn vị tiền tệ) rải rác và dễ nhầm tham số cùng kiểu. Giải pháp: **value object** (`Money`, `Email`) đóng gói giá trị cùng quy tắc, bất biến và so sánh theo giá trị.
     article: art-clean-code-basics
 
-  # ====================================================== TRUNG CẤP (16)
+  - id: qz-solid-clean-51
+    type: single
+    subtopic: "Clean Code"
+    level: basic
+    tags: [magic-number, naming, constant]
+    question: |
+      Dòng `if (user.failedLogins() > 5) lock(user);` nên được cải thiện thế nào?
+    options:
+      - "Thay `5` bằng biểu thức `2 + 3` để người đọc phải dừng lại suy nghĩ"
+      - "Đổi `5` thành hằng tên `FIVE` để không còn số viết trực tiếp nữa"
+      - "Đưa `5` vào hằng có tên theo nghiệp vụ, như `MAX_FAILED_LOGINS`"
+      - "Thêm comment `// số năm` ngay trên mỗi dòng có dùng tới con số đó"
+    answer: [C]
+    explanation: |
+      **Magic number** giấu ý nghĩa: người đọc không biết 5 là gì và quy tắc có được lặp ở nơi khác không. Tên theo **nghiệp vụ** nói lên ý định và cho sửa một chỗ. Hằng `FIVE` chỉ đặt tên cho giá trị chứ không cho ý nghĩa, còn comment dễ lỗi thời khi con số đổi.
+    article: art-clean-code-basics
+
+  - id: qz-solid-clean-52
+    type: multiple
+    subtopic: "Clean Code"
+    level: basic
+    tags: [comment, intent]
+    question: |
+      Comment nào **đáng giữ** trong code? (Chọn tất cả đáp án đúng)
+    options:
+      - "Giải thích vì sao phải chờ 2 giây: đối tác giới hạn tần suất gọi"
+      - "Đoạn code cũ bị comment lại để phòng khi sau này cần dùng"
+      - "Cảnh báo rằng thứ tự hai lệnh không được đổi, kèm lý do cụ thể"
+      - "`i++; // tăng i lên một đơn vị`"
+    answer: [A, C]
+    explanation: |
+      Comment có giá trị khi nói điều **code không tự nói được**: lý do, ràng buộc bên ngoài, cảnh báo. Comment lặp lại câu lệnh chỉ thêm nhiễu và dễ lệch khi code đổi. Code bị comment lại nên **xoá**, vì lịch sử đã nằm trong hệ thống quản lý phiên bản.
+    article: art-clean-code-basics
+
+  - id: qz-solid-clean-53
+    type: single
+    subtopic: "Clean Code"
+    level: basic
+    tags: [side-effect, hidden, naming]
+    question: |
+      Phương thức `boolean checkPassword(User u, String pw)` ngoài việc so mật khẩu còn **khởi tạo lại session**. Vấn đề chính là gì?
+    options:
+      - "Phương thức nhận hai tham số, trong khi một phương thức sạch chỉ được phép nhận đúng một tham số"
+      - "Việc khởi tạo session phải đặt trước phép so mật khẩu thì mới đúng nguyên tắc đặt tên hàm"
+      - "Phương thức trả về `boolean` nên không bao giờ được phép làm bất cứ việc gì khác ngoài so sánh"
+      - "Tác dụng phụ ẩn: tên chỉ nói kiểm tra, nên nơi gọi có thể vô tình xoá session đang dùng"
+    answer: [D]
+    explanation: |
+      Tên hàm là **lời hứa**. Một hàm `check...` mà đổi trạng thái hệ thống khiến người gọi bất ngờ, tạo ràng buộc thứ tự ngầm và khó test. Nên tách thành hàm kiểm tra không đổi trạng thái và một thao tác đăng nhập có tên rõ. Không có luật nào cấm hàm trả `boolean` hay nhận hai tham số.
+    article: art-clean-code-basics
+
+  - id: qz-solid-clean-54
+    type: single
+    subtopic: "Clean Code"
+    level: basic
+    tags: [command-query-separation]
+    question: |
+      Theo **Command–Query Separation**, phương thức nào **vi phạm**?
+    options:
+      - "`int nextInvoiceNumber()` vừa trả số hiện tại vừa tăng bộ đếm trong database"
+      - "`int itemCount()` chỉ tính rồi trả về số dòng hiện có trong giỏ hàng"
+      - "`boolean isExpired(Instant now)` so hạn dùng với thời điểm được truyền vào"
+      - "`void cancel()` đổi trạng thái đơn sang đã huỷ và không trả về gì"
+    answer: [A]
+    explanation: |
+      CQS khuyên một phương thức hoặc là **lệnh** (đổi trạng thái) hoặc là **truy vấn** (trả dữ liệu, không đổi gì). `nextInvoiceNumber` trộn cả hai: gọi hai lần cho hai kết quả, và log hay debug cũng làm "mất" số. Đây là hướng dẫn thiết kế; vài thao tác như `Iterator.next()` hay lấy sequence phải trộn, khi đó tên cần nói rõ.
+    article: art-clean-code-basics
+
+  - id: qz-solid-clean-55
+    type: single
+    subtopic: "Clean Code"
+    level: basic
+    tags: [guard-clause, nesting, readability]
+    question: |
+      Đoạn code sau in ra gì?
+    code:
+      language: java
+      text: |
+        record Order(boolean paid, boolean cancelled, int items) { }
+        class Shipping {
+            static String check(Order o) {
+                if (o == null) return "missing";
+                if (o.cancelled()) return "cancelled";
+                if (!o.paid()) return "unpaid";
+                if (o.items() == 0) return "empty";
+                return "ship";
+            }
+        }
+        // trong main
+        System.out.println(Shipping.check(new Order(false, true, 0)) + " "
+            + Shipping.check(new Order(true, false, 0)) + " "
+            + Shipping.check(null));
+    options:
+      - "empty empty missing"
+      - "unpaid empty missing"
+      - "cancelled empty missing"
+      - "cancelled ship missing"
+    answer: [C]
+    explanation: |
+      **Guard clause** xử lý trường hợp ngoại lệ trước rồi thoát ngay, nên luồng chính nằm thẳng ở cuối thay vì lồng nhiều tầng `if`. Thứ tự các guard **có ý nghĩa**: đơn đầu vừa bị huỷ vừa chưa trả tiền nên trả `cancelled` vì được xét trước. Đơn thứ hai đã trả nhưng rỗng, còn `null` bị chặn ngay dòng đầu.
+    article: art-clean-code-basics
+
+  - id: qz-solid-clean-56
+    type: single
+    subtopic: "Clean Code"
+    level: basic
+    tags: [output-argument, mutation]
+    question: |
+      Đoạn code sau in ra gì?
+    code:
+      language: java
+      text: |
+        class Reports {
+            static int countLong(List<String> names) {
+                names.removeIf(n -> n.length() <= 2);
+                return names.size();
+            }
+        }
+        // trong main
+        List<String> names = new ArrayList<>(List.of("an", "binh", "chi"));
+        int n = Reports.countLong(names);
+        System.out.println(n + " " + names);
+    options:
+      - "2 [binh, chi]"
+      - "Ném `UnsupportedOperationException`"
+      - "3 [an, binh, chi]"
+      - "2 [an, binh, chi]"
+    answer: [A]
+    explanation: |
+      Tên hàm chỉ nói **đếm**, nhưng nó **sửa chính danh sách được truyền vào**: sau lời gọi, `an` biến mất khỏi dữ liệu của nơi gọi. Sửa tham số đầu vào là tác dụng phụ rất dễ bỏ sót. Nên tính trên stream mà không đổi đầu vào (`names.stream().filter(...).count()`), và nếu cần danh sách đã lọc thì **trả về** một danh sách mới.
+    article: art-clean-code-basics
+
+  - id: qz-solid-clean-57
+    type: single
+    subtopic: "Clean Code"
+    level: basic
+    tags: [naming, boolean]
+    question: |
+      Tên biến `boolean` nào đọc rõ nghĩa nhất tại chỗ dùng?
+    options:
+      - "`isEligibleForRefund`"
+      - "`flag`"
+      - "`notIneligible`"
+      - "`refundStatusCheck`"
+    answer: [A]
+    explanation: |
+      Tên `boolean` nên đọc như **một mệnh đề đúng sai** (`is`, `has`, `can`): `if (isEligibleForRefund)` đọc thành câu. `flag` không nói gì, `refundStatusCheck` nghe như một hành động, còn **phủ định kép** `notIneligible` bắt người đọc giải mã, nhất là khi viết `!notIneligible`.
+    article: art-clean-code-basics
+
+  - id: qz-solid-clean-58
+    type: single
+    subtopic: "Clean Code"
+    level: basic
+    tags: [optional, get, empty]
+    question: |
+      Đoạn code sau cho kết quả gì?
+    code:
+      language: java
+      text: |
+        // trong main
+        Optional<String> name = Optional.empty();
+        System.out.print("start ");
+        System.out.println(name.get().length());
+    options:
+      - "In `start null`"
+      - "Lỗi biên dịch vì chưa kiểm tra `isPresent`"
+      - "In `start` rồi ném `NoSuchElementException`"
+      - "In `start 0`"
+    answer: [C]
+    explanation: |
+      `get()` trên `Optional` rỗng ném **`NoSuchElementException`**. Gọi `get()` mà không kiểm tra thì `Optional` không bảo vệ gì hơn `null`. Trình biên dịch cũng không ép kiểm tra. Nên diễn đạt rõ ý định bằng `map`, `orElse`, `orElseThrow` kèm exception có ngữ cảnh, hoặc `ifPresent`.
+    article: art-clean-code-basics
+
+  - id: qz-solid-clean-59
+    type: single
+    subtopic: "Clean Code"
+    level: basic
+    tags: [optional, map, fluent]
+    question: |
+      Đoạn code sau in ra gì?
+    code:
+      language: java
+      text: |
+        record Address(String city) { }
+        record User(String name, Address address) { }
+        class Greeting {
+            static String city(User u) {
+                return Optional.ofNullable(u)
+                    .map(User::address)
+                    .map(Address::city)
+                    .map(String::toUpperCase)
+                    .orElse("UNKNOWN");
+            }
+        }
+        // trong main
+        System.out.println(Greeting.city(new User("An", new Address("hue"))) + " "
+            + Greeting.city(new User("Ba", null)) + " " + Greeting.city(null));
+    options:
+      - "hue UNKNOWN UNKNOWN"
+      - "HUE UNKNOWN UNKNOWN"
+      - "Ném `NullPointerException` ở người dùng thứ hai"
+      - "HUE null UNKNOWN"
+    answer: [B]
+    explanation: |
+      `map` chỉ chạy khi có giá trị, và nếu hàm trả `null` thì kết quả thành **`Optional` rỗng**, các bước sau bị bỏ qua. Vì vậy cả người dùng không có địa chỉ lẫn `null` đều rơi về `UNKNOWN`. Chuỗi này thay cho nhiều `if` lồng nhau; nếu dùng quá nhiều, hãy xem mô hình có đang cho phép `null` quá rộng không.
+    article: art-clean-code-basics
+
+  - id: qz-solid-clean-60
+    type: single
+    subtopic: "Clean Code"
+    level: basic
+    tags: [exception, abstraction-leak, translation]
+    question: |
+      Interface nghiệp vụ khai báo `Order load(long id) throws SQLException`. Vấn đề là gì?
+    options:
+      - "`SQLException` là unchecked nên việc khai báo nó trong chữ ký không có tác dụng gì cả"
+      - "Interface trong Java không được phép khai báo bất kỳ phương thức nào có mệnh đề `throws`"
+      - "Chi tiết cách lưu trữ bị lộ ra hợp đồng, nơi gọi bị buộc phụ thuộc vào JDBC"
+      - "Phương thức đọc dữ liệu không bao giờ lỗi nên khai báo exception ở đây là thừa hoàn toàn"
+    answer: [C]
+    explanation: |
+      Hợp đồng nên nói bằng **ngôn ngữ của tầng đó**. `SQLException` (checked) làm nghiệp vụ phụ thuộc vào công nghệ lưu trữ: đổi sang REST hay cache phải đổi chữ ký ở mọi nơi. Cài đặt nên **dịch** nó sang exception có nghĩa (ví dụ `OrderLoadException`) và giữ nguyên nhân gốc làm cause.
+    article: art-clean-code-basics
+
+  - id: qz-solid-clean-61
+    type: single
+    subtopic: "Clean Code"
+    level: basic
+    tags: [shotgun-surgery, code-smell]
+    question: |
+      **Shotgun surgery** mô tả tình huống nào?
+    options:
+      - "Một phương thức dùng dữ liệu của class khác nhiều hơn của chính nó"
+      - "Một nhóm tham số giống nhau cứ xuất hiện cùng nhau ở nhiều chữ ký"
+      - "Một thay đổi nhỏ buộc phải sửa lắt nhắt ở rất nhiều class khác nhau"
+      - "Một class phải sửa vì rất nhiều loại yêu cầu thay đổi không liên quan"
+    answer: [C]
+    explanation: |
+      **Shotgun surgery**: một lý do thay đổi bị **rải** ra nhiều nơi, sửa sót một chỗ là lỗi. Cách chữa là gom phần liên quan về một chỗ. Ba mô tả còn lại lần lượt là **divergent change** (ngược lại: một chỗ, nhiều lý do), **feature envy** và **data clumps**.
+    article: art-clean-code-basics
+
+  - id: qz-solid-clean-62
+    type: single
+    subtopic: "Clean Code"
+    level: basic
+    tags: [divergent-change, code-smell]
+    question: |
+      Class `Product` bị sửa khi đổi luật thuế, khi đổi định dạng xuất CSV, và cả khi đổi nhà cung cấp tìm kiếm. Đây là smell nào?
+    options:
+      - "Middle man"
+      - "Lazy class"
+      - "Divergent change"
+      - "Shotgun surgery"
+    answer: [C]
+    explanation: |
+      **Divergent change**: **một class** thay đổi vì **nhiều lý do không liên quan**, dấu hiệu vi phạm SRP. Cách chữa là tách theo lý do thay đổi. Shotgun surgery là hướng ngược lại (một lý do, nhiều chỗ sửa). Middle man là class chỉ chuyển tiếp, còn lazy class làm quá ít để đáng tồn tại.
+    article: art-clean-code-basics
+
+  - id: qz-solid-clean-63
+    type: single
+    subtopic: "Clean Code"
+    level: basic
+    tags: [feature-envy, move-method]
+    question: |
+      Phương thức dưới đây đang mắc smell nào, và nên làm gì?
+    code:
+      language: java
+      text: |
+        class InvoicePrinter {
+            long total(Order order) {
+                return order.getPrice() * order.getQuantity()
+                     - order.getDiscount() + order.getTax();
+            }
+        }
+    options:
+      - "**Feature envy**: nó chỉ xoay quanh dữ liệu của `Order`, nên chuyển phép tính về `Order`"
+      - "**Primitive obsession**: đổi kiểu trả về `long` thành `String` để hiển thị tiền dễ hơn"
+      - "**Data clumps**: gom bốn lời gọi getter thành một class mới đặt tên là `InvoicePrinterData`"
+      - "**Dead code**: phương thức không đụng tới trường nào của `InvoicePrinter` nên cần được xoá đi"
+    answer: [A]
+    explanation: |
+      Một phương thức **ham dữ liệu của class khác** hơn dữ liệu của chính mình là feature envy. Đưa phép tính về nơi sở hữu dữ liệu (`order.total()`) giúp quy tắc tiền nằm một chỗ, nơi khác dùng lại được. Phương thức vẫn được dùng nên không phải dead code. (Dùng kiểu `Money` thay `long` là cải thiện riêng, không phải đổi sang `String`.)
+    article: art-clean-code-basics
+
+  - id: qz-solid-clean-64
+    type: single
+    subtopic: "Clean Code"
+    level: basic
+    tags: [data-clumps, value-object]
+    question: |
+      Ba tham số `street`, `city`, `zipCode` luôn đi cùng nhau qua hàng chục phương thức. Đây gợi ý điều gì?
+    options:
+      - "Cần chuyển ba giá trị thành biến toàn cục để không phải truyền qua lại nữa"
+      - "Nên gộp cả ba vào một `String` duy nhất ngăn cách bằng dấu phẩy khi truyền"
+      - "Có một khái niệm chưa được đặt tên, nên gom chúng thành kiểu `Address`"
+      - "Nên thêm một interface rỗng để đánh dấu các phương thức nhận ba tham số này"
+    answer: [C]
+    explanation: |
+      **Data clumps** là nhóm dữ liệu luôn xuất hiện cùng nhau, tức một **khái niệm đang bị thiếu**. Tạo `Address` giúp kiểm tra hợp lệ một chỗ, rút gọn chữ ký và hành vi liên quan có nơi để ở. Biến toàn cục tạo ghép nối ẩn, còn chuỗi ghép phải phân tích lại và dễ sai khi dữ liệu có dấu phẩy.
+    article: art-clean-code-basics
+
+  - id: qz-solid-clean-65
+    type: multiple
+    subtopic: "Clean Code"
+    level: basic
+    tags: [refactoring, definition, behavior]
+    question: |
+      Phát biểu nào đúng về **refactoring**? (Chọn tất cả đáp án đúng)
+    options:
+      - "An toàn hơn khi đi từng bước nhỏ và có test chạy sau mỗi bước"
+      - "Bao gồm cả việc thêm tính năng mới, miễn là code sau đó gọn hơn"
+      - "Chỉ được làm một lần vào cuối dự án khi đã viết xong mọi tính năng"
+      - "Là thay đổi cấu trúc bên trong mà không đổi hành vi quan sát được"
+    answer: [A, D]
+    explanation: |
+      Refactoring **giữ nguyên hành vi**; thêm tính năng hay sửa lỗi là việc khác và nên tách commit để biết lỗi đến từ đâu. Làm **liên tục, bước nhỏ** có test bảo vệ thì rủi ro thấp. Dồn tới cuối dự án thường không bao giờ làm được, còn nợ kỹ thuật thì làm chậm suốt quá trình.
+    article: art-clean-code-basics
+
+  - id: qz-solid-clean-66
+    type: single
+    subtopic: "Clean Code"
+    level: basic
+    tags: [boy-scout-rule, incremental]
+    question: |
+      **Quy tắc hướng đạo sinh** (Boy Scout Rule) áp dụng vào code nghĩa là gì?
+    options:
+      - "Thấy code xấu ở đâu thì viết lại toàn bộ module đó trước khi làm việc được giao"
+      - "Mỗi lần chạm vào một đoạn code, để lại nó sạch hơn một chút so với lúc đến"
+      - "Dành riêng một sprint mỗi năm chỉ để dọn dẹp toàn bộ mã nguồn của cả hệ thống"
+      - "Không sửa code do người khác viết, để mỗi người tự chịu trách nhiệm phần của mình"
+    answer: [B]
+    explanation: |
+      Cải thiện **nhỏ và thường xuyên** (đổi một tên khó hiểu, tách một hàm quá dài) trong vùng đang làm việc giúp chất lượng không trượt dốc. Viết lại cả module khi chỉ được giao việc nhỏ làm phình phạm vi và tăng rủi ro. Thay đổi dọn dẹp nên đủ nhỏ để review được, tốt nhất tách commit.
+    article: art-clean-code-basics
+
+  - id: qz-solid-clean-67
+    type: single
+    subtopic: "Clean Code"
+    level: basic
+    tags: [naming, consistency, vocabulary]
+    question: |
+      Dự án dùng lẫn `getUser`, `fetchOrder`, `retrieveProduct` cho cùng một kiểu thao tác đọc theo id. Vấn đề là gì?
+    options:
+      - "Người đọc tưởng ba từ mang ý nghĩa khác nhau; nên chọn một từ cho một khái niệm"
+      - "Tên phương thức dài ngắn khác nhau làm trình biên dịch tạo bytecode kém hiệu quả hơn"
+      - "Không có vấn đề, vì dùng nhiều từ đồng nghĩa giúp code đỡ nhàm chán khi đọc lại"
+      - "Java quy định mọi phương thức đọc dữ liệu bắt buộc phải bắt đầu bằng tiền tố `get`"
+    answer: [A]
+    explanation: |
+      **Một từ cho một khái niệm** giúp người đọc đoán được hành vi và tìm kiếm dễ. Nếu `fetch` nghĩa là gọi qua mạng còn `find` nghĩa là có thể không thấy thì khác biệt phải **có chủ đích** và thống nhất. Java không bắt buộc tiền tố nào cho phương thức thường, và độ dài tên không ảnh hưởng hiệu năng đáng kể.
+    article: art-clean-code-basics
+
+  - id: qz-solid-clean-68
+    type: single
+    subtopic: "Clean Code"
+    level: basic
+    tags: [abstraction-level, small-functions]
+    question: |
+      Một hàm `checkout()` vừa gọi `validate(cart)`, `charge(order)` vừa chứa 40 dòng ghép chuỗi HTML cho email. Nên sửa theo nguyên tắc nào?
+    options:
+      - "Giữ các câu lệnh trong hàm ở cùng một mức trừu tượng, đưa việc dựng email ra hàm riêng"
+      - "Thêm các dòng comment phân cách lớn để chia hàm thành ba khu vực nhưng giữ nguyên nội dung"
+      - "Đổi tên hàm thành `checkoutAndBuildEmailHtml` để tên mô tả đầy đủ mọi chi tiết bên trong"
+      - "Chuyển cả `validate` và `charge` thành code viết thẳng để mọi thứ nằm chung một mức chi tiết"
+    answer: [A]
+    explanation: |
+      Trộn bước nghiệp vụ cấp cao với **chi tiết cấp thấp** khiến người đọc phải nhảy qua lại giữa hai mức. Tách `sendConfirmation(order)` làm `checkout` đọc như mục lục. Comment phân vùng và tên dài chỉ che việc hàm đang làm nhiều việc; viết thẳng mọi thứ còn làm tệ hơn.
+    article: art-clean-code-basics
+
+  - id: qz-solid-clean-69
+    type: single
+    subtopic: "Clean Code"
+    level: basic
+    tags: [temporal-coupling, api-design]
+    question: |
+      Đoạn code sau cho kết quả gì?
+    code:
+      language: java
+      text: |
+        class Report {
+            private List<String> rows;
+            void load() { rows = List.of("a", "b"); }
+            int size() { return rows.size(); }
+        }
+        // trong main
+        Report r = new Report();
+        System.out.println(r.size());
+    options:
+      - "Lỗi biên dịch vì thiếu lời gọi `load()`"
+      - "In ra `2`"
+      - "In ra `0`"
+      - "Ném `NullPointerException`"
+    answer: [D]
+    explanation: |
+      API này có **temporal coupling**: phải gọi `load()` trước `size()`, nhưng không có gì trong kiểu ép điều đó nên lỗi chỉ lộ lúc chạy. Thiết kế tốt hơn là để object **hợp lệ ngay khi tạo** (nhận dữ liệu qua constructor hoặc factory), hoặc để `load()` trả về một kiểu khác mới có `size()`.
+    article: art-clean-code-basics
+
+  - id: qz-solid-clean-70
+    type: multiple
+    subtopic: "Clean Code"
+    level: basic
+    tags: [clean-tests, readability]
+    question: |
+      Đặc điểm nào là dấu hiệu của một unit test **sạch**? (Chọn tất cả đáp án đúng)
+    options:
+      - "Tên test nói được tình huống và kết quả mong đợi"
+      - "Chạy nhanh và cho cùng kết quả mỗi lần, không phụ thuộc thứ tự chạy"
+      - "Phần chuẩn bị, hành động và kiểm tra được tách rõ, dễ nhìn ra"
+      - "Một test kiểm tra càng nhiều hành vi không liên quan thì càng hiệu quả"
+    answer: [A, B, C]
+    explanation: |
+      Test là tài liệu sống: cần **nhanh, độc lập, lặp lại được**, đọc ra ngay ý định (thường theo bố cục Arrange–Act–Assert). Gộp nhiều hành vi vào một test làm khi đỏ không biết cái gì hỏng, và lỗi đầu che các kiểm tra phía sau.
+    article: art-clean-code-basics
+
+  - id: qz-solid-clean-71
+    type: single
+    subtopic: "Clean Code"
+    level: basic
+    tags: [null-return, error-signal]
+    question: |
+      Phương thức `parseAmount(String s)` trả `-1` khi chuỗi không hợp lệ. Rủi ro chính là gì?
+    options:
+      - "Java không cho phép một phương thức trả về số âm khi kiểu trả về là `long`"
+      - "Nơi gọi có thể quên kiểm tra và dùng `-1` như một số tiền thật"
+      - "Trả số âm làm JVM phải tạo thêm object nên chậm hơn ném exception"
+      - "Phương thức bắt buộc phải trả `null` thay vì một số cho mọi dữ liệu sai"
+    answer: [B]
+    explanation: |
+      **Mã lỗi đặc biệt** trộn vào miền giá trị hợp lệ rất dễ bị bỏ qua và lan đi xa trước khi gây sai. Nên làm cho thất bại **không thể bị làm ngơ**: ném exception có ngữ cảnh, hoặc trả kiểu thể hiện rõ khả năng thất bại (`OptionalLong`, kiểu kết quả). `null` cũng dễ bị quên và còn không dùng được cho `long`.
+    article: art-clean-code-basics
+
+  - id: qz-solid-clean-72
+    type: single
+    subtopic: "Clean Code"
+    level: basic
+    tags: [code-readability, cost]
+    question: |
+      Vì sao Clean Code coi trọng **khả năng đọc** hơn việc viết thật ngắn?
+    options:
+      - "Chỉ code dài mới được công cụ phân tích tĩnh đánh giá là đạt chuẩn trong quy trình build"
+      - "Viết dài giúp giấu bớt chi tiết để người khác khó vô tình sửa vào phần logic quan trọng"
+      - "Code ngắn luôn chạy chậm hơn vì trình biên dịch không tối ưu được những biểu thức gọn"
+      - "Code được đọc nhiều lần hơn được viết, và đọc hiểu chiếm phần lớn chi phí mỗi lần sửa"
+    answer: [D]
+    explanation: |
+      Mỗi lần sửa lỗi hay thêm tính năng đều bắt đầu bằng **đọc và hiểu**. Một dòng "thông minh" tiết kiệm vài giây khi viết có thể tốn nhiều phút ở mỗi lần đọc sau và dễ bị hiểu sai. Ngắn gọn có ích khi nó làm ý định rõ hơn; độ dài tự nó không phải mục tiêu và không quyết định hiệu năng.
+    article: art-clean-code-basics
+
+  - id: qz-solid-clean-73
+    type: single
+    subtopic: "Nguyên lý thiết kế"
+    level: basic
+    tags: [coupling, levels, data-coupling]
+    question: |
+      Kiểu phụ thuộc nào giữa hai module là **lỏng nhất**?
+    options:
+      - "Module A đọc và ghi trực tiếp vào các trường nội bộ mà B dùng để tính toán"
+      - "Module A gọi phương thức công khai của B và chỉ truyền vào đúng dữ liệu cần dùng"
+      - "Module A và B cùng đọc và ghi một biến toàn cục dùng chung để trao đổi trạng thái với nhau"
+      - "Module A truyền cờ điều khiển để quyết định B chạy nhánh nào ở bên trong nó"
+    answer: [B]
+    explanation: |
+      **Data coupling** (chỉ trao đổi dữ liệu cần thiết qua giao diện công khai) là dạng lỏng nhất trong các lựa chọn. Đụng vào **nội tạng** của module khác (content coupling) chặt nhất; **dùng chung trạng thái toàn cục** (common coupling) và **cờ điều khiển** (control coupling) buộc bên này phải hiểu cách bên kia hoạt động.
+    article: art-design-principles-coupling-cohesion
+
+  - id: qz-solid-clean-74
+    type: single
+    subtopic: "Nguyên lý thiết kế"
+    level: basic
+    tags: [cohesion, kinds, coincidental]
+    question: |
+      Class nào dưới đây có kiểu gắn kết **tệ nhất** (gom ngẫu nhiên)?
+    options:
+      - "`ShoppingCart` gồm `addItem`, `removeItem` và `total`"
+      - "`PasswordHasher` gồm `hash` và `verify`"
+      - "`Money` gồm `add`, `subtract`, `multiply`, `negate`, `compareTo` và `isZero`"
+      - "`Helper` gồm `formatDate`, `sendSms`, `calculateTax` và `resizeImage`"
+    answer: [D]
+    explanation: |
+      **Coincidental cohesion**: các thành phần chỉ ở chung vì "không biết đặt đâu", thường mang tên `Helper`, `Utils`, `Common`. Chúng thay đổi vì những lý do không liên quan và kéo theo phụ thuộc lẫn lộn. Ba class còn lại có **gắn kết chức năng**: mọi phương thức cùng phục vụ một khái niệm.
+    article: art-design-principles-coupling-cohesion
+
+  - id: qz-solid-clean-75
+    type: single
+    subtopic: "Nguyên lý thiết kế"
+    level: basic
+    tags: [information-hiding, module]
+    question: |
+      Nguyên tắc **che giấu thông tin** (information hiding) khuyên một module nên giấu điều gì?
+    options:
+      - "Thông báo lỗi, để nơi gọi không bao giờ biết thao tác đã bị thất bại"
+      - "Mã nguồn, bằng cách chỉ phát hành file bytecode đã được làm rối tên"
+      - "Các quyết định thiết kế dễ thay đổi, như cấu trúc dữ liệu bên trong hay cách lưu trữ"
+      - "Toàn bộ chức năng mà nó cung cấp, để không module nào khác trong hệ thống biết nó làm được những việc gì"
+    answer: [C]
+    explanation: |
+      Ý tưởng (David Parnas) là chia module sao cho mỗi module **giữ kín một quyết định có thể thay đổi**; bên ngoài chỉ phụ thuộc giao diện ổn định. Nhờ vậy đổi `List` thành `Map` bên trong không làm vỡ nơi khác. Che giấu không có nghĩa là giấu chức năng hay lỗi, và cũng không phải làm rối mã.
+    article: art-design-principles-coupling-cohesion
+
+  - id: qz-solid-clean-76
+    type: single
+    subtopic: "Nguyên lý thiết kế"
+    level: basic
+    tags: [encapsulation, mutable-leak]
+    question: |
+      Đoạn code sau in ra gì?
+    code:
+      language: java
+      text: |
+        class Team {
+            private final List<String> members = new ArrayList<>(List.of("An"));
+            List<String> members() { return members; }
+            int size() { return members.size(); }
+        }
+        // trong main
+        Team t = new Team();
+        List<String> view = t.members();
+        view.clear();
+        System.out.println(t.size());
+    options:
+      - "Lỗi biên dịch vì `members` là `private final`"
+      - "Ném `UnsupportedOperationException`"
+      - "1"
+      - "0"
+    answer: [D]
+    explanation: |
+      Getter trả **chính list nội bộ**, nên nơi gọi xoá được dữ liệu của `Team` dù trường là `private final`. `private` chỉ chặn truy cập **tên trường**, `final` chỉ chặn gán lại tham chiếu. Muốn giữ đóng gói thì trả `List.copyOf(members)` hoặc view không sửa được, và thay đổi đi qua phương thức có kiểm tra.
+    article: art-design-principles-coupling-cohesion
+
+  - id: qz-solid-clean-77
+    type: multiple
+    subtopic: "Nguyên lý thiết kế"
+    level: basic
+    tags: [dry, knowledge-duplication]
+    question: |
+      Trường hợp nào là **trùng lặp tri thức** mà DRY muốn tránh? (Chọn tất cả đáp án đúng)
+    options:
+      - "Hai vòng lặp `for` trông giống nhau nhưng phục vụ hai nghiệp vụ không liên quan"
+      - "Quy tắc \"mã giảm giá tối đa 20%\" được viết riêng ở API, job nền và màn hình quản trị"
+      - "Nhiều class cùng khai báo một logger bằng một dòng code giống hệt nhau"
+      - "Công thức tính phí được chép tay từ code Java sang một câu SQL báo cáo"
+    answer: [B, D]
+    explanation: |
+      DRY nói về **một mẩu tri thức có một nơi biểu diễn có thẩm quyền**. Quy tắc nghiệp vụ hay công thức nằm ở nhiều nơi sẽ lệch nhau khi đổi. Code **trông giống** nhưng thay đổi vì lý do khác nhau thì không phải trùng tri thức, còn dòng khai báo logger là mẫu lặp kỹ thuật vô hại.
+    article: art-design-principles-coupling-cohesion
+
+  - id: qz-solid-clean-78
+    type: single
+    subtopic: "Nguyên lý thiết kế"
+    level: basic
+    tags: [rule-of-three, abstraction-timing]
+    question: |
+      **Quy tắc ba lần** (rule of three) gợi ý điều gì?
+    options:
+      - "Tới lần lặp thứ ba mới trích abstraction, khi đã đủ ví dụ để thấy phần thật sự chung"
+      - "Mọi abstraction phải có ít nhất ba cài đặt ngay từ ngày đầu tiên nó được tạo"
+      - "Một đoạn code chỉ được phép sửa tối đa ba lần, sau đó bắt buộc phải được viết lại toàn bộ từ đầu"
+      - "Mỗi class không được có quá ba phương thức công khai thì mới coi là đơn giản"
+    answer: [A]
+    explanation: |
+      Với **một hoặc hai** ví dụ, ta dễ đoán sai phần nào chung, phần nào sẽ khác, và tạo abstraction sai rất tốn để gỡ. Đợi tới ví dụ thứ ba cho bằng chứng rõ hơn. Đây là **kinh nghiệm**, không phải luật: nếu hai chỗ là cùng một quy tắc nghiệp vụ thì nên gộp ngay.
+    article: art-design-principles-coupling-cohesion
+
+  - id: qz-solid-clean-79
+    type: single
+    subtopic: "Nguyên lý thiết kế"
+    level: basic
+    tags: [premature-optimization, kiss]
+    question: |
+      Đội muốn thêm cache phân tán cho một API nội bộ chỉ có vài request mỗi phút, chưa đo thấy chậm. Nguyên tắc nào cảnh báo việc này?
+    options:
+      - "Law of Demeter: API không được nói chuyện với bất kỳ hệ thống nào khác"
+      - "DRY: cache tạo ra bản sao dữ liệu nên bị coi là trùng lặp code bị cấm"
+      - "YAGNI và tránh tối ưu sớm: thêm độ phức tạp cho nhu cầu chưa được chứng minh"
+      - "Liskov Substitution: một bản cài đặt có cache không bao giờ thay thế được bản không có cache"
+    answer: [C]
+    explanation: |
+      Cache phân tán kéo theo **vô hiệu hoá, nhất quán, vận hành và lỗi mạng**. Khi chưa có số đo cho thấy vấn đề thì đó là trả giá cho nhu cầu giả định. Hãy đo trước, chọn cách đơn giản nhất đáp ứng yêu cầu. DRY nói về tri thức, còn Demeter và LSP không liên quan quyết định này.
+    article: art-design-principles-coupling-cohesion
+
+  - id: qz-solid-clean-80
+    type: single
+    subtopic: "Nguyên lý thiết kế"
+    level: basic
+    tags: [single-source-of-truth, derived-data]
+    question: |
+      Đoạn code sau in ra gì?
+    code:
+      language: java
+      text: |
+        class Basket {
+            private final List<Integer> prices = new ArrayList<>();
+            private int total;
+            void add(int p) { prices.add(p); total += p; }
+            void removeLast() { prices.remove(prices.size() - 1); }
+            int total() { return total; }
+            int count() { return prices.size(); }
+        }
+        // trong main
+        Basket b = new Basket();
+        b.add(10);
+        b.add(20);
+        b.removeLast();
+        System.out.println(b.count() + " " + b.total());
+    options:
+      - "1 30"
+      - "2 10"
+      - "2 30"
+      - "1 10"
+    answer: [A]
+    explanation: |
+      `total` là **dữ liệu suy ra** được lưu thành bản sao thứ hai. `removeLast` cập nhật danh sách nhưng **quên cập nhật tổng**, nên giỏ còn một món mà tổng vẫn 30. Có **một nguồn sự thật** (tính tổng từ `prices` khi cần) thì lỗi này không thể xảy ra. Chỉ lưu sẵn giá trị suy ra khi đã đo thấy cần, và gom mọi thay đổi qua một chỗ.
+    article: art-design-principles-coupling-cohesion
+
+  - id: qz-solid-clean-81
+    type: single
+    subtopic: "Nguyên lý thiết kế"
+    level: basic
+    tags: [separation-of-concerns]
+    question: |
+      **Separation of concerns** được thể hiện ở ví dụ nào?
+    options:
+      - "Cùng một class được sao chép cho từng môi trường chạy của hệ thống"
+      - "Phân tích HTTP, luật tính giá và câu truy vấn nằm ở ba phần code riêng"
+      - "Mỗi lập trình viên sở hữu riêng một file và không ai khác được sửa"
+      - "Mọi bước xử lý của một API được gom hết vào đúng một phương thức duy nhất trong controller"
+    answer: [B]
+    explanation: |
+      Mỗi phần giải quyết **một mối quan tâm** (giao thức, nghiệp vụ, lưu trữ) để sửa phần này ít ảnh hưởng phần kia và test được riêng. Đây không phải chia quyền sở hữu file theo người. Dồn hết vào một phương thức là ngược lại, còn nhân bản theo môi trường tạo ra trùng lặp.
+    article: art-design-principles-coupling-cohesion
+
+  - id: qz-solid-clean-82
+    type: single
+    subtopic: "Nguyên lý thiết kế"
+    level: basic
+    tags: [composition-over-inheritance, jdk, stack]
+    question: |
+      `java.util.Stack` kế thừa `Vector`. Vì sao đây thường được dẫn làm ví dụ **kế thừa sai**?
+    options:
+      - "`Vector` thực chất là một interface nên một class chỉ có thể implement nó chứ không được phép kế thừa nó"
+      - "`Stack` không có phương thức `push` và `pop` do bị `Vector` che khuất hoàn toàn"
+      - "`Stack` không thể lưu giá trị `null` nên không thay thế được `Vector` ở bất kỳ đâu"
+      - "`Stack` thừa hưởng cả thao tác chèn xoá theo vị trí, phá được tính vào sau ra trước"
+    answer: [D]
+    explanation: |
+      Kế thừa để **dùng lại code** làm `Stack` lộ toàn bộ API của `Vector`, như `add(index, e)` hay `remove(index)`, nên bất biến LIFO không được bảo vệ. Quan hệ đúng là "**có một** danh sách bên trong" chứ không phải "**là một** danh sách". Hiện nên dùng `ArrayDeque` qua interface `Deque`.
+    article: art-solid-lsp-isp
+
+  - id: qz-solid-clean-83
+    type: multiple
+    subtopic: "Nguyên lý thiết kế"
+    level: basic
+    tags: [immutability, benefits]
+    question: |
+      Object **bất biến** giúp thiết kế ở những điểm nào? (Chọn tất cả đáp án đúng)
+    options:
+      - "Không bị nơi khác sửa ngầm sau khi đã truyền đi"
+      - "Chia sẻ giữa các thread an toàn khi được publish đúng cách"
+      - "Luôn tốn ít bộ nhớ hơn object cho phép thay đổi"
+      - "Dùng làm khoá `Map` an toàn vì giá trị so sánh không đổi"
+    answer: [A, B, D]
+    explanation: |
+      Không đổi trạng thái nên **không cần khoá khi đọc**, không lo "ai đó sửa sau lưng", và `hashCode` ổn định. Đánh đổi là mỗi thay đổi tạo object mới, đôi khi **tốn bộ nhớ hơn**. Lưu ý bất biến phải sâu: record chứa list mutable vẫn thay đổi được nội dung.
+    article: art-design-principles-coupling-cohesion
+
+  - id: qz-solid-clean-84
+    type: single
+    subtopic: "Nguyên lý thiết kế"
+    level: basic
+    tags: [fail-fast, validation]
+    question: |
+      Đoạn code sau in ra gì?
+    code:
+      language: java
+      text: |
+        record Quantity(int value) {
+            Quantity {
+                if (value <= 0) throw new IllegalArgumentException("qty");
+            }
+        }
+        // trong main
+        List<Integer> input = List.of(2, 0, 5);
+        int sum = 0;
+        for (int v : input) {
+            sum += new Quantity(v).value();
+            System.out.print(sum + " ");
+        }
+    options:
+      - "`2 2 7`"
+      - "`2` rồi ném `IllegalArgumentException`"
+      - "Ném `IllegalArgumentException` trước khi in gì"
+      - "`2 7`"
+    answer: [B]
+    explanation: |
+      Phần tử đầu hợp lệ nên in tổng 2. Tới giá trị `0`, **compact constructor** từ chối ngay khi tạo object và vòng lặp dừng. **Fail fast** làm lỗi lộ ra tại nơi dữ liệu sai xuất hiện, thay vì để đối tượng không hợp lệ đi sâu vào hệ thống. Nếu cần xử lý cả lô, hãy kiểm tra toàn bộ đầu vào trước rồi mới áp dụng.
+    article: art-design-principles-coupling-cohesion
+
+  - id: qz-solid-clean-85
+    type: single
+    subtopic: "Nguyên lý thiết kế"
+    level: basic
+    tags: [dependency-direction, stability]
+    question: |
+      Module tính phí (ít thay đổi, nhiều nơi dùng) và module giao diện quản trị (đổi hằng tuần). Hướng phụ thuộc nào hợp lý?
+    options:
+      - "Module tính phí phụ thuộc vào giao diện quản trị để cập nhật theo kịp thay đổi"
+      - "Gộp hai module thành một để không còn phải quyết định hướng phụ thuộc nào cả"
+      - "Hai module phụ thuộc lẫn nhau để mỗi bên gọi được bên kia bất cứ khi nào cần"
+      - "Giao diện quản trị phụ thuộc vào module tính phí, không theo chiều ngược lại"
+    answer: [D]
+    explanation: |
+      Phụ thuộc nên đi **từ thứ hay thay đổi vào thứ ổn định**: giao diện đổi liên tục mà không làm phần tính phí bị ảnh hưởng. Chiều ngược lại khiến mỗi lần sửa màn hình có thể phá nghiệp vụ lõi của nhiều nơi. Vòng phụ thuộc hay gộp lại đều làm hai thứ không thể thay đổi độc lập.
+    article: art-design-principles-coupling-cohesion
+
+  - id: qz-solid-clean-86
+    type: multiple
+    subtopic: "Nguyên lý thiết kế"
+    level: basic
+    tags: [cyclic-dependency, consequences]
+    question: |
+      Hai module `order` và `customer` gọi lẫn nhau (phụ thuộc vòng). Hệ quả thường gặp là gì? (Chọn tất cả đáp án đúng)
+    options:
+      - "JVM nạp hai module vô hạn lần nên ứng dụng luôn gặp `StackOverflowError`"
+      - "Khó build, test hay tách riêng một module mà không kéo theo module kia"
+      - "Thay đổi ở một bên dễ lan sang bên kia rồi quay ngược lại"
+      - "Java không biên dịch được hai class tham chiếu lẫn nhau trong cùng một dự án"
+    answer: [B, C]
+    explanation: |
+      Vòng phụ thuộc biến hai module thành **một khối**: không hiểu, kiểm thử hay triển khai riêng được. Trong cùng một lần biên dịch, Java vẫn cho các class tham chiếu lẫn nhau nên lỗi **không tự lộ**, và việc nạp class không lặp vô hạn. Cần công cụ kiểm tra kiến trúc hoặc ranh giới module để chặn.
+    article: art-design-principles-coupling-cohesion
+
+  - id: qz-solid-clean-87
+    type: multiple
+    subtopic: "Nguyên lý thiết kế"
+    level: basic
+    tags: [law-of-demeter, allowed-calls]
+    question: |
+      Theo **Law of Demeter**, trong phương thức `m` của class `A`, lời gọi nào **được phép**? (Chọn tất cả đáp án đúng)
+    options:
+      - "Gọi phương thức của object được truyền vào làm tham số của `m`"
+      - "Gọi phương thức trên object lấy được qua chuỗi getter của một tham số"
+      - "Gọi phương thức của object đang được giữ trong trường của `A`"
+      - "Gọi phương thức của object do chính `m` tạo ra"
+    answer: [A, C, D]
+    explanation: |
+      Một phương thức nên chỉ "nói chuyện" với **bạn gần**: chính nó, trường của nó, tham số và object nó tạo. Đi tiếp qua getter của bạn để gọi **"bạn của bạn"** làm code phụ thuộc cấu trúc bên trong của người khác. Quy tắc nhắm vào việc đào qua cấu trúc object, không cấm chuỗi gọi fluent trên cùng một builder hay stream.
+    article: art-design-principles-coupling-cohesion
+
+  - id: qz-solid-clean-88
+    type: single
+    subtopic: "Nguyên lý thiết kế"
+    level: basic
+    tags: [kiss, simplicity]
+    question: |
+      Cần đổi mã quốc gia thành tên cho 5 quốc gia cố định. Giải pháp nào hợp tinh thần **KISS** nhất?
+    options:
+      - "Một microservice riêng chuyên tra mã quốc gia"
+      - "Một `enum` hoặc `Map` hằng ngay trong code"
+      - "Một rules engine đọc luật từ file cấu hình"
+      - "Một cây class kế thừa với mỗi nước một lớp con"
+    answer: [B]
+    explanation: |
+      Với tập **nhỏ và cố định**, `enum` hay `Map` đọc là hiểu, kiểm tra được lúc biên dịch và không thêm hạ tầng. Rules engine, service riêng hay phân cấp class đều thêm độ phức tạp chưa có lý do. Nếu sau này danh sách do người dùng quản lý, lúc đó mới chuyển sang dữ liệu.
+    article: art-design-principles-coupling-cohesion
+
+  - id: qz-solid-clean-89
+    type: single
+    subtopic: "Nguyên lý thiết kế"
+    level: basic
+    tags: [minimal-visibility, api-surface]
+    question: |
+      Khi chọn mức truy cập cho class và phương thức mới trong một module, thói quen nào giúp giữ coupling thấp?
+    options:
+      - "Bắt đầu với mức hẹp nhất dùng được, chỉ mở rộng khi thật sự có nơi bên ngoài cần"
+      - "Để mọi thứ `protected` để class nào cũng truy cập được mà vẫn được coi là đóng gói"
+      - "Để `public static` các phương thức tiện ích để nơi khác gọi mà không cần phụ thuộc gì"
+      - "Để `public` hết từ đầu, sau này thu hẹp lại vì việc thu hẹp không ảnh hưởng tới ai"
+    answer: [A]
+    explanation: |
+      Thứ đã `public` có thể **bị nơi khác dùng**, từ đó thành hợp đồng khó đổi. Mở rộng quyền thì dễ, **thu hẹp mới là thay đổi phá vỡ**. `protected` còn mở cho mọi lớp con và cả package, còn `static` công khai vẫn tạo phụ thuộc trực tiếp. Bề mặt công khai nhỏ cho phép tự do sửa phần trong.
+    article: art-design-principles-coupling-cohesion
+
+  - id: qz-solid-clean-90
+    type: single
+    subtopic: "Nguyên lý thiết kế"
+    level: basic
+    tags: [global-state, testability]
+    question: |
+      Vì sao **trạng thái toàn cục thay đổi được** (biến `static` mutable) làm code khó bảo trì?
+    options:
+      - "Nơi nào cũng sửa được nên hành vi phụ thuộc lịch sử chạy, và test ảnh hưởng lẫn nhau"
+      - "Trường `static` bị JVM huỷ sau mỗi lời gọi phương thức nên giá trị của nó không bao giờ được giữ lại"
+      - "Trường `static` luôn nằm trên stack nên dễ gây lỗi tràn bộ nhớ ngăn xếp"
+      - "Java không cho nhiều thread đọc cùng một trường `static` trong cùng một lúc"
+    answer: [A]
+    explanation: |
+      Mọi nơi đọc ghi **qua đường ngầm**, không hiện trong chữ ký, nên khó biết ai làm giá trị đổi. Test phải dọn trạng thái và có thể đỏ tuỳ thứ tự chạy, còn đa luồng thêm race condition. Trường `static` sống theo class trên vùng nhớ dùng chung, và nhiều thread truy cập được cùng lúc.
+    article: art-design-principles-coupling-cohesion
+
+  - id: qz-solid-clean-91
+    type: single
+    subtopic: "DDD"
+    level: basic
+    tags: [ubiquitous-language]
+    question: |
+      **Ubiquitous language** trong DDD là gì?
+    options:
+      - "Bộ thuật ngữ kỹ thuật như repository, factory mà người làm nghiệp vụ phải học để trao đổi"
+      - "Một từ điển toàn công ty bắt mỗi từ chỉ được mang đúng một nghĩa ở mọi bộ phận và hệ thống"
+      - "Vốn từ chung mà chuyên gia nghiệp vụ và lập trình viên cùng dùng, cả khi nói lẫn trong code"
+      - "Ngôn ngữ lập trình duy nhất mà mọi service trong công ty bắt buộc phải được viết bằng nó"
+    answer: [C]
+    explanation: |
+      Mục tiêu là **bỏ khâu phiên dịch**: nghiệp vụ nói "huỷ giữ chỗ" thì code có `cancelReservation`. Nó là ngôn ngữ của **nghiệp vụ**, không phải thuật ngữ kỹ thuật, và nhất quán **trong một bounded context**: cùng một từ có thể khác nghĩa ở context khác, nên không ép một từ điển chung toàn công ty.
+    article: art-ddd-building-blocks
+
+  - id: qz-solid-clean-92
+    type: multiple
+    subtopic: "DDD"
+    level: basic
+    tags: [entity, value-object, identity]
+    question: |
+      Trong hệ thống ngân hàng thông thường, đối tượng nào nên mô hình hoá là **entity** (có định danh riêng)? (Chọn tất cả đáp án đúng)
+    options:
+      - "Khách hàng, vẫn là người đó dù đổi tên hay địa chỉ"
+      - "Tài khoản ngân hàng, được theo dõi qua thời gian dù số dư đổi"
+      - "Khoảng ngày từ ngày bắt đầu tới ngày kết thúc của một kỳ sao kê"
+      - "Số tiền 100.000 VND dùng trong một giao dịch"
+    answer: [A, B]
+    explanation: |
+      **Entity** được nhận ra bằng **định danh** và giữ danh tính khi thuộc tính thay đổi. Số tiền và khoảng ngày chỉ có ý nghĩa qua **giá trị**: hai cái cùng giá trị thì thay thế nhau được, nên là value object. Phân loại phụ thuộc ngữ cảnh: hệ thống in tiền có thể coi từng tờ tiền là entity theo số seri.
+    article: art-ddd-building-blocks
+
+  - id: qz-solid-clean-93
+    type: single
+    subtopic: "SOLID"
+    level: basic
+    tags: [srp, actor]
+    question: |
+      Class `Employee` có `calculatePay()` (phòng kế toán yêu cầu), `reportHours()` (phòng nhân sự) và `save()` (đội quản trị dữ liệu). Theo cách hiểu SRP dựa trên **actor**, vấn đề là gì?
+    options:
+      - "Ba nhóm khác nhau cùng đòi sửa một class, nên thay đổi cho nhóm này có thể làm hỏng việc của nhóm kia"
+      - "Tên class là danh từ, còn một class đúng SRP phải được đặt tên bằng động từ mô tả hành động duy nhất của nó"
+      - "Ba phương thức dùng chung dữ liệu của nhân viên, mà SRP cấm hai phương thức cùng đọc một trường dữ liệu"
+      - "Class có ba phương thức, trong khi SRP chỉ cho phép mỗi class có đúng một phương thức công khai mà thôi"
+    answer: [A]
+    explanation: |
+      SRP hỏi **ai yêu cầu thay đổi**. Kế toán, nhân sự và quản trị dữ liệu là ba **actor** có lịch và ưu tiên riêng; gộp chung làm họ giẫm lên nhau, tăng xung đột và rủi ro hồi quy. Cách xử lý: tách theo actor và chỉ chia sẻ dữ liệu. SRP không đếm số phương thức hay cấm dùng chung dữ liệu.
+    article: art-solid-srp-ocp
+
+  - id: qz-solid-clean-94
+    type: single
+    subtopic: "SOLID"
+    level: basic
+    tags: [srp, symptom, tests]
+    question: |
+      Dấu hiệu nào trong **unit test** gợi ý một class đang ôm quá nhiều trách nhiệm?
+    options:
+      - "Class có nhiều test case vì nghiệp vụ của nó có nhiều trường hợp biên cần được kiểm tra"
+      - "Test của class chạy nhanh và không cần khởi động Spring hay kết nối tới database thật"
+      - "Muốn test một hành vi nhỏ cũng phải dựng hàng loạt mock cho những thứ không liên quan"
+      - "Mỗi test đặt tên theo tình huống nghiệp vụ nên tên khá dài so với tên phương thức được test"
+    answer: [C]
+    explanation: |
+      Test là **người dùng đầu tiên** của class. Nếu kiểm tra việc tính giá mà phải mock cả email, PDF và kho, class đang gắn những mối quan tâm không liên quan. Nhiều test case cho một nghiệp vụ phức tạp là bình thường, còn test nhanh và tên rõ là dấu hiệu tốt.
+    article: art-solid-srp-ocp
+
+  - id: qz-solid-clean-95
+    type: single
+    subtopic: "SOLID"
+    level: basic
+    tags: [solid, purpose]
+    question: |
+      Mục tiêu chung mà năm nguyên lý SOLID cùng hướng tới là gì?
+    options:
+      - "Bảo đảm code không bao giờ phát sinh lỗi khi vận hành"
+      - "Giảm số lượng class và số file trong dự án xuống ít nhất"
+      - "Giảm chi phí và rủi ro khi phần mềm cần thay đổi"
+      - "Làm chương trình chạy nhanh hơn và dùng ít bộ nhớ hơn"
+    answer: [C]
+    explanation: |
+      SOLID giúp thay đổi được **khoanh vùng**: ít lan truyền, dễ mở rộng, thay thế và test. Áp dụng thường làm **tăng** số class và interface, không cải thiện hiệu năng và không bảo đảm hết lỗi. Vì vậy nên dùng ở nơi thật sự có thay đổi, không áp máy móc cho mọi đoạn code.
+    article: art-solid-srp-ocp
+
+  - id: qz-solid-clean-96
+    type: single
+    subtopic: "SOLID"
+    level: basic
+    tags: [ocp, polymorphism]
+    question: |
+      Đoạn code sau in ra gì?
+    code:
+      language: java
+      text: |
+        interface Shape { double area(); }
+        record Square(double side) implements Shape {
+            public double area() { return side * side; }
+        }
+        record Rect(double w, double h) implements Shape {
+            public double area() { return w * h; }
+        }
+        class Totals {
+            static double of(List<Shape> shapes) {
+                return shapes.stream().mapToDouble(Shape::area).sum();
+            }
+        }
+        // trong main
+        System.out.println(Totals.of(List.of(new Square(2), new Rect(3, 4), new Square(1))));
+    options:
+      - "16.0"
+      - "13.0"
+      - "Lỗi biên dịch vì `Totals` không biết `Square` và `Rect`"
+      - "17.0"
+    answer: [D]
+    explanation: |
+      `Totals` chỉ biết interface `Shape`; mỗi hình tự tính diện tích: 4 + 12 + 1 = **17.0**. Thêm `Circle` là thêm một class cài `Shape`, **không sửa `Totals`**. Đó là OCP theo trục "thêm loại hình". Nếu yêu cầu mới là thêm **thao tác** (chu vi) thì interface và mọi hình vẫn phải đổi.
+    article: art-solid-srp-ocp
+
+  - id: qz-solid-clean-97
+    type: single
+    subtopic: "SOLID"
+    level: basic
+    tags: [ocp, when-not]
+    question: |
+      Khi nào **chưa nên** dựng sẵn điểm mở rộng theo OCP?
+    options:
+      - "Chưa có dấu hiệu nào cho thấy phần đó sẽ có thêm biến thể"
+      - "Phần đó đã đổi theo cùng một kiểu nhiều lần trong vài tháng"
+      - "Nhiều đội cần cắm thêm cài đặt riêng mà không sửa phần lõi"
+      - "Mỗi biến thể mới đang buộc phải sửa nhiều khối `switch`"
+    answer: [A]
+    explanation: |
+      Điểm mở rộng có **giá**: interface, nơi chọn cài đặt, thêm tầng để đọc. Chỉ đáng khi có **bằng chứng về trục thay đổi**. Ba trường hợp còn lại chính là bằng chứng: lịch sử đổi lặp lại, nhu cầu cắm thêm, và `switch` bị sửa ở nhiều nơi. Mở rộng theo phỏng đoán thường sai trục.
+    article: art-solid-srp-ocp
+
+  - id: qz-solid-clean-98
+    type: single
+    subtopic: "SOLID"
+    level: basic
+    tags: [ocp, registry-map]
+    question: |
+      Đoạn code sau in ra gì?
+    code:
+      language: java
+      text: |
+        class Prices {
+            private final Map<String, IntUnaryOperator> rules = new HashMap<>();
+            Prices register(String type, IntUnaryOperator rule) {
+                rules.put(type, rule);
+                return this;
+            }
+            int apply(String type, int base) {
+                return rules.getOrDefault(type, IntUnaryOperator.identity()).applyAsInt(base);
+            }
+        }
+        // trong main
+        Prices p = new Prices()
+            .register("vip", b -> b - 20)
+            .register("staff", b -> b / 2);
+        System.out.println(p.apply("vip", 100) + " " + p.apply("staff", 100) + " " + p.apply("guest", 100));
+    options:
+      - "80 50 0"
+      - "Ném `NullPointerException` với loại `guest`"
+      - "80 40 100"
+      - "80 50 100"
+    answer: [D]
+    explanation: |
+      Mỗi quy tắc được **đăng ký từ ngoài**, `apply` không đổi khi thêm loại mới. Các quy tắc độc lập nên `staff` chia đôi **giá gốc** 100. Loại chưa đăng ký dùng `identity()` nên giữ nguyên giá. Cần cân nhắc: mặc định im lặng như vậy có thể che lỗi gõ sai loại, nhiều nghiệp vụ nên ném lỗi.
+    article: art-solid-srp-ocp
+
+  - id: qz-solid-clean-99
+    type: single
+    subtopic: "SOLID"
+    level: basic
+    tags: [lsp, penguin, modeling]
+    question: |
+      `Bird` có `fly()`, và `Penguin extends Bird`. Cách mô hình nào tuân theo LSP tốt nhất?
+    options:
+      - "Để `Penguin.fly()` rỗng, không làm gì, để chương trình khỏi bị lỗi"
+      - "Yêu cầu mọi nơi gọi `fly()` kiểm tra `instanceof Penguin` trước đã"
+      - "Để `Penguin.fly()` ném `UnsupportedOperationException` để nơi gọi biết mà tự xử lý"
+      - "Tách khả năng bay thành interface riêng, chỉ những loài biết bay mới cài"
+    answer: [D]
+    explanation: |
+      Hợp đồng "chim thì bay được" **sai** với chim cánh cụt. Tách `Flyer` làm kiểu phản ánh đúng khả năng: code cần bay chỉ nhận `Flyer`. Ném lỗi hay làm rỗng khiến lớp con **không thay thế được** lớp cha, còn `instanceof` bắt mọi nơi gọi phải biết lớp con cụ thể.
+    article: art-solid-lsp-isp
+
+  - id: qz-solid-clean-100
+    type: single
+    subtopic: "SOLID"
+    level: basic
+    tags: [lsp, broken-substitution]
+    question: |
+      Đoạn code sau in ra gì?
+    code:
+      language: java
+      text: |
+        class Notifier {
+            String send(String m) { return "sent:" + m; }
+        }
+        class SilentNotifier extends Notifier {
+            @Override String send(String m) { return null; }
+        }
+        class Batch {
+            static int totalLength(List<Notifier> list) {
+                int n = 0;
+                for (Notifier x : list) {
+                    n += x.send("hi").length();
+                    System.out.print(n + " ");
+                }
+                return n;
+            }
+        }
+        // trong main
+        Batch.totalLength(List.of(new Notifier(), new SilentNotifier(), new Notifier()));
+    options:
+      - "`7 0 7`"
+      - "`7` rồi ném `NullPointerException`"
+      - "`7 7 14`"
+      - "Lỗi biên dịch vì lớp con không được trả `null`"
+    answer: [B]
+    explanation: |
+      `Notifier.send` ngầm hứa trả một chuỗi. Lớp con **làm yếu hậu điều kiện** bằng cách trả `null`, nên code viết đúng theo lớp cha lại hỏng: phần tử đầu cộng được 7, phần tử hai ném `NullPointerException`. Trình biên dịch chỉ kiểm tra **chữ ký**, không kiểm tra hành vi, vì vậy LSP cần được bảo vệ bằng test hợp đồng.
+    article: art-solid-lsp-isp
+
+  - id: qz-solid-clean-101
+    type: single
+    subtopic: "SOLID"
+    level: basic
+    tags: [lsp, covariant-return]
+    question: |
+      Lớp cha khai báo `Animal reproduce()`. Lớp con `Cat` override thành `Cat reproduce()`. Xét theo LSP thì sao?
+    options:
+      - "Vi phạm: lớp con bắt buộc phải trả về đúng kiểu mà lớp cha khai báo"
+      - "Vi phạm: kiểu trả về hẹp hơn là làm yếu đi hậu điều kiện của lớp cha"
+      - "Java không cho phép đổi kiểu trả về khi override một phương thức"
+      - "Hợp lệ: nơi gọi mong nhận `Animal`, và `Cat` vẫn là một `Animal`"
+    answer: [D]
+    explanation: |
+      Trả kiểu **hẹp hơn** (covariant return) là **siết hậu điều kiện**: hứa nhiều hơn mà vẫn đúng lời hứa cũ, nên nơi dùng `Animal` không bị ảnh hưởng. Java hỗ trợ điều này từ Java 5. Vi phạm là khi lớp con trả thứ **rộng hơn** hoặc không đúng cam kết hành vi, chẳng hạn trả `null` khi cha hứa luôn có kết quả.
+    article: art-solid-lsp-isp
+
+  - id: qz-solid-clean-102
+    type: single
+    subtopic: "SOLID"
+    level: basic
+    tags: [isp, multifunction-device]
+    question: |
+      Interface `Machine { print(); scan(); fax(); }` và một máy in đời cũ chỉ in được. ISP gợi ý gì?
+    options:
+      - "Đổi `Machine` thành abstract class cài sẵn mọi phương thức bằng cách ném ra exception"
+      - "Thêm phương thức `supportsFax()` rồi bắt mọi nơi gọi hỏi trước"
+      - "Tách thành `Printer`, `Scanner`, `Fax`; mỗi máy chỉ cài những gì nó làm được"
+      - "Để máy in cũ cài `scan` và `fax` bằng thân rỗng cho đủ interface"
+    answer: [C]
+    explanation: |
+      Interface nhỏ theo **khả năng** để không class nào bị ép hứa điều nó không làm được, và nơi chỉ cần in thì chỉ phụ thuộc `Printer`. Một class đa chức năng cài nhiều interface cùng lúc. Thân rỗng, cờ `supports` hay ném lỗi mặc định đều đẩy việc phát hiện sai sang **lúc chạy**.
+    article: art-solid-lsp-isp
+
+  - id: qz-solid-clean-103
+    type: single
+    subtopic: "SOLID"
+    level: basic
+    tags: [isp, role-interface, compile]
+    question: |
+      Đoạn code sau cho kết quả gì?
+    code:
+      language: java
+      text: |
+        interface Readable { String read(); }
+        interface Writable { void write(String s); }
+        class Log implements Readable {
+            public String read() { return "log"; }
+        }
+        class Tool {
+            static void append(Writable w) { w.write("x"); }
+        }
+        // trong main
+        Tool.append(new Log());
+    options:
+      - "Chạy được nhưng không ghi gì"
+      - "Lỗi biên dịch vì `Log` không phải `Writable`"
+      - "Ném `UnsupportedOperationException` lúc chạy"
+      - "Ném `ClassCastException` lúc chạy"
+    answer: [B]
+    explanation: |
+      Tách interface theo **vai trò** khiến khả năng được thể hiện **trong kiểu**: `Log` chỉ đọc được, nên đưa nó vào chỗ cần ghi bị chặn ngay lúc **biên dịch**. Nếu gộp một interface có cả `read` và `write` rồi để `write` ném lỗi, sai lầm này chỉ lộ khi chạy.
+    article: art-solid-lsp-isp
+
+  - id: qz-solid-clean-104
+    type: single
+    subtopic: "SOLID"
+    level: basic
+    tags: [isp, multiple-roles, view]
+    question: |
+      Đoạn code sau in ra gì?
+    code:
+      language: java
+      text: |
+        interface Source { String read(); }
+        interface Sink { void write(String s); }
+        class Memo implements Source, Sink {
+            private String text = "a";
+            public String read() { return text; }
+            public void write(String s) { text += s; }
+        }
+        class Jobs {
+            static String show(Source in) { return in.read(); }
+            static void add(Sink out) { out.write("b"); }
+        }
+        // trong main
+        Memo memo = new Memo();
+        System.out.print(Jobs.show(memo) + " ");
+        Jobs.add(memo);
+        System.out.println(Jobs.show(memo));
+    options:
+      - "ab ab"
+      - "a ab"
+      - "a a"
+      - "a b"
+    answer: [B]
+    explanation: |
+      Một class cài **nhiều role interface**, mỗi nơi dùng chỉ thấy vai trò nó cần: `show` chỉ đọc được, `add` chỉ ghi được. Cả hai vẫn làm việc trên **cùng một object**, nên sau khi ghi thêm `b` thì đọc ra `ab`. ISP giới hạn cái mỗi client **nhìn thấy**, không buộc tách dữ liệu thành nhiều object.
+    article: art-solid-lsp-isp
+
+  - id: qz-solid-clean-105
+    type: single
+    subtopic: "SOLID"
+    level: basic
+    tags: [dip, high-level, low-level]
+    question: |
+      Trong DIP, đâu là **module cấp cao** trong một hệ thống đặt hàng?
+    options:
+      - "Phần cấu hình HTTP client, timeout và retry để gọi đối tác"
+      - "Thư viện driver kết nối database"
+      - "Phần chứa quy tắc đặt hàng và điều phối nghiệp vụ"
+      - "Phần ghi log ra file và console"
+    answer: [C]
+    explanation: |
+      **Cấp cao** là nơi chứa **chính sách nghiệp vụ**, lý do hệ thống tồn tại. Driver, HTTP client và ghi log là **chi tiết** hạ tầng. DIP muốn chính sách không phụ thuộc trực tiếp vào chi tiết: nghiệp vụ định nghĩa hợp đồng nó cần, chi tiết cài đặt hợp đồng đó. "Cấp" nói về mức chính sách, không phải thứ tự gọi lúc chạy.
+    article: art-solid-dip-di-ioc
+
+  - id: qz-solid-clean-106
+    type: single
+    subtopic: "SOLID"
+    level: basic
+    tags: [dip, fake, substitution]
+    question: |
+      Đoạn code sau in ra gì?
+    code:
+      language: java
+      text: |
+        interface RateSource { int rate(String currency); }
+        class Converter {
+            private final RateSource rates;
+            Converter(RateSource rates) { this.rates = rates; }
+            int toVnd(String currency, int amount) { return amount * rates.rate(currency); }
+        }
+        // trong main
+        Converter test = new Converter(c -> c.equals("USD") ? 25000 : 1);
+        System.out.println(test.toVnd("USD", 2) + " " + test.toVnd("VND", 2));
+    options:
+      - "50000 2"
+      - "25000 1"
+      - "50000 50000"
+      - "Lỗi biên dịch vì lambda không thể thay một service thật"
+    answer: [A]
+    explanation: |
+      `Converter` chỉ phụ thuộc interface `RateSource` và **nhận từ ngoài**, nên test đưa vào một lambda giả mà không cần mạng: 2 × 25000 = 50000, còn VND giữ tỉ giá 1. Đây là lợi ích thực tế của DIP cộng constructor injection: thay cài đặt mà **không sửa** code nghiệp vụ.
+    article: art-solid-dip-di-ioc
+
+  - id: qz-solid-clean-107
+    type: single
+    subtopic: "SOLID"
+    level: basic
+    tags: [di, new-inside, testability]
+    question: |
+      Vì sao việc viết `private final Mailer mailer = new SmtpMailer();` bên trong `OrderService` gây khó cho việc test?
+    options:
+      - "Test không thay được mailer, nên chạy test có thể gửi email thật hoặc cần máy chủ SMTP"
+      - "Trường `final` được khởi tạo tại chỗ làm trình biên dịch không cho tạo `OrderService` trong test"
+      - "Mỗi lần test chạy, JVM bắt buộc dùng lại đúng instance `SmtpMailer` của lần trước"
+      - "JUnit không chạy được class có lời gọi `new` bên trong phần khai báo trường của nó"
+    answer: [A]
+    explanation: |
+      `new` bên trong **gắn cứng** cài đặt: phụ thuộc bị giấu và không có chỗ để đưa bản giả vào. Nhận `Mailer` qua constructor thì sản xuất truyền `SmtpMailer`, test truyền bản giả. Trình biên dịch và JUnit không có vấn đề gì với cách viết này; vấn đề nằm ở **khả năng thay thế**.
+    article: art-solid-dip-di-ioc
+
+  - id: qz-solid-clean-108
+    type: single
+    subtopic: "SOLID"
+    level: basic
+    tags: [service-locator, hidden-dependency]
+    question: |
+      So với **constructor injection**, nhược điểm chính của **Service Locator** là gì?
+    options:
+      - "Service Locator không có cách nào trả về một object thông qua kiểu interface mà object đó đã cài"
+      - "Service Locator bắt buộc tạo object mới ở mỗi lần tra cứu nên rất tốn bộ nhớ"
+      - "Service Locator chỉ dùng được khi dự án không có bất kỳ framework nào"
+      - "Phụ thuộc bị giấu trong thân code, nên thiếu đăng ký chỉ lộ ra khi chạy tới chỗ tra cứu"
+    answer: [D]
+    explanation: |
+      Với locator, nhìn chữ ký class **không biết nó cần gì**; class lại phụ thuộc vào chính locator, và test phải cấu hình trạng thái toàn cục. Constructor injection khai báo nhu cầu công khai, thiếu là **không tạo được object**. Locator vẫn trả được interface, tái sử dụng instance và tồn tại trong nhiều framework.
+    article: art-solid-dip-di-ioc
+
+  - id: qz-solid-clean-109
+    type: multiple
+    subtopic: "SOLID"
+    level: basic
+    tags: [dip, concrete-vs-abstract]
+    question: |
+      Những phụ thuộc nào **thường đáng** đặt sau một abstraction do nghiệp vụ định nghĩa? (Chọn tất cả đáp án đúng)
+    options:
+      - "Kiểu `BigDecimal` dùng để tính tiền"
+      - "Cổng thanh toán của bên thứ ba"
+      - "Đồng hồ hệ thống khi luật phụ thuộc thời gian"
+      - "Kho lưu đơn hàng trong database"
+    answer: [B, C, D]
+    explanation: |
+      Đảo phụ thuộc đáng giá với thứ **hay thay đổi, chậm, khó test hoặc không xác định**: dịch vụ ngoài, lưu trữ, thời gian (Java có sẵn `Clock` cho việc này). `BigDecimal` là kiểu giá trị **ổn định, xác định** của JDK; bọc nó sau interface chỉ thêm gián tiếp. Value object nghiệp vụ như `Money` là chuyện mô hình hoá, không phải để đảo phụ thuộc.
+    article: art-solid-dip-di-ioc
+
+  - id: qz-solid-clean-110
+    type: single
+    subtopic: "SOLID"
+    level: basic
+    tags: [srp, extract, orchestrator]
+    question: |
+      Sau khi tách validation, lưu trữ và gửi thư ra khỏi `OrderService`, phần còn lại của `OrderService` nên làm gì mà vẫn đúng SRP?
+    options:
+      - "Tự cài lại mọi luật của các thành phần để chắc rằng chúng không bị gọi thiếu bước"
+      - "Không còn gì, nên bắt buộc phải xoá vì một class chỉ gọi class khác là vi phạm SRP"
+      - "Điều phối các bước của một ca sử dụng, mỗi bước giao cho thành phần chuyên trách"
+      - "Chỉ chứa các trường `public` để controller tự quyết định thứ tự gọi từng thành phần"
+    answer: [C]
+    explanation: |
+      **Điều phối là một trách nhiệm** hợp lệ: nó thay đổi khi **quy trình** thay đổi, còn các bước thay đổi vì lý do riêng. Tách đến mức không ai giữ quy trình sẽ đẩy logic lên controller. Cài lại luật gây trùng lặp, còn phơi trường ra ngoài phá đóng gói.
+    article: art-solid-srp-ocp
+
+  - id: qz-solid-clean-111
+    type: single
+    subtopic: "Kiến trúc"
+    level: basic
+    tags: [validation, request-vs-business]
+    question: |
+      Kiểm tra nào thuộc về **tầng nghiệp vụ** chứ không chỉ ở lớp nhận request?
+    options:
+      - "Body request phải là một JSON đúng cú pháp"
+      - "Trường `email` trong body của request bắt buộc phải có và không được để trống"
+      - "Tham số `page` trên URL phải là một số nguyên"
+      - "Khách chỉ được đặt thêm khi tổng nợ chưa vượt hạn mức tín dụng"
+    answer: [D]
+    explanation: |
+      **Hình dạng dữ liệu** (có mặt, đúng kiểu, đúng cú pháp) được kiểm ở biên. **Luật nghiệp vụ** cần trạng thái và quy tắc của miền như hạn mức tín dụng phải nằm ở domain hoặc service, để mọi kênh vào (REST, job, message) đều bị áp. Đặt nó trong controller thì kênh khác đi vòng qua được.
+    article: art-layered-architecture-spring
+
+  - id: qz-solid-clean-112
+    type: single
+    subtopic: "Kiến trúc"
+    level: basic
+    tags: [package-by-feature, cohesion]
+    question: |
+      So với chia package theo **tầng** (`controller`, `service`, `repository`), chia theo **tính năng** (`order`, `payment`) có lợi gì khi ứng dụng lớn?
+    options:
+      - "Spring bắt buộc cách chia này thì mới quét và tạo được bean từ nhiều package khác nhau"
+      - "Code hay thay đổi cùng nhau nằm gần nhau, và có thể ẩn phần nội bộ của từng tính năng"
+      - "Không còn cần phân tầng bên trong, vì mỗi tính năng chỉ được phép có đúng một class"
+      - "Ứng dụng khởi động nhanh hơn đáng kể vì Spring chỉ nạp package của tính năng đang dùng"
+    answer: [B]
+    explanation: |
+      Một yêu cầu thường chạm **cả ba tầng của một tính năng**; chia theo tính năng làm cohesion cao, và class nội bộ có thể để **package-private** thay vì `public`. Bên trong mỗi tính năng vẫn phân tầng được. Spring quét được cả hai kiểu, và cách chia package không quyết định thời gian khởi động.
+    article: art-layered-architecture-spring
+
+  - id: qz-solid-clean-113
+    type: single
+    subtopic: "Kiến trúc"
+    level: basic
+    tags: [repository, responsibility]
+    question: |
+      Việc nào **không** nên đặt trong lớp repository?
+    options:
+      - "Viết câu truy vấn lấy đơn hàng theo mã khách"
+      - "Quyết định đơn hàng đủ điều kiện hoàn tiền hay không"
+      - "Phân trang, lọc và sắp xếp kết quả truy vấn ngay ở phía database"
+      - "Lưu và nạp entity đơn hàng cùng dòng hàng"
+    answer: [B]
+    explanation: |
+      Repository lo **truy cập dữ liệu**: truy vấn, lưu, nạp, phân trang. Quy tắc "đủ điều kiện hoàn tiền" là **nghiệp vụ**, nên ở domain hoặc service để tái dùng và test không cần database. Khi luật chui vào truy vấn, nó bị lặp giữa các câu query và khó nhận ra. Repository vẫn có thể **lọc** theo tiêu chí do nghiệp vụ định nghĩa.
+    article: art-layered-architecture-spring
+
+  - id: qz-solid-clean-114
+    type: multiple
+    subtopic: "Kiến trúc"
+    level: basic
+    tags: [controller, skip-layer]
+    question: |
+      Controller gọi thẳng repository để cập nhật đơn hàng, bỏ qua service. Rủi ro điển hình là gì? (Chọn tất cả đáp án đúng)
+    options:
+      - "Repository gọi từ controller sẽ không thể truy cập database được nữa"
+      - "Spring không cho tiêm repository vào controller nên ứng dụng không khởi động được"
+      - "Kênh vào khác như job hay consumer phải chép lại cùng logic đó"
+      - "Luật nghiệp vụ và ranh giới transaction dễ bị thiếu hoặc nằm rải ở controller"
+    answer: [C, D]
+    explanation: |
+      Service là nơi đại diện cho **ca sử dụng**: luật, transaction, phối hợp. Bỏ qua nó thì logic dồn vào tầng web và **không tái dùng** được cho kênh khác. Về kỹ thuật Spring cho phép tiêm như vậy, nên đây là kỷ luật kiến trúc, có thể kiểm bằng ArchUnit. Một số đội chấp nhận ngoại lệ cho truy vấn đọc đơn giản, nhưng cần quy ước rõ.
+    article: art-layered-architecture-spring
+
+  - id: qz-solid-clean-115
+    type: single
+    subtopic: "Kiến trúc"
+    level: basic
+    tags: [service-signature, web-types]
+    question: |
+      Phương thức service khai báo `void register(HttpServletRequest request)` rồi tự đọc tham số từ đó. Vấn đề chính là gì?
+    options:
+      - "Spring không thể tạo bean cho service có phương thức nhận một kiểu của servlet"
+      - "Service bị gắn với HTTP, nên khó test và không dùng lại được cho kênh vào khác"
+      - "Đọc tham số trong service làm request bị xử lý bất đồng bộ và mất dữ liệu gửi lên"
+      - "Kiểu `HttpServletRequest` không được truyền từ phương thức này sang phương thức khác"
+    answer: [B]
+    explanation: |
+      Tầng service nên nhận **dữ liệu nghiệp vụ** (một command hay DTO đã phân tích), không nhận đối tượng của giao thức. Khi đó job, consumer hay test gọi được dễ dàng, và chi tiết HTTP (header, parameter) ở lại controller. Về kỹ thuật Spring không cấm chữ ký như vậy, nên đây là vấn đề **thiết kế phân tầng**.
+    article: art-layered-architecture-spring
+
+  - id: qz-solid-clean-116
+    type: single
+    subtopic: "Kiến trúc"
+    level: basic
+    tags: [exception-mapping, web-layer]
+    question: |
+      Domain ném `OutOfStockException`. Việc đổi nó thành mã trạng thái HTTP `409` nên nằm ở đâu?
+    options:
+      - "Ở tầng web, ví dụ trong một `@RestControllerAdvice`"
+      - "Trong entity `Product`, ngay tại chỗ kiểm tra tồn kho"
+      - "Trong chính class `OutOfStockException`, giữ sẵn mã HTTP"
+      - "Trong repository, nơi đọc số lượng tồn kho từ database"
+    answer: [A]
+    explanation: |
+      HTTP là chi tiết của **kênh web**. Domain chỉ nói bằng ngôn ngữ nghiệp vụ ("hết hàng"); adapter web quyết định ánh xạ. Cùng lỗi đó từ consumer Kafka có thể dẫn tới retry hay dead letter chứ không phải 409. Gắn mã HTTP vào domain hay entity làm nghiệp vụ phụ thuộc giao thức.
+    article: art-layered-architecture-spring
+
+  # ====================================================== TRUNG CẤP (60)
   - id: qz-solid-clean-15
     type: single
     subtopic: "SOLID"
@@ -271,10 +1612,10 @@ quizzes:
             assert r.area() == 20;   // đúng với Rectangle
         }
     options:
-      - "Vì `Square` không có constructor"
-      - "Truyền `Square` vào `resize` làm `area()` thành 16, phá vỡ giả định của code dùng `Rectangle`"
+      - "Vì `Square` không khai báo constructor riêng nên không khởi tạo được phần `Rectangle`"
+      - "Truyền `Square` vào `resize` thì `area()` ra 16, trái giả định"
       - "Vì `Square` có ít trường hơn `Rectangle`"
-      - "Vì Java không cho phép kế thừa hình học"
+      - "Vì Java cấm kế thừa giữa các lớp hình học"
     answer: [B]
     explanation: |
       LSP yêu cầu lớp con thay thế được lớp cha mà code dùng lớp cha vẫn đúng. Đặt `height = 4` làm `Square` đổi luôn `width`, nên diện tích thành 16 thay vì 20: hành vi bị phá vỡ dù cấu trúc kế thừa hợp lệ về cú pháp. Thường nên mô hình hoá bằng interface `Shape` chung hoặc dùng đối tượng bất biến.
@@ -288,10 +1629,10 @@ quizzes:
     question: |
       Dấu hiệu nào thường cho thấy vi phạm LSP?
     options:
-      - "Lớp con có nhiều trường hơn lớp cha"
-      - "Lớp con thêm một method mới"
-      - "Lớp con ném `UnsupportedOperationException` hoặc làm rỗng một method mà lớp cha cam kết thực hiện"
-      - "Lớp con có tên dài hơn"
+      - "Lớp con khai báo thêm nhiều trường hơn lớp cha của nó"
+      - "Lớp con thêm một method mới mà lớp cha không có"
+      - "Lớp con ném `UnsupportedOperationException` cho method của cha"
+      - "Lớp con có tên dài hơn và cụ thể hơn tên lớp cha"
     answer: [C]
     explanation: |
       Khi lớp con từ chối thực hiện hợp đồng của lớp cha (ném `UnsupportedOperationException`, trả giá trị vô nghĩa), code dùng lớp cha phải kiểm tra kiểu cụ thể (`instanceof`) mới an toàn: đó là mùi vi phạm LSP. Thêm method hay trường mới ở lớp con là bình thường. Cách chữa: tách interface theo hành vi thật sự (ISP) thay vì ép chung một hợp đồng.
@@ -322,10 +1663,10 @@ quizzes:
     question: |
       Vấn đề chính của một interface "béo" (nhiều method không liên quan) là gì?
     options:
-      - "Client bị buộc phụ thuộc và phải cài đặt các method không dùng, và thay đổi ở phần không liên quan vẫn ảnh hưởng tới họ"
-      - "Biên dịch chậm hơn gấp nhiều lần"
-      - "Không thể dùng đa hình"
-      - "Không thể mock"
+      - "Client phải phụ thuộc vào những method mà nó không dùng"
+      - "Biên dịch chậm hơn gấp nhiều lần vì mọi client phải nạp toàn bộ method"
+      - "Không thể dùng đa hình, vì Java chỉ cho phép ghi đè interface nhỏ"
+      - "Không thể mock trong test"
     answer: [A]
     explanation: |
       Ví dụ `UserRepository` gồm `save`, `findById`, `deleteAll`, `exportReport`...: màn hình chỉ cần đọc vẫn phụ thuộc cả phần ghi, và lớp cài đặt phải triển khai (hoặc ném lỗi) cho method không liên quan. ISP đề xuất tách thành interface nhỏ theo vai trò client (`UserReader`, `UserWriter`).
@@ -339,10 +1680,10 @@ quizzes:
     question: |
       Phát biểu nào phân biệt đúng DIP, DI và IoC?
     options:
-      - "IoC chỉ tồn tại trong Spring"
-      - "Ba khái niệm hoàn toàn đồng nghĩa"
-      - "DI là một nguyên lý SOLID, còn DIP là một framework"
-      - "DIP là nguyên lý thiết kế về hướng phụ thuộc, DI là kỹ thuật cung cấp phụ thuộc từ bên ngoài, IoC là nguyên tắc đảo ngược quyền điều khiển (framework gọi code của bạn)"
+      - "IoC chỉ tồn tại trong Spring, còn DI và DIP dùng được ở mọi nơi"
+      - "Ba tên gọi của cùng một khái niệm, dùng thay thế nhau ở đâu cũng được"
+      - "DI là một nguyên lý SOLID, còn DIP là framework hiện thực nguyên lý đó"
+      - "DIP là nguyên lý, DI là kỹ thuật, IoC là ý tưởng rộng hơn"
     answer: [D]
     explanation: |
       **DIP**: cấp cao và cấp thấp cùng phụ thuộc abstraction. **DI**: một cách thực hiện, đối tượng nhận dependency từ bên ngoài (constructor, setter) thay vì tự `new`. **IoC**: nguyên tắc rộng hơn, quyền điều khiển (tạo đối tượng, gọi hàm) chuyển cho framework/container. Spring là một IoC container hiện thực DI.
@@ -357,7 +1698,7 @@ quizzes:
       Theo DIP, interface `PaymentGateway` mà use case cần nên thuộc về package nào?
     options:
       - "Package của lớp cài đặt cụ thể (ví dụ `infrastructure.stripe`)"
-      - "Package của bên dùng (domain hoặc application), còn bên cài đặt (hạ tầng) phụ thuộc ngược vào nó"
+      - "Package của bên dùng, tức domain hoặc application"
       - "Một package `common` chứa mọi thứ"
       - "Không quan trọng đặt ở đâu"
     answer: [B]
@@ -373,10 +1714,10 @@ quizzes:
     question: |
       "Composition root" trong Dependency Injection là gì?
     options:
-      - "Một `static` method tạo đối tượng ở mọi nơi trong code"
-      - "Lớp cha của mọi lớp trong dự án"
-      - "Nơi duy nhất (gần điểm vào ứng dụng) tạo và nối các đối tượng với dependency của chúng"
-      - "File cấu hình database"
+      - "Một `static` method được gọi ở khắp nơi để tạo đối tượng"
+      - "Lớp cha chung mà mọi lớp trong dự án kế thừa"
+      - "Nơi duy nhất tạo và nối các đối tượng"
+      - "File cấu hình kết nối database của ứng dụng"
     answer: [C]
     explanation: |
       Composition root là điểm tập trung dựng đồ thị đối tượng (trong `main` hoặc lớp `@Configuration`); phần còn lại của code chỉ nhận dependency qua constructor và không tự `new` hay tra cứu service locator. Không dùng framework vẫn làm DI thủ công được bằng cách này.
@@ -407,10 +1748,10 @@ quizzes:
     question: |
       Rủi ro nào sau đây xảy ra khi trả thẳng entity JPA ra controller?
     options:
-      - "Lộ trường nội bộ, ghép chặt API với schema database, và có thể gặp `LazyInitializationException` hoặc truy vấn thừa khi serialize"
-      - "Không có rủi ro nào"
-      - "Spring từ chối chạy"
-      - "Database tự bị xoá"
+      - "Lộ trường nội bộ và buộc API dính vào schema database"
+      - "Không có rủi ro, vì Jackson chỉ serialize những trường đã khai báo `@Column`"
+      - "Spring từ chối serialize entity và ném lỗi ngay khi ứng dụng khởi động"
+      - "Database bị khoá ghi"
     answer: [A]
     explanation: |
       Serialize entity kéo theo mọi quan hệ (có thể kích hoạt lazy loading ngoài transaction hoặc vòng lặp tham chiếu), lộ cả cột không định công khai, và mỗi lần đổi schema là đổi hợp đồng API. Dùng DTO (hoặc record) và mapper để API ổn định độc lập với lưu trữ.
@@ -424,9 +1765,9 @@ quizzes:
     question: |
       Đặc điểm nào đúng nhất của một Value Object (ví dụ `Money`)?
     options:
-      - "Luôn được lưu thành một bảng riêng"
-      - "Có id duy nhất và vòng đời riêng"
-      - "Luôn có setter cho mọi trường"
+      - "Luôn được lưu thành một bảng riêng, có khoá ngoại"
+      - "Có id duy nhất và vòng đời riêng, độc lập với entity"
+      - "Có setter cho mọi trường để cập nhật tại chỗ"
       - "Bất biến, so sánh bằng giá trị và không có định danh riêng"
     answer: [D]
     explanation: |
@@ -441,8 +1782,8 @@ quizzes:
     question: |
       Trong kiến trúc nhiều tầng của Spring, ranh giới `@Transactional` thường nên đặt ở đâu?
     options:
-      - "Ở controller cho mọi endpoint"
-      - "Ở tầng service (application), tương ứng với một use case"
+      - "Ở controller, để bao trọn mọi thao tác của request"
+      - "Ở tầng service, theo từng use case"
       - "Ở từng method của entity"
       - "Chỉ ở lớp cấu hình"
     answer: [B]
@@ -475,10 +1816,10 @@ quizzes:
     question: |
       Dấu hiệu nào cho thấy code đang vi phạm OCP?
     options:
-      - "Code có nhiều test"
-      - "Có nhiều interface nhỏ"
-      - "Mỗi lần thêm một loại mới (loại giảm giá, kênh thanh toán) lại phải sửa nhiều khối `if-else` hoặc `switch` đã có"
-      - "Có dùng đa hình"
+      - "Code có rất nhiều test cùng kiểm tra một hành vi"
+      - "Có nhiều interface nhỏ, mỗi cái chỉ vài method"
+      - "Thêm loại mới lại phải sửa nhiều `switch` cũ"
+      - "Hành vi được chọn bằng đa hình ngay lúc chạy"
     answer: [C]
     explanation: |
       OCP bị vi phạm khi thêm tính năng đồng nghĩa với sửa code cũ ở nhiều nơi. Cách khắc phục: định nghĩa interface (`DiscountPolicy`) và thêm cài đặt mới như một lớp riêng; phần chọn cài đặt tập trung ở một điểm (factory hoặc container DI).
@@ -492,9 +1833,9 @@ quizzes:
     question: |
       Hiểu lầm phổ biến nhất về SRP là gì?
     options:
-      - "Cho rằng mỗi lớp chỉ được có một phương thức, thay vì một lý do để thay đổi"
-      - "Cho rằng lớp cần có tên rõ ràng"
-      - "Cho rằng cần viết test"
+      - "Cho rằng mỗi lớp chỉ được có một phương thức"
+      - "Cho rằng lớp cần có tên rõ ràng, nói đúng trách nhiệm mà nó đảm nhận"
+      - "Cho rằng mỗi lớp cần có bộ unit test riêng kiểm tra hành vi của nó"
       - "Cho rằng cần dùng interface"
     answer: [A]
     explanation: |
@@ -515,10 +1856,10 @@ quizzes:
             account.setBalance(account.getBalance() - amount);
         }
     options:
-      - "Không vi phạm vì dùng `if`"
-      - "Caller hỏi trạng thái rồi tự quyết định thay đối tượng; nên gọi `account.withdraw(amount)` để chính `Account` giữ quy tắc"
-      - "Nên đổi `getBalance` thành `public` field"
-      - "Nên chuyển sang `static` method tiện ích"
+      - "Không vi phạm, vì quyết định chỉ là một câu `if`"
+      - "Có vi phạm; nên gọi `account.withdraw(amount)`"
+      - "Có vi phạm; nên đổi `getBalance` thành trường `public`"
+      - "Có vi phạm; nên chuyển logic sang `static` method tiện ích"
     answer: [B]
     explanation: |
       "Tell, don't ask": hãy bảo đối tượng làm việc thay vì lấy dữ liệu ra rồi tự xử lý. Với `withdraw`, quy tắc (không rút quá số dư, ghi lịch sử) nằm một chỗ ở `Account`, mọi caller đều tuân theo; nếu để caller tự kiểm tra thì quy tắc bị lặp và dễ bị bỏ sót.
@@ -541,7 +1882,1026 @@ quizzes:
       ISP hướng tới interface **gắn với nhu cầu của client**. Interface nhỏ, tập trung dễ cài đặt và dễ giả lập. Điều này không đồng nghĩa mỗi interface một method: nhóm các method thật sự đi cùng nhau trong một vai trò.
     article: art-solid-lsp-isp
 
-  # ========================================================= NÂNG CAO (12)
+  - id: qz-solid-clean-117
+    type: single
+    subtopic: "SOLID"
+    level: intermediate
+    tags: [srp, shared-helper, two-actors]
+    question: |
+      Kế toán yêu cầu đổi cách tính giờ chuẩn cho lương. Sau khi sửa `regularHours`, đoạn code sau in ra gì?
+    code:
+      language: java
+      text: |
+        class Timesheet {
+            // vừa được sửa theo yêu cầu kế toán: giờ chuẩn tối đa là 6 thay vì 8
+            static int regularHours(int worked) { return Math.min(worked, 6); }
+
+            static int overtimePay(int worked) { return (worked - regularHours(worked)) * 10; }
+            static String hrReport(int worked) { return "chuan=" + regularHours(worked); }
+        }
+        // trong main
+        System.out.println(Timesheet.overtimePay(9) + " " + Timesheet.hrReport(9));
+    options:
+      - "10 chuan=6"
+      - "30 chuan=8"
+      - "10 chuan=8"
+      - "30 chuan=6"
+    answer: [D]
+    explanation: |
+      `regularHours` được **cả lương lẫn báo cáo nhân sự** dùng chung. Sửa cho kế toán làm lương tăng ca đổi đúng ý (30), nhưng báo cáo nhân sự cũng **đổi theo dù không ai yêu cầu**. Đó là rủi ro khi hai actor chia sẻ code: nên tách thành hai quy tắc riêng, chấp nhận trông giống nhau.
+    article: art-solid-srp-ocp
+
+  - id: qz-solid-clean-118
+    type: multiple
+    subtopic: "SOLID"
+    level: intermediate
+    tags: [ocp, switch, closed-set]
+    question: |
+      Khi nào dùng `switch` trên `enum` hay sealed type vẫn là lựa chọn **hợp lý** thay vì đa hình? (Chọn tất cả đáp án đúng)
+    options:
+      - "`switch` được trình biên dịch kiểm tra đã phủ hết mọi trường hợp"
+      - "Bên thứ ba cần thêm loại mới mà không được sửa mã nguồn của bạn"
+      - "Tập loại ổn định, còn thao tác mới trên các loại đó thì hay được thêm"
+      - "Cùng một phép rẽ nhánh theo loại đang bị chép ở rất nhiều nơi khác nhau"
+    answer: [A, C]
+    explanation: |
+      Đa hình mở theo trục **thêm loại**; `switch` trên tập đóng mở theo trục **thêm thao tác**. Nếu loại cố định và trình biên dịch nhắc khi thiếu nhánh (không viết `default`), `switch` rõ và an toàn. Khi bên ngoài cần thêm loại, hoặc cùng `switch` lặp khắp nơi, đa hình hay bảng tra phù hợp hơn.
+    article: art-solid-srp-ocp
+
+  - id: qz-solid-clean-119
+    type: single
+    subtopic: "SOLID"
+    level: intermediate
+    tags: [ocp, domain-event, extension]
+    question: |
+      Sau khi đơn được đặt, nghiệp vụ liên tục thêm việc phụ (tích điểm, gửi thư, ghi thống kê) và việc nào cũng sửa `PlaceOrderService`. Cách mở rộng nào phù hợp?
+    options:
+      - "Cho mỗi việc phụ một lớp con của `PlaceOrderService` rồi chọn lớp con phù hợp lúc chạy"
+      - "Thêm cho `PlaceOrderService` một cờ `boolean` cho mỗi việc phụ để bật tắt lúc gọi nó"
+      - "Gom mọi việc phụ vào một phương thức `afterOrder()` thật lớn, đặt ngay trong chính service đang xử lý đặt đơn đó"
+      - "Service phát sự kiện đơn đã đặt; mỗi việc phụ là một listener riêng, thêm mới không sửa service"
+    answer: [D]
+    explanation: |
+      Sự kiện đảo chiều phụ thuộc: service **không cần biết** ai phản ứng, nên đóng với sửa đổi theo trục "thêm phản ứng". Đổi lại luồng khó lần theo, và phải chọn đúng mức đảm bảo (cùng transaction, sau commit, hay outbox). Cờ, lớp con hay phương thức khổng lồ đều vẫn bắt sửa lõi.
+    article: art-solid-srp-ocp
+
+  - id: qz-solid-clean-120
+    type: single
+    subtopic: "SOLID"
+    level: intermediate
+    tags: [lsp, precondition, strengthen]
+    question: |
+      Đoạn code sau in ra gì?
+    code:
+      language: java
+      text: |
+        class Account {
+            protected int balance = 100;
+            void withdraw(int amount) {
+                if (amount > balance) throw new IllegalStateException();
+                balance -= amount;
+            }
+        }
+        class RoundedAccount extends Account {
+            @Override void withdraw(int amount) {
+                if (amount % 50 != 0) throw new IllegalArgumentException();
+                super.withdraw(amount);
+            }
+        }
+        // trong main
+        Account a = new RoundedAccount();
+        System.out.print("balance=" + a.balance + " ");
+        a.withdraw(30);
+        System.out.println("ok");
+    options:
+      - "Ném `IllegalStateException` vì không đủ số dư"
+      - "Lỗi biên dịch vì lớp con thêm điều kiện"
+      - "`balance=100` rồi ném `IllegalArgumentException`"
+      - "`balance=100 ok`"
+    answer: [C]
+    explanation: |
+      `Account` cho phép rút **mọi số không vượt số dư**. `RoundedAccount` **siết tiền điều kiện** (phải chia hết cho 50), nên lời gọi hợp lệ với lớp cha lại bị lớp con từ chối: vi phạm LSP. Code giữ biến kiểu `Account` không thể biết luật mới. Trình biên dịch không phát hiện được vì chữ ký không đổi.
+    article: art-solid-lsp-isp
+
+  - id: qz-solid-clean-121
+    type: single
+    subtopic: "SOLID"
+    level: intermediate
+    tags: [lsp, equals, symmetry]
+    question: |
+      Đoạn code sau in ra gì?
+    code:
+      language: java
+      text: |
+        class Point {
+            final int x;
+            Point(int x) { this.x = x; }
+            @Override public boolean equals(Object o) {
+                return o instanceof Point p && p.x == x;
+            }
+            @Override public int hashCode() { return x; }
+        }
+        class ColorPoint extends Point {
+            final String color;
+            ColorPoint(int x, String c) { super(x); color = c; }
+            @Override public boolean equals(Object o) {
+                return o instanceof ColorPoint p && p.x == x && p.color.equals(color);
+            }
+        }
+        // trong main
+        Point plain = new Point(1);
+        Point red = new ColorPoint(1, "red");
+        System.out.println(plain.equals(red) + " " + red.equals(plain));
+    options:
+      - "false false"
+      - "true true"
+      - "true false"
+      - "false true"
+    answer: [C]
+    explanation: |
+      `Point` coi mọi `Point` cùng `x` là bằng nhau, kể cả lớp con. `ColorPoint` chỉ bằng `ColorPoint`, nên phép so sánh **mất tính đối xứng**: `plain.equals(red)` đúng mà chiều ngược lại sai. Kết quả của `contains` trong collection sẽ phụ thuộc bên nào gọi. Thường nên dùng **composition** (`ColorPoint` chứa `Point`) thay vì kế thừa class giá trị.
+    article: art-solid-lsp-isp
+
+  - id: qz-solid-clean-122
+    type: single
+    subtopic: "SOLID"
+    level: intermediate
+    tags: [lsp, checked-exception, compiler]
+    question: |
+      Đoạn code sau cho kết quả gì?
+    code:
+      language: java
+      text: |
+        class Loader {
+            String load() { return "data"; }
+        }
+        class RemoteLoader extends Loader {
+            @Override String load() throws IOException { throw new IOException(); }
+        }
+        // trong main
+        System.out.println(new Loader().load());
+    options:
+      - "In `data`, vì `RemoteLoader` không được tạo nên không ảnh hưởng gì"
+      - "Lỗi biên dịch vì lớp con khai báo checked exception mà lớp cha không có"
+      - "Biên dịch được nếu nơi gọi bọc lời gọi trong khối `try` và `catch`"
+      - "Biên dịch được, và `IOException` chỉ lộ ra khi gọi `RemoteLoader`"
+    answer: [B]
+    explanation: |
+      Java **cưỡng chế một phần LSP**: phương thức override không được ném checked exception mới hoặc rộng hơn, vì nơi dùng kiểu cha không có lý do để xử lý nó. Lỗi nằm ở **khai báo** nên cả file không biên dịch dù không ai gọi. Với **unchecked** exception, trình biên dịch không chặn, nên phần đó phải được giữ bằng hợp đồng và test.
+    article: art-solid-lsp-isp
+
+  - id: qz-solid-clean-123
+    type: single
+    subtopic: "SOLID"
+    level: intermediate
+    tags: [isp, spring-data, narrow-repository]
+    question: |
+      Module báo cáo chỉ được **đọc** đơn hàng. Với Spring Data, cách nào thể hiện ISP và ngăn nó gọi thao tác ghi qua kiểu được tiêm?
+    options:
+      - "Khai báo interface repository kế thừa `Repository<Order, Long>`, chỉ liệt kê các phương thức đọc cần dùng"
+      - "Kế thừa `JpaRepository` rồi override `save` và `delete` để chúng ném `UnsupportedOperationException`"
+      - "Kế thừa `JpaRepository` rồi ghi comment yêu cầu module báo cáo không gọi `save` hay `delete`"
+      - "Tiêm thẳng `EntityManager` để module báo cáo tự chọn thao tác phù hợp với quyền hạn của nó"
+    answer: [A]
+    explanation: |
+      `Repository` là interface **đánh dấu** không có phương thức nào; Spring Data chỉ cài những phương thức bạn khai báo, nên kiểu được tiêm **không có** thao tác ghi. Comment không cưỡng chế được, ném lỗi đẩy phát hiện sang lúc chạy, còn `EntityManager` mở rộng quyền hơn nữa. Quyền ở database vẫn là lớp bảo vệ riêng.
+    article: art-solid-lsp-isp
+
+  - id: qz-solid-clean-124
+    type: single
+    subtopic: "SOLID"
+    level: intermediate
+    tags: [isp, header-interface, role-interface]
+    question: |
+      **Header interface** (sao chép mọi phương thức công khai của một class thành interface) khác **role interface** ở điểm nào?
+    options:
+      - "Role interface được thiết kế theo nhu cầu của bên dùng; header interface chỉ phản chiếu một cài đặt"
+      - "Role interface chỉ được dùng cho việc phân quyền người dùng, còn header interface được dùng cho mọi phần còn lại"
+      - "Header interface cho phép nhiều cài đặt khác nhau, còn role interface chỉ được phép có đúng một"
+      - "Header interface luôn nhỏ hơn role interface vì chỉ giữ lại phần khai báo, bỏ thân phương thức"
+    answer: [A]
+    explanation: |
+      Interface sinh bằng "Extract Interface" toàn bộ class thường to bằng class, **không giảm ghép nối**: bên dùng vẫn thấy mọi thứ, và cài đặt khác bị buộc làm đủ. **Role interface** bắt đầu từ câu hỏi "bên này cần gì", nên một class có thể cài vài vai trò. Chữ "role" ở đây là vai trò cộng tác, không phải quyền người dùng.
+    article: art-solid-lsp-isp
+
+  - id: qz-solid-clean-125
+    type: multiple
+    subtopic: "SOLID"
+    level: intermediate
+    tags: [dip, leaky-port, technology-types]
+    question: |
+      Port `OrderRepository` trong package domain đang bị **rò rỉ công nghệ**. Chữ ký nào là dấu hiệu? (Chọn tất cả đáp án đúng)
+    options:
+      - "`Optional<Order> findById(OrderId id);`"
+      - "`jakarta.persistence.EntityManager entityManager();`"
+      - "`com.stripe.model.Charge lastCharge(OrderId id);`"
+      - "`org.springframework.data.domain.Page<OrderEntity> find(Pageable p);`"
+    answer: [B, C, D]
+    explanation: |
+      Một port chỉ đảo được phụ thuộc khi nó **nói ngôn ngữ của nghiệp vụ**. Kiểu phân trang của framework, entity lưu trữ, `EntityManager` của JPA hay kiểu của SDK thanh toán đều khiến domain phải import hạ tầng, nên interface chỉ đảo trên danh nghĩa. `Optional<Order>` dùng kiểu JDK và kiểu miền nên sạch. Phân trang nên diễn đạt bằng kiểu riêng.
+    article: art-solid-dip-di-ioc
+
+  - id: qz-solid-clean-126
+    type: single
+    subtopic: "SOLID"
+    level: intermediate
+    tags: [dip, over-abstraction]
+    question: |
+      Đội đặt quy định "mọi class đều phải có interface để đúng DIP". Nhận xét nào chính xác?
+    options:
+      - "DIP nói về hướng phụ thuộc ở các ranh giới đáng bảo vệ, không đòi mỗi class một interface"
+      - "Quy định đúng, vì DIP định nghĩa rằng một class không bao giờ được phụ thuộc vào class khác"
+      - "Quy định sai, vì DIP chỉ áp dụng cho ngôn ngữ không có từ khoá `interface` như Java hiện đại"
+      - "Quy định đúng, vì Spring không thể tiêm một bean nếu class của nó không implement interface"
+    answer: [A]
+    explanation: |
+      Nghiệp vụ dùng `Money`, `List` hay một class nội bộ ổn định là bình thường. Đảo phụ thuộc đáng giá ở **ranh giới** giữa chính sách và chi tiết hay thay đổi, chậm hoặc khó test. Interface một-một cho mọi class chỉ nhân đôi số file và làm khó lần theo code. Spring tiêm được class cụ thể bình thường.
+    article: art-solid-dip-di-ioc
+
+  - id: qz-solid-clean-127
+    type: multiple
+    subtopic: "SOLID"
+    level: intermediate
+    tags: [circular-dependency, design-smell]
+    question: |
+      `OrderService` cần `CustomerService` và `CustomerService` cũng cần `OrderService`, tiêm qua constructor. Cách xử lý **gốc rễ** là gì? (Chọn tất cả đáp án đúng)
+    options:
+      - "Đảo một chiều bằng sự kiện hoặc interface do bên cần định nghĩa"
+      - "Chuyển một bên sang field injection để Java không còn nhìn thấy vòng phụ thuộc"
+      - "Tách phần hai bên cùng cần ra một thành phần thứ ba mà cả hai phụ thuộc vào"
+      - "Bật `spring.main.allow-circular-references=true` để container tự nối vòng lại"
+    answer: [A, C]
+    explanation: |
+      Vòng phụ thuộc cho thấy **trách nhiệm chia sai**: hai class thực ra đang đan vào nhau. Tách phần chung, hoặc **đảo một chiều** (phát sự kiện, hay interface hẹp thuộc bên cần) sẽ phá vòng về mặt thiết kế. Bật cờ cho phép hay đổi kiểu tiêm chỉ che triệu chứng; từ Spring Boot 2.6 vòng tham chiếu bị cấm mặc định.
+    article: art-solid-dip-di-ioc
+
+  - id: qz-solid-clean-128
+    type: single
+    subtopic: "SOLID"
+    level: intermediate
+    tags: [service-locator, runtime-failure]
+    question: |
+      Đoạn code sau in ra gì?
+    code:
+      language: java
+      text: |
+        class Locator {
+            static final Map<Class<?>, Object> REGISTRY = new HashMap<>();
+            static <T> T get(Class<T> type) {
+                return Objects.requireNonNull(type.cast(REGISTRY.get(type)), "missing");
+            }
+        }
+        interface Mailer { void send(); }
+        class Signup {
+            Signup() { System.out.print("created "); }
+            void run() {
+                System.out.print("saved ");
+                Locator.get(Mailer.class).send();
+            }
+        }
+        // trong main
+        new Signup().run();
+    options:
+      - "Ném `NullPointerException` ngay khi tạo `Signup`"
+      - "Lỗi biên dịch vì chưa đăng ký `Mailer`"
+      - "`created saved` rồi ném `NullPointerException`"
+      - "`created saved` và không có lỗi"
+    answer: [C]
+    explanation: |
+      `Signup` được tạo **thành công** dù thiếu `Mailer`, vì constructor không khai báo nhu cầu nào. Lỗi chỉ lộ khi chạy tới chỗ tra cứu, **sau khi** đã lưu dữ liệu: trạng thái nửa vời. Nếu nhận `Mailer` qua constructor, thiếu phụ thuộc sẽ không tạo được object ngay từ lúc lắp ráp, trước mọi tác dụng phụ.
+    article: art-solid-dip-di-ioc
+
+  - id: qz-solid-clean-129
+    type: single
+    subtopic: "SOLID"
+    level: intermediate
+    tags: [constructor-over-injection, srp-smell]
+    question: |
+      Sau khi chuyển sang constructor injection, một class lộ ra **11 phụ thuộc**. Nên hiểu tín hiệu này thế nào?
+    options:
+      - "Class có lẽ đang làm quá nhiều việc; nên tách theo trách nhiệm thay vì giấu bớt tham số"
+      - "Đó là bình thường, vì mỗi service nên được tiêm sẵn mọi thành phần phòng khi cần"
+      - "Constructor injection có nhược điểm, nên quay lại field injection để khai báo cho gọn"
+      - "Gom cả 11 phụ thuộc vào một object `Dependencies` là đã giải quyết xong vấn đề"
+    answer: [A]
+    explanation: |
+      Constructor dài **không tạo ra** vấn đề, nó **làm lộ** vấn đề. Thường có thể nhóm các phụ thuộc theo ca sử dụng để thấy các class ẩn bên trong. Field injection hay một túi `Dependencies` chỉ che đi, số trách nhiệm không đổi. Đôi khi gom hợp lý được, khi nhóm đó tạo thành **một khái niệm** có hành vi riêng.
+    article: art-solid-dip-di-ioc
+
+  - id: qz-solid-clean-130
+    type: single
+    subtopic: "SOLID"
+    level: intermediate
+    tags: [lsp, history-constraint, immutable]
+    question: |
+      Đoạn code sau in ra gì?
+    code:
+      language: java
+      text: |
+        class Range {
+            protected int from, to;
+            Range(int from, int to) { this.from = from; this.to = to; }
+            int from() { return from; }
+            int to() { return to; }
+        }
+        class SlidingRange extends Range {
+            SlidingRange(int f, int t) { super(f, t); }
+            void slide() { from++; to++; }
+        }
+        // trong main
+        SlidingRange s = new SlidingRange(1, 5);
+        Range booked = s;
+        String receipt = booked.from() + "-" + booked.to();
+        s.slide();
+        System.out.println(receipt + " " + booked.from() + "-" + booked.to());
+    options:
+      - "Lỗi biên dịch vì lớp con sửa trường của lớp cha"
+      - "1-5 2-6"
+      - "1-5 1-5"
+      - "2-6 2-6"
+    answer: [B]
+    explanation: |
+      `Range` không có thao tác đổi giá trị nên người dùng **tin nó không đổi**. Lớp con thêm khả năng sửa trạng thái, khiến object đang được giữ dưới kiểu `Range` **đổi sau lưng** người giữ. Đó là vi phạm ràng buộc lịch sử (history constraint) của LSP. Kiểu giá trị nên `final` hoặc là `record`, và trường không để `protected` mutable.
+    article: art-solid-lsp-isp
+
+  - id: qz-solid-clean-131
+    type: single
+    subtopic: "Clean Code"
+    level: intermediate
+    tags: [replace-conditional, lookup-table]
+    question: |
+      Đoạn code sau in ra gì?
+    code:
+      language: java
+      text: |
+        enum Tier { BRONZE, SILVER, GOLD }
+        class Rates {
+            private static final Map<Tier, Integer> RATE = new EnumMap<>(Map.of(
+                Tier.BRONZE, 0, Tier.SILVER, 5));
+            static int discount(Tier t, int total) {
+                return total * RATE.getOrDefault(t, 0) / 100;
+            }
+        }
+        // trong main
+        System.out.println(Rates.discount(Tier.SILVER, 200) + " " + Rates.discount(Tier.GOLD, 200));
+    options:
+      - "10 20"
+      - "Ném `NullPointerException` với `GOLD`"
+      - "5 0"
+      - "10 0"
+    answer: [D]
+    explanation: |
+      Bảng tra thay chuỗi `if`: `SILVER` giảm 5% của 200 là 10. `GOLD` **quên khai báo** nên `getOrDefault` âm thầm trả 0: khách hạng cao nhất không được giảm mà không ai biết. Khi chuyển từ `switch` sang bảng, ta **mất kiểm tra đủ nhánh** lúc biên dịch, nên cần kiểm tra bảng phủ hết `enum` lúc khởi động hoặc bằng test.
+    article: art-clean-code-basics
+
+  - id: qz-solid-clean-132
+    type: single
+    subtopic: "Clean Code"
+    level: intermediate
+    tags: [primitive-obsession, record, validation]
+    question: |
+      Đoạn code sau in ra gì?
+    code:
+      language: java
+      text: |
+        record Email(String value) {
+            Email {
+                value = value.strip().toLowerCase();
+                if (!value.contains("@")) throw new IllegalArgumentException();
+            }
+        }
+        // trong main
+        Set<Email> seen = new HashSet<>();
+        seen.add(new Email("An@X.vn "));
+        seen.add(new Email("an@x.vn"));
+        System.out.print(seen.size() + " ");
+        seen.add(new Email("sai-dia-chi"));
+    options:
+      - "`3` và không có lỗi"
+      - "`1` rồi ném `IllegalArgumentException`"
+      - "`2` và không có lỗi"
+      - "`2` rồi ném `IllegalArgumentException`"
+    answer: [B]
+    explanation: |
+      Value object **chuẩn hoá và kiểm tra** ngay khi tạo, nên hai cách viết cùng một địa chỉ trở thành **một giá trị** và `HashSet` chỉ giữ một. Chuỗi không hợp lệ không thể tạo thành `Email`. Với `String` trơn, mỗi nơi phải tự nhớ cắt khoảng trắng, đổi chữ thường và kiểm tra, rất dễ lệch nhau.
+    article: art-clean-code-basics
+
+  - id: qz-solid-clean-133
+    type: single
+    subtopic: "Clean Code"
+    level: intermediate
+    tags: [result-type, expected-failure]
+    question: |
+      Đăng nhập sai mật khẩu là tình huống **thường gặp** và nơi gọi luôn phải xử lý. Thiết kế trả kết quả nào diễn đạt tốt?
+    options:
+      - "Ném `RuntimeException` chung chung rồi để nơi gọi phân tích chuỗi thông báo để biết lý do"
+      - "Trả kiểu kết quả liệt kê các khả năng, như sealed interface `Success`, `WrongPassword`, `Locked`"
+      - "Trả `boolean`, rồi để nơi gọi phải gọi thêm một phương thức khác nữa để hỏi vì sao lần đăng nhập đó thất bại"
+      - "Trả về `null` cho mọi trường hợp thất bại, kèm ghi chú trong tài liệu để nơi gọi tự nhớ"
+    answer: [B]
+    explanation: |
+      Khi thất bại là **một phần bình thường của hợp đồng**, đưa các khả năng vào **kiểu** giúp nơi gọi thấy và xử lý đủ (với sealed và `switch`, trình biên dịch nhắc khi thiếu). `boolean` mất lý do, bắt chuỗi thông báo rất mong manh, `null` không nói gì. Exception vẫn hợp cho sự cố **ngoài dự kiến** như database mất kết nối.
+    article: art-clean-code-basics
+
+  - id: qz-solid-clean-134
+    type: single
+    subtopic: "Clean Code"
+    level: intermediate
+    tags: [temporal-coupling, redesign]
+    question: |
+      API buộc gọi `builder.connect()`, rồi `authenticate()`, rồi mới `send()`. Cách thiết kế nào khiến gọi sai thứ tự **không biên dịch được**?
+    options:
+      - "Đánh dấu cả ba phương thức là `synchronized` để chúng được thực hiện theo đúng thứ tự"
+      - "Mỗi bước trả về một kiểu mới chỉ có thao tác kế tiếp, nên `send` chỉ tồn tại sau khi xác thực"
+      - "Để mỗi phương thức kiểm tra cờ trạng thái và ném `IllegalStateException` nếu gọi sớm"
+      - "Thêm tài liệu Javadoc thật chi tiết ở từng phương thức để giải thích thứ tự bắt buộc"
+    answer: [B]
+    explanation: |
+      Mã hoá thứ tự **vào hệ thống kiểu**: `connect()` trả `Connected`, chỉ kiểu này có `authenticate()`, nó trả `Session` có `send()`. Sai thứ tự thì không có phương thức để gọi. Kiểm tra cờ vẫn hữu ích nhưng chỉ phát hiện **lúc chạy**, tài liệu không cưỡng chế, còn `synchronized` chỉ lo loại trừ giữa các thread.
+    article: art-clean-code-basics
+
+  - id: qz-solid-clean-135
+    type: single
+    subtopic: "Clean Code"
+    level: intermediate
+    tags: [extract-method, short-circuit, side-effect]
+    question: |
+      Đoạn code sau là kết quả "refactor" từ `boolean ok = check("a", false) && check("b", true);` bằng cách tách biến. Bản mới in ra gì?
+    code:
+      language: java
+      text: |
+        class Rules {
+            static boolean check(String name, boolean result) {
+                System.out.print(name + " ");
+                return result;
+            }
+        }
+        // trong main
+        boolean first = Rules.check("a", false);
+        boolean second = Rules.check("b", true);
+        boolean ok = first && second;
+        System.out.println(ok);
+    options:
+      - "b a false"
+      - "a b false"
+      - "a false"
+      - "a b true"
+    answer: [B]
+    explanation: |
+      Bản gốc **short-circuit**: `check("a")` trả `false` nên `b` **không được gọi**, in `a`. Tách thành hai biến khiến cả hai **luôn chạy**, in `a b`. Nếu `check` có tác dụng phụ, tốn kém, hoặc `b` chỉ an toàn khi `a` đúng, thì đây là **đổi hành vi** chứ không phải refactoring. Cần cẩn thận khi tách biểu thức có `&&`, `||`.
+    article: art-clean-code-basics
+
+  - id: qz-solid-clean-136
+    type: single
+    subtopic: "Clean Code"
+    level: intermediate
+    tags: [cyclomatic-complexity, metric]
+    question: |
+      **Độ phức tạp cyclomatic** cao của một phương thức cho biết điều gì?
+    options:
+      - "Phương thức gọi tới quá nhiều thư viện bên ngoài nên khó nâng cấp phiên bản của chúng"
+      - "Phương thức chắc chắn chạy chậm vì mỗi nhánh làm tăng thời gian thực thi của nó"
+      - "Phương thức chắc chắn có lỗi và phải được viết lại trước khi được phép triển khai"
+      - "Có nhiều nhánh độc lập, nên khó hiểu hơn và cần nhiều trường hợp test để phủ hết"
+    answer: [D]
+    explanation: |
+      Chỉ số này đếm số **đường đi độc lập** qua code (tăng theo `if`, vòng lặp, `case`, `&&`). Nó là **tín hiệu** để xem lại, không chứng minh có lỗi và không đo tốc độ hay phụ thuộc thư viện. Cách giảm: guard clause, tách hàm, bảng tra hoặc đa hình. Đừng chỉ chẻ hàm để làm đẹp số liệu mà làm code khó đọc hơn.
+    article: art-clean-code-basics
+
+  - id: qz-solid-clean-137
+    type: single
+    subtopic: "Nguyên lý thiết kế"
+    level: intermediate
+    tags: [law-of-demeter, forwarding-methods]
+    question: |
+      Để "hết vi phạm Demeter", đội thêm vào `Order` hàng chục phương thức kiểu `getCustomerAddressCity()`, `getCustomerAddressZip()`. Nhận xét nào đúng?
+    options:
+      - "Cấu trúc bên trong vẫn bị lộ qua tên; nên hỏi nơi gọi thật sự cần làm gì rồi giao cho object sở hữu"
+      - "Nên chuyển các phương thức đó sang một class `OrderUtils` tĩnh để `Order` được gọn gàng hơn"
+      - "Nên đổi tất cả thành các trường `public` để từ nay khỏi phải viết thêm nhiều phương thức chuyển tiếp như vậy"
+      - "Đây là cách sửa chuẩn, vì không còn dòng nào có hơn một dấu chấm thì không còn phụ thuộc ẩn"
+    answer: [A]
+    explanation: |
+      Demeter không phải trò **đếm dấu chấm**. Phương thức chuyển tiếp chỉ đổi cú pháp: nơi gọi vẫn biết có khách hàng, địa chỉ, thành phố, và `Order` phình ra. Hỏi "cần thành phố **để làm gì**" thường ra một hành vi như `order.shippingFee(policy)`, khi đó cấu trúc đổi mà nơi gọi không bị ảnh hưởng.
+    article: art-design-principles-coupling-cohesion
+
+  - id: qz-solid-clean-138
+    type: single
+    subtopic: "Nguyên lý thiết kế"
+    level: intermediate
+    tags: [wrong-abstraction, flags]
+    question: |
+      Đoạn code sau in ra gì?
+    code:
+      language: java
+      text: |
+        class Format {
+            // gộp từ hai hàm "trông giống nhau": mã hoá đơn và số điện thoại
+            static String pad(String s, boolean phone, boolean invoice) {
+                String r = s.strip();
+                if (invoice) r = "INV-" + r;
+                while (r.length() < 8) r = "0" + r;
+                if (phone) r = "+" + r;
+                return r;
+            }
+        }
+        // trong main
+        System.out.println(Format.pad("42", false, true) + " " + Format.pad("42", true, false));
+    options:
+      - "INV-00000042 +00000042"
+      - "00INV-42 00000+42"
+      - "00INV-42 +00000042"
+      - "INV-0042 +0000042"
+    answer: [C]
+    explanation: |
+      Hàm gộp dùng chung bước chèn số 0 **sau** khi thêm tiền tố, nên mã hoá đơn thành `00INV-42`, rõ ràng sai. Hai nghiệp vụ chỉ **tình cờ giống** nhau; cờ `boolean` làm các nhánh đan vào nhau, sửa cho bên này dễ hỏng bên kia. Nên tách lại thành hai hàm đặt tên theo nghiệp vụ.
+    article: art-design-principles-coupling-cohesion
+
+  - id: qz-solid-clean-139
+    type: single
+    subtopic: "Nguyên lý thiết kế"
+    level: intermediate
+    tags: [tell-dont-ask, invariant]
+    question: |
+      Đoạn code sau in ra gì?
+    code:
+      language: java
+      text: |
+        class Seats {
+            private int left = 1;
+            int left() { return left; }
+            void setLeft(int v) { left = v; }
+            boolean reserve() {
+                if (left == 0) return false;
+                left--;
+                return true;
+            }
+        }
+        // trong main
+        Seats s = new Seats();
+        int seenByA = s.left();
+        int seenByB = s.left();
+        if (seenByA > 0) s.setLeft(seenByA - 1);
+        if (seenByB > 0) s.setLeft(seenByB - 1);
+        Seats t = new Seats();
+        System.out.println(s.left() + " " + t.reserve() + " " + t.reserve());
+    options:
+      - "0 true true"
+      - "-1 true false"
+      - "0 false false"
+      - "0 true false"
+    answer: [D]
+    explanation: |
+      Kiểu **ask** cho cả hai nơi cùng thấy còn 1 ghế và cùng "đặt được": số ghế vẫn là 0 nhưng **hai người nghĩ mình có chỗ**. Kiểu **tell** gộp kiểm tra và cập nhật trong `reserve()`, nên lần hai bị từ chối. Với đa luồng còn cần đồng bộ hoặc cập nhật nguyên tử ở database, và đóng gói là điều kiện để làm việc đó một chỗ.
+    article: art-design-principles-coupling-cohesion
+
+  - id: qz-solid-clean-140
+    type: single
+    subtopic: "Nguyên lý thiết kế"
+    level: intermediate
+    tags: [stable-abstractions, volatility]
+    question: |
+      Một module được **rất nhiều** module khác phụ thuộc vào. Nên thiết kế nó thế nào?
+    options:
+      - "Công khai càng nhiều class càng tốt để các module khác khỏi phải yêu cầu thêm API"
+      - "Đổi giao diện thường xuyên để các module phụ thuộc quen dần với việc phải sửa theo"
+      - "Giữ giao diện công khai nhỏ và ổn định, đặt phần hay đổi ra sau giao diện đó"
+      - "Cho nó phụ thuộc vào những module hay thay đổi nhất để luôn cập nhật theo chúng"
+    answer: [C]
+    explanation: |
+      Càng nhiều bên phụ thuộc thì **chi phí đổi càng cao**, nên bề mặt công khai phải nhỏ và đổi ít, thường diễn đạt bằng abstraction. Phơi nhiều class làm mọi chi tiết thành hợp đồng. Phụ thuộc vào thứ hay đổi khiến sự bất ổn **lan sang tất cả** những ai dùng module đó.
+    article: art-design-principles-coupling-cohesion
+
+  - id: qz-solid-clean-141
+    type: single
+    subtopic: "Nguyên lý thiết kế"
+    level: intermediate
+    tags: [leaky-abstraction, orm]
+    question: |
+      Đội dùng ORM và tin rằng "không cần biết SQL nữa". Một trang bỗng phát hàng trăm truy vấn khi duyệt danh sách đơn. Điều này minh hoạ điều gì?
+    options:
+      - "Abstraction bị rò rỉ: hành vi của tầng bên dưới vẫn lộ ra, nên người dùng nó cần hiểu đủ về tầng đó"
+      - "Đây là phụ thuộc vòng giữa ứng dụng và database nên phải đảo ngược bằng một interface ở tầng domain"
+      - "Abstraction luôn vô ích, nên cách đúng là bỏ ORM và viết lại toàn bộ truy cập dữ liệu bằng chuỗi SQL"
+      - "ORM vi phạm Open/Closed vì mỗi lần thêm một bảng mới đều phải sửa lại mã nguồn của chính thư viện ORM"
+    answer: [A]
+    explanation: |
+      Một abstraction che được **cú pháp** nhưng hiếm khi che hết **hiệu năng, lỗi và giới hạn** của thứ bên dưới. ORM vẫn sinh SQL, nên chiến lược nạp dữ liệu quyết định số truy vấn. Cách xử lý là hiểu đủ tầng dưới, đo, rồi dùng công cụ của abstraction (fetch join, projection) hoặc viết SQL ở chỗ cần, không nhất thiết bỏ hẳn nó.
+    article: art-design-principles-coupling-cohesion
+
+  - id: qz-solid-clean-142
+    type: single
+    subtopic: "Kiến trúc"
+    level: intermediate
+    tags: [mass-assignment, request-dto, security]
+    question: |
+      Endpoint nhận thẳng `@RequestBody User` (entity JPA có trường `role`) rồi gọi `save`. Lỗ hổng điển hình là gì?
+    options:
+      - "Hibernate tự mã hoá mọi trường nên dữ liệu lưu xuống database không đọc lại được nữa"
+      - "Spring từ chối khởi động vì entity JPA không được phép xuất hiện trong chữ ký của controller"
+      - "Request luôn bị lỗi vì Jackson không thể chuyển JSON thành bất kỳ class nào có `@Entity`"
+      - "Client gửi thêm `role` hoặc `id` trong JSON để tự nâng quyền hay ghi đè bản ghi của người khác"
+    answer: [D]
+    explanation: |
+      Đây là **mass assignment**: mọi trường của entity thành đầu vào do client điều khiển. Dùng **DTO request** chỉ chứa trường được phép đặt, rồi ánh xạ tường minh vào domain, kèm kiểm tra quyền sở hữu với `id`. Về kỹ thuật Spring và Jackson vẫn bind được entity, chính vì vậy lỗi này dễ lọt.
+    article: art-layered-architecture-spring
+
+  - id: qz-solid-clean-143
+    type: single
+    subtopic: "Kiến trúc"
+    level: intermediate
+    tags: [pass-through-service, anemic-layer]
+    question: |
+      Nhiều service chỉ gồm các phương thức chuyển tiếp một dòng xuống repository. Cách nhìn nào hợp lý?
+    options:
+      - "Bắt buộc chuyển toàn bộ truy vấn vào service cho đến khi mỗi service đủ dày mới đạt chuẩn"
+      - "Bắt buộc giữ ở mọi nơi, vì nếu thiếu tầng service thì Spring sẽ không thể mở được bất kỳ transaction nào cho ứng dụng"
+      - "Đó là dấu hiệu chắc chắn phải chuyển sang kiến trúc microservices để mỗi tầng có việc làm"
+      - "Với phần CRUD thật đơn giản có thể chấp nhận hoặc lược bớt; cần giữ khi có luật, transaction hay phối hợp"
+    answer: [D]
+    explanation: |
+      Tầng có giá trị khi nó **gánh một trách nhiệm**. Service chuyển tiếp thuần tuý là chi phí đọc code; một số đội chấp nhận để thống nhất, số khác cho phép đọc thẳng với quy ước rõ. Khi xuất hiện luật nghiệp vụ, ranh giới transaction hay phối hợp nhiều nguồn thì service có việc thật. `@Transactional` đặt được trên mọi bean.
+    article: art-layered-architecture-spring
+
+  - id: qz-solid-clean-144
+    type: multiple
+    subtopic: "Kiến trúc"
+    level: intermediate
+    tags: [cross-cutting, aspect, filter]
+    question: |
+      Ghi log request, đo thời gian và gắn correlation id đang được **chép lại** trong từng phương thức controller và service. Cách tổ chức nào hợp lý? (Chọn tất cả đáp án đúng)
+    options:
+      - "Tạo lớp cha `BaseService` chứa mọi tiện ích này rồi bắt mọi service phải kế thừa nó"
+      - "Đưa phần áp cho mọi request, như correlation id, vào filter ở tầng web"
+      - "Chuyển toàn bộ đoạn ghi log vào entity để nó đi cùng dữ liệu qua mọi tầng"
+      - "Dùng aspect hoặc decorator cho việc đo đạc cần áp quanh nhiều phương thức"
+    answer: [B, D]
+    explanation: |
+      **Mối quan tâm cắt ngang** nên được viết **một lần** ở đúng điểm chặn: filter hoặc interceptor cho phạm vi request, AOP hoặc decorator cho phạm vi lời gọi phương thức. Cần nhớ giới hạn của proxy (lời gọi nội bộ). Lớp cha tiện ích tốn quyền kế thừa và dần thành nơi chứa mọi thứ, còn đưa log vào entity trộn hạ tầng vào domain.
+    article: art-layered-architecture-spring
+
+  - id: qz-solid-clean-145
+    type: single
+    subtopic: "Kiến trúc"
+    level: intermediate
+    tags: [package-private, encapsulation]
+    question: |
+      Package `com.shop.order` có `public class OrderApi` và `class OrderPricing` (không ghi `public`). Một class ở `com.shop.payment` dùng `OrderPricing` thì sao?
+    options:
+      - "Biên dịch được nhưng ném `IllegalAccessError` ở lần gọi đầu tiên"
+      - "Biên dịch được vì cả hai package cùng nằm dưới tiền tố `com.shop`"
+      - "Lỗi biên dịch, vì class package-private chỉ thấy được trong cùng package"
+      - "Biên dịch được nếu class bên `payment` được Spring tạo thành bean"
+    answer: [C]
+    explanation: |
+      Mức truy cập mặc định (**package-private**) giới hạn trong **đúng package đó**. Java không coi `com.shop.order` và `com.shop.payment` là cha con có quyền đặc biệt. Đây là công cụ rẻ nhất để giữ phần nội bộ của tính năng. Giới hạn: package con cũng là package khác, nên cấu trúc nhiều tầng package cần thêm ArchUnit hoặc Spring Modulith.
+    article: art-layered-architecture-spring
+
+  - id: qz-solid-clean-146
+    type: single
+    subtopic: "Kiến trúc"
+    level: intermediate
+    tags: [read-model, query-path]
+    question: |
+      Màn hình danh sách đơn cần dữ liệu ghép từ nhiều bảng, chỉ để hiển thị. Cách nào hợp lý trong kiến trúc nhiều tầng?
+    options:
+      - "Lưu sẵn toàn bộ HTML của màn hình vào bảng đơn hàng và cập nhật mỗi khi đơn thay đổi"
+      - "Nạp đầy đủ mọi aggregate liên quan rồi ghép trong controller để giữ đúng mô hình miền"
+      - "Đổi mọi quan hệ sang `EAGER` để một lời gọi `findAll` lấy được hết dữ liệu cần hiển thị"
+      - "Truy vấn đọc riêng trả thẳng DTO đúng hình dạng màn hình cần, không dựng cả cây entity"
+    answer: [D]
+    explanation: |
+      Đường **đọc** không cần bảo vệ bất biến, nên dựng aggregate chỉ tốn truy vấn và dễ N+1. **Projection hoặc DTO query** lấy đúng cột cần. Đây là dạng nhẹ của ý tưởng tách đọc và ghi (CQRS), chưa cần database riêng. `EAGER` toàn cục ảnh hưởng mọi nơi dùng entity.
+    article: art-layered-architecture-spring
+
+  - id: qz-solid-clean-147
+    type: multiple
+    subtopic: "Kiến trúc"
+    level: intermediate
+    tags: [testing-per-layer, slices]
+    question: |
+      Chiến lược kiểm thử nào tận dụng được việc **phân tầng**? (Chọn tất cả đáp án đúng)
+    options:
+      - "Test controller tập trung vào ánh xạ, kiểm tra đầu vào và mã trạng thái, với service giả"
+      - "Test luật nghiệp vụ ở service hoặc domain mà không cần khởi động server web"
+      - "Test truy vấn của repository với database thật hoặc tương đương production"
+      - "Chỉ viết test đầu cuối qua HTTP, vì test từng tầng sẽ luôn trùng lặp hoàn toàn với nhau"
+    answer: [A, B, C]
+    explanation: |
+      Mỗi tầng có **rủi ro riêng**: luật sai, truy vấn sai, hợp đồng HTTP sai. Tách được thì phần lớn test chạy nhanh và chỉ ra đúng chỗ hỏng. Vẫn cần **một ít test đầu cuối** để kiểm tra việc lắp ráp, nhưng dồn mọi tình huống vào đó làm bộ test chậm, mong manh và khó định vị lỗi.
+    article: art-layered-architecture-spring
+
+  - id: qz-solid-clean-148
+    type: multiple
+    subtopic: "Kiến trúc"
+    level: intermediate
+    tags: [archunit, layered-rule]
+    question: |
+      Quy tắc ArchUnit sau sẽ làm build đỏ trong trường hợp nào? (Chọn tất cả đáp án đúng)
+    code:
+      language: java
+      text: |
+        layeredArchitecture().consideringAllDependencies()
+            .layer("Web").definedBy("..web..")
+            .layer("Service").definedBy("..service..")
+            .layer("Data").definedBy("..data..")
+            .whereLayer("Web").mayNotBeAccessedByAnyLayer()
+            .whereLayer("Service").mayOnlyBeAccessedByLayers("Web")
+            .whereLayer("Data").mayOnlyBeAccessedByLayers("Service");
+    options:
+      - "Một controller trong `web` gọi một class trong `service`"
+      - "Một controller trong `web` dùng thẳng repository trong `data`"
+      - "Một class trong `data` gọi ngược lên một class trong `service`"
+      - "Một class trong `service` gọi repository trong `data`"
+    answer: [B, C]
+    explanation: |
+      Mỗi dòng `whereLayer` nói **ai được phép phụ thuộc vào** tầng đó. `Data` chỉ được `Service` dùng, nên controller dùng repository là vi phạm. `Service` chỉ được `Web` dùng, nên `data` gọi lên `service` cũng vi phạm. Hai chiều `web → service` và `service → data` đúng quy tắc.
+    article: art-layered-architecture-spring
+
+  - id: qz-solid-clean-149
+    type: single
+    subtopic: "Kiến trúc"
+    level: intermediate
+    tags: [module, data-ownership]
+    question: |
+      Trong modular monolith, module `report` viết câu SQL `JOIN` thẳng vào bảng nội bộ của module `order`. Vấn đề là gì?
+    options:
+      - "Ranh giới module bị đi vòng ở tầng dữ liệu: đổi bảng của `order` sẽ làm hỏng `report` mà code không báo"
+      - "Database không cho phép một câu SQL đọc hai bảng do hai package Java khác nhau tạo ra"
+      - "Câu `JOIN` làm Spring Modulith tự động tách `report` thành một microservice độc lập"
+      - "Không có vấn đề gì, vì ranh giới module chỉ áp dụng cho lời gọi phương thức giữa các class Java, không áp dụng cho dữ liệu"
+    answer: [A]
+    explanation: |
+      Module chỉ tự chủ khi **sở hữu dữ liệu** của mình. Join chéo tạo phụ thuộc **ẩn** mà trình biên dịch và kiểm tra import không thấy, và sẽ là rào cản lớn nhất khi tách service. Nên lấy qua API công khai của `order`, hoặc để `report` giữ bản sao đọc được cập nhật bằng sự kiện.
+    article: art-modular-monolith-spring-modulith
+
+  - id: qz-solid-clean-150
+    type: multiple
+    subtopic: "Clean/Hexagonal"
+    level: intermediate
+    tags: [driving-adapter, examples]
+    question: |
+      Thành phần nào đóng vai **adapter vào** (driving adapter) trong Hexagonal Architecture? (Chọn tất cả đáp án đúng)
+    options:
+      - "Job lập lịch kích hoạt ca sử dụng lúc nửa đêm"
+      - "REST controller nhận request rồi gọi ca sử dụng"
+      - "Class cài đặt repository bằng JPA để lưu đơn hàng"
+      - "Consumer Kafka đọc message rồi gọi ca sử dụng"
+    answer: [A, B, D]
+    explanation: |
+      **Driving adapter** là phía **chủ động gọi vào** ứng dụng qua port vào: web, message, lịch, dòng lệnh, cả test. Class JPA là **driven adapter**: nó được ứng dụng gọi qua port ra. Nhiều kênh vào cùng dùng một ca sử dụng nên luật nghiệp vụ không được nằm trong adapter.
+    article: art-hexagonal-architecture-spring
+
+  - id: qz-solid-clean-151
+    type: single
+    subtopic: "Clean/Hexagonal"
+    level: intermediate
+    tags: [inbound-port, roles]
+    question: |
+      Về **port vào** (inbound port) như `PlaceOrderUseCase`, ai **cài đặt** và ai **gọi** nó?
+    options:
+      - "Adapter lưu trữ cài đặt; domain gọi nó mỗi khi cần đọc dữ liệu từ database"
+      - "Ca sử dụng ở tầng application cài đặt; adapter vào như REST controller gọi nó"
+      - "Entity của domain cài đặt; framework web gọi thẳng vào entity khi có request"
+      - "REST controller cài đặt; ca sử dụng ở tầng application gọi ngược ra controller"
+    answer: [B]
+    explanation: |
+      Port vào là **hợp đồng về điều ứng dụng làm được**. Bên trong (application service) cài đặt, bên ngoài (controller, consumer, job) **gọi vào**. Ngược lại, **port ra** do bên trong khai báo và **adapter bên ngoài cài đặt**, như lưu trữ. Nhờ vậy hai chiều phụ thuộc mã nguồn đều hướng vào trong.
+    article: art-hexagonal-architecture-spring
+
+  - id: qz-solid-clean-152
+    type: single
+    subtopic: "Clean/Hexagonal"
+    level: intermediate
+    tags: [in-memory-adapter, use-case-test]
+    question: |
+      Đoạn code sau in ra gì?
+    code:
+      language: java
+      text: |
+        interface Orders {
+            Optional<String> status(long id);
+            void save(long id, String status);
+        }
+        class CancelOrder {
+            private final Orders orders;
+            CancelOrder(Orders orders) { this.orders = orders; }
+            boolean handle(long id) {
+                String s = orders.status(id).orElse(null);
+                if (s == null || s.equals("SHIPPED")) return false;
+                orders.save(id, "CANCELLED");
+                return true;
+            }
+        }
+        class InMemory implements Orders {
+            final Map<Long, String> data = new HashMap<>(Map.of(1L, "NEW", 2L, "SHIPPED"));
+            public Optional<String> status(long id) { return Optional.ofNullable(data.get(id)); }
+            public void save(long id, String s) { data.put(id, s); }
+        }
+        // trong main
+        InMemory repo = new InMemory();
+        CancelOrder uc = new CancelOrder(repo);
+        System.out.println(uc.handle(1) + " " + uc.handle(2) + " " + uc.handle(3) + " " + repo.data.get(1L));
+    options:
+      - "true false true CANCELLED"
+      - "false false false NEW"
+      - "true false false CANCELLED"
+      - "true true false CANCELLED"
+    answer: [C]
+    explanation: |
+      Đơn 1 mới tạo nên huỷ được và được lưu là `CANCELLED`; đơn 2 đã giao nên bị từ chối; đơn 3 không tồn tại. Toàn bộ luật được kiểm tra bằng một **adapter trong bộ nhớ**, không cần database hay Spring, chạy trong mili giây. Adapter thật vẫn cần test riêng với database thật.
+    article: art-hexagonal-architecture-spring
+
+  - id: qz-solid-clean-153
+    type: single
+    subtopic: "Clean/Hexagonal"
+    level: intermediate
+    tags: [adapter, error-translation]
+    question: |
+      Adapter gọi đối tác nhận lỗi HTTP `402` kèm mã `card_declined`. Nó nên làm gì khi trả về cho ca sử dụng?
+    options:
+      - "Đổi thành kết quả hoặc exception theo ngôn ngữ nghiệp vụ, như \"thẻ bị từ chối\""
+      - "Trả `null` để ca sử dụng không cần biết gì về lỗi xảy ra ở phía đối tác"
+      - "Ném nguyên exception của HTTP client để ca sử dụng tự đọc mã `402` và nội dung"
+      - "Ghi log rồi trả kết quả thành công để luồng đặt hàng không bị gián đoạn"
+    answer: [A]
+    explanation: |
+      Adapter là **bộ dịch hai chiều**, kể cả lỗi. Ca sử dụng cần quyết định theo **ý nghĩa** (bị từ chối thì báo khách, lỗi tạm thời thì thử lại, không rõ thì đối soát), không phải theo mã HTTP của một hãng. Trả `null` mất thông tin, còn báo thành công giả là lỗi dữ liệu nghiêm trọng.
+    article: art-hexagonal-architecture-spring
+
+  - id: qz-solid-clean-154
+    type: multiple
+    subtopic: "Clean/Hexagonal"
+    level: intermediate
+    tags: [validation, inbound-adapter, domain]
+    question: |
+      Trong Hexagonal, nên chia việc kiểm tra dữ liệu giữa adapter web và domain ra sao? (Chọn tất cả đáp án đúng)
+    options:
+      - "Domain và value object tự bảo vệ bất biến, bất kể được gọi từ kênh nào"
+      - "Adapter web kiểm tra định dạng request và đổi thành lệnh, kiểu của ca sử dụng"
+      - "Domain tin hoàn toàn dữ liệu vì adapter web đã kiểm tra, nên không kiểm lại gì"
+      - "Adapter web chứa toàn bộ luật nghiệp vụ để domain chỉ còn giữ cấu trúc dữ liệu"
+    answer: [A, B]
+    explanation: |
+      Hai lớp kiểm tra trả lời hai câu khác nhau: **request có đúng dạng không** (adapter) và **trạng thái nghiệp vụ có hợp lệ không** (domain). Kênh khác (job, consumer) không đi qua adapter web, nên domain phải **tự vệ**. Dồn luật vào adapter dẫn tới anemic domain và luật bị lệch giữa các kênh.
+    article: art-hexagonal-architecture-spring
+
+  - id: qz-solid-clean-155
+    type: single
+    subtopic: "Clean/Hexagonal"
+    level: intermediate
+    tags: [mapping-cost, trade-off]
+    question: |
+      Nhận định nào đúng về việc tách **domain model** khỏi **entity JPA** bằng mapper?
+    options:
+      - "Làm mất hoàn toàn khả năng dùng transaction, vì domain object không còn được Hibernate quản lý"
+      - "Domain tự do khỏi ràng buộc ORM, đổi lại phải viết, test mapper và xử lý cẩn thận việc cập nhật"
+      - "Không tốn gì, vì Hibernate tự sinh và duy trì mapper giữa hai model mỗi khi schema thay đổi"
+      - "Bắt buộc với mọi dự án dùng Spring, kể cả màn hình CRUD chỉ có vài trường đơn giản"
+    answer: [B]
+    explanation: |
+      Tách model cho domain **thiết kế theo nghiệp vụ** (bất biến, constructor kiểm tra, không cần constructor rỗng). Giá là code ánh xạ, nguy cơ quên trường, mất dirty checking tự động trên domain object và phải giữ `@Version`. Đáng khi nghiệp vụ phức tạp và ORM đang ép mô hình; với CRUD đơn giản thì thường thừa. Transaction vẫn đặt ở ca sử dụng.
+    article: art-hexagonal-architecture-spring
+
+  - id: qz-solid-clean-156
+    type: single
+    subtopic: "DDD"
+    level: intermediate
+    tags: [entity, equality, identity]
+    question: |
+      Đoạn code sau in ra gì?
+    code:
+      language: java
+      text: |
+        class Customer {
+            final long id; String name;
+            Customer(long id, String name) { this.id = id; this.name = name; }
+            @Override public boolean equals(Object o) {
+                return o instanceof Customer c && c.id == id;
+            }
+            @Override public int hashCode() { return Long.hashCode(id); }
+        }
+        record Name(String first, String last) { }
+        // trong main
+        var a = new Customer(1, "An");
+        var b = new Customer(1, "An Nguyen");
+        var c = new Customer(2, "An");
+        System.out.println(a.equals(b) + " " + a.equals(c) + " "
+            + new Name("An", "Le").equals(new Name("An", "Le")));
+    options:
+      - "false true true"
+      - "true false false"
+      - "true false true"
+      - "false false true"
+    answer: [C]
+    explanation: |
+      **Entity** so bằng **định danh**: `a` và `b` cùng id 1 là một khách hàng dù tên đã đổi, còn `c` trùng tên nhưng là người khác. **Value object** như `record Name` so bằng **toàn bộ giá trị**. Với entity có id do database sinh, cần cẩn thận lúc id còn trống khi viết `equals` và `hashCode`.
+    article: art-ddd-building-blocks
+
+  - id: qz-solid-clean-157
+    type: single
+    subtopic: "DDD"
+    level: intermediate
+    tags: [value-object, immutable-arithmetic]
+    question: |
+      Đoạn code sau in ra gì?
+    code:
+      language: java
+      text: |
+        record Money(long amount, String currency) {
+            Money add(Money other) {
+                if (!currency.equals(other.currency)) throw new IllegalArgumentException();
+                return new Money(amount + other.amount, currency);
+            }
+        }
+        // trong main
+        Money price = new Money(100, "VND");
+        price.add(new Money(50, "VND"));
+        Money total = price.add(new Money(5, "VND"));
+        System.out.print(price.amount() + " " + total.amount() + " ");
+        total.add(new Money(1, "USD"));
+    options:
+      - "`100 105` rồi ném `IllegalArgumentException`"
+      - "`100 155` rồi ném `IllegalArgumentException`"
+      - "`150 155` rồi ném `IllegalArgumentException`"
+      - "`100 105 106`"
+    answer: [A]
+    explanation: |
+      Phép cộng của value object **trả object mới**, không sửa object cũ: kết quả lần đầu bị bỏ qua nên `price` vẫn 100 và `total` là 105. Cộng khác loại tiền bị **chính `Money` từ chối**, quy tắc nằm cạnh dữ liệu thay vì rải ở các service. Với `long amount` trơn, cộng nhầm VND với USD sẽ lọt.
+    article: art-ddd-building-blocks
+
+  - id: qz-solid-clean-158
+    type: single
+    subtopic: "DDD"
+    level: intermediate
+    tags: [aggregate-root, invariant]
+    question: |
+      Đoạn code sau in ra gì?
+    code:
+      language: java
+      text: |
+        class Order {
+            private final List<Integer> lines = new ArrayList<>();
+            private static final int LIMIT = 100;
+            void addLine(int amount) {
+                if (total() + amount > LIMIT) throw new IllegalStateException();
+                lines.add(amount);
+            }
+            int total() { return lines.stream().mapToInt(Integer::intValue).sum(); }
+            List<Integer> lines() { return List.copyOf(lines); }
+        }
+        // trong main
+        Order o = new Order();
+        o.addLine(60);
+        try { o.addLine(50); } catch (IllegalStateException e) { System.out.print("rejected "); }
+        try { o.lines().add(50); } catch (UnsupportedOperationException e) { System.out.print("readonly "); }
+        o.addLine(40);
+        System.out.println(o.total());
+    options:
+      - "readonly 100"
+      - "rejected 150"
+      - "rejected readonly 150"
+      - "rejected readonly 100"
+    answer: [D]
+    explanation: |
+      Bất biến "tổng không quá 100" được giữ vì **mọi thay đổi đi qua root**. Thêm 50 bị từ chối, còn đường vòng qua `lines()` cũng không được vì trả **bản sao không sửa được**. Thêm 40 vừa đúng 100 nên hợp lệ. Nếu getter trả list thật, bất kỳ nơi nào cũng phá được bất biến.
+    article: art-ddd-aggregates-domain-events
+
+  - id: qz-solid-clean-159
+    type: multiple
+    subtopic: "DDD"
+    level: intermediate
+    tags: [application-service, domain-service]
+    question: |
+      Phát biểu nào phân biệt đúng **application service** và **domain service**? (Chọn tất cả đáp án đúng)
+    options:
+      - "Application service chứa mọi luật nghiệp vụ, còn domain service chỉ chuyển tiếp lời gọi"
+      - "Application service điều phối ca sử dụng: nạp, gọi domain, lưu, quản lý transaction"
+      - "Domain service chứa luật nghiệp vụ không thuộc tự nhiên về một entity hay value object"
+      - "Domain service là nơi xử lý HTTP request và chuyển kết quả thành JSON cho client"
+    answer: [B, C]
+    explanation: |
+      **Application service** mỏng, nói "làm theo thứ tự nào", không quyết định luật. **Domain service** nói bằng ngôn ngữ nghiệp vụ và chứa quyết định cần nhiều aggregate hay chính sách. HTTP và JSON thuộc **adapter web**. Dồn luật vào application service là con đường dẫn tới anemic model.
+    article: art-ddd-building-blocks
+
+  - id: qz-solid-clean-160
+    type: single
+    subtopic: "DDD"
+    level: intermediate
+    tags: [factory, creation-invariant]
+    question: |
+      Việc tạo một `Subscription` hợp lệ cần chọn gói, tính ngày hết hạn và kiểm tra điều kiện dùng thử. Nên đặt logic tạo ở đâu?
+    options:
+      - "Trong controller, tạo object rỗng rồi gọi lần lượt các setter theo dữ liệu của request"
+      - "Trong repository, tự bổ sung các trường còn thiếu ngay trước khi lưu xuống database"
+      - "Trong trigger của database, để mọi object được hoàn thiện sau khi bản ghi đã được thêm"
+      - "Trong factory method hoặc factory của miền, để object sinh ra đã thoả mọi bất biến"
+    answer: [D]
+    explanation: |
+      Khi việc tạo **có luật**, gói nó vào một chỗ có tên theo nghiệp vụ (`Subscription.startTrial(...)`) để không thể tồn tại object nửa vời. Setter rải ở controller cho phép quên bước và bị lặp ở kênh khác. Hoàn thiện ở repository hay trigger làm object trong bộ nhớ **không hợp lệ** và giấu luật khỏi domain.
+    article: art-ddd-building-blocks
+
+  # ========================================================= NÂNG CAO (40)
   - id: qz-solid-clean-31
     type: single
     subtopic: "Clean/Hexagonal"
@@ -551,9 +2911,9 @@ quizzes:
       Điểm khác biệt cốt lõi giữa Hexagonal (Clean) Architecture và layered truyền thống là gì?
     options:
       - "Hexagonal không dùng interface"
-      - "Layered có nhiều tầng hơn"
-      - "Domain ở trung tâm không phụ thuộc hạ tầng; mọi phụ thuộc hướng vào trong, hạ tầng phụ thuộc vào domain qua port"
-      - "Hexagonal chỉ dùng được với microservices"
+      - "Layered có nhiều tầng hơn Hexagonal"
+      - "Domain không phụ thuộc hạ tầng; phụ thuộc hướng vào trong"
+      - "Hexagonal chỉ áp dụng được cho hệ thống đã tách thành nhiều microservice"
     answer: [C]
     explanation: |
       Layered thường để domain/service phụ thuộc xuống repository và công nghệ lưu trữ (controller → service → repository → DB). Hexagonal **đảo ngược** hướng đó nhờ DIP: domain và use case định nghĩa port, hạ tầng (JPA, Kafka, REST) cài đặt chúng. Kết quả: nghiệp vụ độc lập framework, test nhanh và đổi hạ tầng không động tới domain.
@@ -567,10 +2927,10 @@ quizzes:
     question: |
       Outbound (driven) port trong Hexagonal Architecture là gì?
     options:
-      - "Một lớp tiện ích tĩnh"
-      - "Interface mà controller gọi để vào use case"
-      - "Một cổng mạng của máy chủ"
-      - "Interface do use case định nghĩa để cần thứ bên ngoài (lưu trữ, gửi message, gọi dịch vụ), được adapter hạ tầng cài đặt"
+      - "Một lớp tiện ích tĩnh dùng chung cho mọi use case"
+      - "Interface mà controller gọi vào để chạy một use case"
+      - "Một cổng mạng mà máy chủ mở để gọi ra ngoài"
+      - "Interface do use case định nghĩa để dùng dịch vụ bên ngoài"
     answer: [D]
     explanation: |
       Port **vào** (inbound/driving) là hợp đồng use case mà thế giới ngoài gọi tới (controller → `PlaceOrderUseCase`). Port **ra** (outbound/driven) là hợp đồng mà use case cần (`OrderRepository`, `PaymentGateway`), do application/domain sở hữu và adapter (JPA, REST client) cài đặt, đúng tinh thần DIP.
@@ -584,10 +2944,10 @@ quizzes:
     question: |
       Trong kiến trúc Hexagonal áp dụng thực tế với Spring, `@Transactional` và JPA entity thường được đặt ở đâu?
     options:
-      - "`@Transactional` ở application service (use case); JPA entity nằm trong persistence adapter và được ánh xạ sang domain model"
-      - "`@Transactional` trong domain entity; JPA entity là domain model duy nhất bắt buộc"
-      - "Mọi thứ trong controller"
-      - "Mọi thứ trong `main`"
+      - "`@Transactional` ở use case; JPA entity ở persistence adapter"
+      - "`@Transactional` ở domain entity; JPA entity ở controller"
+      - "Cả hai đặt hết trong controller"
+      - "Cả hai đặt hết trong lớp `main`"
     answer: [A]
     explanation: |
       Cách thuần khiết: domain không biết JPA, persistence adapter giữ entity JPA riêng và mapper chuyển qua lại. Transaction bao quanh use case ở tầng application. Nhiều đội chọn **thoả hiệp thực dụng**: cho domain entity gắn annotation JPA để bớt mapping, chấp nhận domain phụ thuộc nhẹ vào JPA; điều quan trọng là có ý thức và kiểm soát bằng test kiến trúc.
@@ -626,10 +2986,10 @@ quizzes:
                 .should().dependOnClassesThat()
                 .resideInAnyPackage("..infrastructure..", "org.springframework..");
     options:
-      - "Mọi lớp domain phải phụ thuộc vào Spring"
-      - "Không có lớp nào trong package domain được phụ thuộc vào infrastructure hoặc Spring; vi phạm sẽ làm test thất bại trong CI"
-      - "Mọi package phải có đúng một lớp"
-      - "Domain chỉ được tồn tại trong test"
+      - "Mọi lớp trong package domain đều phải phụ thuộc Spring"
+      - "Package domain không được phụ thuộc infrastructure hay Spring"
+      - "Mọi package phải chứa đúng một lớp `public`"
+      - "Lớp domain chỉ được tham chiếu từ code test"
     answer: [B]
     explanation: |
       ArchUnit phân tích bytecode để thực thi **dependency rule** như một test: ai vô tình import `JpaRepository` vào domain sẽ làm build đỏ. Đây là cách bảo vệ kiến trúc khỏi bị xói mòn theo thời gian mà không phải dựa vào review thủ công.
@@ -643,9 +3003,9 @@ quizzes:
     question: |
       Spring Modulith giúp kiểm soát ranh giới module trong modular monolith như thế nào?
     options:
-      - "Chỉ sinh tài liệu mà không kiểm tra gì"
-      - "Tự động tách mỗi module thành một microservice"
-      - "Coi mỗi package con ngay dưới package gốc là một module; `ApplicationModules.of(App.class).verify()` kiểm tra module không truy cập vào phần nội bộ (internal) của module khác"
+      - "Chỉ sinh tài liệu và sơ đồ module, hoàn toàn không kiểm tra phụ thuộc nào"
+      - "Tự tách mỗi module thành một microservice riêng khi build để cô lập chúng"
+      - "Coi package con trực tiếp là module, `verify()` kiểm tra truy cập"
       - "Thay thế Spring Boot"
     answer: [C]
     explanation: |
@@ -677,13 +3037,13 @@ quizzes:
     question: |
       "Event publication registry" của Spring Modulith đảm bảo điều gì?
     options:
-      - "Sự kiện được xoá ngay khi publish"
-      - "Sự kiện luôn được giao đúng một lần"
-      - "Sự kiện chỉ tồn tại trong bộ nhớ"
-      - "Sự kiện được lưu bền vững cùng transaction và được thử lại nếu listener chưa xử lý xong hoặc lỗi, nên không mất sự kiện (giao ít nhất một lần)"
+      - "Sự kiện bị xoá khỏi registry ngay khi được publish"
+      - "Mỗi listener luôn nhận sự kiện đúng một lần"
+      - "Sự kiện chỉ được giữ trong bộ nhớ của ứng dụng"
+      - "Sự kiện chưa xử lý xong vẫn được lưu lại"
     answer: [D]
     explanation: |
-      Registry ghi các publication vào database trong cùng transaction với thay đổi nghiệp vụ, đánh dấu hoàn tất sau khi listener (`@ApplicationModuleListener`, chạy bất đồng bộ sau commit) thành công; chưa hoàn tất thì có thể gửi lại khi khởi động. Vì giao **ít nhất một lần**, listener phải idempotent.
+      Registry ghi các publication vào database trong cùng transaction với thay đổi nghiệp vụ, đánh dấu hoàn tất sau khi listener (`@ApplicationModuleListener`, chạy bất đồng bộ sau commit) thành công; chưa hoàn tất thì được **giữ lại**. Việc phát lại không tự diễn ra liên tục: cần chạy job gọi `IncompleteEventPublications` hoặc bật tuỳ chọn phát lại khi khởi động. Vì giao **ít nhất một lần**, listener phải idempotent.
     article: art-modular-monolith-spring-modulith
 
   - id: qz-solid-clean-39
@@ -694,7 +3054,7 @@ quizzes:
     question: |
       Cách thường dùng để ánh xạ một Value Object như `Money` vào JPA là gì?
     options:
-      - "Dùng `@Embeddable` cho Value Object và `@Embedded` ở entity chứa nó, các trường thành cột của cùng bảng"
+      - "Dùng `@Embeddable` để các trường nằm cùng bảng với entity"
       - "Biến nó thành một `@Entity` có id riêng bắt buộc"
       - "Lưu thành một chuỗi JSON bắt buộc"
       - "Không thể lưu Value Object"
@@ -711,8 +3071,8 @@ quizzes:
     question: |
       Trong DDD, Repository nên được xây dựng cho đối tượng nào?
     options:
-      - "Mỗi bảng hoặc entity con của aggregate"
-      - "Aggregate root: mỗi aggregate có một repository để nạp và lưu cả aggregate"
+      - "Mỗi bảng, kể cả bảng của entity con trong aggregate"
+      - "Mỗi aggregate root có một repository"
       - "Mỗi value object"
       - "Mỗi controller"
     answer: [B]
@@ -745,16 +3105,572 @@ quizzes:
     question: |
       Khi nào nên dùng Domain Service trong DDD?
     options:
-      - "Khi cần lưu trạng thái dài hạn"
-      - "Khi muốn thay thế mọi entity bằng service"
-      - "Khi một thao tác nghiệp vụ không thuộc tự nhiên về một entity hay value object nào (ví dụ chuyển tiền giữa hai tài khoản)"
-      - "Khi muốn gọi trực tiếp database"
+      - "Khi cần một nơi lưu trạng thái dài hạn của quy trình"
+      - "Khi muốn chuyển mọi hành vi ra khỏi entity cho gọn"
+      - "Khi thao tác không thuộc riêng entity nào"
+      - "Khi use case cần truy vấn thẳng xuống database"
     answer: [C]
     explanation: |
       Domain service chứa logic nghiệp vụ liên quan nhiều đối tượng, không có trạng thái riêng, được đặt tên theo ngôn ngữ nghiệp vụ (`MoneyTransferService`). Khác application service (điều phối use case, transaction) và khác tiện ích hạ tầng. Đừng dùng để chuyển toàn bộ logic ra khỏi entity (dẫn tới anemic model).
     article: art-ddd-building-blocks
 
-  # ======================================================= CHUYÊN GIA (8)
+  - id: qz-solid-clean-161
+    type: multiple
+    subtopic: "SOLID"
+    level: advanced
+    tags: [lsp, isp, jdk, optional-operation]
+    question: |
+      Interface `Collection` của JDK khai báo `add` là thao tác **tuỳ chọn**, nên `List.of(...)` ném `UnsupportedOperationException` khi gọi `add`. Nhận định nào đúng về thiết kế này? (Chọn tất cả đáp án đúng)
+    options:
+      - "Đây là đánh đổi để tránh tạo nhiều interface cho mỗi tổ hợp khả năng"
+      - "API của mình nên tránh trả kiểu hứa nhiều hơn khả năng thật, hoặc ghi rõ là không sửa được"
+      - "Kiểu `List` không cho biết có thêm phần tử được hay không, nên lỗi chỉ lộ lúc chạy"
+      - "Trình biên dịch Java chặn được mọi lời gọi `add` trên danh sách do `List.of` trả về"
+    answer: [A, B, C]
+    explanation: |
+      Nhìn từ góc ISP và LSP, `List` **hứa rộng hơn** khả năng của vài cài đặt. JDK chọn đánh dấu thao tác là optional thay vì nhân số interface (mutable, immutable, chỉ thêm...), và phải trả giá bằng **lỗi lúc chạy**. Trình biên dịch không biết list đến từ đâu. Khi tự thiết kế, nên tách khả năng thành interface hoặc nói rõ hợp đồng.
+    article: art-solid-lsp-isp
+
+  - id: qz-solid-clean-162
+    type: single
+    subtopic: "SOLID"
+    level: advanced
+    tags: [srp, over-splitting, cohesion]
+    question: |
+      Sau khi "tách theo SRP", `PriceBase`, `PriceDiscount` và `PriceRounding` là ba class luôn phải **sửa cùng nhau** theo yêu cầu của cùng một nhóm, và không nơi nào dùng riêng cái nào. Nhận xét nào hợp lý?
+    options:
+      - "Đã tách quá mức: những thứ thay đổi vì cùng một lý do nên ở gần nhau, có thể gộp lại"
+      - "Thiết kế đạt chuẩn, vì càng nhiều class nhỏ thì mỗi class càng chắc chắn chỉ có một trách nhiệm"
+      - "Cần thêm một interface riêng cho mỗi class để chúng không còn phải thay đổi cùng lúc với nhau"
+      - "Nên tách tiếp mỗi phương thức thành một class để thay đổi chỉ còn chạm một file mỗi lần sửa"
+    answer: [A]
+    explanation: |
+      SRP có **hai chiều**: tách thứ thay đổi vì lý do khác nhau, và **gom thứ thay đổi cùng lý do**. Chia một khái niệm gắn kết thành nhiều mảnh làm cohesion giảm và biến mỗi thay đổi thành shotgun surgery. Thêm interface hay tách nhỏ hơn không đổi sự thật là ba mảnh cùng phụ thuộc một quy tắc. Gộp lại, rồi tách khi có lý do thay đổi khác nhau thật.
+    article: art-solid-srp-ocp
+
+  - id: qz-solid-clean-163
+    type: single
+    subtopic: "SOLID"
+    level: advanced
+    tags: [isp, interface-evolution, breaking-change]
+    question: |
+      Đoạn code sau mô tả việc vừa **thêm** `exportAll` vào một interface đã có nhiều cài đặt. Kết quả biên dịch là gì?
+    code:
+      language: java
+      text: |
+        interface ReportStore {
+            String find(String id);
+            List<String> exportAll();   // mới thêm
+        }
+        class MemoryStore implements ReportStore {
+            public String find(String id) { return id; }
+        }
+        // trong main
+        System.out.println(new MemoryStore().find("r1"));
+    options:
+      - "Biên dịch được nhưng ném `AbstractMethodError` khi tạo object"
+      - "Biên dịch được, gọi `exportAll` thì mặc định trả list rỗng"
+      - "Biên dịch được và in `r1`, vì `exportAll` chưa được gọi tới"
+      - "Lỗi biên dịch vì `MemoryStore` chưa cài `exportAll`"
+    answer: [D]
+    explanation: |
+      Thêm phương thức **abstract** làm **mọi cài đặt** vỡ, kể cả những bên chẳng cần xuất dữ liệu: cái giá của interface rộng. Cách tốt hơn theo ISP là đưa khả năng mới vào **interface riêng** (`Exportable`), chỉ ai hỗ trợ mới cài. `default` giữ được tương thích nhưng phải có hành vi mặc định đúng nghĩa. `AbstractMethodError` chỉ gặp khi trộn các bản biên dịch lệch nhau.
+    article: art-solid-lsp-isp
+
+  - id: qz-solid-clean-164
+    type: single
+    subtopic: "SOLID"
+    level: advanced
+    tags: [dip, interface-ownership, shared-contract]
+    question: |
+      Hai module `order` và `billing` đều cần gửi thông báo, mỗi bên cần dữ liệu khác nhau. Theo DIP, cách đặt hợp đồng nào giữ chúng độc lập tốt nhất?
+    options:
+      - "Mỗi bên định nghĩa port hẹp theo nhu cầu của mình; adapter gửi thông báo cài cả hai port"
+      - "Đưa interface gửi thông báo vào module `common` cùng mọi kiểu dữ liệu của cả hai bên"
+      - "`billing` dùng luôn port của `order` để cả hệ thống chỉ có đúng một interface gửi thông báo"
+      - "Module gửi thông báo định nghĩa một interface chung thật rộng chứa mọi tham số mà ai đó có thể cần"
+    answer: [A]
+    explanation: |
+      Port **thuộc về bên dùng** nên nói đúng ngôn ngữ và nhu cầu của bên đó; một adapter cài nhiều port là bình thường. Interface do bên cung cấp định nghĩa kiểu "phục vụ mọi người" sẽ phình ra và đổi vì bất kỳ ai. Mượn port của nhau tạo phụ thuộc giữa hai nghiệp vụ, còn `common` chứa kiểu của cả hai là điểm ghép nối mọi thứ.
+    article: art-solid-dip-di-ioc
+
+  - id: qz-solid-clean-165
+    type: multiple
+    subtopic: "SOLID"
+    level: advanced
+    tags: [solid, over-engineering, signals]
+    question: |
+      Dấu hiệu nào cho thấy SOLID đang bị **áp dụng máy móc** tới mức phản tác dụng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Luật tính phí hay đổi được đặt sau một interface có nhiều cài đặt đang dùng thật"
+      - "Cổng thanh toán bên ngoài được ẩn sau port để ca sử dụng test được bằng bản giả"
+      - "Mỗi class có đúng một interface và một cài đặt, đặt tên giống nhau, không có điểm biến đổi thật"
+      - "Muốn hiểu một luồng đơn giản phải nhảy qua nhiều file mà mỗi file chỉ chuyển tiếp lời gọi"
+    answer: [C, D]
+    explanation: |
+      Nguyên lý có giá trị khi **giảm chi phí thay đổi**. Gián tiếp không che điểm biến đổi nào chỉ làm tăng chi phí đọc và sửa. Ngược lại, interface cho luật **đang có nhiều biến thể** và port cho phụ thuộc **chậm, khó test** là những chỗ trừu tượng trả lại giá trị rõ ràng.
+    article: art-solid-srp-ocp
+
+  - id: qz-solid-clean-166
+    type: single
+    subtopic: "Clean Code"
+    level: advanced
+    tags: [legacy-code, seam, clock]
+    question: |
+      Đoạn code sau đã tạo một **seam** cho thời gian để test được. In ra gì?
+    code:
+      language: java
+      text: |
+        class Coupon {
+            private final Clock clock;
+            private final LocalDate expiry;
+            Coupon(Clock clock, LocalDate expiry) { this.clock = clock; this.expiry = expiry; }
+            boolean valid() { return !LocalDate.now(clock).isAfter(expiry); }
+        }
+        class Fixed {
+            static Clock at(String instant) {
+                return Clock.fixed(Instant.parse(instant), ZoneOffset.UTC);
+            }
+        }
+        // trong main
+        LocalDate expiry = LocalDate.of(2026, 3, 10);
+        System.out.println(new Coupon(Fixed.at("2026-03-10T23:59:59Z"), expiry).valid() + " "
+            + new Coupon(Fixed.at("2026-03-11T00:00:00Z"), expiry).valid());
+    options:
+      - "false false"
+      - "false true"
+      - "true false"
+      - "true true"
+    answer: [C]
+    explanation: |
+      Truyền `Clock` vào thay vì gọi `LocalDate.now()` trực tiếp giúp test **đóng băng thời gian** và kiểm đúng ranh giới. Còn trong ngày hết hạn (UTC) thì vẫn hợp lệ vì điều kiện là "không **sau** ngày hết hạn"; sang 00:00 hôm sau thì hết. Trong hệ thống thật còn phải quyết định **múi giờ** nghiệp vụ.
+    article: art-clean-code-basics
+
+  - id: qz-solid-clean-167
+    type: multiple
+    subtopic: "Clean Code"
+    level: advanced
+    tags: [legacy-code, safe-change, techniques]
+    question: |
+      Phải thêm luật mới vào một phương thức cũ dài, chưa có test và khó khởi tạo. Cách làm nào **giảm rủi ro**? (Chọn tất cả đáp án đúng)
+    options:
+      - "Ghi lại hành vi hiện tại bằng characterization test trước khi chỉnh cấu trúc"
+      - "Viết lại toàn bộ phương thức theo thiết kế sạch rồi mới thêm luật mới vào bản viết lại"
+      - "Tạo seam, như tách phụ thuộc thành tham số, để đưa được phần cần sửa vào test"
+      - "Viết luật mới thành phương thức hoặc class riêng có test, rồi gọi nó từ đúng một điểm trong code cũ"
+    answer: [A, C, D]
+    explanation: |
+      Với code chưa có lưới an toàn, hãy **chạm càng ít càng tốt** và mở rộng dần vùng được test. Phần mới viết tách ra (sprout method hoặc class) được test đầy đủ ngay. Seam giúp thay phụ thuộc khi test. Viết lại trước khi biết đủ hành vi cũ dễ làm mất các trường hợp ngầm mà người dùng đang dựa vào.
+    article: art-clean-code-basics
+
+  - id: qz-solid-clean-168
+    type: multiple
+    subtopic: "Nguyên lý thiết kế"
+    level: advanced
+    tags: [implicit-coupling, magic-value, connascence]
+    question: |
+      Hai service cùng **ngầm hiểu** `status = 3` nghĩa là đơn đã huỷ, không bên nào import code của bên kia. Phát biểu nào đúng? (Chọn tất cả đáp án đúng)
+    options:
+      - "Phụ thuộc ngầm càng khó quản khi hai bên cách xa nhau, như do hai đội triển khai riêng"
+      - "Ghi ý nghĩa vào hợp đồng với giá trị có tên giúp phụ thuộc hiện rõ và kiểm tra được"
+      - "Không có ghép nối nào giữa hai bên, vì không bên nào khai báo dependency tới bên kia"
+      - "Đổi ý nghĩa ở một bên sẽ làm bên kia sai mà không công cụ biên dịch nào báo"
+    answer: [A, B, D]
+    explanation: |
+      Ghép nối **không chỉ là import**: cùng hiểu một quy ước về **ý nghĩa dữ liệu** cũng là phụ thuộc (đôi khi gọi là connascence of meaning). Nó nguy hiểm vì vô hình. Đặt tên giá trị (`CANCELLED`), mô tả trong schema hợp đồng và kiểm bằng contract test biến nó thành thứ nhìn thấy được, và xử lý rõ giá trị lạ.
+    article: art-design-principles-coupling-cohesion
+
+  - id: qz-solid-clean-169
+    type: single
+    subtopic: "Nguyên lý thiết kế"
+    level: advanced
+    tags: [temporal-coupling, availability]
+    question: |
+      Một request phải gọi **đồng bộ** lần lượt 3 service, mỗi service độc lập có độ sẵn sàng 99,9%. Bỏ qua retry và các lỗi khác, độ sẵn sàng tối đa của request xấp xỉ bao nhiêu?
+    options:
+      - "Khoảng 99,7%"
+      - "Khoảng 99,99%"
+      - "Khoảng 99,9%"
+      - "Khoảng 97%"
+    answer: [A]
+    explanation: |
+      Cả ba phải cùng sống nên xác suất **nhân** lại: 0,999³ ≈ 0,997, tức **99,7%**, thời gian lỗi gần gấp ba. Đó là **ghép nối thời gian** của chuỗi đồng bộ. Cách giảm: bỏ bớt lời gọi trên đường chính, chuyển việc phụ sang bất đồng bộ, cache hoặc giá trị dự phòng. Thực tế lỗi có thể tương quan nên con số chỉ là ước lượng đơn giản.
+    article: art-design-principles-coupling-cohesion
+
+  - id: qz-solid-clean-170
+    type: single
+    subtopic: "Kiến trúc"
+    level: advanced
+    tags: [module-communication, direct-call, event]
+    question: |
+      Trong modular monolith, khi đặt hàng phải biết **ngay** còn đủ tồn kho hay không để trả lời khách. Cách giao tiếp nào giữa `order` và `inventory` phù hợp?
+    options:
+      - "`order` đọc thẳng bảng tồn kho của `inventory` để khỏi phụ thuộc vào API của nó"
+      - "Hai module gọi API của nhau hai chiều để bên nào cũng chủ động kiểm tra được tồn kho"
+      - "`order` phát sự kiện rồi trả thành công cho khách trước khi `inventory` kịp phản hồi"
+      - "`order` gọi API công khai của `inventory` theo một chiều và nhận kết quả ngay"
+    answer: [D]
+    explanation: |
+      Khi cần **kết quả ngay** để quyết định, gọi API trực tiếp theo **một chiều** là đơn giản và đúng. Sự kiện hợp cho việc **đã xảy ra** hoặc chiều ngược lại (ví dụ `inventory` báo hàng về). Đọc thẳng bảng phá quyền sở hữu dữ liệu, còn gọi hai chiều tạo vòng phụ thuộc giữa module.
+    article: art-modular-monolith-spring-modulith
+
+  - id: qz-solid-clean-171
+    type: multiple
+    subtopic: "Kiến trúc"
+    level: advanced
+    tags: [events, after-commit, atomicity]
+    question: |
+      Chuyển lời gọi trực tiếp giữa hai module sang listener chạy **sau commit** và bất đồng bộ. Phải chấp nhận hoặc xử lý điều gì? (Chọn tất cả đáp án đúng)
+    options:
+      - "Hai module không còn nhất quán ngay; có khoảng thời gian dữ liệu bên nhận chưa cập nhật"
+      - "Listener lỗi không rollback được bên phát, nên cần thử lại, idempotent và theo dõi việc tồn đọng"
+      - "Mọi thứ vẫn nguyên tử như cũ, vì cả hai module cùng chạy trong một process và một database"
+      - "Listener tự động chạy đúng một lần, kể cả khi ứng dụng bị tắt giữa chừng lúc đang xử lý"
+    answer: [A, B]
+    explanation: |
+      Tách bằng sự kiện sau commit là **đổi tính nguyên tử lấy độ tách rời**: bên phát đã commit thì bên nhận phải tự hoàn tất. Cần lưu bền sự kiện (như event publication registry) để không mất khi sập, mà giao lại thì có thể **trùng**, nên listener phải idempotent. Cùng process không có nghĩa là cùng transaction.
+    article: art-modular-monolith-spring-modulith
+
+  - id: qz-solid-clean-172
+    type: single
+    subtopic: "Kiến trúc"
+    level: advanced
+    tags: [archunit, legacy, freeze]
+    question: |
+      Muốn bật quy tắc kiến trúc trên codebase cũ đang có **hàng trăm vi phạm** mà không chặn cả đội. Cách làm thực tế nào?
+    options:
+      - "Thêm quy tắc nhưng cho test luôn xanh và chỉ in cảnh báo để mọi người tự để ý"
+      - "Chờ tới khi sửa hết mọi vi phạm cũ thì mới thêm quy tắc vào bước build tự động"
+      - "Ghi nhận vi phạm hiện có làm mốc, chặn vi phạm **mới**, rồi giảm dần số tồn đọng"
+      - "Loại toàn bộ package cũ khỏi phạm vi kiểm tra mãi mãi để build không bao giờ đỏ"
+    answer: [C]
+    explanation: |
+      **Ratchet** (ví dụ `FreezingArchRule` của ArchUnit) lưu danh sách vi phạm đã biết: code mới vi phạm thì đỏ, sửa được cái cũ thì danh sách co lại. Chờ dọn sạch nghĩa là vi phạm mới tiếp tục sinh ra. Cảnh báo không chặn thường bị phớt lờ, còn loại trừ vĩnh viễn biến quy tắc thành hình thức.
+    article: art-modular-monolith-spring-modulith
+
+  - id: qz-solid-clean-173
+    type: multiple
+    subtopic: "Clean/Hexagonal"
+    level: advanced
+    tags: [dependency-rule, import-violation]
+    question: |
+      Những dòng `import` nào trong package `application` (chứa ca sử dụng) **vi phạm** dependency rule của một thiết kế Hexagonal nghiêm ngặt? (Chọn tất cả đáp án đúng)
+    options:
+      - "`import com.shop.adapter.web.dto.CreateOrderRequest;`"
+      - "`import com.shop.domain.Order;`"
+      - "`import org.apache.kafka.clients.producer.ProducerRecord;`"
+      - "`import com.shop.adapter.persistence.OrderJpaRepository;`"
+    answer: [A, C, D]
+    explanation: |
+      Phụ thuộc chỉ được **hướng vào trong**. Ca sử dụng dùng **domain** và port của chính nó là đúng. Import repository của adapter lưu trữ hay DTO của adapter web là phụ thuộc **ra ngoài**, còn kiểu của Kafka đưa công nghệ vào lõi. Mức nghiêm ngặt (ví dụ có cho dùng `@Transactional` hay không) là quyết định của đội, nên ghi thành test kiến trúc.
+    article: art-hexagonal-architecture-spring
+
+  - id: qz-solid-clean-174
+    type: single
+    subtopic: "Clean/Hexagonal"
+    level: advanced
+    tags: [mapper, version, lost-update]
+    question: |
+      Domain model tách khỏi entity JPA. Mapper **không mang** `@Version` sang domain và khi lưu thì dựng entity mới rồi gán version vừa đọc lại từ database. Rủi ro là gì?
+    options:
+      - "Mỗi lần lưu đều ném lỗi optimistic locking, kể cả khi không có ai khác sửa bản ghi đó"
+      - "Không có rủi ro, vì `@Version` chỉ có tác dụng với truy vấn đọc, không liên quan lúc ghi"
+      - "Hibernate không khởi động được nếu domain object không khai báo lại trường mang annotation `@Version` giống entity"
+      - "Mất phát hiện xung đột: thay đổi dựa trên dữ liệu cũ vẫn ghi đè được thay đổi của người khác"
+    answer: [D]
+    explanation: |
+      Optimistic locking so **version lúc đọc** với version hiện tại. Nếu ngay trước khi ghi lại lấy version **mới nhất**, phép so sánh luôn khớp và **lost update** quay lại, âm thầm. Version phải đi cùng aggregate từ lúc nạp tới lúc lưu (hoặc entity được giữ managed suốt transaction), và nếu client sửa qua nhiều request thì version phải đi theo cả qua API.
+    article: art-hexagonal-architecture-spring
+
+  - id: qz-solid-clean-175
+    type: single
+    subtopic: "Clean/Hexagonal"
+    level: advanced
+    tags: [lazy-loading, port-contract]
+    question: |
+      Port `Orders.findById` trả domain `Order`, nhưng adapter trả object còn quan hệ **lazy** chưa nạp. Vì sao đây là thiết kế rò rỉ?
+    options:
+      - "Java không cho một interface trả về object được khởi tạo một phần bởi thư viện khác"
+      - "Bên trong phải biết về phiên JPA đang mở hay không, nếu không có thể lỗi khi chạm vào dữ liệu"
+      - "Port theo định nghĩa không được phép trả về bất kỳ object nào có chứa một danh sách phần tử con ở bên trong"
+      - "Dữ liệu lazy luôn bị nạp hai lần, một lần ở adapter và một lần nữa ở ca sử dụng"
+    answer: [B]
+    explanation: |
+      Hợp đồng của port nên là **aggregate dùng được trọn vẹn**. Nếu nó phụ thuộc persistence context còn mở, công nghệ lưu trữ đã **thò vào lõi**: đổi transaction hoặc đổi adapter là lỗi (`LazyInitializationException`). Adapter nên nạp đủ phần aggregate cần và ánh xạ sang object thuần; dữ liệu quá lớn là dấu hiệu aggregate đang quá to.
+    article: art-hexagonal-architecture-spring
+
+  - id: qz-solid-clean-176
+    type: single
+    subtopic: "Clean/Hexagonal"
+    level: advanced
+    tags: [domain-events, publish, use-case]
+    question: |
+      Đoạn code sau in ra gì?
+    code:
+      language: java
+      text: |
+        class Account {
+            private final List<String> events = new ArrayList<>();
+            private int balance = 100;
+            void withdraw(int amount) {
+                if (amount > balance) throw new IllegalStateException();
+                balance -= amount;
+                events.add("Withdrawn:" + amount);
+            }
+            List<String> pullEvents() {
+                List<String> out = List.copyOf(events);
+                events.clear();
+                return out;
+            }
+        }
+        // trong main
+        Account a = new Account();
+        a.withdraw(30);
+        try { a.withdraw(500); } catch (IllegalStateException e) { System.out.print("rejected "); }
+        System.out.print(a.pullEvents() + " ");
+        System.out.println(a.pullEvents());
+    options:
+      - "rejected [Withdrawn:30, Withdrawn:500] []"
+      - "rejected [Withdrawn:30] [Withdrawn:30]"
+      - "rejected [] []"
+      - "rejected [Withdrawn:30] []"
+    answer: [D]
+    explanation: |
+      Aggregate **chỉ ghi nhận sự kiện khi thao tác thành công**: lần rút 500 bị từ chối trước khi thêm event. `pullEvents` trả bản sao rồi **xoá hàng đợi**, nên không phát lặp. Aggregate không tự gửi gì ra ngoài; ca sử dụng lưu aggregate rồi giao sự kiện cho cơ chế phát (sau commit hoặc outbox).
+    article: art-hexagonal-architecture-spring
+
+  - id: qz-solid-clean-177
+    type: multiple
+    subtopic: "Clean/Hexagonal"
+    level: advanced
+    tags: [port-granularity, design]
+    question: |
+      Phát biểu nào đúng về **độ chi tiết của port ra**? (Chọn tất cả đáp án đúng)
+    options:
+      - "Nên được định hình theo nhu cầu của ca sử dụng, không phải theo bảng hay API của nhà cung cấp"
+      - "Một adapter có thể cài nhiều port nhỏ"
+      - "Mỗi bảng trong database bắt buộc phải tương ứng với đúng một port ra riêng"
+      - "Port quá chung kiểu `execute(String query)` khiến lõi lại phải biết chi tiết công nghệ"
+    answer: [A, B, D]
+    explanation: |
+      Port trả lời câu hỏi **"lõi cần gì"**. Nó thường theo **aggregate hoặc khả năng**, một adapter cài nhiều port là bình thường. Port ánh xạ một-một với bảng đưa mô hình lưu trữ vào lõi và phá ranh giới aggregate; port quá chung đẩy câu truy vấn hay cú pháp của công nghệ ngược vào trong.
+    article: art-hexagonal-architecture-spring
+
+  - id: qz-solid-clean-178
+    type: multiple
+    subtopic: "Clean/Hexagonal"
+    level: advanced
+    tags: [when-not-to-use, crud]
+    question: |
+      Trường hợp nào áp dụng **đầy đủ** Hexagonal nhiều khả năng **không đáng**? (Chọn tất cả đáp án đúng)
+    options:
+      - "Màn hình quản trị danh mục tỉnh thành chỉ thêm, sửa, xoá và liệt kê"
+      - "Lõi tính phí bảo hiểm với nhiều luật, sống nhiều năm và được gọi từ nhiều kênh"
+      - "Luồng thanh toán phải đổi được nhà cung cấp và cần test kỹ mà không gọi đối tác"
+      - "Công cụ nội bộ dùng thử vài tuần để kiểm chứng ý tưởng rồi bỏ"
+    answer: [A, D]
+    explanation: |
+      Hexagonal trả giá bằng port, adapter, kiểu và mapper. Nó **đáng** khi có nghiệp vụ cần bảo vệ, nhiều kênh vào, phụ thuộc ngoài cần thay hoặc giả lập, và vòng đời dài. CRUD thuần hay nguyên mẫu ngắn hạn hiếm khi thu lại chi phí đó. Có thể áp **theo từng phần** của hệ thống, không cần cả ứng dụng cùng một kiểu.
+    article: art-hexagonal-architecture-spring
+
+  - id: qz-solid-clean-179
+    type: single
+    subtopic: "Clean/Hexagonal"
+    level: advanced
+    tags: [wiring, composition-root, framework-free]
+    question: |
+      Muốn ca sử dụng **không phụ thuộc Spring** nhưng ứng dụng vẫn chạy bằng Spring Boot. Việc nối ca sử dụng với adapter nên nằm ở đâu?
+    options:
+      - "Trong domain entity, khai báo `@Autowired` cho adapter để entity tự lưu và tự gửi thông báo"
+      - "Ở một lớp cấu hình thuộc vòng ngoài, tạo ca sử dụng bằng `new` với các adapter rồi đăng ký làm bean"
+      - "Trong chính ca sử dụng, tự gọi `ApplicationContext.getBean` để lấy những adapter mà nó cần dùng"
+      - "Trong mỗi adapter, mỗi adapter tự tạo ca sử dụng riêng của nó bằng `new` khi nhận được request"
+    answer: [B]
+    explanation: |
+      Lớp `@Configuration` ở **vòng ngoài** đóng vai **composition root**: nó được phép biết cả Spring, ca sử dụng lẫn adapter. Ca sử dụng chỉ nhận port qua constructor nên test bằng `new`. Gọi `getBean` hay `@Autowired` trong lõi kéo framework vào trong, còn để từng adapter tự tạo ca sử dụng làm cấu hình phân tán và không nhất quán. Nhiều đội cho phép `@Service` trong lõi như một thoả hiệp có chủ ý.
+    article: art-hexagonal-architecture-spring
+
+  - id: qz-solid-clean-180
+    type: multiple
+    subtopic: "Clean/Hexagonal"
+    level: advanced
+    tags: [use-case-output, domain-leak]
+    question: |
+      Ca sử dụng trả thẳng **aggregate** `Order` cho adapter web để serialize. Những rủi ro nào hợp lý? (Chọn tất cả đáp án đúng)
+    options:
+      - "Aggregate không thể truyền giữa hai class nếu không implement `Serializable`"
+      - "Adapter có thể gọi phương thức làm đổi trạng thái aggregate ngoài ranh giới ca sử dụng"
+      - "Thay đổi nội bộ của domain vô tình làm đổi hợp đồng API"
+      - "Dữ liệu nội bộ không định công khai có thể lọt ra response"
+    answer: [B, C, D]
+    explanation: |
+      Trả một **kiểu kết quả** riêng (record) giữ domain tự do thay đổi, không trao cho tầng ngoài khả năng gọi hành vi, và công khai **có chủ ý**. Một số đội chấp nhận trả domain object cho trường hợp đọc đơn giản, nhưng cần biết đang đánh đổi gì. Truyền object trong cùng process không đòi `Serializable`.
+    article: art-hexagonal-architecture-spring
+
+  - id: qz-solid-clean-181
+    type: multiple
+    subtopic: "Clean/Hexagonal"
+    level: advanced
+    tags: [testing-strategy, pyramid, adapters]
+    question: |
+      Chiến lược test nào hợp lý cho một ứng dụng tổ chức theo Hexagonal? (Chọn tất cả đáp án đúng)
+    options:
+      - "Nhiều unit test cho domain và ca sử dụng, dùng bản giả cho port ra"
+      - "Test tích hợp cho adapter với công nghệ thật, như database chạy bằng container"
+      - "Một số ít test đầu cuối để kiểm tra việc lắp ráp toàn bộ ứng dụng"
+      - "Bỏ test adapter, vì adapter không chứa luật nghiệp vụ nên không thể phát sinh lỗi"
+    answer: [A, B, C]
+    explanation: |
+      Mỗi lớp test trả lời một câu hỏi: **luật có đúng không** (nhanh, không hạ tầng), **adapter có nói đúng với công nghệ không** (SQL, serialize, cấu hình), và **các mảnh có lắp đúng không**. Adapter không có luật nghiệp vụ nhưng là nơi hay lỗi vì truy vấn, ánh xạ và hợp đồng bên ngoài.
+    article: art-hexagonal-architecture-spring
+
+  - id: qz-solid-clean-182
+    type: single
+    subtopic: "DDD"
+    level: advanced
+    tags: [optimistic-locking, force-increment, child-entity]
+    question: |
+      `Order` (root, có `@Version`) chứa các `OrderLine`. Hai transaction cùng sửa **hai dòng khác nhau**, làm tổng vượt hạn mức. JPA chỉ tăng version của dòng bị sửa. Khắc phục hợp lý là gì?
+    options:
+      - "Đặt `FetchType.EAGER` cho danh sách dòng để cả hai transaction luôn đọc dữ liệu mới nhất"
+      - "Thêm `@Version` cho từng `OrderLine` là đủ để hai transaction trên hai dòng phát hiện nhau"
+      - "Buộc tăng version của root khi sửa dòng, ví dụ khoá `OPTIMISTIC_FORCE_INCREMENT`"
+      - "Chuyển phép kiểm tra tổng sang getter của `OrderLine` để mỗi dòng tự kiểm hạn mức của nó"
+    answer: [C]
+    explanation: |
+      Bất biến thuộc **cả aggregate**, nên đơn vị phát hiện xung đột phải là **root**. Nếu chỉ các dòng đổi version, hai transaction không đụng nhau và cả hai cùng commit, vi phạm hạn mức. Version riêng cho từng dòng không giúp vì chúng sửa dòng khác nhau. `EAGER` chỉ đổi lúc nạp, không ngăn ghi đồng thời.
+    article: art-ddd-aggregates-domain-events
+
+  - id: qz-solid-clean-183
+    type: multiple
+    subtopic: "DDD"
+    level: advanced
+    tags: [domain-event, payload, contract]
+    question: |
+      Thiết kế **domain event** thế nào là hợp lý? (Chọn tất cả đáp án đúng)
+    options:
+      - "Chứa id liên quan và bản chụp những giá trị tại thời điểm sự việc xảy ra"
+      - "Bất biến sau khi tạo"
+      - "Đặt tên ở thì quá khứ theo ngôn ngữ nghiệp vụ, như `OrderPaid`"
+      - "Chứa tham chiếu tới entity đang sống để bên nhận luôn thấy trạng thái mới nhất"
+    answer: [A, B, C]
+    explanation: |
+      Sự kiện là **bản ghi về điều đã xảy ra**. Bên nhận có thể xử lý muộn, nên cần giá trị **tại thời điểm đó** (số tiền đã trả) chứ không phải entity có thể đã đổi, lại còn kéo theo lazy loading và khó serialize. Đừng nhồi cả aggregate vào: chỉ dữ liệu cần cho hợp đồng, phần còn lại bên nhận hỏi lại bằng id.
+    article: art-ddd-aggregates-domain-events
+
+  - id: qz-solid-clean-184
+    type: multiple
+    subtopic: "DDD"
+    level: advanced
+    tags: [aggregate-size, unbounded-collection]
+    question: |
+      Aggregate `Customer` giữ `List<Order>` chứa toàn bộ lịch sử đơn, ngày càng chậm và hay xung đột ghi. Thay đổi nào hợp lý? (Chọn tất cả đáp án đúng)
+    options:
+      - "Gộp thêm sản phẩm và tồn kho vào `Customer` để mọi dữ liệu luôn nhất quán ngay"
+      - "Tách `Order` thành aggregate riêng, tham chiếu khách hàng bằng `customerId`"
+      - "Đổi quan hệ sang `EAGER` để mọi đơn được nạp một lần trong mỗi lần đọc khách hàng"
+      - "Truy vấn lịch sử đơn qua repository hoặc read model có phân trang khi cần"
+    answer: [B, D]
+    explanation: |
+      Collection **không giới hạn** làm aggregate to dần, mọi thay đổi nhỏ phải nạp nhiều và tranh nhau một version. Giữa khách hàng và đơn cũ thường **không có bất biến phải đúng ngay**, nên tách ra. Nếu có luật như hạn mức nợ, hãy giữ **con số tổng hợp cần thiết** thay vì cả lịch sử. `EAGER` và aggregate to hơn làm vấn đề nặng thêm.
+    article: art-ddd-aggregates-domain-events
+
+  - id: qz-solid-clean-185
+    type: multiple
+    subtopic: "DDD"
+    level: advanced
+    tags: [cross-aggregate-invariant, uniqueness]
+    question: |
+      Luật "email của người dùng phải **duy nhất**" trải trên nhiều aggregate `User`. Phát biểu nào đúng khi hiện thực? (Chọn tất cả đáp án đúng)
+    options:
+      - "Kiểm tra trước ở tầng ứng dụng giúp báo lỗi thân thiện nhưng không đủ để chống đua"
+      - "Gom mọi `User` vào một aggregate `UserList` là cách được khuyến nghị cho hệ thống lớn"
+      - "Cần chuẩn hoá email trước khi so sánh để các cách viết khác nhau không lọt qua"
+      - "Ràng buộc unique ở database là chốt chặn đáng tin cậy khi có nhiều request đồng thời"
+    answer: [A, C, D]
+    explanation: |
+      Một aggregate không nhìn được toàn bộ tập, nên "kiểm rồi lưu" có **race**. **Unique constraint** cho đảm bảo nguyên tử, còn tầng ứng dụng lo thông báo dễ hiểu và dịch lỗi ràng buộc. Chuẩn hoá (theo quy tắc nghiệp vụ đã chọn) nên nằm trong value object `Email`. Gom tất cả vào một aggregate tạo điểm nghẽn: mọi đăng ký tranh nhau một khoá.
+    article: art-ddd-aggregates-domain-events
+
+  - id: qz-solid-clean-186
+    type: single
+    subtopic: "DDD"
+    level: advanced
+    tags: [specification, composable-rule]
+    question: |
+      Đoạn code sau in ra gì?
+    code:
+      language: java
+      text: |
+        record Order(int total, String country, boolean vip) { }
+        interface Spec extends Predicate<Order> {
+            default Spec and(Spec other) { return o -> test(o) && other.test(o); }
+            default Spec or(Spec other) { return o -> test(o) || other.test(o); }
+        }
+        class Specs {
+            static final Spec BIG = o -> o.total() >= 500;
+            static final Spec DOMESTIC = o -> o.country().equals("VN");
+            static final Spec VIP = Order::vip;
+            static final Spec FREE_SHIP = BIG.and(DOMESTIC).or(VIP);
+        }
+        // trong main
+        System.out.println(Specs.FREE_SHIP.test(new Order(600, "VN", false)) + " "
+            + Specs.FREE_SHIP.test(new Order(600, "JP", false)) + " "
+            + Specs.FREE_SHIP.test(new Order(10, "JP", true)));
+    options:
+      - "false false true"
+      - "true false false"
+      - "true false true"
+      - "true true true"
+    answer: [C]
+    explanation: |
+      Biểu thức được ghép theo **thứ tự gọi phương thức**: `(BIG và DOMESTIC) hoặc VIP`. Đơn thứ nhất thoả vế đầu; đơn thứ hai lớn nhưng ở nước ngoài và không VIP nên trượt; đơn thứ ba thoả vế VIP. **Specification** đặt tên cho luật và cho ghép lại, tái dùng được. Muốn áp xuống truy vấn thì cần cơ chế dịch sang SQL, một predicate Java không tự làm được.
+    article: art-ddd-building-blocks
+
+  - id: qz-solid-clean-187
+    type: single
+    subtopic: "DDD"
+    level: advanced
+    tags: [subdomain, core, investment]
+    question: |
+      Công ty bán lẻ có **thuật toán định giá riêng** tạo lợi thế cạnh tranh, cùng nhu cầu gửi email và chấm công. Theo DDD strategic, nên đầu tư thế nào?
+    options:
+      - "Thuê ngoài phần định giá vì nó phức tạp nhất, còn đội nội bộ tập trung vào chấm công"
+      - "Dồn công mô hình hoá và đội giỏi cho định giá; email, chấm công thì dùng sản phẩm có sẵn"
+      - "Áp DDD tactical đầy đủ như nhau cho cả ba để toàn bộ codebase có cùng một kiểu kiến trúc"
+      - "Tự xây hệ thống email và chấm công trước, vì chúng đơn giản và giúp đội quen với DDD"
+    answer: [B]
+    explanation: |
+      **Core domain** là nơi công ty khác biệt, xứng đáng mô hình kỹ và người giỏi. **Generic subdomain** (email, chấm công) đã có giải pháp tốt trên thị trường nên mua hoặc dùng sẵn; **supporting** thì làm đủ dùng. Áp cùng mức công phu mọi nơi lãng phí nguồn lực, còn thuê ngoài phần lõi là trao đi lợi thế.
+    article: art-ddd-strategic-design
+
+  - id: qz-solid-clean-188
+    type: single
+    subtopic: "Clean Code"
+    level: advanced
+    tags: [stream, side-effect, clean]
+    question: |
+      Đoạn code sau in ra gì?
+    code:
+      language: java
+      text: |
+        // trong main
+        List<String> audit = new ArrayList<>();
+        var query = Stream.of("a", "b", "c").map(s -> { audit.add(s); return s.toUpperCase(); });
+        System.out.print(audit.size() + " ");
+        String first = query.findFirst().orElse("-");
+        System.out.println(first + " " + audit);
+    options:
+      - "3 A [a, b, c]"
+      - "0 A [a]"
+      - "3 A [a]"
+      - "0 A [a, b, c]"
+    answer: [B]
+    explanation: |
+      Stream **lười** nên chưa có thao tác kết thúc thì `map` chưa chạy (`0`). `findFirst` chỉ kéo **một phần tử**, nên "audit" ghi mỗi `a`. Đặt **tác dụng phụ trong `map`** khiến việc ghi log phụ thuộc vào cách tiêu thụ stream: đổi thao tác cuối là đổi số bản ghi. Tác dụng phụ quan trọng nên viết thành bước tường minh.
+    article: art-clean-code-basics
+
+  # ======================================================= CHUYÊN GIA (20)
   - id: qz-solid-clean-43
     type: single
     subtopic: "DDD"
@@ -763,10 +3679,10 @@ quizzes:
     question: |
       Vì sao nguyên tắc thiết kế là "một transaction chỉ sửa một aggregate"?
     options:
-      - "Vì aggregate không có id"
-      - "Vì database không hỗ trợ nhiều bảng trong một transaction"
+      - "Vì aggregate không có id nên không thể khoá hai cái cùng lúc"
+      - "Vì database không hỗ trợ cập nhật nhiều bảng trong cùng một transaction"
       - "Vì Spring cấm"
-      - "Giữ ranh giới nhất quán nhỏ, giảm khoá và xung đột; nhất quán giữa các aggregate đạt được bằng domain event (eventual consistency)"
+      - "Để ranh giới nhất quán nhỏ, giảm khoá và xung đột"
     answer: [D]
     explanation: |
       Aggregate là đơn vị bảo vệ bất biến **bằng một transaction**. Sửa nhiều aggregate trong một transaction làm ranh giới phình to, tăng tranh chấp khoá và ghép chặt các phần của hệ thống (và không khả thi nếu chúng sống ở service khác). Thay vào đó, aggregate phát domain event để aggregate khác phản ứng ở transaction riêng.
@@ -797,10 +3713,10 @@ quizzes:
     question: |
       Để domain event không bị mất khi ứng dụng chết ngay sau khi commit, cách thiết kế đáng tin cậy là gì?
     options:
-      - "Ghi event vào bảng outbox cùng transaction với thay đổi nghiệp vụ, rồi một tiến trình khác đọc và phát đi (ít nhất một lần)"
+      - "Ghi event vào bảng outbox cùng transaction rồi phát sau"
       - "Publish event trước, rồi mới commit"
-      - "Giữ event trong biến `static`"
-      - "Bỏ qua, vì ứng dụng không bao giờ chết"
+      - "Giữ event trong một biến `static`"
+      - "Bỏ qua, vì khoảng thời gian sau commit quá ngắn nên ứng dụng gần như không thể chết"
     answer: [A]
     explanation: |
       Ghi thay đổi và gửi message là hai hệ thống khác nhau nên không thể atomic bằng một transaction. **Outbox** biến việc "gửi" thành một bản ghi cùng transaction với dữ liệu, sau đó relay (poller hoặc CDC) phát đi và đánh dấu đã gửi. Vì giao ít nhất một lần, bên nhận phải idempotent.
@@ -814,10 +3730,10 @@ quizzes:
     question: |
       Vì sao từ "Customer" có thể có nghĩa và mô hình khác nhau trong hai bounded context (Bán hàng và Giao hàng)?
     options:
-      - "Vì tên bị gõ sai"
-      - "Mỗi bounded context có mô hình và ngôn ngữ chung riêng; cùng một từ có thể mang thuộc tính và hành vi khác nhau, nên không ép dùng một mô hình thống nhất toàn công ty"
-      - "Vì database khác nhau là bắt buộc"
-      - "Vì chỉ có một mô hình đúng cho mọi nơi"
+      - "Vì một trong hai đội đã đặt tên sai cho khái niệm"
+      - "Mỗi context có mô hình và ngôn ngữ riêng cho cùng một từ"
+      - "Vì mỗi context bắt buộc phải dùng một database khác"
+      - "Vì cả công ty chỉ được phép có một mô hình đúng"
     answer: [B]
     explanation: |
       Bounded context là ranh giới trong đó một mô hình và ngôn ngữ có nghĩa nhất quán. Ở Bán hàng, Customer có hạn mức tín dụng, lịch sử mua; ở Giao hàng chỉ cần địa chỉ và số liên lạc. Cố ép một lớp `Customer` toàn cục tạo ra "God model" chứa thuộc tính của mọi bên và ghép chặt các đội.
@@ -834,7 +3750,7 @@ quizzes:
       - "Shared Kernel chia sẻ một phần mô hình dùng chung giữa hai context, đòi hỏi phối hợp khi thay đổi"
       - "Anti-Corruption Layer dịch mô hình của hệ thống bên ngoài để bảo vệ mô hình domain của mình"
       - "Customer–Supplier: bên upstream cung cấp, bên downstream có tiếng nói trong việc lên kế hoạch"
-      - "Conformist nghĩa là downstream ép upstream đổi mô hình theo ý mình"
+      - "Conformist nghĩa là downstream có quyền buộc upstream phải đổi mô hình của họ cho khớp với ý mình"
     answer: [A, B, C]
     explanation: |
       **Conformist** là ngược lại: downstream chấp nhận nguyên mô hình upstream vì không có quyền yêu cầu thay đổi. ACL phù hợp khi tích hợp hệ thống legacy hoặc bên thứ ba có mô hình xấu; Shared Kernel chỉ nên nhỏ và có chủ sở hữu chung; Customer–Supplier cần thoả thuận lịch và hợp đồng giữa hai đội.
@@ -848,9 +3764,9 @@ quizzes:
     question: |
       Strangler Fig dùng để tách monolith thành microservices theo cách nào?
     options:
-      - "Xoá monolith ngay rồi mới viết service mới"
-      - "Viết lại toàn bộ hệ thống rồi chuyển đổi một lần (big bang)"
-      - "Đặt một lớp điều hướng (facade hoặc API gateway) trước monolith, chuyển dần từng chức năng sang service mới và chuyển traffic từng bước cho tới khi phần cũ không còn được dùng"
+      - "Dừng và xoá monolith trước, rồi viết lại từng service mới theo thứ tự ưu tiên"
+      - "Viết lại toàn bộ hệ thống song song rồi chuyển toàn bộ traffic sang trong một lần"
+      - "Đặt lớp điều hướng phía trước rồi chuyển dần từng chức năng"
       - "Sao chép monolith ra nhiều bản"
     answer: [C]
     explanation: |
@@ -882,7 +3798,7 @@ quizzes:
     question: |
       Dấu hiệu nào cho thấy hệ thống đang là "distributed monolith"? (Chọn tất cả đáp án đúng)
     options:
-      - "Mỗi service có thể triển khai độc lập bất cứ lúc nào"
+      - "Mỗi service đều có thể được triển khai độc lập vào bất cứ lúc nào mà không phải chờ service khác"
       - "Các service chia sẻ chung một database và đọc ghi bảng của nhau"
       - "Nhiều service phải được deploy đồng thời mới chạy đúng"
       - "Request đi qua chuỗi dài các lời gọi đồng bộ giữa nhiều service, một service chậm kéo cả chuỗi"
@@ -890,3 +3806,207 @@ quizzes:
     explanation: |
       Distributed monolith có mọi chi phí của hệ phân tán (mạng, vận hành, lỗi từng phần) mà không có lợi ích (độc lập triển khai, scale). Nguyên nhân thường là ranh giới sai (chia theo tầng, không theo bounded context), chia sẻ dữ liệu và ghép nối đồng bộ chặt. Khả năng deploy độc lập thì ngược lại là dấu hiệu lành mạnh.
     article: art-ddd-strategic-design
+
+  - id: qz-solid-clean-189
+    type: multiple
+    subtopic: "SOLID"
+    level: expert
+    tags: [lsp, provider-plugin, incident, retry-contract]
+    question: |
+      Thêm cổng thanh toán mới cài `PaymentGateway`. Mã cũ **thử lại** khi gặp `GatewayUnavailable` vì hợp đồng ngầm là "chưa trừ tiền". Cổng mới ném lỗi này cả khi timeout sau khi **đã trừ**, gây trừ tiền hai lần. Cách xử lý nào nhắm đúng gốc? (Chọn tất cả đáp án đúng)
+    options:
+      - "Ghi hợp đồng thành văn: loại lỗi nào bảo đảm chưa có tác dụng, loại nào là không rõ kết quả"
+      - "Thêm nhánh `if (gateway instanceof NewGateway)` trong mã cũ để tắt thử lại và giữ nguyên hợp đồng"
+      - "Adapter mới ánh xạ timeout thành lỗi \"không rõ kết quả\" để phía gọi đối soát, không thử lại mù"
+      - "Thêm contract test chạy cho mọi cài đặt, gồm cả tình huống phản hồi bị mất"
+    answer: [A, C, D]
+    explanation: |
+      Đây là vi phạm **LSP về hành vi**: chữ ký khớp nhưng **ý nghĩa của lỗi** khác, nên mã đúng theo hợp đồng cũ lại gây hại. Phải làm hợp đồng tường minh, sửa cài đặt cho tuân theo và kiểm bằng test chung. Rẽ nhánh theo lớp cụ thể chỉ vá một chỗ; mọi nơi khác dùng interface vẫn tin vào giả định sai. Idempotency key phía đối tác là lớp bảo vệ nên có thêm.
+    article: art-solid-lsp-isp
+
+  - id: qz-solid-clean-190
+    type: single
+    subtopic: "SOLID"
+    level: expert
+    tags: [srp, shared-library, ownership]
+    question: |
+      Thư viện `common-order` được hai đội dùng và cùng sửa. Mỗi thay đổi của đội này thường làm hỏng đội kia, lịch phát hành phải khớp nhau. Hướng xử lý hợp lý nhất?
+    options:
+      - "Chuyển thêm phần logic còn lại của cả hai đội vào thư viện để mọi quy tắc đơn hàng chỉ còn đúng một nơi duy nhất"
+      - "Tách theo chủ sở hữu và lý do thay đổi; phần thật sự chung giữ nhỏ, ổn định, phần còn lại mỗi đội tự giữ"
+      - "Cấm phát hành thư viện cho tới cuối quý rồi gộp mọi thay đổi của hai đội vào một lần phát hành lớn"
+      - "Thêm cờ cấu hình theo tên đội vào mỗi phương thức để cùng một đoạn code phục vụ được cả hai bên"
+    answer: [B]
+    explanation: |
+      SRP ở mức module: thư viện đang phục vụ **hai actor** nên thay đổi va nhau. Trùng tên "Order" không có nghĩa là cùng một mô hình; thường đó là **hai bounded context**. Cho phép mỗi đội có mô hình riêng và chỉ chia sẻ hợp đồng nhỏ giảm ghép nối. Dồn thêm logic, thêm cờ hay gộp phát hành đều làm phụ thuộc chặt hơn.
+    article: art-solid-srp-ocp
+
+  - id: qz-solid-clean-191
+    type: multiple
+    subtopic: "Kiến trúc"
+    level: expert
+    tags: [modularization, first-module, strategy]
+    question: |
+      Monolith lớn, phụ thuộc chằng chịt, cần bắt đầu **module hoá**. Cách khởi động nào ít rủi ro và tạo được đà? (Chọn tất cả đáp án đúng)
+    options:
+      - "Chọn một khả năng nghiệp vụ tương đối tách biệt và hay thay đổi để làm module đầu tiên"
+      - "Xác định bảng nào thuộc module và loại dần việc module khác đọc ghi thẳng vào các bảng đó"
+      - "Sắp xếp lại toàn bộ package của cả hệ thống trong một nhánh dài rồi merge khi mọi thứ đã sạch"
+      - "Định nghĩa API công khai cho module, chuyển nơi gọi sang dùng API và chặn truy cập mới vào phần nội bộ"
+    answer: [A, B, D]
+    explanation: |
+      Đi **từng module**, mỗi bước đều triển khai được. Chọn chỗ ranh giới tương đối rõ và **đang gây đau** thì lợi ích thấy sớm. Ranh giới cần cả **code lẫn dữ liệu**, và test kiến trúc giữ cho nó không bị xói mòn. Nhánh tái cấu trúc khổng lồ gây xung đột liên miên và rủi ro dồn vào một lần merge.
+    article: art-modular-monolith-spring-modulith
+
+  - id: qz-solid-clean-192
+    type: single
+    subtopic: "Kiến trúc"
+    level: expert
+    tags: [strangler, data-migration, dual-write]
+    question: |
+      Tách module `invoice` khỏi monolith theo strangler. Trong giai đoạn chuyển tiếp, đội cho ứng dụng **tự ghi vào cả hai database** cũ và mới trong cùng request. Rủi ro cốt lõi và hướng tốt hơn?
+    options:
+      - "Rủi ro duy nhất là tốn dung lượng; chỉ cần xoá database cũ ngay khi bắt đầu để không phải đồng bộ gì nữa"
+      - "Hai lần ghi không nguyên tử nên dữ liệu lệch dần; nên có một nguồn ghi chính và đồng bộ bên kia qua outbox hoặc CDC"
+      - "Ghi hai nơi chỉ làm chậm request; thêm `@Transactional` lên phương thức là hai database sẽ cùng commit hoặc cùng huỷ"
+      - "Không có rủi ro nếu ghi database mới trước, vì lỗi ở bước thứ hai luôn tự làm bước đầu tiên được hoàn tác"
+    answer: [B]
+    explanation: |
+      **Dual write** có cửa sổ lỗi giữa hai lần ghi, cùng vấn đề **thứ tự** khi có đồng thời, và một transaction cục bộ không bao được hai database độc lập. Cách bền hơn: **một chủ sở hữu ghi** tại mỗi thời điểm, bên kia nhận thay đổi qua **outbox hoặc CDC**, kèm đối soát để phát hiện lệch, rồi mới chuyển quyền ghi. Xoá ngay database cũ làm mất đường quay lại.
+    article: art-ddd-strategic-design
+
+  - id: qz-solid-clean-193
+    type: single
+    subtopic: "Clean/Hexagonal"
+    level: expert
+    tags: [legacy-migration, anemic-to-domain, incremental]
+    question: |
+      Hệ thống layered với entity anemic; luật đơn hàng rải ở 12 service. Muốn tiến tới domain model tách khỏi hạ tầng mà vẫn giao tính năng đều. Lộ trình nào hợp lý?
+    options:
+      - "Đi theo từng ca sử dụng đang cần sửa: có test, gom luật vào domain, đặt port cho phụ thuộc, chuyển dần các nơi gọi cũ"
+      - "Tạo sẵn đủ port, adapter và mapper rỗng cho mọi bảng trước, sau đó mới tìm cách chuyển luật nghiệp vụ vào"
+      - "Đổi tên package `service` thành `domain` và `repository` thành `adapter`, giữ nguyên toàn bộ code bên trong"
+      - "Dừng giao tính năng vài tháng để viết lại toàn bộ theo kiến trúc mới rồi chuyển đổi một lần cho cả hệ thống"
+    answer: [A]
+    explanation: |
+      Giá trị đến từ **luật được gom và bảo vệ**, nên bắt đầu ở nơi **đang phải sửa**, nơi lợi ích trả lại ngay. Mỗi bước có test giữ hành vi và triển khai được. Dựng khung rỗng trước tạo chi phí mà chưa có lợi ích; viết lại toàn bộ rủi ro cao; đổi tên package không đổi hướng phụ thuộc nào. Phần CRUD đơn giản có thể để nguyên.
+    article: art-hexagonal-architecture-spring
+
+  - id: qz-solid-clean-194
+    type: multiple
+    subtopic: "Clean/Hexagonal"
+    level: expert
+    tags: [external-payment, pending-state, consistency]
+    question: |
+      Ca sử dụng `PlaceOrder` phải lưu đơn và gọi cổng thanh toán. Cổng có thể timeout dù đã thu tiền. Thiết kế nào vững? (Chọn tất cả đáp án đúng)
+    options:
+      - "Gọi cổng bên trong transaction, nếu timeout thì rollback đơn là tiền chắc chắn chưa bị thu"
+      - "Lưu đơn ở trạng thái chờ thanh toán rồi commit trước khi gọi cổng"
+      - "Gửi idempotency key ổn định theo đơn để gọi lại không tạo giao dịch thu tiền mới"
+      - "Có tiến trình đối soát và xử lý webhook để đưa các đơn chờ về trạng thái cuối"
+    answer: [B, C, D]
+    explanation: |
+      Lời gọi ra ngoài **không tham gia transaction** database. Timeout là **kết quả không rõ**, rollback đơn có thể để lại khoản tiền đã thu không có đơn tương ứng. Trạng thái trung gian ghi bền, idempotency key và đối soát biến bất định thành **quy trình hội tụ**. Phía đối tác phải thật sự hỗ trợ idempotency; nếu không, cần tra cứu trạng thái trước khi gọi lại.
+    article: art-hexagonal-architecture-spring
+
+  - id: qz-solid-clean-195
+    type: multiple
+    subtopic: "Clean/Hexagonal"
+    level: expert
+    tags: [inbox, idempotent-consumer, kafka]
+    question: |
+      Consumer (adapter vào) nhận `PaymentCaptured` ít nhất một lần và cập nhật đơn. Thiết kế **inbox** đúng gồm những gì? (Chọn tất cả đáp án đúng)
+    options:
+      - "Chỉ commit offset sau khi transaction database đã thành công"
+      - "Ghi id vào bảng inbox ở một transaction riêng, commit trước, rồi mới cập nhật đơn"
+      - "Gặp id đã xử lý thì bỏ qua và vẫn xác nhận message để không bị giao lại mãi"
+      - "Ghi id message vào bảng có ràng buộc unique trong **cùng transaction** với thay đổi nghiệp vụ"
+    answer: [A, C, D]
+    explanation: |
+      Đánh dấu "đã xử lý" và **tác dụng** phải thành công hoặc thất bại **cùng nhau**. Nếu đánh dấu trước ở transaction riêng rồi sập, lần giao lại bị bỏ qua và **mất cập nhật**. Xác nhận sau khi commit thì trường hợp xấu nhất là xử lý lại, và inbox chặn được. Bảng inbox cần chính sách dọn dẹp dài hơn thời gian message còn có thể được giao lại.
+    article: art-hexagonal-architecture-spring
+
+  - id: qz-solid-clean-196
+    type: multiple
+    subtopic: "Clean/Hexagonal"
+    level: expert
+    tags: [contract-test, fake-drift, adapters]
+    question: |
+      Test ca sử dụng dùng `InMemoryOrders` đều xanh, nhưng production lỗi vì adapter JPA cư xử khác bản giả (thứ tự kết quả, khoá trùng, version). Cách ngăn bản giả **trôi** khỏi bản thật? (Chọn tất cả đáp án đúng)
+    options:
+      - "Thay mọi bản giả bằng mock được cấu hình riêng trong từng test để nó trả đúng thứ test cần"
+      - "Viết bộ contract test cho port và chạy cùng bộ đó trên cả bản giả lẫn adapter thật"
+      - "Ghi rõ trong hợp đồng của port các hành vi như thứ tự, trùng khoá và xung đột đồng thời"
+      - "Chạy test adapter thật với đúng loại database như production, ví dụ trong container"
+    answer: [B, C, D]
+    explanation: |
+      Bản giả chỉ đáng tin khi **được kiểm cùng hợp đồng** với bản thật. Contract test biến giả định thành điều kiểm được, và database thật bộc lộ ràng buộc, collation, khoá. Hành vi chưa ghi trong hợp đồng thì mỗi bên hiểu một kiểu. Mock trả theo ý từng test còn **dễ trôi hơn**: nó chỉ xác nhận giả định của chính người viết test.
+    article: art-hexagonal-architecture-spring
+
+  - id: qz-solid-clean-197
+    type: multiple
+    subtopic: "DDD"
+    level: expert
+    tags: [hot-aggregate, contention, inventory, flash-sale]
+    question: |
+      Flash sale: aggregate `ProductStock` bị hàng nghìn request giữ hàng cùng lúc, optimistic lock xung đột liên tục. Hướng nào hợp lý mà **không** bỏ bất biến không bán quá? (Chọn tất cả đáp án đúng)
+    options:
+      - "Cập nhật nguyên tử có điều kiện ở database, như trừ tồn chỉ khi số còn lại đủ"
+      - "Bỏ kiểm tra tồn kho khi giữ hàng rồi huỷ ngẫu nhiên các đơn vượt quá vào cuối ngày"
+      - "Xếp yêu cầu theo sản phẩm vào hàng đợi để một nơi xử lý tuần tự, và báo kết quả sau"
+      - "Chia tồn kho thành nhiều ô độc lập để giảm tranh chấp, kèm cách xử lý khi một ô hết"
+    answer: [A, C, D]
+    explanation: |
+      Aggregate là điểm nóng thì **đổi cách bảo vệ bất biến**, không bỏ nó. Cập nhật có điều kiện rút ngắn thời gian giữ khoá; chia ô tăng song song nhưng phải xử lý tồn bị phân mảnh; hàng đợi theo khoá tuần tự hoá một cách có kiểm soát, đổi lại phản hồi bất đồng bộ. Cho phép bán quá chỉ được khi **nghiệp vụ chủ ý** chấp nhận và có quy trình bù, đó là đổi luật chứ không phải mẹo kỹ thuật.
+    article: art-ddd-aggregates-domain-events
+
+  - id: qz-solid-clean-198
+    type: single
+    subtopic: "DDD"
+    level: expert
+    tags: [saga, compensation, process-manager]
+    question: |
+      Saga đặt chuyến: giữ vé máy bay, giữ phòng, rồi thu tiền. Thu tiền thất bại. Hành động bù nên được thiết kế thế nào?
+    options:
+      - "Xoá trực tiếp bản ghi trong database của dịch vụ vé và dịch vụ phòng từ service điều phối cho nhanh"
+      - "Rollback transaction chung của cả ba service để mọi thay đổi biến mất như thể chưa từng xảy ra ở đâu cả"
+      - "Chỉ báo lỗi cho khách rồi dừng; các chỗ đã giữ sẽ tự biến mất nên saga không cần xử lý gì thêm cả"
+      - "Huỷ giữ phòng và vé bằng thao tác nghiệp vụ riêng, idempotent, có lưu trạng thái để thử lại tới khi xong"
+    answer: [D]
+    explanation: |
+      Saga **không có transaction chung**: mỗi bước đã commit, nên hoàn tác là **thao tác bù** có ngữ nghĩa nghiệp vụ (có thể kèm phí huỷ). Bù cũng có thể lỗi hoặc chạy lặp, nên cần **idempotent, bền và được thử lại**, cùng cảnh báo khi kẹt. Sửa thẳng dữ liệu của service khác phá quyền sở hữu. Thời hạn giữ chỗ tự hết là lưới an toàn nếu đối tác thật sự bảo đảm, không thay cho thiết kế bù.
+    article: art-ddd-aggregates-domain-events
+
+  - id: qz-solid-clean-199
+    type: multiple
+    subtopic: "DDD"
+    level: expert
+    tags: [reservation, credit-limit, cross-context]
+    question: |
+      Tổng giá trị đơn đang mở của một khách không được vượt **hạn mức tín dụng**. Hạn mức thuộc context Tài chính, đơn thuộc context Bán hàng, mỗi bên một database. Thiết kế nào giữ được luật? (Chọn tất cả đáp án đúng)
+    options:
+      - "Phần đã giữ được nhả khi đơn huỷ hoặc quá hạn xác nhận, bằng thao tác idempotent"
+      - "Mở một transaction database chung cho cả hai context để cập nhật hạn mức và đơn cùng lúc"
+      - "Bán hàng đọc hạn mức còn lại từ bản sao đọc rồi tự xác nhận đơn, vì bản sao luôn mới nhất"
+      - "Tài chính cho **giữ** một phần hạn mức bằng thao tác nguyên tử trên aggregate của nó trước khi đơn được xác nhận"
+    answer: [A, D]
+    explanation: |
+      Luật cần **một nơi có thẩm quyền** quyết định nguyên tử: aggregate hạn mức ở Tài chính. **Reservation** biến bất biến trải hai context thành các bước rõ ràng, đơn ở trạng thái chờ cho tới khi giữ được. Phải xử lý nhả chỗ, trùng yêu cầu và phản hồi bị mất. Bản sao đọc có **độ trễ** nên hai đơn đồng thời cùng lọt, còn hai database độc lập không có transaction cục bộ chung.
+    article: art-ddd-aggregates-domain-events
+
+  - id: qz-solid-clean-200
+    type: single
+    subtopic: "DDD"
+    level: expert
+    tags: [eventual-consistency, read-your-writes, ux]
+    question: |
+      Người dùng tạo đơn xong được chuyển sang trang danh sách đọc từ **read model** cập nhật bằng sự kiện, nên đôi khi không thấy đơn vừa tạo. Cách xử lý hợp lý?
+    options:
+      - "Yêu cầu người dùng tải lại trang nhiều lần cho tới khi thấy đơn, vì đó là bản chất của hệ thống"
+      - "Thêm `Thread.sleep` hai giây sau khi tạo đơn để chắc chắn read model đã luôn được cập nhật xong"
+      - "Cho người vừa ghi thấy kết quả của mình, như hiển thị từ phản hồi ghi hoặc chờ read model đạt đúng phiên bản"
+      - "Bỏ hẳn read model rồi chuyển mọi truy vấn của toàn hệ thống về đọc từ aggregate trong cùng một transaction thật lớn"
+    answer: [C]
+    explanation: |
+      Nhất quán cuối cùng là đánh đổi kỹ thuật, nhưng **trải nghiệm phải được thiết kế**. Thường chỉ người vừa ghi cần **read-your-writes**: dùng dữ liệu trả về, chèn tạm vào giao diện kèm trạng thái, hoặc truy vấn kèm số phiên bản và đợi có thời hạn. Ngủ cố định vẫn sai khi hệ thống chậm và làm mọi người chờ; bỏ read model là đổi cả kiến trúc cho một vấn đề cục bộ.
+    article: art-ddd-aggregates-domain-events

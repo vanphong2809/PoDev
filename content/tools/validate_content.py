@@ -45,9 +45,30 @@ def quota_for(topic: str) -> dict:
     return TOPIC_LEVEL_QUOTA.get(topic, LEVEL_QUOTA)
 
 
-# Trắc nghiệm (content/quizzes/<topic>.yml): mỗi chủ đề 50 câu, 4 phương án, chọn 1 hoặc chọn nhiều (2–3 đúng).
+# Trắc nghiệm (content/quizzes/<topic>.yml): 4 phương án, chọn 1 hoặc chọn nhiều (2–3 đúng).
+# Đang mở rộng từng chủ đề từ 50 lên 200 câu: chủ đề đã mở rộng khai báo trong QUIZ_TOPIC_LEVEL_QUOTA,
+# chủ đề chưa làm giữ mức 50 câu.
 QUIZ_LEVEL_QUOTA = {"basic": 14, "intermediate": 16, "advanced": 12, "expert": 8}
+QUIZ_LEVEL_QUOTA_200 = {"basic": 80, "intermediate": 60, "advanced": 40, "expert": 20}
+QUIZ_TOPIC_LEVEL_QUOTA = {
+    "java": QUIZ_LEVEL_QUOTA_200,
+    "spring": QUIZ_LEVEL_QUOTA_200,
+    "design-pattern": QUIZ_LEVEL_QUOTA_200,
+    "solid-clean": QUIZ_LEVEL_QUOTA_200,
+}
 QUIZ_TYPES = {"single", "multiple"}
+
+
+def quiz_quota_for(topic: str) -> dict:
+    return QUIZ_TOPIC_LEVEL_QUOTA.get(topic, QUIZ_LEVEL_QUOTA)
+
+
+def quiz_text_key(z: dict) -> str:
+    """Khoá so trùng: câu hỏi + code + 4 phương án (không phân biệt thứ tự, hoa thường, khoảng trắng)."""
+    code = z.get("code") if isinstance(z.get("code"), dict) else {}
+    opts = sorted(str(o) for o in z.get("options") or [])
+    parts = [str(z.get("question", "")), str(code.get("text", "")), *opts]
+    return "\x00".join(" ".join(p.split()).lower() for p in parts)
 
 errors: list[str] = []
 warnings: list[str] = []
@@ -299,6 +320,7 @@ def load_quizzes(arts: dict) -> dict:
     if not QUIZZES.is_dir():
         return zs
     article_ids = set(arts)
+    seen_text: dict[str, str] = {}
     for p in sorted(QUIZZES.glob("*.yml")):
         where = f"quizzes/{p.name}"
         try:
@@ -364,17 +386,23 @@ def load_quizzes(arts: dict) -> dict:
                 n = words(z["explanation"])
                 if n < 15 or n > 220:
                     warn(w, f"explanation có {n} từ (kỳ vọng 15–220)")
+            key = quiz_text_key(z)
+            if key in seen_text:
+                err(w, f"trùng nội dung với {seen_text[key]}")
+            seen_text.setdefault(key, str(zid))
             zs[zid] = {"z": z, "topic": topic, "file": p.name}
-        expected = sum(QUIZ_LEVEL_QUOTA.values())
+        quota = quiz_quota_for(topic)
+        expected = sum(quota.values())
         if len(items) != expected:
             warn(where, f"có {len(items)} câu trắc nghiệm (kỳ vọng {expected})")
         else:
-            got = {lv: levels.count(lv) for lv in QUIZ_LEVEL_QUOTA}
-            if got != QUIZ_LEVEL_QUOTA:
-                warn(where, f"phân bố level {got} khác kỳ vọng {QUIZ_LEVEL_QUOTA}")
+            got = {lv: levels.count(lv) for lv in quota}
+            if got != quota:
+                warn(where, f"phân bố level {got} khác kỳ vọng {quota}")
         multi = types.count("multiple")
-        if not 12 <= multi <= 20:
-            warn(where, f"có {multi} câu chọn nhiều (kỳ vọng 12–20 trong {expected})")
+        multi_min, multi_max = round(expected * 0.24), round(expected * 0.40)  # 50 câu: 12–20; 200 câu: 48–80
+        if not multi_min <= multi <= multi_max:
+            warn(where, f"có {multi} câu chọn nhiều (kỳ vọng {multi_min}–{multi_max} trong {expected})")
         if multi_letters:
             for letter in "ABCD":
                 share = multi_letters.count(letter) / len(multi_letters)

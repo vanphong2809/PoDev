@@ -56,7 +56,8 @@ def shuffled(q, rnd):
 def main():
     quizzes = load_quizzes()
     quiz_tokens = [(z, tokens(z["question"])) for z in quizzes]
-    basics = [z for z in quizzes if z["level"] == "basic" and z["type"] == "single"]
+    # Chỉ dùng lại câu của ngân hàng ban đầu (số 01–50): thêm câu trắc nghiệm mới không được làm đổi đề 01–10 đã phát hành.
+    basics = [z for z in quizzes if z["level"] == "basic" and z["type"] == "single" and int(z["id"].rsplit("-", 1)[1]) <= 50]
     by_topic = {}
     for z in basics:
         by_topic.setdefault(z["topic"], []).append(z)

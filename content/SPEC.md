@@ -137,12 +137,19 @@ Luồng học (UI): ẩn đáp án → "Hiện đáp án" → hiển thị theo 
 
 ### 3.1 Trắc nghiệm (`content/quizzes/<topic>.yml`)
 
-Bộ câu hỏi trắc nghiệm 4 phương án, tách riêng khỏi câu hỏi phỏng vấn (không có SRS, không liên kết hai chiều với bài viết). Mỗi chủ đề **50 câu**: 14 `basic`, 16 `intermediate`, 12 `advanced`, 8 `expert`; khoảng 35 câu chọn 1 (`single`) và 15 câu chọn nhiều (`multiple`).
+Bộ câu hỏi trắc nghiệm 4 phương án, tách riêng khỏi câu hỏi phỏng vấn (không có SRS, không liên kết hai chiều với bài viết). Số câu mỗi chủ đề đang được mở rộng **từng chủ đề một**:
+
+| Mức | Tổng | `basic` | `intermediate` | `advanced` | `expert` | Chọn nhiều (`multiple`) | Chủ đề |
+|---|---|---|---|---|---|---|---|
+| Mở rộng (đích của mọi chủ đề) | **200** | 80 | 60 | 40 | 20 | khoảng 60 (48–80) | `java`, `spring`, `design-pattern`, `solid-clean` |
+| Ban đầu (chưa mở rộng) | 50 | 14 | 16 | 12 | 8 | khoảng 15 (12–20) | các chủ đề còn lại |
+
+Mở rộng xong chủ đề nào thì thêm chủ đề đó vào `QUIZ_TOPIC_LEVEL_QUOTA` của validator và cập nhật bảng trên. Trong một chủ đề, hai câu không được hỏi cùng một ý (validator chỉ bắt được trường hợp trùng nguyên văn câu hỏi, code và phương án).
 
 ```yaml
 topic: java
 quizzes:
-  - id: qz-java-01              # qz-<topic>-NN, duy nhất toàn bộ
+  - id: qz-java-01              # qz-<topic>-NN hoặc -NNN, duy nhất toàn bộ; không đánh lại số câu cũ
     type: single                # single (đúng 1 đáp án) | multiple (2–3 đáp án đúng)
     subtopic: "Java Core"
     level: basic
@@ -182,4 +189,4 @@ Bài viết mới phải theo [`docs/ARTICLE_WRITING_RULES.md`](../docs/ARTICLE_
 
 ## 5. Kiểm tra
 
-`python3 content/tools/validate_content.py` – kiểm tra front matter, giá trị enum, id duy nhất, liên kết chéo hai chiều hợp lệ, độ dài, callout đóng mở đủ, mục Key takeaways, số lượng; với trắc nghiệm: đúng 4 phương án chuỗi không trùng, `answer` khớp `type`, bài viết liên kết tồn tại, phân bố level và vị trí đáp án.
+`python3 content/tools/validate_content.py` – kiểm tra front matter, giá trị enum, id duy nhất, liên kết chéo hai chiều hợp lệ, độ dài, callout đóng mở đủ, mục Key takeaways, số lượng; với trắc nghiệm: đúng 4 phương án chuỗi không trùng, không có hai câu trùng nguyên văn, `answer` khớp `type`, bài viết liên kết tồn tại, phân bố level và vị trí đáp án.
