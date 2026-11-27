@@ -8,7 +8,7 @@ subtopic: "Behavioral"
 level: basic
 readTimeMin: 16
 tags: [template-method, behavioral, inheritance, hook, callback, hollywood-principle]
-updatedAt: 2026-11-13
+updatedAt: 2026-11-25
 relatedQuestions: [q-design-pattern-13, q-design-pattern-35]
 relatedArticles: [design-patterns-introduction, strategy-pattern, factory-method-pattern, design-patterns-in-spring]
 ---
@@ -86,6 +86,39 @@ Mục này theo dõi một lần xuất báo cáo để thấy lớp cha và l�
 
 ### 3.1 Lớp cha gọi xuống lớp con
 
+Trước khi theo luồng gọi, nhìn các thành phần và quan hệ giữa chúng. Lớp cha giữ template method và các bước chung; hai lớp con chỉ viết các bước được để trống; client chỉ biết kiểu lớp cha:
+
+```text
+ ReportController (client)
+   | export(from, to, out): chỉ biết kiểu lớp cha
+   v
+ +----------------------------------------------+   dùng    +-----------------+
+ | OrderReportExporter            <<abstract>>  |---------->| OrderRepository |
+ |----------------------------------------------|           +-----------------+
+ | + export(from, to, out)          [final]     |   export() chạy theo thứ tự:
+ | # writeHeader(out)               [abstract]  |     1. orders.findPlacedBetween
+ | # writeRow(order, out)           [abstract]  |     2. writeHeader
+ | # writeFooter(rows, out)         [hook]      |     3. writeRow x N
+ +----------------------------------------------+     4. writeFooter
+            ^ kế thừa                   ^ kế thừa
+            |                           |
+ +--------------------------+  +-------------------------------+
+ | CsvOrderExporter         |  | ExcelOrderExporter            |
+ |--------------------------|  |-------------------------------|
+ | # writeHeader     (viết) |  | # writeHeader     (viết)      |
+ | # writeRow        (viết) |  | # writeRow        (viết)      |
+ |   writeFooter: giữ mặc   |  | # writeFooter     (override:  |
+ |   định, không ghi gì     |  |   thêm dòng tổng)             |
+ +--------------------------+  +-------------------------------+
+
+ + public   # protected   [final] lớp con không override được
+ [abstract] lớp con bắt buộc viết   [hook] có mặc định, lớp con viết nếu cần
+ Mũi tên ^ là kế thừa. Lớp cha gọi xuống lớp con theo thứ tự 1 -> 4:
+ lớp con không tự gọi các bước của mình (Hollywood principle).
+```
+
+Bây giờ theo một lần xuất CSV, xem các thành phần trên gọi nhau theo thứ tự nào:
+
 ```flow
 title: Template method ở lớp cha điều khiển, lớp con chỉ viết vài bước
 actors: ReportController, OrderReportExporter (lớp cha), CsvOrderExporter (lớp con), OrderRepository
@@ -102,7 +135,24 @@ Lỗi "quên loại đơn đã huỷ" giờ chỉ có một chỗ để sửa: `
 
 ### 3.2 Bản callback: khung là một object, phần thay đổi là tham số
 
-Spring giữ ý tưởng "khung cố định, phần thay đổi do bạn viết", nhưng nhận phần thay đổi qua **callback** thay vì lớp con. `JdbcTemplate.query()` là ví dụ quen thuộc nhất:
+Spring giữ ý tưởng "khung cố định, phần thay đổi do bạn viết", nhưng nhận phần thay đổi qua **callback** thay vì lớp con. `JdbcTemplate.query()` là ví dụ quen thuộc nhất. So với sơ đồ ở mục 3.1, chỗ của lớp con được thay bằng một tham số:
+
+```text
+ OrderReportDao                     JdbcTemplate (khung, một object dùng chung)
+   |                                +------------------------------------------+
+   | query(sql, rowMapper, status)  | 1. lấy connection, tạo PreparedStatement |
+   +------------------------------->| 2. chạy SQL                              |
+   |                                | 3. với mỗi dòng: rowMapper.mapRow(rs, i) |---+
+   |                                | 4. đóng tài nguyên (trong finally)       |   |
+   |                                +------------------------------------------+   |
+   |                                                                               v
+   +-- truyền lambda (rs, i) -> new DailyRevenue(...) ---------------->  RowMapper (callback)
+
+ Không có lớp con nào. Phần thay đổi đi vào qua tham số (composition),
+ còn thứ tự 1 -> 4 vẫn do khung giữ, như template method ở mục 3.1.
+```
+
+Luồng gọi của một lần truy vấn:
 
 ```flow
 title: JdbcTemplate: Template Method dạng callback
