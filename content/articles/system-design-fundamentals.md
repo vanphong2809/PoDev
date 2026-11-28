@@ -10,7 +10,7 @@ readTimeMin: 26
 tags: [system-design, latency, throughput, availability, estimation, cdn, load-balancer]
 updatedAt: 2026-11-13
 relatedQuestions: [q-system-design-07, q-system-design-08, q-system-design-09]
-relatedArticles: [system-design-scaling-basics, system-design-caching, system-design-communication, system-design-interview-approach]
+relatedArticles: [system-design-scaling-basics, system-design-caching, system-design-communication, system-design-interview-approach, system-design-monolith-microservices, system-design-data-storage]
 ---
 
 Khi được hỏi "thiết kế hệ thống X", nhiều người nhảy ngay vào vẽ Kafka, Redis, microservice. Người phỏng vấn thì muốn thấy điều ngược lại: bạn hiểu một request đi qua những thành phần nào, mỗi thành phần tốn bao nhiêu thời gian, hệ thống cần chịu bao nhiêu tải, và cần sẵn sàng tới mức nào. Bài này xây nền đó, để các bài sau về cache, hàng đợi, nhất quán có chỗ bám.

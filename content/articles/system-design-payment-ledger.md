@@ -10,7 +10,7 @@ readTimeMin: 26
 tags: [payment, ledger, double-entry, reconciliation, idempotency, state-machine, hot-account, case-study]
 updatedAt: 2026-11-22
 relatedQuestions: [q-system-design-43]
-relatedArticles: [system-design-idempotency, system-design-saga-outbox, system-design-event-sourcing-cqrs, system-design-ride-hailing, system-design-webhooks]
+relatedArticles: [system-design-idempotency, system-design-saga-outbox, system-design-event-sourcing-cqrs, system-design-ride-hailing, system-design-webhooks, system-design-resilience-payments-booking]
 ---
 
 Trong phần lớn hệ thống, một bug làm dữ liệu sai là chuyện sửa dữ liệu. Trong hệ thống tiền, cùng bug đó là tiền thật đã rời khỏi công ty, hoặc khách bị trừ tiền mà không nhận được hàng, và kế toán sẽ phát hiện ra nó ba tuần sau khi đối chiếu với ngân hàng. Bài này thiết kế phần lõi tiền của ShopNow Pay: một sổ cái bút toán kép không bao giờ tạo ra hay làm mất tiền, cách nói chuyện với cổng thanh toán khi câu trả lời là "không biết", và quy trình đối soát bắt được những gì code đã bỏ lọt.

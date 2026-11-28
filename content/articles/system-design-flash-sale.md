@@ -10,7 +10,7 @@ readTimeMin: 31
 tags: [flash-sale, inventory, overselling, hot-key, redis, lua, kafka, reservation]
 updatedAt: 2026-11-13
 relatedQuestions: [q-system-design-32, q-system-design-33, q-system-design-34]
-relatedArticles: [system-design-message-queues, system-design-saga-outbox, distributed-rate-limiter, system-design-ride-hailing]
+relatedArticles: [system-design-message-queues, system-design-saga-outbox, distributed-rate-limiter, system-design-ride-hailing, system-design-resilience-payments-booking]
 ---
 
 Flash sale là bài toán mà mọi lựa chọn sai đều lộ ra trong vài giây: 1 triệu người bấm "Mua" đúng 20:00 cho 1.000 chiếc điện thoại. Bán vượt một chiếc là mất tiền và mất uy tín; database sập là mất cả sự kiện; khách giữ chỗ rồi không trả tiền mà suất không bao giờ quay lại là bán thiếu. Bài này thiết kế flash sale ngày 11.11 của ShopNow theo từng lớp, dùng lại những gì đã có ở các bài trước: rate limiter, cache, message queue, idempotency, saga.

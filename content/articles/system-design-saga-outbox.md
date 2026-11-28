@@ -10,7 +10,7 @@ readTimeMin: 31
 tags: [saga, outbox, distributed-transaction, two-phase-commit, compensation, cdc, debezium, microservices]
 updatedAt: 2026-11-13
 relatedQuestions: [q-system-design-04, q-system-design-26]
-relatedArticles: [system-design-idempotency, system-design-message-queues, system-design-consistency-cap, system-design-flash-sale, kafka-outbox-cdc, system-design-event-sourcing-cqrs, system-design-payment-ledger]
+relatedArticles: [system-design-idempotency, system-design-message-queues, system-design-consistency-cap, system-design-flash-sale, kafka-outbox-cdc, system-design-event-sourcing-cqrs, system-design-payment-ledger, system-design-distributed-transactions, system-design-saga-deep-dive, system-design-transactional-outbox]
 ---
 
 Trong một ứng dụng với một database, đặt hàng là một transaction: trừ kho, tạo đơn, ghi thanh toán, cùng thành công hoặc cùng huỷ. Khi tồn kho, đơn hàng và thanh toán thuộc ba service với ba database, cái "cùng" đó biến mất. Thanh toán thành công nhưng đặt vận chuyển thất bại thì sao? Đơn đã lưu nhưng sự kiện gửi đi bị mất thì sao? Bài này giải thích vì sao giao dịch phân tán kiểu cổ điển hiếm khi được dùng, và hai pattern thay thế: saga cho chuỗi bước nghiệp vụ, outbox cho việc ghi dữ liệu và gửi sự kiện một cách nguyên tử.

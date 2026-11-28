@@ -10,7 +10,7 @@ readTimeMin: 28
 tags: [message-queue, pub-sub, kafka, rabbitmq, ack, dead-letter-queue, ordering, delivery-semantics]
 updatedAt: 2026-11-13
 relatedQuestions: [q-system-design-16, q-system-design-17, q-system-design-18]
-relatedArticles: [system-design-communication, system-design-idempotency, system-design-saga-outbox, system-design-flash-sale, kafka-fundamentals, system-design-notification-system, system-design-news-feed]
+relatedArticles: [system-design-communication, system-design-idempotency, system-design-saga-outbox, system-design-flash-sale, kafka-fundamentals, system-design-notification-system, system-design-news-feed, system-design-background-jobs, system-design-event-driven-microservices, system-design-dead-letter-queue]
 ---
 
 Đưa việc ra hàng đợi giải quyết được độ trễ và đỉnh tải (bài [Giao tiếp giữa các service](system-design-communication)), nhưng mở ra một loạt câu hỏi mới: message có thể mất không, có thể tới hai lần không, có tới đúng thứ tự không, và một message lỗi có làm tắc cả hàng đợi không. Câu trả lời phụ thuộc vào cách broker giữ message và cách consumer báo đã xử lý. Bài này đi qua các cơ chế đó, dùng Kafka làm ví dụ chính và ghi chú khác biệt với RabbitMQ.

@@ -10,7 +10,7 @@ readTimeMin: 24
 tags: [scalability, horizontal-scaling, stateless, load-balancer, health-check, session]
 updatedAt: 2026-11-13
 relatedQuestions: [q-system-design-01, q-system-design-02]
-relatedArticles: [system-design-fundamentals, system-design-caching, system-design-consistent-hashing]
+relatedArticles: [system-design-fundamentals, system-design-caching, system-design-consistent-hashing, system-design-api-gateway, system-design-realtime]
 ---
 
 "Scale ngang" nghe đơn giản: thêm máy là xong. Trên thực tế, ShopNow thêm instance thứ hai thì khách bắt đầu bị đăng xuất ngẫu nhiên, ảnh vừa tải lên biến mất, và job gửi email chạy hai lần. Lý do không nằm ở load balancer mà ở chỗ ứng dụng đang giữ **trạng thái** trên chính máy chủ của nó. Bài này giải thích hai cách mở rộng, điều kiện để scale ngang chạy đúng, và load balancer chia việc, phát hiện máy hỏng ra sao.

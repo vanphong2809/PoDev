@@ -1617,3 +1617,1214 @@ questions:
       - "Ghi mỗi cập nhật vị trí vào PostgreSQL."
       - "Tìm gần bằng khoảng cách đường chim bay, không nhắc vấn đề biên của geohash."
       - "Kiểm tra rồi ghi trạng thái tài xế bằng hai lệnh riêng."
+
+  - id: q-system-design-45
+    title: "Monolith, modular monolith và microservices khác nhau thế nào? Khi nào nên tách service?"
+    subtopic: "Kiến trúc"
+    level: basic
+    frequent: true
+    tags: [monolith, modular-monolith, microservices, architecture]
+    estimatedSeconds: 150
+    article: art-system-design-monolith-microservices
+    short: |
+      **Monolith**: một đơn vị deploy, một database. **Modular monolith**: vẫn một đơn vị deploy nhưng chia module có ranh giới rõ (API công khai, mỗi module sở hữu dữ liệu của mình). **Microservices**: mỗi module là một service deploy độc lập, giao tiếp qua mạng. Bắt đầu bằng modular monolith; tách service khi có lý do đo được: đội cần deploy độc lập, tải hoặc yêu cầu cô lập lỗi khác hẳn.
+    detail: |
+      **Khác biệt cốt lõi** nằm ở lời gọi giữa các phần: trong monolith là lời gọi hàm (nano giây, không lỗi mạng, chung transaction); giữa các service là lời gọi mạng (mili giây, có thể timeout, không chung transaction). Mỗi ranh giới service kéo theo timeout, retry, idempotency, nhất quán sau, tracing phân tán.
+
+      **Chi phí thật của microservices:** hạ tầng deploy và giám sát cho từng service, test tích hợp khó hơn, dữ liệu không còn join được, giao dịch thành saga hoặc outbox.
+
+      **Tín hiệu nên tách một module:**
+      - Đội riêng, nhịp deploy khác, đang chặn nhau khi release.
+      - Tải khác hẳn (module tìm kiếm cần scale riêng).
+      - Cần cô lập lỗi hoặc công nghệ khác.
+      - Ranh giới module đã ổn định (ít thay đổi API giữa module).
+
+      **Cách tách an toàn:** giữ ranh giới bằng test tự động (ArchUnit), mỗi module một schema, giao tiếp bằng sự kiện cho việc không cần đồng bộ, rồi tách dần bằng strangler fig: đặt service mới sau cùng interface, chuyển lưu lượng từng phần.
+
+      **Không nên tách khi:** đội nhỏ, nghiệp vụ còn thay đổi nhiều, ranh giới chưa rõ: chia sai tạo ra distributed monolith, tệ hơn cả monolith.
+    code: null
+    followups:
+      - "Distributed monolith là gì? Dấu hiệu nhận biết?"
+      - "Giữ ranh giới module trong một codebase bằng cách nào?"
+      - "Strangler fig hoạt động thế nào khi tách một module?"
+    pitfalls:
+      - "Chọn microservices vì 'scale tốt hơn' mà không nói chi phí mạng và dữ liệu."
+      - "Tách service nhưng vẫn dùng chung database."
+
+  - id: q-system-design-46
+    title: "Vì sao nhiều service dùng chung một database bị coi là phá ranh giới? Distributed monolith là gì?"
+    subtopic: "Kiến trúc"
+    level: basic
+    frequent: false
+    tags: [microservices, shared-database, distributed-monolith, data-ownership]
+    estimatedSeconds: 150
+    article: art-system-design-monolith-microservices
+    short: |
+      Khi hai service đọc ghi cùng bảng, schema của bảng trở thành **hợp đồng ngầm**: đổi một cột là phải deploy cả hai, không ai biết ai đang dùng gì, và một truy vấn nặng của service này làm chậm service kia. Kết quả là **distributed monolith**: có chi phí của microservices (mạng, deploy nhiều nơi) mà không có lợi ích (deploy độc lập, cô lập lỗi).
+    detail: |
+      **Vì sao dùng chung database phá ranh giới:**
+      - Đổi schema cần phối hợp mọi service đọc bảng đó: mất deploy độc lập.
+      - Logic nghiệp vụ bị lách: service B ghi thẳng vào bảng của A, bỏ qua kiểm tra của A.
+      - Không cô lập tải: báo cáo của B khoá bảng, đặt hàng của A chậm.
+      - Không biết chủ dữ liệu: ai chịu trách nhiệm khi dữ liệu sai?
+
+      **Quy tắc:** mỗi service (hoặc module) **sở hữu** dữ liệu của mình; service khác lấy dữ liệu qua API hoặc qua sự kiện để dựng bản sao đọc riêng. Trong modular monolith có thể dùng chung một instance database nhưng tách schema theo module, cấm truy vấn chéo schema.
+
+      **Dấu hiệu distributed monolith:**
+      - Một tính năng nhỏ phải deploy nhiều service cùng lúc theo thứ tự.
+      - Chuỗi gọi đồng bộ dài: một service chết là cả luồng chết.
+      - Service dùng chung thư viện model dữ liệu, đổi một class phải build lại tất cả.
+      - Nhiều service cùng ghi một bảng.
+
+      **Cách sửa:** gộp lại các service gắn chặt (ranh giới sai), hoặc tách dữ liệu theo chủ sở hữu, chuyển lời gọi không cần kết quả ngay sang sự kiện.
+    code: null
+    followups:
+      - "Service báo cáo cần dữ liệu của nhiều service: lấy thế nào nếu không dùng chung database?"
+      - "Modular monolith tách dữ liệu theo schema như thế nào?"
+    pitfalls:
+      - "Cho rằng tách code thành nhiều repo là đủ để thành microservices."
+
+  - id: q-system-design-47
+    title: "Reverse proxy, API gateway và BFF khác nhau thế nào? Gateway nên và không nên làm gì?"
+    subtopic: "Giao tiếp"
+    level: basic
+    frequent: true
+    tags: [api-gateway, reverse-proxy, bff, routing]
+    estimatedSeconds: 150
+    article: art-system-design-api-gateway
+    short: |
+      **Reverse proxy** nhận request thay cho server phía sau: TLS, định tuyến, nén, cân bằng tải. **API gateway** là reverse proxy cho API: thêm xác thực, rate limit, định tuyến theo version, quan sát tập trung. **BFF** (Backend for Frontend) là một service riêng cho từng loại client, gộp và định hình dữ liệu cho màn hình. Gateway làm việc chung cho mọi API, **không** chứa logic nghiệp vụ.
+    detail: |
+      **Gateway nên làm (việc cắt ngang):**
+      - Kết thúc TLS, định tuyến theo path/host/version.
+      - Xác thực token, chuyển danh tính đã kiểm tra xuống service bằng header nội bộ (xoá header cùng tên client gửi).
+      - Rate limit, giới hạn kích thước request, CORS.
+      - Log truy cập, metric theo route, gắn trace id.
+      - Chuyển lưu lượng dần sang service mới (canary, strangler fig).
+
+      **Gateway không nên làm:**
+      - Logic nghiệp vụ (tính giá, kiểm tra tồn kho): gateway thành monolith mới, mọi đội phải sửa cùng một chỗ.
+      - Retry mặc định cho mọi request: `POST` không idempotent bị gửi lại, và khuếch đại retry với service phía sau.
+      - Gộp dữ liệu cho từng màn hình: việc của BFF.
+
+      **BFF** thuộc về đội frontend (web, mobile): một màn hình chi tiết sản phẩm cần 5 service, BFF gọi song song, có timeout riêng và trả phần còn được khi một phần lỗi, trả đúng hình dạng màn hình cần.
+
+      **Gateway là điểm hỏng chung:** chạy nhiều instance sau load balancer, không giữ state, cấu hình có version và rollback được.
+    code: null
+    followups:
+      - "Vì sao service không được tin header `X-User-Id` do client gửi?"
+      - "API gateway và service mesh khác nhau thế nào?"
+      - "Đặt timeout ở gateway thế nào cho đúng với timeout của service phía sau?"
+    pitfalls:
+      - "Đưa logic nghiệp vụ vào gateway."
+      - "Bật retry cho mọi request ở gateway."
+
+  - id: q-system-design-48
+    title: "Request đi qua API gateway: xác thực ở đâu, header danh tính nào tin được, đặt timeout và retry thế nào?"
+    subtopic: "Giao tiếp"
+    level: basic
+    frequent: false
+    tags: [api-gateway, authentication, timeout, retry, header-spoofing]
+    estimatedSeconds: 180
+    article: art-system-design-api-gateway
+    short: |
+      Gateway kiểm tra token một lần, **xoá** mọi header danh tính client gửi lên (`X-User-Id`), rồi đặt lại header từ token đã kiểm tra trước khi chuyển xuống service. Service chỉ tin header đó khi request chắc chắn đi qua gateway (mạng nội bộ, mTLS). Timeout ở gateway phải **dài hơn** timeout của service phía sau một chút; gateway chỉ retry request idempotent và lỗi kết nối.
+    detail: |
+      **Luồng một request:** TLS kết thúc ở gateway, khớp route, kiểm tra token (chữ ký, hạn, audience), rate limit theo user/IP, xoá và đặt lại header danh tính, gắn `X-Request-Id`/`traceparent`, chuyển tới service, ghi log và metric.
+
+      **Header giả mạo:** nếu gateway chỉ thêm `X-User-Id` mà không xoá giá trị client gửi, hoặc service nhận request trực tiếp không qua gateway, kẻ tấn công đặt `X-User-Id: 1` để thành người khác. Phòng: gateway xoá header cùng tên, service không mở ra ngoài, hoặc service tự kiểm tra token (JWT) thay vì tin header.
+
+      **Timeout:** service gọi database với timeout 2 s, xử lý tối đa 3 s, thì timeout của gateway khoảng 4 s. Gateway timeout ngắn hơn service: client nhận lỗi trong khi service vẫn làm xong (đơn được tạo nhưng client tưởng thất bại).
+
+      **Retry ở gateway:** chỉ cho `GET` và lỗi kết nối (request chưa tới service); không retry `POST` trừ khi có idempotency key; không retry khi service đã có retry riêng (khuếch đại).
+    code:
+      language: yaml
+      text: |
+        spring:
+          cloud:
+            gateway:
+              routes:
+                - id: orders
+                  uri: http://order-service:8080
+                  predicates: [ "Path=/api/orders/**" ]
+                  filters:
+                    - RemoveRequestHeader=X-User-Id     # không tin giá trị client gửi
+                    - name: Retry
+                      args: { retries: 1, methods: GET, series: SERVER_ERROR }
+                  metadata:
+                    response-timeout: 4000              # > thời gian xử lý tối đa của service
+    followups:
+      - "Service nên tự kiểm tra JWT hay tin header từ gateway?"
+      - "Gateway timeout ngắn hơn service gây hậu quả gì với `POST /orders`?"
+    pitfalls:
+      - "Không xoá header danh tính client gửi."
+      - "Gateway retry `POST` không có idempotency key."
+
+  - id: q-system-design-49
+    title: "Chọn kho dữ liệu thế nào: SQL, NoSQL, cache, search engine hay object storage?"
+    subtopic: "Nền tảng"
+    level: basic
+    frequent: true
+    tags: [database, nosql, cache, search, object-storage, data-modeling]
+    estimatedSeconds: 180
+    article: art-system-design-data-storage
+    short: |
+      Chọn theo **câu hỏi truy vấn** và yêu cầu nhất quán, không theo mốt. SQL (PostgreSQL) là mặc định cho dữ liệu có quan hệ và cần transaction. Redis cho dữ liệu nóng, có hạn, truy cập theo khoá. Search engine (Elasticsearch/OpenSearch) cho tìm kiếm toàn văn và lọc nhiều chiều. Object storage (S3) cho file. NoSQL kiểu key-value/wide-column khi truy cập theo khoá với quy mô rất lớn. Database là nguồn sự thật; các kho khác là bản dẫn xuất.
+    detail: |
+      **Bảng chọn nhanh:**
+      | Nhu cầu | Kho |
+      |---|---|
+      | Đơn hàng, thanh toán, tồn kho (transaction, ràng buộc) | PostgreSQL/MySQL |
+      | Giỏ hàng khách vãng lai, session, rate limit | Redis (có TTL) |
+      | Tìm sản phẩm theo từ khoá, lọc, xếp hạng | Elasticsearch/OpenSearch |
+      | Ảnh, video, file xuất báo cáo | Object storage + CDN |
+      | Sự kiện, log lượng lớn theo thời gian | Kafka, kho phân tích |
+
+      **Câu hỏi cần trả lời trước khi chọn:** truy vấn theo khoá hay theo nhiều điều kiện? Cần transaction qua nhiều thực thể không? Đọc nhiều hay ghi nhiều? Dung lượng và tăng trưởng (ước lượng trước)? Chấp nhận dữ liệu cũ bao lâu?
+
+      **Thuộc tính linh hoạt** (sản phẩm nhiều loại thuộc tính) thường không cần NoSQL: cột `jsonb` trong PostgreSQL với GIN index là đủ.
+
+      **Đồng bộ dữ liệu dẫn xuất:** không ghi kép trong code (lỗi giữa chừng làm hai kho lệch nhau); ghi database rồi đồng bộ sang search/cache qua outbox hoặc CDC.
+    code: null
+    followups:
+      - "Ước lượng dung lượng thế nào trước khi chọn kho?"
+      - "Vì sao ghi kép vào database và Elasticsearch trong cùng request là rủi ro?"
+      - "Khi nào cần shard database? Chọn shard key ra sao?"
+    pitfalls:
+      - "Chọn MongoDB 'vì scale' cho dữ liệu đơn hàng cần transaction."
+      - "Lưu ảnh dạng blob trong database."
+
+  - id: q-system-design-50
+    title: "Read replica giúp gì và gây ra lỗi gì? Xử lý đọc ngay sau khi ghi thế nào?"
+    subtopic: "Nhất quán"
+    level: basic
+    frequent: false
+    tags: [read-replica, replication-lag, read-your-writes, database]
+    estimatedSeconds: 150
+    article: art-system-design-data-storage
+    short: |
+      Replica nhận thay đổi từ primary **bất đồng bộ**, nên trễ từ vài mili giây tới vài giây. Nó giảm tải đọc cho primary, nhưng đọc từ replica ngay sau khi ghi có thể thấy dữ liệu cũ (khách lưu địa chỉ mới, trang tải lại vẫn hiện địa chỉ cũ). Sửa: đọc từ primary trong một khoảng ngắn sau khi chính người đó ghi, và không bao giờ dùng dữ liệu đọc từ replica để quyết định ghi.
+    detail: |
+      **Khi nào dùng replica:** đọc nhiều hơn ghi rất nhiều, truy vấn báo cáo nặng, đọc chấp nhận trễ (danh sách sản phẩm, thống kê).
+
+      **Lỗi thường gặp:**
+      - **Đọc ngay sau khi ghi** từ replica: người dùng thấy thay đổi của mình biến mất, bấm lưu lần nữa.
+      - **Đọc replica rồi ghi primary** dựa trên giá trị đọc được (kiểm tra tồn kho, số dư): quyết định trên dữ liệu cũ.
+      - Replica trễ lớn khi primary ghi dồn dập hoặc replica chạy truy vấn dài.
+
+      **Cách xử lý read-your-writes:**
+      - Sau khi một user ghi, đánh dấu (cookie, session) để các request của user đó trong vài giây đọc từ primary.
+      - Hoặc trả dữ liệu mới ngay trong response của lệnh ghi, client không cần đọc lại.
+      - Định tuyến trong Spring: `@Transactional(readOnly = true)` đi replica, transaction ghi đi primary (ví dụ `AbstractRoutingDataSource` hoặc `LazyConnectionDataSourceProxy`).
+
+      **Theo dõi:** độ trễ sao chép (`pg_stat_replication`, `replay_lag`), cảnh báo khi vượt ngưỡng; tự chuyển đọc về primary khi replica trễ quá nhiều.
+    code: null
+    followups:
+      - "Định tuyến đọc sang replica trong Spring làm thế nào?"
+      - "Dữ liệu nào tuyệt đối không được đọc từ replica?"
+    pitfalls:
+      - "Đọc tồn kho từ replica để quyết định cho đặt hàng."
+
+  - id: q-system-design-51
+    title: "Khi nào đưa việc ra job nền? Thiết kế API trả 202 và hàng đợi công việc trên database thế nào?"
+    subtopic: "Job nền"
+    level: basic
+    frequent: true
+    tags: [background-jobs, job-queue, skip-locked, async-api]
+    estimatedSeconds: 180
+    article: art-system-design-background-jobs
+    short: |
+      Việc chậm (xuất báo cáo, gửi email, xử lý ảnh) không nên nằm trong request: request trả **`202 Accepted`** kèm `Location` tới tài nguyên trạng thái job, worker xử lý sau. Hàng đợi job trên PostgreSQL dùng bảng `jobs` và `SELECT ... FOR UPDATE SKIP LOCKED` để nhiều worker nhận việc không trùng nhau; job có lease để worker chết thì job được nhận lại.
+    detail: |
+      **Khi nào cần job nền:** việc lâu hơn vài trăm mili giây, việc gọi bên ngoài không cần kết quả ngay, việc cần thử lại, việc định kỳ.
+
+      **API:** `POST /reports` → `202`, `Location: /jobs/981`; client hỏi `GET /jobs/981` (QUEUED, RUNNING 60%, SUCCEEDED kèm link tải, FAILED kèm lý do) hoặc nhận thông báo khi xong.
+
+      **Bảng job:** `id`, `type`, `payload`, `status`, `attempts`, `run_at` (cho job trì hoãn và backoff), `locked_until` (lease), `last_error`. Index trên `(status, run_at)`.
+
+      **Worker nhận việc:** trong một transaction ngắn, chọn job `QUEUED` đã tới `run_at` với `FOR UPDATE SKIP LOCKED LIMIT n`, đổi sang `RUNNING` và đặt `locked_until = now() + 5 phút`, commit; làm việc ngoài transaction; xong thì cập nhật `SUCCEEDED`.
+
+      **Worker chết giữa chừng:** job có `locked_until` quá hạn được nhận lại; vì vậy job phải **idempotent** (at-least-once).
+
+      **Thử lại:** lỗi tạm thời thì `run_at = now() + backoff`, `attempts + 1`; quá số lần thì `FAILED` và cảnh báo, không thử vô hạn.
+
+      **Khi nào dùng broker** (RabbitMQ, SQS, Kafka) thay vì database: thông lượng lớn, nhiều hệ thống cùng tiêu thụ.
+    code:
+      language: sql
+      text: |
+        WITH next AS (
+          SELECT id FROM jobs
+          WHERE status = 'QUEUED' AND run_at <= now()
+          ORDER BY run_at
+          FOR UPDATE SKIP LOCKED
+          LIMIT 10
+        )
+        UPDATE jobs j
+           SET status = 'RUNNING', locked_until = now() + interval '5 minutes', attempts = attempts + 1
+          FROM next WHERE j.id = next.id
+        RETURNING j.id, j.type, j.payload;
+    followups:
+      - "Job trong bộ nhớ (`@Async`) có vấn đề gì khi deploy?"
+      - "Job dài hàng giờ thì chia lô và checkpoint thế nào?"
+    pitfalls:
+      - "Giữ transaction mở trong suốt thời gian xử lý job."
+      - "Job không idempotent trong khi hàng đợi là at-least-once."
+
+  - id: q-system-design-52
+    title: "`@Scheduled` chạy trên mọi pod: làm sao để job định kỳ chỉ chạy một lần trên nhiều instance?"
+    subtopic: "Job nền"
+    level: basic
+    frequent: false
+    tags: [scheduled-jobs, cron, distributed-lock, shedlock]
+    estimatedSeconds: 150
+    article: art-system-design-background-jobs
+    short: |
+      `@Scheduled` chạy độc lập trên mỗi instance: 4 pod là 4 lần gửi email nhắc giỏ hàng. Cách sửa: khoá theo tên job với thời hạn (ShedLock trên bảng database hoặc Redis), hoặc chuyển job định kỳ thành việc **tạo job** vào hàng đợi với khoá duy nhất theo kỳ chạy, hoặc dùng scheduler bên ngoài (Kubernetes CronJob). Dù chọn cách nào, job vẫn nên idempotent.
+    detail: |
+      **Các cách:**
+      | Cách | Ý tưởng | Lưu ý |
+      |---|---|---|
+      | ShedLock | Bảng `shedlock(name, lock_until)`; instance nào cập nhật được dòng thì chạy | `lockAtMostFor` dài hơn thời gian chạy tối đa, `lockAtLeastFor` chống chạy lại khi đồng hồ lệch |
+      | Job theo kỳ | Mọi instance chèn `jobs(key = 'cart-reminder:2026-11-28T10')`, unique key chỉ cho một dòng | Việc thật do worker xử lý, có retry |
+      | Kubernetes CronJob | Một pod riêng chạy theo lịch | `concurrencyPolicy: Forbid`; cần xử lý lần chạy bị lỡ |
+
+      **Vì sao vẫn cần idempotent:** khoá có hạn có thể hết trong khi job còn chạy (GC dừng lâu, job chậm bất thường), instance khác lấy khoá và chạy song song. Job "gửi nhắc" nên đánh dấu từng giỏ đã nhắc, không dựa hoàn toàn vào khoá.
+
+      **Job bị lỡ:** instance chết đúng giờ chạy thì kỳ đó bị bỏ qua; nếu quan trọng, job lần sau xử lý cả phần bị lỡ (theo dấu thời gian lần chạy thành công cuối).
+    code:
+      language: java
+      text: |
+        @Scheduled(cron = "0 0 * * * *")
+        @SchedulerLock(name = "cart-reminder", lockAtMostFor = "PT50M", lockAtLeastFor = "PT1M")
+        public void remindAbandonedCarts() {
+            carts.findAbandonedNotReminded(Duration.ofHours(2))
+                 .forEach(c -> reminders.sendOnce(c.id()));   // đánh dấu từng giỏ: chạy lại không gửi trùng
+        }
+    followups:
+      - "Khoá hết hạn trong khi job vẫn chạy thì sao?"
+      - "So sánh ShedLock với Kubernetes CronJob."
+    pitfalls:
+      - "Tin rằng khoá phân tán bảo đảm tuyệt đối chỉ một instance chạy."
+
+  - id: q-system-design-53
+    title: "Polling, long polling, SSE và WebSocket khác nhau thế nào? Chọn cái nào cho từng tính năng?"
+    subtopic: "Realtime"
+    level: basic
+    frequent: true
+    tags: [realtime, polling, long-polling, sse, websocket]
+    estimatedSeconds: 150
+    article: art-system-design-realtime
+    short: |
+      **Polling**: client hỏi định kỳ, đơn giản nhưng trễ và tốn request. **Long polling**: server giữ request tới khi có dữ liệu hoặc hết giờ. **SSE**: một kết nối HTTP sống lâu, server đẩy một chiều, tự kết nối lại kèm `Last-Event-ID`. **WebSocket**: kênh hai chiều qua một kết nối. Trạng thái đơn hàng, thông báo: SSE. Chat, cộng tác, game: WebSocket. Cập nhật hiếm, không gấp: polling.
+    detail: |
+      | | Polling | Long polling | SSE | WebSocket |
+      |---|---|---|---|---|
+      | Chiều | Client hỏi | Client hỏi | Server → client | Hai chiều |
+      | Độ trễ | Bằng chu kỳ | Thấp | Thấp | Thấp |
+      | Kết nối | Ngắn | Giữ tới khi có dữ liệu | Sống lâu | Sống lâu |
+      | Đi qua proxy/LB HTTP | Dễ | Dễ | Dễ (cần tắt buffering) | Cần hỗ trợ upgrade |
+      | Kết nối lại | Không cần | Tự nhiên | Có sẵn, kèm `Last-Event-ID` | Tự viết |
+
+      **Chọn cho ShopNow:** trạng thái đơn và thông báo trong app dùng SSE (một chiều, có sẵn cơ chế bắt kịp sự kiện lỡ); chat với người bán dùng WebSocket; số lượng còn lại trên trang flash sale dùng polling vài giây một lần qua CDN (hàng triệu người, cùng một giá trị).
+
+      **Chi phí chung của kết nối sống lâu:** mỗi kết nối giữ bộ nhớ và file descriptor; cần heartbeat để không bị load balancer cắt vì idle; cần fan-out sự kiện tới đúng server đang giữ kết nối của người dùng.
+    code: null
+    followups:
+      - "Vì sao SSE bị đứng khi đi qua Nginx? Sửa thế nào?"
+      - "Người dùng mất mạng 30 giây: làm sao nhận lại sự kiện bị lỡ?"
+    pitfalls:
+      - "Chọn WebSocket cho mọi thứ dù chỉ cần đẩy một chiều."
+
+  - id: q-system-design-54
+    title: "Có nhiều realtime gateway: làm sao đưa sự kiện tới đúng server đang giữ kết nối của người dùng?"
+    subtopic: "Realtime"
+    level: basic
+    frequent: false
+    tags: [realtime, fan-out, redis-pubsub, sse, reconnect]
+    estimatedSeconds: 180
+    article: art-system-design-realtime
+    short: |
+      Kết nối của user 1001 nằm trên một gateway ngẫu nhiên. Mỗi gateway **đăng ký kênh** của những user đang kết nối với nó (Redis pub/sub `user:1001`); service phát sự kiện vào kênh, chỉ gateway đang giữ kết nối nhận và đẩy xuống. Pub/sub không lưu, nên để không mất sự kiện khi kết nối lại, lưu sự kiện gần đây (Redis Stream hoặc bảng) và cho client gửi `Last-Event-ID` để bắt kịp.
+    detail: |
+      **Fan-out:**
+      1. Client mở SSE tới gateway (qua load balancer), xác thực, gateway lưu `userId → kết nối` trong bộ nhớ và `SUBSCRIBE user:1001`.
+      2. Order service phát `PUBLISH user:1001 {...}` khi đơn đổi trạng thái.
+      3. Gateway nhận, ghi vào kết nối SSE, flush.
+      4. Kết nối đóng: gateway `UNSUBSCRIBE`, xoá khỏi bộ nhớ.
+
+      Với hàng triệu user, có thể đăng ký theo **nhóm** (kênh theo shard user) thay vì mỗi user một kênh.
+
+      **Kết nối lại và sự kiện lỡ:** Redis pub/sub là fire-and-forget: gateway đang khởi động lại thì sự kiện mất. Mỗi sự kiện có id tăng dần và được lưu trong một luồng theo user (Redis Stream có giới hạn độ dài, hoặc bảng `notifications`); khi kết nối lại, client gửi `Last-Event-ID`, gateway đọc các sự kiện sau id đó trước khi chuyển sang nhận trực tiếp.
+
+      **Kết nối lại hàng loạt:** deploy gateway làm hàng trăm nghìn client kết nối lại cùng lúc; client cần backoff có jitter, server gửi trường `retry:` của SSE, và deploy cuốn chiếu từng phần.
+
+      **Heartbeat:** gửi comment `:ping` mỗi 15–30 giây để load balancer không cắt kết nối idle và để phát hiện kết nối chết.
+    code: null
+    followups:
+      - "Ước lượng số gateway cần cho 500.000 kết nối đồng thời."
+      - "Presence (ai đang online) làm thế nào trên nhiều gateway?"
+    pitfalls:
+      - "Gửi sự kiện tới một gateway bất kỳ và hy vọng user kết nối ở đó."
+      - "Dùng pub/sub mà không có cách bắt kịp sự kiện lỡ."
+
+  - id: q-system-design-55
+    title: "Thiết kế upload và phục vụ ảnh sản phẩm: vì sao tải thẳng lên object storage bằng URL ký sẵn?"
+    subtopic: "Media"
+    level: basic
+    frequent: true
+    tags: [media, object-storage, presigned-url, cdn, image-processing]
+    estimatedSeconds: 180
+    article: art-system-design-media-storage
+    short: |
+      Đi qua application server, mỗi file lớn chiếm thread, băng thông và bộ nhớ của server. Thay vào đó server chỉ cấp **URL ký sẵn** (presigned URL) có hạn ngắn và giới hạn loại/kích thước file; client tải thẳng lên object storage. Sự kiện "file đã tới" kích hoạt worker kiểm tra và tạo các biến thể (kích thước, WebP/AVIF); ảnh được phục vụ qua CDN với URL bất biến.
+    detail: |
+      **Luồng:**
+      1. Client xin URL tải lên: server kiểm tra quyền, tạo bản ghi `media(id, status=PENDING)`, trả presigned PUT URL (hạn vài phút, key do server chọn như `uploads/{id}`).
+      2. Client PUT file thẳng lên S3.
+      3. Sự kiện object-created (hoặc client báo xong) đẩy job xử lý vào hàng đợi.
+      4. Worker kiểm tra file thật (đọc header ảnh, không tin đuôi file và `Content-Type`), giới hạn kích thước điểm ảnh, xoá metadata EXIF nhạy cảm, tạo biến thể, ghi vào key bất biến chứa hash nội dung.
+      5. Cập nhật `media.status = READY` kèm danh sách biến thể; chỉ ảnh READY mới được hiển thị.
+
+      **Phục vụ:** CDN trước object storage; URL bất biến (`/p/1001/9f2c...-800.webp`) cho phép `Cache-Control: public, max-age=31536000, immutable`; đổi ảnh là URL mới, không phải xoá cache CDN.
+
+      **Hiển thị đúng kích thước:** `srcset` cho trình duyệt chọn biến thể theo màn hình; chỉ tạo tập kích thước cố định, không cho client yêu cầu kích thước tuỳ ý (dễ bị tấn công làm cạn CPU và cache).
+
+      **Dọn file mồ côi:** file PENDING quá hạn (client tải lên rồi bỏ) được xoá bằng job hoặc lifecycle rule của bucket.
+    code: null
+    followups:
+      - "File riêng tư (hoá đơn) phục vụ thế nào qua CDN?"
+      - "Video khác ảnh ở đâu: chia đoạn, HLS, nhiều độ phân giải?"
+    pitfalls:
+      - "Ghi đè ảnh mới lên cùng URL rồi chờ CDN hết hạn."
+      - "Phục vụ file người dùng tải lên khi chưa kiểm tra."
+
+  - id: q-system-design-56
+    title: "Vì sao URL ảnh nên bất biến? Đặt `Cache-Control` cho ảnh và cho file riêng tư thế nào?"
+    subtopic: "Media"
+    level: basic
+    frequent: false
+    tags: [cdn, cache-control, immutable-url, presigned-url, media]
+    estimatedSeconds: 150
+    article: art-system-design-media-storage
+    short: |
+      Nếu ảnh mới ghi đè lên cùng URL, CDN và trình duyệt vẫn giữ bản cũ tới khi hết hạn, và xoá cache CDN vừa chậm vừa tốn. Với **URL bất biến** (chứa hash nội dung hoặc phiên bản), mỗi nội dung một URL: cache được mãi (`max-age=31536000, immutable`), đổi ảnh là đổi URL trong dữ liệu sản phẩm. File riêng tư không cache công khai: dùng URL ký có hạn ngắn hoặc signed cookie của CDN.
+    detail: |
+      **Header cho ảnh công khai bất biến:** `Cache-Control: public, max-age=31536000, immutable`. Trình duyệt không cần hỏi lại; CDN giữ ở edge; tỉ lệ cache hit gần 100% cho ảnh phổ biến.
+
+      **Header cho nội dung có thể đổi tại chỗ** (HTML, API): `max-age` ngắn kèm `ETag` để kiểm tra lại, hoặc `no-cache` (vẫn cache nhưng phải kiểm tra trước khi dùng).
+
+      **Đổi ảnh:** worker tạo key mới, cập nhật bản ghi sản phẩm trỏ tới URL mới; file cũ giữ thêm một thời gian (trang cũ trong cache còn trỏ tới), rồi lifecycle rule xoá.
+
+      **File riêng tư** (hoá đơn, giấy tờ):
+      - Bucket không công khai; server kiểm tra quyền rồi cấp presigned GET URL hạn vài phút.
+      - Qua CDN: signed URL/cookie của CDN (CloudFront) để CDN kiểm tra chữ ký trước khi trả.
+      - `Cache-Control: private, no-store` nếu không muốn trình duyệt hay proxy giữ bản sao.
+
+      **Bẫy:** để key cache của CDN gồm cả query string chứa chữ ký: mỗi URL ký là một mục cache riêng, cache vô dụng; cấu hình CDN bỏ tham số chữ ký khỏi cache key khi CDN tự kiểm tra chữ ký.
+    code: null
+    followups:
+      - "Xoá cache CDN (invalidation) tốn gì và khi nào vẫn cần?"
+      - "ETag và Last-Modified dùng cho trường hợp nào?"
+    pitfalls:
+      - "Đặt max-age dài cho URL mà nội dung có thể đổi tại chỗ."
+
+  - id: q-system-design-57
+    title: "Retry budget là gì? Vì sao chỉ một tầng được thử lại và deadline phải truyền qua các tầng?"
+    subtopic: "Resilience"
+    level: intermediate
+    frequent: true
+    tags: [retry, retry-budget, deadline, retry-amplification]
+    estimatedSeconds: 180
+    article: art-system-design-retry-pattern
+    short: |
+      Nếu `L` tầng mỗi tầng thử `A` lần, tầng dưới cùng đang lỗi nhận `A^L` lời gọi cho mỗi request gốc (3 tầng × 3 lần = 27). Quy tắc: chỉ tầng gọi trực tiếp phụ thuộc được thử lại. **Retry budget** giới hạn số lần thử lại theo tỉ lệ request gốc (ví dụ 10%), nên khi phụ thuộc lỗi hoàn toàn, tải thêm chỉ khoảng 10% thay vì gấp ba. **Deadline** truyền xuống để tầng dưới không thử lại khi tầng trên đã bỏ cuộc.
+    detail: |
+      **Khuếch đại:** app, gateway, order service cùng thử 3 lần khi payment lỗi: 27 lời gọi cho một lần bấm. Tầng trên có timeout dài hơn nên trong lúc chờ, tầng dưới đã thử thêm; phụ thuộc đang chậm càng chậm hơn.
+
+      **Một tầng thử lại:** tầng gọi trực tiếp biết rõ lỗi nào tạm thời. Tầng trên không thử lại lỗi tầng dưới đã thử; app chỉ thử lại lỗi mạng cục bộ.
+
+      **Retry budget:** đếm request gốc và lần thử lại trong cửa sổ trượt; chỉ cho thử lại khi `retries < 0,1 × requests` (cộng một mức tối thiểu cho lưu lượng thấp). Lỗi lẻ tẻ vẫn được thử lại; lỗi diện rộng thì phần lớn request thất bại nhanh thay vì dìm phụ thuộc.
+
+      **Deadline:** biên (gateway) đặt thời điểm tuyệt đối, truyền qua header hoặc gRPC deadline; mỗi tầng tính timeout = phần còn lại trừ dự phòng; không còn đủ thời gian cho một lần thử nữa thì dừng.
+
+      **Tôn trọng `Retry-After`** và `429`: server đã nói khi nào quay lại.
+    code: null
+    followups:
+      - "Hedging khác retry thế nào? Khi nào được dùng?"
+      - "Làm sao để tầng dưới báo tầng trên 'đừng thử lại nữa'?"
+    pitfalls:
+      - "Bật retry mặc định ở mọi client trong mọi service."
+      - "Timeout tầng trong dài hơn tầng ngoài."
+
+  - id: q-system-design-58
+    title: "Lỗi nào nên thử lại, lỗi nào không? Thử lại `POST` tạo đơn an toàn thế nào khi bị timeout?"
+    subtopic: "Resilience"
+    level: intermediate
+    frequent: false
+    tags: [retry, idempotency, http-status, unknown-outcome]
+    estimatedSeconds: 180
+    article: art-system-design-retry-pattern
+    short: |
+      Thử lại lỗi **tạm thời**: lỗi kết nối, timeout, `503`, `429` (theo `Retry-After`), deadlock. Không thử lại lỗi **vĩnh viễn**: `400`, `401`, `403`, `404`, `409`, `422`, lỗi validate. Timeout của `POST` là **không rõ kết quả**: đơn có thể đã được tạo. Chỉ thử lại khi request mang **idempotency key**, để server trả kết quả của lần đầu thay vì tạo đơn thứ hai.
+    detail: |
+      **Phân loại theo HTTP:**
+      | Mã | Thử lại? |
+      |---|---|
+      | Lỗi kết nối trước khi gửi | Có (chắc chắn chưa tới server) |
+      | Timeout đọc, `502`, `504` | Chỉ khi idempotent hoặc có idempotency key |
+      | `503`, `429` | Có, theo `Retry-After` |
+      | `500` | Thận trọng: thường là bug, thử lại hiếm khi giúp |
+      | `4xx` khác | Không |
+
+      **Kết quả không rõ:** request đã tới server, server có thể đã commit rồi phản hồi bị mất. Thử lại mù quáng tạo đơn thứ hai, giữ tiền hai lần.
+
+      **Idempotency key:** client sinh khoá một lần cho mỗi ý định (`Idempotency-Key: 7c9e...`), dùng lại cho mọi lần thử. Server lưu `(key, request hash, response)` với ràng buộc unique; lần thử sau cùng khoá nhận lại response cũ; cùng khoá khác nội dung thì `422`.
+
+      **Backoff:** exponential có jitter (full jitter: chờ ngẫu nhiên trong `[0, base × 2^n]`, có trần), để các client không thử lại cùng lúc.
+
+      **Resilience4j:** mặc định `maxAttempts = 3`, chờ 500 ms; cần cấu hình `retryOnException`/`retryOnResult` theo bảng trên thay vì thử lại mọi exception.
+    code: null
+    followups:
+      - "Full jitter và equal jitter khác nhau thế nào?"
+      - "Khi nào client nên sinh khoá idempotency mới?"
+    pitfalls:
+      - "Thử lại mọi exception, kể cả lỗi validate."
+      - "Sinh idempotency key mới cho mỗi lần thử lại."
+
+  - id: q-system-design-59
+    title: "Circuit breaker đo lỗi thế nào? Chọn cửa sổ đếm hay theo thời gian, ngưỡng lỗi và lời gọi chậm ra sao?"
+    subtopic: "Resilience"
+    level: advanced
+    frequent: true
+    tags: [circuit-breaker, resilience4j, sliding-window, slow-call]
+    estimatedSeconds: 210
+    article: art-system-design-circuit-breaker
+    short: |
+      Breaker tính **tỉ lệ lỗi** và **tỉ lệ lời gọi chậm** trên một cửa sổ trượt: theo số lời gọi gần nhất (COUNT_BASED) hoặc theo số giây gần nhất (TIME_BASED). Vượt ngưỡng thì mở, nhưng chỉ khi đã đủ `minimumNumberOfCalls`. Mặc định Resilience4j (cửa sổ 100 lời gọi, tối thiểu 100, ngưỡng 50%, chậm tính từ 60 giây) thường quá chậm; chọn theo lưu lượng thật và đếm lời gọi chậm như lỗi.
+    detail: |
+      **Hai loại cửa sổ:**
+      - COUNT_BASED: N lời gọi gần nhất. Lưu lượng thấp thì cửa sổ trải dài nhiều phút, phản ứng chậm.
+      - TIME_BASED: N giây gần nhất. Hợp với lưu lượng dao động; cần `minimumNumberOfCalls` để vài lỗi lúc vắng không mở breaker.
+
+      **Chọn ngưỡng:** dựa trên tỉ lệ lỗi bình thường đo được (0,5%) và mức lỗi khiến việc gọi tiếp không còn ích (30–50%). `minimumNumberOfCalls` đủ lớn để có ý nghĩa thống kê trong cửa sổ.
+
+      **Lời gọi chậm:** phụ thuộc thường hỏng bằng cách chậm, không phải lỗi. `slowCallDurationThreshold` (ví dụ 2 s, dưới timeout) và `slowCallRateThreshold` cho breaker mở trước khi thread bị giữ hết. Mặc định slow call là 60 s và 100%: gần như không bao giờ kích hoạt.
+
+      **Đếm cái gì là lỗi:** `recordExceptions` cho lỗi hạ tầng (IOException, timeout, 5xx); `ignoreExceptions` cho lỗi nghiệp vụ (404, validate): chúng không cho biết phụ thuộc có khoẻ không.
+
+      **Phạm vi:** mỗi phụ thuộc (hoặc mỗi host/đối tác) một breaker; một breaker chung cho mọi đối tác vận chuyển làm một đối tác hỏng chặn tất cả.
+    code:
+      language: yaml
+      text: |
+        resilience4j.circuitbreaker.instances.pricing:
+          slidingWindowType: TIME_BASED
+          slidingWindowSize: 20            # 20 giây gần nhất
+          minimumNumberOfCalls: 40
+          failureRateThreshold: 30
+          slowCallDurationThreshold: 1500ms
+          slowCallRateThreshold: 50
+          waitDurationInOpenState: 15s
+          permittedNumberOfCallsInHalfOpenState: 10
+          automaticTransitionFromOpenToHalfOpenEnabled: true
+          ignoreExceptions: [vn.shopnow.pricing.PriceNotFoundException]
+    followups:
+      - "Vì sao lỗi 404 không nên được tính vào tỉ lệ lỗi?"
+      - "Một breaker cho cả service hay một breaker cho mỗi host?"
+    pitfalls:
+      - "Giữ cấu hình mặc định cho dịch vụ lưu lượng thấp."
+      - "Không cấu hình lời gọi chậm."
+
+  - id: q-system-design-60
+    title: "Half-open hoạt động thế nào? Retry, timeout, bulkhead và circuit breaker xếp theo thứ tự nào?"
+    subtopic: "Resilience"
+    level: advanced
+    frequent: false
+    tags: [circuit-breaker, half-open, retry, bulkhead, decorator-order]
+    estimatedSeconds: 210
+    article: art-system-design-circuit-breaker
+    short: |
+      Sau `waitDurationInOpenState`, breaker sang **HALF_OPEN** và cho một số lời gọi thăm dò: đủ thành công thì đóng, lỗi vượt ngưỡng thì mở lại. Ở Resilience4j, nếu không bật chuyển tự động, OPEN chỉ sang HALF_OPEN ở lời gọi kế tiếp sau thời gian chờ. Thứ tự mặc định của annotation Resilience4j (ngoài vào trong): **Retry(CircuitBreaker(RateLimiter(TimeLimiter(Bulkhead(call)))))**: breaker thấy từng lần thử, retry không được thử lại khi breaker từ chối.
+    detail: |
+      **Half-open thận trọng:** `permittedNumberOfCallsInHalfOpenState` nhỏ (5–20) để không dồn tải vào phụ thuộc vừa hồi phục; lời gọi vượt số được phép bị từ chối như OPEN. Có thể ngẫu nhiên hoá thời gian chờ để nhiều instance không cùng thăm dò một lúc.
+
+      **Thứ tự và hệ quả:**
+      - **Bulkhead trong cùng:** giới hạn số lời gọi đồng thời; `BulkheadFullException` là do chính mình quá tải, nên cấu hình breaker bỏ qua nó.
+      - **TimeLimiter bọc ngoài bulkhead:** lời gọi quá thời gian thành `TimeoutException`; không có timeout bên trong breaker, breaker không bao giờ thấy kết quả của lời gọi treo.
+      - **Circuit breaker:** đếm kết quả từng lần thử; mở thì từ chối ngay bằng `CallNotPermittedException`.
+      - **Retry ngoài cùng:** thử lại lỗi tạm thời; **không** thử lại `CallNotPermittedException` và `BulkheadFullException`.
+
+      Đảo thứ tự (breaker bọc ngoài retry): breaker chỉ thấy một lỗi cho mỗi 3 lần thử, mở chậm gấp ba; retry vẫn gọi phụ thuộc trong khi breaker lẽ ra đã chặn.
+
+      **Fallback** ở ngoài cùng: lỗi cuối cùng (breaker mở, hết lượt thử) mới dùng dữ liệu dự phòng.
+
+      **Test chuyển trạng thái:** `transitionToOpenState()` rồi kiểm tra phụ thuộc không bị gọi và retry chỉ thử một lần; dùng đồng hồ giả để kiểm tra HALF_OPEN.
+    code: null
+    followups:
+      - "Annotation `@Retry` và `@CircuitBreaker` trong Spring áp dụng theo thứ tự nào?"
+      - "Breaker mở trên một instance nhưng đóng trên instance khác: có sao không?"
+    pitfalls:
+      - "Retry thử lại cả `CallNotPermittedException`."
+
+  - id: q-system-design-61
+    title: "Semaphore bulkhead và thread pool bulkhead khác nhau thế nào? Tính giới hạn đồng thời ra sao?"
+    subtopic: "Resilience"
+    level: intermediate
+    frequent: true
+    tags: [bulkhead, semaphore, thread-pool, littles-law]
+    estimatedSeconds: 180
+    article: art-system-design-bulkhead
+    short: |
+      **Semaphore bulkhead** giới hạn số lời gọi đồng thời trên chính thread của caller: rẻ, nhưng thread caller vẫn bị giữ trong lúc gọi. **Thread pool bulkhead** chạy lời gọi trên pool riêng có hàng đợi: caller có thể bỏ chờ sau timeout, phụ thuộc treo chỉ kẹt thread của pool đó. Giới hạn tính bằng **định luật Little**: đồng thời ≈ thông lượng × độ trễ, cộng dư một chút.
+    detail: |
+      **Semaphore (Resilience4j `Bulkhead`):** mặc định `maxConcurrentCalls = 25`, `maxWaitDuration = 0` (đầy thì từ chối ngay bằng `BulkheadFullException`). Hợp với client đã có timeout tin cậy, và với virtual thread (thread rẻ, tài nguyên cần bảo vệ là kết nối/phụ thuộc).
+
+      **Thread pool (`ThreadPoolBulkhead`):** mặc định core = số CPU − 1, max = số CPU, hàng đợi 100. Hợp với SDK không tin được (treo dù đặt timeout): thread request được giải phóng sau timeout của `CompletableFuture`, chỉ pool riêng bị kẹt. Đánh đổi: chi phí chuyển thread, MDC và security context không tự đi theo.
+
+      **Tính giới hạn:** gợi ý sản phẩm 200 request/giây, p99 80 ms: 200 × 0,08 = 16 đồng thời; đặt 25. Khi phụ thuộc chậm lên 3 s, cần 600 đồng thời: bulkhead giữ ở 25 và từ chối phần còn lại, Tomcat 200 thread không bị chiếm hết.
+
+      **Bulkhead ở tầng khác:** pool connection riêng cho API và báo cáo, consumer group riêng, cell riêng theo nhóm khách.
+    code: null
+    followups:
+      - "Với virtual thread, bulkhead còn cần không?"
+      - "Bulkhead và circuit breaker bổ sung cho nhau thế nào?"
+    pitfalls:
+      - "Đặt giới hạn theo cảm tính, không đo thông lượng và độ trễ."
+
+  - id: q-system-design-62
+    title: "Một người bán lớn làm chậm API của mọi người bán khác: dùng bulkhead theo tenant thế nào?"
+    subtopic: "Resilience"
+    level: intermediate
+    frequent: false
+    tags: [bulkhead, multi-tenant, fairness, noisy-neighbor]
+    estimatedSeconds: 180
+    article: art-system-design-bulkhead
+    short: |
+      Đây là bài toán **noisy neighbor**: tài nguyên dùng chung (thread, connection) bị một tenant chiếm. Thêm **hạn mức đồng thời cho mỗi tenant** (ví dụ tối đa 20 request đồng thời mỗi người bán) bên cạnh giới hạn tổng; vượt hạn mức thì `429` cho riêng tenant đó. Tenant rất lớn có thể có pool hoặc cell riêng. Rate limit theo request/giây không đủ vì request chậm vẫn chiếm chỗ lâu.
+    detail: |
+      **Vì sao rate limit chưa đủ:** 50 request/giây với độ trễ 50 ms chỉ chiếm 2,5 chỗ đồng thời; cùng 50 request/giây khi mỗi request là báo cáo 4 s chiếm 200 chỗ, đủ để cạn pool của cả hệ thống.
+
+      **Cách làm:**
+      - Map `tenantId → Semaphore` (hoặc `Bulkhead` của Resilience4j tạo động), giới hạn theo gói dịch vụ.
+      - Lấy permit với `tryAcquire()` không chờ; không được thì trả `429` kèm `Retry-After`.
+      - Giới hạn tổng vẫn giữ: tổng các hạn mức có thể vượt năng lực, vì không phải mọi tenant cùng bận.
+      - Nhả permit trong `finally`; theo dõi số permit đang dùng theo tenant.
+      - Với nhiều instance: giới hạn theo instance chia đều, hoặc bộ đếm chung trên Redis nếu cần chính xác.
+
+      **Tách sâu hơn:** truy vấn báo cáo nặng của tenant đi pool connection riêng hoặc replica riêng; tenant lớn nhất có cell riêng (bộ service và database riêng), để sự cố của họ không lan.
+
+      **Giới hạn tự thích ứng** (adaptive concurrency): điều chỉnh giới hạn theo độ trễ đo được thay vì số cố định.
+    code:
+      language: java
+      text: |
+        private final ConcurrentHashMap<Long, Semaphore> perSeller = new ConcurrentHashMap<>();
+
+        <T> T withSellerLimit(long sellerId, Supplier<T> work) {
+            Semaphore s = perSeller.computeIfAbsent(sellerId, id -> new Semaphore(plans.limitFor(id)));
+            if (!s.tryAcquire()) throw new TooManyRequestsException(sellerId);   // 429 cho riêng người bán này
+            try { return work.get(); }
+            finally { s.release(); }
+        }
+    followups:
+      - "Cell-based architecture là gì và khi nào đáng làm?"
+      - "Giới hạn đồng thời trên nhiều instance làm thế nào?"
+    pitfalls:
+      - "Chỉ có giới hạn tổng, không có giới hạn theo tenant."
+
+  - id: q-system-design-63
+    title: "Cache-aside, read-through, write-through, write-behind, refresh-ahead khác nhau thế nào? Chọn ra sao?"
+    subtopic: "Caching"
+    level: intermediate
+    frequent: true
+    tags: [caching, write-through, write-behind, refresh-ahead, cache-aside]
+    estimatedSeconds: 180
+    article: art-system-design-caching-strategies
+    short: |
+      **Cache-aside**: ứng dụng đọc cache, trượt thì đọc database rồi ghi cache; ghi thì cập nhật database rồi xoá cache. **Read-through**: cache tự nạp khi trượt. **Write-through**: ghi qua cache, cache ghi database đồng bộ. **Write-behind**: ghi cache, database được ghi sau theo lô (nhanh nhưng có thể mất dữ liệu). **Refresh-ahead**: làm mới khoá nóng trước khi hết hạn. Mặc định là cache-aside; write-behind chỉ cho dữ liệu chấp nhận mất.
+    detail: |
+      | Chiến lược | Độ trễ ghi | Nguy cơ dữ liệu cũ | Nguy cơ mất dữ liệu | Hợp với |
+      |---|---|---|---|---|
+      | Cache-aside | Như database | Có (race đọc/ghi) | Không | Mặc định cho đọc nhiều |
+      | Read-through | Như database | Như cache-aside | Không | Thư viện cache có loader |
+      | Write-through | Database + cache | Thấp | Không | Dữ liệu vừa ghi được đọc ngay |
+      | Write-behind | Rất thấp | Thấp | **Có** (cache chết trước khi flush) | Bộ đếm lượt xem, số liệu gần đúng |
+      | Refresh-ahead | Không ảnh hưởng | Thấp với khoá nóng | Không | Khoá nóng, tính lại đắt |
+
+      **Write-behind cho bộ đếm lượt xem:** `INCR` trên Redis, job định kỳ lấy giá trị và cộng vào database bằng thao tác nguyên tử (`GETDEL`/Lua) để không mất số đếm giữa lúc đọc và xoá. Không dùng cho đơn hàng, số dư.
+
+      **Refresh-ahead:** khi khoá còn dưới 20% TTL và được đọc, một luồng nền làm mới; tránh stampede ở khoá nóng.
+
+      **Câu hỏi chọn:** dữ liệu được phép cũ bao lâu? Mất vài giây ghi có chấp nhận được không? Tỉ lệ đọc/ghi?
+    code: null
+    followups:
+      - "Vì sao write-behind nguy hiểm cho dữ liệu đơn hàng?"
+      - "Cache âm là gì và phòng cache penetration thế nào?"
+    pitfalls:
+      - "Dùng write-behind cho dữ liệu không được mất."
+
+  - id: q-system-design-64
+    title: "Vì sao cache vẫn giữ giá cũ dù đã xoá cache sau khi ghi? Sửa bằng ghi có phiên bản thế nào?"
+    subtopic: "Caching"
+    level: intermediate
+    frequent: false
+    tags: [caching, race-condition, versioned-cache, invalidation, lua]
+    estimatedSeconds: 210
+    article: art-system-design-caching-strategies
+    short: |
+      Race kinh điển: request đọc trượt cache, đọc database được **giá cũ**, bị chậm; trong lúc đó request ghi cập nhật database và xoá cache; rồi request đọc ghi giá cũ vào cache, giữ tới hết TTL. Sửa: xoá **sau commit**, xoá lần hai sau một khoảng ngắn, và tốt nhất là **ghi có phiên bản**: chỉ ghi vào cache nếu phiên bản mới hơn phiên bản đang có (script Lua nguyên tử trên Redis).
+    detail: |
+      **Các nguồn dữ liệu cũ:**
+      - Xoá cache **bên trong** transaction: request khác đọc database trước khi commit, nạp lại giá cũ.
+      - Đọc chậm ghi lại giá trị cũ sau khi đã xoá (race ở trên).
+      - Ghi đè cache (`SET`) thay vì xoá khi có hai lệnh ghi đồng thời: thứ tự ghi cache khác thứ tự ghi database.
+
+      **Các cách sửa, từ đơn giản tới chắc chắn:**
+      1. Xoá sau commit (`TransactionSynchronization.afterCommit` hoặc `@TransactionalEventListener(AFTER_COMMIT)`).
+      2. Xoá hai lần: xoá ngay, xoá lại sau vài trăm mili giây (giảm cửa sổ race, không loại bỏ).
+      3. **Ghi có phiên bản:** dòng database có `version`; giá trị cache lưu kèm version; script Lua chỉ `SET` khi version mới lớn hơn version đang lưu. Giá cũ tới muộn tự bị từ chối.
+      4. Invalidation bằng CDC: Debezium đọc WAL theo thứ tự commit, xoá/cập nhật cache theo đúng thứ tự.
+
+      **Luôn có TTL** làm lưới an toàn cuối, và đo độ lệch giữa cache và database bằng lấy mẫu.
+    code:
+      language: lua
+      text: |
+        -- KEYS[1] = product:1001, ARGV[1] = version mới, ARGV[2] = JSON, ARGV[3] = TTL giây
+        local cur = redis.call('HGET', KEYS[1], 'v')
+        if cur and tonumber(cur) >= tonumber(ARGV[1]) then return 0 end   -- cũ hơn hoặc bằng: bỏ qua
+        redis.call('HSET', KEYS[1], 'v', ARGV[1], 'data', ARGV[2])
+        redis.call('EXPIRE', KEYS[1], ARGV[3])
+        return 1
+    followups:
+      - "Vì sao xoá cache tốt hơn cập nhật cache khi ghi?"
+      - "CDC invalidation giải quyết race nào mà xoá sau commit không giải quyết?"
+    pitfalls:
+      - "Xoá cache trong transaction trước khi commit."
+
+  - id: q-system-design-65
+    title: "Bloom filter cho 1 triệu phần tử với sai số 1% cần bao nhiêu bộ nhớ và bao nhiêu hàm băm? Đầy thì sao?"
+    subtopic: "Probabilistic data structures"
+    level: intermediate
+    frequent: true
+    tags: [bloom-filter, false-positive, sizing, hashing]
+    estimatedSeconds: 180
+    article: art-system-design-bloom-filter
+    short: |
+      Công thức: `m = -n·ln p / (ln 2)²`, `k = (m/n)·ln 2`. Với n = 1.000.000, p = 1%: m ≈ 9,59 triệu bit (khoảng 1,14 MB), k = 7; đo thực tế cho tỉ lệ dương tính giả khoảng 1%. Bloom filter **không có âm tính giả** (nói "không có" là chắc chắn không có) nhưng có dương tính giả. Nhét quá số phần tử thiết kế, tỉ lệ dương tính giả tăng vọt: gấp 3 lần sức chứa thì lên khoảng 44%.
+    detail: |
+      **Cơ chế:** mảng m bit; thêm phần tử là bật k bit tại k vị trí băm; kiểm tra là xem cả k bit có bật không. Một bit 0 là chắc chắn không có; cả k bit 1 có thể do phần tử khác bật.
+
+      **Kích thước:** khoảng 9,6 bit cho mỗi phần tử ở 1%, khoảng 14,4 bit ở 0,1%. So với `HashSet<String>` hàng chục MB, filter nhỏ hơn hàng chục lần.
+
+      **Hàm băm:** không cần k hàm độc lập; băm kép `h_i = h1 + i·h2` (Kirsch–Mitzenmacher) từ một hash 128 bit là đủ (Guava làm vậy).
+
+      **Khi đầy:** tỉ lệ bit 1 tăng, dương tính giả tăng theo hàm mũ. Theo dõi số phần tử đã thêm (hoặc tỉ lệ bit 1), dựng lại với kích thước mới trước khi vượt sức chứa.
+
+      **Không xoá được:** tắt bit có thể xoá luôn phần tử khác (sinh âm tính giả). Cần xoá thì dùng counting Bloom filter hoặc cuckoo filter, hoặc dựng lại định kỳ từ nguồn sự thật.
+    code:
+      language: java
+      text: |
+        BloomFilter<String> ids = BloomFilter.create(
+                Funnels.stringFunnel(StandardCharsets.UTF_8), 1_000_000, 0.01);   // Guava
+        ids.put("sku-1001");
+        boolean maybe = ids.mightContain("sku-9999");   // false: chắc chắn không có
+    followups:
+      - "Vì sao Bloom filter không xoá được phần tử? Cuckoo filter khác gì?"
+      - "Dương tính giả 1% có nghĩa là gì với hệ thống chặn id không tồn tại?"
+    pitfalls:
+      - "Nói Bloom filter có thể trả lời 'chắc chắn có'."
+
+  - id: q-system-design-66
+    title: "Dùng Bloom filter chống cache penetration thế nào? Dựng lại filter khi dữ liệu thay đổi ra sao?"
+    subtopic: "Probabilistic data structures"
+    level: intermediate
+    frequent: false
+    tags: [bloom-filter, cache-penetration, redis-bitmap, rebuild]
+    estimatedSeconds: 180
+    article: art-system-design-bloom-filter
+    short: |
+      **Cache penetration**: request liên tục hỏi id không tồn tại, cache luôn trượt, mọi request xuống database. Đặt Bloom filter chứa mọi id hợp lệ trước cache: filter nói "không có" thì trả 404 ngay. Phần tử mới phải được thêm vào filter **trước** khi được đọc; xoá thì không gỡ được, nên dựng lại định kỳ bằng filter mới chạy song song (ghi kép trong lúc dựng, đọc bù phần tử tạo sau mốc bắt đầu) rồi đổi nguyên tử.
+    detail: |
+      **Luồng đọc:** filter "không có" → 404; "có thể có" → cache → database. Dương tính giả chỉ tốn thêm một lần tra cache/database, không sai kết quả.
+
+      **Giữ filter đầy đủ:** sản phẩm mới thêm vào filter cùng lúc với lúc tạo (sự kiện "sản phẩm mới" tới mọi instance, hoặc filter dùng chung trên Redis). Thiếu phần tử là âm tính giả: sản phẩm thật bị chặn như không tồn tại.
+
+      **Nhiều instance:** filter trong bộ nhớ mỗi instance (nhanh, cần đồng bộ sự kiện) hoặc filter chung trên Redis bitmap (`SETBIT`/`GETBIT` qua pipeline hoặc Lua, hoặc module RedisBloom).
+
+      **Dựng lại không gián đoạn:**
+      1. Tạo filter mới bên cạnh filter đang dùng, ghi mốc T.
+      2. Đọc toàn bộ id từ database vào filter mới.
+      3. Trong lúc đó, phần tử mới ghi vào cả hai filter.
+      4. Đọc bù các id có `created_at >= T`.
+      5. Đổi tham chiếu nguyên tử (`AtomicReference.set` hoặc đổi khoá phiên bản trên Redis).
+
+      **Bổ sung:** cache âm (lưu "không tồn tại" với TTL ngắn) cho các id lẻ tẻ; rate limit cho client dò mã.
+    code: null
+    followups:
+      - "Cache âm và Bloom filter: khi nào dùng cái nào?"
+      - "Filter trên Redis bitmap: k lần GETBIT có làm chậm không?"
+    pitfalls:
+      - "Dựng lại filter tại chỗ, có khoảng thời gian filter thiếu phần tử."
+
+  - id: q-system-design-67
+    title: "Một luồng cần cập nhật nhiều service: chọn giữa 2PC, saga, TCC và outbox thế nào?"
+    subtopic: "Giao dịch phân tán"
+    level: intermediate
+    frequent: true
+    tags: [distributed-transactions, 2pc, saga, tcc, outbox]
+    estimatedSeconds: 210
+    article: art-system-design-distributed-transactions
+    short: |
+      Trước hết hỏi có thật cần giao dịch phân tán không (gộp dữ liệu về một database thường là lời giải tốt nhất). **2PC**: nguyên tử thật, nhưng chặn khi coordinator chết và giữ khoá; hợp khi mọi bên là database hỗ trợ XA, giao dịch ngắn. **Saga**: chuỗi transaction cục bộ có bù trừ; chịu lỗi tốt, không có isolation. **TCC**: giữ chỗ có hạn rồi xác nhận/huỷ. **Outbox**: chỉ cần database và broker nhất quán với nhau.
+    detail: |
+      | Cách | Nguyên tử | Isolation | Chịu lỗi | Hợp khi |
+      |---|---|---|---|---|
+      | Một database | Có | Có | Tốt | Luôn thử trước |
+      | 2PC/XA | Có | Có (giữ khoá) | Chặn khi coordinator chết | Vài database cùng hạ tầng, giao dịch ngắn |
+      | Saga | Sau cùng (bù trừ) | Không | Tốt | Luồng nghiệp vụ nhiều service |
+      | TCC | Sau cùng | Một phần (giữ chỗ) | Tốt | Tài nguyên giữ chỗ được (tồn kho, ghế) |
+      | Outbox | Database + message | Không cần | Tốt | Ghi dữ liệu và phát sự kiện |
+
+      **Ví dụ ShopNow:**
+      - Đặt hàng (tồn kho, thanh toán, đơn): saga orchestration với giữ tồn kho có hạn.
+      - Cộng điểm, gửi email sau khi đặt hàng: outbox, không cần saga (không có gì để bù trừ).
+      - Chuyển tiền giữa hai ví ở hai hệ thống: bút toán qua tài khoản trung gian, có trạng thái và đối soát.
+
+      **Trạng thái thứ ba "không rõ":** mọi cách đều phải xử lý timeout của bước gọi ra ngoài như không rõ kết quả, không phải thất bại.
+    code: null
+    followups:
+      - "Saga thiếu isolation gây ra những bất thường nào? Giảm thế nào?"
+      - "TCC khác saga ở đâu?"
+    pitfalls:
+      - "Gọi nhiều service tuần tự trong một `@Transactional` và nghĩ là nguyên tử."
+
+  - id: q-system-design-68
+    title: "Giữ tồn kho có thời hạn (TCC) hoạt động thế nào? Vì sao tốt hơn trừ ngay rồi bù trừ?"
+    subtopic: "Giao dịch phân tán"
+    level: intermediate
+    frequent: false
+    tags: [tcc, reservation, inventory, compensation, idempotency]
+    estimatedSeconds: 180
+    article: art-system-design-distributed-transactions
+    short: |
+      Thay vì trừ tồn kho ngay và hy vọng có người nhớ bù trừ khi thất bại, inventory **giữ** hàng với thời hạn: `available -= q, held += q`, ghi `reservation(id, HELD, expires_at)`. Thanh toán xong thì **confirm** (`held -= q`); huỷ thì **cancel** (`available += q`). Nếu không ai gọi gì, job dọn giữ chỗ hết hạn tự trả hàng: thời gian làm thay việc bù trừ bị quên.
+    detail: |
+      **Ba thao tác, đều idempotent:**
+      - Try (`hold`): `reservation_id` là mã saga; gọi lại cùng id trả kết quả cũ, không giữ thêm. `UPDATE stock ... WHERE available >= q` nguyên tử chống bán vượt.
+      - Confirm: `HELD → CONFIRMED`; gọi lại khi đã CONFIRMED thì không làm gì.
+      - Cancel: `HELD → RELEASED`; gọi lại không trả hàng hai lần.
+
+      **Hết hạn:** job quét `status = 'HELD' AND expires_at < now()` và gọi cancel. Order service timeout, checkout bị bỏ: tồn kho tự quay lại sau 15 phút.
+
+      **Tranh chấp confirm và hết hạn:** confirm phải là `UPDATE ... WHERE status = 'HELD'`; nếu job đã RELEASED trước, confirm cập nhật 0 dòng và luồng đặt hàng phải xử lý (giữ lại nếu còn hàng, hoặc hoàn tiền).
+
+      **So với trừ ngay rồi bù trừ:**
+      | | Trừ ngay + bù trừ | Giữ có hạn |
+      |---|---|---|
+      | Bù trừ bị quên | Hàng mất vĩnh viễn | Tự trả khi hết hạn |
+      | Báo cáo tồn kho | Lẫn hàng chưa bán xong | Tách `available` và `held` |
+      | Phức tạp | Thấp | Thêm bảng và job |
+
+      **Thời hạn** dài hơn thời gian thanh toán xấu nhất, nếu không sẽ hết hạn trong khi khách đang trả tiền.
+    code: null
+    followups:
+      - "Confirm tới sau khi giữ chỗ đã hết hạn: xử lý thế nào?"
+      - "Giữ chỗ trên Redis hay trên database?"
+    pitfalls:
+      - "Thời hạn giữ chỗ ngắn hơn thời gian thanh toán xấu nhất."
+
+  - id: q-system-design-69
+    title: "2PC hoạt động thế nào và vì sao nó chặn khi coordinator chết? 3PC có giải quyết được không?"
+    subtopic: "Giao dịch phân tán"
+    level: advanced
+    frequent: true
+    tags: [2pc, 3pc, atomic-commit, blocking, coordinator]
+    estimatedSeconds: 210
+    article: art-system-design-two-phase-commit
+    short: |
+      Pha 1: coordinator hỏi mọi participant **prepare**; participant ghi bền thay đổi, giữ khoá và trả YES/NO. Coordinator ghi **quyết định** vào log bền. Pha 2: gửi COMMIT (nếu mọi bên YES) hoặc ROLLBACK. Participant đã YES thì **không được tự quyết**: coordinator chết sau khi nhận YES, participant giữ khoá và chờ vô hạn. 3PC thêm một pha để tránh chặn nhưng giả định mạng đồng bộ, sai khi có phân vùng mạng, nên hiếm khi được dùng.
+    detail: |
+      **Vì sao chặn:** sau khi trả YES, participant không biết các bên khác trả gì. Tự commit có thể sai (bên khác NO), tự rollback có thể sai (coordinator đã quyết COMMIT và vài bên đã commit). Nên nó giữ khoá tới khi biết quyết định.
+
+      **Sự cố theo thời điểm:**
+      - Participant chết trước khi YES: coordinator rollback.
+      - Participant chết sau YES: khi khởi động lại, prepared transaction vẫn còn, hỏi coordinator.
+      - Coordinator chết trước khi ghi quyết định: khi phục hồi, rollback.
+      - Coordinator chết sau khi ghi quyết định: khi phục hồi, gửi lại quyết định.
+      Log bền của coordinator là bắt buộc; mất log là mất khả năng phục hồi đúng.
+
+      **3PC:** thêm pha pre-commit để participant có thể tự hoàn tất sau timeout. Nhưng khi mạng phân vùng, hai nhóm có thể quyết khác nhau. Thực tế, hệ thống cần atomic commit không chặn dùng **coordinator nhân bản bằng đồng thuận** (Paxos/Raft): log quyết định nằm trên nhiều node, coordinator chết thì node khác tiếp quản (cách của Spanner, CockroachDB).
+
+      **Chi phí khác:** hai vòng mạng, ghi bền nhiều lần, khoá giữ suốt hai pha; dòng nóng bị khoá lâu làm giảm thông lượng.
+    code: null
+    followups:
+      - "Quyết định heuristic là gì và vì sao nó phá tính nguyên tử?"
+      - "Tối ưu presumed abort và read-only participant là gì?"
+    pitfalls:
+      - "Nói 2PC 'luôn đảm bảo nhất quán' mà không nhắc trường hợp chặn."
+      - "Cho rằng 3PC là cách sửa 2PC dùng phổ biến."
+
+  - id: q-system-design-70
+    title: "Prepared transaction trên PostgreSQL bị bỏ quên gây ra gì? Vận hành 2PC/XA an toàn thế nào?"
+    subtopic: "Giao dịch phân tán"
+    level: advanced
+    frequent: false
+    tags: [2pc, xa, postgresql, prepared-transactions, operations]
+    estimatedSeconds: 180
+    article: art-system-design-two-phase-commit
+    short: |
+      `PREPARE TRANSACTION` tách transaction khỏi phiên: nó **sống qua cả lần khởi động lại**, giữ khoá dòng và chặn `VACUUM` dọn phiên bản cũ, tới khi có `COMMIT PREPARED` hoặc `ROLLBACK PREPARED`. Coordinator chết hoặc mất log thì transaction bị bỏ quên: các request chạm dòng đó đứng chờ, bảng phình to. PostgreSQL tắt tính năng này mặc định (`max_prepared_transactions = 0`).
+    detail: |
+      **Bật:** `max_prepared_transactions` ≥ số giao dịch XA đồng thời tối đa (cần khởi động lại).
+
+      **Giám sát:** cảnh báo khi `pg_prepared_xacts` có dòng cũ hơn vài phút (bình thường chỉ vài mili giây giữa PREPARE và COMMIT PREPARED); theo dõi `age(datfrozenxid)` vì prepared transaction cũ chặn freeze.
+
+      **Bảo vệ phía ứng dụng:** đặt `lock_timeout` cho job và request chạm bảng tham gia 2PC, để khoá bị giữ biến thành lỗi rõ ràng thay vì cạn connection pool.
+
+      **Phục hồi:** transaction manager (JTA: Narayana, Atomikos) phải có log bền trên ổ đĩa không bị xoá khi pod khởi động lại; khi khởi động, nó quét các prepared transaction còn treo và hoàn tất theo log.
+
+      **Xử lý tay (runbook):** tra quyết định trong log của coordinator theo `gid`, rồi mới `COMMIT PREPARED`/`ROLLBACK PREPARED`. Không được đoán: commit một nhánh mà nhánh kia đã rollback là phá tính nguyên tử.
+
+      **Khi không nên dùng:** giao dịch dài, gọi dịch vụ ngoài (HTTP không tham gia XA được), dòng nóng. Với microservices, outbox và saga thường hợp hơn.
+    code:
+      language: sql
+      text: |
+        SELECT gid, prepared, now() - prepared AS age, owner, database
+        FROM pg_prepared_xacts
+        WHERE prepared < now() - interval '5 minutes';   -- khác rỗng: cảnh báo
+    followups:
+      - "Log của transaction manager nằm trong container bị xoá khi deploy thì sao?"
+      - "Vì sao không thể đưa một lời gọi HTTP vào giao dịch XA?"
+    pitfalls:
+      - "Commit prepared transaction bằng tay mà không tra log của coordinator."
+
+  - id: q-system-design-71
+    title: "Bước thu tiền trong saga đặt hàng bị timeout: saga nên coi là thất bại không? Xử lý thế nào?"
+    subtopic: "Giao dịch phân tán"
+    level: expert
+    frequent: true
+    tags: [saga, timeout, unknown-outcome, payment, compensation]
+    estimatedSeconds: 240
+    article: art-system-design-saga-deep-dive
+    short: |
+      Không. Hết hạn chờ là **không rõ kết quả**: cổng thanh toán có thể đã thu. Coi là thất bại rồi bù trừ (huỷ đơn, trả hàng) dẫn tới khách bị trừ tiền cho đơn đã huỷ. Saga chuyển bước sang trạng thái `UNKNOWN`, **hỏi trạng thái** thanh toán bằng mã tham chiếu cùng khoá idempotency, rồi đi tiếp theo kết quả thật. Nếu buộc phải huỷ, dùng thao tác bù trừ an toàn với mọi trạng thái: **void-or-refund**.
+    detail: |
+      **Máy trạng thái của bước:** `PENDING → SENT → (SUCCEEDED | FAILED | UNKNOWN)`. Timer hết hạn chuyển `SENT → UNKNOWN`, không phải `FAILED`.
+
+      **Xác định kết quả:** gọi API truy vấn của PSP theo mã tham chiếu (lặp có backoff), hoặc gửi lại cùng request với cùng khoá idempotency; webhook là một nguồn nhưng có thể mất. Trong lúc chờ, các bước khác giữ nguyên (tồn kho vẫn giữ có hạn dài hơn).
+
+      **Khách huỷ đơn khi thanh toán đang UNKNOWN:** saga ghi tín hiệu huỷ, nhưng bù trừ thanh toán phải là **void-or-refund**: nếu giao dịch mới được ủy quyền thì void (huỷ ủy quyền), nếu đã capture thì refund, nếu chưa có thì đánh dấu để mọi kết quả thành công tới sau đều bị hoàn. Thao tác bù trừ idempotent và không được thất bại vĩnh viễn (thử lại tới khi xong, hoặc chuyển xử lý tay có cảnh báo).
+
+      **Kết quả tới muộn:** thanh toán thành công tới sau khi saga đã đi nhánh huỷ: saga không "quay lại", mà chạy bù trừ cho kết quả đó (refund tự động).
+
+      **Tiêm lỗi để kiểm chứng:** test cho PSP trả lời sau timeout của saga, trả lời hai lần, không bao giờ trả lời.
+    code: null
+    followups:
+      - "Workflow engine (Temporal) xử lý timer và trạng thái không rõ thế nào?"
+      - "Bù trừ thất bại liên tục thì làm gì?"
+    pitfalls:
+      - "Hết hạn chờ thì chạy bù trừ ngay."
+      - "Bù trừ thanh toán chỉ bằng refund, không xét giao dịch mới ủy quyền."
+
+  - id: q-system-design-72
+    title: "Lệnh bù trừ tới participant trước lệnh gốc thì sao? Hai saga cùng sửa một đơn xử lý thế nào?"
+    subtopic: "Giao dịch phân tán"
+    level: expert
+    frequent: false
+    tags: [saga, tombstone, inbox, concurrency, semantic-lock]
+    estimatedSeconds: 240
+    article: art-system-design-saga-deep-dive
+    short: |
+      Khi lệnh `RESERVE_STOCK` bị kẹt và saga đã hết hạn gửi `RELEASE_STOCK`, release tới trước: participant không có gì để trả, nhưng phải ghi **tombstone** (bản ghi inbox của release). Lệnh reserve tới sau thấy tombstone thì từ chối (`CANCELLED`), không giữ hàng. Với saga đồng thời trên cùng thực thể, dùng **khoá ngữ nghĩa** (trạng thái `PENDING_*` trên đơn) và phiên bản: saga thứ hai chờ, bị từ chối hoặc được xếp hàng.
+    detail: |
+      **Hợp đồng phía participant:** mọi lệnh idempotent theo `command_id` (inbox trong cùng transaction với tác dụng); bù trừ chịu được trường hợp lệnh gốc chưa tới, đã tới, hoặc tới sau; lệnh gốc tới sau bù trừ phải bị vô hiệu.
+
+      **Tombstone:** `inventory_inbox('5001:RELEASE_STOCK', RELEASED)` vừa chống xử lý lặp release, vừa chặn reserve muộn. Inbox được giữ lâu hơn retention của topic lệnh, để lệnh cũ nhất có thể bị giao lại vẫn gặp tombstone. Reserve và release cùng đơn phải tuần tự (partition theo `orderId` hoặc khoá dòng theo đơn).
+
+      **Saga đồng thời** (khách huỷ đơn trong khi saga thay đổi địa chỉ đang chạy):
+      - Khoá ngữ nghĩa: saga đặt trạng thái `CHANGING_ADDRESS`; saga khác thấy trạng thái này thì chờ hoặc bị từ chối.
+      - Phiên bản: mọi cập nhật mang version đọc được, cập nhật có điều kiện; xung đột thì saga thử lại hoặc dừng.
+      - Hoặc một orchestrator duy nhất cho mỗi đơn, xử lý tín hiệu (huỷ, đổi địa chỉ) tuần tự.
+
+      **Sửa ngoài saga:** script hay admin sửa trạng thái đơn khi saga đang chạy phá giả định của saga; mọi thay đổi nên đi qua tín hiệu tới saga.
+    code: null
+    followups:
+      - "Inbox giữ bao lâu là đủ?"
+      - "Đổi định nghĩa saga khi có hàng nghìn instance đang chạy thì sao?"
+    pitfalls:
+      - "Bù trừ khi không thấy lệnh gốc thì trả về lỗi và bỏ qua, không ghi gì."
+
+  - id: q-system-design-73
+    title: "Relay outbox đọc theo `id > lastId` bị mất sự kiện: vì sao? Chọn dòng cần gửi đúng cách thế nào?"
+    subtopic: "Message queue"
+    level: advanced
+    frequent: true
+    tags: [transactional-outbox, relay, skip-locked, sequence-gap]
+    estimatedSeconds: 210
+    article: art-system-design-transactional-outbox
+    short: |
+      Id lấy từ sequence lúc `INSERT`, không theo thứ tự **commit**. Transaction T1 lấy id 1 nhưng commit chậm, T2 lấy id 2 và commit ngay; relay thấy id 2, đẩy `lastId = 2`, và không bao giờ đọc id 1. Sửa: chọn theo **trạng thái** (`WHERE sent_at IS NULL`, có partial index) với `FOR UPDATE SKIP LOCKED` cho nhiều relay, hoặc đọc WAL theo thứ tự commit bằng CDC.
+    detail: |
+      **Tái hiện:** T1 chèn (id 1) rồi giữ transaction 3 giây; T2 chèn (id 2) và commit; truy vấn `id > 0` chỉ thấy 2; sau khi T1 commit, `id > 2` rỗng. Sự kiện 1 mất vĩnh viễn. "Khoảng an toàn" (`created_at < now() - 5s`) chỉ giảm xác suất.
+
+      **Relay theo trạng thái:**
+      ```
+      SELECT ... FROM outbox WHERE sent_at IS NULL
+      ORDER BY id LIMIT 500 FOR UPDATE SKIP LOCKED
+      ```
+      gửi lên Kafka, chờ ack, đánh dấu `sent_at` (hoặc xoá dòng), commit. Partial index `ON outbox (id) WHERE sent_at IS NULL` giữ truy vấn nhanh.
+
+      **Giữ thứ tự theo aggregate với nhiều relay:** `SKIP LOCKED` cho các relay lấy dòng khác nhau, nên hai sự kiện của cùng đơn có thể đi qua hai relay và đảo thứ tự. Chia shard theo `hash(aggregate_id) % N`, mỗi shard một relay (hoặc khoá advisory theo shard).
+
+      **Producer Kafka:** `acks=all`, idempotence bật, key = aggregate id. Relay chết sau khi gửi nhưng trước khi đánh dấu: gửi lại, nên consumer phải chịu trùng (inbox hoặc upsert theo phiên bản).
+
+      **Dọn bảng:** partition theo ngày và `DROP` partition cũ thay vì `DELETE` hàng loạt.
+    code: null
+    followups:
+      - "CDC với Debezium Outbox Event Router khác polling relay ở đâu?"
+      - "Replication slot của CDC có thể làm đầy ổ đĩa thế nào?"
+    pitfalls:
+      - "Lưu 'id lớn nhất đã gửi' làm con trỏ."
+      - "Nhiều relay SKIP LOCKED mà không chia theo aggregate rồi kỳ vọng giữ thứ tự."
+
+  - id: q-system-design-74
+    title: "Polling relay và CDC (Debezium) cho outbox khác nhau thế nào? Consumer chịu trùng bằng inbox ra sao?"
+    subtopic: "Message queue"
+    level: advanced
+    frequent: false
+    tags: [transactional-outbox, cdc, debezium, inbox, at-least-once]
+    estimatedSeconds: 210
+    article: art-system-design-transactional-outbox
+    short: |
+      **Polling relay**: tiến trình định kỳ truy vấn bảng outbox, đơn giản, không cần hạ tầng mới, nhưng thêm tải truy vấn và độ trễ theo chu kỳ. **CDC** (Debezium đọc WAL qua replication slot): độ trễ thấp, đúng thứ tự commit, không truy vấn bảng; đổi lại phải vận hành Kafka Connect và slot có thể giữ WAL làm đầy ổ đĩa. Cả hai là **at-least-once**: consumer cần **inbox** (bảng `processed_messages` trong cùng transaction) cho thao tác không idempotent.
+    detail: |
+      | | Polling relay | CDC (Debezium) |
+      |---|---|---|
+      | Hạ tầng | Code trong ứng dụng | Kafka Connect, replication slot |
+      | Độ trễ | Chu kỳ poll (100 ms–1 s) | Thấp |
+      | Thứ tự | Theo id/shard, cần cẩn thận | Theo thứ tự commit trong WAL |
+      | Tải database | Truy vấn thường xuyên | Đọc WAL |
+      | Rủi ro | Bỏ sót nếu chọn dòng sai | Slot ngừng tiêu thụ giữ WAL, đầy ổ |
+
+      **Debezium Outbox Event Router:** đọc dòng chèn vào bảng outbox, định tuyến theo cột `aggregatetype` tới topic, dùng `aggregateid` làm key, payload làm value; có thể xoá dòng ngay sau khi chèn (WAL vẫn còn sự kiện).
+
+      **Giám sát slot:** `pg_replication_slots` với lượng WAL bị giữ (`pg_wal_lsn_diff`); đặt `max_slot_wal_keep_size` để slot hỏng không làm đầy ổ đĩa.
+
+      **Inbox phía consumer:** trong cùng transaction với tác dụng, `INSERT INTO inbox(message_id) ON CONFLICT DO NOTHING`; 0 dòng thì đã xử lý, bỏ qua. Thao tác "đặt trạng thái theo phiên bản" (upsert `WHERE version < excluded.version`) tự idempotent, không cần inbox; thao tác cộng dồn (cộng điểm) thì cần.
+    code:
+      language: sql
+      text: |
+        -- consumer cộng điểm, trong một transaction
+        INSERT INTO inbox(message_id, consumer) VALUES (:msgId, 'loyalty')
+        ON CONFLICT DO NOTHING;                         -- 0 dòng: message trùng, dừng
+        UPDATE loyalty_accounts SET points = points + :pts WHERE customer_id = :cid;
+    followups:
+      - "Xoá dòng outbox ngay sau khi chèn khi dùng CDC có an toàn không?"
+      - "Inbox giữ bao lâu?"
+    pitfalls:
+      - "Bắt `DuplicateKeyException` trong transaction PostgreSQL rồi tiếp tục dùng transaction đó."
+
+  - id: q-system-design-75
+    title: "Event notification và event-carried state transfer khác nhau thế nào? Khi nào consumer nên giữ read model riêng?"
+    subtopic: "Event-driven"
+    level: advanced
+    frequent: true
+    tags: [event-driven, event-carried-state, read-model, microservices]
+    estimatedSeconds: 210
+    article: art-system-design-event-driven-microservices
+    short: |
+      **Event notification** chỉ báo "đơn 5001 đã đổi", consumer gọi ngược lấy chi tiết: N consumer là N lời gọi, service nguồn phải sống và chịu tải, mất lợi ích tách rời. **Event-carried state transfer** mang đủ dữ liệu của aggregate kèm **phiên bản**: consumer dựng **read model** cục bộ, upsert có điều kiện phiên bản để chịu trùng và đảo thứ tự, không phụ thuộc service nguồn khi xử lý.
+    detail: |
+      **Điểm cân bằng:** sự kiện mang đủ dữ liệu của **chính aggregate** (đơn và các dòng, tổng tiền, trạng thái, `aggregateVersion`), không nhúng dữ liệu của aggregate khác (chỉ `customerId`). Tách domain event nội bộ khỏi integration event công bố ra ngoài.
+
+      **Read model ở loyalty:**
+      ```
+      INSERT INTO order_view ... ON CONFLICT (order_id) DO UPDATE SET ...
+      WHERE order_view.version < excluded.version
+      ```
+      Chuỗi v1, v3, v2 (tới muộn), v3 (trùng) cho kết quả cuối là v3: thao tác tự idempotent.
+
+      **Khi nên dùng read model:** consumer cần đọc dữ liệu đó thường xuyên, cần chạy khi service nguồn chết, cần truy vấn theo cách service nguồn không hỗ trợ.
+
+      **Cái giá:** dữ liệu trễ (nhất quán sau), dữ liệu cá nhân bị sao chép nhiều nơi, schema sự kiện lớn hơn nên cần quản lý tương thích chặt.
+
+      **Phát lại:** read model là dữ liệu dẫn xuất; dựng lại bằng consumer group mới đọc từ đầu topic vào bảng mới rồi chuyển đọc. Consumer có tác động ra ngoài (gửi email, cộng điểm) tách riêng, không phát lại ngây thơ.
+
+      **Topic:** theo aggregate, key = aggregate id để giữ thứ tự; dữ liệu tham chiếu (sản phẩm) dùng topic compacted chứa bản mới nhất mỗi khoá.
+    code: null
+    followups:
+      - "Sự kiện chỉ mang phần thay đổi (delta) thì read model xử lý thứ tự thế nào?"
+      - "Topic compacted dùng cho trường hợp nào?"
+    pitfalls:
+      - "Gửi sự kiện chỉ có id rồi để mọi consumer gọi ngược."
+      - "Sự kiện không có phiên bản của aggregate."
+
+  - id: q-system-design-76
+    title: "Cần đổi kiểu một trường trong sự kiện mà 10 service đang đọc: làm thế nào không phá consumer?"
+    subtopic: "Event-driven"
+    level: advanced
+    frequent: false
+    tags: [schema-registry, schema-evolution, compatibility, avro, event-driven]
+    estimatedSeconds: 210
+    article: art-system-design-event-driven-microservices
+    short: |
+      Không đổi tại chỗ. Dùng **expand/contract**: thêm trường mới có giá trị mặc định (tương thích `BACKWARD`/`FULL`), producer ghi cả trường cũ và mới; consumer chuyển dần sang trường mới; khi mọi consumer đã chuyển và sự kiện cũ hết retention mới bỏ trường cũ. **Schema registry** với chế độ tương thích transitive, kiểm tra trong CI, chặn thay đổi phá vỡ trước khi tới production.
+    detail: |
+      **Sự kiện là API công khai:** bạn không biết hết ai đang đọc (mọi consumer group), và họ đọc cả sự kiện cũ còn trong topic.
+
+      **Chế độ tương thích (Confluent Schema Registry, mặc định `BACKWARD`):**
+      | Thay đổi | BACKWARD | FORWARD | FULL |
+      |---|---|---|---|
+      | Thêm trường có mặc định | An toàn | An toàn | An toàn |
+      | Thêm trường bắt buộc | Phá | An toàn | Phá |
+      | Xoá trường bắt buộc | An toàn | Phá | Phá |
+      | Đổi kiểu, đổi tên | Phá | Phá | Phá |
+      `*_TRANSITIVE` so với mọi phiên bản cũ, không chỉ bản liền trước.
+
+      **Thứ tự deploy:** `BACKWARD`: consumer trước, producer sau; `FORWARD`: ngược lại; `FULL`: thứ tự nào cũng được.
+
+      **Biết ai còn đọc trường cũ:** danh mục sự kiện (AsyncAPI) và danh sách consumer group có offset trên topic.
+
+      **Thay đổi ngữ nghĩa** (cùng kiểu, khác ý nghĩa) schema registry không bắt được: dùng hợp đồng do consumer định nghĩa (Pact message pact) chạy trong pipeline của producer.
+
+      **Không thể tương thích:** tạo sự kiện phiên bản mới trên topic mới, chạy song song, chuyển dần.
+    code: null
+    followups:
+      - "Avro dùng reader schema và writer schema thế nào?"
+      - "Schema registry chết thì producer và consumer bị ảnh hưởng ra sao?"
+    pitfalls:
+      - "Báo các đội rồi deploy cùng lúc."
+      - "Chỉ kiểm tra tương thích với phiên bản liền trước."
+
+  - id: q-system-design-77
+    title: "Message đã vào DLQ thì sao? Thiết kế quy trình xử lý và redrive DLQ an toàn thế nào?"
+    subtopic: "Message queue"
+    level: intermediate
+    frequent: true
+    tags: [dead-letter-queue, redrive, poison-message, operations]
+    estimatedSeconds: 210
+    article: art-system-design-dead-letter-queue
+    short: |
+      Mỗi message trong DLQ là một việc nghiệp vụ chưa xong. Cần: đội sở hữu, cảnh báo theo **số lượng** và **tuổi message cũ nhất**, retention dài hơn thời gian xử lý xấu nhất, dead letter mang payload byte gốc cùng metadata và **fingerprint** lỗi để gom nhóm. Redrive là công cụ: sửa lỗi trước, lọc theo nhóm, chạy thử mẫu nhỏ, giới hạn tốc độ, dừng khi lỗi tăng, đếm số lần redrive.
+    detail: |
+      **Trước DLQ:** lỗi tạm thời thử lại có backoff và giới hạn; lỗi vĩnh viễn vào DLQ ngay; message không còn ý nghĩa thì bỏ qua có metric; phụ thuộc chung sự cố thì **tạm dừng consumer** thay vì đổ hàng nghìn message vào DLQ.
+
+      **Nội dung dead letter:** payload byte gốc (phát lại được cả khi không deserialize được), topic/partition/offset gốc, lớp ngoại lệ, fingerprint (hash lớp ngoại lệ và vài frame đầu), phiên bản consumer, số lần thử, correlation id. 41.000 message thường chỉ là vài fingerprint.
+
+      **Vòng đời:** NEW → REDRIVEN / DISCARDED (có lý do, người quyết định) / RESOLVED_MANUALLY. Topic Kafka không lưu trạng thái này: ghi dead letter vào bảng để triage.
+
+      **Redrive an toàn:**
+      1. Sửa code/dữ liệu trước.
+      2. Lọc theo fingerprint, thời gian, khoá.
+      3. Chạy thử 20 message, kiểm tra.
+      4. Gửi với tốc độ giới hạn (ví dụ 50/giây) vào topic redrive riêng của consumer group, dừng khi tỉ lệ lỗi vượt 5%.
+      5. Header `x-redrive-count`; vượt 3 thì cần người quyết định.
+
+      **Với Kafka, gửi lại vào topic gốc** nghĩa là mọi consumer group khác cũng nhận lại: mỗi group một DLT và một topic redrive.
+    code: null
+    followups:
+      - "DLQ ở Kafka, RabbitMQ và SQS khác nhau thế nào?"
+      - "Vì sao retention của DLQ trên SQS phải dài hơn hàng đợi gốc?"
+    pitfalls:
+      - "Bật DLQ mà không có cảnh báo và đội sở hữu."
+      - "Chuyển toàn bộ DLQ về topic gốc cùng lúc."
+
+  - id: q-system-design-78
+    title: "`OrderPaid` của đơn 5001 vào DLQ nhưng `OrderShipped` vẫn tới: giữ thứ tự theo khoá khi dùng DLQ thế nào?"
+    subtopic: "Message queue"
+    level: intermediate
+    frequent: false
+    tags: [dead-letter-queue, ordering, parking, kafka, rabbitmq, sqs]
+    estimatedSeconds: 180
+    article: art-system-design-dead-letter-queue
+    short: |
+      Xử lý tiếp `OrderShipped` rồi sau này redrive `OrderPaid` sẽ ghi đè trạng thái đơn về "đã thanh toán". Dùng **đỗ theo khoá**: khi message của khoá 5001 vào DLQ, ghi 5001 vào danh sách khoá bị đỗ; message sau của 5001 được lưu vào DLQ với lý do "đỗ phía sau" thay vì xử lý; khoá khác chạy bình thường. Redrive cả khoá theo thứ tự offset rồi bỏ đỗ.
+    detail: |
+      **Cơ chế:**
+      - Bảng `parked_keys(consumer_group, msg_key)` và `dead_letters` có unique `(group, topic, partition, offset)` để giao lại không tạo bản trùng.
+      - Consumer kiểm tra khoá trước mỗi message (tra khoá chính, có cache ngắn).
+      - Redrive khoá K: lấy mọi dead letter của K (FAILED và PARKED_BEHIND) theo `(partition, offset)`, gửi lại, đánh dấu REDRIVEN và xoá K khỏi `parked_keys` trong cùng transaction.
+      - Cảnh báo khi một khoá bị đỗ quá lâu: đó là một khách có đơn bị treo.
+
+      **Lớp bảo vệ thứ hai:** consumer áp dụng sự kiện theo phiên bản của thực thể (bỏ qua sự kiện cũ hơn trạng thái hiện có), nên redrive muộn không ghi đè trạng thái mới.
+
+      **Khác biệt broker:**
+      - Kafka: ứng dụng tự gửi sang DLT (Spring `DeadLetterPublishingRecoverer` thêm header ngoại lệ, topic, partition, offset gốc); DLT cùng số partition, giữ key.
+      - RabbitMQ: DLX khi `reject`/`nack` với `requeue=false`, hết TTL, hàng đầy, hoặc vượt delivery limit của quorum queue (mặc định 20 từ 4.0); header `x-death` ghi lý do.
+      - SQS: redrive policy `maxReceiveCount`; FIFO thì DLQ cũng phải FIFO; với hàng standard, hạn của message tính từ lúc vào hàng gốc.
+
+      **Không cần đỗ** khi message độc lập (email, log phân tích).
+    code: null
+    followups:
+      - "Danh sách khoá bị đỗ lớn dần thì sao?"
+      - "Vì sao RabbitMQ classic queue với `requeue=true` có thể lặp vô hạn?"
+    pitfalls:
+      - "Xử lý tiếp các sự kiện sau của cùng thực thể khi sự kiện trước nằm trong DLQ."
+
+  - id: q-system-design-79
+    title: "Gọi cổng thanh toán bị timeout. Hệ thống làm gì? Có chuyển sang cổng dự phòng không?"
+    subtopic: "Resilience"
+    level: expert
+    frequent: true
+    tags: [payments, timeout, unknown-outcome, psp-failover, idempotency]
+    estimatedSeconds: 240
+    article: art-system-design-resilience-payments-booking
+    short: |
+      Timeout là **không rõ kết quả**, không phải thất bại: tiền có thể đã bị trừ. Lần thử đã được ghi `SENDING` kèm khoá idempotency **trước** khi gọi; giờ đánh dấu `UNKNOWN`, trả khách "đang xử lý", giữ ghế/hàng, rồi xác định kết quả bằng webhook, worker hỏi lại PSP theo mã tham chiếu và đối soát. **Không** chuyển payment đó sang PSP khác; chỉ chuyển khi chắc chắn chưa gửi (breaker mở, không kết nối được) hoặc PSP từ chối rõ do lỗi hệ thống.
+    detail: |
+      **Ba kết quả:** SUCCEEDED (có mã giao dịch), FAILED (từ chối rõ ràng), UNKNOWN (timeout, lỗi sau khi gửi, 5xx không rõ). Gộp UNKNOWN vào FAILED rồi failover là nguyên nhân trừ tiền hai lần.
+
+      **Ràng buộc database:** unique index một phần trên `payment_attempts(payment_id) WHERE status IN ('SENDING','UNKNOWN','SUCCEEDED')`: không thể tạo lần thử với PSP-B khi lần thử với PSP-A còn có thể thu tiền.
+
+      **Failover đúng:** khi breaker của PSP-A mở, payment **mới** đi thẳng PSP-B; payment đang UNKNOWN ở lại PSP-A tới khi có kết quả. Thẻ bị từ chối thì báo khách, không "thử ở cổng khác".
+
+      **Retry:** chỉ một tầng (payment client), cùng khoá idempotency, có ngân sách; không hedging với thao tác thu tiền. Khoá idempotency phía PSP có hạn (Stripe: có thể bị xoá sau 24 giờ), nên hỏi lại lâu sau nên dùng API truy vấn.
+
+      **Deadline:** gateway đặt 15 s, timeout gọi PSP = min(phần còn lại − dự phòng, 10 s); hết deadline của khách không có nghĩa là huỷ thanh toán.
+
+      **Lưới an toàn:** bộ kiểm tra bất biến mỗi phút (thanh toán thành công không có vé, nhiều lần thử thành công, UNKNOWN quá 15 phút), đối soát với file của PSP mỗi ngày.
+    code: null
+    followups:
+      - "Webhook từ PSP bị mất thì phát hiện và xử lý thế nào?"
+      - "Vì sao không gửi song song tới hai PSP để giảm độ trễ?"
+    pitfalls:
+      - "Retry 3 lần rồi chuyển sang cổng khác."
+      - "Retry ở cả app, service và client."
+
+  - id: q-system-design-80
+    title: "Thiết kế giữ ghế cho bán vé concert: khách thanh toán thành công sau khi giữ chỗ đã hết hạn thì sao?"
+    subtopic: "Resilience"
+    level: expert
+    frequent: false
+    tags: [ticket-booking, seat-hold, fencing-token, state-machine, refund]
+    estimatedSeconds: 240
+    article: art-system-design-resilience-payments-booking
+    short: |
+      Giữ ghế là máy trạng thái trên database: khoá chính `(show_id, seat)` và `hold_id` mới cho mỗi lần giữ làm **fencing token**. `HELD` có hạn ngắn; bắt đầu thanh toán chuyển có điều kiện sang `PAYMENT_PENDING` với hạn dài hơn thời gian thanh toán xấu nhất, sweeper chỉ giải phóng `HELD`. Xác nhận là `UPDATE ... WHERE hold_id = ?`: 0 dòng nghĩa là ghế đã thuộc người khác, kích hoạt **hoàn tiền tự động** và đề nghị ghế khác.
+    detail: |
+      **Chuyển trạng thái, mỗi bước là `UPDATE` có điều kiện:**
+      - Bắt đầu thanh toán: `HELD → PAYMENT_PENDING` nếu `hold_id` khớp và `expires_at > now()`; hết hạn thì khách phải giữ lại.
+      - Sweeper: `HELD` có `expires_at < now()` → `RELEASED`; không động tới `PAYMENT_PENDING`.
+      - Thanh toán thành công: `→ SOLD` nếu `hold_id` khớp và status `HELD`/`PAYMENT_PENDING`.
+      - Giữ mới trên ghế `RELEASED`: `hold_id` mới, vô hiệu mọi xác nhận của lần giữ cũ.
+
+      Đã kiểm chứng: sweeper chỉ giải phóng ghế `HELD` hết hạn; xác nhận muộn với `hold_id` cũ cập nhật 0 dòng sau khi ghế được người khác giữ.
+
+      **`PAYMENT_PENDING` quá hạn mà kết quả vẫn UNKNOWN:** giữ ghế thêm và cảnh báo, hoặc giải phóng kèm cờ "hoàn tiền nếu thành công"; không giải phóng âm thầm.
+
+      **Hoàn tiền tự động** là luồng bình thường mỗi đêm mở bán: idempotent, qua outbox, báo khách ngay.
+
+      **Bất biến cần giám sát:** không có hai vé hợp lệ cùng ghế (khoá chính bảo đảm, truy vấn kiểm tra thêm); thanh toán thành công phải có ghế `SOLD` hoặc yêu cầu hoàn tiền.
+
+      **Vì sao không dùng TTL Redis đơn thuần:** TTL không biết thanh toán đang chạy, và xoá khoá không để lại dấu vết để phát hiện thanh toán muộn.
+    code:
+      language: sql
+      text: |
+        UPDATE seat_holds SET status = 'SOLD'
+         WHERE show_id = :show AND seat = :seat
+           AND hold_id = :hold                               -- fencing token
+           AND status IN ('HELD', 'PAYMENT_PENDING');
+        -- 0 dòng: ghế đã thuộc lần giữ khác -> RefundRequested qua outbox
+    followups:
+      - "Giữ nhiều ghế cùng lúc cho một đơn: làm sao tất cả hoặc không ghế nào?"
+      - "Khi quá tải, ưu tiên request nào trước?"
+    pitfalls:
+      - "Giữ ghế bằng TTL cố định, không biết thanh toán đang chạy."

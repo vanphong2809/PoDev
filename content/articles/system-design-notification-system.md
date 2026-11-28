@@ -10,7 +10,7 @@ readTimeMin: 17
 tags: [notification, push-notification, email, sms, priority-queue, deduplication, rate-limiting, case-study]
 updatedAt: 2026-11-22
 relatedQuestions: [q-system-design-39]
-relatedArticles: [system-design-webhooks, system-design-message-queues, system-design-idempotency, system-design-resilience]
+relatedArticles: [system-design-webhooks, system-design-message-queues, system-design-idempotency, system-design-resilience, system-design-realtime]
 ---
 
 Gửi một email trong Spring Boot chỉ mất ba dòng code. Gửi đúng thông báo, qua đúng kênh, cho đúng người, đúng lúc, không trùng, không làm phiền lúc nửa đêm, và không để mã OTP bị kẹt sau đợt quảng cáo năm triệu tin, là một hệ thống riêng. Bài này thiết kế dịch vụ thông báo cho ShopNow theo trình tự một buổi phỏng vấn system design, tập trung vào những quyết định phân biệt một thiết kế chạy được với một thiết kế chịu được ngày 11/11.

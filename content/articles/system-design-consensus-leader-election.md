@@ -10,7 +10,7 @@ readTimeMin: 23
 tags: [consensus, raft, leader-election, quorum, lease, fencing-token, etcd, zookeeper, split-brain]
 updatedAt: 2026-11-22
 relatedQuestions: [q-system-design-40]
-relatedArticles: [system-design-consistency-cap, redis-distributed-lock, kafka-replication-isr, system-design-id-generation]
+relatedArticles: [system-design-consistency-cap, redis-distributed-lock, kafka-replication-isr, system-design-id-generation, system-design-two-phase-commit]
 ---
 
 "Chỉ một instance được chạy job đối soát lúc 2 giờ sáng", "chỉ một node được nhận ghi", "worker id 17 chỉ thuộc về một pod": những yêu cầu nghe đơn giản này đều quy về một bài toán nổi tiếng khó của hệ phân tán, đó là làm cho nhiều máy **đồng ý** với nhau khi mạng có thể chậm, mất gói hoặc bị chia cắt, và máy có thể dừng bất kỳ lúc nào. Bài này giải thích consensus qua thuật toán Raft, cách bầu leader dựa trên lease và vì sao lease một mình không đủ an toàn, rồi đi tới câu hỏi thực tế quan trọng nhất: nên dùng công cụ nào thay vì tự viết.

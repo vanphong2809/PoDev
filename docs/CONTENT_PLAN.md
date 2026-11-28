@@ -233,7 +233,7 @@ Spring là phần hỏi nhiều nhất trong phỏng vấn Java backend nhưng S
 | spring *(mới)* | 28 | 0 | 0 | 28 | 28 | 62 (xong, mục 29) | 50 (xong) |
 | design-pattern | 28 | 0 | 1 | 27 | 28 | 61 (xong) | 50 (xong) |
 | solid-clean | 11 | 0 | 1 | 10 | 11 | 30 (xong) | 50 (xong) |
-| system-design | 24 | 0 | 1 | 23 | 24 | 44 (xong) | 50 (xong) |
+| system-design | 42 | 0 | 1 | 41 | 42 | 80 (xong, mục 29) | 50 (xong) |
 | security | 14 | 0 | 1 | 13 | 14 | 34 (xong) | 50 (xong) |
 | kafka | 15 | 0 | 1 | 14 | 15 | 36 (xong) | 50 (xong) |
 | redis | 16 | 0 | 2 | 14 | 16 | 38 (xong) | 50 (xong) |
@@ -242,7 +242,7 @@ Spring là phần hỏi nhiều nhất trong phỏng vấn Java backend nhưng S
 | aws | 15 | 0 | 1 | 14 | 15 | 36 (xong) | 50 (xong) |
 | devops *(mới)* | 15 | 0 | 0 | 15 | 15 | 36 (xong) | 50 (xong) |
 | ai *(mới, mục 28)* | 18 | 0 | 0 | 18 | 18 | 42 | 0 → 50 |
-| **Tổng** | **236** | **2** | **11** | **223** | **236** | **516 / 516** | **600 / 650** |
+| **Tổng** | **254** | **2** | **11** | **241** | **254** | **572 / 572** | **600 / 650** |
 
 > Cột **Trắc nghiệm**: bộ 50 câu trắc nghiệm mỗi chủ đề (chi tiết ở mục 27). "50 (xong)" = đã viết, nhập vào web và kiểm tra; "0 → 50" = chưa làm. Tổng: số câu đã xong / mục tiêu 12 chủ đề × 50.
 
@@ -2019,6 +2019,35 @@ Sáu bài `basic` mới, đưa Spring lên 12 bài `basic`. Mỗi bài có 2 câ
 |---|---|---|
 | @Transactional Deep Dive: Proxy, ThreadLocal & Production Traps | `spring-transactional` (advanced), `spring-aop-proxy` | Đã có proxy xử lý lời gọi, transaction lưu trong `ThreadLocal` qua `TransactionSynchronizationManager` và mất khi sang thread khác, propagation, rollback rule, `UnexpectedRollbackException`, self-invocation, transaction dài giữ connection, mục vận hành production |
 
-### 29.3 Thứ tự các chủ đề tiếp theo
+### 29.3 System Design (viết xong 2026-11-28, chờ duyệt)
 
-System Design → Kafka → Redis → Database → AI & Agents → Security → các chủ đề còn lại. Danh sách bài đề xuất cho System Design và Security được đối chiếu với bài có sẵn khi tới lượt chủ đề đó.
+Sáu bài `basic` mới đưa System Design lên 12 bài `basic`, cộng 12 bài từ danh sách đề xuất. Mọi đề xuất trùng một phần với bài có sẵn (`system-design-resilience`, `system-design-caching`, `system-design-probabilistic-structures`, `system-design-saga-outbox`, `system-design-message-queues`) đều được viết thành **bài chuyên sâu riêng** theo yêu cầu của bạn; bài chuyên sâu đi vào phần bài tổng quan chỉ nhắc qua và trỏ ngược về bài tổng quan cho phần cơ bản. Mỗi bài có 2 câu hỏi; hạn mức câu hỏi tăng từ 44 lên **80 = 23 / 26 / 20 / 11**.
+
+| slug | Nội dung | level | Nên đọc trước | Sơ đồ động | Câu hỏi |
+|---|---|---|---|---|---|
+| `system-design-monolith-microservices` | Monolith, modular monolith, microservices; lời gọi trong tiến trình và qua mạng, chi phí thật, tìm ranh giới, dữ liệu theo chủ sở hữu, ArchUnit, strangler fig | basic | `system-design-fundamentals` | Tính giá giỏ hàng khi khuyến mãi đã là service riêng | 45, 46 |
+| `system-design-api-gateway` | Reverse proxy, API gateway, BFF; header danh tính tin được, timeout và retry ở gateway, BFF gộp lời gọi, gateway và service mesh, chuyển lưu lượng dần | basic | `system-design-scaling-basics` | Request đi qua API gateway | 47, 48 |
+| `system-design-data-storage` | Chọn SQL, NoSQL, cache, search, object storage theo truy vấn; read replica và độ trễ sao chép, sharding ở mức khái niệm, đồng bộ dữ liệu dẫn xuất, `jsonb` | basic | `system-design-fundamentals` | Đọc từ replica ngay sau khi ghi | 49, 50 |
+| `system-design-background-jobs` | Job nền và lập lịch: 202 kèm trạng thái, bảng job với `SKIP LOCKED`, lease, thử lại có backoff, job trì hoãn, cron không trùng trên nhiều pod, chia lô và checkpoint | basic | `system-design-message-queues` | Xuất báo cáo bằng job nền | 51, 52 |
+| `system-design-realtime` | Polling, long polling, SSE, WebSocket; chi phí kết nối sống lâu, fan-out qua Redis pub/sub, heartbeat và idle timeout, kết nối lại với `Last-Event-ID`, presence | basic | `system-design-scaling-basics` | Fan-out sự kiện qua Redis pub/sub tới đúng gateway | 53, 54 |
+| `system-design-media-storage` | Upload bằng presigned URL, pipeline xử lý ảnh bất đồng bộ, CDN, URL bất biến và `Cache-Control`, file riêng tư, video HLS, dọn file mồ côi | basic | `system-design-caching` | Pipeline xử lý ảnh sản phẩm | 55, 56 |
+| `system-design-retry-pattern` | Phân loại lỗi, kết quả không rõ, các công thức backoff và jitter, khuếch đại qua nhiều tầng, retry budget, deadline, `Retry-After`, hedging, Resilience4j | intermediate | `system-design-resilience` | Timeout tạo đơn sinh đơn thứ hai; ba tầng thử lại thành 27 lời gọi | 57, 58 |
+| `system-design-circuit-breaker` | Máy trạng thái chi tiết, cửa sổ đếm và theo thời gian, lời gọi chậm, đếm gì là lỗi, half-open, phạm vi breaker, thứ tự với retry/timeout/bulkhead, vận hành | advanced | `system-design-resilience`, `system-design-retry-pattern` | Breaker qua ba trạng thái; retry bọc ngoài breaker | 59, 60 |
+| `system-design-bulkhead` | Semaphore và thread pool bulkhead, định luật Little, tách connection pool, SDK không tin được, hạn mức theo tenant, giới hạn tự thích ứng, cell, virtual thread | intermediate | `system-design-resilience` | Gợi ý chậm 3 giây có và không có bulkhead; SDK đối tác treo | 61, 62 |
+| `system-design-caching-strategies` | Write-through, write-behind, refresh-ahead; race giữ dữ liệu cũ, xoá sau commit, ghi có phiên bản (Lua), CDC invalidation, cache âm, cache nhiều tầng | intermediate | `system-design-caching` | Race đọc cũ ghi đè cache; ghi có phiên bản từ chối giá cũ | 63, 64 |
+| `system-design-bloom-filter` | Thêm và kiểm tra, công thức kích thước (1 triệu phần tử 1% = 1,14 MB, k = 7, đo được 1,005%), băm kép, khi đầy, không xoá được, Redis bitmap, dựng lại | intermediate | `system-design-probabilistic-structures` | Thêm và kiểm tra mã giảm giá; dựng lại filter khi có phần tử mới | 65, 66 |
+| `system-design-distributed-transactions` | 2PC vs saga vs TCC vs outbox theo atomicity, isolation, availability; giữ chỗ có hạn, trạng thái không rõ, bảng quyết định cho các luồng ShopNow | intermediate | `system-design-saga-outbox` | 2PC qua ba database; giữ tồn kho có hạn | 67, 68 |
+| `system-design-two-phase-commit` | Giao thức và log, sự cố ở từng thời điểm, vì sao chặn, tối ưu, 3PC và mạng chia cắt, coordinator nhân bản, prepared transaction PostgreSQL, XA/JTA | advanced | `system-design-distributed-transactions` | 2PC quyết toán kèm log bền; prepared transaction sống qua khởi động lại | 69, 70 |
+| `system-design-saga-deep-dive` | Saga như máy trạng thái có nhật ký, deadline và trạng thái không rõ, hợp đồng participant, bù trừ không được thất bại, saga đồng thời, đổi phiên bản, Temporal, case study | expert | `system-design-saga-outbox`, `system-design-distributed-transactions` | Bước thu tiền hết hạn; lệnh trả hàng tới trước lệnh giữ hàng | 71, 72 |
+| `system-design-transactional-outbox` | Đường đi sự kiện, lỗi con trỏ id (đã tái hiện), chọn theo trạng thái với `SKIP LOCKED`, thứ tự theo aggregate, producer Kafka, Debezium Outbox Event Router, inbox, partition bảng | advanced | `system-design-saga-outbox` | Đường đi qua outbox, relay, inbox; con trỏ id bỏ sót sự kiện | 73, 74 |
+| `system-design-event-driven-microservices` | Notification vs event-carried state, schema registry và chế độ tương thích, topic và khoá, topic compacted, read model có phiên bản, phát lại, giới hạn choreography, tracing | advanced | `system-design-message-queues`, `system-design-transactional-outbox` | Read model chịu trùng và đảo thứ tự; thay đổi schema bị chặn và thay đổi mở rộng | 75, 76 |
+| `system-design-dead-letter-queue` | Phân loại lỗi, DLQ trên Kafka/RabbitMQ/SQS, nội dung dead letter và fingerprint, đỗ theo khoá giữ thứ tự, redrive an toàn, vòng đời và cảnh báo | intermediate | `system-design-message-queues`, `system-design-retry-pattern` | Đỗ theo khoá; redrive ồ ạt và redrive có kiểm soát | 77, 78 |
+| `system-design-resilience-payments-booking` | Bất biến nghiệp vụ, ngân sách thời gian và deadline, kết quả không rõ, giữ ghế `PAYMENT_PENDING` với fencing token, chuyển PSP theo bằng chứng, giảm tải theo ưu tiên, bộ kiểm tra bất biến, case study đêm mở bán | expert | `system-design-payment-ledger`, `system-design-flash-sale` | Giữ ghế khi thanh toán tới muộn; PSP-A suy giảm, payment mới sang PSP-B | 79, 80 |
+
+**Kiểm chứng:** cấu hình mặc định Resilience4j 2.2.0 (circuit breaker, bulkhead, thread pool bulkhead, retry) đọc từ thư viện thật; số liệu Bloom filter chạy bằng Guava; các câu SQL (con trỏ id bỏ sót sự kiện, `SKIP LOCKED`, upsert theo phiên bản, prepared transaction, bảng dead letter và đỗ theo khoá, máy trạng thái giữ ghế, unique index một phần cho lần thử thanh toán) chạy trên PostgreSQL 16; script Lua ghi có phiên bản chạy trên Redis 7.4. Hành vi DLX của RabbitMQ chỉ dựa trên tài liệu chính thức vì container RabbitMQ không khởi động được trên máy này.
+
+**Đề xuất "Distributed Transactions: 2PC vs Saga" và "2PC & 3PC"** được tách thành hai bài: bài so sánh (intermediate) và bài 2PC/3PC chuyên sâu (advanced).
+
+### 29.4 Thứ tự các chủ đề tiếp theo
+
+Kafka → Redis → Database → AI & Agents → Security → các chủ đề còn lại. Danh sách bài đề xuất cho Security được đối chiếu với bài có sẵn khi tới lượt chủ đề đó.

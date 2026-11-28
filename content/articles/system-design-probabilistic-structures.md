@@ -10,7 +10,7 @@ readTimeMin: 20
 tags: [bloom-filter, hyperloglog, count-min-sketch, top-k, cardinality, probabilistic, redis]
 updatedAt: 2026-11-22
 relatedQuestions: [q-system-design-38]
-relatedArticles: [system-design-id-generation, redis-caching-patterns, redis-data-structures, system-design-news-feed]
+relatedArticles: [system-design-id-generation, redis-caching-patterns, redis-data-structures, system-design-news-feed, system-design-bloom-filter]
 ---
 
 Đếm chính xác số người xem khác nhau của hai triệu trang sản phẩm mỗi ngày nghe như một câu `COUNT(DISTINCT)`, cho tới khi bạn tính ra cần hàng chục GB bộ nhớ chỉ để nhớ "ai đã xem trang nào". Rất nhiều câu hỏi trong hệ thống lớn không cần đáp án chính xác tới từng đơn vị: "khoảng 1,2 triệu người" là đủ, "chắc chắn chưa xem" là đủ. Bài này giới thiệu ba cấu trúc dữ liệu đổi một sai số nhỏ, có kiểm soát, lấy bộ nhớ nhỏ hơn hàng nghìn lần, và cách dùng chúng khi dữ liệu đến từ hàng chục instance.
