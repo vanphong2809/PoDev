@@ -10,7 +10,7 @@ readTimeMin: 23
 tags: [jpa, hibernate, spring-data-jpa, persistence-context, dirty-checking, entity-state]
 updatedAt: 2026-11-27
 relatedQuestions: [q-spring-10, q-spring-11]
-relatedArticles: [spring-transactional, spring-data-jpa-performance, spring-boot-testing, spring-data-jpa-relationships, spring-data-jpa-queries]
+relatedArticles: [spring-transactional, spring-data-jpa-performance, spring-boot-testing, spring-data-jpa-relationships, spring-data-jpa-queries, spring-jdbc-client, spring-flyway-migrations]
 ---
 
 Spring Data JPA cho phép đọc ghi database mà gần như không viết SQL. Chỉ cần khai báo một interface repository là có sẵn `save`, `findById`, phân trang.

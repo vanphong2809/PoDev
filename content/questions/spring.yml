@@ -2082,3 +2082,466 @@ questions:
     pitfalls:
       - "Kế hoạch 'nâng tất cả trong một sprint'."
       - "Không có kế hoạch quay lui."
+
+  - id: q-spring-51
+    title: "`@Valid` khác `@Validated` thế nào? Validation trong Spring chạy ở những chỗ nào?"
+    subtopic: "Spring MVC"
+    level: basic
+    frequent: true
+    tags: [bean-validation, valid, validated]
+    estimatedSeconds: 120
+    article: art-spring-validation
+    short: |
+      `@Valid` (Jakarta) kích hoạt kiểm tra và đánh dấu cascade vào object lồng nhau, không nhận group. `@Validated` (Spring) nhận group, và khi đặt ở class thì bật method validation qua proxy AOP. Spring gọi validation ở bốn chỗ: `@RequestBody` có `@Valid`/`@Validated`, ràng buộc trực tiếp trên tham số controller (Spring 6.1+), method của bean có `@Validated` ở class, và `@ConfigurationProperties` có `@Validated`.
+    detail: |
+      **Cần starter:** `spring-boot-starter-validation` kéo Hibernate Validator; thiếu nó, annotation biên dịch nhưng không ai kiểm tra.
+
+      **Mỗi điểm gọi một exception:**
+      - Body: `MethodArgumentNotValidException`, mặc định 400.
+      - Tham số đơn (`@RequestParam @Min(1) int page`): từ Spring 6.1 là `HandlerMethodValidationException`, 400. Trước 6.1 phải có `@Validated` ở class controller và lỗi là `ConstraintViolationException`.
+      - Tầng service: `ConstraintViolationException`, mặc định thành **500** nếu không có handler.
+      - Cấu hình: ứng dụng không khởi động.
+
+      **Cascade:** `List<@Valid Line>` mới kiểm tra từng phần tử; thiếu `@Valid` thì chỉ kiểm tra chính list.
+
+      **Ba annotation "không rỗng":** `@NotNull` (chỉ chặn `null`), `@NotEmpty` (chặn `null` và rỗng), `@NotBlank` (chặn cả chuỗi chỉ có khoảng trắng). Hầu hết constraint khác coi `null` là hợp lệ.
+
+      **Trả lỗi:** viết `@RestControllerAdvice` cho cả ba exception, trả 400 với danh sách `{field, code, message}` để app hiển thị lỗi theo từng ô.
+    code:
+      language: java
+      text: |
+        @PostMapping
+        ResponseEntity<ProductDto> create(@RequestBody @Validated(OnCreate.class) ProductRequest req) { ... }
+
+        @GetMapping
+        PageDto<ProductDto> list(@RequestParam @Min(1) int page) { ... }   // Spring 6.1+: tự kiểm tra
+    followups:
+      - "Validate ở tầng service khi gọi qua `this` có chạy không?"
+      - "Ràng buộc liên quan hai trường (giá min ≤ giá max) đặt ở đâu?"
+    pitfalls:
+      - "Nói hai annotation giống nhau, chỉ khác package."
+      - "Quên xử lý `ConstraintViolationException` khiến dữ liệu sai trả 500."
+
+  - id: q-spring-52
+    title: "Ràng buộc validation 'không chạy': group, cascade, proxy và định dạng lỗi trả về. Bạn chẩn đoán thế nào?"
+    subtopic: "Spring MVC"
+    level: intermediate
+    frequent: false
+    tags: [bean-validation, groups, method-validation, problem-detail]
+    estimatedSeconds: 180
+    article: art-spring-validation
+    short: |
+      Kiểm tra ba câu hỏi: có người kiểm tra không (starter Hibernate Validator), có ai kích hoạt không (`@Valid`/`@Validated` trên tham số, `@Valid` cho object lồng nhau, `@Validated` ở class service và lời gọi đi qua proxy), và group có khớp không. Bẫy hay gặp nhất: `@Validated(OnCreate.class)` chỉ chạy ràng buộc thuộc `OnCreate`, bỏ qua mọi ràng buộc `Default`; sửa bằng `interface OnCreate extends Default {}`.
+    detail: |
+      **Group:** constraint không ghi group thuộc `Default`. Yêu cầu group `OnCreate` thì validator chỉ chạy constraint có `OnCreate`; kể cả cascade vào phần tử list cũng chỉ chạy `OnCreate`. Cách sửa: group kế thừa `Default`, hoặc `@Validated({OnCreate.class, Default.class})`; nếu tạo và sửa khác nhau nhiều, tách hai DTO.
+
+      **Proxy:** method validation ở service do `MethodValidationPostProcessor` bọc bean bằng proxy AOP; gọi qua `this`, method `private`/`final`, object tự `new` đều không được kiểm tra, giống `@Transactional`.
+
+      **Ràng buộc nhiều trường:** constraint cấp class; dùng `disableDefaultConstraintViolation()` + `addPropertyNode("maxPriceVnd")` để gắn lỗi vào đúng trường thay vì lỗi toàn cục.
+
+      **Định dạng lỗi:** với `spring.mvc.problemdetails.enabled=true`, handler của Spring Boot (kế thừa `ResponseEntityExceptionHandler`) xử lý `MethodArgumentNotValidException` trước advice của bạn và chỉ trả "Invalid request content." không có danh sách trường. Tắt thuộc tính và tự viết advice, hoặc kế thừa `ResponseEntityExceptionHandler` và override `handleMethodArgumentNotValid`.
+
+      **Thông báo:** khoá `{product.price.range}` được tra trong `messages.properties` qua `MessageSource`; trả thêm mã lỗi ổn định (tên constraint) để client tự dịch.
+
+      **Phòng ngừa:** mỗi ràng buộc quan trọng có một test gửi dữ liệu sai qua đúng endpoint.
+    code:
+      language: java
+      text: |
+        public interface OnCreate extends Default {}          // chạy cả ràng buộc Default
+
+        @PriceRange                                           // ràng buộc cấp class
+        public record ProductRequest(@Null(groups = OnCreate.class) Long id,
+                                     @NotBlank String name,
+                                     List<@Valid VariantLine> variants) {}
+    followups:
+      - "Ràng buộc 'SKU chưa tồn tại' có nên viết bằng `ConstraintValidator` truy vấn database không?"
+      - "Kafka consumer gọi service có `@Validated`, dữ liệu sai thì xử lý thế nào?"
+    pitfalls:
+      - "Thêm group mà không biết ràng buộc `Default` bị bỏ qua."
+      - "Chỉ trả 'Bad Request' không có danh sách trường sai."
+
+  - id: q-spring-53
+    title: "`JdbcTemplate` và `JdbcClient` giúp gì so với JDBC thuần? Khi nào dùng SQL thuần thay vì JPA?"
+    subtopic: "JDBC"
+    level: basic
+    frequent: false
+    tags: [jdbc, jdbctemplate, jdbcclient, dataaccessexception]
+    estimatedSeconds: 120
+    article: art-spring-jdbc-client
+    short: |
+      Spring lo phần lặp lại và dễ sai của JDBC: mượn connection (dùng lại connection của transaction hiện tại), tạo `PreparedStatement`, gán tham số, duyệt `ResultSet`, đóng tài nguyên và trả connection kể cả khi lỗi, rồi dịch `SQLException` sang cây `DataAccessException` unchecked. `JdbcClient` (Spring 6.1) là API fluent trên `JdbcTemplate`. Dùng SQL thuần cho báo cáo gộp nhiều bảng, cập nhật có điều kiện, batch; dùng JPA cho mô hình domain có quan hệ.
+    detail: |
+      **Connection:** `DataSourceUtils.getConnection` kiểm tra `ThreadLocal` của transaction; trong `@Transactional` mọi câu dùng chung một connection (cả với JPA qua `JpaTransactionManager`), ngoài transaction mỗi câu mượn connection riêng và tự commit.
+
+      **Kết quả:**
+      - `list()`: rỗng khi không có dòng.
+      - `single()` / `queryForObject`: ném `EmptyResultDataAccessException` khi không có dòng.
+      - `optional()`: `Optional.empty()`.
+      - `stream()`: lười, phải đóng.
+
+      **Ánh xạ:** `.query(Product.class)` dùng `DataClassRowMapper`, khớp cột `price_vnd` với thành phần record `priceVnd`.
+
+      **Lỗi có nghĩa:** `DuplicateKeyException` (vi phạm `UNIQUE`), `DataIntegrityViolationException`, `CannotAcquireLockException`, `BadSqlGrammarException`, không phụ thuộc database.
+
+      **An toàn:** luôn dùng tham số `:name` hoặc `?`; tham số là collection được bung thành `IN (?, ?, ?)`; tên cột động chọn từ danh sách trắng, không ghép chuỗi.
+
+      **Trộn với JPA:** gọi `flush()` trước khi đọc bằng JDBC thứ vừa ghi bằng JPA trong cùng transaction.
+    code:
+      language: java
+      text: |
+        Optional<Product> p = jdbc.sql("select id, sku, name, price_vnd, stock_qty from products where sku = :sku")
+                .param("sku", sku)
+                .query(Product.class)        // record, tự ánh xạ snake_case -> camelCase
+                .optional();
+    followups:
+      - "Đọc 3 triệu dòng bằng `JdbcClient` mà không hết bộ nhớ thế nào?"
+      - "`DuplicateKeyException` nên xử lý ở tầng nào?"
+    pitfalls:
+      - "Gọi `queryForObject` cho tra cứu có thể vắng rồi để lỗi thành 500."
+      - "Ghép giá trị vào chuỗi SQL."
+
+  - id: q-spring-54
+    title: "Trừ tồn kho thế nào để không bán vượt khi nhiều request đồng thời? Batch insert và đọc dữ liệu lớn bằng JDBC ra sao?"
+    subtopic: "JDBC"
+    level: intermediate
+    frequent: true
+    tags: [jdbc, race-condition, conditional-update, batch, fetch-size]
+    estimatedSeconds: 180
+    article: art-spring-jdbc-client
+    short: |
+      Không đọc rồi ghi giá trị tính trong Java; dùng một câu `UPDATE products SET stock_qty = stock_qty - :q WHERE sku = :sku AND stock_qty >= :q` và kiểm tra số dòng cập nhật (1 là thành công, 0 là hết hàng). Database khoá dòng khi cập nhật và đánh giá lại điều kiện trên giá trị mới. Ghi nhiều dùng `batchUpdate` có kích thước lô và tham số driver (`reWriteBatchedInserts`); đọc nhiều dùng `stream()` với `fetchSize` trong transaction.
+    detail: |
+      **Vì sao "đọc rồi ghi" sai:** hai request cùng đọc `stock = 1`, cùng thấy đủ hàng, cùng ghi `0`: bán 2 sản phẩm. Khoảng hở giữa `SELECT` và `UPDATE` không được khoá.
+
+      **Cập nhật có điều kiện:** ở `READ COMMITTED` của PostgreSQL, câu `UPDATE` thứ hai chờ khoá dòng, sau khi câu đầu commit thì đánh giá lại `WHERE` trên giá trị mới và cập nhật 0 dòng. Đặt các lần trừ của một đơn trong `@Transactional` để thiếu hàng ở dòng sau thì rollback các dòng trước. Thêm `CHECK (stock_qty >= 0)` ở database làm lớp phòng thủ cuối. Không dùng `synchronized`: vô dụng khi chạy nhiều instance.
+
+      **Batch:** `batchUpdate(sql, list, 1_000, setter)` gửi theo lô; PostgreSQL JDBC cần `reWriteBatchedInserts=true` để gộp `INSERT` nhiều dòng, MySQL là `rewriteBatchedStatements=true`. Đừng dựa vào giá trị chính xác của mảng kết quả (có thể là `-2`).
+
+      **Đọc lớn:** `list()` gom hết vào bộ nhớ. `stream()` chỉ thật sự đọc từng đợt trên PostgreSQL khi có `fetchSize` > 0 và connection không auto-commit (nằm trong transaction); stream phải đóng bằng try-with-resources.
+
+      **Test:** Testcontainers với đúng phiên bản database; H2 không giống PostgreSQL ở khoá và cú pháp.
+    code:
+      language: java
+      text: |
+        int updated = jdbc.sql("""
+                update products set stock_qty = stock_qty - :q
+                 where sku = :sku and stock_qty >= :q
+                """).param("q", quantity).param("sku", sku).update();
+        if (updated == 0) throw new OutOfStockException(sku);
+    followups:
+      - "Một SKU flash sale bị hàng nghìn request cùng khoá dòng thì giải quyết thế nào?"
+      - "`SELECT ... FOR UPDATE` khác cập nhật có điều kiện ở điểm nào?"
+    pitfalls:
+      - "Thêm `synchronized` vào method trừ kho."
+      - "Kiểm tra tồn kho bằng một câu SELECT rồi mới UPDATE."
+
+  - id: q-spring-55
+    title: "`@Cacheable` hoạt động thế nào? Key được sinh ra sao và vì sao có lúc cache không có tác dụng?"
+    subtopic: "Spring Boot"
+    level: basic
+    frequent: true
+    tags: [cache, cacheable, cache-evict, proxy]
+    estimatedSeconds: 120
+    article: art-spring-cache-abstraction
+    short: |
+      `@EnableCaching` đăng ký `CacheInterceptor`; bean có annotation cache được bọc proxy. Proxy sinh key từ tham số, tra cache theo tên; hit thì trả luôn, miss thì gọi method thật và lưu kết quả. Key mặc định chỉ từ tham số, **không** có tên method. Cache không có tác dụng khi thiếu `@EnableCaching`, gọi qua `this`, method `private`/`final`, object không phải bean, hoặc tham số thiếu `equals`/`hashCode`.
+    detail: |
+      **Key mặc định (`SimpleKeyGenerator`):** không tham số là `SimpleKey.EMPTY`, một tham số là chính nó, nhiều tham số là `SimpleKey(...)`. Hai method cùng tên cache và cùng tham số đọc chung một mục: method thứ hai nhận object của method thứ nhất và ném `ClassCastException`. Mỗi loại dữ liệu một tên cache riêng, ghi `key = "#id"` tường minh.
+
+      **Annotation:**
+      - `@Cacheable`: chỉ chạy method khi miss; `unless = "#result == null"` để không lưu `null`.
+      - `@CachePut`: luôn chạy và ghi đè.
+      - `@CacheEvict`: xoá sau khi method thành công (`beforeInvocation` để xoá trước), `allEntries = true` xoá cả cache.
+
+      **`CacheManager` của Spring Boot:** thiếu thư viện cache thì dùng `ConcurrentMapCacheManager`: không giới hạn, không hết hạn. Có Caffeine thì `CaffeineCacheManager`, cấu hình `spring.cache.caffeine.spec=maximumSize=10000,expireAfterWrite=10m`. Ghi rõ `spring.cache.type`.
+
+      **Giá trị:** Caffeine lưu **tham chiếu**, sửa object trả về là sửa bản trong cache; chỉ cache record bất biến, không cache entity JPA.
+
+      **Không cache:** dữ liệu dùng cho quyết định ghi (tồn kho khi đặt hàng, số dư).
+    code:
+      language: java
+      text: |
+        @Cacheable(cacheNames = "products", key = "#id", sync = true)
+        public ProductView getProduct(long id) { ... }     // ProductView là record bất biến
+
+        @CacheEvict(cacheNames = "products", key = "#id")
+        public void updatePrice(long id, long priceVnd) { ... }
+    followups:
+      - "`sync = true` giải quyết vấn đề gì và có giới hạn nào?"
+      - "Vì sao không nên cache entity JPA?"
+    pitfalls:
+      - "Không đặt TTL và giới hạn kích thước, cache phình mãi."
+      - "Nghĩ Spring tự biết khi nào dữ liệu đổi để xoá cache."
+
+  - id: q-spring-56
+    title: "Caffeine hay Redis cho Spring Cache? Chạy 6 instance thì giữ cache nhất quán và chống cache stampede thế nào?"
+    subtopic: "Spring Boot"
+    level: intermediate
+    frequent: false
+    tags: [cache, caffeine, redis, invalidation, cache-stampede]
+    estimatedSeconds: 180
+    article: art-spring-cache-abstraction
+    short: |
+      Caffeine nằm trong JVM: nhanh nhất (vài trăm nano giây), nhưng mỗi instance một bản, lưu tham chiếu, mất khi khởi động lại. Redis dùng chung giữa các instance, lưu bản sao serialize, tốn một lần đi về mạng mỗi lần đọc. Với Caffeine trên 6 instance, `@CacheEvict` chỉ xoá ở instance nhận request ghi; chọn TTL ngắn, phát sự kiện invalidation cho mọi instance, hoặc dùng Redis. `sync = true` chống stampede nhưng chỉ trong một JVM.
+    detail: |
+      **Nhất quán giữa các instance:**
+      - TTL ngắn: độ cũ tối đa bằng TTL, đơn giản nhất.
+      - Sự kiện invalidation (Kafka, Redis pub/sub): mỗi pod nghe và tự evict.
+      - Redis: một cache, `@CacheEvict` có tác dụng cho mọi pod.
+
+      **Evict và transaction:** evict chạy trước commit tạo khoảng hở để request khác lưu lại dữ liệu cũ. Bọc `CacheManager` bằng `TransactionAwareCacheManagerProxy` (put/evict sau commit) hoặc evict trong `@TransactionalEventListener(AFTER_COMMIT)`.
+
+      **Stampede:** mục nóng hết hạn làm hàng trăm request cùng xuống database. `@Cacheable(sync = true)` cho một thread tính, thread khác chờ; không dùng được với `unless`; khoá chỉ trong một JVM. Với tải rất cao: TTL có độ lệch ngẫu nhiên, `refreshAfterWrite` của Caffeine, khoá phân tán với Redis.
+
+      **Redis cache:** cấu hình serializer JSON thay vì Java serialization; đổi tên/package DTO thì dữ liệu cũ không đọc được, đổi `key-prefix` khi deploy thay đổi đó. Khai báo `CacheErrorHandler` để Redis lỗi thì coi như miss thay vì làm hỏng request.
+
+      **Đo:** metric `cache.gets{result=hit|miss}`, `cache.evictions`, `cache.size` (Caffeine cần `recordStats`).
+    code:
+      language: yaml
+      text: |
+        spring:
+          cache:
+            type: redis
+            redis:
+              time-to-live: 10m
+              key-prefix: "shopnow:cache:"
+              cache-null-values: false
+    followups:
+      - "Hai tầng Caffeine trước Redis có lợi gì và khó ở đâu?"
+      - "Hit ratio thấp mà `cache.size` nhỏ thì nghi ngờ điều gì?"
+    pitfalls:
+      - "Chọn Redis vì 'nhanh hơn' cache trong JVM."
+      - "Không nhắc tới vấn đề nhiều instance khi dùng cache cục bộ."
+
+  - id: q-spring-57
+    title: "`@EventListener` và `@TransactionalEventListener` khác nhau thế nào? Listener chạy trên thread nào và lỗi của nó đi đâu?"
+    subtopic: "Core"
+    level: basic
+    frequent: true
+    tags: [application-event, event-listener, transactional-event-listener]
+    estimatedSeconds: 120
+    article: art-spring-application-events
+    short: |
+      `@EventListener` mặc định đồng bộ: chạy ngay trong `publishEvent`, trên thread và trong transaction của bên phát; exception ném về bên phát và có thể gây rollback. `@TransactionalEventListener` đăng ký listener vào transaction đang chạy và chỉ gọi ở pha đã chọn (mặc định `AFTER_COMMIT`); rollback thì không chạy, không có transaction thì sự kiện bị bỏ qua trừ khi `fallbackExecution = true`. Exception sau commit chỉ được log.
+    detail: |
+      **Cơ chế:** `EventListenerMethodProcessor` đăng ký method có `@EventListener` vào `ApplicationEventMulticaster` theo kiểu tham số. Object bất kỳ được bọc thành `PayloadApplicationEvent`. `@Order` quyết định thứ tự; `condition` (SpEL) lọc sự kiện; giá trị trả về khác `null` được phát tiếp.
+
+      **Đồng bộ:** bên phát chờ mọi listener; listener chậm làm chậm request; listener lỗi làm rollback và các listener xếp sau không chạy.
+
+      **Pha transaction:** `BEFORE_COMMIT` (lỗi còn rollback được), `AFTER_COMMIT`, `AFTER_ROLLBACK`, `AFTER_COMPLETION`. Listener sau commit chạy trên cùng thread, trước khi method `@Transactional` trả về.
+
+      **Sự kiện có sẵn:** `ApplicationReadyEvent` (làm nóng cache khi sẵn sàng), `ContextClosedEvent`, `AvailabilityChangeEvent`.
+
+      **Thiết kế sự kiện:** record bất biến, tên thì quá khứ (`OrderPlaced`), chứa id và giá trị cần thiết, không chứa entity JPA.
+    code:
+      language: java
+      text: |
+        @Transactional
+        public long placeOrder(PlaceOrderCommand cmd) {
+            Order o = orders.save(Order.create(cmd));
+            events.publishEvent(new OrderPlaced(o.getId(), cmd.customerId(), o.getTotalVnd()));
+            return o.getId();
+        }
+
+        @TransactionalEventListener                      // AFTER_COMMIT
+        public void on(OrderPlaced e) { ... }
+    followups:
+      - "Phát sự kiện ngoài transaction thì `@TransactionalEventListener` có chạy không?"
+      - "Khi nào nên dùng listener đồng bộ thay vì sau commit?"
+    pitfalls:
+      - "Nói `@EventListener` chạy bất đồng bộ."
+      - "Gửi email trong listener đồng bộ trước khi commit."
+
+  - id: q-spring-58
+    title: "Gửi email và cộng điểm sau khi đặt hàng bằng sự kiện: chọn listener thế nào, ghi DB trong listener ra sao, và khi nào sự kiện Spring không đủ?"
+    subtopic: "Core"
+    level: intermediate
+    frequent: false
+    tags: [transactional-event-listener, async, requires-new, outbox]
+    estimatedSeconds: 180
+    article: art-spring-application-events
+    short: |
+      Email: `@Async` + `@TransactionalEventListener` để chỉ gửi khi đơn đã commit và không làm chậm request, với executor riêng có giới hạn và tự bắt lỗi. Cộng điểm có ghi DB: `@TransactionalEventListener` + `@Transactional(REQUIRES_NEW)`, từ Spring 6.1 thiếu `REQUIRES_NEW` là lỗi khởi động. Sự kiện Spring nằm trong bộ nhớ, mất khi pod chết sau commit; việc bắt buộc phải xảy ra dùng transactional outbox.
+    detail: |
+      **`@Async`:** chạy trên thread của executor; không có transaction của bên phát; mất MDC, `SecurityContext` (cần `TaskDecorator`); exception tới `AsyncUncaughtExceptionHandler`. Executor mặc định của Spring Boot có hàng đợi không giới hạn: khai báo executor riêng (`queueCapacity`, `CallerRunsPolicy`, `waitForTasksToCompleteOnShutdown`).
+
+      **Ghi DB sau commit:** ở `AFTER_COMMIT`, tài nguyên của transaction cũ còn gắn với thread; `@Transactional` mặc định tham gia vào transaction đã kết thúc và các ghi có thể không bao giờ được commit. Spring 6.1+ chặn: "@TransactionalEventListener method must not be annotated with @Transactional unless when declared as REQUIRES_NEW or NOT_SUPPORTED".
+
+      **Lỗi sau commit:** chỉ được log, bên phát trả về bình thường; lưu lỗi vào bảng để job thử lại.
+
+      **Độ bền:** khoảng hở giữa commit và lúc listener chạy (hoặc khi việc còn trong hàng đợi executor) mất sạch khi tiến trình dừng. Việc bắt buộc (đồng bộ kho, hoá đơn): ghi dòng outbox trong cùng transaction, tiến trình khác gửi đi; hoặc Spring Modulith event publication registry.
+
+      **Test:** không đặt `@Transactional` trên class test khi kiểm tra listener `AFTER_COMMIT` (test rollback thì listener không chạy); dùng `@RecordApplicationEvents` và chờ có hạn cho listener `@Async`.
+    code:
+      language: java
+      text: |
+        @Async("eventExecutor")
+        @TransactionalEventListener
+        public void sendEmail(OrderPlaced e) { ... }
+
+        @TransactionalEventListener
+        @Transactional(propagation = Propagation.REQUIRES_NEW)
+        public void addPoints(OrderPlaced e) { ... }
+    followups:
+      - "Vì sao listener `@Async @EventListener` (không transactional) có thể không thấy đơn vừa tạo?"
+      - "Outbox khác sự kiện Spring ở điểm nào về độ bền và độ trễ?"
+    pitfalls:
+      - "Coi sự kiện Spring là bền vững."
+      - "Đặt sự kiện chứa entity JPA rồi đọc lazy field trong listener `@Async`."
+
+  - id: q-spring-59
+    title: "Flyway hoạt động thế nào trong Spring Boot? Vì sao sửa migration đã chạy làm ứng dụng không khởi động?"
+    subtopic: "Spring Boot"
+    level: basic
+    frequent: true
+    tags: [flyway, migration, checksum, ddl-auto]
+    estimatedSeconds: 120
+    article: art-spring-flyway-migrations
+    short: |
+      Migration là các script có phiên bản (`V3__add_stock.sql`) trong `db/migration`. Flyway ghi migration đã chạy vào bảng `flyway_schema_history` (phiên bản, checksum, thành công hay không) và mỗi lần chỉ chạy phiên bản mới, theo thứ tự. Trước khi chạy, Flyway validate checksum: sửa file đã chạy làm checksum lệch, Flyway dừng, và Spring Boot không khởi động vì Flyway chạy trước JPA.
+    detail: |
+      **Các bước migrate:** quét file, đọc lịch sử, validate (checksum, migration lỗi, migration bị mất), xác định phiên bản chờ, chạy từng cái (thường mỗi cái một transaction), ghi lịch sử. Repeatable migration (`R__`) chạy lại khi nội dung đổi.
+
+      **Vì sao chặn:** cho sửa thì database mới (CI, dev) và database cũ (production) sẽ có schema khác nhau mà không ai biết. Muốn đổi, viết migration mới.
+
+      **Tên file:** hai dấu gạch dưới; `V3_add.sql` bị bỏ qua lặng lẽ. Bật `spring.flyway.validate-migration-naming=true`.
+
+      **Spring Boot:** bean Flyway chạy trước `EntityManagerFactory`, `JdbcTemplate`; dùng `ddl-auto=validate` (không `update`) để Hibernate bắt lệch giữa entity và migration. Flyway 10 (Boot 3.2+) cần module `flyway-database-postgresql`, thiếu thì "Unsupported Database".
+
+      **Nhiều pod:** Flyway khoá database (advisory lock trên PostgreSQL), chỉ một pod chạy, pod khác chờ rồi thấy không còn gì.
+
+      **An toàn:** `clean-disabled=true` (mặc định), không bật `clean-on-validation-error`.
+    code:
+      language: yaml
+      text: |
+        spring:
+          jpa:
+            hibernate:
+              ddl-auto: validate
+          flyway:
+            validate-on-migrate: true
+            validate-migration-naming: true
+            clean-disabled: true
+    followups:
+      - "Đưa Flyway vào database production đã có sẵn schema thế nào?"
+      - "`flyway repair` dùng khi nào và có rủi ro gì?"
+    pitfalls:
+      - "Nói 'lỗi checksum thì chạy repair là xong'."
+      - "Dùng `ddl-auto=update` cùng với Flyway."
+
+  - id: q-spring-60
+    title: "Thay đổi schema mà không gây downtime khi rolling deploy: đổi tên cột, thêm cột bắt buộc, thêm index, và xử lý migration lỗi giữa chừng?"
+    subtopic: "Spring Boot"
+    level: intermediate
+    frequent: false
+    tags: [flyway, zero-downtime, expand-contract, postgresql]
+    estimatedSeconds: 180
+    article: art-spring-flyway-migrations
+    short: |
+      Trong rolling deploy, code cũ và mới cùng chạy trên một schema, nên mỗi migration phải tương thích với code phiên bản trước. Đổi tên/xoá cột dùng expand/contract: thêm cột mới và chép dữ liệu, code ghi cả hai, rồi mới xoá cột cũ ở lần deploy sau. Thêm cột `NOT NULL` kèm `DEFAULT` hằng số (PostgreSQL 11+ chạy tức thì). Index trên bảng lớn dùng `CREATE INDEX CONCURRENTLY` ngoài transaction.
+    detail: |
+      **Expand/contract:** deploy 1 thêm `price_vnd`, chép từ `price`, code mới ghi cả hai đọc cột mới; deploy 2 chỉ dùng cột mới; deploy 3 xoá `price`, chỉ khi mọi job, báo cáo, service khác đã thôi đọc.
+
+      **Index:** `CREATE INDEX CONCURRENTLY` không chặn ghi nhưng không chạy trong transaction: file `V8__idx.sql.conf` với `executeInTransaction=false`. Lỗi giữa chừng có thể để lại index `INVALID` cần `DROP` rồi tạo lại.
+
+      **Migration lỗi:** PostgreSQL có DDL trong transaction nên rollback cả migration, lịch sử không đổi. MySQL (và H2) tự commit từng DDL: phần trước câu lỗi đã có hiệu lực, lịch sử ghi `success = false`, lần sau Flyway báo "Detected failed migration"; phải gỡ phần dở, `flyway repair`, rồi deploy lại. Trên MySQL, mỗi migration một câu DDL.
+
+      **Migration dài:** pod chạy migration giữ khoá, pod khác chờ; vượt thời gian probe thì Kubernetes giết pod giữa chừng. Đo trên dữ liệu cỡ production; migration dài chạy bằng job riêng trước deploy, chia lô.
+
+      **Chuyển dữ liệu bằng Java:** `BaseJavaMigration` dùng connection của Flyway, không tiêm bean Spring, phân trang theo khoá.
+    code:
+      language: sql
+      text: |
+        -- V5 (deploy 1): expand
+        ALTER TABLE products ADD COLUMN price_vnd bigint;
+        UPDATE products SET price_vnd = price WHERE price_vnd IS NULL;
+        -- V7 (deploy 3): contract
+        ALTER TABLE products ALTER COLUMN price_vnd SET NOT NULL;
+        ALTER TABLE products DROP COLUMN price;
+    followups:
+      - "Thêm `CHECK` constraint trên bảng 500 triệu dòng mà không khoá lâu thế nào?"
+      - "Vì sao migration nên chạy bằng job riêng thay vì lúc ứng dụng khởi động trong hệ thống lớn?"
+    pitfalls:
+      - "Chạy `RENAME COLUMN` lúc ít người dùng và coi là không downtime."
+      - "Thêm cột `NOT NULL` không có default trên bảng có dữ liệu."
+
+  - id: q-spring-61
+    title: "Upload file trong Spring Boot hoạt động thế nào? Nhận file lớn mà không hết bộ nhớ ra sao?"
+    subtopic: "Spring MVC"
+    level: basic
+    frequent: false
+    tags: [multipart, file-upload, max-file-size]
+    estimatedSeconds: 120
+    article: art-spring-file-upload-download
+    short: |
+      Request `multipart/form-data` được Tomcat phân tích; dữ liệu file ghi ra file tạm (ngưỡng `file-size-threshold` mặc định 0 nên luôn ra đĩa). Spring bọc mỗi part thành `MultipartFile`, là tay cầm trỏ tới file tạm, và xoá file tạm khi request kết thúc. Giới hạn `max-file-size` mặc định 1 MB, `max-request-size` 10 MB; vượt thì 413. Đọc bằng `getInputStream()` hoặc `transferTo()`, không `getBytes()`.
+    detail: |
+      **Thứ tự:** Spring Boot phân tích multipart ngay khi request vào `DispatcherServlet` (`resolve-lazily=false`), trước khi biết controller, nên dữ liệu đã nằm trên đĩa khi controller chạy.
+
+      **Giới hạn:** vượt thì `MaxUploadSizeExceededException`, `DefaultHandlerExceptionResolver` của Spring 6 trả 413, controller không chạy. Giới hạn là toàn ứng dụng: đặt bằng mức lớn nhất cần, mỗi API tự kiểm tra `getSize()` chặt hơn.
+
+      **`max-swallow-size` của Tomcat** (mặc định 2 MB): phần thân thừa lớn hơn mức này thì Tomcat đóng kết nối, client có thể thấy lỗi mạng thay vì 413. Kiểm tra kích thước ở client trước khi gửi.
+
+      **Bộ nhớ:** `getBytes()` nạp cả file vào heap; vài upload 150 MB đồng thời là `OutOfMemoryError`. `transferTo(path)` có thể chỉ là đổi tên file tạm.
+
+      **File rất lớn:** cho client tải thẳng lên object storage bằng presigned URL, backend chỉ cấp URL và kiểm tra sau.
+
+      **Test:** MockMvc với `MockMultipartFile` bỏ qua bước phân tích của Tomcat nên không kiểm tra được giới hạn; dùng `@SpringBootTest(webEnvironment = RANDOM_PORT)`.
+    code:
+      language: yaml
+      text: |
+        spring:
+          servlet:
+            multipart:
+              max-file-size: 20MB
+              max-request-size: 25MB
+        server:
+          tomcat:
+            max-swallow-size: 25MB
+    followups:
+      - "Vì sao MockMvc không phát hiện file vượt giới hạn?"
+      - "Presigned URL hoạt động thế nào và còn cần kiểm tra gì sau khi client tải lên?"
+    pitfalls:
+      - "Trả lời 'tăng max-file-size lên 1 GB'."
+      - "Dùng `getBytes()` cho file không giới hạn chặt."
+
+  - id: q-spring-62
+    title: "Kiểm tra file upload an toàn và trả file download đúng cách: tên tiếng Việt, Range, stream dữ liệu lớn?"
+    subtopic: "Spring MVC"
+    level: intermediate
+    frequent: false
+    tags: [file-upload, content-disposition, range-request, streaming, security]
+    estimatedSeconds: 180
+    article: art-spring-file-upload-download
+    short: |
+      Tên file và `Content-Type` do client tự ghi, không tin được: nhận diện bằng magic bytes (tốt hơn là giải mã và mã hoá lại ảnh), server sinh tên lưu, phục vụ file người dùng từ domain riêng với `X-Content-Type-Options: nosniff`. Download dựng `Content-Disposition` bằng `ContentDisposition.attachment().filename(name, UTF_8)` để tên tiếng Việt đúng; `FileSystemResource` có sẵn Range (206); dữ liệu lớn sinh lúc chạy dùng `StreamingResponseBody`.
+    detail: |
+      **Kiểm tra upload:**
+      - Magic bytes: JPEG `FF D8 FF`, PNG `89 50 4E 47`, WebP `RIFF....WEBP`.
+      - Kiểm tra kích thước điểm ảnh trước khi giải mã để tránh decompression bomb; mã hoá lại để loại EXIF (có thể chứa GPS).
+      - Tên do server sinh (UUID), không dùng `getOriginalFilename()` làm đường dẫn (path traversal).
+      - File HTML/SVG phục vụ từ domain chính có thể chạy script với cookie của người dùng.
+
+      **`Content-Disposition`:** builder sinh `filename*=UTF-8''...` (RFC 5987) và `filename` dự phòng; ghép tay cho kết quả khác nhau giữa trình duyệt và có thể bị header injection.
+
+      **Range:** trả `ResponseEntity<Resource>` với `Resource` đọc lại được thì Spring tự gửi `Accept-Ranges: bytes` và trả 206 với `Content-Range` khi có header `Range`; `InputStreamResource` không hỗ trợ.
+
+      **`StreamingResponseBody`:** chạy ở chế độ async, thread Tomcat được trả về; cần `spring.mvc.async.request-timeout` đủ dài; kiểm tra quyền và tham số trước khi gửi byte đầu tiên vì sau đó không đổi được mã trạng thái.
+
+      **Quyền:** kiểm tra chủ sở hữu ở mỗi lần tải (chống IDOR); với object storage, trả 302 tới presigned GET URL ngắn hạn.
+    code:
+      language: java
+      text: |
+        ContentDisposition cd = ContentDisposition.attachment()
+                .filename("Hóa đơn ShopNow " + orderId + ".pdf", StandardCharsets.UTF_8).build();
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, cd.toString())
+                .header("X-Content-Type-Options", "nosniff")
+                .contentType(MediaType.APPLICATION_PDF)
+                .body(new FileSystemResource(pdf));
+    followups:
+      - "Lỗi xảy ra giữa chừng khi đang stream CSV thì client nhận được gì?"
+      - "Vì sao nên phục vụ ảnh người dùng tải lên từ một domain khác?"
+    pitfalls:
+      - "Kiểm tra đuôi file `.jpg` là đủ."
+      - "Ghép tay `\"attachment; filename=\" + name` với tên tiếng Việt."

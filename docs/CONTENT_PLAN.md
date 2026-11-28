@@ -230,7 +230,7 @@ Spring là phần hỏi nhiều nhất trong phỏng vấn Java backend nhưng S
 | Chủ đề | Bài | ✅ | ♻️ | 🆕 | P1 | Câu hỏi (có sẵn → mục tiêu) | Trắc nghiệm (mục 27) |
 |---|---|---|---|---|---|---|---|
 | java | 23 | 1 | 1 | 21 | 23 | 47 (xong, mục 29) | 50 (xong) |
-| spring *(mới)* | 12 | 0 | 0 | 12 | 12 | 30 (xong) | 50 (xong) |
+| spring *(mới)* | 28 | 0 | 0 | 28 | 28 | 62 (xong, mục 29) | 50 (xong) |
 | design-pattern | 28 | 0 | 1 | 27 | 28 | 61 (xong) | 50 (xong) |
 | solid-clean | 11 | 0 | 1 | 10 | 11 | 30 (xong) | 50 (xong) |
 | system-design | 24 | 0 | 1 | 23 | 24 | 44 (xong) | 50 (xong) |
@@ -242,7 +242,7 @@ Spring là phần hỏi nhiều nhất trong phỏng vấn Java backend nhưng S
 | aws | 15 | 0 | 1 | 14 | 15 | 36 (xong) | 50 (xong) |
 | devops *(mới)* | 15 | 0 | 0 | 15 | 15 | 36 (xong) | 50 (xong) |
 | ai *(mới, mục 28)* | 18 | 0 | 0 | 18 | 18 | 42 | 0 → 50 |
-| **Tổng** | **220** | **2** | **11** | **207** | **220** | **504 / 504** | **600 / 650** |
+| **Tổng** | **236** | **2** | **11** | **223** | **236** | **516 / 516** | **600 / 650** |
 
 > Cột **Trắc nghiệm**: bộ 50 câu trắc nghiệm mỗi chủ đề (chi tiết ở mục 27). "50 (xong)" = đã viết, nhập vào web và kiểm tra; "0 → 50" = chưa làm. Tổng: số câu đã xong / mục tiêu 12 chủ đề × 50.
 
@@ -2000,6 +2000,25 @@ Code mẫu của cả 7 bài đã biên dịch và chạy thử trên JDK 21 (Di
 | Garbage Collection: Lifecycle, Algorithms & STW | `jvm-gc-fundamentals` | Đã có GC root, ba thuật toán, thế hệ, vòng đời object, safepoint/STW |
 | G1 GC Deep Dive | `jvm-gc-g1-vs-zgc` | Đã có region, chu kỳ G1, remembered set, humongous, evacuation failure, tuning, GC log |
 
-### 29.2 Thứ tự các chủ đề tiếp theo
+### 29.2 Spring (viết xong 2026-11-28, chờ duyệt)
 
-Spring → System Design → Kafka → Redis → Database → AI & Agents → Security → các chủ đề còn lại. Danh sách bài đề xuất cho Spring, System Design, Security được đối chiếu với bài có sẵn khi tới lượt chủ đề đó.
+Sáu bài `basic` mới, đưa Spring lên 12 bài `basic`. Mỗi bài có 2 câu hỏi; hạn mức câu hỏi Spring tăng từ 50 lên **62 = 18 / 22 / 14 / 8**. Hành vi trong bài đã chạy thử trên Spring Boot 3.4.9 (Spring Framework 6.2) bằng project nháp dùng thư viện có sẵn trong `~/.m2`.
+
+| slug | Nội dung | level | Nên đọc trước | Sơ đồ động | Câu hỏi |
+|---|---|---|---|---|---|
+| `spring-validation` | `@Valid`/`@Validated`, bốn điểm gọi validation và exception tương ứng, group bỏ qua `Default`, method validation qua proxy, ràng buộc nhiều trường, trả lỗi 400 theo trường | basic | `spring-mvc-rest-basics` | Validation request body trong Spring MVC | 51, 52 |
+| `spring-jdbc-client` | `JdbcTemplate`/`JdbcClient`, mượn connection trong và ngoài transaction, ánh xạ record, dịch `SQLException`, trừ tồn kho bằng `UPDATE` có điều kiện, batch, stream | basic | `spring-ioc-di` | Một lời gọi JdbcClient và việc Spring làm hộ | 53, 54 |
+| `spring-cache-abstraction` | `@Cacheable`/`@CacheEvict` qua proxy, key mặc định, `CacheManager` Spring Boot chọn, tham chiếu và bản sao, `sync`, Caffeine/Redis, nhiều instance | basic | `spring-ioc-di` | @Cacheable và @CacheEvict qua proxy | 55, 56 |
+| `spring-application-events` | `@EventListener` đồng bộ, `@TransactionalEventListener` và các pha, `@Async`, `REQUIRES_NEW` (Spring 6.1), giới hạn độ bền và outbox | basic | `spring-ioc-di` | @TransactionalEventListener chờ commit rồi mới chạy | 57, 58 |
+| `spring-flyway-migrations` | Versioned/repeatable migration, lịch sử và checksum, lỗi giữa chừng (PostgreSQL và MySQL), khoá khi nhiều pod, `ddl-auto=validate`, expand/contract, `CONCURRENTLY`, baseline | basic | `spring-boot-basics` | Hai pod cùng khởi động với migration mới | 59, 60 |
+| `spring-file-upload-download` | Multipart qua Tomcat và `MultipartFile`, giới hạn và 413, magic bytes, `ContentDisposition` tên tiếng Việt, Range 206, `StreamingResponseBody`, presigned URL | basic | `spring-mvc-rest-basics` | Upload ảnh qua Spring MVC; upload trực tiếp lên object storage | 61, 62 |
+
+**Đề xuất bị bỏ qua vì trùng:**
+
+| Đề xuất | Trùng với | Lý do |
+|---|---|---|
+| @Transactional Deep Dive: Proxy, ThreadLocal & Production Traps | `spring-transactional` (advanced), `spring-aop-proxy` | Đã có proxy xử lý lời gọi, transaction lưu trong `ThreadLocal` qua `TransactionSynchronizationManager` và mất khi sang thread khác, propagation, rollback rule, `UnexpectedRollbackException`, self-invocation, transaction dài giữ connection, mục vận hành production |
+
+### 29.3 Thứ tự các chủ đề tiếp theo
+
+System Design → Kafka → Redis → Database → AI & Agents → Security → các chủ đề còn lại. Danh sách bài đề xuất cho System Design và Security được đối chiếu với bài có sẵn khi tới lượt chủ đề đó.

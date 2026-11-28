@@ -10,7 +10,7 @@ readTimeMin: 23
 tags: [spring, bean-scope, singleton, prototype, lifecycle, postconstruct, thread-safety]
 updatedAt: 2026-11-27
 relatedQuestions: [q-spring-04, q-spring-05]
-relatedArticles: [spring-ioc-di, spring-aop-proxy, spring-application-context-internals]
+relatedArticles: [spring-ioc-di, spring-aop-proxy, spring-application-context-internals, spring-cache-abstraction]
 ---
 
 Mỗi bean trong Spring có hai đặc điểm quan trọng. **Scope** quyết định có bao nhiêu instance của bean và mỗi instance sống bao lâu. **Vòng đời** quyết định bean được tạo, khởi tạo, bọc proxy và huỷ theo thứ tự nào.

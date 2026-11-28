@@ -10,7 +10,7 @@ readTimeMin: 22
 tags: [spring-aop, proxy, cglib, dynamic-proxy, aspect, self-invocation]
 updatedAt: 2026-11-27
 relatedQuestions: [q-spring-12, q-spring-13]
-relatedArticles: [spring-bean-scope-lifecycle, spring-transactional, spring-boot-autoconfiguration, spring-application-context-internals]
+relatedArticles: [spring-bean-scope-lifecycle, spring-transactional, spring-boot-autoconfiguration, spring-application-context-internals, spring-validation, spring-cache-abstraction]
 ---
 
 `@Transactional`, `@Async`, `@Cacheable`, `@PreAuthorize`, `@Retryable`: những annotation mạnh nhất của Spring đều hoạt động bằng **một cơ chế duy nhất**, đó là proxy.

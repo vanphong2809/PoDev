@@ -10,7 +10,7 @@ readTimeMin: 25
 tags: [spring, ioc, dependency-injection, bean, applicationcontext, constructor-injection]
 updatedAt: 2026-11-27
 relatedQuestions: [q-spring-01, q-spring-02, q-spring-03]
-relatedArticles: [spring-bean-scope-lifecycle, spring-boot-basics, spring-application-context-internals]
+relatedArticles: [spring-bean-scope-lifecycle, spring-boot-basics, spring-application-context-internals, spring-application-events]
 ---
 
 Mọi ứng dụng Spring đều xây trên một ý tưởng: object **không tự tạo** những thứ nó cần, mà được **đưa vào** từ bên ngoài. Ý tưởng này có tên là Inversion of Control (IoC) và Dependency Injection (DI).

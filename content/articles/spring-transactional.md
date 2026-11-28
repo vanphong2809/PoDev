@@ -10,7 +10,7 @@ readTimeMin: 25
 tags: [spring, transactional, propagation, rollback, isolation, transactional-event-listener, outbox]
 updatedAt: 2026-11-27
 relatedQuestions: [q-spring-19, q-spring-20, q-spring-21]
-relatedArticles: [spring-data-jpa-basics, spring-aop-proxy, spring-data-jpa-performance, spring-boot-production, spring-batch, spring-multi-tenancy]
+relatedArticles: [spring-data-jpa-basics, spring-aop-proxy, spring-data-jpa-performance, spring-boot-production, spring-batch, spring-multi-tenancy, spring-jdbc-client, spring-application-events]
 ---
 
 `@Transactional` là annotation được dùng nhiều nhất, và cũng bị hiểu sai nhiều nhất trong Spring. Nó trông như một công tắc "bật transaction". Nhưng phía sau là cả một cơ chế: proxy, quy tắc lan truyền giữa các method, quy tắc rollback theo loại exception, và một connection database bị giữ suốt thời gian method chạy.

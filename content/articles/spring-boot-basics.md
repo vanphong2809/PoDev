@@ -10,7 +10,7 @@ readTimeMin: 23
 tags: [spring-boot, starter, application-yml, profile, configuration-properties, embedded-server]
 updatedAt: 2026-11-27
 relatedQuestions: [q-spring-06, q-spring-07]
-relatedArticles: [spring-ioc-di, spring-mvc-rest-basics, spring-boot-autoconfiguration, spring-boot-logging]
+relatedArticles: [spring-ioc-di, spring-mvc-rest-basics, spring-boot-autoconfiguration, spring-boot-logging, spring-flyway-migrations, spring-file-upload-download]
 ---
 
 Spring Framework cho bạn IoC, MVC, transaction. Nhưng trước khi có Spring Boot, dựng một project mới có thể mất cả ngày: chọn phiên bản thư viện, viết cấu hình XML, cài server.
