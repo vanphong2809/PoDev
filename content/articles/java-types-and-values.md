@@ -10,7 +10,7 @@ readTimeMin: 28
 tags: [primitive, reference, wrapper, autoboxing, bigdecimal, pass-by-value]
 updatedAt: 2026-11-27
 relatedQuestions: [q-java-11, q-java-27]
-relatedArticles: [java-platform-basics, java-oop-fundamentals]
+relatedArticles: [java-platform-basics, java-oop-fundamentals, java-date-time, java-io-files]
 ---
 
 Chọn sai kiểu dữ liệu gây ra những lỗi rất tốn kém trong code backend: tổng doanh thu biến thành số âm, tiền bị lệch vài đồng do làm tròn, hoặc `NullPointerException` ở một dòng trông như không gọi method nào. Bài này giải thích vì sao các lỗi đó xảy ra. Đây cũng là chủ đề quen thuộc ở phỏng vấn Junior, và là nền cho các bài sau về collection, generics và bộ nhớ JVM.

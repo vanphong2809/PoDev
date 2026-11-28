@@ -10,7 +10,7 @@ readTimeMin: 35
 tags: [collections, arraylist, hashmap, concurrenthashmap, treeify, fail-fast]
 updatedAt: 2026-11-27
 relatedQuestions: [q-java-02, q-java-10, q-java-12]
-relatedArticles: [java-core-essentials, java-memory-model, java-generics]
+relatedArticles: [java-core-essentials, java-memory-model, java-generics, java-comparable-comparator]
 ---
 
 Collection là thứ bạn dùng nhiều nhất trong code Java. Chọn sai hoặc dùng sai có thể làm chương trình chậm hẳn, hoặc làm dữ liệu sai mà không có lỗi nào được báo. Ba ví dụ quen thuộc là truy cập `LinkedList` theo chỉ số, cho nhiều thread dùng chung một `HashMap`, và dùng `ConcurrentHashMap` theo kiểu "kiểm tra trước rồi mới ghi". "HashMap hoạt động thế nào" cũng là câu phỏng vấn Java rất phổ biến, và câu trả lời tốt cần hiểu cơ chế chứ không chỉ thuộc con số.

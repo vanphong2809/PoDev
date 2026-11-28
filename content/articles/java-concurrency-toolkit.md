@@ -10,7 +10,7 @@ readTimeMin: 32
 tags: [concurrency, executor, threadpool, completablefuture, deadlock, reentrantlock]
 updatedAt: 2026-11-27
 relatedQuestions: [q-java-13, q-java-14, q-java-18]
-relatedArticles: [java-modern-features, java-memory-model, java-virtual-threads, java-thread-basics]
+relatedArticles: [java-modern-features, java-memory-model, java-virtual-threads, java-thread-basics, java-lmax-disruptor]
 ---
 
 Hầu hết service backend đều có chỗ chạy song song: gọi ba service cùng lúc để dựng trang checkout, gửi email ở chế độ nền, xử lý dữ liệu theo lô. Bộ công cụ `java.util.concurrent` giúp làm những việc này mà không phải tự tạo `Thread`. Tuy vậy, cấu hình thread pool sai, hoặc chạy `CompletableFuture` trên sai nhóm thread, có thể khiến service bị treo, hết bộ nhớ hoặc deadlock. Ở mức Senior, bạn cần biết mỗi tham số làm gì và hệ thống hành xử thế nào khi quá tải.

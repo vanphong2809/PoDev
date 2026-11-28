@@ -229,7 +229,7 @@ Spring là phần hỏi nhiều nhất trong phỏng vấn Java backend nhưng S
 
 | Chủ đề | Bài | ✅ | ♻️ | 🆕 | P1 | Câu hỏi (có sẵn → mục tiêu) | Trắc nghiệm (mục 27) |
 |---|---|---|---|---|---|---|---|
-| java | 16 | 1 | 1 | 14 | 16 | 33 (xong) | 50 (xong) |
+| java | 23 | 1 | 1 | 21 | 23 | 47 (xong, mục 29) | 50 (xong) |
 | spring *(mới)* | 12 | 0 | 0 | 12 | 12 | 30 (xong) | 50 (xong) |
 | design-pattern | 28 | 0 | 1 | 27 | 28 | 61 (xong) | 50 (xong) |
 | solid-clean | 11 | 0 | 1 | 10 | 11 | 30 (xong) | 50 (xong) |
@@ -242,7 +242,7 @@ Spring là phần hỏi nhiều nhất trong phỏng vấn Java backend nhưng S
 | aws | 15 | 0 | 1 | 14 | 15 | 36 (xong) | 50 (xong) |
 | devops *(mới)* | 15 | 0 | 0 | 15 | 15 | 36 (xong) | 50 (xong) |
 | ai *(mới, mục 28)* | 18 | 0 | 0 | 18 | 18 | 42 | 0 → 50 |
-| **Tổng** | **213** | **2** | **11** | **200** | **213** | **490 / 490** | **600 / 650** |
+| **Tổng** | **220** | **2** | **11** | **207** | **220** | **504 / 504** | **600 / 650** |
 
 > Cột **Trắc nghiệm**: bộ 50 câu trắc nghiệm mỗi chủ đề (chi tiết ở mục 27). "50 (xong)" = đã viết, nhập vào web và kiểm tra; "0 → 50" = chưa làm. Tổng: số câu đã xong / mục tiêu 12 chủ đề × 50.
 
@@ -1970,3 +1970,36 @@ Mọi bài tuân theo `ARTICLE_WRITING_RULES.md`, quy tắc nấc thang, sơ đ�
 1. Duyệt lộ trình này (đã làm trước: taxonomy, lab 01–03, ba bài Nấc 1 và 9 câu hỏi Junior làm mẫu chất lượng).
 2. Nấc 2 (6 bài, lab 04–08) → Nấc 3 (6 bài, lab 09–14) → Nấc 4 (3 bài, capstone).
 3. Câu hỏi viết cùng bài; trắc nghiệm 50 câu sau cùng; validator; build và kiểm tra web.
+
+## 29. Đợt bổ sung bài nền: mỗi chủ đề 12 bài `basic` (bắt đầu 2026-11-28)
+
+**Yêu cầu:** mỗi chủ đề có 12 bài `basic`, theo `docs/ARTICLE_WRITING_RULES.md` và các quy ước ở mục 0 (sơ đồ động, mục 3 và 4 ≥ 1.000 từ với `basic`); không trùng bài trong cùng chủ đề. Làm **từng chủ đề một**, xong chủ đề nào thì gửi duyệt rồi mới sang chủ đề sau. Ưu tiên viết kỹ: Java Core, Spring, System Design, Kafka, Redis, Database, AI & Agents. Kèm theo là danh sách bài bổ sung do bạn đề xuất cho Java, Spring, System Design, Security; bài nào trùng bài có sẵn thì bỏ qua, bài mới tự xếp level theo độ phức tạp.
+
+**Hiện trạng số bài `basic` trước đợt này:** java 6, spring 6, system-design 6, kafka 3, redis 3, database 4, ai 3, design-pattern 9, security 4, solid-clean 3, elasticsearch 3, aws 3, devops 3.
+
+### 29.1 Java (viết xong 2026-11-28, chờ duyệt)
+
+Sáu bài `basic` mới thuộc Nấc 1–2 (mục 15.0), đưa Java lên 12 bài `basic`, cộng một bài `advanced` từ danh sách đề xuất. Mỗi bài có 2 câu hỏi; hạn mức câu hỏi Java tăng từ 33 lên **47 = 17 / 17 / 9 / 4**.
+
+| slug | Nội dung | level | Nên đọc trước | Sơ đồ động | Câu hỏi |
+|---|---|---|---|---|---|
+| `java-enums` | Enum là class có tập object cố định, `values`/`valueOf`/`ordinal`, enum có hành vi, `EnumSet`/`EnumMap`, singleton, lưu DB/JSON | basic | 1.3 | Enum đi từ JSON tới database (có nhánh lỗi) | 34, 35 |
+| `java-comparable-comparator` | Comparable/Comparator, hợp đồng, TimSort, `TreeSet` mất phần tử, factory method, `Collator` tiếng Việt, phân trang có tie-breaker | basic | 1.4 | `TreeSet` nuốt sản phẩm cùng giá | 36, 37 |
+| `java-date-time` | `Instant`/`Local*`/`ZonedDateTime`, múi giờ mặc định, giờ mùa hè, `Duration`/`Period`, format/parse, `timestamptz`, `Clock` để test | basic | 1.2 | Giờ flash sale đi qua hai chiều đổi | 38, 39 |
+| `java-io-files` | Byte/char stream, charset và BOM, buffer, file descriptor, `Path`/`Files`, đọc file lớn, ghi file tạm + `ATOMIC_MOVE` | basic | 1.5 | `readLine()` khi buffer rỗng | 40, 41 |
+| `java-annotations-reflection` | Retention/target, annotation lưu và đọc thế nào, reflection, Spring dùng ra sao, meta-annotation, annotation processor, giới hạn module, `-parameters` | basic | 1.3, 1.1 | Spring dùng annotation và reflection với controller | 42, 43 |
+| `java-nested-classes` | Static nested, inner, local, anonymous, lambda; `this$0` và rò bộ nhớ; effectively final; `this` trong lambda; nestmates | basic | 1.3 | Anonymous listener giữ job trong bộ nhớ | 44, 45 |
+| `java-lmax-disruptor` | Ring buffer, sequence, producer SINGLE/MULTI, consumer theo lô và đồ thị phụ thuộc, wait strategy, false sharing, backpressure, engine giữ hàng single writer, vận hành | advanced | 3.1, 4.1 | Hai producer giành và publish ô (MULTI); một yêu cầu giữ hàng đi qua engine | 46, 47 |
+
+Code mẫu của cả 7 bài đã biên dịch và chạy thử trên JDK 21 (Disruptor 4.0.0 cho bài cuối).
+
+**Bài đề xuất bị bỏ qua vì trùng:**
+
+| Đề xuất | Trùng với | Lý do |
+|---|---|---|
+| Garbage Collection: Lifecycle, Algorithms & STW | `jvm-gc-fundamentals` | Đã có GC root, ba thuật toán, thế hệ, vòng đời object, safepoint/STW |
+| G1 GC Deep Dive | `jvm-gc-g1-vs-zgc` | Đã có region, chu kỳ G1, remembered set, humongous, evacuation failure, tuning, GC log |
+
+### 29.2 Thứ tự các chủ đề tiếp theo
+
+Spring → System Design → Kafka → Redis → Database → AI & Agents → Security → các chủ đề còn lại. Danh sách bài đề xuất cho Spring, System Design, Security được đối chiếu với bài có sẵn khi tới lượt chủ đề đó.

@@ -10,7 +10,7 @@ readTimeMin: 27
 tags: [exception, checked, unchecked, try-with-resources, controlleradvice, transactional]
 updatedAt: 2026-11-27
 relatedQuestions: [q-java-09, q-java-29]
-relatedArticles: [java-core-essentials, java-thread-basics]
+relatedArticles: [java-core-essentials, java-thread-basics, java-io-files]
 ---
 
 Exception là cách Java báo rằng "có chuyện không ổn". Cách bạn xử lý exception quyết định service sẽ trả về lỗi rõ ràng, hay âm thầm làm sai dữ liệu. Những lỗi quen thuộc như nuốt mất exception, mất stack trace gốc, hay transaction không rollback thường xuất phát từ việc chưa hiểu exception đi từ nơi phát sinh tới nơi xử lý như thế nào. Khi phỏng vấn, "checked khác unchecked ra sao" thường là câu cho Junior, còn "thiết kế exception cho một service" hay dành cho Middle và Senior.

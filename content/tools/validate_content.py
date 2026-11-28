@@ -25,7 +25,7 @@ CALLOUTS = {"tip", "pitfall", "interview"}
 # lộ trình nấc thang mở rộng (thêm bài nền) được ghi đè riêng.
 LEVEL_QUOTA = {"basic": 6, "intermediate": 8, "advanced": 7, "expert": 4}
 TOPIC_LEVEL_QUOTA = {
-    "java": {"basic": 10, "intermediate": 12, "advanced": 7, "expert": 4},
+    "java": {"basic": 17, "intermediate": 17, "advanced": 9, "expert": 4},
     "spring": {"basic": 12, "intermediate": 16, "advanced": 14, "expert": 8},
     "design-pattern": {"basic": 13, "intermediate": 27, "advanced": 17, "expert": 4},
     "database": {"basic": 9, "intermediate": 11, "advanced": 9, "expert": 5},
@@ -60,6 +60,7 @@ QUIZ_TOPIC_LEVEL_QUOTA = {
     "kafka": QUIZ_LEVEL_QUOTA_200,
     "redis": QUIZ_LEVEL_QUOTA_200,
     "database": QUIZ_LEVEL_QUOTA_200,
+    "elasticsearch": QUIZ_LEVEL_QUOTA_200,
 }
 QUIZ_TYPES = {"single", "multiple"}
 

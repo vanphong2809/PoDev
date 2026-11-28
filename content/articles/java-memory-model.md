@@ -10,7 +10,7 @@ readTimeMin: 39
 tags: [jmm, happens-before, volatile, synchronized, atomic, cas, safe-publication]
 updatedAt: 2026-11-27
 relatedQuestions: [q-java-03, q-java-04]
-relatedArticles: [java-collections-internals, java-concurrency-toolkit, java-thread-basics]
+relatedArticles: [java-collections-internals, java-concurrency-toolkit, java-thread-basics, java-lmax-disruptor]
 ---
 
 Một trong những loại bug đa luồng khó nhất là code **trông đúng**, chạy đúng trên máy bạn, nhưng thỉnh thoảng sai trên production. Ví dụ: một vòng lặp không bao giờ dừng, một bộ đếm bị thiếu, hoặc một object được dùng khi chưa khởi tạo xong. Để hiểu các lỗi này, bạn cần **Java Memory Model** (JMM): bộ quy tắc cho biết khi nào một thread chắc chắn thấy được dữ liệu do thread khác ghi. Ở mức Senior, bạn cần giải thích được các quy tắc đó bằng ví dụ, không chỉ thuộc từ khoá.

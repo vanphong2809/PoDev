@@ -1485,3 +1485,525 @@ questions:
     pitfalls:
       - "Nói object hết tham chiếu là bị xoá ngay lập tức."
       - "Khuyên gọi `System.gc()` hoặc gán `null` khắp nơi để giải phóng bộ nhớ."
+
+  - id: q-java-34
+    title: "Enum trong Java là gì, khác hằng số `int`/`String` ở đâu? Vì sao không nên lưu `ordinal()` vào database?"
+    subtopic: "Java Core"
+    level: basic
+    frequent: true
+    tags: [enum, ordinal, jpa-enumerated]
+    estimatedSeconds: 120
+    article: art-java-enums
+    short: |
+      Enum là một kiểu có **tập object cố định**, biết trước lúc biên dịch: compiler kiểm tra kiểu, nên không truyền nhầm một `int` bất kỳ vào chỗ cần `OrderStatus`. Enum là class: có field, constructor `private`, method, implement được interface; mỗi constant là một object duy nhất nên so sánh bằng `==` được. `ordinal()` là vị trí khai báo, đổi khi chèn hay sắp lại constant, nên lưu nó ra database làm dữ liệu cũ đổi nghĩa.
+    detail: |
+      **Bên trong:** compiler sinh class `final` kế thừa `java.lang.Enum`, mỗi constant là một field `public static final` được tạo trong khối khởi tạo static (JVM bảo đảm chạy một lần, an toàn đa luồng). `values()` trả bản sao mảng mỗi lần gọi; `valueOf(String)` tra theo `name()` chính xác từng ký tự, sai thì ném `IllegalArgumentException`, `null` thì `NullPointerException`.
+
+      **So với hằng số:**
+      - `int`: không có kiểu, in ra chỉ thấy số, truyền nhầm tham số không báo lỗi.
+      - `String`: gõ sai không báo lỗi, không gắn được hành vi.
+      - Enum: `switch` expression không `default` được compiler kiểm tra đủ trường hợp.
+
+      **Lưu ra ngoài JVM:** JPA mặc định `@Enumerated(EnumType.ORDINAL)` nếu không ghi gì. Chèn `PACKING` vào giữa danh sách là mọi đơn cũ sau vị trí đó đổi trạng thái. Dùng `EnumType.STRING` (đổi tên constant thì phải migration) hoặc `AttributeConverter` với mã ổn định tự đặt. Jackson mặc định dùng `name()`, nên đổi tên constant là đổi API.
+
+      **Khi không dùng enum:** tập giá trị do người vận hành thêm lúc chạy (danh mục sản phẩm) nên là bảng trong database; mã lỗi của đối tác bên ngoài nên giữ `String` hoặc có giá trị `UNKNOWN`.
+    code:
+      language: java
+      text: |
+        @Entity
+        class Order {
+            @Enumerated(EnumType.STRING)          // không ghi gì = ORDINAL
+            @Column(length = 20, nullable = false)
+            private OrderStatus status;
+        }
+    followups:
+      - "Đổi cột enum từ ORDINAL sang STRING trên bảng đang có dữ liệu thì làm thế nào?"
+      - "`valueOf` nhận dữ liệu từ client có những bẫy gì?"
+      - "Vì sao không nên thêm `default` vào `switch` expression trên enum?"
+    pitfalls:
+      - "Nói enum chỉ là danh sách hằng số cho dễ đọc."
+      - "Không biết JPA mặc định lưu enum dưới dạng `ordinal`."
+
+  - id: q-java-35
+    title: "Enum có field và method riêng cho từng constant thế nào? `EnumSet`/`EnumMap` bên trong là gì? Vì sao enum là singleton tốt nhất?"
+    subtopic: "Java Core"
+    level: intermediate
+    frequent: false
+    tags: [enum, enumset, enummap, singleton]
+    estimatedSeconds: 180
+    article: art-java-enums
+    short: |
+      Enum nhận dữ liệu qua constructor (field nên `final` vì constant dùng chung toàn JVM) và có thể khai báo method `abstract` để mỗi constant tự cài đặt; thiếu là lỗi biên dịch. `EnumSet` lưu tập bằng dãy bit theo `ordinal` (một `long` khi có tối đa 64 constant), `EnumMap` lưu value trong mảng theo `ordinal`: nhanh, gọn, duyệt theo thứ tự khai báo. Enum một phần tử là singleton chống được cả reflection lẫn serialization.
+    detail: |
+      **Constant-specific body:** constant có thân riêng thực chất là lớp con ẩn danh của enum, nên `CARD.getClass()` là `PaymentMethod$1`; dùng `getDeclaringClass()` để lấy kiểu enum.
+
+      **Thứ tự khởi tạo:** constructor chạy cho từng constant theo thứ tự khai báo, trước khi khối static chạy xong. Constructor không được đọc field static không phải hằng số (lỗi "illegal reference to static field from initializer"), và không tham chiếu được constant khai báo sau. Dựng bảng tra cứu (ví dụ tập trạng thái kế tiếp) trong khối `static` đặt sau danh sách constant.
+
+      **`EnumSet`/`EnumMap`:** `RegularEnumSet` (≤ 64 constant) dùng một `long`, `JumboEnumSet` dùng `long[]`; `contains` là phép AND. Không cho phần tử/key `null`, không thread-safe. `ordinal` chỉ dùng trong bộ nhớ nên đổi thứ tự khai báo không làm hỏng gì.
+
+      **Singleton:** `Constructor.newInstance` từ chối tạo enum ("Cannot reflectively create enum objects"); serialization ghi enum theo tên và đọc lại bằng `valueOf`, không tạo object mới; khởi tạo static do JVM bảo đảm chạy một lần. Giới hạn: không kế thừa được class khác; trong Spring thì dùng bean singleton của container.
+    code:
+      language: java
+      text: |
+        enum PaymentMethod {
+            COD  { long feeVnd(long total) { return 15_000; } },
+            CARD { long feeVnd(long total) { return Math.max(Math.round(total * 0.011), 2_000); } };
+            abstract long feeVnd(long total);     // thêm constant mà quên cài là lỗi biên dịch
+        }
+        Set<Permission> perms = EnumSet.of(Permission.VIEW_ORDER, Permission.REFUND);
+    followups:
+      - "Vì sao field trong enum nên là `final`? Chuyện gì xảy ra nếu có setter?"
+      - "Khi nào chọn method `abstract` trong enum, khi nào chọn `switch` ở tầng khác?"
+      - "Singleton viết bằng class thường bị phá bởi reflection và serialization thế nào?"
+    pitfalls:
+      - "Truyền constant khai báo sau vào constructor của constant khai báo trước (nhận `null`)."
+      - "Dùng `HashMap<OrderStatus, ...>` thay vì `EnumMap` rồi ngạc nhiên vì thứ tự duyệt ngẫu nhiên."
+
+  - id: q-java-36
+    title: "`Comparable` và `Comparator` khác nhau thế nào? Dựng comparator nhiều tiêu chí ra sao?"
+    subtopic: "Java Core"
+    level: basic
+    frequent: true
+    tags: [comparable, comparator, sorting]
+    estimatedSeconds: 120
+    article: art-java-comparable-comparator
+    short: |
+      `Comparable.compareTo` nằm trong class, định nghĩa **một** thứ tự tự nhiên (`String`, `LocalDate`, `BigDecimal`); `Comparator.compare` là object riêng, một class có thể có nhiều comparator (theo giá, theo tên). Cả hai trả âm/0/dương, chỉ dấu có nghĩa. Từ Java 8 dựng comparator bằng `comparing`, `comparingLong`, `thenComparing`, `reversed`, `nullsLast` thay vì viết `compare` bằng tay.
+    detail: |
+      **Chọn cái nào:** `Comparable` cho value object có thứ tự hiển nhiên và duy nhất (`Money`, `Version`); `Comparator` cho thứ tự theo màn hình, theo nghiệp vụ. `Product` không nên implement `Comparable` vì "nhỏ hơn" không có nghĩa duy nhất.
+
+      **Hợp đồng:** đối xứng về dấu, bắc cầu, và "ngang nhau với mọi người"; khuyến nghị nhất quán với `equals`.
+
+      **Ghép tiêu chí:** `comparingLong(Product::priceVnd).thenComparingLong(Product::id)`. Lưu ý:
+      - `reversed()` đảo **mọi** thứ đứng trước nó.
+      - `comparing(p -> p.price()).reversed()` không biên dịch vì mất suy luận kiểu; dùng method reference.
+      - `comparing` với khoá `long` gây boxing mỗi lần so; dùng `comparingLong`.
+      - Khoá có thể `null`: `comparing(Product::rating, nullsLast(naturalOrder()))`.
+
+      **Không viết `a - b`:** phép trừ `int` tràn số cho dấu sai; dùng `Integer.compare`/`Long.compare`. Với số thực dùng `Double.compare` để xử lý đúng `NaN`.
+
+      **Tie-breaker:** luôn thêm khoá duy nhất (`id`) ở cuối để thứ tự xác định, phân trang ổn định và không mất phần tử trong `TreeSet`.
+    code:
+      language: java
+      text: |
+        Comparator<Product> byPriceDesc = Comparator
+                .comparingLong(Product::priceVnd).reversed()
+                .thenComparingLong(Product::id);          // tie-breaker
+        products.sort(byPriceDesc);
+    followups:
+      - "Vì sao `(a, b) -> a - b` là comparator sai?"
+      - "Sắp tên tiếng Việt thế nào để `Ánh` đứng sau `An` chứ không sau `Zung`?"
+      - "`List.sort` có stable không? Điều đó có ý nghĩa gì?"
+    pitfalls:
+      - "Chỉ nói hai interface nằm ở hai package khác nhau mà không nói về số lượng thứ tự và hợp đồng."
+      - "Đặt `reversed()` sai chỗ làm đảo cả tie-breaker."
+
+  - id: q-java-37
+    title: "Vì sao `TreeSet` có thể làm mất phần tử? Comparator vi phạm hợp đồng gây ra những lỗi gì?"
+    subtopic: "Collections"
+    level: intermediate
+    frequent: false
+    tags: [treeset, treemap, comparator, timsort]
+    estimatedSeconds: 180
+    article: art-java-comparable-comparator
+    short: |
+      `TreeSet` dựa trên `TreeMap` (cây đỏ đen) và chỉ dùng `compare` để tìm vị trí và xác định trùng, **không** gọi `equals`. Comparator trả 0 cho hai object khác nhau (ví dụ chỉ so giá) thì phần tử thứ hai bị bỏ, `TreeMap.put` ghi đè value. Comparator vi phạm hợp đồng còn khiến TimSort ném `Comparison method violates its general contract!` với một số tập dữ liệu.
+    detail: |
+      **Cơ chế thêm vào cây:** phần tử đầu tiên tự so với chính nó (kiểm tra kiểu, nơi ném `ClassCastException` nếu không `Comparable`); các phần tử sau đi trái/phải theo dấu của `compare`; gặp nút có `compare == 0` thì coi là đã tồn tại. `contains`, `remove` cũng chỉ dùng `compare`, nên `contains` có thể trả `true` cho phần tử chưa từng thêm.
+
+      **Ví dụ trong JDK:** `BigDecimal("2.0")` và `BigDecimal("2.00")` có `compareTo == 0` nhưng `equals` là `false` (khác scale): `HashSet` giữ 2, `TreeSet` giữ 1.
+
+      **TimSort:** `List.sort` cho object dùng TimSort (stable, O(n log n), gần O(n) với dữ liệu gần có thứ tự). Nó có kiểm tra nội bộ và ném `IllegalArgumentException` khi phát hiện mâu thuẫn, nhưng không chắc chắn phát hiện. Nguyên nhân hay gặp: phép trừ tràn số, so theo giá trị thay đổi trong lúc sắp, xử lý `null` một chiều, comparator ngẫu nhiên. Đừng dùng cờ `java.util.Arrays.useLegacyMergeSort` để "chữa": nó chỉ tắt kiểm tra.
+
+      **Cách sửa:** comparator nhất quán với `equals`, hoặc thêm tie-breaker duy nhất; test thêm nhiều phần tử ngang nhau theo tiêu chí chính và khẳng định `size()`.
+    code:
+      language: java
+      text: |
+        var byPrice = new TreeSet<Product>(Comparator.comparingLong(Product::priceVnd));
+        byPrice.add(new Product(1, "Áo", 199_000));
+        byPrice.add(new Product(2, "Mũ", 199_000));   // trả false, Mũ bị bỏ
+        // Sửa: .thenComparingLong(Product::id)
+    followups:
+      - "Phân trang `ORDER BY price` bị lặp sản phẩm giữa các trang vì sao?"
+      - "Khi nào dùng `PriorityQueue` thay vì `TreeSet` để lấy top N?"
+    pitfalls:
+      - "Nói `TreeSet` dùng `hashCode` và `equals` như `HashSet`."
+      - "Tắt kiểm tra của TimSort thay vì sửa comparator."
+
+  - id: q-java-38
+    title: "`Instant`, `LocalDateTime` và `ZonedDateTime` khác nhau thế nào? Lưu thời điểm tạo đơn bằng kiểu nào?"
+    subtopic: "Java Core"
+    level: basic
+    frequent: true
+    tags: [java-time, instant, zoneddatetime, timezone]
+    estimatedSeconds: 120
+    article: art-java-date-time
+    short: |
+      `Instant` là một khoảnh khắc trên dòng thời gian UTC, không múi giờ. `LocalDate`/`LocalDateTime` là ngày giờ "trên đồng hồ", không biết ở đâu nên tự nó không xác định được thời điểm. `ZonedDateTime` = `LocalDateTime` + `ZoneId` (có quy tắc giờ mùa hè), là cầu nối giữa hai loại. Thời điểm tạo đơn lưu bằng `Instant`, cột `timestamptz`; chỉ đổi sang giờ Việt Nam khi hiển thị hoặc tính ranh giới ngày.
+    detail: |
+      **Hai trục:** máy móc (thời điểm tuyệt đối) và con người (lịch, đồng hồ). Mọi phép đổi giữa hai trục cần `ZoneId`; method không nhận zone (`LocalDate.now()`) dùng múi giờ mặc định của JVM.
+
+      **Chọn kiểu theo câu hỏi:**
+      - Việc này xảy ra lúc nào? `Instant`.
+      - Ngày nào trên lịch? `LocalDate` (ngày sinh, ngày lễ).
+      - Mấy giờ theo đồng hồ, ở đâu? `LocalDateTime` + `ZoneId` (lịch hẹn).
+      - Trao đổi qua API, JDBC: `OffsetDateTime` (offset cố định như `+07:00`).
+
+      **Offset khác zone:** offset là một con số; zone là bộ luật có lịch sử (Berlin `+01:00` mùa đông, `+02:00` mùa hè).
+
+      **Database và JSON:** PostgreSQL `timestamptz` không lưu múi giờ mà quy về UTC; `timestamp` không múi giờ hợp với `LocalDateTime`. Spring Boot ghi `Instant` ra JSON dạng `"2026-11-28T06:00:00Z"`. Đặt `spring.jpa.properties.hibernate.jdbc.time_zone=UTC` để không phụ thuộc múi giờ JVM.
+
+      **So với `Date` cũ:** `java.util.Date` thực chất là thời điểm nhưng mutable và `toString()` in theo múi giờ máy; `SimpleDateFormat` không thread-safe. `java.time` (Java 8+) bất biến, thread-safe.
+    code:
+      language: java
+      text: |
+        Instant createdAt = Instant.now(clock);                       // lưu
+        ZoneId vn = ZoneId.of("Asia/Ho_Chi_Minh");
+        LocalDate orderDay = createdAt.atZone(vn).toLocalDate();      // thuộc ngày nào ở VN
+        Instant saleStart = LocalDateTime.of(2026, 11, 11, 20, 0).atZone(vn).toInstant(); // 13:00Z
+    followups:
+      - "Container chạy UTC thì `LocalDate.now()` gây lỗi gì cho báo cáo theo ngày?"
+      - "Khi nào lưu `LocalDateTime` + `ZoneId` thay vì `Instant`?"
+      - "`timestamp with time zone` trong PostgreSQL có lưu múi giờ không?"
+    pitfalls:
+      - "Dùng `LocalDateTime` cho thời điểm sự kiện vì nó hiện đại hơn `Date`."
+      - "Lưu theo giờ server và để mỗi service tự hiểu."
+
+  - id: q-java-39
+    title: "Code ngày giờ hay sai ở đâu: múi giờ mặc định, giờ mùa hè, `Duration` và `Period`? Test logic thời gian thế nào?"
+    subtopic: "Java Core"
+    level: intermediate
+    frequent: false
+    tags: [timezone, dst, duration, period, clock]
+    estimatedSeconds: 180
+    article: art-java-date-time
+    short: |
+      Lỗi hay gặp nhất là để múi giờ mặc định của JVM quyết định (container thường là UTC), làm "hôm nay" lệch 7 tiếng so với Việt Nam. Ở zone có giờ mùa hè, có giờ không tồn tại và giờ lặp lại; một ngày có thể dài 23 hoặc 25 giờ. `Duration` đo theo đồng hồ (giây), `Period` theo lịch (tháng, ngày). Test bằng cách inject `java.time.Clock` và dùng `Clock.fixed`/`Clock.offset`.
+    detail: |
+      **Báo cáo theo ngày:** đổi ngày lịch thành khoảng nửa mở `[day.atStartOfDay(zone), day.plusDays(1).atStartOfDay(zone))` rồi truy vấn trên cột `Instant`; không dùng `23:59:59`, không đổi múi giờ từng dòng.
+
+      **Giờ mùa hè (ví dụ New York 2026):** ngày 08/03 giờ 2:00–2:59 không tồn tại, Java đẩy `02:30` thành `03:30-04:00`; ngày 01/11 giờ 1:00–1:59 xuất hiện hai lần, Java chọn offset sớm hơn, `withLaterOffsetAtOverlap()` chọn lần sau.
+
+      **`Duration` và `Period`:** từ `2026-03-07T09:00` New York, cộng `Period.ofDays(1)` cho `09:00` hôm sau (thực tế 23 giờ), cộng `Duration.ofDays(1)` cho `10:00`. `LocalDate.of(2026,1,31).plusMonths(1)` là `28/02`; cộng dồn từng tháng sẽ trượt về ngày 28, nên tính từ ngày gốc `start.plusMonths(n)`. `Instant` không cộng được `Period` tháng.
+
+      **Format/parse:** `YYYY` là năm theo tuần (29/12/2026 in `2027`); `ofPattern` dùng resolver `SMART` nên `2026-02-30` thành `2026-02-28` mà không báo lỗi; dùng `uuuu` + `ResolverStyle.STRICT` cho đầu vào người dùng.
+
+      **Test:** bean `Clock.system(zone)` ở production; test dùng `Clock.fixed(...)` và `Clock.offset(t0, Duration.ofMinutes(15))`. Chạy bộ test với nhiều `-Duser.timezone` để bắt code ngầm dùng múi giờ mặc định. Đo thời gian thực thi dùng `System.nanoTime()`, không dùng hiệu hai `Instant.now()`.
+    code:
+      language: java
+      text: |
+        Clock t0 = Clock.fixed(Instant.parse("2026-11-28T13:00:00Z"), ZoneId.of("Asia/Ho_Chi_Minh"));
+        Instant until = Instant.now(t0).plus(Duration.ofMinutes(15));
+        Clock later = Clock.offset(t0, Duration.ofMinutes(15));
+        boolean expired = !Instant.now(later).isBefore(until);   // true
+    followups:
+      - "`OffsetDateTime.equals` khác `isEqual` thế nào?"
+      - "Gói thành viên mua ngày 31/01 nên hết hạn ngày nào? Bạn chốt quy tắc ra sao?"
+    pitfalls:
+      - "Dùng `Thread.sleep` trong test hoặc mock static `Instant.now()` khi chỉ cần truyền `Clock`."
+      - "Nghĩ rằng một ngày luôn có 24 giờ."
+
+  - id: q-java-40
+    title: "Byte stream và character stream khác nhau thế nào? Charset liên quan gì, vì sao tiếng Việt hay bị lỗi?"
+    subtopic: "Java Core"
+    level: basic
+    frequent: true
+    tags: [io, charset, utf-8, reader]
+    estimatedSeconds: 120
+    article: art-java-io-files
+    short: |
+      `InputStream`/`OutputStream` đọc ghi byte thô (ảnh, PDF, zip); `Reader`/`Writer` đọc ghi ký tự (CSV, JSON, log). Đổi giữa hai họ cần charset, qua `InputStreamReader`/`OutputStreamWriter`: cùng dãy byte, charset khác cho chuỗi khác. Tiếng Việt lỗi khi file ghi bằng một charset (ví dụ `windows-1258`) nhưng đọc bằng charset khác; luôn ghi rõ `StandardCharsets.UTF_8`.
+    detail: |
+      **Mô hình lớp bọc (decorator):** `BufferedReader` (gom ký tự, `readLine`) bọc `InputStreamReader` (byte sang ký tự) bọc `FileInputStream` (byte từ file). Charset chỉ xuất hiện ở đúng một lớp; đóng lớp ngoài cùng thì các lớp trong tự đóng.
+
+      **Hai chính sách khi gặp byte không hợp lệ:**
+      - `REPLACE`: thay bằng `�` và đi tiếp; mặc định của `InputStreamReader`, `new String(bytes, cs)`.
+      - `REPORT`: ném `MalformedInputException`; mặc định của `Files.readAllLines`, `readString`, `newBufferedReader`, `lines`.
+
+      **Charset mặc định:** trước Java 18 lấy theo hệ điều hành (Windows thường `windows-1252`), nên cùng code cho kết quả khác nhau giữa máy. Từ Java 18 (JEP 400) mặc định luôn UTF-8. Các method của `Files` không có tham số charset luôn dùng UTF-8.
+
+      **Chi tiết:** "Á" là 2 byte trong UTF-8, 1 byte trong `windows-1258`; emoji là 4 byte UTF-8 và thành 2 `char` trong Java. Decoder UTF-8 không tự bỏ BOM (`﻿`) ở đầu file, làm tên cột đầu tiên của CSV bị sai; Excel trên Windows lại cần BOM để nhận file CSV là UTF-8.
+    code:
+      language: java
+      text: |
+        try (BufferedReader r = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+            String header = r.readLine();
+            if (header != null && header.startsWith("﻿")) header = header.substring(1);
+        }
+    followups:
+      - "Đoán charset của một file CSV người dùng tải lên thế nào?"
+      - "Vì sao `Files.readAllLines` ném exception còn `InputStreamReader` thì in ra `�`?"
+    pitfalls:
+      - "Dùng `new FileReader(file)` hoặc `getBytes()` không truyền charset."
+      - "Nói `Reader` nhanh hơn `InputStream` mà không nhắc tới charset."
+
+  - id: q-java-41
+    title: "Đọc một file 5 GB thế nào để không hết bộ nhớ? Vì sao service báo `Too many open files`?"
+    subtopic: "Java Core"
+    level: basic
+    frequent: false
+    tags: [io, nio, buffered-reader, file-descriptor]
+    estimatedSeconds: 150
+    article: art-java-io-files
+    short: |
+      Đọc theo luồng bằng `Files.newBufferedReader(path, UTF_8)` hoặc `Files.lines`, xử lý từng dòng và gom lô cố định để ghi database; không dùng `readAllLines`/`readAllBytes` vì chúng nạp cả file vào heap. Mọi stream, reader, `Files.lines`, `Files.list` phải nằm trong try-with-resources: mỗi file mở giữ một file descriptor của hệ điều hành, quên đóng thì chạm giới hạn và mọi lời mở file, socket sau đó đều lỗi.
+    detail: |
+      **Buffer:** đọc từng byte là mỗi byte một system call. `BufferedReader` giữ mảng 8.192 ký tự, mỗi lần đổ đầy phục vụ nhiều `readLine()`, giảm số system call hàng nghìn lần. Chỉ cần một lớp buffer; `Files.newBufferedReader` đã có sẵn.
+
+      **Bộ nhớ cố định:** buffer + một lô (ví dụ 1.000 dòng) không phụ thuộc kích thước file. File 2 GB đọc bằng `readAllLines` thành hơn 2 GB trong heap.
+
+      **File descriptor:** GC không đóng file kịp thời; finalization đã bị đánh dấu sẽ loại bỏ từ Java 18. Đếm bằng `ls /proc/<pid>/fd | wc -l` hoặc metric `process.files.open` của Actuator.
+
+      **Ghi:** `BufferedWriter` chỉ đẩy xuống khi đầy, `flush()` hoặc `close()`; quên đóng là mất phần cuối. `Files.newBufferedWriter` mặc định `CREATE, TRUNCATE_EXISTING, WRITE`. File được tiến trình khác đọc nên ghi vào file tạm cùng thư mục rồi `Files.move(..., ATOMIC_MOVE, REPLACE_EXISTING)` để không ai thấy file ghi dở.
+
+      **Tài nguyên trong jar:** đọc bằng `getResourceAsStream` hoặc `ClassPathResource`, không bằng `Path.of("src/main/resources/...")`.
+    code:
+      language: java
+      text: |
+        try (BufferedReader r = Files.newBufferedReader(csv, StandardCharsets.UTF_8)) {
+            String line;
+            while ((line = r.readLine()) != null) {
+                batch.add(ProductRow.parse(line));
+                if (batch.size() == 1_000) { saveBatch(batch); batch.clear(); }
+            }
+        }
+    followups:
+      - "`Files.lines` trả Stream lười, vì sao vẫn phải đóng?"
+      - "Ghi file báo cáo thế nào để job khác không đọc phải file ghi dở?"
+      - "Chép file upload 20 MB mà không giữ cả file trong heap thế nào?"
+    pitfalls:
+      - "Trả lời 'tăng `-Xmx`'."
+      - "Đóng stream ở cuối khối `try` thường thay vì try-with-resources."
+
+  - id: q-java-42
+    title: "Annotation là gì? `@Retention` và `@Target` dùng để làm gì? Vì sao annotation tự viết hay 'không có tác dụng'?"
+    subtopic: "Java Core"
+    level: basic
+    frequent: true
+    tags: [annotation, retention, target, meta-annotation]
+    estimatedSeconds: 120
+    article: art-java-annotations-reflection
+    short: |
+      Annotation là metadata gắn vào code; tự nó không làm gì, phải có người đọc: compiler, annotation processor (lúc biên dịch) hoặc code lúc chạy qua reflection. `@Retention` quyết định nhãn sống tới đâu: `SOURCE`, `CLASS` (**mặc định**, reflection không thấy), `RUNTIME`. `@Target` giới hạn chỗ gắn. Annotation tự viết quên `RUNTIME` thì `getAnnotation` trả `null`.
+    detail: |
+      **Ba người đọc:**
+      - Compiler: `@Override`, `@SuppressWarnings` (`SOURCE`).
+      - Annotation processor: Lombok, MapStruct sinh code lúc biên dịch.
+      - Reflection lúc chạy: Spring (`@Transactional`), JPA (`@Entity`), Jackson (`@JsonProperty`), cần `RUNTIME`.
+
+      **Element:** chỉ kiểu nguyên thuỷ, `String`, `Class`, enum, annotation, mảng; giá trị phải là hằng số lúc biên dịch. Element tên `value` được viết tắt: `@RequestMapping("/orders")`.
+
+      **Kế thừa:** `@Inherited` chỉ áp cho annotation trên class; annotation trên method, field, interface không bao giờ được kế thừa. Gắn `@Sensitive` lên method của interface thì đọc trên class cài đặt sẽ không thấy.
+
+      **Meta-annotation và composed annotation:** `@RestController` mang `@Controller` và `@ResponseBody`; Spring hiểu chuỗi này (`MergedAnnotations`), còn `getAnnotation(Component.class)` thuần trả `null`.
+
+      **Record:** annotation trên thành phần record được compiler lan sang field, accessor, tham số constructor tuỳ `@Target`.
+
+      **Kiểm tra nhanh:** `javap -v` thấy `RuntimeInvisibleAnnotations` nghĩa là retention chưa phải `RUNTIME`.
+    code:
+      language: java
+      text: |
+        @Retention(RetentionPolicy.RUNTIME)                         // thiếu dòng này: reflection không thấy
+        @Target({ElementType.FIELD, ElementType.RECORD_COMPONENT})
+        public @interface Sensitive {
+            MaskStyle style() default MaskStyle.FULL;
+        }
+    followups:
+      - "Annotation processor khác reflection lúc chạy ở điểm nào?"
+      - "Vì sao `@Transactional` không có tác dụng trên object tự `new`?"
+    pitfalls:
+      - "Nói annotation giúp code chạy nhanh hơn hoặc tự mở transaction."
+      - "Không biết retention mặc định là `CLASS`."
+
+  - id: q-java-43
+    title: "Reflection là gì? Spring và Jackson dùng nó thế nào, chi phí và giới hạn ra sao?"
+    subtopic: "Java Core"
+    level: intermediate
+    frequent: false
+    tags: [reflection, spring, performance, jpms]
+    estimatedSeconds: 180
+    article: art-java-annotations-reflection
+    short: |
+      Reflection cho phép đọc cấu trúc class (field, method, constructor, annotation) và tạo object, gọi method lúc chạy qua `Class`, `Field`, `Method`, `Constructor`. Spring quét annotation, tạo bean bằng `Constructor.newInstance`, dựng bảng URL tới `Method` lúc khởi động rồi `invoke` khi có request; Jackson đọc field/accessor và generic type. Nhược điểm: mất kiểm tra kiểu, tra cứu đắt nếu không cache, bị giới hạn bởi module từ Java 9.
+    detail: |
+      **Spring:** component scan đọc annotation trong file `.class` bằng ASM, chưa nạp class; chỉ class được chọn mới được nạp và tạo bằng reflection. Mọi việc đắt làm một lần lúc khởi động.
+
+      **Chi phí:**
+      - Tra cứu (`getDeclaredFields`, `getDeclaredMethod`) đắt nhất và trả bản sao mới mỗi lần; cache theo `Class` trong `ConcurrentHashMap`.
+      - Kiểm tra quyền mỗi lần `invoke`, trừ khi `setAccessible(true)`.
+      - Gọi gián tiếp có boxing; từ JDK 18 (JEP 416) reflection dùng method handle nên lời gọi lặp lại nhanh hơn, nhưng tra cứu không cache vẫn đắt.
+
+      **Lỗi:** `Method.invoke` bọc exception thật trong `InvocationTargetException`, phải lấy `getCause()`.
+
+      **Generic:** type erasure xoá kiểu lúc chạy, nhưng khai báo vẫn đọc được qua `getGenericType()`, nhờ vậy Jackson biết `List<OrderItem>`.
+
+      **Tên tham số:** mặc định `javac` không lưu, `getName()` trả `arg0`; Spring Framework 6.1 (Boot 3.2) cần cờ `-parameters` cho `@PathVariable` không ghi tên.
+
+      **Module:** reflection sâu vào nội bộ JDK bị chặn mặc định từ Java 16 và chặn hẳn từ Java 17 (`InaccessibleObjectException`); chỉ mở được bằng `--add-opens`.
+
+      **Khi không dùng:** interface, lambda, generic làm được thì không cần reflection; cần hiệu năng và lỗi lúc build thì dùng annotation processor.
+    code:
+      language: java
+      text: |
+        private static final Map<Class<?>, List<Field>> CACHE = new ConcurrentHashMap<>();
+
+        List<Field> fields = CACHE.computeIfAbsent(obj.getClass(), c -> {
+            List<Field> fs = new ArrayList<>(List.of(c.getDeclaredFields()));
+            fs.forEach(f -> f.setAccessible(true));     // một lần cho mỗi class
+            return List.copyOf(fs);
+        });
+    followups:
+      - "Vì sao Micronaut, Quarkus hay native image hạn chế reflection lúc chạy?"
+      - "Spring Boot 3.2 báo lỗi thiếu tên tham số thì sửa thế nào?"
+    pitfalls:
+      - "Nói 'reflection rất chậm nên không bao giờ dùng' mà không phân biệt chi phí tra cứu với chi phí gọi."
+      - "Log `InvocationTargetException` mà bỏ mất cause."
+
+  - id: q-java-44
+    title: "Static nested class, inner class, local class và anonymous class khác nhau thế nào? Khi nào dùng loại nào?"
+    subtopic: "Java Core"
+    level: basic
+    frequent: true
+    tags: [nested-class, inner-class, anonymous-class]
+    estimatedSeconds: 120
+    article: art-java-nested-classes
+    short: |
+      Static nested class khai báo `static` trong class, không gắn với object nào của lớp ngoài; inner class (không `static`) gắn với một object lớp ngoài và đọc thẳng field của nó; local class khai báo trong method; anonymous class tạo ngay trong biểu thức `new X() { ... }`. Mặc định dùng static nested (Builder, Node, DTO); inner chỉ khi object lồng nhau là một phần của object lớp ngoài và sống ngắn, ví dụ iterator.
+    detail: |
+      **Với JVM không có lớp lồng nhau:** compiler sinh file riêng `Outer$Nested.class`, `Outer$Inner.class`, `Outer$1.class`. Inner class có tham số ẩn kiểu `Outer` trong mọi constructor và field ẩn `this$0` khi thân class dùng tới object lớp ngoài (đến JDK 17 luôn có; từ JDK 18 javac bỏ khi không dùng).
+
+      **Tạo object:** static nested: `new Outer.Nested()`; inner: `outer.new Inner()`, không tạo được từ method `static` nếu không có object lớp ngoài.
+
+      **Record, enum, interface lồng nhau** luôn ngầm định `static`, kể cả khi khai báo cục bộ trong method (Java 16+).
+
+      **Quyền truy cập:** lớp ngoài và lớp lồng đọc `private` của nhau; từ Java 11 (nestmates, JEP 181) JVM cho phép trực tiếp, không còn method trung gian `access$000`.
+
+      **Lambda** không phải lớp lồng nhau: thân thành method `private` của lớp bao quanh, class cài đặt được tạo lúc chạy qua `invokedynamic`. Dùng cho functional interface; anonymous class khi cần field riêng, nhiều method hoặc cài đặt abstract class.
+
+      **Bẫy thường gặp:** class lồng nhau làm DTO quên `static` khiến Jackson không tạo được object.
+    code:
+      language: java
+      text: |
+        public final class ProductSearchQuery {
+            private ProductSearchQuery(Builder b) { /* ... */ }
+            public static Builder builder() { return new Builder(); }
+            public static final class Builder {     // static: tồn tại trước khi có query nào
+                public ProductSearchQuery build() { return new ProductSearchQuery(this); }
+            }
+        }
+    followups:
+      - "Vì sao Builder phải là static nested class?"
+      - "Record lồng trong controller có giữ tham chiếu tới controller không?"
+    pitfalls:
+      - "Nói static nested class chỉ được có method static."
+      - "Không phân biệt được inner class với static nested class về việc giữ object lớp ngoài."
+
+  - id: q-java-45
+    title: "Inner class và anonymous class gây rò bộ nhớ thế nào? Vì sao biến dùng trong lambda phải effectively final, và `this` trong lambda khác anonymous class ra sao?"
+    subtopic: "Java Core"
+    level: intermediate
+    frequent: false
+    tags: [inner-class, memory-leak, lambda, effectively-final]
+    estimatedSeconds: 180
+    article: art-java-nested-classes
+    short: |
+      Inner/anonymous class dùng object lớp ngoài giữ nó qua field ẩn `this$0`; trao chúng cho thứ sống lâu (singleton `EventBus`, cache, scheduler) thì object lớp ngoài không bao giờ được GC thu hồi. Biến cục bộ được bắt phải effectively final vì compiler **chép giá trị** vào object (biến trên stack mất khi method kết thúc). `this` trong lambda là object lớp bao quanh, trong anonymous class là chính anonymous object.
+    detail: |
+      **Chuỗi rò:** GC root (field `static` của `EventBus`) -> danh sách listener -> `Listener$1` -> `this$0` -> `RevenueReportJob` -> 50 MB dữ liệu. Không dòng nào trông nguy hiểm; chỉ chuỗi tham chiếu là vấn đề. Phát hiện bằng heap dump và "Path to GC Roots" (Eclipse MAT), tìm field `this$0`.
+
+      **Cách sửa:** gắn vòng đời listener với object (implement `AutoCloseable`, `unregister` trong `close()`, dùng try-with-resources hoặc `@PreDestroy`); dùng static nested class chỉ giữ dữ liệu cần thiết. Chuyển sang lambda không tự sửa được nếu lambda vẫn đọc field (vẫn bắt `this`).
+
+      **Effectively final:** quy tắc loại bỏ việc có hai bản sao (stack và object) khác nhau, và chặn race condition khi lambda chạy trên thread khác. Field của object vẫn đọc ghi được vì thứ được bắt là `this`. Mẹo mảng một phần tử (`long[] total = {0}`) qua được compiler nhưng vẫn là race condition; dùng `reduce`, `sum` hoặc `LongAdder`.
+
+      **`this`:** lambda không có field riêng, không cài đặt được abstract class; thân dùng `this`, `toString()`, `equals()` không tiền tố sẽ đổi nghĩa khi chuyển từ anonymous class sang lambda. Lambda không bắt gì được JVM dùng lại một instance; lambda có bắt giá trị tạo instance mới mỗi lần.
+    code:
+      language: java
+      text: |
+        // SAI: listener giữ job qua this$0 và không bao giờ huỷ
+        bus.register(new DataChangedListener() {
+            public void onChange(DataChangedEvent e) { cacheStale = true; }
+        });
+        // ĐÚNG: huỷ đăng ký theo vòng đời
+        try (RevenueReportJob job = new RevenueReportJob(range, bus)) { return job.build(); }
+    followups:
+      - "Làm sao biết chắc một inner class có giữ `this$0` hay không?"
+      - "Cộng dồn trong `forEach` của `parallelStream` sai vì sao?"
+    pitfalls:
+      - "Nói biến phải final 'để compiler tối ưu' mà không nói về chép giá trị và vòng đời stack."
+      - "Cho rằng đổi anonymous class sang lambda luôn hết rò bộ nhớ."
+
+  - id: q-java-46
+    title: "LMAX Disruptor là gì? Vì sao nó nhanh hơn `ArrayBlockingQueue` khi chuyển dữ liệu giữa các thread?"
+    subtopic: "Concurrency/JMM"
+    level: advanced
+    frequent: false
+    tags: [disruptor, ring-buffer, false-sharing, low-latency]
+    estimatedSeconds: 240
+    article: art-java-lmax-disruptor
+    short: |
+      Disruptor là thư viện trao đổi sự kiện giữa các thread qua ring buffer cấp phát sẵn (kích thước luỹ thừa của 2), phối hợp bằng sequence `long` thay vì khoá. Nó nhanh vì bốn lý do: không cấp phát object trên đường nóng, producer và mỗi consumer chỉ ghi sequence của riêng mình (CAS khi nhiều producer, không khoá khi một producer), sequence được đệm chống false sharing, và consumer đọc theo lô.
+    detail: |
+      **Producer:** `next()` giành sequence, ghi vào ô `seq & (N-1)`, `publish(seq)` ghi cursor với ngữ nghĩa release để consumer thấy dữ liệu (happens-before). Không được vượt quá một vòng so với consumer chậm nhất (gating sequence). Nhiều producer dùng CAS và mảng `availableBuffer` để consumer không đọc ô ghi dở dù publish lệch thứ tự.
+
+      **Consumer:** mỗi `EventHandler` chạy một thread; barrier trả sequence cao nhất đang có, handler xử lý cả lô với cờ `endOfBatch` (gom I/O như flush file). `handleEventsWith(a, b).then(c)` dựng đồ thị: `a`, `b` song song, `c` chờ cả hai; mọi handler thấy mọi sự kiện.
+
+      **So với `ArrayBlockingQueue`:** một `ReentrantLock` cho cả put và take, đánh thức qua `Condition`, phần tử thường là object mới, mỗi phần tử chỉ cho một consumer.
+
+      **False sharing:** hai biến độc lập chung cache line 64 byte làm các core vô hiệu cache của nhau; `Sequence` đệm 56 byte mỗi bên.
+
+      **Wait strategy:** Blocking (mặc định, ít CPU), Sleeping, Yielding, BusySpin (độ trễ thấp nhất, chiếm trọn một core mỗi handler).
+
+      **Kiến trúc LMAX:** một thread nghiệp vụ single writer giữ trạng thái trong bộ nhớ, journal để phát lại khi khởi động.
+
+      **Khi không dùng:** thông lượng vừa phải, handler có I/O chậm, cần bền vững giữa các service (dùng broker).
+    code:
+      language: java
+      text: |
+        Disruptor<ReserveEvent> d = new Disruptor<>(ReserveEvent::new, 32_768, threadFactory,
+                ProducerType.MULTI, new SleepingWaitStrategy());
+        d.handleEventsWith(journal).then(reservation).then(reply);
+        RingBuffer<ReserveEvent> rb = d.start();
+        boolean ok = rb.tryPublishEvent((e, seq, id) -> e.orderId = id, orderId);
+    followups:
+      - "Vì sao kích thước ring buffer phải là luỹ thừa của 2?"
+      - "Single writer principle là gì và vì sao không cần khoá dữ liệu nghiệp vụ?"
+      - "Chọn wait strategy thế nào khi chạy trong container giới hạn 2 CPU?"
+    pitfalls:
+      - "Chỉ nói 'vì dùng mảng thay vì danh sách liên kết'."
+      - "Nghĩ Disruptor là message broker có lưu xuống đĩa."
+
+  - id: q-java-47
+    title: "Disruptor trên production bị 'đứng im': những nguyên nhân nào, theo dõi và phòng tránh ra sao?"
+    subtopic: "Concurrency/JMM"
+    level: advanced
+    frequent: false
+    tags: [disruptor, exception-handler, backpressure, monitoring]
+    estimatedSeconds: 240
+    article: art-java-lmax-disruptor
+    short: |
+      Bốn nguyên nhân chính: handler ném exception với `FatalExceptionHandler` mặc định làm thread handler chết; producer `next()` mà không `publish()` khi lỗi làm consumer kẹt ở ô đó; handler gọi I/O chậm kéo cả pipeline; ring đầy với `next()` chặn thread HTTP. Phòng tránh bằng exception handler riêng, `publishEvent`/`tryPublishEvent`, handler chỉ làm việc trong bộ nhớ, và metric ô trống cùng độ trễ từng handler.
+    detail: |
+      **Exception mặc định:** `FatalExceptionHandler` log rồi ném lại `RuntimeException`, thread của `BatchEventProcessor` kết thúc, sequence đứng yên, producer hết chỗ. Cài `setDefaultExceptionHandler` bằng handler log lỗi, báo lỗi cho phía đang chờ (`completeExceptionally`), dọn ô và tiếp tục.
+
+      **Publish:** ô đã giành mà không publish (với `MULTI`) không bao giờ "available"; `publishEvent` làm sẵn `publish` trong `finally`.
+
+      **Backpressure:** `next()` chặn khi đầy; producer là thread HTTP thì dùng `tryPublishEvent` (trả `false`) và trả 503 kèm `Retry-After`. Kích thước ring vừa đủ hấp thụ đợt tăng ngắn, không lớn tới mức sự kiện chờ quá timeout của client.
+
+      **Sai cấu hình:** `ProducerType.SINGLE` với nhiều thread publish làm hai thread ghi đè cùng ô, không báo lỗi. Yielding/BusySpin trong container ít CPU gây throttling.
+
+      **Theo dõi:** gauge `remainingCapacity()`; độ trễ handler = `getCursor() - getSequenceValueFor(handler)`; thread dump tìm thread handler theo tên (`jcmd <pid> Thread.print`); JFR xem handler chờ gì.
+
+      **Tắt an toàn:** ngừng nhận request, `disruptor.shutdown(timeout)` để xử lý hết sự kiện đã nhận, rồi `halt()` nếu quá hạn. Trạng thái trong bộ nhớ cần journal và phát lại khi khởi động; mỗi SKU chỉ do một instance phụ trách.
+    code:
+      language: java
+      text: |
+        disruptor.setDefaultExceptionHandler(new ReplyingExceptionHandler());
+        Gauge.builder("engine.remaining_capacity", rb, RingBuffer::remainingCapacity).register(registry);
+        Gauge.builder("engine.handler_lag", disruptor,
+                d -> rb.getCursor() - d.getSequenceValueFor(reservation)).register(registry);
+    followups:
+      - "Handler ghi nhật ký lỗi thì sự kiện có nên đi tiếp sang handler nghiệp vụ không?"
+      - "Disruptor 4.0 bỏ `WorkerPool`, chia tải nhiều thread thế nào mà vẫn giữ single writer?"
+    pitfalls:
+      - "Nói 'Disruptor không khoá nên không bao giờ bị kẹt'."
+      - "Dùng `next()` chặn trên thread HTTP mà không có timeout hay giới hạn."

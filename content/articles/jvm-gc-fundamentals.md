@@ -10,7 +10,7 @@ readTimeMin: 31
 tags: [gc, gc-root, generational, young-gen, old-gen, stop-the-world, garbage-collector]
 updatedAt: 2026-11-27
 relatedQuestions: [q-java-33]
-relatedArticles: [jvm-memory-and-classloading, jvm-gc-g1-vs-zgc]
+relatedArticles: [jvm-memory-and-classloading, jvm-gc-g1-vs-zgc, java-nested-classes]
 ---
 
 Java không có lệnh `free()`: bạn chỉ tạo object, còn việc dọn dẹp do **garbage collector** (GC, bộ dọn rác) lo. Nhờ vậy cả một nhóm lỗi biến mất, như giải phóng hai lần hay dùng lại vùng nhớ đã giải phóng. Đổi lại xuất hiện những câu hỏi mới: GC biết object nào là rác bằng cách nào, vì sao ứng dụng thỉnh thoảng "đứng hình", và vì sao Java vẫn bị rò rỉ bộ nhớ. Bài này trả lời các câu đó, và là nền để đọc tiếp về G1, ZGC và tinh chỉnh GC.

@@ -10,7 +10,7 @@ readTimeMin: 29
 tags: [oop, encapsulation, inheritance, polymorphism, interface, abstract-class, overriding]
 updatedAt: 2026-11-27
 relatedQuestions: [q-java-08, q-java-28]
-relatedArticles: [java-types-and-values, java-core-essentials, java-generics]
+relatedArticles: [java-types-and-values, java-core-essentials, java-generics, java-annotations-reflection, java-enums, java-nested-classes]
 ---
 
 Java là ngôn ngữ hướng đối tượng: code Java được tổ chức trong các class, và những framework như Spring, Hibernate dựa nhiều vào kế thừa, interface và đa hình để hoạt động. Bài này giải thích từng khái niệm đó giải quyết vấn đề gì. Phỏng vấn Junior rất hay hỏi "4 tính chất của OOP" và "overloading khác overriding thế nào", và câu trả lời tốt phải nói được **vì sao** cần chúng, không chỉ đọc định nghĩa.

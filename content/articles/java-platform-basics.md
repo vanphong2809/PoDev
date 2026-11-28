@@ -10,7 +10,7 @@ readTimeMin: 32
 tags: [jdk, jre, jvm, bytecode, jit, javac, classpath]
 updatedAt: 2026-11-27
 relatedQuestions: [q-java-26]
-relatedArticles: [java-types-and-values, jvm-memory-and-classloading]
+relatedArticles: [java-types-and-values, jvm-memory-and-classloading, java-annotations-reflection]
 ---
 
 Code Java bạn viết ra là một file văn bản, máy tính không chạy thẳng được. Bài này giải thích file đó được biến đổi qua những bước nào để thành chương trình chạy trên server, và ba cái tên JDK, JRE, JVM đóng vai trò gì ở mỗi bước. Đây là nền cho các bài sau về bộ nhớ, GC và concurrency, đồng thời là câu mở đầu quen thuộc ở phỏng vấn Junior.

@@ -10,7 +10,7 @@ readTimeMin: 29
 tags: [object, equals, hashcode, string, string-pool, immutability, record]
 updatedAt: 2026-11-27
 relatedQuestions: [q-java-01, q-java-07]
-relatedArticles: [java-oop-fundamentals, java-exception-handling, java-collections-internals, java-modern-features]
+relatedArticles: [java-oop-fundamentals, java-exception-handling, java-collections-internals, java-modern-features, java-comparable-comparator, java-date-time, java-enums]
 ---
 
 Mọi class trong Java đều kế thừa từ class `Object`. Ba method thừa hưởng từ đó là `equals`, `hashCode` và `toString`; riêng `equals` và `hashCode` đi kèm những quy tắc mà collection và framework mặc định là bạn đã tuân theo. Vi phạm các quy tắc này không gây lỗi biên dịch, mà gây ra lỗi lúc chạy như giỏ hàng bị trùng dòng, hay dữ liệu "biến mất" khỏi `HashMap`. Bài này cũng giải thích `String` và tính bất biến (immutability), là hai chủ đề rất hay được hỏi khi phỏng vấn.
