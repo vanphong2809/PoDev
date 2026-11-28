@@ -140,7 +140,7 @@ class HttpProvidersTest {
             + q + "\"}]}}],\"usageMetadata\":{\"promptTokenCount\":900,\"candidatesTokenCount\":200,\"thoughtsTokenCount\":100}}");
         QuestionRequest req = new QuestionRequest(new QuestionPick("redis", "basic", "concept"), "Redis",
             List.of("Cấu trúc dữ liệu"), List.of("Redis là gì?"), List.of());
-        AiResult<GeneratedQuestion> r = new GeminiTutorAi(cfg("gemini-3.8-flash", null), mapper).generateQuestion(req);
+        AiResult<GeneratedQuestion> r = new GeminiTutorAi(cfg("gemini-4-hydrogen", null), mapper).generateQuestion(req);
 
         assertThat(r.value().question()).isEqualTo("Q?");
         assertThat(r.value().hints()).containsExactly("h1", "h2");
@@ -160,7 +160,7 @@ class HttpProvidersTest {
     @Test
     void geminiFreeQuotaExhaustedIsOutOfQuota() {
         reply(429, "{\"error\":{\"code\":429,\"message\":\"You exceeded your current quota, please check your plan and billing details.\",\"status\":\"RESOURCE_EXHAUSTED\"}}");
-        assertThatThrownBy(() -> new GeminiTutorAi(cfg("gemini-3.5-flash", null), mapper).grade(GRADE))
+        assertThatThrownBy(() -> new GeminiTutorAi(cfg("gemini-4-hydrogen", null), mapper).grade(GRADE))
             .isInstanceOfSatisfying(AiException.class, e -> assertThat(e.kind()).isEqualTo(AiException.Kind.OUT_OF_QUOTA));
         assertThat(requests).hasSize(1);
     }
@@ -168,7 +168,7 @@ class HttpProvidersTest {
     @Test
     void geminiSafetyBlockIsRefused() {
         reply(200, "{\"candidates\":[{\"finishReason\":\"SAFETY\",\"content\":{\"parts\":[]}}]}");
-        assertThatThrownBy(() -> new GeminiTutorAi(cfg("gemini-3.8-flash", null), mapper).grade(GRADE))
+        assertThatThrownBy(() -> new GeminiTutorAi(cfg("gemini-4-hydrogen", null), mapper).grade(GRADE))
             .isInstanceOfSatisfying(AiException.class, e -> assertThat(e.kind()).isEqualTo(AiException.Kind.REFUSED));
     }
 

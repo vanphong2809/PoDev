@@ -55,7 +55,7 @@ Code chạy được cả với docker compose lẫn trên PoRender:
 | `JWT_SECRET` | api | PoRender sinh 64 ký tự hex một lần, lúc apply |
 | `ADMIN_EMAIL` | api | **Nhập khi apply** (`sync: false`): email nhận vai trò Super Admin |
 | `GEMINI_API_KEY` | api | **Nhập khi apply** (`sync: false`) |
-| `TUTOR_AI_PROVIDERS`, `GEMINI_MODEL`, `GEMINI_FALLBACK_MODEL` | api | `gemini`, `gemini-3.5-flash`, `gemini-3.5-flash-lite` |
+| `TUTOR_AI_PROVIDERS`, `GEMINI_MODEL`, `GEMINI_FALLBACK_MODEL` | api | `gemini`, `gemini-4-hydrogen`, `gemini-3.5-flash-lite` |
 | `GEMINI_THINKING_BUDGET`, `TUTOR_DAILY_LIMIT` | api | `512`, `100` |
 | `REFRESH_COOKIE_SECURE` | api | `true`, vì web chạy sau HTTPS. Chỉ mở web qua HTTP thì đặt `false`, nếu không trình duyệt không lưu cookie refresh |
 | `CORS_ORIGINS` | api | `https://porender-server.tail7c6a6a.ts.net:8443`. **Phải có**: thiếu biến này thì đăng nhập và đăng ký (mọi POST) bị Spring trả 403. Nhiều địa chỉ thì ngăn cách bằng dấu phẩy |

@@ -2,6 +2,8 @@
 
 Trạng thái: **đã code và deploy** (2026-11-21).
 
+> **Cập nhật 2026-11-28 (bản 5): model chính là `gemini-4-hydrogen` (Gemini 4 Hydrogen), dự phòng `gemini-3.5-flash-lite`.** Đã kiểm trên Gemini API ngày 2026-11-28: Hydrogen nhận đúng request của backend (JSON schema + `thinkingBudget`, sinh câu ~3–6 s) nhưng thỉnh thoảng báo 503 quá tải; khi đó backend chuyển ngay sang 3.5 Flash-Lite (trả lời < 1 s). Cùng lúc 3.8 Flash và 3.5 Flash đều 503 nên không chọn làm dự phòng. Các ghi chú bản 4 bên dưới là lịch sử.
+>
 > **Cập nhật 2026-11-21 (bản 4): chỉ dùng Gemini 3.8 Flash, bỏ ChatGPT.** Tài khoản OpenAI API không có số dư (gói ChatGPT Plus/Codex không dùng được cho API), nên user quyết định chỉ dùng Gemini. Cấu hình `TUTOR_AI_PROVIDERS=gemini` (mặc định), không có model dự phòng. Code OpenAI và cơ chế dự phòng vẫn giữ: muốn bật lại thì đặt `TUTOR_AI_PROVIDERS=openai,gemini` và nạp tiền API. Các mục bên dưới nói về GPT 6.2 Sol là thiết kế bản 3.
 >
 > **Tạm thời dùng `gemini-3.5-flash`** (`GEMINI_MODEL` trong `.env`) vì 3.8 Flash và 3.7 Flash báo 503 quá tải ngày 2026-11-21. Đổi lại bằng `GEMINI_MODEL=gemini-3.8-flash` rồi `docker compose up -d backend`. Chạy thật trên 3.5 Flash: sinh câu ~18 s, chấm 6–19 s, câu kế tiếp được sinh trước nên hiện ngay.

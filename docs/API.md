@@ -108,7 +108,7 @@ Luật chấm (`ExamGrader`): câu chọn nhiều đúng khi chọn đủ và đ
 
 ## Ôn tập với AI (bắt buộc đăng nhập)
 
-AI tự soạn câu hỏi tự luận ngẫu nhiên (mọi chủ đề), chấm, gợi ý tối đa 2 lần rồi đưa đáp án. Hiện chỉ dùng Gemini 3.8 Flash (`TUTOR_AI_PROVIDERS=gemini`); có thể bật OpenAI làm model chính kèm Gemini dự phòng bằng `TUTOR_AI_PROVIDERS=openai,gemini`. Kế hoạch: `docs/AI_TUTOR_PLAN.md`. Mọi endpoint trả `SessionView` trừ khi ghi khác.
+AI tự soạn câu hỏi tự luận ngẫu nhiên (mọi chủ đề), chấm, gợi ý tối đa 2 lần rồi đưa đáp án. Hiện chỉ dùng Gemini: model chính Gemini 4 Hydrogen, dự phòng Gemini 3.5 Flash-Lite (`TUTOR_AI_PROVIDERS=gemini`); có thể bật OpenAI làm model chính kèm Gemini dự phòng bằng `TUTOR_AI_PROVIDERS=openai,gemini`. Kế hoạch: `docs/AI_TUTOR_PLAN.md`. Mọi endpoint trả `SessionView` trừ khi ghi khác.
 
 | Endpoint | Mô tả |
 |---|---|

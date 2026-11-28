@@ -66,7 +66,7 @@ app:
       max-output-tokens: 16000
     gemini:
       api-key: ${GEMINI_API_KEY:}
-      model: ${GEMINI_MODEL:gemini-3.8-flash}
+      model: ${GEMINI_MODEL:gemini-4-hydrogen}
       base-url: ${GEMINI_BASE_URL:https://generativelanguage.googleapis.com/v1beta}
       # Chờ model chính tối đa 45 s; quá giờ hoặc lỗi thì chuyển ngay sang fallback-model.
       timeout: ${GEMINI_TIMEOUT:PT45S}

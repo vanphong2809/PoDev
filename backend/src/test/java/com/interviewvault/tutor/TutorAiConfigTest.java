@@ -41,8 +41,8 @@ class TutorAiConfigTest {
 
     @Test
     void geminiFallbackModelMakesFailoverButNotWhenSameAsPrimary() {
-        var withFb = new TutorProperties.Provider("k", "gemini-3.5-flash", "http://localhost", null, Duration.ofSeconds(5), 1000, 512, "gemini-3.5-flash-lite");
-        var same = new TutorProperties.Provider("k", "gemini-3.5-flash", "http://localhost", null, Duration.ofSeconds(5), 1000, 512, "gemini-3.5-flash");
+        var withFb = new TutorProperties.Provider("k", "gemini-4-hydrogen", "http://localhost", null, Duration.ofSeconds(5), 1000, 512, "gemini-3.5-flash-lite");
+        var same = new TutorProperties.Provider("k", "gemini-4-hydrogen", "http://localhost", null, Duration.ofSeconds(5), 1000, 512, "gemini-4-hydrogen");
         var base = props(List.of("gemini"), false);
         assertThat(TutorAiConfig.build(new TutorProperties(List.of("gemini"), base.openai(), withFb, 100, 70, 3, Duration.ofMinutes(5), false),
             new ObjectMapper(), Clock.systemUTC())).isInstanceOf(FailoverTutorAi.class);
