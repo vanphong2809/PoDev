@@ -10,7 +10,7 @@ readTimeMin: 20
 tags: [redis, spring-data-redis, lettuce, jedis, cacheable, serializer, testcontainers]
 updatedAt: 2026-11-13
 relatedQuestions: [q-redis-11, q-redis-12, q-redis-13]
-relatedArticles: [redis-data-structures, redis-caching-patterns, redis-production-operations, spring-boot-production, redis-fundamentals]
+relatedArticles: [redis-data-structures, redis-caching-patterns, redis-production-operations, spring-boot-production, redis-fundamentals, redis-java-clients]
 ---
 
 Thêm `spring-boot-starter-data-redis` vào project là có Redis chạy được trong năm phút. Nhưng cấu hình mặc định có ba cái bẫy: value được lưu bằng Java serialization khó đọc và dễ vỡ khi đổi class, cache không có thời hạn, và lệnh chờ Redis tới 60 giây khi Redis chậm. Bài này đi qua cách Spring nói chuyện với Redis, cấu hình lại ba điểm đó, và các sự cố bạn sẽ gặp nếu bỏ qua.

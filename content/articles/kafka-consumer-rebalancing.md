@@ -10,7 +10,7 @@ readTimeMin: 25
 tags: [kafka, consumer-group, rebalance, cooperative-sticky, static-membership, kip-848, max-poll-interval]
 updatedAt: 2026-11-13
 relatedQuestions: [q-kafka-03, q-kafka-19, q-kafka-20]
-relatedArticles: [kafka-fundamentals, kafka-offset-commit, kafka-partitioning-ordering, kafka-error-handling, kafka-operations-tuning, kafka-production-incidents]
+relatedArticles: [kafka-fundamentals, kafka-offset-commit, kafka-partitioning-ordering, kafka-error-handling, kafka-operations-tuning, kafka-production-incidents, kafka-consumer-poll-loop]
 ---
 
 Rebalance là lúc consumer group dừng lại để chia lại partition. Một lần rebalance vài giây không ai để ý. Nhưng nếu nó lặp lại mỗi vài phút, consumer gần như không xử lý được gì, lag tăng không ngừng, và mỗi lần chia lại còn kéo theo một đợt xử lý trùng. "Rebalance liên tục" là một trong những sự cố Kafka hay gặp nhất ở production, và gần như luôn bắt nguồn từ việc hiểu sai hai tham số thời gian. Bài này giải thích group hoạt động thế nào bên trong, các kiểu rebalance, và cách làm cho việc deploy, scale, xử lý chậm không còn làm group đứng hình.

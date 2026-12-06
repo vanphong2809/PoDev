@@ -1460,3 +1460,559 @@ questions:
     pitfalls:
       - "Một mật khẩu chung `+@all` cho mọi ứng dụng."
       - "Mở Redis ra Internet tạm thời để thử tích hợp."
+
+  - id: q-redis-39
+    title: "SET có những tuỳ chọn nào? Vì sao cập nhật session bằng SET làm session không bao giờ hết hạn?"
+    subtopic: "Cấu trúc dữ liệu"
+    level: basic
+    frequent: true
+    tags: [redis, string, set, ttl, keepttl]
+    estimatedSeconds: 150
+    article: art-redis-strings-counters
+    short: |
+      `SET key value [NX|XX] [GET] [EX|PX|EXAT|PXAT|KEEPTTL]`: `NX` ghi khi chưa có, `XX` khi đã có, `GET` trả giá trị cũ, `EX/PX` đặt thời hạn, `KEEPTTL` giữ thời hạn hiện có. `SET` không kèm thời hạn **xoá TTL** của key: cập nhật session bằng `SET key value` làm `TTL` thành `-1`. Sửa bằng `KEEPTTL` hoặc đặt lại `EX`; sliding session dùng `GETEX key EX n`.
+    detail: |
+      **Đã thử trên Redis 8.2:** `SET sess:1 a EX 100`, `SET sess:1 b`, `TTL sess:1` trả `-1`; với `SET sess:2 b KEEPTTL` thì `TTL` vẫn `100`. `INCR`, `APPEND`, `SETRANGE`, `SETBIT` sửa tại chỗ nên giữ TTL.
+
+      **Thay lệnh cũ:** `SETNX` → `SET ... NX`; `SETEX` → `SET ... EX`; `GETSET` → `SET ... GET`. Quan trọng nhất: `SET k v NX PX 30000` ghi và đặt hạn trong **một** lệnh; `SETNX` rồi `EXPIRE` để lại khoá vĩnh viễn nếu tiến trình chết giữa hai lệnh.
+
+      **Đọc kèm thao tác:** `GETDEL` (token, OTP dùng một lần: hai request cùng gửi chỉ một nhận được giá trị) và `GETEX` (đọc và gia hạn).
+
+      **Spring Data Redis:** `opsForValue().set(k, v)` gửi `SET k v` nên xoá TTL; dùng bản có `Duration`, `getAndExpire` (`GETEX`), `getAndDelete` (`GETDEL`), hoặc `Expiration.keepTtl()`.
+
+      **Phát hiện:** quét `SCAN MATCH session:*` đếm key có `TTL = -1`; khác 0 là có đường ghi đang làm mất TTL.
+    code: null
+    followups:
+      - "Lệnh nào giữ TTL, lệnh nào xoá TTL?"
+      - "Làm OTP dùng một lần bằng Redis thế nào?"
+    pitfalls:
+      - "Dùng SETNX rồi EXPIRE trong hai lệnh để làm khoá."
+
+  - id: q-redis-40
+    title: "INCR có nguyên tử không? Làm bộ đếm tồn kho không xuống âm bằng Redis thế nào?"
+    subtopic: "Cấu trúc dữ liệu"
+    level: basic
+    frequent: false
+    tags: [redis, incr, counter, lua, atomicity]
+    estimatedSeconds: 150
+    article: art-redis-strings-counters
+    short: |
+      `INCR`/`INCRBY` nguyên tử: Redis xử lý lệnh tuần tự, nên hai client tăng cùng lúc không mất lượt (khác với `GET` rồi `SET` từ ứng dụng). Nhưng `DECR` **không có cận dưới**: tồn kho 1, giảm hai lần thành -1. Ràng buộc nghiệp vụ kiểm tra trong một bước bằng Lua (đọc, so sánh, `DECRBY`), hoặc giảm rồi kiểm tra kết quả và hoàn lại.
+    detail: |
+      **Giới hạn đã thử:** key chưa có coi là 0; value `abc` hay `12.0` thì `ERR value is not an integer or out of range`; vượt 2⁶³−1 thì `ERR increment or decrement would overflow`; `SET stock 1`, `DECR` hai lần cho `0` rồi `-1`.
+
+      **Lua cổng tồn kho:**
+      ```
+      local n = tonumber(redis.call('GET', KEYS[1]) or '0')
+      if n < tonumber(ARGV[1]) then return -1 end
+      return redis.call('DECRBY', KEYS[1], ARGV[1])
+      ```
+      Script chạy nguyên tử, không bao giờ để giá trị âm, mua nhiều sản phẩm một lần được.
+
+      **Bộ đếm theo ngày:** `INCR views:p1001:2026-12-05` rồi `EXPIRE ... 172800 NX` (chỉ đặt hạn khi chưa có, Redis 7.0+), gửi chung một pipeline.
+
+      **Tiền:** lưu số nguyên đơn vị nhỏ nhất, `INCRBY`; không `INCRBYFLOAT`.
+
+      **Bộ nhớ:** mỗi bộ đếm một key tốn khoảng 47 byte (đo trên 100.000 key tên ngắn), khoảng 71 byte có TTL; nhiều bộ đếm nhỏ cùng loại nên gom vào Hash.
+    code: null
+    followups:
+      - "Giới hạn tần suất cửa sổ cố định bằng INCR có điểm yếu gì?"
+      - "Vì sao INCR lỗi trên key do Spring RedisTemplate mặc định ghi?"
+    pitfalls:
+      - "Đọc giá trị, cộng trong Java rồi SET lại."
+
+  - id: q-redis-41
+    title: "Lưu giỏ hàng hay hồ sơ khách trong Redis: Hash hay JSON trong String? Hash có giới hạn gì?"
+    subtopic: "Cấu trúc dữ liệu"
+    level: basic
+    frequent: true
+    tags: [redis, hash, hincrby, listpack, data-modeling]
+    estimatedSeconds: 150
+    article: art-redis-hashes
+    short: |
+      Hash lưu object phẳng theo trường; `HSET`, `HINCRBY` nguyên tử theo trường nên hai tab thêm hai sản phẩm không ghi đè nhau, khác với đọc–sửa–ghi cả chuỗi JSON. Hash nhỏ dùng encoding **listpack** rất gọn (đo được 111 KB cho 1.000 hồ sơ, so với 127 KB JSON và 176 KB mỗi trường một key). Giới hạn: không lồng nhau, không truy vấn theo giá trị, `HINCRBY` không xoá trường về 0 và không chặn âm.
+    detail: |
+      **Đọc đúng trường:** `HMGET customer:901 name tier` thay vì `HGETALL`; Hash lớn duyệt bằng `HSCAN`.
+
+      **HINCRBY về 0:** đã thử `HINCRBY cart:901 sku-1001 -3` khi đang 3: trả `0`, trường vẫn còn với giá trị `0`. "Giảm rồi xoá khi ≤ 0" dùng Lua: `HINCRBY`, nếu kết quả ≤ 0 thì `HDEL`.
+
+      **Encoding:** listpack khi ≤ `hash-max-listpack-entries` (512) trường và mỗi giá trị ≤ `hash-max-listpack-value` (64 byte); vượt một trong hai thì chuyển hashtable, **không quay lại** khi xoá bớt. Một trường ghi chú 65 byte đủ đổi cả Hash.
+
+      **Chọn:**
+      | | Hash | JSON trong String | JSON (Redis 8) |
+      |---|---|---|---|
+      | Sửa từng phần | Theo trường | Không | Theo đường dẫn |
+      | Lồng nhau | Không | Có | Có |
+      | Lập chỉ mục | Query Engine | Không | Query Engine |
+
+      **Spring:** `StringRedisTemplate`/`opsForHash()`; serializer JDK mặc định làm `HINCRBY` lỗi.
+    code: null
+    followups:
+      - "Gom nhiều bộ đếm nhỏ vào Hash tiết kiệm bộ nhớ thế nào?"
+      - "Khi nào dùng kiểu JSON của Redis thay Hash?"
+    pitfalls:
+      - "HGETALL trên Hash có hàng trăm nghìn trường."
+
+  - id: q-redis-42
+    title: "Trường trong Hash có thể có TTL riêng không? Lưu mã OTP theo nhiều kênh thế nào?"
+    subtopic: "Cấu trúc dữ liệu"
+    level: basic
+    frequent: false
+    tags: [redis, hash, field-ttl, hexpire, redis-8]
+    estimatedSeconds: 120
+    article: art-redis-hashes
+    short: |
+      Từ **Redis 7.4**, có: `HEXPIRE key 300 FIELDS 1 sms`, `HTTL`, `HPERSIST`. **Redis 8.0** thêm `HSETEX` (ghi trường kèm hạn trong một lệnh), `HGETDEL` (đọc và xoá trường), `HGETEX` (đọc và đổi hạn). Mã SMS hạn 5 phút và mã email hạn 15 phút nằm chung `verify:<user>`, dùng mã bằng `HGETDEL`. Trước 7.4 chỉ cả key có TTL, phải tách nhiều key.
+    detail: |
+      **Đã thử trên Redis 8.2:** `HEXPIRE verify:901 60 FIELDS 1 sms` trả `1`; `HTTL ... sms email` trả `60, -1`; `HPEXPIRE ... 50 FIELDS 1 email` rồi sau 300 ms `HGETALL` chỉ còn `sms`.
+
+      **Mã trả về của HEXPIRE theo trường:** `1` đặt hạn, `0` không đặt vì điều kiện `NX/XX/GT/LT`, `2` hạn bằng 0 hoặc đã qua nên trường bị xoá ngay, `-2` trường không tồn tại.
+
+      **Ngữ nghĩa:** trường hết hạn bị xoá như key (khi truy cập hoặc chu kỳ dọn); trường cuối cùng hết hạn thì key biến mất; TTL của key và của trường độc lập.
+
+      **Trên 7.4 (chưa có HSETEX):** `MULTI; HSET verify:901 sms 482913; HEXPIRE verify:901 300 FIELDS 1 sms; EXEC`.
+
+      **Client:** Spring Data Redis 3.5 có `hExpire`, `hTtl` nhưng chưa có `HSETEX`/`HGETDEL`: gọi lệnh thô qua `connection.execute`. Kiểm tra client và phiên bản Redis production trước khi dùng lệnh mới.
+    code:
+      language: text
+      text: |
+        HSETEX verify:901 EX 300 FIELDS 1 sms 482913
+        HSETEX verify:901 EX 900 FIELDS 1 email 771204
+        HTTL verify:901 FIELDS 2 sms email        # 300, 900
+        HGETDEL verify:901 FIELDS 1 sms           # dùng mã SMS một lần
+    followups:
+      - "TTL theo trường làm Hash tốn thêm bộ nhớ không?"
+      - "Spring Data Redis 3.5 hỗ trợ những lệnh TTL theo trường nào?"
+    pitfalls:
+      - "Đặt EXPIRE cho cả Hash bằng thời hạn ngắn nhất."
+
+  - id: q-redis-43
+    title: "Làm hàng đợi công việc bằng Redis List thế nào để không mất việc khi worker chết?"
+    subtopic: "Messaging"
+    level: basic
+    frequent: true
+    tags: [redis, list, queue, blmove, reliable-queue]
+    estimatedSeconds: 180
+    article: art-redis-lists-sets
+    short: |
+      `LPUSH` + `RPOP`/`BLPOP` xoá việc khỏi Redis ngay khi worker nhận: worker chết giữa chừng là mất việc. Hàng đợi tin cậy dùng `BLMOVE q q:processing:<worker> LEFT RIGHT <timeout>`: việc chuyển sang danh sách đang xử lý trong một lệnh nguyên tử; xong thì `LREM`; tiến trình dọn dẹp đưa việc của worker không còn heartbeat về hàng đợi bằng `LMOVE`. Worker phải idempotent.
+    detail: |
+      **Đã thử từng bước:** `RPUSH q:invoice job-1 job-2 job-3`; `BLMOVE q:invoice q:invoice:processing:w1 LEFT RIGHT 1` trả `job-1`; giả lập w1 chết; `LMOVE q:invoice:processing:w1 q:invoice RIGHT LEFT` đưa `job-1` về đầu hàng đợi; worker w2 nhận lại và `LREM` khi xong.
+
+      **Lệnh chặn:** worker dùng timeout vài giây (để kiểm tra cờ dừng); lệnh chặn chiếm cả kết nối nên chạy trên kết nối riêng (Spring Data Redis tự dùng kết nối dedicated cho `bLMove`, nhưng tách factory làm điều đó rõ ràng và cho đặt timeout lệnh lớn hơn).
+
+      **Phần phải tự viết:** heartbeat, dọn dẹp, đếm số lần thử, hàng đợi lỗi cho việc độc. Nếu cần những thứ đó, Redis Streams có sẵn pending list, `XAUTOCLAIM`, số lần giao; cần nhiều nhóm đọc, giữ lịch sử, phát lại thì Kafka.
+
+      **At-least-once:** worker có thể xong việc rồi chết trước `LREM`, việc được làm lại.
+    code: null
+    followups:
+      - "BLPOP trên kết nối Lettuce dùng chung gây ra gì?"
+      - "Khi nào chuyển từ List sang Streams?"
+    pitfalls:
+      - "Dùng RPOP và nghĩ là đủ tin cậy."
+
+  - id: q-redis-44
+    title: "Set dùng cho bài toán nào? SRANDMEMBER và SPOP khác nhau thế nào khi bốc thăm trúng thưởng?"
+    subtopic: "Cấu trúc dữ liệu"
+    level: basic
+    frequent: false
+    tags: [redis, set, spop, srandmember, set-operations]
+    estimatedSeconds: 120
+    article: art-redis-lists-sets
+    short: |
+      Set giữ phần tử không trùng, kiểm tra thành viên O(1), có `SINTER`, `SUNION`, `SDIFF`, `SINTERCARD` ngay trên Redis: thẻ, chỉ mục ngược, đánh dấu "đã làm". `SRANDMEMBER k n` với n dương trả tối đa n phần tử **khác nhau**, với **n âm có thể trùng**; `SPOP k n` lấy và **xoá** n phần tử khác nhau, nguyên tử. Bốc thăm không trùng người dùng `SPOP`.
+    detail: |
+      **Đã thử:** `SRANDMEMBER lucky -5` trên Set 3 phần tử trả `u2 u2 u2 u1 u1`; `SPOP lucky 2` trả 2 phần tử và `SCARD` còn 1. Nhiều instance cùng `SPOP` cũng không trúng trùng.
+
+      **Phép toán tập hợp:** `tags:p1={sale,new,hot}`, `tags:p2={sale,cheap}`: `SINTER` cho `sale`, `SDIFF tags:p1 tags:p2` cho `hot new`, `SMISMEMBER tags:p1 hot cheap` cho `1 0`. Chi phí `SINTER` khoảng O(N × M) với N là Set nhỏ nhất: trên tập hàng triệu phần tử chặn Redis; dùng `SINTERCARD ... LIMIT` khi chỉ cần đếm.
+
+      **Đánh dấu đã gửi:** `SADD sent:promo-1205 <id>` trả 1 nếu mới: vừa đánh dấu vừa biết lần đầu, nguyên tử.
+
+      **Encoding:** toàn số nguyên nhỏ là `intset`; nhỏ có chuỗi là `listpack` (≤ 128 phần tử); lớn hơn là `hashtable`.
+
+      **Tránh:** `SMEMBERS` trên Set lớn; dùng `SSCAN`. Tập rất lớn chấp nhận gần đúng thì Bloom filter hoặc HyperLogLog.
+    code: null
+    followups:
+      - "Tìm sản phẩm có cả hai thẻ trên Redis có rủi ro gì?"
+      - "Đánh dấu đã gửi bằng SADD đảm bảo at-most-once hay at-least-once?"
+    pitfalls:
+      - "Dùng SRANDMEMBER với số âm để chọn người trúng thưởng."
+
+  - id: q-redis-45
+    title: "Thiết kế bảng xếp hạng bằng Sorted set: hai người bằng điểm thì ai đứng trên?"
+    subtopic: "Cấu trúc dữ liệu"
+    level: basic
+    frequent: true
+    tags: [redis, sorted-set, leaderboard, tie-break, zadd]
+    estimatedSeconds: 180
+    article: art-redis-sorted-sets
+    short: |
+      Sorted set giữ phần tử theo (điểm, phần tử): `ZINCRBY` cộng điểm, `ZRANGE ... 0 9 REV WITHSCORES` cho top 10, `ZREVRANK` cho hạng, đều O(log N). Bằng điểm thì xếp theo **thứ tự từ điển** của phần tử, không theo ai đạt trước. Muốn "ai đạt trước đứng trên" thì ghép thời điểm vào điểm, và kiểm tra tổng dưới 2⁵³ vì điểm là số thực 64 bit.
+    detail: |
+      **Đã thử:** `ZADD lb 120 u:alice 120 u:bob 150 u:carol 90 u:dan`, `ZRANGE lb 0 -1 REV WITHSCORES` cho `carol 150, bob 120, alice 120, dan 90`: `REV` đảo cả thứ tự từ điển.
+
+      **Điểm ghép:** `điểm × 10^k + (T_max − thời_điểm)`; điểm thật tối đa × 10¹⁰ phải nhỏ hơn khoảng 9 × 10¹⁵. Cộng thêm điểm phải dùng Lua để tính lại phần thời gian.
+
+      **Độ chính xác:** `ZADD prec 9007199254740993 a` rồi `ZSCORE` trả `9007199254740992`: không dùng id lớn làm điểm.
+
+      **Bảng tuần:** `ZUNIONSTORE lb:week 7 lb:<ngày>... AGGREGATE SUM` định kỳ (đã thử: 50 + 120 = 170 cho alice).
+
+      **Vận hành:** Redis là bản dẫn xuất, điểm thật ở database; một key toàn cầu nhận mọi cập nhật là hot key, chia theo ngày hoặc vùng.
+
+      **Encoding:** listpack tới 128 phần tử, lớn hơn là skiplist (bảng băm + skip list).
+    code:
+      language: text
+      text: |
+        ZINCRBY lb:2026-12-05 120 u:901
+        ZRANGE lb:2026-12-05 0 9 REV WITHSCORES      # top 10
+        ZREVRANK lb:2026-12-05 u:901                 # hạng (từ 0)
+    followups:
+      - "Lấy 5 người trên và dưới một người chơi thế nào?"
+      - "Vì sao không dùng id đơn hàng làm điểm?"
+    pitfalls:
+      - "ZRANGE 0 -1 trên bảng hàng triệu phần tử."
+
+  - id: q-redis-46
+    title: "ZADD có những tuỳ chọn nào? Làm giới hạn tần suất cửa sổ trượt bằng Sorted set thế nào?"
+    subtopic: "Cấu trúc dữ liệu"
+    level: basic
+    frequent: false
+    tags: [redis, sorted-set, rate-limit, sliding-window, zadd-gt]
+    estimatedSeconds: 150
+    article: art-redis-sorted-sets
+    short: |
+      `ZADD [NX|XX] [GT|LT] [CH] [INCR]`: `GT` chỉ cập nhật khi điểm mới lớn hơn (điểm cao nhất), `LT` khi nhỏ hơn, `NX` chỉ thêm mới, `XX` chỉ cập nhật, `CH` đếm cả phần tử đổi điểm; mặc định ghi đè. Cửa sổ trượt: mỗi request một phần tử với điểm là thời điểm; `ZREMRANGEBYSCORE` bỏ phần cũ, `ZCARD` đếm, dưới giới hạn thì `ZADD`, tất cả trong một Lua script.
+    detail: |
+      **Đã thử ZADD:** `GT 100 u1` (chưa có) thêm; `GT 80 u1` giữ 100; `GT 130 u1` cập nhật nhưng trả 0 (không `CH`); `NX 1 u1` không đổi; `ZADD INCR 5` như `ZINCRBY`; `GT CH 200` trả 1.
+
+      **Cửa sổ trượt:**
+      ```
+      redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', now - window)
+      if redis.call('ZCARD', KEYS[1]) >= limit then return 0 end
+      redis.call('ZADD', KEYS[1], now, request_id)
+      redis.call('PEXPIRE', KEYS[1], window)
+      return 1
+      ```
+      Phần tử phải **duy nhất** (id request): dùng thời điểm mili giây làm phần tử thì hai request cùng mili giây thành một. Không gói trong Lua thì hai request đồng thời cùng thấy 99 và cùng lọt.
+
+      **So sánh:** cửa sổ cố định (`INCR` theo phút) cho qua tới 2× quanh ranh giới; cửa sổ trượt chính xác nhưng bộ nhớ tỉ lệ với giới hạn; lưu lượng lớn dùng token bucket.
+
+      **Hàng đợi hẹn giờ:** điểm là thời điểm chạy; nhận việc bằng `ZREM` (trả 1 cho đúng một worker).
+    code: null
+    followups:
+      - "Vì sao ZPOPMIN không đủ cho hàng đợi hẹn giờ?"
+      - "Cửa sổ cố định và cửa sổ trượt khác nhau ra sao quanh ranh giới phút?"
+    pitfalls:
+      - "Dùng ZADD mặc định để lưu điểm cao nhất."
+
+  - id: q-redis-47
+    title: "Đếm khách truy cập duy nhất cho hàng chục triệu khách bằng Redis: Set, bitmap hay HyperLogLog?"
+    subtopic: "Cấu trúc dữ liệu"
+    level: basic
+    frequent: true
+    tags: [redis, hyperloglog, bitmap, cardinality, memory]
+    estimatedSeconds: 180
+    article: art-redis-bitmaps-hyperloglog
+    short: |
+      Set chính xác nhưng tốn vài chục byte mỗi phần tử. **HyperLogLog** (`PFADD`, `PFCOUNT`) đếm phần tử khác nhau trong khoảng 12 KB với sai số chuẩn 0,81% (đo được 1.005.024 cho 1 triệu id, 14.360 byte); gộp ngày thành tháng bằng `PFMERGE` không đếm trùng, nhưng **không tính được giao**. **Bitmap** chính xác, một bit mỗi id, tính giao (`BITOP AND`) cho khách quay lại, nhưng tốn bộ nhớ theo id lớn nhất.
+    detail: |
+      **HLL:** sparse cho tập nhỏ (72 byte cho 3 phần tử), dense khoảng 12 KB khi lớn. `PFCOUNT uv uvb` (1 triệu mỗi key, trùng 500.000) cho 1.499.417 so với 1.500.000. Không xoá, không liệt kê, không hỏi thành viên.
+
+      **Bitmap:** `SETBIT active:<ngày> <id> 1`, `BITCOUNT`, `BITOP AND retained d1 d2`. Đã thử một bit ở vị trí 10.000.000: `STRLEN` 1.250.001, `MEMORY USAGE` 1.310.752 byte. Id bắt đầu từ mốc lớn thì dùng offset tương đối; id thưa (UUID) thì không dùng bitmap.
+
+      **Chọn:**
+      | Câu hỏi | Công cụ |
+      |---|---|
+      | Bao nhiêu khác nhau, ±1% ổn | HLL |
+      | Ai có mặt cả hai ngày | Bitmap (id dày đặc) |
+      | Số dùng tính tiền | Đếm chính xác từ log/kho dữ liệu |
+
+      **BITFIELD:** mặc định `OVERFLOW WRAP` (đã thử `u8` 200 + 100 = 44); dùng `SAT` hoặc `FAIL`.
+    code: null
+    followups:
+      - "Vì sao không tính giao bằng HyperLogLog?"
+      - "Bitmap với id bắt đầu từ 10 triệu tốn bao nhiêu bộ nhớ?"
+    pitfalls:
+      - "Dùng Set rồi SCARD cho 5 triệu khách mỗi ngày."
+
+  - id: q-redis-48
+    title: "Bloom filter trong Redis 8 dùng thế nào? Vì sao không xoá được phần tử, Cuckoo filter khác gì?"
+    subtopic: "Cấu trúc dữ liệu"
+    level: basic
+    frequent: false
+    tags: [redis, bloom-filter, cuckoo-filter, cache-penetration, redis-8]
+    estimatedSeconds: 150
+    article: art-redis-bitmaps-hyperloglog
+    short: |
+      Redis 8 có sẵn `BF.RESERVE key error_rate capacity`, `BF.ADD`, `BF.EXISTS`: trả "chắc chắn không có" hoặc "có thể có". Đã đo 100.000 mã ở 1%: 137.944 byte, dương tính giả thật 0,48%. Không xoá được vì mỗi phần tử bật k bit dùng chung với phần tử khác (không có `BF.DEL`). Cuckoo filter (`CF.ADD`, `CF.DEL`) xoá được phần tử đã thêm. Dùng để chặn truy vấn cho thứ không tồn tại trước database.
+    detail: |
+      **Vượt capacity:** mặc định filter thêm tầng (capacity × 2): đã thử capacity 1.000 nhận 5.000 phần tử thành 3 tầng, chậm dần. `NONSCALING` thì báo `ERR non scaling filter is full`.
+
+      **"Number of items inserted" 99.919 trên 100.000:** 81 phần tử bị coi là đã có lúc thêm (chính là dương tính giả).
+
+      **Luồng chặn mã giảm giá:** `BF.EXISTS` = 0 thì trả "không hợp lệ" không chạm database; = 1 thì tra database (khoảng 0,5% là dương tính giả). Mã mới phải `BF.ADD` **trước** khi phát hành, nếu không bị từ chối (âm tính giả do vận hành).
+
+      **Cuckoo:** chỉ xoá phần tử chắc chắn đã thêm (xoá nhầm có thể xoá dấu vân tay của phần tử khác); dùng `CF.ADDNX` để không thêm trùng.
+
+      **Thay thế:** giữ Bloom chỉ thêm và dựng lại định kỳ từ nguồn sự thật, đổi tên nguyên tử.
+
+      **Client:** Spring Data Redis chưa có API `BF.*`; gọi lệnh thô hoặc dùng Jedis (có API Bloom).
+    code: null
+    followups:
+      - "Chọn capacity và error rate thế nào?"
+      - "Dựng lại Bloom filter định kỳ mà không gián đoạn thế nào?"
+    pitfalls:
+      - "Cho rằng Bloom trả lời 'chắc chắn có'."
+
+  - id: q-redis-49
+    title: "Redis chỉ tra theo key. Muốn lọc sản phẩm theo thẻ và khoảng giá thì làm thế nào với Redis 8?"
+    subtopic: "Cấu trúc dữ liệu"
+    level: basic
+    frequent: true
+    tags: [redis, query-engine, json, secondary-index, redis-8]
+    estimatedSeconds: 180
+    article: art-redis-json-query-engine
+    short: |
+      Từ Redis 8, JSON và Query Engine (trước là RedisJSON, RediSearch) có sẵn. Lưu sản phẩm bằng JSON hoặc Hash, `FT.CREATE idx ON JSON PREFIX 1 product: SCHEMA ... TAG ... NUMERIC SORTABLE`; Redis tự cập nhật chỉ mục khi key đổi, nên không lệch như chỉ mục tự làm bằng Set. Truy vấn `FT.SEARCH idx '@tags:{sale} @price:[0 1000000]' SORTBY price LIMIT 0 24`; `FT.AGGREGATE` để đếm theo nhóm.
+    detail: |
+      **Kiểu trường:** TAG cho giá trị rời rạc (mặc định không phân biệt hoa thường), NUMERIC cho khoảng, TEXT cho văn bản, GEO, VECTOR.
+
+      **Đã thử trên Redis 8.2:** `@name:(điện thoại)` trả 2 sản phẩm; `@tags:{sale} @price:[0 1000000]` trả ốp lưng; tài liệu mới `JSON.SET` xuất hiện trong kết quả ngay.
+
+      **Giới hạn quan trọng:**
+      - Tất cả (dữ liệu và chỉ mục) trong RAM.
+      - `@name:(dien thoai)` trả 0: không bỏ dấu tiếng Việt; cần trường bỏ dấu song song.
+      - Trường NUMERIC có giá trị chuỗi làm **cả tài liệu** rời chỉ mục, im lặng (`hash_indexing_failures` trong `FT.INFO`).
+      - `FT.SEARCH` mặc định `LIMIT 0 10`.
+
+      **Vận hành:** alias (`FT.ALIASADD`) để đổi schema không sửa code; `FT.DROPINDEX` giữ dữ liệu (thêm `DD` thì xoá).
+
+      **Khi nào search engine:** tìm kiếm là tính năng chính (analyzer tiếng Việt, gợi ý, sửa lỗi gõ), dữ liệu lớn hơn RAM.
+    code: null
+    followups:
+      - "Làm tìm kiếm không dấu với Redis Query Engine thế nào?"
+      - "Vì sao một sản phẩm không bao giờ xuất hiện trong kết quả?"
+    pitfalls:
+      - "SCAN mọi key product:* rồi lọc ở ứng dụng."
+
+  - id: q-redis-50
+    title: "Kiểu JSON của Redis khác lưu chuỗi JSON bằng SET thế nào? JSON.MERGE có bẫy gì?"
+    subtopic: "Cấu trúc dữ liệu"
+    level: basic
+    frequent: false
+    tags: [redis, json, jsonpath, json-merge]
+    estimatedSeconds: 120
+    article: art-redis-json-query-engine
+    short: |
+      `SET` lưu chuỗi: sửa một trường phải đọc, parse, sửa, ghi lại cả chuỗi, hai request đồng thời ghi đè nhau. Kiểu JSON lưu tài liệu dạng cây, đọc và sửa theo JSONPath nguyên tử (`JSON.NUMINCRBY product:1 $.stock -1`, `JSON.ARRAPPEND`, `JSON.SET product:1 $.price 7490000`) và lập chỉ mục được. Đổi lại tốn bộ nhớ hơn chuỗi; `JSON.MERGE` với `null` **xoá** trường.
+    detail: |
+      **Đã thử:** `JSON.GET product:1001 '$.price' '$.tags'` trả `{"$.price":[7990000],"$.tags":[["sale","new"]]}` (đường dẫn `$` trả mảng); `JSON.NUMINCRBY ... '$.stock' -1` trả `[11]`; `JSON.MERGE product:1003 $ '{"stock":7,"rating":null}'` làm `rating` biến mất (chuẩn JSON Merge Patch).
+
+      **Kiểu được giữ:** `JSON.TYPE product:1004 '$.price'` trả `string` nếu giá lưu dạng `"5490000"`: lỗi kiểu ở đây làm tài liệu rời chỉ mục NUMERIC.
+
+      **Bộ nhớ:** tài liệu sáu trường 584 byte (`MEMORY USAGE`).
+
+      **Chọn:**
+      | | String | Hash | JSON |
+      |---|---|---|---|
+      | Lồng nhau | Có | Không | Có |
+      | Sửa từng phần | Không | Theo trường | Theo đường dẫn |
+      | Chỉ mục | Không | Có | Có |
+      | Bộ nhớ | Nhỏ nhất | Nhỏ | Lớn hơn |
+
+      **API cập nhật một phần:** lọc `null` không chủ đích trước khi đưa vào `JSON.MERGE`.
+    code: null
+    followups:
+      - "Khi nào Hash tốt hơn JSON?"
+      - "JSON.GET với đường dẫn bắt đầu bằng $ trả kết quả dạng gì?"
+    pitfalls:
+      - "Chuyển nguyên body client gửi sang JSON.MERGE."
+
+  - id: q-redis-51
+    title: "Keyspace notification là gì? Có nên dựa vào sự kiện expired để giải phóng giữ chỗ không?"
+    subtopic: "Messaging"
+    level: basic
+    frequent: true
+    tags: [redis, keyspace-notifications, expired, pubsub]
+    estimatedSeconds: 180
+    article: art-redis-keyspace-notifications
+    short: |
+      Redis phát message Pub/Sub khi key đổi hoặc hết hạn, nếu bật `notify-keyspace-events` (mặc định tắt). Không nên dựa vào `expired` cho việc phải làm: Pub/Sub không lưu, listener không subscribe lúc đó (deploy, mất kết nối) là mất; `expired` phát khi Redis **xoá** key, tới muộn (đo được trung vị 341 ms với 100.000 key cùng hạn); message không có giá trị; nhiều instance cùng nhận; Cluster mỗi node chỉ phát cho key của mình.
+    detail: |
+      **Cấu hình:** `K` kênh keyspace (`__keyspace@0__:<key>`, message là sự kiện), `E` kênh keyevent (`__keyevent@0__:<sự kiện>`, message là key), cùng loại sự kiện (`x` hết hạn, `$` String, `g` lệnh chung, `A` gần như tất cả). `Ex` cho chỉ hết hạn.
+
+      **Đã đo trên Redis 8.2:** một key `PX 500`: `expired` tới sau khoảng 140 ms trễ so với hạn; 100.000 key cùng hạn: sớm nhất 34 ms, p99 641 ms, muộn nhất 736 ms.
+
+      **Cách đúng cho giữ chỗ:** sorted set `hold-expiry` với điểm là thời điểm hết hạn, worker quét mỗi giây, `ZREM` để một instance thắng, cập nhật database idempotent; sự kiện chỉ làm tín hiệu tăng tốc.
+
+      **Chi phí:** mỗi sự kiện là một `PUBLISH`; `KEA` trên Redis ghi nhiều làm CPU tăng.
+    code: null
+    followups:
+      - "Cần giá trị của key khi nó hết hạn thì làm sao?"
+      - "Trên Redis Cluster nghe keyspace notification thế nào?"
+    pitfalls:
+      - "Đặt TTL rồi nghe expired là xong."
+
+  - id: q-redis-52
+    title: "Nhiều instance có cache cục bộ: xoá khi dữ liệu trong Redis đổi bằng cách nào?"
+    subtopic: "Caching"
+    level: basic
+    frequent: false
+    tags: [redis, client-side-caching, client-tracking, local-cache, keyspace-notifications]
+    estimatedSeconds: 150
+    article: art-redis-keyspace-notifications
+    short: |
+      Ba lựa chọn: TTL ngắn cho cache cục bộ (chấp nhận cũ tối đa bằng TTL); keyspace notification theo kênh keyspace, mỗi instance `PSUBSCRIBE` và xoá mục, vẫn giữ TTL làm lưới vì sự kiện có thể mất; **client-side caching** (`CLIENT TRACKING`, Redis 6+): Redis tự báo invalidate cho đúng client đã đọc key, không cần cấu hình server. Khi kết nối tracking ngắt, client phải xoá toàn bộ cache cục bộ.
+    detail: |
+      **Keyspace notification:** cần `notify-keyspace-events` gồm `K` và loại lệnh (ví dụ `K$g` cho String và `DEL`); áp dụng cho cả server; mỗi lệnh ghi thêm `PUBLISH`. Spring: `RedisMessageListenerContainer` với `PatternTopic("__keyspace@0__:price:*")`, tự subscribe lại khi kết nối lại nhưng sự kiện trong khoảng mất vẫn mất.
+
+      **Client-side caching:**
+      | | Keyspace notification | Client tracking |
+      |---|---|---|
+      | Ai nhận | Mọi subscriber | Client đã đọc key |
+      | Cấu hình server | Có | Không |
+      | Mất kết nối | Mất sự kiện | Xoá toàn bộ cache cục bộ |
+
+      Lettuce có `ClientSideCaching`; Jedis 6 có `CacheConfig` (gói `redis.clients.jedis.csc`).
+
+      **Lưu ý Spring:** `@EnableRedisRepositories(enableKeyspaceEvents = ...)` có thể tự đặt `notify-keyspace-events` khi khởi động, một tác dụng phụ trên server dùng chung.
+
+      **Dữ liệu cần nhất quán chặt:** không cache cục bộ.
+    code: null
+    followups:
+      - "Vì sao client phải xoá toàn bộ cache cục bộ khi mất kết nối tracking?"
+      - "Keyspace notification trên Redis Cluster có vấn đề gì?"
+    pitfalls:
+      - "Bật KEA chỉ để nghe một loại sự kiện."
+
+  - id: q-redis-53
+    title: "Redis không có truy vấn: thiết kế key thế nào? Đăng xuất một người khỏi mọi thiết bị ra sao?"
+    subtopic: "Nền tảng"
+    level: basic
+    frequent: true
+    tags: [redis, key-design, secondary-index, hash-tag, data-modeling]
+    estimatedSeconds: 180
+    article: art-redis-key-design
+    short: |
+      Thiết kế từ câu hỏi: mỗi câu hỏi phải thành **tên key tính được** hoặc một **chỉ mục phụ** tự dựng. Tên có quy ước `<namespace>:<thực thể>:<id>`, đăng ký tiền tố. "Mọi phiên của khách 901" không tính được từ token ngẫu nhiên, nên dùng Set `user-sessions:{901}` chứa token, ghi cùng phiên trong `MULTI`; đăng xuất là đọc Set rồi `UNLINK` mọi key. Hash tag `{901}` cho cùng slot trên Cluster.
+    detail: |
+      **Token mang id khách** (`901.<ngẫu nhiên 128 bit>`): từ token tính được key `session:{901}:<ngẫu nhiên>`, request chỉ cần token để tra phiên, và phiên cùng slot với chỉ mục.
+
+      **Chỉ mục phụ có hai việc phải làm:** ghi nguyên tử cùng dữ liệu chính (một repository duy nhất, `MULTI` hoặc Lua); dọn phần tử trỏ tới key đã hết hạn, Set có TTL dài hơn phiên.
+
+      **Xoá theo nhóm không SCAN:** phiên bản trong tên key (`cache:cat:phone:v17:p1`, "xoá" bằng `INCR cache-ver:cat:phone`, key cũ tự hết hạn). `SCAN MATCH` vẫn duyệt toàn bộ keyspace (đo được 223 ms để tìm 1.000 key trong 201.000; một trang có thể rỗng).
+
+      **Phiên bản định dạng** (`cache:v4:...`) để deploy đổi class không đọc dữ liệu cũ.
+
+      **TTL:** mặc định có, có độ ngẫu nhiên; key không TTL phải có lý do.
+
+      **Không dữ liệu nhạy cảm trong tên key** (xuất hiện trong log, SLOWLOG).
+    code: null
+    followups:
+      - "Hash tag chung cho mọi key có vấn đề gì?"
+      - "Xoá mọi cache của một danh mục không dùng SCAN thế nào?"
+    pitfalls:
+      - "SCAN cả keyspace tìm phiên có userId."
+
+  - id: q-redis-54
+    title: "Redis tốn bộ nhớ gấp nhiều lần dữ liệu thật: nguyên nhân và cách tối ưu?"
+    subtopic: "Bộ nhớ"
+    level: basic
+    frequent: false
+    tags: [redis, memory, key-design, bucketing, listpack]
+    estimatedSeconds: 150
+    article: art-redis-key-design
+    short: |
+      Với nhiều giá trị nhỏ, chi phí **mỗi key** (mục bảng băm, object, tên key, mục TTL) lớn hơn giá trị. Đo trên 100.000 bộ đếm: tên ngắn 4,7 MB, tên dài 9,5 MB, có TTL 7,1 MB; gom vào 1.000 Hash × 100 trường chỉ còn 0,55 MB nhờ encoding listpack. Tối ưu: tên ngắn có quy ước, gom giá trị nhỏ vào Hash theo nhóm id, giữ Hash trong ngưỡng listpack, TTL cho dữ liệu tạm.
+    detail: |
+      **Đo:** chênh lệch `INFO memory` (`used_memory`) khi nạp dữ liệu mẫu đúng định dạng thật; `MEMORY USAGE` trên key mẫu; `OBJECT ENCODING`.
+
+      **Bucketing:** khách 901 → `HINCRBY pts:9 01 <n>` (key = id / 100, trường = id % 100). Nhóm 100–500 trường để luôn ở listpack.
+
+      **Đánh đổi của gom nhóm:** không TTL riêng mỗi giá trị (trừ `HEXPIRE` từ 7.4), không kiểu riêng mỗi giá trị, thao tác O(N) theo số trường trong nhóm.
+
+      **Bẫy encoding:** một giá trị > 64 byte chuyển Hash sang hashtable một chiều.
+
+      **Công cụ khác cho tập rất lớn:** HyperLogLog (đếm khác nhau), bitmap (id dày đặc), Bloom (thành viên gần đúng).
+
+      **Kiểm kê:** job trên replica đếm key theo tiền tố, tỉ lệ key không TTL, `redis-cli --memkeys`.
+    code:
+      language: text
+      text: |
+        # 100.000 giá trị, Redis 8.2
+        SET u:{id}:pts <n>                                   4.714 KB
+        SET shopnow:loyalty-service:customer:{id}:points-balance <n>   9.533 KB
+        SET u:{id}:pts <n> EX 86400                          7.062 KB
+        HSET pts:{id/100} {id%100} <n>                         554 KB
+    followups:
+      - "Khi nào không nên gom vào Hash?"
+      - "Đo bộ nhớ của một thiết kế key trước khi triển khai thế nào?"
+    pitfalls:
+      - "Ước lượng bộ nhớ theo độ dài giá trị."
+
+  - id: q-redis-55
+    title: "Lettuce và Jedis khác nhau thế nào? Lettuce có cần connection pool không?"
+    subtopic: "Spring Data Redis"
+    level: basic
+    frequent: true
+    tags: [redis, lettuce, jedis, connection-pool, thread-safety]
+    estimatedSeconds: 180
+    article: art-redis-java-clients
+    short: |
+      Lettuce (Netty) dùng **một kết nối thread-safe chung** cho mọi thread, lệnh được pipeline tự nhiên, có sync, async, reactive; không cần pool cho lệnh thường. Jedis dùng socket chặn, một `Jedis` **không thread-safe**, nhiều thread phải dùng pool (`JedisPooled`). Trên một kết nối Redis trả lời theo thứ tự, nên lệnh chặn và transaction có `WATCH` cần kết nối riêng. Spring Boot mặc định Lettuce.
+    detail: |
+      **Đã đo (Lettuce 6.6, Jedis 6.0, Redis 8.2):**
+      - 16 thread × 1.000 `INCR` qua một kết nối Lettuce: đúng 16.000.
+      - Một `Jedis` dùng chung bởi 4 thread × 500 `INCR`: 2.000/2.000 lệnh lỗi `JedisConnectionException`.
+      - `JedisPooled` `maxTotal=2`, 8 thread × 500: đúng 4.000.
+      - `BLPOP 2` trên kết nối Lettuce, `GET` cùng kết nối 100 ms sau: chờ 1.972 ms.
+
+      **Spring Data Redis** chạy lệnh chặn (`bLPop`, `bLMove`) và transaction trên kết nối dedicated; dùng Lettuce trực tiếp hay lệnh thô thì phải tự tách kết nối.
+
+      **Pool Jedis mặc định:** `maxTotal` 8, `maxWait` -1 (chờ vô hạn): đặt `maxWait` hữu hạn (đã thử 200 ms: `Could not get a resource from the pool` sau 204 ms).
+
+      **Chọn:** Lettuce cho service Spring thông thường và reactive; Jedis khi dùng nhiều API module Redis 8 (Query Engine, JSON, Bloom) có sẵn.
+    code: null
+    followups:
+      - "Đặt timeout cho Lettuce thế nào? Mặc định là bao nhiêu?"
+      - "Khi nào cần pool cho Lettuce?"
+    pitfalls:
+      - "Giữ một instance Jedis làm singleton."
+
+  - id: q-redis-56
+    title: "Redis có sự cố thì service Java treo bao lâu? Đặt timeout và gửi nhiều lệnh hiệu quả thế nào?"
+    subtopic: "Spring Data Redis"
+    level: basic
+    frequent: false
+    tags: [redis, lettuce, timeout, pipelining, async]
+    estimatedSeconds: 150
+    article: art-redis-java-clients
+    short: |
+      Timeout lệnh mặc định của Lettuce là **60 giây** (`RedisURI` `PT1M`): Redis treo là mỗi lệnh giữ thread một phút. Đặt `spring.data.redis.timeout` vài trăm ms tới 1–2 giây (đã thử 300 ms: `RedisCommandTimeoutException` sau 311 ms khi `docker pause` Redis). Gửi nhiều lệnh thì dùng async hoặc pipeline: 10.000 `SET` tuần tự đồng bộ mất 4,4 giây, async 77 ms, vì mỗi lệnh đồng bộ tốn một vòng mạng.
+    detail: |
+      **Timeout:**
+      | | Lettuce | Jedis |
+      |---|---|---|
+      | Kết nối | 10 s | 2 s |
+      | Lệnh | 60 s | 2 s |
+
+      **Khi mất kết nối:** `ClientOptions.DisconnectedBehavior.REJECT_COMMANDS` để lệnh lỗi ngay thay vì xếp hàng trong bộ nhớ.
+
+      **Kiểm chứng:** test tích hợp `docker pause` container Redis (kết nối TCP còn, server không trả lời), khẳng định lỗi trong dưới 1 giây và fallback về database chạy.
+
+      **Pipelining:** Lettuce async; `setAutoFlushCommands(false)` + `flushCommands()` chỉ trên kết nối riêng (đã đo 57 ms) vì nó áp cho cả kết nối; Jedis `pipelined()`; Spring `executePipelined`. Chia lô vài trăm tới vài nghìn lệnh. Pipeline không nguyên tử; cần nguyên tử dùng `MULTI` hoặc Lua.
+
+      **Factory cho lệnh chặn:** timeout lệnh phải lớn hơn timeout của lệnh chặn, nếu không client báo timeout trước khi Redis trả `nil`.
+    code:
+      language: yaml
+      text: |
+        spring:
+          data:
+            redis:
+              timeout: 500ms          # không để mặc định 60 s của Lettuce
+              connect-timeout: 1s
+    followups:
+      - "Readiness probe có nên phụ thuộc Redis không?"
+      - "Vì sao lệnh đồng bộ tuần tự chậm dù Redis rảnh?"
+    pitfalls:
+      - "Tắt auto flush trên kết nối Lettuce dùng chung."

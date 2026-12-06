@@ -10,7 +10,7 @@ readTimeMin: 24
 tags: [kafka, offset, commit, auto-offset-reset, consumer-group, replay, spring-kafka]
 updatedAt: 2026-11-13
 relatedQuestions: [q-kafka-12, q-kafka-13, q-kafka-14]
-relatedArticles: [kafka-fundamentals, spring-kafka-basics, kafka-consumer-rebalancing, kafka-error-handling, kafka-real-world-problems, kafka-production-incidents, kafka-exactly-once, kafka-producer-reliability, kafka-storage-retention]
+relatedArticles: [kafka-fundamentals, spring-kafka-basics, kafka-consumer-rebalancing, kafka-error-handling, kafka-real-world-problems, kafka-production-incidents, kafka-exactly-once, kafka-producer-reliability, kafka-storage-retention, kafka-consumer-poll-loop]
 ---
 
 Mọi sự cố "mất message" và "xử lý trùng" ở phía consumer Kafka đều quy về một câu hỏi: consumer ghi lại vị trí của mình **lúc nào**, so với lúc nó **xử lý xong**. Kafka không ack từng message như hàng đợi truyền thống; nó chỉ lưu một con số cho mỗi partition của mỗi group: "lần sau đọc từ đây". Bài này giải thích con số đó được lưu ở đâu, ghi vào lúc nào, chuyện gì xảy ra khi nó không còn, và cách dịch chuyển nó một cách an toàn khi cần đọc lại.

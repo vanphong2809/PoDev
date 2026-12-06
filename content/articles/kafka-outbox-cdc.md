@@ -10,7 +10,7 @@ readTimeMin: 31
 tags: [kafka, outbox, cdc, debezium, kafka-connect, postgresql, dual-write]
 updatedAt: 2026-11-13
 relatedQuestions: [q-kafka-28, q-kafka-36]
-relatedArticles: [kafka-exactly-once, kafka-event-design-schema, kafka-real-world-problems, kafka-production-incidents, system-design-saga-outbox, elasticsearch-sync-database]
+relatedArticles: [kafka-exactly-once, kafka-event-design-schema, kafka-real-world-problems, kafka-production-incidents, system-design-saga-outbox, elasticsearch-sync-database, kafka-connect-basics]
 ---
 
 Gần như mọi service phát sự kiện đều bắt đầu bằng hai dòng: lưu vào database, rồi gửi lên Kafka. Hai dòng đó là hai hệ thống, không có transaction chung, và sớm hay muộn sẽ có lúc dòng thứ nhất thành công còn dòng thứ hai thì không (hoặc ngược lại). Transactional outbox giải quyết bằng cách biến "gửi sự kiện" thành "ghi một dòng" trong cùng transaction database, rồi để một tiến trình khác chuyển dòng đó lên Kafka. Bài này đi từ vấn đề dual write, qua hai cách chuyển (polling và CDC với Debezium), tới những sự cố vận hành mà CDC mang theo, đặc biệt là replication slot làm đầy đĩa database.

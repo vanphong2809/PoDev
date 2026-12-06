@@ -10,7 +10,7 @@ readTimeMin: 24
 tags: [transaction, acid, commit, rollback, autocommit, wal, durability]
 updatedAt: 2026-11-27
 relatedQuestions: [q-database-13, q-database-14, q-database-02]
-relatedArticles: [database-query-execution-basics, database-locking, database-isolation-levels, database-connections-and-pooling]
+relatedArticles: [database-query-execution-basics, database-locking, database-isolation-levels, database-connections-and-pooling, database-upsert-batch-writes, database-backup-restore, database-jdbc-basics]
 ---
 
 Đặt một đơn hàng ở ShopNow gồm nhiều thao tác: tạo đơn, ghi các dòng sản phẩm, trừ tồn kho, ghi nhận thanh toán. Nếu database dừng giữa chừng, hoặc một bước lỗi, dữ liệu không được phép ở trạng thái "nửa vời": đã trừ kho mà không có đơn. **Transaction** là cơ chế đảm bảo điều đó, và bốn chữ **ACID** là lời hứa của database về transaction. Đây là nền cho mọi bài sau về khoá, MVCC, isolation và replication.

@@ -10,7 +10,7 @@ readTimeMin: 28
 tags: [kafka, segment, retention, log-compaction, tombstone, page-cache, zero-copy]
 updatedAt: 2026-11-27
 relatedQuestions: [q-kafka-17, q-kafka-18]
-relatedArticles: [kafka-fundamentals, kafka-offset-commit, kafka-producer-reliability, kafka-replication-isr, kafka-operations-tuning, kafka-production-incidents]
+relatedArticles: [kafka-fundamentals, kafka-offset-commit, kafka-producer-reliability, kafka-replication-isr, kafka-operations-tuning, kafka-production-incidents, kafka-record-anatomy, kafka-streams-basics]
 ---
 
 Kafka thường được mô tả bằng một câu "log chỉ ghi thêm", nhưng câu đó không trả lời được những câu hỏi gặp ở production: vì sao topic đặt retention 7 ngày mà dữ liệu 3 tuần trước vẫn còn, vì sao consumer quay lại sau kỳ nghỉ lễ thì mất dữ liệu mà không báo lỗi, vì sao topic compact vẫn giữ nhiều bản của một key, vì sao broker tắt khi đĩa đầy thay vì chỉ từ chối ghi. Bài này mở thư mục dữ liệu của broker ra xem, theo dõi một record từ lúc ghi tới lúc bị xoá, và giải thích vì sao thiết kế đơn giản đó lại nhanh đến vậy.

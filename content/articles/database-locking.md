@@ -10,7 +10,7 @@ readTimeMin: 26
 tags: [locking, row-lock, select-for-update, skip-locked, deadlock, optimistic-locking]
 updatedAt: 2026-11-13
 relatedQuestions: [q-database-17, q-database-18, q-database-19]
-relatedArticles: [database-transactions-acid, database-mvcc, database-isolation-levels, database-zero-downtime-migration]
+relatedArticles: [database-transactions-acid, database-mvcc, database-isolation-levels, database-zero-downtime-migration, database-upsert-batch-writes]
 ---
 
 Khi hai người cùng mua chiếc điện thoại cuối cùng, hai transaction cùng đọc "còn 1" và cùng trừ kho. Không có cơ chế phối hợp, cả hai đều thành công và kho thành -1. **Khoá** (lock) là cách database bắt các transaction chạm vào cùng dữ liệu phải lần lượt. Khoá cũng là nguồn của những sự cố khó chịu nhất: request treo chờ nhau, deadlock, và một câu `ALTER TABLE` làm cả hệ thống đứng hình.

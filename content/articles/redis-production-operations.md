@@ -10,7 +10,7 @@ readTimeMin: 33
 tags: [redis, operations, monitoring, lettuce, timeout, acl, tls, capacity-planning]
 updatedAt: 2026-11-14
 relatedQuestions: [q-redis-33, q-redis-34, q-redis-38]
-relatedArticles: [redis-performance-internals, redis-memory-eviction, redis-replication-sentinel, redis-production-incidents, spring-boot-production, spring-data-redis-basics]
+relatedArticles: [redis-performance-internals, redis-memory-eviction, redis-replication-sentinel, redis-production-incidents, spring-boot-production, spring-data-redis-basics, redis-java-clients]
 ---
 
 Redis ít khi tự hỏng; nó hỏng vì cách được cấu hình, kết nối và giám sát. Phần lớn sự cố Redis trên production bắt đầu bằng cùng một triệu chứng ở phía ứng dụng: timeout hàng loạt, và đội trực mất nửa giờ để biết lỗi nằm ở client, ở mạng, ở một lệnh chậm hay ở hệ điều hành. Bài này là sổ tay vận hành: cần đo gì, cảnh báo khi nào, cấu hình client và server ra sao để sự cố nhỏ không lan rộng, bảo mật Redis thế nào, và quy trình điều tra từng bước.

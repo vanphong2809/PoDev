@@ -8,7 +8,7 @@ subtopic: "Core"
 level: intermediate
 readTimeMin: 28
 tags: [message-queue, pub-sub, kafka, rabbitmq, ack, dead-letter-queue, ordering, delivery-semantics]
-updatedAt: 2026-11-13
+updatedAt: 2026-12-05
 relatedQuestions: [q-system-design-16, q-system-design-17, q-system-design-18]
 relatedArticles: [system-design-communication, system-design-idempotency, system-design-saga-outbox, system-design-flash-sale, kafka-fundamentals, system-design-notification-system, system-design-news-feed, system-design-background-jobs, system-design-event-driven-microservices, system-design-dead-letter-queue]
 ---
@@ -92,7 +92,7 @@ Hình dung hai kiểu hộp thư. RabbitMQ là hộp thư bưu điện: thư đ�
 | **Ack / commit** | Consumer báo broker đã xử lý xong | RabbitMQ `basicAck`, Kafka commit offset |
 | **Redelivery** | Broker giao lại message chưa được ack | Consumer chết giữa chừng |
 | **Message key** | Khoá quyết định partition của message | `orderId` |
-| **Dead letter queue (DLQ)** | Nơi chứa message xử lý lỗi quá số lần cho phép | `order-placed.DLT` |
+| **Dead letter queue (DLQ)** | Nơi chứa message xử lý lỗi quá số lần cho phép | `order-placed-dlt` |
 | **Consumer lag** | Số message đã có nhưng nhóm consumer chưa xử lý | Lag 120.000 |
 | **Rebalance** (Kafka) | Chia lại partition giữa các consumer khi nhóm thay đổi | Thêm một pod consumer |
 
@@ -182,11 +182,11 @@ Sự cố thứ hai ở mục 1.1: một message luôn lỗi (*poison message*) 
 
 ```flow
 title: Message lỗi được thử lại có giới hạn rồi chuyển sang DLQ
-actors: Kafka order-placed, Shipping consumer, Kafka order-placed.DLT
+actors: Kafka order-placed, Shipping consumer, Kafka order-placed-dlt
 Kafka order-placed -> Shipping consumer: message offset 812 (địa chỉ có ký tự lạ)
 Shipping consumer -> Shipping consumer: xử lý: ném AddressParseException | Lỗi do dữ liệu, thử lại bao nhiêu lần cũng lỗi.
 Shipping consumer -> Shipping consumer: thử lại sau 1 s, 2 s, 4 s | Lỗi tạm thời (mạng) thường hết sau vài lần thử.
-Shipping consumer -> Kafka order-placed.DLT: gửi message kèm header lỗi | Hết số lần thử: chuyển sang DLQ, kèm tên exception, topic, offset gốc.
+Shipping consumer -> Kafka order-placed-dlt: gửi message kèm header lỗi | Hết số lần thử: chuyển sang DLQ, kèm tên exception, topic, offset gốc.
 Shipping consumer -> Kafka order-placed: commit offset 813 | Partition tiếp tục chạy; các đơn phía sau không bị kẹt.
 note: Đội vận hành xem DLQ, sửa dữ liệu hoặc code, rồi phát lại message
 ```
@@ -268,7 +268,7 @@ class KafkaConsumerConfig {
 
     @Bean
     DefaultErrorHandler errorHandler(KafkaTemplate<Object, Object> template) {
-        var recoverer = new DeadLetterPublishingRecoverer(template);     // gửi sang <topic>.DLT, cùng partition
+        var recoverer = new DeadLetterPublishingRecoverer(template);     // gửi sang <topic>-dlt, cùng partition
         var backOff = new ExponentialBackOffWithMaxRetries(3);
         backOff.setInitialInterval(1_000);                               // 1 s, 2 s, 4 s
         backOff.setMultiplier(2.0);
@@ -313,22 +313,22 @@ Các điểm quyết định:
 
 1. **`ErrorHandlingDeserializer`**: JSON hỏng (không đọc được) là poison message nặng nhất, vì lỗi xảy ra **trước** khi tới listener; không có lớp bọc này, consumer kẹt mãi ở message đó. Với lớp bọc, lỗi được giao cho error handler và đi sang DLQ.
 2. **Tổng thời gian thử lại tại chỗ** (1 + 2 + 4 = 7 giây) nhân với số message có thể lỗi trong một lô phải nhỏ hơn `max.poll.interval.ms` (5 phút); lô 50 message giữ biên an toàn.
-3. **DLQ giữ cùng partition** với message gốc (mặc định của `DeadLetterPublishingRecoverer`) và kèm header chứa tên exception, topic, partition, offset gốc, đủ để điều tra và phát lại.
+3. **DLQ giữ cùng partition** với message gốc (mặc định của `DeadLetterPublishingRecoverer`) và kèm header chứa tên exception, topic, partition, offset gốc, đủ để điều tra và phát lại. Tên DLQ mặc định là `<topic>-dlt` từ Spring Kafka 3.3 (Spring Boot 3.4 trở lên); các bản 2.8 tới 3.2 dùng `<topic>.DLT`. Khi nâng phiên bản, kiểm tra topic DLQ đã tạo có đúng tên mới không, hoặc truyền destination resolver để tự đặt tên (bài [Xử lý lỗi consumer](kafka-error-handling), mục 4.1).
 4. **Listener idempotent** (`bookIfNotBooked`): giao lại sau rebalance không đặt vận chuyển hai lần (mục 3.2).
 
 ### 4.3 Xem và phát lại message từ DLQ
 
 Message trong DLQ cần được xử lý, không chỉ được lưu. Quy trình của ShopNow:
 
-1. **Cảnh báo** khi offset mới nhất của `order-events.DLT` tăng (có message mới vào DLQ).
-2. **Xem** nội dung và lý do: `kafka-console-consumer.sh --bootstrap-server kafka:9092 --topic order-events.DLT --from-beginning --property print.headers=true --max-messages 20` in kèm header `kafka_dlt-exception-message`.
+1. **Cảnh báo** khi offset mới nhất của `order-events-dlt` tăng (có message mới vào DLQ).
+2. **Xem** nội dung và lý do: `kafka-console-consumer.sh --bootstrap-server kafka:9092 --topic order-events-dlt --from-beginning --property print.headers=true --max-messages 20` in kèm header `kafka_dlt-exception-message`.
 3. **Sửa nguyên nhân**: sửa dữ liệu nguồn (địa chỉ của đơn) hoặc deploy bản sửa code.
 4. **Phát lại** có kiểm soát bằng một endpoint quản trị đọc DLQ và gửi lại vào topic gốc:
 
 ```java
 @PostMapping("/admin/dlq/order-events/replay")
 ReplayReport replay(@RequestParam int maxMessages) {
-    List<ConsumerRecord<String, OrderEvent>> records = dlqReader.read("order-events.DLT", maxMessages);
+    List<ConsumerRecord<String, OrderEvent>> records = dlqReader.read("order-events-dlt", maxMessages);
     int sent = 0;
     for (var r : records) {
         kafka.send("order-events", r.key(), r.value());   // cùng khoá: về đúng partition của đơn

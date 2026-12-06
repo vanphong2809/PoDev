@@ -10,7 +10,7 @@ readTimeMin: 28
 tags: [kafka, producer, acks, min-insync-replicas, idempotence, batching, compression]
 updatedAt: 2026-11-13
 relatedQuestions: [q-kafka-02, q-kafka-15, q-kafka-16]
-relatedArticles: [spring-kafka-basics, kafka-offset-commit, kafka-replication-isr, kafka-exactly-once, kafka-partitioning-ordering, kafka-operations-tuning, kafka-storage-retention]
+relatedArticles: [spring-kafka-basics, kafka-offset-commit, kafka-replication-isr, kafka-exactly-once, kafka-partitioning-ordering, kafka-operations-tuning, kafka-storage-retention, kafka-producer-client]
 ---
 
 "Kafka mất message" gần như luôn là "cấu hình của chúng ta cho phép Kafka mất message". Producer có hàng chục tham số, và mỗi tham số là một điểm cân bằng giữa an toàn, độ trễ và thông lượng. Từ Kafka 3.0, các giá trị mặc định đã an toàn hơn nhiều (`acks=all`, idempotence bật), nhưng chỉ an toàn khi broker và topic cấu hình khớp, và chỉ khi ứng dụng xử lý được những lỗi mà producer báo lên. Bài này đi qua từng chốt chặn trên đường đi của một record, những gì nó bảo vệ và những gì nó không bảo vệ.

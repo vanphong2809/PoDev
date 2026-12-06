@@ -6,11 +6,11 @@ summary: "Consumer gặp lỗi thì làm gì: DefaultErrorHandler và backoff, n
 topic: kafka
 subtopic: "Core"
 level: intermediate
-readTimeMin: 27
+readTimeMin: 28
 tags: [kafka, spring-kafka, error-handling, retry, dead-letter-topic, poison-message, retryable-topic]
-updatedAt: 2026-11-13
+updatedAt: 2026-12-05
 relatedQuestions: [q-kafka-22, q-kafka-23]
-relatedArticles: [spring-kafka-basics, kafka-offset-commit, kafka-consumer-rebalancing, kafka-partitioning-ordering, kafka-real-world-problems, kafka-production-incidents, kafka-exactly-once]
+relatedArticles: [spring-kafka-basics, kafka-offset-commit, kafka-consumer-rebalancing, kafka-partitioning-ordering, kafka-real-world-problems, kafka-production-incidents, kafka-exactly-once, kafka-testing, spring-cloud-stream-kafka]
 ---
 
 Một hàng đợi truyền thống có thể "để message lỗi sang một bên" và giao message tiếp theo. Kafka thì không: consumer đọc theo vị trí, và vị trí chỉ có thể tiến qua một record khi bạn quyết định record đó đã xong. Vì vậy câu hỏi "record này lỗi, giờ làm gì?" ở Kafka khó hơn và hậu quả của câu trả lời sai lớn hơn: thử lại mãi thì cả partition đứng, bỏ qua thì mất dữ liệu, chuyển ra chỗ khác thì có thể đảo thứ tự. Bài này đi qua các công cụ của Spring Kafka cho từng lựa chọn và cách ghép chúng thành một chính sách lỗi rõ ràng.
@@ -66,7 +66,7 @@ Retry chặn hợp khi lỗi tạm thời ngắn (vài giây) và thứ tự the
 | **`DefaultErrorHandler`** | Error handler mặc định của Spring Kafka 2.8+ | Thử lại rồi gọi recoverer |
 | **`BackOff`** | Chiến lược khoảng chờ giữa các lần thử | `FixedBackOff`, `ExponentialBackOffWithMaxRetries` |
 | **Recoverer** | Hành động khi hết lượt thử | `DeadLetterPublishingRecoverer` |
-| **DLT** | Dead letter topic: nơi cách ly record lỗi | `inventory-events.DLT` |
+| **DLT** | Dead letter topic: nơi cách ly record lỗi | `inventory-events-dlt` |
 | **Poison message** | Record luôn làm consumer lỗi | JSON hỏng |
 | **`ErrorHandlingDeserializer`** | Bọc deserializer, biến lỗi deserialize thành lỗi xử lý được | Bọc `JsonDeserializer` |
 | **Retry chặn** | Thử lại trên chính partition, record sau phải chờ | `DefaultErrorHandler` |
@@ -123,23 +123,24 @@ Hệ quả thực tế: phân loại sai làm hỏng cả hai phía. Coi lỗi v
 
 Recoverer này ghi record lỗi vào DLT bằng một `KafkaTemplate`:
 
-1. Tên DLT mặc định: `<topic gốc>.DLT`; partition đích mặc định **trùng số partition** gốc. Nếu DLT có ít partition hơn, việc ghi thất bại; dùng destination resolver để chọn partition khác (ví dụ `-1` để producer tự chọn).
+1. Tên DLT mặc định **phụ thuộc phiên bản**: Spring Kafka 2.8 tới 3.2 dùng `<topic gốc>.DLT`; từ Spring Kafka 3.3 (đi kèm Spring Boot 3.4 trở lên) đổi thành `<topic gốc>-dlt`. Đã kiểm tra trong file class của các bản 2.8.11, 3.1.10, 3.2.9 (`.DLT`) và 3.3.3, 3.3.16 (`-dlt`), và chạy thử với Spring Kafka 3.3.10: record lỗi đi vào `orders.order-events.v1-dlt`. Nâng Spring Boot mà vẫn tạo topic `.DLT` thì record lỗi rơi vào một topic không ai theo dõi, hoặc lỗi nếu broker tắt tự tạo topic. Vì vậy nên khai báo tên bằng destination resolver (mục 4.1) để tên không đổi theo phiên bản thư viện.
+   Partition đích mặc định **trùng số partition** gốc. Nếu DLT có ít partition hơn, việc ghi thất bại; dùng destination resolver để chọn partition khác (ví dụ `-1` để producer tự chọn).
 2. Value và key gốc được giữ nguyên (dạng byte nếu deserialize lỗi).
-3. Header thêm vào: `kafka_dlt-original-topic`, `kafka_dlt-original-partition`, `kafka_dlt-original-offset`, `kafka_dlt-original-timestamp`, `kafka_dlt-original-consumer-group`, `kafka_dlt-exception-fqcn`, `kafka_dlt-exception-message`, `kafka_dlt-exception-stacktrace`.
+3. Header thêm vào: `kafka_dlt-original-topic`, `kafka_dlt-original-partition`, `kafka_dlt-original-offset`, `kafka_dlt-original-timestamp`, `kafka_dlt-original-consumer-group`, `kafka_dlt-exception-fqcn`, `kafka_dlt-exception-cause-fqcn`, `kafka_dlt-exception-message`, `kafka_dlt-exception-stacktrace`. Khi lỗi do listener ném ra, `kafka_dlt-exception-fqcn` là lớp bọc `ListenerExecutionFailedException` của Spring; lớp ngoại lệ thật nằm ở `kafka_dlt-exception-cause-fqcn` (đã thấy khi chạy thử: `ListenerExecutionFailedException` và `IllegalArgumentException`).
 4. Ghi xong (chờ kết quả, mặc định có timeout) mới coi là phục hồi thành công.
 
 Sơ đồ dưới tổng hợp đường đi retry chặn tới DLT:
 
 ```flow
 title: Retry chặn: thử lại tại chỗ 3 lần rồi gửi DLT và commit
-actors: Listener container, InventoryListener, DefaultErrorHandler, inventory-events.DLT
+actors: Listener container, InventoryListener, DefaultErrorHandler, inventory-events-dlt
 Listener container -> InventoryListener: record offset 7710 (OrderPlaced ORD-901)
 InventoryListener --> Listener container: ném CannotAcquireLockException | Lỗi tạm thời: lock trên dòng tồn kho.
 Listener container -> DefaultErrorHandler: xử lý lỗi cho 7710 và phần còn lại của lô
 DefaultErrorHandler -> Listener container: seek về 7710, chờ 1 giây | Các record sau 7710 trong partition phải chờ.
 Listener container -> InventoryListener: thử lần 2, rồi lần 3 sau 2 giây, lần 4 sau 4 giây
 InventoryListener --> Listener container: vẫn lỗi
-DefaultErrorHandler -> inventory-events.DLT: ghi record 7710 kèm header lỗi và offset gốc | Chờ broker xác nhận; ghi lỗi thì quay lại thử tiếp, không mất record.
+DefaultErrorHandler -> inventory-events-dlt: ghi record 7710 kèm header lỗi và offset gốc | Chờ broker xác nhận; ghi lỗi thì quay lại thử tiếp, không mất record.
 DefaultErrorHandler -> Listener container: phục hồi xong, commit 7711
 Listener container -> InventoryListener: xử lý tiếp 7711 | Partition chỉ đứng khoảng 7 giây.
 ```
@@ -220,8 +221,8 @@ class KafkaErrorHandlingConfig {
 
     @Bean
     DefaultErrorHandler errorHandler(KafkaTemplate<Object, Object> dltTemplate) {
-        var recoverer = new DeadLetterPublishingRecoverer(dltTemplate,
-            (record, ex) -> new TopicPartition(record.topic() + ".DLT", record.partition()));
+        var recoverer = new DeadLetterPublishingRecoverer(dltTemplate,             // tên DLT tường minh:
+            (record, ex) -> new TopicPartition(record.topic() + "-dlt", record.partition()));   // không đổi khi nâng Spring Kafka
 
         var backOff = new ExponentialBackOffWithMaxRetries(5);   // tối đa 5 lần thử lại
         backOff.setInitialInterval(500);
@@ -244,9 +245,10 @@ Spring Boot tự gắn bean `CommonErrorHandler` duy nhất vào container facto
 - Tổng backoff ~15 giây, xa ngưỡng `max.poll.interval.ms` 5 phút ngay cả khi mỗi lần thử mất vài giây.
 - Giới hạn 5 lần: lỗi lock thường hết sau 1–2 lần; lỗi còn lại sau 15 giây nhiều khả năng là vấn đề khác, nên cách ly thay vì giữ partition.
 - `InvalidOrderException`, `UnknownSkuException` vào DLT ngay: thử lại không làm dữ liệu đúng lên.
-- DLT cùng số partition: tạo `inventory-events.DLT` với 12 partition (bằng topic gốc) bằng một bean `NewTopic`.
+- Tên DLT khai báo trong resolver thay vì dựa vào mặc định, vì mặc định đã đổi từ `.DLT` sang `-dlt` ở Spring Kafka 3.3; chọn `-dlt` cho trùng với mặc định hiện tại.
+- DLT cùng số partition: tạo `inventory-events-dlt` với 12 partition (bằng topic gốc) bằng một bean `NewTopic`.
 
-Kiểm chứng: test tích hợp với listener ném lỗi có kiểm soát, khẳng định record xuất hiện trong DLT với header `kafka_dlt-exception-fqcn` đúng và offset gốc đúng; đếm số lần listener được gọi bằng 6.
+Kiểm chứng: test tích hợp với listener ném lỗi có kiểm soát, khẳng định record xuất hiện trong DLT với header `kafka_dlt-exception-cause-fqcn` đúng và offset gốc đúng; đếm số lần listener được gọi bằng 6.
 
 ### 4.2 Poison message: `ErrorHandlingDeserializer` và template ghi byte
 
@@ -339,11 +341,15 @@ class ConfirmationEmailListener {
 Với DLT của `DefaultErrorHandler` (không có `@DltHandler`), ShopNow chạy một consumer riêng cho mọi DLT:
 
 ```java
-@KafkaListener(topicPattern = ".*\\.DLT", groupId = "dlt-monitor")
+@KafkaListener(topicPattern = ".*-dlt", groupId = "dlt-monitor")
 void onDeadLetter(ConsumerRecord<String, byte[]> r,
                   @Header(KafkaHeaders.DLT_ORIGINAL_TOPIC) String originalTopic,
                   @Header(KafkaHeaders.DLT_ORIGINAL_OFFSET) byte[] originalOffset,
-                  @Header(KafkaHeaders.DLT_EXCEPTION_FQCN) String exception) {
+                  @Header(KafkaHeaders.DLT_EXCEPTION_FQCN) String exceptionFqcn,
+                  @Header(name = KafkaHeaders.DLT_EXCEPTION_CAUSE_FQCN, required = false) String causeFqcn) {
+    // Lỗi do listener ném ra bị bọc trong ListenerExecutionFailedException: lấy lớp gốc từ header cause
+    String exception = exceptionFqcn.endsWith("ListenerExecutionFailedException") && causeFqcn != null
+            ? causeFqcn : exceptionFqcn;
     meters.counter("kafka.dlt.records", "topic", originalTopic, "exception", exception).increment();
     deadLetters.save(DeadLetter.from(r, originalTopic, originalOffset, exception));   // bảng tra cứu
 }
@@ -407,7 +413,7 @@ Lỗi "bản trùng" coi là xong được cấu hình bằng cách bắt trong 
 
 DLT không ai nhìn là nơi dữ liệu chết dần. Tối thiểu:
 
-- Cảnh báo khi **bất kỳ** record nào vào DLT của topic tài chính (`payment-events.DLT`); cảnh báo theo tỉ lệ cho topic khác.
+- Cảnh báo khi **bất kỳ** record nào vào DLT của topic tài chính (`payment-events-dlt`); cảnh báo theo tỉ lệ cho topic khác.
 - Bảng điều khiển: số record vào DLT theo giờ, theo topic gốc, theo loại ngoại lệ; số record chưa xử lý trong bảng `dead_letters` và tuổi lâu nhất.
 - Retention DLT đủ dài (30 ngày) và có người sở hữu trong lịch trực.
 - Mỗi tuần xem lại DLT trong buổi họp vận hành; record nằm quá 7 ngày phải có quyết định (phát lại, bỏ, sửa dữ liệu nguồn).
@@ -495,7 +501,7 @@ Kiểm chứng: trên staging, dừng PostgreSQL 2 phút trong lúc gửi tải 
 
 ### 5.6 DLT có ít partition hơn topic gốc
 
-- **Triệu chứng:** recoverer lỗi `Partition 11 of topic inventory-events.DLT ... not present in metadata`; error handler thử lại mãi, partition 11 đứng.
+- **Triệu chứng:** recoverer lỗi `Partition 11 of topic inventory-events-dlt ... not present in metadata`; error handler thử lại mãi, partition 11 đứng.
 - **Nguyên nhân gốc:** DLT được tạo tự động với 1 partition; recoverer mặc định ghi vào cùng số partition gốc.
 - **Khắc phục ngay:** tăng partition của DLT bằng số partition gốc.
 - **Phòng ngừa:** tạo DLT bằng `NewTopic` cùng số partition; hoặc destination resolver dùng partition `-1`.
@@ -519,7 +525,7 @@ Khi **mọi** record cùng lỗi vì một phụ thuộc chung đang sự cố (
 ## 7. Góc phỏng vấn
 
 :::interview "Xử lý lỗi consumer trong Spring Kafka: retry, dead letter topic, poison message."
-`DefaultErrorHandler` thử lại bằng cách seek về record lỗi và chờ theo `BackOff`; hết lượt thì gọi recoverer; mặc định là 10 lần không chờ rồi log và bỏ qua, nên production phải cấu hình backoff và `DeadLetterPublishingRecoverer` ghi record vào `<topic>.DLT` cùng header lỗi và offset gốc. Phân loại ngoại lệ: lỗi vĩnh viễn (deserialize, validate) đi thẳng DLT. Poison message bị lỗi ngay trong `poll`; bọc deserializer bằng `ErrorHandlingDeserializer` để lỗi tới error handler và byte gốc vào DLT, không chặn partition. DLT cần retention dài, cảnh báo, người sở hữu và công cụ phát lại về topic gốc.
+`DefaultErrorHandler` thử lại bằng cách seek về record lỗi và chờ theo `BackOff`; hết lượt thì gọi recoverer; mặc định là 10 lần không chờ rồi log và bỏ qua, nên production phải cấu hình backoff và `DeadLetterPublishingRecoverer` ghi record vào DLT (mặc định `<topic>-dlt` từ Spring Kafka 3.3, `<topic>.DLT` ở bản cũ hơn; nên đặt tên tường minh) cùng header lỗi và offset gốc. Phân loại ngoại lệ: lỗi vĩnh viễn (deserialize, validate) đi thẳng DLT. Poison message bị lỗi ngay trong `poll`; bọc deserializer bằng `ErrorHandlingDeserializer` để lỗi tới error handler và byte gốc vào DLT, không chặn partition. DLT cần retention dài, cảnh báo, người sở hữu và công cụ phát lại về topic gốc.
 :::
 
 :::interview "Retry chặn và retry không chặn khác nhau thế nào? Ảnh hưởng tới thứ tự ra sao?"

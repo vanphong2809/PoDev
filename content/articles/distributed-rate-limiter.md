@@ -10,7 +10,7 @@ readTimeMin: 31
 tags: [rate-limiting, redis, lua, token-bucket, sliding-window, api-gateway, spring-cloud-gateway]
 updatedAt: 2026-11-13
 relatedQuestions: [q-system-design-06, q-system-design-31]
-relatedArticles: [redis-cluster-hash-slots, redis-distributed-lock, system-design-resilience, system-design-flash-sale]
+relatedArticles: [redis-cluster-hash-slots, redis-distributed-lock, system-design-resilience, system-design-flash-sale, redis-sorted-sets]
 ---
 
 Rate limiter là câu hỏi system design kinh điển vì nhỏ gọn nhưng đụng đủ thứ: thuật toán, tính nguyên tử, độ trễ, chịu lỗi, và vận hành. Câu trả lời "dùng Redis `INCR`" đúng một phần; câu trả lời của Senior+ giải thích được vì sao `INCR` với cửa sổ cố định cho lọt gấp đôi giới hạn, vì sao đọc rồi ghi ở phía ứng dụng là sai, và hệ thống làm gì khi chính Redis chậm. Bài này dựng rate limiter cho API đối tác của ShopNow, từ thuật toán tới gateway nhiều node.

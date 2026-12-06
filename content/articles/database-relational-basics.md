@@ -10,7 +10,7 @@ readTimeMin: 29
 tags: [sql, relational, primary-key, foreign-key, constraint, join, normalization]
 updatedAt: 2026-11-13
 relatedQuestions: [q-database-07, q-database-08, q-database-09]
-relatedArticles: [database-query-execution-basics, database-sql-vs-nosql]
+relatedArticles: [database-query-execution-basics, database-sql-vs-nosql, database-data-types, database-null-semantics, database-schema-design, database-sql-aggregation-window]
 ---
 
 Gần như mọi hệ thống backend đều lưu dữ liệu quan trọng nhất (đơn hàng, thanh toán, tài khoản) trong một database quan hệ. Phần lớn lỗi dữ liệu khó sửa nhất không đến từ câu SQL phức tạp, mà từ việc thiết kế bảng thiếu ràng buộc: đơn hàng trỏ tới sản phẩm không tồn tại, hai tài khoản cùng email, giá âm. Bài này là nền cho cả lộ trình Database: bảng, khoá, ràng buộc, JOIN và chuẩn hoá.

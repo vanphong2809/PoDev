@@ -10,7 +10,7 @@ readTimeMin: 37
 tags: [bloom-filter, probabilistic, false-positive, cuckoo-filter, redis-bitmap, guava]
 updatedAt: 2026-11-28
 relatedQuestions: [q-system-design-65, q-system-design-66]
-relatedArticles: [system-design-probabilistic-structures, system-design-caching-strategies]
+relatedArticles: [system-design-probabilistic-structures, system-design-caching-strategies, redis-bitmaps-hyperloglog]
 ---
 
 Kiểm tra "tên đăng nhập này đã có ai dùng chưa" trên 50 triệu tài khoản, "người dùng đã xem bài này chưa" cho từng lượt cuộn, "khoá này có trong file dữ liệu trên đĩa không" trước khi đọc đĩa: những câu hỏi này cần trả lời rất nhanh, rất nhiều lần, và thường câu trả lời là "không". Bloom filter trả lời được câu "chắc chắn không" với vài bit cho mỗi phần tử, đổi lại thỉnh thoảng nói "có thể có" khi thực ra không. Bài [Cấu trúc dữ liệu xác suất](system-design-probabilistic-structures) đã giới thiệu Bloom filter cùng HyperLogLog và Count-Min Sketch; bài này đi sâu riêng vào Bloom filter: công thức, cài đặt, các biến thể, và những sai lầm khi đưa nó vào hệ thống thật.

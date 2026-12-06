@@ -1499,3 +1499,579 @@ questions:
     pitfalls:
       - "Không cảnh báo khi task connector `FAILED`."
       - "Xoá `connect-offsets` khi dọn môi trường, gây snapshot lại."
+
+  - id: q-kafka-37
+    title: "Một record Kafka gồm những phần nào? Header, timestamp và value null dùng để làm gì?"
+    subtopic: "Nền tảng"
+    level: basic
+    frequent: true
+    tags: [kafka, record, header, timestamp, tombstone]
+    estimatedSeconds: 150
+    article: art-kafka-record-anatomy
+    short: |
+      Record gồm **key**, **value**, **header**, **timestamp** và **offset**. Broker chỉ coi key, value là byte; serializer ở client quyết định định dạng. Key chọn partition và giữ thứ tự theo thực thể. Header chứa metadata (loại sự kiện, trace, phiên bản) đọc được mà không parse value. Timestamp là `CreateTime` (producer đặt) hoặc `LogAppendTime` (broker ghi đè). Value `null` là **tombstone**: trên topic compact, nó báo xoá khoá.
+    detail: |
+      **Key:** `murmur2(key) % số partition`; cùng key cùng partition, giữ thứ tự ghi. Không key: partitioner sticky dồn theo batch rồi đổi partition, không có thứ tự. Key cũng là cơ sở của log compaction.
+
+      **Header:** danh sách cặp (chuỗi, byte), có thể lặp khoá. Dùng cho `eventType`, `traceparent`, `schemaVersion`; Spring Kafka thêm `__TypeId__`, DLT thêm `kafka_dlt-*`. Không đặt dữ liệu nhạy cảm vì công cụ hay in header ra log.
+
+      **Timestamp:** dùng cho retention theo thời gian, tìm offset theo thời gian (`offsetsForTimes`), và broker từ chối `CreateTime` quá xa trong tương lai (`message.timestamp.after.max.ms`, 1 giờ ở Kafka 4.1). Đặt bằng thời điểm nghiệp vụ, UTC epoch millis; dùng `LogAppendTime` nếu không tin đồng hồ producer.
+
+      **Tombstone:** `valueSize: -1` trong `kafka-dump-log`; khác chuỗi rỗng. Consumer phải kiểm tra `value == null` trước khi xử lý.
+
+      **Batch:** record cùng partition được gom thành record batch, nén chung (đo được: 1.000 sự kiện JSON 227 KB không nén, 21 KB lz4, 10 KB zstd).
+    code: null
+    followups:
+      - "Gửi record không key thì partition được chọn thế nào?"
+      - "Khi nào dùng LogAppendTime thay vì CreateTime?"
+    pitfalls:
+      - "Coi value null như chuỗi rỗng và để listener ném NullPointerException."
+      - "Nhồi loại sự kiện và trace vào value thay vì header."
+
+  - id: q-kafka-38
+    title: "Cần gửi ảnh 2 MB qua Kafka thì sao? Kafka giới hạn kích thước record ở những đâu?"
+    subtopic: "Nền tảng"
+    level: basic
+    frequent: false
+    tags: [kafka, record-size, claim-check, max-request-size]
+    estimatedSeconds: 150
+    article: art-kafka-record-anatomy
+    short: |
+      Producer mặc định từ chối với `RecordTooLargeException` vì `max.request.size` là 1 MB; broker cũng giới hạn batch khoảng 1 MB (`message.max.bytes`/`max.message.bytes` = 1.048.588). Lỗi nằm trong future của `send()`, không xử lý là mất im lặng. Cách đúng là **claim check**: lưu ảnh ở object storage, record chỉ mang đường dẫn và metadata; không nâng giới hạn cho cả cluster.
+    detail: |
+      **Các lớp giới hạn:**
+      | Cấu hình | Ở đâu | Mặc định |
+      |---|---|---|
+      | `max.request.size` | Producer | 1.048.576 |
+      | `message.max.bytes` / `max.message.bytes` | Broker / topic | 1.048.588 |
+      | `max.partition.fetch.bytes`, `fetch.max.bytes` | Consumer | 1 MB / 50 MB (giới hạn mềm) |
+
+      Đã thử gửi 2.000.000 byte: "The message is 2000091 bytes when serialized which is larger than 1048576, which is the value of the max.request.size configuration."
+
+      **Vì sao không nâng giới hạn:** record lớn chiếm bộ nhớ broker, làm chậm replication và mọi consumer đọc cùng partition; phải nâng đồng bộ ở producer, topic, consumer.
+
+      **Claim check:** `ProductImageUpdated` mang `s3://shopnow-media/p/1001/9f2c.webp`, kích thước, checksum; khoảng 300 byte.
+
+      **Phòng ngừa:** luôn xử lý lỗi trong callback (`RecordTooLargeException` không thử lại được), test kích thước sự kiện lớn nhất trong CI, bật nén ở producer.
+    code: null
+    followups:
+      - "Claim check cần lưu ý gì về vòng đời file và quyền truy cập?"
+      - "Nén có giúp vượt giới hạn kích thước không?"
+    pitfalls:
+      - "Tăng message.max.bytes lên 10 MB cho cả cluster."
+
+  - id: q-kafka-39
+    title: "KafkaProducer.send() hoạt động thế nào? Khi nào nó chặn thread gọi?"
+    subtopic: "Producer"
+    level: basic
+    frequent: true
+    tags: [kafka, producer, send, max-block-ms, callback]
+    estimatedSeconds: 180
+    article: art-kafka-producer-client
+    short: |
+      `send()` chạy trên thread gọi: lấy metadata nếu chưa có, serialize, chọn partition, thêm vào batch trong bộ đệm (`buffer.memory` 32 MB) rồi trả `Future` ngay. Một **sender thread** nền gom batch theo broker và gửi. `send()` chỉ chặn khi **chờ metadata** hoặc **chờ bộ đệm còn chỗ**, tối đa `max.block.ms` (mặc định 60 giây); mọi lỗi sau đó chỉ thấy qua Future hoặc callback.
+    detail: |
+      **Đo trên client 4.1.1:** lần `send()` đầu tới một topic mất 192 ms (lấy metadata), lần sau khoảng 79 µs.
+
+      **Batch:** gửi khi đầy `batch.size` (16 KB) hoặc quá `linger.ms` (mặc định 5 ms từ Kafka 4.0; trước đó 0).
+
+      **Khi chặn:**
+      - Topic không tồn tại (tự tạo topic tắt): `send()` chặn đúng `max.block.ms` rồi trả future lỗi `Topic ... not present in metadata`, không ném.
+      - Broker treo, bộ đệm đầy: mỗi `send()` chặn `max.block.ms` rồi lỗi `BufferExhaustedException` qua callback. Với mặc định 60 giây, thread request của API bị giữ một phút: Kafka có vấn đề là API chết theo.
+
+      **Callback** chạy trên sender thread duy nhất: callback chậm làm chậm mọi lần gửi (đo được: 10 callback 200 ms làm một record khác chờ 1,6 giây). Việc nặng chuyển sang executor.
+
+      **Thời gian:** `delivery.timeout.ms` (120 s) giới hạn từ khi `send()` trả về tới kết quả cuối, gồm retry.
+
+      **Dùng chung:** producer an toàn đa luồng; một instance cho cả service.
+    code:
+      language: java
+      text: |
+        props.put(ProducerConfig.MAX_BLOCK_MS_CONFIG, 1_000);        // không giữ thread request quá 1 s
+        producer.send(record, (meta, ex) -> {
+            if (ex != null) failures.execute(() -> persistForRetry(record, ex));   // việc nặng: thread khác
+        });
+    followups:
+      - "Vì sao không nên tạo một KafkaProducer cho mỗi request?"
+      - "flush() và close() khác nhau thế nào? Tắt service sao cho không mất record?"
+    pitfalls:
+      - "Cho rằng send() bất đồng bộ nên không bao giờ chặn."
+      - "Gọi send() không callback cho sự kiện nghiệp vụ."
+
+  - id: q-kafka-40
+    title: "Callback của send() chạy ở thread nào? Vì sao callback chậm làm cả producer chậm?"
+    subtopic: "Producer"
+    level: basic
+    frequent: false
+    tags: [kafka, producer, callback, sender-thread]
+    estimatedSeconds: 120
+    article: art-kafka-producer-client
+    short: |
+      Callback chạy trên **sender thread** (`kafka-producer-network-thread | ...`), thread duy nhất của producer lo cả I/O lẫn hoàn tất future. Khi callback ghi log đồng bộ, gọi database hay API, sender thread bận và không gửi hay hoàn tất các record khác. Callback chỉ nên tăng metric hoặc chuyển việc sang executor; tuyệt đối không gọi `send().get()` trong callback.
+    detail: |
+      **Kiểm chứng:** in tên thread trong callback cho `kafka-producer-network-thread | producer-1`. Gửi 10 record với callback mỗi cái ngủ 200 ms rồi gửi record thứ 11 sang partition khác: future của record 11 chỉ xong sau 1.645 ms dù broker trả lời trong vài ms.
+
+      **Thứ tự:** callback của các record cùng partition chạy theo thứ tự gửi.
+
+      **Deadlock tiềm ẩn:** `send(r2).get()` trong callback của `r1` chờ chính sender thread hoàn tất `r2`, kéo tới `delivery.timeout.ms`.
+
+      **Spring Kafka:** `KafkaTemplate.send()` trả `CompletableFuture`; `whenComplete` (không phải `whenCompleteAsync`) cũng chạy trên sender thread.
+
+      **Cách viết đúng:** callback tăng metric, hoàn tất một `CompletableFuture` của mình, đẩy record lỗi vào executor riêng để lưu và thử lại.
+    code: null
+    followups:
+      - "Metric nào cho thấy callback đang làm chậm producer?"
+      - "Spring KafkaTemplate.whenComplete chạy trên thread nào?"
+    pitfalls:
+      - "Ghi database hoặc gọi API trong callback."
+
+  - id: q-kafka-41
+    title: "KafkaConsumer có thread-safe không? Muốn xử lý song song thì làm thế nào?"
+    subtopic: "Consumer group"
+    level: basic
+    frequent: true
+    tags: [kafka, consumer, threading, pause-resume, concurrency]
+    estimatedSeconds: 180
+    article: art-kafka-consumer-poll-loop
+    short: |
+      Không. Mọi lời gọi (poll, commit, seek, pause, close) phải từ thread sở hữu consumer; truy cập đồng thời ném `ConcurrentModificationException`; chỉ `wakeup()` gọi được từ thread khác. Song song bằng **nhiều consumer cùng group.id**, mỗi consumer một thread, tối đa bằng số partition. Cần hơn: chuyển record sang worker qua hàng đợi **có giới hạn**, `pause()` partition khi đầy, chỉ thread poll commit offset đã xử lý liên tục.
+    detail: |
+      **Kiểm chứng:** gọi `poll()` từ thread chính khi thread khác đang trong `poll()`: "KafkaConsumer is not safe for multi-threaded access. currentThread(name: main, id: 1) otherThread(id: 33)".
+
+      **Mô hình:**
+      | Mô hình | Song song | Thứ tự |
+      |---|---|---|
+      | Một consumer mỗi thread | ≤ số partition | Theo partition |
+      | Consumer + worker + pause | Tuỳ worker | Mất, trừ khi chia theo key |
+      | Thư viện song song theo key | Cao | Theo key |
+
+      **Pause/resume:** consumer ngừng fetch partition nhưng vẫn giữ chúng và vẫn poll để không vượt `max.poll.interval.ms`. Đã thử: pause 3 partition, gửi 10 record, poll 3 giây nhận 0; resume nhận đủ 10. Sau rebalance phải pause lại partition mới.
+
+      **Commit với worker:** chỉ commit tới offset kế tiếp mà mọi offset trước đó đã xong (10, 11, 13 xong mà 12 chưa thì commit 12).
+
+      **Spring Kafka:** `concurrency` là nhiều consumer, mỗi consumer một thread.
+    code: null
+    followups:
+      - "Dừng một consumer sạch sẽ thế nào khi nó đang chặn trong poll()?"
+      - "Vì sao hàng đợi không giới hạn sau poll() làm mất message khi deploy?"
+    pitfalls:
+      - "Đưa record vào thread pool không giới hạn và để auto commit."
+      - "Worker tự gọi commitSync trên consumer của thread khác."
+
+  - id: q-kafka-42
+    title: "fetch.min.bytes, fetch.max.wait.ms và max.poll.records ảnh hưởng gì tới độ trễ và thông lượng?"
+    subtopic: "Consumer group"
+    level: basic
+    frequent: false
+    tags: [kafka, consumer, fetch, latency, max-poll-records]
+    estimatedSeconds: 150
+    article: art-kafka-consumer-poll-loop
+    short: |
+      Broker trả fetch khi có ít nhất `fetch.min.bytes` (mặc định 1) hoặc đã chờ `fetch.max.wait.ms` (500 ms). Tăng `fetch.min.bytes` cho batch lớn hơn nhưng khi lưu lượng thấp, consumer chờ tới `fetch.max.wait.ms` (đo được: 2–6 ms thành khoảng 500 ms). `max.poll.records` (500) chỉ giới hạn số record mỗi lần poll trả về; phải chọn sao cho xử lý một lô xong trước `max.poll.interval.ms` (300 giây).
+    detail: |
+      **Đo trên Kafka 4.1.1** (gửi từng record, đo từ ack tới lúc poll trả): `fetch.min.bytes=1` cho 2–6 ms; `fetch.min.bytes=100000`, `fetch.max.wait.ms=500` cho 495–510 ms. Khi lưu lượng cao, ngưỡng được đáp ứng nhanh và độ trễ không tăng.
+
+      **max.poll.records:** 1.200 record, mặc định: các lần poll trả 500, 500, 200. Không đổi lượng fetch (phần thừa nằm trong bộ đệm).
+
+      **Ràng buộc:** `max.poll.records × thời gian xử lý xấu nhất < max.poll.interval.ms` có dư. 500 × 1 s = 500 s > 300 s: bị loại khỏi group, rebalance, xử lý lại. Giảm còn 50 là cách sửa đầu tiên; tăng `max.poll.interval.ms` làm chậm phát hiện consumer chết thật.
+
+      **Theo mục đích:**
+      | | Realtime | Bulk |
+      |---|---|---|
+      | `fetch.min.bytes` | 1 | Hàng trăm KB |
+      | `fetch.max.wait.ms` | 500 | Theo độ trễ chấp nhận |
+      | `max.poll.records` | Theo thời gian xử lý | Lớn, ghi theo lô |
+
+      Không dùng chung cấu hình fetch giữa consumer realtime và job phân tích.
+    code: null
+    followups:
+      - "Poll trả rỗng có phải lỗi không? Timeout của poll nên đặt bao nhiêu?"
+      - "Vì sao tăng max.poll.interval.ms là cách sửa sau cùng?"
+    pitfalls:
+      - "Tăng session.timeout.ms để sửa lỗi xử lý lô quá lâu."
+
+  - id: q-kafka-43
+    title: "Có nên bật auto.create.topics.enable không? Bạn quản lý topic Kafka thế nào?"
+    subtopic: "Vận hành"
+    level: basic
+    frequent: true
+    tags: [kafka, topic, admin-client, naming, gitops]
+    estimatedSeconds: 180
+    article: art-kafka-topic-management
+    short: |
+      Không bật trên môi trường dùng chung: topic sinh ra vì gõ sai tên, với 1 partition và RF 1, sự kiện đi vào chỗ sai mà không có lỗi. Quản lý topic như bảng database: **quy ước tên** (miền.luồng.phiên bản, chỉ một loại phân cách vì `.` và `_` bị coi là trùng), chủ sở hữu, cấu hình ghi rõ (partition, RF, retention, min ISR) trong git, áp dụng bằng công cụ (AdminClient, Terraform, Strimzi) có chạy thử và đối soát.
+    detail: |
+      **Giới hạn tên (đã thử trên Kafka 4.1.1):** chỉ chữ số ASCII, `.`, `_`, `-`; tối đa 249 ký tự; có `shopnow.orders` thì tạo `shopnow_orders` bị lỗi "collides with existing topic".
+
+      **Cấu hình theo topic** ghi đè mặc định broker; `kafka-configs --describe --all` cho thấy nguồn (`DYNAMIC_TOPIC_CONFIG`, `DEFAULT_CONFIG`).
+
+      **Tạo bằng code:** `Admin.createTopics` với `validateOnly(true)` để chạy thử trong CI; `TopicExistsException` coi là đã có rồi so cấu hình.
+
+      **Sửa cấu hình:** `incrementalAlterConfigs` SET/DELETE từng khoá (API thay toàn bộ `alterConfigs` đã bị bỏ khỏi client Kafka 4).
+
+      **Spring KafkaAdmin:** tạo topic từ bean `NewTopic`, tự **tăng** partition nếu định nghĩa nhiều hơn, nhưng không sửa cấu hình trừ khi `modifyTopicConfigs=true`; không giảm partition.
+
+      **Xoá:** không đảo ngược được; kiểm tra group còn đọc, bytes vào, xác nhận đội sở hữu.
+    code: null
+    followups:
+      - "Đối soát định nghĩa topic với cluster bằng AdminClient thế nào?"
+      - "Service có nên có quyền tạo topic không?"
+    pitfalls:
+      - "Để Kafka tự tạo topic cho tiện."
+      - "Sửa retention tay trên production không ghi lại."
+
+  - id: q-kafka-44
+    title: "Topic có 6 partition, muốn giảm xuống 3 hoặc tăng lên 12. Làm thế nào và có rủi ro gì?"
+    subtopic: "Vận hành"
+    level: basic
+    frequent: false
+    tags: [kafka, partitions, ordering, topic]
+    estimatedSeconds: 150
+    article: art-kafka-topic-management
+    short: |
+      Kafka **không giảm** được partition (`InvalidPartitionsException: ... 4 would not be an increase`). Tăng thì được ngay, nhưng `hash(key) % số partition` đổi, nên sự kiện mới của một key có thể vào partition khác sự kiện cũ và bị xử lý trước khi tồn đọng cũ xong; mọi group rebalance; group dùng `latest` có thể bỏ sót record ở partition mới. Giảm hoặc giữ thứ tự tuyệt đối: tạo topic mới và chuyển đổi có kế hoạch.
+    detail: |
+      **Quy trình tăng an toàn cho topic cần thứ tự:**
+      1. Xác nhận lag cao do thiếu song song, không phải consumer chậm vì phụ thuộc.
+      2. Chọn lúc lưu lượng thấp; chờ mọi group có lag gần 0.
+      3. Consumer chịu được đảo thứ tự trong khoảng chuyển (kiểm tra phiên bản thực thể).
+      4. `kafka-topics --alter --partitions 24`; cập nhật định nghĩa topic.
+
+      **Topic mới (v2):** tạo với số partition mong muốn, chuyển producer, cho consumer đọc hết topic cũ rồi chuyển sang topic mới.
+
+      **Cảnh báo với Spring:** `KafkaAdmin` tự tăng partition khi số trong `NewTopic` lớn hơn, nên một pull request đổi `partitions(12)` thành `24` sẽ tăng partition ngay khi deploy.
+
+      **Phòng ngừa:** chọn số partition dư từ đầu cho topic cần thứ tự theo key.
+    code: null
+    followups:
+      - "Ước lượng số partition cho topic mới thế nào?"
+      - "Tạo topic v2 rồi chuyển producer và consumer theo thứ tự nào?"
+    pitfalls:
+      - "Tăng partition giờ cao điểm như phản xạ khi lag cao."
+
+  - id: q-kafka-45
+    title: "Bạn test một service dùng Kafka thế nào? Unit test, test tích hợp và test luồng lỗi?"
+    subtopic: "Spring Kafka"
+    level: basic
+    frequent: true
+    tags: [kafka, testing, testcontainers, mockproducer, awaitility]
+    estimatedSeconds: 180
+    article: art-kafka-testing
+    short: |
+      Ba tầng: **unit** với `MockProducer` (kiểm tra topic, key, header; `autoComplete=false` + `errorNext` để test lỗi gửi) và gọi thẳng hàm xử lý; **tích hợp** với broker thật (Testcontainers `apache/kafka` đúng phiên bản production, hoặc `@EmbeddedKafka`) để bắt lỗi serializer, cấu hình, listener, DLT; **hợp đồng** bằng schema registry hoặc contract test. Chờ bằng Awaitility, không `sleep`.
+    detail: |
+      **Vì sao cần broker thật:** phần lớn lỗi Kafka nằm ở cấu hình: serializer, trusted packages, tên DLT, error handler, topic. Mock bỏ qua tất cả.
+
+      **Đo được (Spring Boot 3.5.7):** hai unit test MockProducer 6 ms; lớp `@EmbeddedKafka` khoảng 2,8 s; Testcontainers `apache/kafka:4.1.1` container 2,5 s, cả lớp khoảng 6,6 s.
+
+      **Test luồng lỗi:** gửi record hỏng, chờ nó ở DLT bằng consumer có group riêng, kiểm tra header, khẳng định record sau vẫn được xử lý. Test này phát hiện Spring Kafka 3.3 đổi hậu tố DLT mặc định từ `.DLT` sang `-dlt`, và header `kafka_dlt-exception-fqcn` chứa `ListenerExecutionFailedException` còn lỗi gốc ở `kafka_dlt-exception-cause-fqcn`.
+
+      **Khẳng định phủ định** ("không xử lý", "chỉ cộng một lần") chỉ sau khi một điều kiện dương tính đã xảy ra.
+
+      **Cô lập:** key duy nhất mỗi test, group riêng cho consumer của test; dùng chung một broker cho cả bộ test.
+    code:
+      language: java
+      text: |
+        var mock = new MockProducer<>(false, null, new StringSerializer(), new StringSerializer());
+        var f = new OrderEventPublisher(mock).publish(5001, "OrderPaid", "{}");
+        assertThat(f).isNotDone();                                   // send() trả về trước khi có kết quả
+        mock.errorNext(new RecordTooLargeException("quá lớn"));
+        assertThatThrownBy(f::get).hasCauseInstanceOf(RecordTooLargeException.class);
+    followups:
+      - "Làm sao để bộ test tích hợp Kafka chạy nhanh?"
+      - "Khẳng định 'record lỗi không được xử lý' thế nào cho đúng?"
+    pitfalls:
+      - "Mock KafkaTemplate rồi verify đã gọi send."
+      - "Dùng Thread.sleep để chờ listener."
+
+  - id: q-kafka-46
+    title: "@EmbeddedKafka và Testcontainers khác nhau thế nào? Bạn chọn cái nào?"
+    subtopic: "Spring Kafka"
+    level: basic
+    frequent: false
+    tags: [kafka, testing, embedded-kafka, testcontainers]
+    estimatedSeconds: 120
+    article: art-kafka-testing
+    short: |
+      `@EmbeddedKafka` chạy broker trong JVM của test: không cần Docker, nhanh, nhưng phiên bản broker theo thư viện test (Spring Kafka 3.3.10 kéo Kafka 3.9.1) và kéo thêm phụ thuộc vào classpath. Testcontainers chạy image `apache/kafka` thật, chọn đúng phiên bản production, cô lập hoàn toàn, đổi lại cần Docker và chậm hơn vài giây. Chọn Testcontainers khi CI có Docker.
+    detail: |
+      | | `@EmbeddedKafka` | Testcontainers |
+      |---|---|---|
+      | Docker | Không | Có |
+      | Phiên bản broker | Theo spring-kafka-test | Tuỳ chọn, đúng production |
+      | Tốc độ đo được | Khoảng 2,8 s mỗi lớp | Khoảng 6,6 s, nhanh hơn khi dùng chung container |
+      | Rủi ro classpath | Có | Không |
+
+      **Testcontainers với Spring Boot:** `org.testcontainers.kafka.KafkaContainer("apache/kafka:4.1.1")` với `@ServiceConnection` tự đặt `bootstrap-servers`. Container `static` dùng một lần cho cả lớp; đặt trong cấu hình test chung để dùng cho cả bộ test.
+
+      **@EmbeddedKafka:** `spring.kafka.bootstrap-servers=${spring.embedded.kafka.brokers}`; giữ cấu hình giống nhau giữa các lớp để Spring cache context.
+
+      **Vì sao phiên bản quan trọng:** hành vi mặc định đổi giữa phiên bản (giao thức consumer KIP-848 chỉ có trên broker 4.x; mặc định của thư viện Spring đổi khi nâng Boot).
+    code: null
+    followups:
+      - "Testcontainers reuse nên dùng ở đâu?"
+      - "Dùng chung một container Kafka cho nhiều lớp test thế nào?"
+    pitfalls:
+      - "Dùng cluster staging dùng chung cho test tích hợp."
+
+  - id: q-kafka-47
+    title: "Kafka Connect là gì? Khi nào dùng nó thay vì viết consumer hoặc producer riêng?"
+    subtopic: "Outbox và CDC"
+    level: basic
+    frequent: true
+    tags: [kafka, kafka-connect, connector, converter, smt]
+    estimatedSeconds: 180
+    article: art-kafka-connect-basics
+    short: |
+      Framework có trong Kafka để sao chép dữ liệu vào (**source**) và ra (**sink**) Kafka bằng connector khai báo qua JSON. **Worker** (distributed, cùng `group.id`) chạy **task**; **converter** đổi định dạng; **SMT** biến đổi nhẹ từng record. Trạng thái nằm trong ba topic compact (`connect-configs`, `connect-offsets`, `connect-status`). Dùng khi có connector tin cậy và việc chỉ là sao chép; có logic nghiệp vụ thì viết service.
+    detail: |
+      **Đã chạy với worker Connect 4.1.1:**
+      - Topic nội bộ tạo mặc định: configs 1 partition, offsets 25, status 5, đều `compact`.
+      - Offset của FileStream source: khoá `["orders-file-source",{"filename":...}]`, giá trị `{"position":136}`; restart không gửi trùng dòng.
+      - Sink là consumer group `connect-<tên connector>`; `tasks.max` có ích tối đa bằng số partition.
+      - SMT `InsertField$Value` thêm `source=order-service` vào mọi record.
+
+      **Converter phải khớp dữ liệu:** `JsonConverter` với `schemas.enable=true` đọc JSON thường sẽ lỗi; đặt `false`.
+
+      **Tạo topic:** source ghi vào topic chưa có (broker tắt tự tạo) thì kẹt chờ metadata mà task vẫn `RUNNING`; khai báo `topic.creation.default.*` hoặc tạo topic trước.
+
+      **Bảo mật:** REST API mặc định không xác thực; chỉ mở trong mạng nội bộ.
+
+      **Đảm bảo:** sink at-least-once; đích cần ghi idempotent (upsert, tên file theo offset).
+    code: null
+    followups:
+      - "Standalone và distributed mode khác nhau thế nào?"
+      - "Offset của source connector lưu ở đâu? Sửa thế nào?"
+    pitfalls:
+      - "Dùng chuỗi SMT dài thay cho xử lý có logic nghiệp vụ."
+
+  - id: q-kafka-48
+    title: "Sink connector dừng vì một record không đọc được. Bạn xử lý thế nào?"
+    subtopic: "Xử lý lỗi"
+    level: basic
+    frequent: false
+    tags: [kafka, kafka-connect, errors-tolerance, dead-letter-queue]
+    estimatedSeconds: 150
+    article: art-kafka-connect-basics
+    short: |
+      Mặc định `errors.tolerance=none`: task chuyển `FAILED` ở lỗi đầu tiên, không tự khởi động lại, restart gặp lại đúng record đó. Cách đúng: đổi sang `errors.tolerance=all` **kèm** `errors.deadletterqueue.topic.name` và `context.headers.enable=true` rồi restart; record lỗi vào DLQ với header `__connect.errors.*`, record khác được ghi. Không có DLQ thì `all` làm record lỗi mất im lặng.
+    detail: |
+      **Đã thử trên Connect 4.1.1** (topic có `7001`, `not json at all`, `7002`):
+      - `none`: task `FAILED` với "Tolerance exceeded in error handler"; file đích rỗng, kể cả 7001 cùng lô.
+      - `all` + DLQ: task `RUNNING`, đích có 7001 và 7002; DLQ có record lỗi với `__connect.errors.topic`, `partition`, `offset: 1`, `stage: VALUE_CONVERTER`, `exception.class.name: DataException`.
+
+      **Sửa offset qua REST** (Kafka 3.6+, connector `STOPPED`): `PATCH /connectors/<tên>/offsets`. Bẫy đã gặp: connector chưa commit offset nào (`{"offsets":[]}`), đặt offset 2 để vượt record độc ở offset 1 làm mất luôn 7001 ở offset 0. Kiểm tra offset đã commit trước; ưu tiên DLQ.
+
+      **Phạm vi:** cơ chế này áp cho converter và SMT; lỗi khi ghi vào đích do từng connector tự xử lý. DLQ chỉ có cho sink.
+
+      **Giám sát:** trạng thái từng task, lag của group `connect-<tên>`, DLQ có record, metric `total-records-skipped`.
+    code:
+      language: json
+      text: |
+        {
+          "errors.tolerance": "all",
+          "errors.deadletterqueue.topic.name": "connect.orders-sink.dlq",
+          "errors.deadletterqueue.context.headers.enable": "true",
+          "errors.log.enable": "true",
+          "errors.log.include.messages": "false"
+        }
+    followups:
+      - "Xử lý các record trong DLQ của Connect thế nào?"
+      - "Sửa offset của sink connector qua REST có rủi ro gì?"
+    pitfalls:
+      - "Bật errors.tolerance=all mà không có DLQ."
+
+  - id: q-kafka-49
+    title: "KStream và KTable khác nhau thế nào? Kafka Streams lưu trạng thái ở đâu?"
+    subtopic: "Bài toán thực tế"
+    level: basic
+    frequent: true
+    tags: [kafka, kafka-streams, ktable, state-store, changelog]
+    estimatedSeconds: 180
+    article: art-kafka-streams-basics
+    short: |
+      **KStream** là luồng sự kiện độc lập; **KTable** là bảng, record mới thay giá trị cũ của cùng key. Gom nhóm biến luồng thành bảng; thay đổi của bảng lại là một luồng. Trạng thái nằm trong **state store** cục bộ (RocksDB) của từng task, sao lưu vào **changelog topic** compact; instance chết thì task chuyển đi và store dựng lại từ changelog. Kafka Streams là thư viện, scale bằng thêm instance cùng `application.id`.
+    detail: |
+      **Đã chạy trên Kafka Streams 4.1.1** (đếm đơn PAID theo khách):
+      - Topic nội bộ: `<app>-<store>-changelog` (`compact`) và `<app>-<tên>-repartition` (`retention.ms=-1`, Streams tự xoá phần đã xử lý).
+      - Consumer group trùng `application.id`; 6 task (`0_0`..`1_2`) cho 2 sub-topology × 3 partition.
+      - Interactive query đọc store: `c-901=2`.
+
+      **Cache gộp cập nhật:** output thật chỉ có `c-901 2`, `c-777 1`; `TopologyTestDriver` cho cả `(c-901, 1), (c-901, 2)`. Downstream của KTable phải upsert theo key, không đếm record.
+
+      **Mặc định:** `at_least_once`, `commit.interval.ms` 30 s, `num.stream.threads` 1, cache 10 MB. `exactly_once_v2` đưa output, changelog, offset vào một transaction.
+
+      **Production:** volume bền (StatefulSet), `num.standby.replicas=1`, RF 3 cho topic nội bộ; đặt tên mọi store để đổi topology không mất state.
+    code: null
+    followups:
+      - "GlobalKTable khác KTable ở đâu? Khi nào dùng?"
+      - "Vì sao đổi application.id có thể làm mất hết số liệu?"
+    pitfalls:
+      - "Gọi Kafka Streams là một cluster riêng như Spark."
+      - "Coi output của KTable là luồng sự kiện gốc."
+
+  - id: q-kafka-50
+    title: "Sự kiện có key orderId nhưng cần đếm theo customerId. Kafka Streams xử lý thế nào?"
+    subtopic: "Bài toán thực tế"
+    level: basic
+    frequent: false
+    tags: [kafka, kafka-streams, repartition, groupby]
+    estimatedSeconds: 150
+    article: art-kafka-streams-basics
+    short: |
+      Sau `filter`, dùng `selectKey` đổi key sang `customerId` rồi `groupByKey().count()`. Vì key đã đổi, sự kiện của một khách có thể nằm ở nhiều partition, nên Streams tự ghi chúng vào **repartition topic** để Kafka chia lại theo key mới; sub-topology thứ hai đọc và đếm. Mỗi record được ghi đọc thêm một lần. Nếu được, cho producer gửi với key cần gom nhóm; luôn đặt tên repartition và store.
+    detail: |
+      **Topology thật (`describe()`):** sub-topology 0: source → filter → key-select → sink `...-repartition`; sub-topology 1: source `...-repartition` → aggregate (store) → toStream → sink output.
+
+      **`map` và `mapValues`:** `mapValues` giữ key, không cần repartition; `map`/`selectKey` đánh dấu key đã đổi. Dùng `map` khi chỉ đổi value là tốn thêm topic.
+
+      **Join cũng vậy:** `selectKey` trước `join` với KTable tạo thêm repartition topic (đã thấy `paid-join-profile-repartition`). KStream–KTable join cần cùng key và cùng số partition; bảng nhỏ không cùng partition thì dùng GlobalKTable.
+
+      **Đặt tên:** `Grouped.with("paid-by-customer", ...)`, `Materialized.as("paid-orders-per-customer")`, `Joined.with(..., "paid-join-profile")`. Tên mặc định chứa số thứ tự node; thêm một bước vào giữa topology đổi tên store và topic nội bộ, mất state.
+
+      **Test:** `TopologyTestDriver` chạy topology đồng bộ không cần broker.
+    code:
+      language: java
+      text: |
+        orders.filter((orderId, v) -> v.split(",")[1].equals("PAID"))
+              .selectKey((orderId, v) -> v.split(",")[0])                     // → repartition
+              .groupByKey(Grouped.with("paid-by-customer", Serdes.String(), Serdes.String()))
+              .count(Materialized.as("paid-orders-per-customer"))
+              .toStream().to("streams.paid-count-by-customer", Produced.with(Serdes.String(), Serdes.Long()));
+    followups:
+      - "Repartition topic có bị phình mãi không?"
+      - "Vì sao phải đặt tên tường minh cho store và repartition?"
+    pitfalls:
+      - "Gom nhóm theo customerId trên stream gốc mà không đổi key."
+
+  - id: q-kafka-51
+    title: "Bạn bảo mật một cluster Kafka thế nào? Listener, TLS, SASL và ACL?"
+    subtopic: "Vận hành"
+    level: basic
+    frequent: true
+    tags: [kafka, security, tls, sasl, scram, acl]
+    estimatedSeconds: 180
+    article: art-kafka-security-basics
+    short: |
+      Ba lớp độc lập: **mã hoá** bằng TLS, **xác thực** bằng SASL (SCRAM-SHA-512, OAUTHBEARER) hoặc mTLS, **phân quyền** bằng ACL qua `StandardAuthorizer`. Mọi listener dùng `SASL_SSL`, không để listener PLAINTEXT; mỗi service một principal, mật khẩu từ secret manager; `allow.everyone.if.no.acl.found=false`; quyền tối thiểu theo tiền tố tên topic; CREATE/DELETE chỉ cho công cụ quản lý.
+    detail: |
+      **Giao thức của listener:** `PLAINTEXT`, `SSL`, `SASL_PLAINTEXT`, `SASL_SSL`; đặt bằng `listener.security.protocol.map`; nghĩ tới cả lưu lượng broker–broker và controller.
+
+      **TLS:** client giữ `ssl.endpoint.identification.algorithm=https` (mặc định) để kiểm tra tên host; TLS làm broker mất zero-copy khi gửi cho consumer, cần tính vào dung lượng.
+
+      **SCRAM:** broker chỉ lưu hash có salt; tạo user khi format (`--add-scram`) hoặc lúc chạy (`kafka-configs --entity-type users --add-config 'SCRAM-SHA-512=[...]'`); `--describe` chỉ hiện số vòng lặp.
+
+      **ACL:** principal, operation, resource (TOPIC, GROUP, CLUSTER, TRANSACTIONAL_ID), `LITERAL` hoặc `PREFIXED`; DENY thắng ALLOW; super user bỏ qua kiểm tra.
+
+      **Lỗi đã tái hiện trên Kafka 4.1.1:** sai mật khẩu ra `SaslAuthenticationException`; client không cấu hình SASL chỉ thấy timeout chờ metadata (log INFO `Node -1 disconnected.`).
+
+      **Vận hành:** ACL quản lý bằng code, log từ chối (`kafka.authorizer.logger`), kiểm thử âm, rà soát định kỳ; chuyển cluster đang chạy theo từng bước (thêm listener, chuyển client, tạo ACL, rồi mới bật authorizer).
+    code: null
+    followups:
+      - "SCRAM, mTLS và OAUTHBEARER: chọn cái nào?"
+      - "Xoay mật khẩu SCRAM không gián đoạn thế nào?"
+    pitfalls:
+      - "Cho rằng mạng nội bộ nên không cần bảo mật."
+      - "Đặt User:ANONYMOUS làm super user."
+
+  - id: q-kafka-52
+    title: "Producer và consumer cần những ACL tối thiểu nào? Vì sao consumer báo GroupAuthorizationException?"
+    subtopic: "Vận hành"
+    level: basic
+    frequent: false
+    tags: [kafka, acl, authorization, consumer-group]
+    estimatedSeconds: 150
+    article: art-kafka-security-basics
+    short: |
+      Producer: **WRITE** và **DESCRIBE** trên topic (thêm TRANSACTIONAL_ID nếu dùng transaction). Consumer: **READ** và **DESCRIBE** trên topic, và **READ trên consumer group** để gia nhập group và commit offset. Thiếu quyền group thì consumer nhận `GroupAuthorizationException` dù đã đọc được topic; lỗi nêu đúng tên group. `kafka-acls --consumer --topic ... --group ...` cấp đủ cả hai.
+    detail: |
+      **Đã thử trên Kafka 4.1.1 với ACL:**
+      | ACL | Kết quả |
+      |---|---|
+      | Producer không có ACL | `TopicAuthorizationException` |
+      | WRITE + DESCRIBE tiền tố `orders.` | Gửi được |
+      | Consumer chỉ có READ topic | `GroupAuthorizationException: ... group: notification` |
+      | Thêm READ group | Đọc được |
+      | Dùng group khác (`debug-tool`) | `GroupAuthorizationException` |
+      | Principal không có WRITE topic nào thử gửi | `ClusterAuthorizationException` ngay ở bước khởi tạo idempotent producer |
+
+      **Group id cố định:** group sinh theo hostname chỉ một số pod lỗi; dùng group cố định hoặc ACL tiền tố trên group.
+
+      **Lệnh tắt:** `--consumer` tạo READ, DESCRIBE topic và READ group; `--producer` tạo WRITE, DESCRIBE và cả CREATE trên topic (có thể rộng hơn cần).
+
+      **Spring:** service không có quyền CREATE thì đặt `spring.kafka.admin.auto-create=false`, nếu không `KafkaAdmin` log lỗi phân quyền khi khởi động.
+    code:
+      language: bash
+      text: |
+        kafka-acls.sh --bootstrap-server kafka:9094 --command-config admin.properties \
+          --add --allow-principal User:notification-service \
+          --consumer --topic orders.order-events.v1 --group notification
+    followups:
+      - "Kafka Streams cần những ACL gì?"
+      - "Lệnh kafka-acls --producer cấp những quyền nào?"
+    pitfalls:
+      - "Cấp ALL trên cluster cho service để hết lỗi."
+
+  - id: q-kafka-53
+    title: "Spring Cloud Stream khác Spring Kafka thế nào? Destination, group và DLQ hoạt động ra sao?"
+    subtopic: "Spring Kafka"
+    level: basic
+    frequent: true
+    tags: [kafka, spring-cloud-stream, binder, dead-letter-queue]
+    estimatedSeconds: 180
+    article: art-spring-cloud-stream-kafka
+    short: |
+      Spring Kafka làm việc trực tiếp với Kafka (`KafkaTemplate`, `@KafkaListener`); Spring Cloud Stream bind các bean `Supplier`/`Function`/`Consumer` vào topic qua binding `<hàm>-in-0`/`-out-0`, cấu hình bằng properties; binder Kafka xây trên Spring Kafka. `destination` là topic, `group` là consumer group (thiếu thì là group ẩn danh). Lỗi: thử 3 lần (`maxAttempts`) rồi bỏ qua, trừ khi bật `enable-dlq` gửi vào `error.<destination>.<group>`.
+    detail: |
+      **Đã chạy (Spring Cloud Stream 4.3.0, Boot 3.5.7, broker 4.1.1):**
+      - Record lỗi: hàm được gọi 3 lần rồi record vào `error.orders.order-placed.v1.payment` với header `x-original-topic`, `x-original-offset`, `x-exception-fqcn=MessageHandlingException` (lớp bọc), `x-exception-message` chứa lỗi gốc.
+      - Binding thiếu `group` sinh `anonymous.<uuid>`: mỗi instance nhận mọi record, mỗi lần khởi động là group mới.
+
+      **Chuyển đổi** theo `contentType` (mặc định JSON) và chữ ký hàm, không dựa vào header kiểu Java.
+
+      **Hai tầng cấu hình:** chung `spring.cloud.stream.bindings.*` (destination, group, max-attempts); riêng Kafka `spring.cloud.stream.kafka.bindings.*` (enable-dlq, dlq-name, message-key-expression); đặt sai tầng thì không có tác dụng và không có lỗi.
+
+      **So với Spring Kafka 3.3:** `DefaultErrorHandler` thử 10 lần không chờ, DLT `<topic>-dlt`; Spring Cloud Stream thử 3 lần có backoff, DLQ `error.<destination>.<group>`.
+
+      **Chọn:** Spring Cloud Stream cho xử lý "đọc → biến đổi → ghi" đơn giản; Spring Kafka khi cần transaction, seek, batch, tuỳ biến sâu.
+    code: null
+    followups:
+      - "StreamBridge dùng để làm gì?"
+      - "Lỗi dữ liệu có nên được thử lại 3 lần không?"
+    pitfalls:
+      - "Quên group cho binding vào của service nghiệp vụ."
+
+  - id: q-kafka-54
+    title: "Service Spring Cloud Stream làm đảo thứ tự sự kiện ở service phía sau. Nguyên nhân và cách sửa?"
+    subtopic: "Spring Kafka"
+    level: basic
+    frequent: false
+    tags: [kafka, spring-cloud-stream, message-key, ordering, serializer]
+    estimatedSeconds: 150
+    article: art-spring-cloud-stream-kafka
+    short: |
+      Hay gặp nhất: `Function<A, B>` trả object thường nên binder **không chép key** đầu vào, record đầu ra có key `null` và rơi vào partition bất kỳ. Sửa bằng `Function<Message<A>, Message<B>>` đặt `KafkaHeaders.KEY`, hoặc `message-key-expression=headers['kafka_receivedMessageKey']` cho binding ra. Lưu ý key serializer mặc định của binder là byte; đổi sang chuỗi thì đổi cả deserializer.
+    detail: |
+      **Đã thử:** `requestPayment` nhận key `5001`, đầu ra `key=null`; hàm trả `Message` với `KafkaHeaders.KEY` cho `5001`, `5002`; `message-key-expression=headers['kafka_receivedMessageKey']` cũng cho `5001`.
+
+      **Biểu thức trên payload không chạy:** `payload.orderId` lỗi `EL1008E: Property or field 'orderId' cannot be found on object of type 'byte[]'` vì payload đã là JSON byte khi binder tính biểu thức.
+
+      **Serializer key:** đặt key chuỗi với mặc định `ByteArraySerializer` lỗi "Can't convert key of class java.lang.String ... ByteArraySerializer". Chỉ đổi producer sang `StringSerializer` thì gửi DLQ lỗi `ClassCastException: class [B cannot be cast to class java.lang.String` vì DLQ gửi lại key nhận được dạng byte. Đặt cả `producer-properties.key.serializer` và `consumer-properties.key.deserializer`.
+
+      **Nguyên nhân khác cần loại trừ:** topic đầu vào không key với `concurrency` lớn; retry không chặn làm record lỗi đi sau.
+
+      **Phòng ngừa:** test tích hợp khẳng định key của record ở topic đầu ra.
+    code:
+      language: java
+      text: |
+        @Bean
+        Function<Message<OrderPlaced>, Message<PaymentRequested>> requestPayment() {
+            return in -> MessageBuilder.withPayload(toPayment(in.getPayload()))
+                    .setHeader(KafkaHeaders.KEY, String.valueOf(in.getPayload().orderId()))
+                    .build();
+        }
+    followups:
+      - "Kiểm tra key của topic đầu ra nhanh bằng cách nào?"
+      - "Vì sao message-key-expression trên payload lại lỗi?"
+    pitfalls:
+      - "Kết luận Kafka không đảm bảo thứ tự."

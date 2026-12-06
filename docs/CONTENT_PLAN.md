@@ -235,14 +235,14 @@ Spring là phần hỏi nhiều nhất trong phỏng vấn Java backend nhưng S
 | solid-clean | 11 | 0 | 1 | 10 | 11 | 30 (xong) | 50 (xong) |
 | system-design | 42 | 0 | 1 | 41 | 42 | 80 (xong, mục 29) | 50 (xong) |
 | security | 14 | 0 | 1 | 13 | 14 | 34 (xong) | 50 (xong) |
-| kafka | 15 | 0 | 1 | 14 | 15 | 36 (xong) | 50 (xong) |
-| redis | 16 | 0 | 2 | 14 | 16 | 38 (xong) | 50 (xong) |
-| database | 14 | 1 | 1 | 12 | 14 | 34 (xong) | 50 (xong) |
+| kafka | 24 | 0 | 1 | 23 | 24 | 54 (xong, mục 29) | 50 (xong) |
+| redis | 25 | 0 | 2 | 23 | 25 | 56 (xong, mục 29) | 50 (xong) |
+| database | 22 | 1 | 1 | 20 | 22 | 50 (xong, mục 29) | 50 (xong) |
 | elasticsearch | 15 | 0 | 1 | 14 | 15 | 36 (xong) | 50 (xong) |
 | aws | 15 | 0 | 1 | 14 | 15 | 36 (xong) | 50 (xong) |
 | devops *(mới)* | 15 | 0 | 0 | 15 | 15 | 36 (xong) | 50 (xong) |
 | ai *(mới, mục 28)* | 18 | 0 | 0 | 18 | 18 | 42 | 0 → 50 |
-| **Tổng** | **254** | **2** | **11** | **241** | **254** | **572 / 572** | **600 / 650** |
+| **Tổng** | **280** | **2** | **11** | **267** | **280** | **624 / 624** | **600 / 650** |
 
 > Cột **Trắc nghiệm**: bộ 50 câu trắc nghiệm mỗi chủ đề (chi tiết ở mục 27). "50 (xong)" = đã viết, nhập vào web và kiểm tra; "0 → 50" = chưa làm. Tổng: số câu đã xong / mục tiêu 12 chủ đề × 50.
 
@@ -2048,6 +2048,61 @@ Sáu bài `basic` mới đưa System Design lên 12 bài `basic`, cộng 12 bài
 
 **Đề xuất "Distributed Transactions: 2PC vs Saga" và "2PC & 3PC"** được tách thành hai bài: bài so sánh (intermediate) và bài 2PC/3PC chuyên sâu (advanced).
 
-### 29.4 Thứ tự các chủ đề tiếp theo
+### 29.4 Kafka (viết xong 2026-11-29, chờ duyệt)
 
-Kafka → Redis → Database → AI & Agents → Security → các chủ đề còn lại. Danh sách bài đề xuất cho Security được đối chiếu với bài có sẵn khi tới lượt chủ đề đó.
+Chín bài `basic` mới đưa Kafka từ 3 lên 12 bài `basic` (không có bài đề xuất riêng cho chủ đề này). Các bài nằm ở Nấc 1 (mục 22.1), chọn sao cho không trùng 15 bài có sẵn: mỗi bài đi vào một thành phần mà các bài cũ chỉ nhắc qua. Mỗi bài có 2 câu hỏi; hạn mức câu hỏi Kafka tăng từ 36 lên **54 = 27 / 11 / 11 / 5**.
+
+| slug | Nội dung | level | Nên đọc trước | Sơ đồ động | Câu hỏi |
+|---|---|---|---|---|---|
+| `kafka-record-anatomy` | Key, value, header, timestamp CreateTime/LogAppendTime, tombstone, record batch và nén (đo lz4/zstd), giới hạn kích thước, `kafka-dump-log`, console với header | basic | `kafka-fundamentals` | Một record OrderPaid đi từ producer tới consumer | 37, 38 |
+| `kafka-producer-client` | Bên trong `send()`: metadata, serialize, partition, bộ đệm, sender thread, callback, khi nào chặn (`max.block.ms`), các mốc thời gian, flush/close, metric | basic | `kafka-fundamentals`, `kafka-record-anatomy` | Một lần send() qua bộ đệm và sender thread | 39, 40 |
+| `kafka-consumer-poll-loop` | Bên trong `poll()`, fetch và độ trễ (đo `fetch.min.bytes`), `max.poll.records`, không thread-safe, subscribe/assign, pause/resume, wakeup/close | basic | `kafka-offset-commit` | Vòng đời consumer: gia nhập, poll, áp lực ngược, dừng sạch | 41, 42 |
+| `kafka-topic-management` | Quy ước tên và giới hạn ký tự, tắt tự tạo, cấu hình theo topic và nguồn, AdminClient, incremental alter, tăng partition, xoá topic, Spring `KafkaAdmin`, GitOps | basic | `kafka-fundamentals` | Xoá topic có kiểm tra thay vì xoá theo tiền tố | 43, 44 |
+| `kafka-testing` | MockProducer/MockConsumer, `@EmbeddedKafka` và Testcontainers (đo thời gian), Awaitility, cô lập, test DLT và header, idempotency, giữ bộ test nhanh | basic | `spring-kafka-basics`, `kafka-producer-client` | Test luồng lỗi: record hỏng tới DLT | 45, 46 |
+| `kafka-connect-basics` | Worker standalone/distributed, connector và task, converter, SMT, topic nội bộ và offset, tạo topic, `errors.tolerance` và DLQ, API offset, giám sát | basic | `kafka-fundamentals`, `kafka-offset-commit` | Một record không phải JSON với `none` và `all` + DLQ | 47, 48 |
+| `kafka-streams-basics` | Topology, KStream/KTable, thao tác có/không trạng thái, repartition, state store và changelog, task, cache, at-least-once và exactly-once, `TopologyTestDriver` | basic | `kafka-fundamentals`, `kafka-storage-retention` | OrderPaid qua hai sub-topology, store và changelog | 49, 50 |
+| `kafka-security-basics` | Listener và giao thức, TLS, SASL/SCRAM, `StandardAuthorizer` và ACL, quyền tối thiểu producer/consumer, quản lý user, lỗi phía client | basic | `kafka-fundamentals`, `https-tls-basics` | notification-service kết nối cluster có SCRAM và ACL | 51, 52 |
+| `spring-cloud-stream-kafka` | Mô hình hàm và tên binding, destination/group và group ẩn danh, chuyển đổi, key và serializer của binder, StreamBridge, retry và DLQ, hai tầng cấu hình | basic | `spring-kafka-basics`, `kafka-record-anatomy` | Hai OrderPlaced qua requestPayment: không key và DLQ | 53, 54 |
+
+**Kiểm chứng:** mọi hành vi trong bài đã chạy thật: broker `apache/kafka:4.1.1` (KRaft một node) với `kafka-clients` 4.1.1; worker Kafka Connect 4.1.1; Kafka Streams 4.1.1; một broker riêng bật SASL/SCRAM-SHA-512 và `StandardAuthorizer`; hai project Maven nháp (Spring Boot 3.5.7, Spring Kafka 3.3.10, Spring Cloud Stream 4.3.0, Testcontainers 1.21.3). Riêng phần cấu hình TLS ở bài bảo mật dựa trên tài liệu chính thức, chưa chạy thử.
+
+**Phát hiện ảnh hưởng tới bài cũ:** từ Spring Kafka 3.3 (Spring Boot 3.4 trở lên), `DeadLetterPublishingRecoverer` mặc định gửi vào `<topic>-dlt` thay vì `<topic>.DLT` (đã kiểm tra trong file class các bản 2.8.11, 3.1.10, 3.2.9 dùng `.DLT`; 3.3.3, 3.3.16 dùng `-dlt`). Đã sửa ngày 2026-12-05: bài `kafka-error-handling` (mục 2, 3.4, 4.1, 4.4, 4.7, 5.6, 7) và `system-design-message-queues` (mục 2, 3.5, 4.2, 4.3) dùng `-dlt` và ghi rõ mặc định theo phiên bản. Cùng lúc, `kafka-error-handling` mục 3.4 và 4.4 được sửa để lấy lớp ngoại lệ thật từ header `kafka_dlt-exception-cause-fqcn`, vì `kafka_dlt-exception-fqcn` chứa lớp bọc `ListenerExecutionFailedException` khi lỗi do listener ném ra (đã thấy trong test của bài `kafka-testing`).
+
+### 29.5 Redis (viết xong 2026-12-05, chờ duyệt)
+
+Chín bài `basic` mới đưa Redis từ 3 lên 12 bài `basic`. Bài `redis-data-structures` có sẵn đi lướt mọi kiểu dữ liệu; các bài mới đi sâu từng kiểu hoặc từng chủ đề mà bài cũ chỉ nhắc qua, cộng ba tính năng của Redis 7.4/8 chưa có bài nào (TTL theo trường của Hash, JSON và Query Engine, Bloom/Cuckoo có sẵn). Mỗi bài có 2 câu hỏi; hạn mức câu hỏi Redis tăng từ 38 lên **56 = 26 / 12 / 10 / 8**.
+
+| slug | Nội dung | level | Nên đọc trước | Sơ đồ động | Câu hỏi |
+|---|---|---|---|---|---|
+| `redis-strings-counters` | Tuỳ chọn của `SET` (NX, XX, GET, KEEPTTL), `SET` xoá TTL, `INCR` và giới hạn, `GETDEL`/`GETEX`, `MSET`/`MGET`, encoding và bộ nhớ mỗi key | basic | `redis-fundamentals`, `redis-data-structures` | Hai request dùng cùng OTP: GET rồi DEL so với GETDEL | 39, 40 |
+| `redis-hashes` | Ghi đọc theo trường, `HINCRBY` không xoá trường về 0, TTL theo trường (7.4), `HSETEX`/`HGETDEL`/`HGETEX` (8.0), listpack và hashtable, so sánh bộ nhớ với JSON | basic | `redis-data-structures`, `redis-strings-counters` | Hai tab thêm sản phẩm: JSON so với Hash | 41, 42 |
+| `redis-lists-sets` | Danh sách giới hạn, lệnh chặn, hàng đợi tin cậy với `BLMOVE`, phép toán tập hợp, `SPOP` và `SRANDMEMBER`, encoding | basic | `redis-data-structures` | Worker chết giữa chừng: việc không mất nhờ danh sách đang xử lý | 43, 44 |
+| `redis-sorted-sets` | Thứ tự khi bằng điểm, tuỳ chọn `ZADD` (GT, LT, NX, XX, CH), truy vấn theo hạng và điểm, `ZUNIONSTORE`, độ chính xác 2⁵³, cửa sổ trượt, hàng đợi hẹn giờ | basic | `redis-data-structures` | Giới hạn tần suất cửa sổ trượt | 45, 46 |
+| `redis-bitmaps-hyperloglog` | Bitmap và bộ nhớ theo id lớn nhất, `BITOP`, `BITFIELD` tràn số, HyperLogLog và sai số, Bloom và Cuckoo filter của Redis 8 | basic | `redis-data-structures`, `system-design-bloom-filter` | Kiểm tra mã giảm giá qua Bloom trước database | 47, 48 |
+| `redis-json-query-engine` | Kiểu JSON và JSONPath, `JSON.MERGE` với null, `FT.CREATE`, TAG/NUMERIC/TEXT, tiếng Việt không bỏ dấu, lỗi lập chỉ mục, `LIMIT` mặc định, alias | basic | `redis-hashes` | Giảm tồn kho bằng `JSON.NUMINCRBY`, bộ lọc thấy ngay | 49, 50 |
+| `redis-keyspace-notifications` | Cấu hình, kênh keyspace và keyevent, `expired` tới muộn (đo được), mất message, Cluster, chi phí; thay bằng sorted set và client-side caching | basic | `redis-fundamentals`, `redis-pubsub-streams` | Giữ chỗ hết hạn khi listener đang deploy | 51, 52 |
+| `redis-key-design` | Quy ước tên, chi phí mỗi key (đo được), gom vào Hash, chỉ mục phụ, xoá theo nhóm bằng phiên bản, TTL, hash tag | basic | `redis-fundamentals`, `redis-hashes` | Đăng xuất mọi thiết bị bằng chỉ mục phụ cùng slot | 53, 54 |
+| `redis-java-clients` | Lettuce một kết nối chung và Jedis pool, sync/async, lệnh chặn trên kết nối chung, timeout mặc định, pool cạn, pipelining, cấu hình Spring Boot | basic | `spring-data-redis-basics` | Lệnh chặn trên kết nối Lettuce dùng chung | 55, 56 |
+
+**Kiểm chứng:** mọi lệnh và số đo trong bài chạy trên Redis 8.2 (`redis:8.2`, có sẵn module search, JSON, bf, timeseries, vectorset); client chạy với Lettuce 6.6.0, Jedis 6.0.0 và Spring Data Redis 3.5.5 (phiên bản Spring Boot 3.5.7 quản lý). Đã đối chiếu API trong bytecode: Spring Data Redis 3.5.5 có `hExpire`/`hTtl` nhưng chưa có `HSETEX`/`HGETDEL` (bài dùng lệnh thô), và chạy lệnh chặn như `bLPop`, `bLMove` trên kết nối dedicated. Các đoạn test ở mục 4.6–4.7 của mỗi bài là mẫu minh hoạ; logic bên trong đã được chạy thử bằng lệnh tương ứng nhưng bản thân các lớp test không được chạy.
+
+### 29.6 Database (viết xong 2026-12-06, chờ duyệt)
+
+Tám bài `basic` mới đưa Database từ 4 lên 12 bài `basic`. Các bài có sẵn đã phủ index, thực thi truy vấn, mô hình quan hệ và ACID; các bài mới lấp những chủ đề nền mà backend dùng hằng ngày nhưng chưa có bài: kiểu dữ liệu, NULL, truy vấn báo cáo, thiết kế schema, upsert, JDBC, backup và phân quyền. Mỗi bài có 2 câu hỏi; hạn mức câu hỏi Database tăng từ 34 lên **50 = 25 / 11 / 9 / 5**.
+
+| slug | Nội dung | level | Nên đọc trước | Sơ đồ động | Câu hỏi |
+|---|---|---|---|---|---|
+| `database-data-types` | Số nguyên và tràn, tiền với `numeric` so với số thực, `varchar`/`text`, `timestamp` so với `timestamptz`, MySQL `TIMESTAMP` 2038, `bigint` hay UUID, `jsonb`, enum và `CHECK` | basic | `database-relational-basics` | Cùng thời điểm đặt hàng qua hai service khác múi giờ phiên | 35, 36 |
+| `database-null-semantics` | Logic ba giá trị, `WHERE <>` loại NULL, `NOT IN` gặp NULL trả rỗng, hàm tổng hợp, nối chuỗi, thứ tự NULL, `UNIQUE` và NULL, `LEFT JOIN` | basic | `database-relational-basics` | `NOT IN` so với `NOT EXISTS` khi subquery có NULL | 37, 38 |
+| `database-sql-aggregation-window` | Quy tắc `GROUP BY`, `HAVING`, `FILTER`, `ROLLUP`, window function và frame, `row_number`/`rank`/`dense_rank`, top-N mỗi nhóm, `LAG`, CTE đệ quy, tổng nhân đôi sau JOIN | basic | `database-relational-basics`, `database-null-semantics` | Top-1 mỗi khách bằng `ROW_NUMBER` | 39, 40 |
+| `database-schema-design` | Quan hệ 1-1, 1-n, n-n, khoá thay thế và khoá tự nhiên, khoá ngoại và index (đo được), 1NF–3NF, dữ liệu ảnh chụp, ràng buộc, xoá mềm và unique index một phần | basic | `database-relational-basics`, `database-data-types` | Xoá khách hàng và kiểm tra khoá ngoại có/không index | 41, 42 |
+| `database-upsert-batch-writes` | Race kiểm tra rồi chèn, `ON CONFLICT` và hành vi đồng thời (đo được), cập nhật có điều kiện, lỗ hổng sequence, khoá trùng trong lô, `MERGE`, MySQL `ON DUPLICATE KEY`, xử lý idempotent, nạp và xoá theo lô | basic | `database-transactions-acid` | Hai phiên upsert cùng một SKU mới | 43, 44 |
+| `database-jdbc-basics` | Vòng đời tài nguyên, `PreparedStatement` và SQL injection, autocommit, transaction hỏng `25P02`, batch và `COPY` (đo được), fetch size, timeout, SQLState | basic | `database-transactions-acid` | Truy vấn chậm bị `statement_timeout` huỷ | 45, 46 |
+| `database-backup-restore` | WAL, `pg_dump`/`pg_restore`, WAL archive, `pg_basebackup`, PITR từng bước, lần khôi phục sai, RPO/RTO, 3-2-1, diễn tập, MySQL binlog | basic | `database-transactions-acid` | Khôi phục PITR về trước lệnh `DELETE` nhầm | 47, 48 |
+| `database-users-permissions` | Role nhóm và role đăng nhập, owner, GRANT theo tầng, `ALTER DEFAULT PRIVILEGES`, schema public từ PG15, RLS cho nhiều tenant, giới hạn theo role, MySQL | basic | `database-connections-and-pooling` | Request của đối tác qua GRANT và RLS | 49, 50 |
+
+**Kiểm chứng:** mọi lệnh và số đo chạy trên PostgreSQL 17 (`postgres:17`) và MySQL 8.4 (`mysql:8.4`) trong Docker; phần JDBC chạy với pgjdbc 42.7.8 và mysql-connector-j 9.4.0 trên laptop, database qua cổng TCP local (con số tuyệt đối phụ thuộc máy, tỉ lệ giữa các cách mới là điều cần đọc). Quy trình PITR chạy thật từ base backup và WAL archive ra một container mới. Các đoạn code Java và test ở mục 4 là mẫu minh hoạ; câu lệnh SQL bên trong đã chạy thử, nhưng bản thân các lớp Java đó không được biên dịch.
+
+### 29.7 Thứ tự các chủ đề tiếp theo
+
+AI & Agents → Security → các chủ đề còn lại. Danh sách bài đề xuất cho Security được đối chiếu với bài có sẵn khi tới lượt chủ đề đó.

@@ -10,7 +10,7 @@ readTimeMin: 25
 tags: [redis, key-value, ttl, expire, redis-cli, keys, scan]
 updatedAt: 2026-11-13
 relatedQuestions: [q-redis-07, q-redis-08, q-redis-09]
-relatedArticles: [redis-data-structures, spring-data-redis-basics, redis-performance-internals, system-design-caching, redis-persistence]
+relatedArticles: [redis-data-structures, spring-data-redis-basics, redis-performance-internals, system-design-caching, redis-persistence, redis-keyspace-notifications, redis-key-design]
 ---
 
 Gần như mọi hệ thống backend cỡ vừa trở lên đều có Redis: làm cache, lưu session, đếm lượt, giữ chỗ hàng flash sale. Nó dễ bắt đầu tới mức nhiều người dùng Redis nhiều năm mà không biết key hết hạn bị xoá lúc nào, hay vì sao một lệnh `KEYS *` có thể làm cả hệ thống đứng vài giây. Bài này đặt nền: Redis là gì, chạy thế nào, dùng an toàn ra sao, để các bài sau trong chủ đề có chỗ dựa.

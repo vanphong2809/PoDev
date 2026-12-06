@@ -10,7 +10,7 @@ readTimeMin: 26
 tags: [kafka, partition, ordering, partition-key, hot-partition, partitioner]
 updatedAt: 2026-11-13
 relatedQuestions: [q-kafka-04, q-kafka-21]
-relatedArticles: [spring-kafka-basics, kafka-producer-reliability, kafka-consumer-rebalancing, kafka-error-handling, kafka-real-world-problems, kafka-operations-tuning, kafka-event-design-schema, kafka-fundamentals]
+relatedArticles: [spring-kafka-basics, kafka-producer-reliability, kafka-consumer-rebalancing, kafka-error-handling, kafka-real-world-problems, kafka-operations-tuning, kafka-event-design-schema, kafka-fundamentals, kafka-topic-management]
 ---
 
 "Kafka đảm bảo thứ tự" là một nửa sự thật dễ gây sự cố nhất trong hệ sinh thái này. Kafka đảm bảo thứ tự **trong một partition**, với **một producer**, khi **consumer xử lý tuần tự**. Bỏ một trong ba điều kiện đó, sự kiện "đơn bị huỷ" có thể được xử lý trước "đơn được tạo". Bài này giải thích cách record được đưa vào partition, những thao tác tưởng vô hại nào làm hỏng thứ tự, cách chọn key và số partition, và cách xử lý partition nóng mà không đánh đổi mất thứ tự.

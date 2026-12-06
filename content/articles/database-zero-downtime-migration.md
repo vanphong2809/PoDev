@@ -10,7 +10,7 @@ readTimeMin: 29
 tags: [migration, zero-downtime, alter-table, lock-timeout, create-index-concurrently, backfill, expand-contract]
 updatedAt: 2026-11-27
 relatedQuestions: [q-database-33, q-database-34]
-relatedArticles: [database-locking, database-mvcc]
+relatedArticles: [database-locking, database-mvcc, database-schema-design, database-users-permissions]
 ---
 
 Thay đổi schema là việc làm hằng tuần, và phần lớn thời gian nó vô hại. Rồi một ngày, câu `ALTER TABLE orders ADD COLUMN ...` chạy lúc 10 giờ sáng làm toàn bộ API đặt hàng treo 4 phút, dù câu lệnh "chỉ mất vài mili giây". Hoặc một bản deploy đổi tên cột làm các pod đời cũ đang chạy song song ném lỗi hàng loạt. Migration không downtime đòi hỏi hiểu **khoá mà mỗi câu DDL cần**, **câu nào viết lại cả bảng**, và **ứng dụng cũ và mới cùng chạy trong lúc deploy**. Đây là kỹ năng phân biệt rõ người vận hành hệ thống thật.

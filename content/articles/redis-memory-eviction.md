@@ -10,7 +10,7 @@ readTimeMin: 28
 tags: [redis, memory, maxmemory, eviction, lru, lfu, fragmentation, listpack]
 updatedAt: 2026-11-13
 relatedQuestions: [q-redis-28, q-redis-29]
-relatedArticles: [redis-persistence, redis-data-structures, redis-hot-key-big-key, redis-production-operations, redis-real-world-problems, redis-pubsub-streams]
+relatedArticles: [redis-persistence, redis-data-structures, redis-hot-key-big-key, redis-production-operations, redis-real-world-problems, redis-pubsub-streams, redis-key-design]
 ---
 
 Bộ nhớ là tài nguyên quý nhất của Redis, và cũng là nguồn của những sự cố khó hiểu nhất: người dùng bị đăng xuất hàng loạt dù không ai xoá session, lệnh ghi bị từ chối dù dashboard báo còn RAM, hệ điều hành báo Redis dùng 18 GB trong khi Redis tự báo 9 GB. Bài này giải thích Redis dùng bộ nhớ vào đâu, eviction chọn key nào để xoá, vì sao bộ nhớ thật lớn hơn bộ nhớ dữ liệu, và cách điều tra từng triệu chứng.

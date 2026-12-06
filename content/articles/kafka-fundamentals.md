@@ -10,7 +10,7 @@ readTimeMin: 28
 tags: [kafka, topic, partition, offset, consumer-group, rabbitmq, broker]
 updatedAt: 2026-11-13
 relatedQuestions: [q-kafka-01, q-kafka-07, q-kafka-08]
-relatedArticles: [spring-kafka-basics, kafka-offset-commit, kafka-partitioning-ordering, kafka-storage-retention, kafka-replication-isr, system-design-message-queues, kafka-consumer-rebalancing]
+relatedArticles: [spring-kafka-basics, kafka-offset-commit, kafka-partitioning-ordering, kafka-storage-retention, kafka-replication-isr, system-design-message-queues, kafka-consumer-rebalancing, kafka-record-anatomy, kafka-topic-management, kafka-connect-basics]
 ---
 
 Phần lớn lập trình viên gặp Kafka lần đầu với một câu lệnh `@KafkaListener` và nghĩ nó là "một message queue nhanh hơn". Cách nghĩ đó đúng được một nửa, và nửa còn lại là nguồn gốc của rất nhiều sự cố: consumer mới không thấy dữ liệu cũ, thêm consumer mà không nhanh hơn, hai service "tranh nhau" message. Kafka thực chất là một **log phân tán, chỉ ghi thêm**, và mọi khái niệm của nó (topic, partition, offset, consumer group) đều suy ra từ ý tưởng đó. Bài này dựng mô hình tư duy ấy trước khi viết dòng code Spring đầu tiên.

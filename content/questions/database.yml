@@ -1321,3 +1321,671 @@ questions:
     pitfalls:
       - "`ALTER TABLE ... RENAME COLUMN` trực tiếp khi đang rolling deploy."
       - "Xoá cột cũ ngay trong bản phát hành chuyển đọc."
+
+  - id: q-database-35
+    title: "Lưu số tiền trong database bằng kiểu gì? Vì sao không dùng float hay double?"
+    subtopic: "Data modeling"
+    level: basic
+    frequent: true
+    tags: [data-types, numeric, money, float, bigdecimal]
+    estimatedSeconds: 150
+    article: art-database-data-types
+    short: |
+      Số thực nhị phân (`real`, `double precision`) không biểu diễn chính xác số thập phân như 0,1: cộng mười lần 0,1 bằng `float8` ra 0,9999999999999999 và `0.1 + 0.2 = 0.3` là sai. Tiền phải dùng `numeric(p, s)` / `DECIMAL` với số chữ số sau dấu phẩy đúng đơn vị tiền, hoặc `bigint` theo đơn vị nhỏ nhất (đồng, xu). Phía Java dùng `BigDecimal` hoặc `long`, không dùng `double`.
+    detail: |
+      **Vì sao số thực sai:** `double precision` lưu giá trị ở hệ nhị phân với 53 bit phần định trị; 0,1 là phân số tuần hoàn trong hệ 2 nên chỉ lưu được giá trị gần đúng. Đã chạy trên PostgreSQL 17: `sum(0.1::float8)` qua 10 dòng ra `0.9999999999999999`, còn `sum(0.1::numeric)` ra `1.0`. Cộng hàng triệu giao dịch, sai số tích luỹ thành chênh lệch đối soát với cổng thanh toán; so sánh bằng `amount = 100.1` có thể không khớp dòng nào.
+
+      **Hai lựa chọn đúng:**
+      - `numeric(14,0)` cho tiền đồng, `numeric(14,2)` cho tiền có xu: chính xác tuyệt đối trong phạm vi khai báo.
+      - `bigint` theo đơn vị nhỏ nhất: 8 byte, cộng trừ nhanh và chính xác, ứng dụng quy đổi khi hiển thị.
+
+      **Bẫy làm tròn im lặng:** `numeric(12,0)` nhận `1234.56` và lưu thành `1235` mà không báo lỗi; chỉ phần nguyên vượt giới hạn mới bị từ chối. Làm tròn có chủ đích ở ứng dụng bằng `BigDecimal.setScale(..., RoundingMode.HALF_UP)` trước khi ghi.
+
+      **Kèm theo:** cột tiền tệ `char(3)` theo ISO 4217 nếu đa tiền tệ; `CHECK (amount >= 0)`; tránh kiểu `money` của PostgreSQL vì phụ thuộc cấu hình locale. Số thực chỉ dùng cho phép đo, toạ độ, điểm số chấp nhận sai số nhỏ.
+    code:
+      language: sql
+      text: |
+        select sum(0.1::float8), sum(0.1::numeric) from generate_series(1, 10);
+        -- 0.9999999999999999 | 1.0
+
+        CREATE TABLE payments (
+          id         bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+          amount_vnd numeric(14,0) NOT NULL CHECK (amount_vnd >= 0),
+          currency   char(3) NOT NULL DEFAULT 'VND'
+        );
+    followups:
+      - "Khi nào chọn `bigint` đơn vị nhỏ nhất thay vì `numeric`?"
+      - "Làm tròn tiền ở đâu: ứng dụng hay database?"
+    pitfalls:
+      - "Dùng `double` trong entity Java cho cột `numeric`."
+      - "Chọn số chữ số sau dấu phẩy sai khiến database làm tròn im lặng."
+
+  - id: q-database-36
+    title: "timestamp và timestamptz khác nhau thế nào? Lưu thời điểm đặt hàng bằng kiểu nào?"
+    subtopic: "Data modeling"
+    level: basic
+    frequent: true
+    tags: [data-types, timestamptz, timezone, datetime, postgresql]
+    estimatedSeconds: 150
+    article: art-database-data-types
+    short: |
+      `timestamp` lưu con số ngày giờ **không** múi giờ: ai đọc với giả định múi giờ khác sẽ hiểu sai. `timestamptz` lưu **thời điểm tuyệt đối** (nội bộ là UTC), chuyển đổi khi nhận và hiển thị theo múi giờ phiên; cả hai đều 8 byte. Thời điểm đặt hàng, thanh toán dùng `timestamptz`, Java dùng `Instant`/`OffsetDateTime`. MySQL `TIMESTAMP` chỉ tới năm 2038, nên thường dùng `DATETIME` chứa giờ UTC theo quy ước.
+    detail: |
+      **Thí nghiệm trên PostgreSQL 17:** với phiên `Asia/Ho_Chi_Minh`, chèn `'2026-12-05 10:00'` vào cột `timestamp` và cột `timestamptz`. Đổi phiên sang `UTC` rồi đọc lại: cột `timestamp` vẫn là `10:00` (con số không đổi, nhưng giờ bị hiểu là 10:00 UTC, sai 7 tiếng); cột `timestamptz` hiển thị `03:00+00`, vẫn đúng thời điểm khách đặt.
+
+      **Sự cố điển hình:** hai service ghi cùng một cột `timestamp`, một service đặt múi giờ phiên UTC, service kia giờ Việt Nam. Dữ liệu trộn lẫn hai cách hiểu, không truy vấn nào gỡ được nếu không biết dòng nào do service nào ghi.
+
+      **MySQL 8.4:**
+      - `DATETIME`: không múi giờ, năm 1000 tới 9999.
+      - `TIMESTAMP`: có chuyển múi giờ nhưng chỉ tới `2038-01-19 03:14:07 UTC`; đã thử chèn `2038-01-20` báo `ERROR 1292`.
+
+      **Nguyên tắc:**
+      - "Lúc xảy ra" (sự kiện): `timestamptz`; MySQL dùng `DATETIME` + quy ước UTC.
+      - Lịch địa phương không gắn thời điểm (ngày sinh, giờ mở cửa): `date`, `time`.
+      - Java: `Instant`/`OffsetDateTime` với `getObject(col, OffsetDateTime.class)`; tránh `LocalDateTime` và `java.util.Date` cho thời điểm.
+
+      **Chuyển cột cũ:** `ALTER COLUMN created_at TYPE timestamptz USING created_at AT TIME ZONE 'Asia/Ho_Chi_Minh'` khi biết chắc dữ liệu cũ là giờ Việt Nam; lệnh viết lại bảng nên với bảng lớn dùng cột mới và backfill.
+    code:
+      language: sql
+      text: |
+        SET TIME ZONE 'Asia/Ho_Chi_Minh';
+        INSERT INTO t (at_ts, at_tz) VALUES ('2026-12-05 10:00', '2026-12-05 10:00');
+        SET TIME ZONE 'UTC';
+        SELECT at_ts, at_tz FROM t;
+        -- 2026-12-05 10:00:00 | 2026-12-05 03:00:00+00
+    followups:
+      - "Chuyển một cột `timestamp` đang có dữ liệu sang `timestamptz` thế nào?"
+      - "Vì sao `TIMESTAMP` của MySQL dừng ở năm 2038?"
+    pitfalls:
+      - "Cho rằng `timestamptz` tốn chỗ hơn `timestamp` (cả hai đều 8 byte)."
+      - "Ánh xạ `timestamptz` sang `LocalDateTime` trong Java."
+
+  - id: q-database-37
+    title: "Vì sao WHERE id NOT IN (SELECT ...) có thể trả rỗng dù rõ ràng có dòng thoả mãn?"
+    subtopic: "SQL"
+    level: basic
+    frequent: true
+    tags: [sql-null, three-valued-logic, not-in, not-exists, anti-join]
+    estimatedSeconds: 150
+    article: art-database-null-semantics
+    short: |
+      SQL dùng logic ba giá trị: so sánh với NULL cho UNKNOWN, và WHERE chỉ giữ dòng TRUE. `x NOT IN (a, NULL)` bằng `x <> a AND x <> NULL` = `TRUE AND UNKNOWN` = UNKNOWN, nên chỉ cần subquery có **một** dòng NULL là không dòng nào thoả. Sửa bằng `NOT EXISTS` (anti join, không bị NULL ảnh hưởng), hoặc lọc `IS NOT NULL` trong subquery; tốt nhất cột là `NOT NULL`.
+    detail: |
+      **Thí nghiệm trên PostgreSQL 17:** bảng `products` có id 10, 11, 12; bảng `order_items` có hai dòng `product_id` là 10 và NULL.
+      - `SELECT count(*) FROM products WHERE id NOT IN (SELECT product_id FROM order_items)` → **0**.
+      - `SELECT count(*) FROM products p WHERE NOT EXISTS (SELECT 1 FROM order_items oi WHERE oi.product_id = p.id)` → **2** (11 và 12).
+
+      **Vì sao:** với id 11, `11 NOT IN (10, NULL)` là `11 <> 10 AND 11 <> NULL` = `TRUE AND UNKNOWN` = UNKNOWN; với id 10 là FALSE. Không dòng nào TRUE. `NOT EXISTS` hỏi "có dòng nào khớp không", và dòng NULL không khớp sản phẩm nào nên không chặn gì. `IN` (không `NOT`) vẫn đúng vì `x IN (..., NULL)` là TRUE khi x có trong danh sách.
+
+      **Cùng họ bẫy:**
+      - `WHERE tier <> 'gold'` loại cả dòng `tier` NULL; muốn giữ dùng `tier IS DISTINCT FROM 'gold'` (MySQL: `NOT (tier <=> 'gold')`).
+      - `WHERE phone = NULL` không bao giờ khớp; dùng `IS NULL`.
+      - `NOT` không cứu được: `NOT UNKNOWN` vẫn là UNKNOWN.
+
+      **Hiệu năng:** trong PostgreSQL, `NOT IN (subquery)` khó được planner biến thành anti join (chính vì ngữ nghĩa NULL), còn `NOT EXISTS` thường thành `Hash Anti Join`. Quy ước team "không dùng `NOT IN` với subquery" vừa đúng vừa nhanh hơn.
+    code:
+      language: sql
+      text: |
+        -- Sai khi order_items.product_id có NULL
+        SELECT * FROM products WHERE id NOT IN (SELECT product_id FROM order_items);
+
+        -- Đúng
+        SELECT * FROM products p
+        WHERE NOT EXISTS (SELECT 1 FROM order_items oi WHERE oi.product_id = p.id);
+    followups:
+      - "Vì sao `IN` không bị ảnh hưởng bởi NULL nhưng `NOT IN` thì có?"
+      - "`LEFT JOIN ... WHERE right.id IS NULL` có tương đương `NOT EXISTS` không?"
+    pitfalls:
+      - "Cho rằng lỗi do database hoặc do `NOT IN` chậm."
+      - "Sửa bằng `COALESCE` trên cột, làm mất khả năng dùng index."
+
+  - id: q-database-38
+    title: "COUNT(*), COUNT(col), SUM và AVG xử lý NULL thế nào?"
+    subtopic: "SQL"
+    level: basic
+    frequent: false
+    tags: [sql-null, aggregate, count, avg, coalesce]
+    estimatedSeconds: 120
+    article: art-database-null-semantics
+    short: |
+      `COUNT(*)` đếm mọi dòng; `COUNT(col)` chỉ đếm dòng có col khác NULL; `SUM`, `AVG`, `MIN`, `MAX` **bỏ qua NULL**. Vì vậy `AVG(col)` chia cho số dòng khác NULL (100, 300, NULL cho 200 chứ không phải 133,33). `SUM` trên tập rỗng trả NULL, không phải 0. Dùng `COALESCE` theo đúng ngữ nghĩa: `AVG(COALESCE(x, 0))` khi NULL nghĩa là 0, `COALESCE(SUM(x), 0)` khi hiển thị.
+    detail: |
+      **Thí nghiệm trên PostgreSQL 17:**
+      - Bảng khách 4 dòng, 2 có số điện thoại: `count(*), count(phone)` → `4 | 2`.
+      - Bảng `payments` có 100, 300, NULL: `avg(amount)` → 200; `sum(amount)/count(*)` → 133,33.
+      - `sum(amount) ... WHERE false` → NULL; bọc `coalesce(..., 0)` → 0. `count(*)` trên tập rỗng là 0.
+
+      **Sự cố điển hình:**
+      - "Giảm giá trung bình mỗi đơn" bị thổi phồng vì `discount` NULL ở đơn không giảm và `AVG` bỏ qua chúng. Câu hỏi trước tiên: NULL ở đây nghĩa là 0 hay "không biết"? Nếu là 0, tốt nhất thiết kế cột `NOT NULL DEFAULT 0`.
+      - Dashboard doanh thu ngày lễ hiện ô trống vì `SUM` trả NULL.
+
+      **Sau LEFT JOIN:** khách không có đơn vẫn có một dòng với cột đơn toàn NULL, nên `COUNT(*)` ra 1. Đếm số đơn phải dùng `COUNT(o.id)`. Điều kiện lọc bảng bên phải phải nằm trong `ON`, nếu đặt ở `WHERE` thì LEFT JOIN thành INNER JOIN.
+
+      **Khác:** `COUNT(DISTINCT col)` cũng bỏ qua NULL; `GROUP BY` gom mọi NULL vào một nhóm, nên báo cáo nên đặt nhãn bằng `COALESCE(tier, '(chưa xếp hạng)')`.
+    code:
+      language: sql
+      text: |
+        SELECT d::date AS day,
+               COALESCE(SUM(o.total_vnd), 0) AS revenue,
+               COUNT(o.id)                   AS orders
+        FROM generate_series('2026-11-01'::date, '2026-11-30', '1 day') d
+        LEFT JOIN orders o
+               ON o.created_at >= d AND o.created_at < d + interval '1 day'
+              AND o.status = 'PAID'
+        GROUP BY d ORDER BY d;
+    followups:
+      - "Vì sao `COUNT(*)` sau LEFT JOIN cho khách không có đơn bằng 1?"
+      - "Khi nào nên cho phép NULL thay vì `NOT NULL DEFAULT 0`?"
+    pitfalls:
+      - "Dùng `AVG(col)` khi NULL thực chất nghĩa là 0."
+      - "Hiển thị trực tiếp `SUM` mà không `COALESCE`."
+
+  - id: q-database-39
+    title: "Lấy đơn hàng lớn nhất của mỗi khách, trả đủ thông tin đơn: viết SQL thế nào?"
+    subtopic: "SQL"
+    level: basic
+    frequent: true
+    tags: [window-function, row-number, top-n, group-by, sql]
+    estimatedSeconds: 180
+    article: art-database-sql-aggregation-window
+    short: |
+      `GROUP BY customer` với `max(total)` chỉ lấy được giá trị lớn nhất, không lấy được id và các cột khác của đơn đó. Dùng window function: `row_number() OVER (PARTITION BY customer ORDER BY total DESC, id)` trong truy vấn con, rồi lọc `rn = 1` ở truy vấn ngoài (window function không lọc được trong WHERE cùng cấp). Thêm khoá phụ duy nhất (`id`) để kết quả ổn định khi đồng giá trị; dùng `rank()` nếu muốn lấy mọi đơn đồng hạng.
+    detail: |
+      **Vì sao GROUP BY không đủ:** sau `GROUP BY customer`, mọi cột trong SELECT phải là khoá nhóm hoặc nằm trong hàm tổng hợp. PostgreSQL báo `column "orders.id" must appear in the GROUP BY clause`, MySQL 8.4 với `ONLY_FULL_GROUP_BY` báo `ERROR 1055`. MySQL cũ hoặc cấu hình bỏ chế độ này sẽ chạy và trả `id` của một dòng bất kỳ: kết quả sai mà không có lỗi.
+
+      **Kết quả trên PostgreSQL 17** (Bình có hai đơn 7990):
+      - `An | 2 | 7990`, `Bình | 4 | 7990`, `Chi | 7 | 3990`: mỗi khách đúng một dòng; `id` trong ORDER BY chọn đơn id nhỏ hơn cho Bình.
+
+      **Ba hàm xếp hạng** với các giá trị 7990, 7990, 4990, 3990:
+      - `row_number`: 1, 2, 3, 4 (đồng giá trị thì thứ tự tuỳ ý nếu thiếu khoá phụ).
+      - `rank`: 1, 1, 3, 4.
+      - `dense_rank`: 1, 1, 2, 3.
+
+      **Các cách khác:**
+      - PostgreSQL `DISTINCT ON (customer_id) ... ORDER BY customer_id, total DESC, id`: ngắn gọn cho top-1.
+      - `CROSS JOIN LATERAL (... ORDER BY total DESC LIMIT 3)`: hiệu quả khi chỉ cần vài khách và có index `(customer_id, total DESC)`.
+
+      **Hiệu năng:** kế hoạch là `WindowAgg → Sort → Scan`; index khớp `PARTITION BY` + `ORDER BY` bỏ được bước Sort.
+    code:
+      language: sql
+      text: |
+        SELECT customer_id, id, total_vnd, created_at
+        FROM (
+          SELECT o.*,
+                 row_number() OVER (PARTITION BY customer_id
+                                    ORDER BY total_vnd DESC, id) AS rn
+          FROM orders o
+          WHERE status = 'PAID'
+        ) t
+        WHERE rn = 1;
+    followups:
+      - "Lấy top 3 sản phẩm mỗi danh mục thì sửa thế nào?"
+      - "`rank` và `dense_rank` khác nhau ở đâu, dùng khi nào?"
+    pitfalls:
+      - "Chọn cột ngoài GROUP BY trên MySQL tắt `ONLY_FULL_GROUP_BY`."
+      - "Thiếu khoá phụ trong ORDER BY làm kết quả thay đổi giữa các lần chạy."
+
+  - id: q-database-40
+    title: "Vì sao tổng doanh thu bị nhân đôi khi JOIN orders với order_items? WHERE và HAVING khác nhau ra sao?"
+    subtopic: "SQL"
+    level: basic
+    frequent: false
+    tags: [group-by, having, join, fan-out, aggregate]
+    estimatedSeconds: 150
+    article: art-database-sql-aggregation-window
+    short: |
+      JOIN quan hệ 1-nhiều nhân bản dòng bên "1": mỗi đơn xuất hiện một lần cho mỗi dòng sản phẩm, nên `sum(o.total)` cộng lặp. Sửa bằng cách gộp `order_items` theo `order_id` trước rồi mới nối (quan hệ 1-1), hoặc dùng truy vấn con; `sum(DISTINCT total)` sai vì hai đơn khác nhau có thể cùng giá trị. WHERE lọc **dòng** trước khi gộp; HAVING lọc **nhóm** sau khi gộp và dùng được hàm tổng hợp.
+    detail: |
+      **Thí nghiệm trên PostgreSQL 17:** đơn 1 của An có 2 dòng sản phẩm, đơn 5 của Bình có 2 dòng.
+      - Nối trực tiếp rồi gộp: An `17970`, Bình `23970` (sai).
+      - Gộp items theo `order_id` trước: An `12980`, Bình `15980` (đúng), số lượng sản phẩm vẫn 4 và 5.
+
+      **Kiểm tra nhanh:** sau JOIN, so `count(*)` với `count(DISTINCT o.id)`; nếu khác, mọi `sum` trên cột của bảng chính đều sai.
+
+      **WHERE, HAVING, FILTER:**
+      - `WHERE status = 'PAID'` loại dòng trước khi gộp, giảm dữ liệu phải xử lý.
+      - `HAVING sum(total) > 10000` lọc nhóm.
+      - `count(*) FILTER (WHERE status = 'PAID')` (MySQL: `COUNT(CASE WHEN ... THEN 1 END)`) tính nhiều chỉ số khác điều kiện trong một lần quét.
+      - Alias trong HAVING: PostgreSQL báo `column "s" does not exist`, MySQL chấp nhận; viết lại biểu thức để chạy được trên cả hai.
+
+      **Thứ tự xử lý logic:** FROM/JOIN → WHERE → GROUP BY → HAVING → window function → SELECT → ORDER BY → LIMIT. Vì vậy WHERE không dùng được hàm tổng hợp, và alias của SELECT chưa tồn tại ở HAVING theo chuẩn.
+    code:
+      language: sql
+      text: |
+        WITH item_qty AS (
+          SELECT order_id, sum(qty) AS qty FROM order_items GROUP BY order_id
+        )
+        SELECT o.customer_id, sum(o.total_vnd) AS revenue, sum(q.qty) AS items
+        FROM orders o JOIN item_qty q ON q.order_id = o.id
+        WHERE o.status = 'PAID'
+        GROUP BY o.customer_id
+        HAVING sum(o.total_vnd) > 10000;
+    followups:
+      - "Khi nào dùng truy vấn con tương quan thay vì gộp trước rồi JOIN?"
+      - "`ROLLUP` giúp gì cho báo cáo có tổng phụ?"
+    pitfalls:
+      - "Dùng `sum(DISTINCT)` để chữa nhân đôi."
+      - "Đặt điều kiện lọc dòng ở HAVING thay vì WHERE."
+
+  - id: q-database-41
+    title: "Thiết kế bảng cho đơn hàng và sản phẩm: lưu giá và địa chỉ giao ở đâu, vì sao?"
+    subtopic: "Data modeling"
+    level: basic
+    frequent: true
+    tags: [schema-design, normalization, snapshot, foreign-key, ecommerce]
+    estimatedSeconds: 210
+    article: art-database-schema-design
+    short: |
+      `customers` 1-n `orders` 1-n `order_items` n-1 `products`; `order_items` là bảng nối mang `qty` và `unit_price`. Giá có **hai** ý nghĩa: `products.price` là giá đang bán, `order_items.unit_price` là ảnh chụp giá lúc mua và không đổi khi giá sản phẩm đổi. Địa chỉ giao cũng chép vào `orders`. Đây không phải vi phạm chuẩn hoá mà là một sự thật khác: "giá của dòng đơn này".
+    detail: |
+      **Sự cố khi chỉ tham chiếu:** doanh thu tính bằng `qty × products.price` hiện tại làm doanh thu quá khứ thay đổi mỗi lần đổi giá; hoá đơn cũ in lại hiển thị địa chỉ mới của khách.
+
+      **Thiết kế:**
+      - PK thay thế `bigint identity`; khoá tự nhiên như `sku` vẫn có `UNIQUE`.
+      - Khoá ngoại ở phía "nhiều": `orders.customer_id`, `order_items.order_id`, `order_items.product_id`.
+      - `order_items(order_id, line_no)` làm khoá chính ghép; `ON DELETE CASCADE` chỉ cho `order_items` (dòng đơn là một phần của đơn); `orders → customers` để mặc định `NO ACTION`.
+      - Ảnh chụp: `orders.shipping_name`, `orders.shipping_address`, `order_items.product_name`, `order_items.unit_price`.
+      - Ràng buộc: `qty > 0`, `unit_price >= 0`, `status` trong tập giá trị, `paid_at` bắt buộc khi đã thanh toán.
+      - `orders.total_vnd` là phi chuẩn hoá có chủ đích: tính trong cùng transaction tạo đơn, đối soát hằng đêm.
+      - Tag sản phẩm: bảng nối `product_tags(product_id, tag_id)` thay cho cột chuỗi `'sale,new'`.
+
+      **Index:** PostgreSQL không tự tạo index cho cột khoá ngoại; tạo `orders(customer_id, created_at DESC)` và `order_items(product_id)`.
+
+      **Ghi lại quyết định:** `COMMENT ON COLUMN orders.shipping_address IS 'Ảnh chụp lúc đặt'` để người sau không "sửa" nhầm thành tham chiếu.
+    code:
+      language: sql
+      text: |
+        CREATE TABLE order_items (
+          order_id     bigint NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+          line_no      smallint NOT NULL,
+          product_id   bigint NOT NULL REFERENCES products(id),
+          product_name text NOT NULL,                              -- ảnh chụp
+          qty          int NOT NULL CHECK (qty > 0),
+          unit_price   numeric(14,0) NOT NULL CHECK (unit_price >= 0), -- ảnh chụp
+          PRIMARY KEY (order_id, line_no)
+        );
+        CREATE INDEX ON order_items (product_id);
+    followups:
+      - "Giữ `orders.total` đồng bộ với các dòng đơn thế nào?"
+      - "Khi nào dùng `ON DELETE CASCADE`, khi nào không?"
+    pitfalls:
+      - "Tính doanh thu quá khứ từ giá sản phẩm hiện tại."
+      - "Thiếu `UNIQUE` trên khoá tự nhiên vì đã có khoá thay thế."
+
+  - id: q-database-42
+    title: "Chuẩn hoá 1NF, 2NF, 3NF là gì? Vì sao cột khoá ngoại cần index trong PostgreSQL?"
+    subtopic: "Data modeling"
+    level: basic
+    frequent: false
+    tags: [normalization, 3nf, foreign-key, index, postgresql]
+    estimatedSeconds: 180
+    article: art-database-schema-design
+    short: |
+      Chuẩn hoá tách bảng để mỗi sự thật lưu một chỗ: **1NF** mỗi ô một giá trị (không lưu danh sách trong chuỗi), **2NF** cột phụ thuộc toàn bộ khoá ghép, **3NF** không phụ thuộc bắc cầu (tên danh mục không nằm trong bảng sản phẩm). PostgreSQL không tự index cột khoá ngoại; khi xoá dòng cha, nó phải tìm dòng con, và không có index là quét cả bảng con: xoá 200 khách trên bảng con 1 triệu dòng mất 7,2 giây, có index còn 2 ms.
+    detail: |
+      **Ví dụ vi phạm và cách sửa:**
+      - 1NF: `products.tags = 'sale,new,hot'`, tìm bằng `LIKE '%sale%'` chậm và khớp nhầm "wholesale" → bảng nối `product_tags`.
+      - 2NF: `order_items(order_id, product_id, qty, product_name)` với `product_name` chỉ phụ thuộc `product_id` → về bảng `products` (trừ khi là ảnh chụp lúc mua có chủ đích).
+      - 3NF: `products(id, category_id, category_name)` → bảng `categories`; đổi tên danh mục còn một câu `UPDATE` một dòng.
+
+      **Phi chuẩn hoá có chủ đích:** lưu sẵn số liệu dẫn xuất (`orders.total`, `customers.orders_count`) chỉ khi đo được truy vấn gốc chậm, kèm cơ chế đồng bộ (cùng transaction, trigger, job) và đối soát.
+
+      **Khoá ngoại và index:** database kiểm tra FK ở cả hai phía. Ghi bảng con: kiểm tra cha tồn tại (dùng index PK của cha, luôn có). Xoá/sửa khoá bảng cha: tìm dòng con trỏ tới nó, cần index trên cột FK của bảng con. PostgreSQL tự tạo index cho PK và UNIQUE, **không** cho FK; MySQL InnoDB thì tự tạo.
+
+      **Đo trên PostgreSQL 17:** bảng `ord` 1 triệu dòng, xoá 200 dòng `cust` không có đơn: 7.248 ms không index, 2 ms có index. Trong 7 giây đó transaction giữ khoá. Index này còn phục vụ truy vấn "đơn của khách X".
+
+      **Phát hiện:** truy vấn `pg_constraint` + `pg_index` tìm FK một cột không có index bắt đầu bằng cột đó, chạy trong CI sau migration.
+    code:
+      language: sql
+      text: |
+        -- Thêm index cho FK trên bảng đang chạy, không chặn ghi
+        CREATE INDEX CONCURRENTLY ord_customer_id_idx ON ord (customer_id);
+
+        -- Thêm FK cho bảng lớn: NOT VALID rồi VALIDATE
+        ALTER TABLE ord ADD CONSTRAINT ord_customer_fk
+          FOREIGN KEY (customer_id) REFERENCES cust(id) NOT VALID;
+        ALTER TABLE ord VALIDATE CONSTRAINT ord_customer_fk;
+    followups:
+      - "Khi nào bạn chủ động phi chuẩn hoá?"
+      - "Thêm khoá ngoại vào bảng hàng trăm triệu dòng mà không downtime thế nào?"
+    pitfalls:
+      - "Cho rằng PostgreSQL tự index cột khoá ngoại như MySQL."
+      - "Lưu danh sách giá trị trong một cột chuỗi phân tách bằng dấu phẩy."
+
+  - id: q-database-43
+    title: "Hai request cùng lúc tạo bản ghi cho một khoá chưa có: SELECT rồi INSERT sai ở đâu, sửa thế nào?"
+    subtopic: "SQL"
+    level: basic
+    frequent: true
+    tags: [upsert, on-conflict, race-condition, concurrency, postgresql]
+    estimatedSeconds: 180
+    article: art-database-upsert-batch-writes
+    short: |
+      Đây là race condition kiểm tra rồi hành động: cả hai request thấy "chưa có" rồi cùng chèn. Có unique index thì một bên lỗi `duplicate key`; không có thì dữ liệu trùng vĩnh viễn. Transaction ở READ COMMITTED không giúp vì không có dòng nào để khoá. Sửa bằng unique index + upsert nguyên tử: `INSERT ... ON CONFLICT (sku) DO UPDATE SET qty = inv.qty + excluded.qty`; phiên đến sau chờ phiên trước commit rồi đi nhánh cập nhật.
+    detail: |
+      **Thí nghiệm trên PostgreSQL 17:**
+      - Phiên A chèn `'Y'` trong transaction chưa commit; phiên B chèn `'Y'` bằng `INSERT` thường: B chờ, A commit, B lỗi `duplicate key value violates unique constraint "inv_pkey"`.
+      - Phiên A chèn `'X', 5` chưa commit; phiên B chạy `INSERT ('X', 2) ON CONFLICT (sku) DO UPDATE SET qty = i.qty + excluded.qty`: B chờ 2,35 giây, rồi trả `X | 7 | inserted = false`. Không lỗi, không mất cập nhật.
+
+      **Cũng là lost update:** đọc `qty` ở ứng dụng, cộng, rồi ghi lại cũng mất cập nhật khi hai phiên chạy song song. Phép tính phải nằm trong SQL (`SET qty = qty + ?`).
+
+      **Chi tiết ON CONFLICT:**
+      - Conflict target phải khớp một unique index hoặc ràng buộc.
+      - `excluded` là dòng định chèn; `RETURNING (xmax = 0)` cho biết chèn mới hay cập nhật.
+      - `DO UPDATE ... WHERE bảng.version < excluded.version` bỏ qua bản tin cũ đến muộn.
+      - `DO NOTHING RETURNING` không trả gì cho dòng bị bỏ qua.
+
+      **MySQL:** `INSERT ... AS new ON DUPLICATE KEY UPDATE qty = inv.qty + new.qty`; phản ứng với mọi unique index của bảng; tránh `INSERT IGNORE` (nuốt cả lỗi khác) và `REPLACE` (xoá rồi chèn, đổi id).
+
+      **MERGE** (PG15+) không có cơ chế chờ rồi chuyển nhánh như `ON CONFLICT`: hai phiên MERGE cùng chèn khoá mới vẫn có thể lỗi duplicate key. Dùng MERGE cho đồng bộ một luồng.
+    code:
+      language: sql
+      text: |
+        INSERT INTO inv AS i (sku, qty) VALUES ('X', 2)
+        ON CONFLICT (sku) DO UPDATE
+          SET qty = i.qty + excluded.qty,
+              updated_at = now()
+        RETURNING sku, qty, (xmax = 0) AS inserted;
+    followups:
+      - "Vì sao id có lỗ hổng khi dùng ON CONFLICT?"
+      - "MERGE khác ON CONFLICT thế nào khi chạy đồng thời?"
+    pitfalls:
+      - "Thêm `synchronized` trong Java khi ứng dụng chạy nhiều instance."
+      - "Dùng `repository.save()` của JPA, vốn SELECT trước rồi mới quyết định."
+
+  - id: q-database-44
+    title: "Upsert hàng loạt báo 'cannot affect row a second time', id nhảy cóc: vì sao và xử lý thế nào?"
+    subtopic: "SQL"
+    level: basic
+    frequent: false
+    tags: [upsert, batch, sequence, deduplication, bulk-load]
+    estimatedSeconds: 150
+    article: art-database-upsert-batch-writes
+    short: |
+      Trong một lệnh, PostgreSQL không cho `ON CONFLICT DO UPDATE` cập nhật cùng một dòng hai lần, nên lô có khoá lặp làm cả lệnh thất bại: phải khử trùng lô theo khoá trước khi gửi. Id nhảy cóc vì sequence cấp giá trị **trước** khi biết có xung đột và không bao giờ trả lại (rollback cũng để lại lỗ hổng). Không có dữ liệu bị mất; id là định danh, không phải số đếm.
+    detail: |
+      **Thí nghiệm trên PostgreSQL 17:**
+      - `INSERT ... VALUES ('A', 1), ('A', 2) ON CONFLICT (sku) DO UPDATE ...` → `ERROR: ON CONFLICT DO UPDATE command cannot affect row a second time`, không dòng nào được ghi.
+      - Bảng `id identity, sku UNIQUE`: chèn A, B, A (xung đột, DO NOTHING), C, C (xung đột), D → id là 1, 2, 4, 6.
+      - MySQL 8.4: `ON DUPLICATE KEY UPDATE` cho A (cập nhật) và C (chèn, id 3), sau đó D nhận id 5.
+
+      **Khử trùng lô:** gộp theo quy tắc nghiệp vụ trước khi upsert, ví dụ `SELECT sku, sum(qty) ... GROUP BY sku` (cộng dồn) hoặc `DISTINCT ON (sku) ... ORDER BY sku, source_ts DESC` (lấy bản mới nhất). MySQL không báo lỗi mà xử lý tuần tự từng dòng, kết quả phụ thuộc thứ tự.
+
+      **Số liên tục:** nếu luật yêu cầu số hoá đơn liên tục, dùng bảng đếm riêng `UPDATE invoice_counters SET last_no = last_no + 1 RETURNING last_no` trong cùng transaction, chấp nhận tuần tự hoá.
+
+      **Nạp lớn:** gom 500–5.000 dòng một lệnh trong một transaction; rất lớn thì `COPY` vào bảng tạm, khử trùng, rồi một lệnh `INSERT ... SELECT ... ON CONFLICT`, thêm `WHERE bảng.x IS DISTINCT FROM excluded.x` để không ghi khi dữ liệu không đổi. Xoá hàng triệu dòng chia lô 5.000 dòng mỗi transaction có index, hoặc dùng phân vùng và `DROP` phân vùng cũ.
+    code:
+      language: sql
+      text: |
+        INSERT INTO inv AS i (sku, qty)
+        SELECT sku, sum(qty)
+        FROM (VALUES ('A', 1), ('A', 2), ('B', 4)) v(sku, qty)
+        GROUP BY sku
+        ON CONFLICT (sku) DO UPDATE SET qty = i.qty + excluded.qty;
+    followups:
+      - "Vì sao sequence không nằm trong transaction?"
+      - "Xoá 50 triệu dòng log cũ an toàn thế nào?"
+    pitfalls:
+      - "Dùng `max(id) + 1` làm số chứng từ."
+      - "Một lệnh DELETE khổng lồ trong một transaction làm replica trễ."
+
+  - id: q-database-45
+    title: "Vì sao PreparedStatement chống được SQL injection? Nó có giới hạn gì?"
+    subtopic: "Connection"
+    level: basic
+    frequent: true
+    tags: [jdbc, prepared-statement, sql-injection, security, java]
+    estimatedSeconds: 150
+    article: art-database-jdbc-basics
+    short: |
+      Ghép chuỗi đưa input vào **văn bản SQL**, nên `' or '1'='1` đổi điều kiện truy vấn: đo được trả 2 dòng (cả bảng) thay vì 0. PreparedStatement gửi câu SQL có chỗ trống `?` và giá trị qua kênh riêng của giao thức; giá trị không bao giờ được phân tích như SQL. Giới hạn: chỉ tham số hoá **giá trị**, không phải tên bảng, tên cột, `ORDER BY` hay từ khoá; phần đó phải chọn từ whitelist.
+    detail: |
+      **Thí nghiệm với pgjdbc 42.7.8:** bảng có hai đơn, input `' or '1'='1`.
+      - `"SELECT * FROM orders WHERE code = '" + code + "'"` → 2 dòng.
+      - `prepareStatement("... WHERE code = ?")` + `setString(1, code)` → 0 dòng.
+
+      **Cơ chế:** với PostgreSQL, driver gửi thông điệp Parse (SQL có `$1`) và Bind (giá trị) tách biệt. Đây không phải "escape dấu nháy" mà là tách dữ liệu khỏi lệnh. Sau 5 lần chạy (`prepareThreshold`), pgjdbc dùng prepared statement phía server để tái sử dụng kế hoạch.
+
+      **Phần động an toàn:**
+      - Sắp xếp: `switch` từ giá trị cho phép sang mảnh SQL cố định (`"created_at DESC"`), không nối trực tiếp input.
+      - Danh sách `IN` thay đổi độ dài: PostgreSQL `WHERE id = ANY(?)` với `conn.createArrayOf("bigint", ids)`.
+      - Truy vấn nhiều điều kiện tuỳ chọn: nối các mảnh SQL cố định, giá trị qua tham số có tên (`NamedParameterJdbcTemplate`).
+
+      **ORM không miễn nhiễm:** ghép chuỗi vào JPQL, HQL hay native query vẫn bị injection; dùng tham số `:name`.
+
+      **Phòng thủ nhiều lớp:** role database của ứng dụng chỉ có quyền DML cần thiết và không là owner, nên kể cả khi có lỗ hổng, kẻ tấn công không `DROP` được bảng.
+    code:
+      language: java
+      text: |
+        String orderBy = switch (sort) {        // whitelist
+          case "total" -> "total_vnd DESC, id DESC";
+          default      -> "created_at DESC, id DESC";
+        };
+        String sql = "SELECT id, total_vnd FROM orders WHERE customer_id = ? ORDER BY " + orderBy;
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+          ps.setLong(1, customerId);
+          try (ResultSet rs = ps.executeQuery()) { /* ... */ }
+        }
+    followups:
+      - "Truyền danh sách id có độ dài thay đổi vào `IN` thế nào?"
+      - "Native query trong Spring Data JPA có thể bị SQL injection không?"
+    pitfalls:
+      - "Nghĩ rằng PreparedStatement tham số hoá được tên cột hay ORDER BY."
+      - "Dùng `String.format` để dựng câu SQL từ input."
+
+  - id: q-database-46
+    title: "Cần chèn và xuất 1 triệu dòng bằng JDBC: làm sao cho nhanh và không hết bộ nhớ?"
+    subtopic: "Connection"
+    level: basic
+    frequent: false
+    tags: [jdbc, batch, fetch-size, copy, performance]
+    estimatedSeconds: 180
+    article: art-database-jdbc-basics
+    short: |
+      Chèn: tắt autocommit, `addBatch`/`executeBatch` mỗi 1.000 dòng; MySQL phải bật `rewriteBatchedStatements=true`, nạp rất lớn vào PostgreSQL dùng `COPY`. Xuất: mặc định driver đọc **toàn bộ** kết quả vào heap; với pgjdbc phải `setAutoCommit(false)` **và** `setFetchSize(1000)` để dùng con trỏ phía server. Đo được heap +0 MB thay vì +139 MB, dòng đầu sau 2 ms thay vì 482 ms.
+    detail: |
+      **Đo chèn 10.000 dòng:**
+      - PostgreSQL: từng lệnh autocommit 7.843 ms; một transaction 5.139 ms; `addBatch` 98 ms; `reWriteBatchedInserts=true` 94 ms; `COPY` 18 ms.
+      - MySQL: `addBatch` mặc định 3.848 ms (driver gửi từng lệnh); `rewriteBatchedStatements=true` 103 ms.
+
+      Autocommit làm mỗi lệnh chờ ghi WAL xuống đĩa; batch giảm số chuyến khứ hồi. Batch 500–5.000 dòng là hợp lý; một dòng lỗi làm cả batch thất bại (`BatchUpdateException`).
+
+      **Đo đọc 1 triệu dòng với `setFetchSize(1000)`:**
+      - autocommit = true: dòng đầu sau 482 ms, heap +139 MB (fetch size bị bỏ qua).
+      - autocommit = false: dòng đầu sau 2 ms, heap +0 MB.
+
+      pgjdbc cần con trỏ sống trong transaction, nên fetch size chỉ có tác dụng khi autocommit tắt. MySQL Connector/J dùng `useCursorFetch=true` + `setFetchSize`, hoặc streaming với `Integer.MIN_VALUE`.
+
+      **Kèm theo:**
+      - Ghi ra stream ngay từng dòng, không gom vào `List`.
+      - Transaction dài giữ snapshot cũ và cản VACUUM: chạy xuất ở replica hoặc chia theo khoảng id.
+      - Hibernate: id `IDENTITY` tắt batch insert; dùng sequence với `allocationSize` hoặc JDBC trực tiếp. Stream entity cần xoá persistence context định kỳ.
+      - Kiểm tra bằng `pg_stat_statements`: `calls` bằng số dòng nghĩa là batch không gộp.
+    code:
+      language: java
+      text: |
+        conn.setAutoCommit(false);                 // bắt buộc cho con trỏ pgjdbc
+        try (PreparedStatement ps = conn.prepareStatement(
+               "SELECT id, total_vnd FROM orders WHERE created_at >= ?")) {
+          ps.setFetchSize(1000);
+          ps.setObject(1, from);
+          try (ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) writer.write(rs.getLong(1) + "," + rs.getBigDecimal(2) + "\n");
+          }
+        }
+        conn.commit();
+    followups:
+      - "Vì sao `addBatch` trên MySQL mặc định gần như không nhanh hơn?"
+      - "Khi nào dùng `COPY` thay cho batch insert?"
+    pitfalls:
+      - "Đặt fetch size nhưng để autocommit bật với pgjdbc."
+      - "Dùng `findAll()` của JPA để xuất cả bảng."
+
+  - id: q-database-47
+    title: "Database đã có replica, còn cần backup không? Một lệnh DELETE nhầm thì khôi phục thế nào?"
+    subtopic: "Operations"
+    level: basic
+    frequent: true
+    tags: [backup, pitr, wal, replication, recovery]
+    estimatedSeconds: 180
+    article: art-database-backup-restore
+    short: |
+      Replica bảo vệ trước hỏng máy, không trước lỗi con người: lệnh xoá được chép sang replica trong vài mili giây. Cần base backup + WAL archive liên tục để khôi phục về một thời điểm (PITR): dựng máy mới từ base backup, phát lại WAL tới `recovery_target_time` ngay trước lệnh xoá; PostgreSQL dừng trước commit của transaction xoá. Thường chỉ chép lại các dòng bị xoá về primary thay vì chuyển cả ứng dụng sang.
+    detail: |
+      **Thí nghiệm trên PostgreSQL 17:** `archive_mode = on`, `archive_command` chép WAL ra thư mục riêng, `pg_basebackup -Ft -z -X stream`. Bảng 1.500 dòng; ghi thời điểm T; `DELETE ... WHERE id > 100` còn 100 dòng.
+
+      **Khôi phục ra container mới:** giải nén base backup, đặt `restore_command`, `recovery_target_time = T`, `recovery_target_action = 'promote'`, tạo `recovery.signal`, khởi động. Log: `starting point-in-time recovery to ...`, `recovery stopping before commit of transaction 741`, `archive recovery complete`. Kết quả 1.500 dòng; máy chuyển sang timeline 2.
+
+      **Lần sai đáng nhớ:** giá trị thời điểm chứa dấu cách bị trích dẫn sai trong script, `recovery_target_time` không được đặt; PostgreSQL không báo lỗi mà phát lại tới cuối WAL, kết quả chỉ còn 100 dòng. Bài học: kiểm tra log có dòng "starting point-in-time recovery to", luôn khôi phục ra máy mới, ghi thời điểm có múi giờ.
+
+      **Xử lý sự cố thật:**
+      1. Dừng nguồn gây hại.
+      2. Xác định thời điểm commit của lệnh xoá (log ứng dụng, `pg_waldump`).
+      3. PITR ra máy mới; kiểm tra dữ liệu.
+      4. Chép các dòng bị xoá (và bảng con bị cascade) về primary bằng `\copy` hoặc `postgres_fdw`.
+
+      **Bổ sung:** replica trễ (`recovery_min_apply_delay = '1h'`) cho phép đọc lại dữ liệu trước sự cố nhanh nếu phát hiện trong cửa sổ trễ; `pg_create_restore_point()` trước migration rủi ro để khôi phục theo tên.
+    code:
+      language: bash
+      text: |
+        tar -xzf base.tar.gz -C "$PGDATA"
+        tar -xzf pg_wal.tar.gz -C "$PGDATA/pg_wal"
+        cat >> "$PGDATA/postgresql.auto.conf" <<EOF
+        restore_command = 'cp /pitr/archive/%f %p'
+        recovery_target_time = '2026-12-06 06:26:30.871676+00'
+        recovery_target_action = 'promote'
+        EOF
+        touch "$PGDATA/recovery.signal"
+        pg_ctl -D "$PGDATA" start
+    followups:
+      - "Replica trễ giúp gì và không thay được backup ở điểm nào?"
+      - "Timeline trong PostgreSQL là gì, xuất hiện khi nào?"
+    pitfalls:
+      - "Failover sang replica để chữa xoá nhầm."
+      - "Khôi phục đè lên máy duy nhất mà không kiểm tra điểm dừng."
+
+  - id: q-database-48
+    title: "pg_dump và pg_basebackup khác nhau thế nào? RPO, RTO là gì và ảnh hưởng ra sao tới phương án backup?"
+    subtopic: "Operations"
+    level: basic
+    frequent: false
+    tags: [backup, pg-dump, pg-basebackup, rpo, rto]
+    estimatedSeconds: 150
+    article: art-database-backup-restore
+    short: |
+      `pg_dump` là backup logic của **một database** tại đúng lúc chạy: khôi phục được từng bảng, sang phiên bản mới hơn, nhưng chậm với dữ liệu lớn và không chứa role. `pg_basebackup` là bản chụp vật lý **cả cluster**; cộng WAL archive cho phép khôi phục về bất kỳ thời điểm nào. RPO là lượng dữ liệu tối đa được mất (quyết định tần suất), RTO là thời gian ngừng tối đa (quyết định cách khôi phục), và phải đo bằng diễn tập.
+    detail: |
+      **pg_dump:**
+      - Định dạng `-Fc` hoặc `-Fd` cho phép khôi phục chọn lọc (`pg_restore -t orders`) và song song (`-j`).
+      - Chạy trên một snapshot, không chặn ghi; chỉ phản ánh đúng lúc chạy: thí nghiệm dump sau sự cố xoá chỉ chứa 100 dòng còn lại.
+      - Role, quyền cấp cluster không có trong dump: thêm `pg_dumpall --globals-only`.
+      - Khôi phục phải tạo lại mọi index, nên dump hàng trăm GB mất nhiều giờ.
+
+      **pg_basebackup + WAL:**
+      - `-X stream` kèm WAL cần thiết; `backup_manifest` để `pg_verifybackup` kiểm tra toàn vẹn.
+      - WAL archive liên tục với `archive_timeout` giới hạn RPO khi tải thấp.
+      - PostgreSQL 17 có incremental backup (`--incremental`, `pg_combinebackup`).
+      - Thực tế dùng pgBackRest, WAL-G hoặc Barman: nén, mã hoá, đẩy S3, quản lý thời hạn giữ.
+
+      **RPO/RTO:** dump hằng đêm cho RPO tới 24 giờ; archive WAL mỗi phút cho RPO khoảng 1 phút. RTO phụ thuộc kích thước, nơi lưu backup, lượng WAL phải phát lại; lần diễn tập đầu của ShopNow mất 3 giờ thay vì 1 giờ vì tải backup từ vùng khác chậm.
+
+      **Vận hành:** giám sát `pg_stat_archiver` (`failed_count`, thời điểm archive cuối), dung lượng `pg_wal`; lưu backup khác vùng, khác tài khoản, chống sửa xoá (3-2-1); khôi phục thử tự động hằng tháng.
+    code:
+      language: bash
+      text: |
+        pg_dump -d shop -Fd -j 4 -f /backup/shop_dir
+        pg_dumpall --globals-only -f /backup/globals.sql
+        pg_restore -d shop_restore -j 8 /backup/shop_dir
+        pg_basebackup -D /backup/base -Ft -z -X stream -c fast
+    followups:
+      - "Giám sát WAL archive thế nào để không mất dữ liệu âm thầm?"
+      - "Vì sao backup chưa từng khôi phục thử chỉ là giả định?"
+    pitfalls:
+      - "Chỉ có `pg_dump` hằng đêm cho hệ thống cần RPO vài phút."
+      - "Quên dump role và quyền cấp cluster."
+
+  - id: q-database-49
+    title: "Bạn thiết lập user database cho ứng dụng, công cụ BI và migration thế nào?"
+    subtopic: "Security"
+    level: basic
+    frequent: true
+    tags: [security, roles, grant, least-privilege, postgresql]
+    estimatedSeconds: 180
+    article: art-database-users-permissions
+    short: |
+      Theo quyền tối thiểu: bảng thuộc một role `NOLOGIN` (`shop_owner`); migration đăng nhập role riêng rồi `SET ROLE shop_owner` để chạy DDL. Quyền cấp cho role nhóm (`order_rw`, `report_ro`) đủ chuỗi `CONNECT` database, `USAGE` schema, quyền bảng và sequence; mỗi dịch vụ một role đăng nhập là thành viên nhóm. `ALTER DEFAULT PRIVILEGES FOR ROLE shop_owner` để bảng mới tự có quyền. Ứng dụng không bao giờ là superuser hay owner.
+    detail: |
+      **Thí nghiệm trên PostgreSQL 17** với `order_svc` thuộc nhóm `order_rw` (SELECT, INSERT, UPDATE):
+      - `INSERT` thành công; `DELETE` → `permission denied for table orders`; `DROP TABLE` → `must be owner of table orders`.
+      - `CREATE TABLE public.x` → `permission denied for schema public` (từ PG15, PUBLIC không còn CREATE trên public).
+      - `bi_user` (nhóm `report_ro`): `SELECT` được, `UPDATE` bị từ chối.
+
+      **Quyền mặc định chỉ áp cho owner đã khai báo:** sau `ALTER DEFAULT PRIVILEGES FOR ROLE shop_owner IN SCHEMA orders GRANT SELECT ON TABLES TO report_ro`, bảng do `shop_owner` tạo đọc được ngay; bảng do `postgres` tạo vẫn `permission denied`. Vì vậy mọi migration phải tạo đối tượng dưới cùng role owner (Flyway `init-sqls=SET ROLE shop_owner`).
+
+      **Giới hạn theo role:**
+      - `CONNECTION LIMIT` (thử với giới hạn 2, kết nối thứ ba lỗi `too many connections for role`).
+      - `statement_timeout`, `idle_in_transaction_session_timeout`, `search_path`.
+      - BI: `default_transaction_read_only = on`, ưu tiên kết nối replica.
+
+      **Xác thực:** `scram-sha-256`, `pg_hba.conf` giới hạn nguồn theo role, `hostssl`, mật khẩu từ secret manager hoặc thông tin đăng nhập động. Kiểm tra định kỳ: role có thuộc tính nguy hiểm, bảng có owner sai, `has_table_privilege` cho các tổ hợp quan trọng; `pgaudit` để truy vết.
+    code:
+      language: sql
+      text: |
+        CREATE ROLE shop_owner NOLOGIN;
+        CREATE ROLE report_ro  NOLOGIN;
+        GRANT CONNECT ON DATABASE shop TO report_ro;
+        GRANT USAGE ON SCHEMA orders TO report_ro;
+        GRANT SELECT ON ALL TABLES IN SCHEMA orders TO report_ro;
+        ALTER DEFAULT PRIVILEGES FOR ROLE shop_owner IN SCHEMA orders
+          GRANT SELECT ON TABLES TO report_ro;
+        CREATE ROLE bi_user LOGIN IN ROLE report_ro CONNECTION LIMIT 10;
+    followups:
+      - "Vì sao bảng không nên thuộc role mà ứng dụng dùng để đăng nhập?"
+      - "Database nâng cấp từ PostgreSQL 14 cần làm gì với schema public?"
+    pitfalls:
+      - "Dùng `GRANT ON ALL TABLES` mà quên quyền mặc định cho bảng tạo sau."
+      - "Chạy migration bằng superuser làm bảng có owner sai."
+
+  - id: q-database-50
+    title: "Làm sao đảm bảo tenant A không bao giờ đọc được dữ liệu tenant B trong cùng một bảng?"
+    subtopic: "Security"
+    level: basic
+    frequent: false
+    tags: [rls, multi-tenancy, security, postgresql, connection-pool]
+    estimatedSeconds: 150
+    article: art-database-users-permissions
+    short: |
+      Ngoài `WHERE tenant = ?` trong code, bật Row-Level Security: policy `USING (tenant = current_setting('app.tenant', true))` và `WITH CHECK` tương tự. Ứng dụng đặt tenant bằng `SET LOCAL` hoặc `set_config(..., true)` **trong mỗi transaction** để giá trị không rò sang request khác qua connection pool. Chưa đặt tenant thì truy vấn trả rỗng. Owner và superuser bỏ qua RLS, nên ứng dụng không được dùng các role đó.
+    detail: |
+      **Thí nghiệm trên PostgreSQL 17:** bảng `orders` có đơn 901, 903 của `hcm` và 902 của `hn`, bật RLS với policy theo `app.tenant`.
+      - `order_svc` chưa đặt `app.tenant` → 0 dòng.
+      - `order_svc` với `app.tenant = 'hcm'` → 901, 903.
+      - `postgres` (superuser) hoặc `shop_owner` (owner) → cả 3 dòng.
+
+      **Vì sao chưa đặt thì rỗng:** `current_setting('app.tenant', true)` trả NULL khi chưa đặt (tham số `true` để không báo lỗi); `tenant = NULL` là UNKNOWN, mọi dòng bị lọc. Đây là mặc định an toàn: bug quên đặt tenant cho kết quả rỗng thay vì lộ dữ liệu.
+
+      **Các điểm cần đúng:**
+      - `WITH CHECK` chặn ghi dòng mang tenant khác.
+      - `ALTER TABLE ... FORCE ROW LEVEL SECURITY` áp policy cả với owner; superuser và role `BYPASSRLS` vẫn bỏ qua.
+      - `SET` mức phiên rò qua pool: request sau mượn cùng kết nối thừa hưởng tenant cũ. Dùng `SET LOCAL` trong transaction.
+      - Giữ `WHERE tenant = ?` trong truy vấn để planner dùng index `(tenant, ...)` hiệu quả; RLS là lưới an toàn.
+
+      **Các mức cô lập khác:** schema riêng mỗi tenant (vài chục tenant, migration lặp lại), database riêng mỗi tenant (ít tenant lớn, yêu cầu pháp lý). MySQL không có RLS; cô lập dựa vào view, code, hoặc database riêng.
+    code:
+      language: sql
+      text: |
+        ALTER TABLE orders.orders ENABLE ROW LEVEL SECURITY;
+        CREATE POLICY tenant_isolation ON orders.orders
+          USING (tenant = current_setting('app.tenant', true))
+          WITH CHECK (tenant = current_setting('app.tenant', true));
+
+        BEGIN;
+        SELECT set_config('app.tenant', 'hcm', true);   -- chỉ trong transaction này
+        SELECT * FROM orders.orders WHERE status = 'PAID';
+        COMMIT;
+    followups:
+      - "Vì sao owner bỏ qua RLS và `FORCE ROW LEVEL SECURITY` giải quyết gì?"
+      - "Khi nào chọn schema hoặc database riêng mỗi tenant thay vì RLS?"
+    pitfalls:
+      - "Đặt tenant bằng `SET` mức phiên với connection pool."
+      - "Ứng dụng kết nối bằng owner của bảng nên RLS không có tác dụng."

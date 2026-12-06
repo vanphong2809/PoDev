@@ -10,7 +10,7 @@ readTimeMin: 23
 tags: [kafka, spring-kafka, kafkatemplate, kafkalistener, serializer, json, testcontainers]
 updatedAt: 2026-11-13
 relatedQuestions: [q-kafka-09, q-kafka-10, q-kafka-11]
-relatedArticles: [kafka-fundamentals, kafka-offset-commit, kafka-producer-reliability, kafka-error-handling, kafka-event-design-schema, kafka-partitioning-ordering]
+relatedArticles: [kafka-fundamentals, kafka-offset-commit, kafka-producer-reliability, kafka-error-handling, kafka-event-design-schema, kafka-partitioning-ordering, kafka-producer-client, kafka-testing, spring-cloud-stream-kafka]
 ---
 
 Với Spring Boot, gửi một sự kiện Kafka chỉ cần một dòng `kafkaTemplate.send(...)`, nhận chỉ cần một annotation `@KafkaListener`. Sự đơn giản đó che đi khá nhiều thứ: lời gọi `send` trả về ngay trước khi broker nhận được gì, listener chạy trên thread riêng của một "container" tự commit offset, JSON serializer ghi tên class Java vào header. Mỗi chi tiết bị che ấy đều đã gây ít nhất một sự cố ở các đội mới dùng Kafka. Bài này viết code chạy được cho ShopNow và mở từng lớp ra xem bên dưới.

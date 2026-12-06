@@ -10,7 +10,7 @@ readTimeMin: 23
 tags: [connection, connection-pool, max-connections, pgbouncer, hikaricp, postgresql]
 updatedAt: 2026-11-13
 relatedQuestions: [q-database-20]
-relatedArticles: [database-transactions-acid, spring-boot-production]
+relatedArticles: [database-transactions-acid, spring-boot-production, database-jdbc-basics, database-users-permissions]
 ---
 
 Mọi câu SQL đều đi qua một **connection**. Với PostgreSQL, mỗi connection là một tiến trình riêng trên máy chủ database, tốn bộ nhớ và CPU ngay cả khi không làm gì. Khi số service và số pod tăng, connection trở thành tài nguyên khan hiếm: lỗi `too many clients already` lúc deploy, database chậm đi vì quá nhiều connection, hay request treo chờ connection dù database còn khoẻ. Bài này giải thích connection tốn gì và cách dùng pool ở ứng dụng và PgBouncer để chia sẻ chúng.

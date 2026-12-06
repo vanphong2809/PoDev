@@ -10,7 +10,7 @@ readTimeMin: 24
 tags: [https, tls, certificate, ca, hsts, ssl-bundle, spring-boot]
 updatedAt: 2026-11-13
 relatedQuestions: [q-security-12, q-security-13]
-relatedArticles: [security-fundamentals, cryptography-secrets, service-to-service-security]
+relatedArticles: [security-fundamentals, cryptography-secrets, service-to-service-security, kafka-security-basics]
 ---
 
 Biểu tượng ổ khoá trên thanh địa chỉ là thứ quen thuộc tới mức ít ai hỏi nó thật sự bảo đảm điều gì. Với lập trình viên backend, câu hỏi đó quan trọng: HTTPS bảo vệ request trên đường truyền, nhưng không bảo vệ dữ liệu sau khi tới server, không biến một trang lừa đảo thành trang tin cậy, và chỉ hiệu quả khi chứng chỉ được kiểm tra đúng. Bài này đi qua TLS từ góc nhìn của người viết và vận hành service Java.

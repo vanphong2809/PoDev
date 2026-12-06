@@ -10,7 +10,7 @@ readTimeMin: 25
 tags: [redis, atomicity, multi-exec, watch, lua, redis-functions, idempotency]
 updatedAt: 2026-11-13
 relatedQuestions: [q-redis-17, q-redis-18]
-relatedArticles: [redis-performance-internals, redis-caching-patterns, redis-real-world-problems, system-design-flash-sale, redis-distributed-lock, redis-cluster-hash-slots]
+relatedArticles: [redis-performance-internals, redis-caching-patterns, redis-real-world-problems, system-design-flash-sale, redis-distributed-lock, redis-cluster-hash-slots, redis-strings-counters]
 ---
 
 Mỗi lệnh Redis là nguyên tử, nhưng nghiệp vụ thật hiếm khi gói gọn trong một lệnh: kiểm tra tồn kho rồi trừ, kiểm tra số lần thử rồi tăng, đọc version rồi ghi. Giữa hai lệnh, client khác có thể chen vào, và đó là nơi sinh ra bán vượt, trừ tiền hai lần, đếm sai. Bài này đi qua các công cụ Redis cung cấp để nhiều bước chạy như một bước, cái giá của từng công cụ, và các sự cố khi dùng sai.

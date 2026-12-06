@@ -10,7 +10,7 @@ readTimeMin: 29
 tags: [kafka, exactly-once, transactions, idempotence, read-committed, zombie-fencing, spring-kafka]
 updatedAt: 2026-11-13
 relatedQuestions: [q-kafka-05, q-kafka-26]
-relatedArticles: [kafka-producer-reliability, kafka-offset-commit, kafka-error-handling, kafka-outbox-cdc, kafka-real-world-problems, kafka-production-incidents]
+relatedArticles: [kafka-producer-reliability, kafka-offset-commit, kafka-error-handling, kafka-outbox-cdc, kafka-real-world-problems, kafka-production-incidents, kafka-streams-basics]
 ---
 
 "Kafka hỗ trợ exactly-once" là câu đúng, và cũng là câu gây hiểu lầm đắt giá nhất trong các cuộc thảo luận thiết kế. Exactly-once semantics (EOS) của Kafka là một cơ chế cụ thể: các lượt ghi vào nhiều partition cùng với việc commit offset của consumer được gói thành một đơn vị nguyên tử, và consumer đọc đúng cách sẽ không thấy phần bị huỷ. Nó **không** làm cho email chỉ được gửi một lần, hay dòng database chỉ được ghi một lần. Bài này mở cơ chế transaction ra từng bước, chỉ rõ ranh giới của nó, và cách ghép nó với consumer idempotent và outbox để có kết quả "đúng một lần" thật sự ở cấp nghiệp vụ.

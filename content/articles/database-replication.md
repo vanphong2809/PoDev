@@ -10,7 +10,7 @@ readTimeMin: 26
 tags: [replication, streaming-replication, replication-lag, read-your-writes, failover, split-brain, rpo]
 updatedAt: 2026-11-13
 relatedQuestions: [q-database-27, q-database-28, q-database-06]
-relatedArticles: [database-mvcc, database-partitioning-sharding]
+relatedArticles: [database-mvcc, database-partitioning-sharding, database-backup-restore]
 ---
 
 Một database duy nhất là một điểm chết: máy hỏng là hệ thống dừng, và mọi truy vấn đọc dồn vào một chỗ. **Replication** sao chép dữ liệu sang các máy khác để chịu lỗi và chia tải đọc. Nhưng bản sao luôn đi sau bản gốc một chút, và chính khoảng trễ đó gây ra những lỗi khó hiểu: khách vừa đặt hàng xong mở "Đơn của tôi" thì không thấy đơn, hay sau một lần failover thì mất vài giao dịch đã báo thành công. Senior phải chọn được mức đánh đổi giữa độ bền, độ trễ và tính sẵn sàng.

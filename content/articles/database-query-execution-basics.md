@@ -10,7 +10,7 @@ readTimeMin: 25
 tags: [sql, query-execution, planner, buffer-pool, page, round-trip, n-plus-one]
 updatedAt: 2026-11-13
 relatedQuestions: [q-database-10, q-database-11, q-database-03]
-relatedArticles: [database-relational-basics, database-index-basics, postgres-explain-analyze, database-transactions-acid]
+relatedArticles: [database-relational-basics, database-index-basics, postgres-explain-analyze, database-transactions-acid, database-sql-aggregation-window]
 ---
 
 Bạn gửi một câu `SELECT`, vài mili giây sau có kết quả. Ở giữa là cả một dây chuyền: kiểm tra cú pháp, chọn cách đọc dữ liệu, đọc từng trang dữ liệu từ bộ nhớ hoặc từ disk. Hiểu dây chuyền đó giải thích được những hiện tượng hằng ngày: vì sao câu truy vấn lần hai chạy nhanh hơn lần đầu, vì sao index có lúc không được dùng, và vì sao 200 câu SQL nhỏ chậm hơn hẳn một câu lớn.

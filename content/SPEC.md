@@ -183,7 +183,7 @@ Quy ước viết:
 
 Kế hoạch chi tiết (chủ đề, bài viết, thứ tự thực hiện) nằm ở [`docs/CONTENT_PLAN.md`](../docs/CONTENT_PLAN.md).
 
-Mỗi chủ đề mặc định **25 câu hỏi**, phân bố cấp độ: 6 `basic` (Junior), 8 `intermediate` (Middle), 7 `advanced` (Senior), 4 `expert` (Senior+). Chủ đề có lộ trình nấc thang mở rộng được tăng hạn mức cho các nấc nền (Java: 47 câu = 17 / 17 / 9 / 4; Spring: 62 câu = 18 / 22 / 14 / 8; System Design: 80 câu = 23 / 26 / 20 / 11; Design Pattern, mỗi pattern một bài: 61 câu = 13 / 27 / 17 / 4; SOLID & Clean: 30 câu = 8 / 10 / 8 / 4; Redis: 38 câu = 8 / 12 / 10 / 8; AWS: 36 câu = 8 / 12 / 11 / 5; AI & Agents: 42 câu = 9 / 14 / 13 / 6); hạn mức từng chủ đề khai báo trong `TOPIC_LEVEL_QUOTA` của validator. Mỗi bài viết liên kết 2–4 câu hỏi qua `relatedQuestions`; mỗi câu hỏi trỏ về đúng một bài qua `article`.
+Mỗi chủ đề mặc định **25 câu hỏi**, phân bố cấp độ: 6 `basic` (Junior), 8 `intermediate` (Middle), 7 `advanced` (Senior), 4 `expert` (Senior+). Chủ đề có lộ trình nấc thang mở rộng được tăng hạn mức cho các nấc nền (Java: 47 câu = 17 / 17 / 9 / 4; Spring: 62 câu = 18 / 22 / 14 / 8; System Design: 80 câu = 23 / 26 / 20 / 11; Kafka: 54 câu = 27 / 11 / 11 / 5; Design Pattern, mỗi pattern một bài: 61 câu = 13 / 27 / 17 / 4; SOLID & Clean: 30 câu = 8 / 10 / 8 / 4; Redis: 56 câu = 26 / 12 / 10 / 8; Database: 50 câu = 25 / 11 / 9 / 5; AWS: 36 câu = 8 / 12 / 11 / 5; AI & Agents: 42 câu = 9 / 14 / 13 / 6); hạn mức từng chủ đề khai báo trong `TOPIC_LEVEL_QUOTA` của validator. Mỗi bài viết liên kết 2–4 câu hỏi qua `relatedQuestions`; mỗi câu hỏi trỏ về đúng một bài qua `article`.
 
 Bài viết mới phải theo [`docs/ARTICLE_WRITING_RULES.md`](../docs/ARTICLE_WRITING_RULES.md) (cấu trúc, mục Tổng quan bắt buộc, checklist chất lượng).
 
