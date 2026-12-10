@@ -177,3 +177,14 @@ export interface AdminUserOverview {
 }
 export type ActivityType = 'REVIEW' | 'ARTICLE' | 'EXAM' | 'MOCK' | 'TUTOR' | 'QUIZ' | 'LOGIN';
 export interface ActivityItem { type: ActivityType; at: string; title: string; result: string }
+
+// ---------------------------------------------------------------- Hỏi đáp AI theo bài viết (docs/ARTICLE_CHAT.md)
+export interface ArticleChatModel { id: string; label: string; note: string | null }
+export interface ArticleChatOptions { models: ArticleChatModel[]; defaultModel: string | null; webSearchAvailable: boolean; quota: TutorQuota }
+export interface ArticleChatHistoryItem { role: 'user' | 'model'; text: string }
+export interface ArticleChatAskRequest { question: string; model: string | null; history: ArticleChatHistoryItem[]; webSearch: boolean }
+export interface ArticleChatSource { title: string; url: string }
+export interface ArticleChatReply {
+  answer: string; model: string; requestedModel: string; usedFallback: boolean; webSearch: boolean;
+  sources: ArticleChatSource[]; quota: TutorQuota;
+}

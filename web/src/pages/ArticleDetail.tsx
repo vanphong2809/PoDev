@@ -13,6 +13,7 @@ import { IconCheck, IconChevronLeft, IconClock, IconList } from '../components/i
 import { ApiError } from '../api/client';
 import NotFound from './NotFound';
 import { InlineText } from '../components/InlineText';
+import { ArticleChat } from '../components/ArticleChat';
 import { P } from '../lib/permissions';
 
 function Toc({ items, active, onPick }: { items: { id: string; text: string; level: number }[]; active: string; onPick?: () => void }) {
@@ -180,6 +181,9 @@ export default function ArticleDetail() {
           </div>
         </aside>
       </div>
+
+      {/* Hỏi đáp AI theo bài: chỉ có trong trang đọc bài; key theo bài để mỗi bài một hội thoại riêng. */}
+      {signedIn && can(P.ARTICLES_AI_CHAT) && <ArticleChat key={a.slug} slug={a.slug} title={a.title} />}
     </>
   );
 }

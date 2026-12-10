@@ -6,6 +6,7 @@ import type {
   AdminAiSettings, AdminAuditRow, AdminContentStatus, AdminReportRow, AdminStats, AdminUserRow,
   MyPermissions, PermissionMatrix, RoleInfo,
   ActivityItem, AdminUserDetail, AdminUserOverview, QuizAttemptRequest,
+  ArticleChatAskRequest, ArticleChatOptions, ArticleChatReply,
 } from './types';
 
 const BASE = (import.meta.env.VITE_API_BASE ?? '').replace(/\/$/, '');
@@ -158,6 +159,11 @@ export const api = {
   tutorReport: (questionId: string, reason: string) =>
     request<void>(`/api/tutor/questions/${questionId}/report`, { method: 'POST', body: { reason } }),
   tutorQuota: () => request<TutorQuota>('/api/tutor/quota'),
+
+  // Hỏi đáp AI theo bài viết
+  articleChatOptions: () => request<ArticleChatOptions>('/api/article-chat/options'),
+  articleChatAsk: (slug: string, body: ArticleChatAskRequest, signal?: AbortSignal) =>
+    request<ArticleChatReply>(`/api/articles/${encodeURIComponent(slug)}/chat`, { method: 'POST', body, signal }),
 
   // content
   exams: () => request<ExamSummary[]>('/api/exams'),

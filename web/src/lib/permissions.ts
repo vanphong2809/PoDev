@@ -10,6 +10,7 @@ export const P = {
   ARTICLES_READ: 'articles.read',
   ARTICLES_TRACK: 'articles.track',
   ARTICLES_SAVE: 'articles.save',
+  ARTICLES_AI_CHAT: 'articles.ai.chat',
   QUESTIONS_VIEW: 'questions.view',
   QUESTIONS_ANSWER: 'questions.answer',
   QUESTIONS_SAVE: 'questions.save',

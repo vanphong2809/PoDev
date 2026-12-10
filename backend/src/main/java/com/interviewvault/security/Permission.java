@@ -18,6 +18,7 @@ public enum Permission {
     ARTICLES_READ("articles.read", PermissionGroup.ARTICLES, "Xem danh sách, đọc bài, tìm kiếm", false, true),
     ARTICLES_TRACK("articles.track", PermissionGroup.ARTICLES, "Đánh dấu đã đọc, lưu tiến độ đọc", false, false),
     ARTICLES_SAVE("articles.save", PermissionGroup.ARTICLES, "Lưu bài viết", false, false),
+    ARTICLES_AI_CHAT("articles.ai.chat", PermissionGroup.ARTICLES, "Hỏi đáp AI theo bài đang đọc", false, false),
 
     QUESTIONS_VIEW("questions.view", PermissionGroup.QUESTIONS, "Xem danh sách và nội dung câu hỏi", false, false),
     QUESTIONS_ANSWER("questions.answer", PermissionGroup.QUESTIONS, "Xem đáp án mẫu", false, false),

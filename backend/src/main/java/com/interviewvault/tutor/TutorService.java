@@ -8,6 +8,7 @@ import com.interviewvault.repo.UserRepository;
 import com.interviewvault.service.ProgressService;
 import com.interviewvault.web.dto.TutorDtos.AnswerView;
 import com.interviewvault.web.dto.TutorDtos.QuestionView;
+import com.interviewvault.articlechat.ArticleChatUsageRepository;
 import com.interviewvault.web.dto.TutorDtos.QuotaView;
 import com.interviewvault.web.dto.TutorDtos.ReferenceView;
 import com.interviewvault.web.dto.TutorDtos.SessionSummary;
@@ -63,6 +64,7 @@ public class TutorService {
     private final SettingsService settings;
     private final TutorAi ai;
     private final TutorProperties props;
+    private final ArticleChatUsageRepository articleChats;
     private final Clock clock;
     private final TransactionTemplate tx;
     private final TransactionTemplate readTx;
@@ -77,7 +79,8 @@ public class TutorService {
     public TutorService(TutorSessionRepository sessions, TutorQuestionRepository questions, TutorAnswerRepository answers,
                         TutorReportRepository reports, QuestionRepository bank, UserRepository users,
                         SettingsService settings, TutorAi ai, TutorProperties props,
-                        Clock clock, PlatformTransactionManager txm) {
+                        ArticleChatUsageRepository articleChats, Clock clock, PlatformTransactionManager txm) {
+        this.articleChats = articleChats;
         this.users = users;
         this.settings = settings;
         this.sessions = sessions;
@@ -350,13 +353,17 @@ public class TutorService {
         }
     }
 
-    /** Lượt AI hôm nay (giờ Việt Nam), tính từ lần quản trị đặt lại hạn mức nếu có. Hạn mức lấy từ cài đặt AI. */
+    /**
+     * Lượt AI hôm nay (giờ Việt Nam), tính từ lần quản trị đặt lại hạn mức nếu có. Hạn mức lấy từ cài đặt AI.
+     * Gồm cả lượt Hỏi đáp AI theo bài viết (dùng chung hạn mức).
+     */
     private QuotaView quotaOf(UUID userId) {
         Instant dayStart = LocalDate.now(clock.withZone(QUOTA_ZONE)).atStartOfDay(QUOTA_ZONE).toInstant();
         Instant reset = users.findById(userId).map(com.interviewvault.domain.AppUser::getAiQuotaResetAt).orElse(null);
         Instant since = reset != null && reset.isAfter(dayStart) ? reset : dayStart;
         int used = (int) (questions.countByUserIdAndCreatedAtGreaterThanEqual(userId, since)
-            + answers.countByUserIdAndProviderNotNullAndCreatedAtGreaterThanEqual(userId, since));
+            + answers.countByUserIdAndProviderNotNullAndCreatedAtGreaterThanEqual(userId, since)
+            + articleChats.countByUserIdAndCreatedAtGreaterThanEqual(userId, since));
         int limit = settings.ai().dailyLimit();
         return new QuotaView(used, limit, Math.max(0, limit - used));
     }

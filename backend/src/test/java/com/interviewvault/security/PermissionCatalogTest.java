@@ -3,6 +3,7 @@ package com.interviewvault.security;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.interviewvault.web.AdminController;
+import com.interviewvault.web.ArticleChatController;
 import com.interviewvault.web.AuthController;
 import com.interviewvault.web.ContentController;
 import com.interviewvault.web.ExamController;
@@ -34,7 +35,7 @@ class PermissionCatalogTest {
 
     private static final List<Class<?>> CONTROLLERS = List.of(ContentController.class, MeController.class, ExamController.class,
         ReviewController.class, MockController.class, TutorController.class, AdminController.class, RoleController.class,
-        UserActivityController.class);
+        UserActivityController.class, ArticleChatController.class);
 
     /** Endpoint không cần mã quyền: đăng ký/đăng nhập, thông tin tài khoản, và quyền của chính mình. */
     private static final Set<String> OPEN = Set.of("AuthController.*", "RoleController.mine");
