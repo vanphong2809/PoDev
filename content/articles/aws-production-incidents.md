@@ -2,393 +2,265 @@
 id: art-aws-production-incidents
 slug: aws-production-incidents
 title: "Sự cố AWS trên production: post-mortem về AZ, chi phí, quyền và giới hạn dịch vụ"
-summary: "Sự cố đặc thù trên AWS và cách lan rộng: mất AZ dù đã multi-AZ, hoá đơn NAT gấp mười, Lambda chiếm hết concurrency, key bị lộ, RDS đầy đĩa; tám post-mortem và checklist phòng ngừa."
+summary: "Tám post-mortem thực chiến trên AWS (mất AZ dù multi-AZ, hoá đơn NAT x10, Lambda cạn concurrency, lộ access key, RDS đầy đĩa), năm sai lầm làm sự cố nặng hơn, runbook 10 phút đầu và checklist phòng ngừa."
 topic: aws
 subtopic: "Sự cố"
 level: expert
-readTimeMin: 31
+readTimeMin: 26
 tags: [aws, incident, post-mortem, lambda-concurrency, nat-gateway, access-key, service-quota]
-updatedAt: 2026-11-14
+updatedAt: 2026-12-12
 relatedQuestions: [q-aws-34, q-aws-35, q-aws-36]
 relatedArticles: [aws-high-availability-dr, aws-observability-cost, aws-load-balancing-autoscaling, aws-iam-basics, redis-production-incidents]
 ---
 
-Các bài trước trong chủ đề AWS đều có mục sự cố gắn với từng dịch vụ. Bài này nhìn ngược lại: những sự cố thật sự làm ShopNow mất doanh thu, mất tiền hoặc mất ngủ đến từ đâu, chúng lan thế nào qua các dịch vụ, đội đã xử lý ra sao và học được gì. Trên cloud, ba họ sự cố xuất hiện nhiều hơn hẳn so với khi tự vận hành máy chủ: **chi phí** tăng vọt mà không ai thấy, **quyền** bị lộ hoặc cấu hình sai, và **giới hạn dùng chung** của account bị một thành phần chiếm hết. Hiểu chúng là thứ tách người chỉ dùng AWS khỏi người vận hành được hệ thống trên AWS.
+Chạy hệ thống Java/Spring trên AWS vài năm, bạn sẽ nhận ra những sự cố làm đội ngũ mất ngủ hiếm khi đến từ "AWS sập". Chúng gần như luôn rơi vào ba họ đặc thù của cloud: **giới hạn dùng chung** bị một thành phần nền chiếm hết, **chi phí** chảy máu im lặng cả tuần không ai hay, và **phụ thuộc ẩn / lộ quyền** khiến hệ thống tưởng an toàn vẫn sập hoặc mất hàng chục nghìn đô. Bài này tổng hợp 8 post-mortem minh hoạ dựng từ các sự cố AWS kinh điển, chỉ rõ cơ chế lan rộng, các sai lầm khi ứng cứu và runbook 10 phút đầu.
 
-## 1. Tổng quan: sự cố trên AWS là gì và tại sao cần học từ post-mortem
+*(Đã quen mô hình post-mortem? Bạn có thể đi thẳng vào các nhóm sự cố từ Mục 2–4, xem 5 sai lầm khi ứng cứu ở Mục 5 hoặc Runbook 10 phút đầu ở Mục 6.)*
 
-Mục này phân loại sự cố ShopNow gặp trên AWS và vai trò của post-mortem.
+## 1. Bối cảnh và bức tranh sự cố trên AWS
 
-### 1.1 Vấn đề cần giải quyết
+### 1.1 Thực tế sau 2 năm vận hành trên AWS
 
-Hai năm trên AWS, ShopNow ghi nhận khoảng 30 sự cố đáng kể. Khi phân loại:
+Trong hai năm vận hành trên AWS, **ShopNow** ghi nhận khoảng 30 sự cố đáng kể (số liệu minh hoạ phản ánh tỷ lệ thường gặp ở các đội backend):
 
-- Chỉ hai sự cố bắt nguồn từ lỗi của chính AWS (một AZ gặp vấn đề mạng, một sự cố Region của một dịch vụ).
-- Phần lớn còn lại đến từ cách ShopNow dùng AWS: một tài nguyên chỉ ở một AZ, một hàm Lambda chiếm hết concurrency của account, một access key cũ còn sống, một ổ đĩa không có cảnh báo, một thay đổi cấu hình làm lưu lượng chạy qua NAT.
-- Ba sự cố là **hoá đơn**, không có người dùng nào bị ảnh hưởng nhưng thiệt hại tính bằng nghìn đô.
-- Khoảng một phần ba sự cố nặng thêm vì hành động xử lý (tăng giới hạn làm database phía sau sập, xoá key trước khi lưu bằng chứng).
+- **Chỉ 2 sự cố** xuất phát từ lỗi phía AWS (một Availability Zone gặp lỗi mạng, một sự cố dịch vụ cấp Region).
+- **Phần lớn còn lại** đến từ cách đội ngũ cấu hình AWS: một tài nguyên nằm lẻ ở một AZ, một hàm Lambda nền chiếm sạch concurrency của cả account, một access key cũ bị quên từ 3 năm trước, một ổ đĩa không gắn cảnh báo, hay một job đẩy dữ liệu chạy vòng qua NAT Gateway.
+- **3 sự cố thuần chi phí:** khách hàng không thấy lỗi nào, nhưng hoá đơn cuối tháng đội thêm hàng nghìn đô.
+- **Khoảng 1/3 sự cố nặng thêm vì thao tác ứng cứu vội:** nới giới hạn concurrency làm sập luôn database phía sau, hoặc xoá ngay access key bị lộ trước khi kịp truy vết CloudTrail.
 
-### 1.2 Post-mortem trên AWS có gì khác
+Vì vậy, bên cạnh log/metric ứng dụng (xem [Sự cố Redis](redis-production-incidents) về quy trình post-mortem), điều tra sự cố trên AWS luôn cần thêm **3 nguồn dữ liệu đặc thù**: **AWS Health** (sự kiện từ AWS bắn qua EventBridge để biết lỗi ở ta hay ở AWS), **CloudTrail** (ai vừa sửa gì, lúc nào, từ IP nào) và **Cost Explorer / Cost Anomaly Detection** (đo thiệt hại chi phí và phát hiện vòng lặp đốt tiền).
 
-Một **post-mortem** (bài `redis-production-incidents` mô tả phương pháp) cho hệ thống trên AWS cần thêm ba nguồn thông tin đặc thù:
+### 1.2 Mô hình tư duy: Account + Region là một hộp tài nguyên dùng chung
 
-- **AWS Health** (Health Dashboard và sự kiện Health qua EventBridge): AWS có đang gặp sự cố ảnh hưởng tài nguyên của bạn không.
-- **CloudTrail**: ai đã thay đổi gì, lúc nào, từ đâu.
-- **Cost Explorer và Data Exports**: tác động chi phí của sự cố, nhiều khi là tác động duy nhất.
+Điểm cốt lõi cần nhớ khi thiết kế trên AWS là **bán kính ảnh hưởng (blast radius)** theo cấp account và Region:
 
-Phép so sánh: vận hành trên AWS giống **thuê mặt bằng trong một trung tâm thương mại**: mất điện toàn toà nhà là việc của ban quản lý (AWS Health), nhưng phần lớn sự cố là trong cửa hàng của bạn: để quên đèn sáng cả đêm (chi phí), làm mất chìa khoá (quyền), hay một quầy dùng hết công suất điện của cả cửa hàng (giới hạn dùng chung).
-
-### 1.3 Dùng để làm gì
-
-- Nhận ra các mẫu sự cố đặc thù cloud trước khi chúng xảy ra với mình.
-- Thiết kế rào chắn: quota, reserved concurrency, budget, SCP, cảnh báo.
-- Xử lý sự cố đúng thứ tự, không làm nặng thêm.
-- Trả lời câu hỏi phỏng vấn "kể một sự cố AWS" bằng câu chuyện có cấu trúc.
-
-### 1.4 Các họ sự cố và phòng thủ tương ứng
-
-| Họ sự cố | Ví dụ | Phòng thủ chính |
-|---|---|---|
-| Hạ tầng (AZ, Region) | AZ mất mạng | Multi-AZ ổn định tĩnh, DR (bài 4.1) |
-| Chi phí | NAT, log, tài nguyên quên tắt | Budget dự báo, anomaly detection, tag (bài 3.4) |
-| Quyền | Access key lộ, policy quá rộng | Không key dài hạn, SCP, GuardDuty (bài 1.2, 3.1) |
-| Giới hạn dùng chung | Lambda concurrency, quota, throttling API | Reserved concurrency, account riêng, alarm quota |
-| Cấu hình và dữ liệu | Đĩa đầy, DNS cache, poison message | Cảnh báo, diễn tập, DLQ |
-
-Không có phòng thủ nào miễn phí: account riêng cho từng môi trường tốn công quản lý, reserved concurrency giới hạn cả khả năng mở rộng. Post-mortem giúp chọn phòng thủ theo sự cố đã thật sự xảy ra.
-
-### 1.5 Bài viết này đi qua những gì
-
-- Cơ chế lan rộng: giới hạn dùng chung, throttling và retry, phụ thuộc một AZ ẩn, dòng thời gian khi key bị lộ.
-- Tám post-mortem của ShopNow (tình huống minh hoạ dựng từ các kiểu sự cố phổ biến trên AWS).
-- Sai lầm khi xử lý sự cố trên AWS.
-- Checklist phòng ngừa và quy trình vận hành.
-
-## 2. Khái niệm nền và thuật ngữ
-
-| Thuật ngữ | Giải thích ngắn | Ví dụ |
-|---|---|---|
-| Account concurrency | Tổng số môi trường Lambda chạy đồng thời của account trong Region | Mặc định 1.000 (xin tăng được) |
-| Reserved concurrency | Phần concurrency dành riêng và đồng thời là trần của một hàm | 100 cho hàm API |
-| Throttling | Dịch vụ từ chối request vượt hạn mức | `TooManyRequestsException` |
-| Retry storm | Nhiều client thử lại cùng lúc làm tải tăng thêm | SDK retry không backoff |
-| Adaptive retry | Chế độ retry của SDK tự giới hạn tốc độ phía client | `RetryMode.ADAPTIVE` |
-| AWS Health | Thông tin sự cố và bảo trì của AWS ảnh hưởng account | Sự kiện qua EventBridge |
-| Blast radius | Phạm vi bị ảnh hưởng | Cả account, một service |
-| GuardDuty | Phát hiện hành vi bất thường từ log | Credential dùng từ IP lạ |
-| Single-AZ dependency | Thành phần chỉ ở một AZ trong hệ thống tưởng multi-AZ | Một NAT Gateway |
-
-Mô hình tư duy: **account và Region là một hộp chứa tài nguyên dùng chung**. Concurrency Lambda, quota vCPU, hạn mức API của nhiều dịch vụ, ngân sách: tất cả đều dùng chung giữa mọi thứ trong hộp. Một thành phần chạy quá mức có thể làm cạn tài nguyên của mọi thành phần khác trong cùng hộp, dù chúng không liên quan về logic.
-
-## 3. Cơ chế hoạt động
-
-Mục này giải thích các cơ chế làm sự cố trên AWS lan rộng.
-
-### 3.1 Giới hạn dùng chung: Lambda concurrency
-
-Mọi hàm Lambda trong một account và Region dùng chung một hạn mức concurrency (mặc định 1.000, account mới có thể thấp hơn). Hàm không có reserved concurrency lấy từ phần chung không được dành riêng. Khi một hàm xử lý hàng đợi gặp backlog lớn:
-
-1. Event source mapping của SQS tăng dần số lần gọi đồng thời để xử lý backlog.
-2. Hàm đó chiếm phần lớn concurrency của account.
-3. Các hàm khác, kể cả hàm phục vụ API cho người dùng, nhận lỗi throttling (`TooManyRequestsException`); API Gateway trả lỗi cho khách.
-4. Nếu hàm xử lý hàng đợi còn ghi vào database, database cũng nhận hàng trăm kết nối mới cùng lúc.
-
-```flow
-title: Một hàm xử lý hàng đợi chiếm hết concurrency, API của khách bị throttle
-actors: SQS (backlog 2 triệu message), Lambda đồng bộ dữ liệu, Concurrency của account (1.000), Lambda API giỏ hàng
-SQS (backlog 2 triệu message) -> Lambda đồng bộ dữ liệu: event source mapping tăng dần số lần gọi | Job nhập dữ liệu đẩy 2 triệu message lúc 20:00.
-Lambda đồng bộ dữ liệu -> Concurrency của account (1.000): chiếm 950 môi trường | Không có reserved concurrency làm trần.
-Lambda API giỏ hàng -> Concurrency của account (1.000): cần 200 môi trường cho giờ cao điểm
-Concurrency của account (1.000) -x Lambda API giỏ hàng: TooManyRequestsException | Khách nhận lỗi khi thêm vào giỏ.
-note: Phòng: reserved concurrency cho hàm API (bảo đảm) và maximum concurrency cho event source mapping (giới hạn)
-Lambda đồng bộ dữ liệu -> Lambda đồng bộ dữ liệu: sau sửa: event source mapping tối đa 100 | Backlog xử lý chậm hơn, không ảnh hưởng API.
+```text
++-------- AWS Account + Region (hộp tài nguyên dùng chung) --------+
+| [Pool chung: Lambda 1.000 | Fargate vCPU | KMS API quota]        |
+|      ^                                           ^               |
+|      | (chiếm 950/1.000 khi có backlog)          | (bị throttle) |
+| [Lambda nhập dữ liệu / Staging load test]  [API giỏ hàng / Prod] |
++------------------------------------------------------------------+
 ```
 
-Cơ chế tương tự với quota vCPU Fargate (staging cùng account làm production không scale được), hạn mức request KMS (bài 3.2), hạn mức API của dịch vụ khác.
+Mọi thành phần trong cùng một account và Region dùng chung trần Lambda concurrency, quota vCPU Fargate, hạn mức gọi API dịch vụ và ngân sách. Một tác vụ nền hoặc môi trường staging chạy quá tay hoàn toàn có thể làm cạn tài nguyên của luồng khách hàng trên production, dù hai bên không gọi nhau một dòng code nào.
 
-**Hệ quả thực tế:** việc nền không được tranh tài nguyên dùng chung với đường đi của người dùng: reserved concurrency cho hàm quan trọng, trần cho hàm nền, account riêng cho môi trường.
+## 2. Nhóm sự cố 1: Giới hạn dùng chung, Throttling và Retry storm
 
-### 3.2 Throttling và retry storm
+### 2.1 Post-mortem #1: Lambda nhập dữ liệu chiếm sạch concurrency, API giỏ hàng lỗi 40%
 
-Mọi API của AWS có hạn mức (theo account, theo tài nguyên). Khi vượt, dịch vụ trả lỗi throttling, và SDK tự retry:
-
-1. SDK v2 mặc định dùng chế độ retry chuẩn: tối đa vài lần thử, backoff luỹ thừa có jitter, và một "token bucket" phía client giới hạn tổng số retry khi lỗi nhiều.
-2. Ứng dụng tự bọc thêm retry (Resilience4j, vòng lặp tự viết) **nhân** số lần thử: 3 lần của ứng dụng × 3 lần của SDK = 9 request cho mỗi thao tác.
-3. Hàng trăm instance cùng làm vậy khi dịch vụ phía sau đang quá tải: tải tăng nhiều lần đúng lúc nó cần giảm.
-
-Chế độ **adaptive retry** của SDK thêm giới hạn tốc độ phía client: khi nhận throttling, client tự chậm lại trước khi gửi request mới.
-
-**Hệ quả thực tế:** chỉ retry ở một tầng (thường là SDK), có backoff và jitter, có trần tổng thời gian; với API bị throttle thường xuyên, dùng adaptive retry hoặc giảm tốc độ gọi có chủ đích (gom lô, cache).
-
-### 3.3 Phụ thuộc một AZ ẩn
-
-Hệ thống "multi-AZ" thường vẫn có vài thành phần chỉ ở một AZ, không ai để ý tới khi AZ đó gặp sự cố:
-
-- Một NAT Gateway duy nhất cho mọi subnet private (bài 2.1).
-- Interface endpoint (ECR, Logs) chỉ đặt ở một subnet.
-- ElastiCache có primary ở AZ a, không bật Multi-AZ với tự động failover.
-- Aurora chỉ có writer, không có reader ở AZ khác.
-- Một instance EC2 "tạm thời" chạy job quan trọng.
-- Task ECS dồn vào một AZ vì subnet khác hết IP (bài 1.1 mục 4.7).
-
-Khi AZ đó gặp sự cố, các thành phần ở AZ khác vẫn chạy nhưng **không làm được việc**: không ra Internet, không kéo được image, không đọc được cache, không ghi được database.
-
-**Hệ quả thực tế:** liệt kê mọi tài nguyên và AZ của chúng bằng công cụ (AWS Config, script), không dựa vào sơ đồ; diễn tập mất AZ bằng Fault Injection Service (bài 4.1) là cách chắc chắn nhất để lộ ra phụ thuộc ẩn.
-
-### 3.4 Access key bị lộ: dòng thời gian thường gặp
-
-Sơ đồ dưới là dòng thời gian điển hình khi một access key dài hạn bị lộ trên repository công khai:
+- **Tác động:** 22 phút đúng giờ cao điểm (20:00), thao tác thêm vào giỏ hàng lỗi ~40%.
+- **Cơ chế lan rộng:** Mọi hàm Lambda trong một account/Region dùng chung pool **account concurrency** (mặc định 1.000, account mới có thể thấp hơn). Hàm không đặt **reserved concurrency** (phần dành riêng đồng thời là trần tối đa) sẽ lấy từ pool chung.
 
 ```flow
-title: Access key lộ trên GitHub: từ lúc đẩy code tới khi bị lạm dụng
-actors: Lập trình viên, GitHub công khai, Công cụ quét của kẻ xấu, Account AWS
-Lập trình viên -> GitHub công khai: push file cấu hình có AKIA... | 14:00.
-Công cụ quét của kẻ xấu -> GitHub công khai: quét liên tục các commit mới | Thường chỉ trong vài phút.
-Công cụ quét của kẻ xấu -> Account AWS: thử key: sts get-caller-identity, liệt kê quyền | Key có quyền rộng.
-Công cụ quét của kẻ xấu -> Account AWS: tạo máy GPU ở nhiều Region ít dùng, tạo user và key mới làm cửa sau | 14:20.
-Account AWS -> Lập trình viên: email cảnh báo key bị lộ của AWS, cảnh báo GuardDuty | Nếu đã bật và có người đọc.
-Lập trình viên -> Account AWS: vô hiệu hoá key, điều tra CloudTrail, xoá tài nguyên và cửa sau | Thứ tự quan trọng (mục 4.4).
-note: AWS có thể tự áp policy hạn chế lên key bị phát hiện lộ, nhưng không thay được việc điều tra và dọn dẹp
+title: Hàm nền chiếm hết account concurrency, API khách hàng bị throttle
+actors: SQS (2 triệu msg), Lambda nhập dữ liệu, Pool concurrency (1.000), Lambda API giỏ hàng
+SQS (2 triệu msg) -> Lambda nhập dữ liệu: event source mapping scale nhanh | Job đối tác đẩy 2 triệu message lúc 20:00.
+Lambda nhập dữ liệu -> Pool concurrency (1.000): chiếm 950 môi trường | Không có trần concurrency.
+Lambda API giỏ hàng -> Pool concurrency (1.000): cần 200 môi trường giờ cao điểm
+Pool concurrency (1.000) -x Lambda API giỏ hàng: TooManyRequestsException | API Gateway trả lỗi về cho khách.
+note: Khắc phục & phòng ngừa: đặt reserved concurrency cho API + maximum_concurrency cho SQS mapping
+Lambda nhập dữ liệu -> Lambda nhập dữ liệu: đặt trần 50–100 | Backlog chạy chậm lại, API khách hồi phục ngay.
 ```
 
-**Hệ quả thực tế:** thời gian từ lộ tới bị lạm dụng tính bằng phút; phòng ngừa (không có key dài hạn) hiệu quả hơn mọi phản ứng.
+- **Dòng thời gian & biến cố phụ:** 20:03 API giỏ hàng bị throttle. 20:10 người trực vội tăng tay reserved concurrency cho hàm giỏ hàng — nhưng không đặt trần cho hàm nhập dữ liệu; 950 instance hàm nhập dữ liệu mở kết nối ồ ạt làm Aurora chạm `max_connections`, kéo sập thêm cả các service ECS khác. 20:22 đặt reserved concurrency hàm nhập dữ liệu về 50 → toàn hệ thống hồi phục.
+- **Phòng ngừa triệt để:** đặt **reserved concurrency** cho mọi hàm API mặt tiền; cấu hình `maximum_concurrency` trên SQS event source mapping cho mọi hàm nền; bắt mọi Lambda ghi DB đi qua **RDS Proxy**; gắn alarm `ConcurrentExecutions` ở 80% quota và `Throttles` theo từng hàm.
 
-### 3.5 Khi AWS gặp sự cố
+### 2.2 Post-mortem #2: Staging load test làm Production không scale được
 
-Khi chính AWS gặp sự cố, ba điều cần biết:
+- **Tác động:** 15 phút đầu khung giờ sale, service catalog không mở thêm được task Fargate, độ trễ tăng vọt.
+- **Nguyên nhân gốc:** Môi trường staging dùng chung AWS account với production đang chạy load test lớn, ăn gần hết quota vCPU Fargate của Region.
+- **Phòng ngừa:** Tách account riêng cho từng môi trường (dev / staging / prod) bằng AWS Organizations; gắn alarm mức sử dụng Service Quotas ở 80%; cấm chạy load test lớn sát khung giờ sale.
 
-1. **Phạm vi:** AWS Health cho biết dịch vụ, Region, và nhiều khi tài nguyên cụ thể bị ảnh hưởng; Health Dashboard công khai thường cập nhật chậm hơn sự kiện trong account.
-2. **Control plane chậm hơn data plane:** trong sự cố, việc tạo, sửa tài nguyên có thể lỗi trong khi tài nguyên đang chạy vẫn hoạt động; phản ứng dựa vào việc tạo tài nguyên mới (auto scaling, deploy) có thể không chạy được.
-3. **Support case:** với gói Business trở lên, mở case mức nghiêm trọng cao kết nối với kỹ sư AWS nhanh; ghi lại số case trong post-mortem.
+### 2.3 Bẫy đi kèm: Throttling và Retry storm
 
-**Hệ quả thực tế:** đưa sự kiện AWS Health vào kênh cảnh báo qua EventBridge; trong sự cố, câu hỏi đầu tiên là "lỗi ở ta hay ở AWS?", và câu trả lời thay đổi cách xử lý.
+Khi một dịch vụ AWS (DynamoDB, KMS, SQS, STS) trả lỗi **throttling**, AWS SDK v2 mặc định đã tự retry kèm exponential backoff, jitter và token bucket phía client. Sai lầm rất hay gặp ở code Java/Spring là lập trình viên bọc thêm một lớp retry nữa bằng Resilience4j hoặc vòng lặp `for`: **3 lần của ứng dụng × 3 lần của SDK = 9 request** cho mỗi thao tác. Hàng trăm pod cùng nhân tải đúng lúc hạ tầng đang quá tải sẽ tạo thành **retry storm**.
 
-### 3.6 Vòng lặp tốn tiền
+Quy tắc phòng ngừa: **chỉ retry ở đúng một tầng** (ưu tiên để SDK lo), luôn có backoff + jitter + trần tổng thời gian; với API hay bị throttle, bật chế độ `RetryMode.ADAPTIVE` của AWS SDK v2 để client tự giảm tốc khi thấy dấu hiệu throttling, kết hợp cache hoặc gom batch.
 
-Trên cloud, một lỗi logic có thể không làm hỏng chức năng nào mà chỉ đốt tiền liên tục. Ba dạng vòng lặp hay gặp:
+## 3. Nhóm sự cố 2: Hạ tầng "Multi-AZ giả" và Dữ liệu
 
-1. **Vòng lặp sự kiện:** Lambda được kích hoạt bởi sự kiện S3 ghi kết quả vào chính prefix kích hoạt nó; Lambda đọc SQS rồi gửi lại vào cùng hàng đợi khi lỗi. Mỗi vòng sinh thêm lần gọi, số lần gọi tăng theo cấp số. Lambda có cơ chế phát hiện vòng lặp đệ quy cho một số tổ hợp dịch vụ (ví dụ qua SQS, SNS) và tự dừng sau một số vòng, nhưng không bao phủ mọi trường hợp (ví dụ vòng qua API tự viết).
-2. **Retry không giới hạn:** message lỗi không có DLQ được giao lại tới hết retention (mục 4.7); workflow Step Functions retry vô hạn.
-3. **Log và metric khuếch đại:** một lỗi lặp sinh hàng GB log mỗi giờ; một vòng lặp tạo metric tuỳ chỉnh với dimension mới mỗi lần.
+### 3.1 Post-mortem #3: Mất 1 AZ, hệ thống "Multi-AZ" vẫn sập 47 phút
 
-Đặc điểm chung: không có alarm "lỗi" nào bắn, hoặc alarm đã quen bị bỏ qua; dấu hiệu duy nhất là chi phí, và chi phí thường chỉ được nhìn thấy với độ trễ một ngày.
+- **Tác động:** 47 phút gần như mọi API lỗi hoặc timeout; lượng đặt hàng giảm 85%.
+- **Dòng thời gian:** 10:12 AWS Health báo lỗi mạng ở `ap-southeast-1a`. 10:13 tỷ lệ lỗi dựng đứng ở mọi service, kể cả các task ECS đang chạy khoẻ ở AZ `b` và `c`. 10:25 tìm ra hai **phụ thuộc một AZ ẩn (single-AZ dependency)**: cả 3 route table private đều trỏ ra **duy nhất 1 NAT Gateway** đặt ở AZ `a` (khiến các pod ở AZ `b`, `c` mất kết nối ra cổng thanh toán/SMS), và ElastiCache primary nằm ở AZ `a` nhưng chưa bật auto-failover. 10:40 tạo NAT mới ở AZ `b` và sửa route table — mất tới 12 phút vì **control plane AWS thường chậm hơn data plane** khi đang có sự cố diện rộng. 10:59 hệ thống hồi phục.
+- **Các phụ thuộc một AZ ẩn khác rất dễ sót:** Interface VPC Endpoint (ECR, CloudWatch Logs) chỉ gắn 1 subnet; Aurora chỉ có writer không có reader ở AZ khác; task ECS bị dồn vào 1 AZ vì subnet ở AZ kia hết địa chỉ IP.
+- **Phòng ngừa:** Áp dụng nguyên lý **ổn định tĩnh (static stability)** — hệ thống phải đủ năng lực chịu tải khi mất 1 AZ mà *không* cần gọi control plane để tạo thêm tài nguyên lúc đang cháy (1 NAT Gateway và endpoint cho mỗi AZ, ElastiCache & Aurora Multi-AZ có auto-failover, dư năng lực ở các AZ còn lại). Chạy script/AWS Config hằng tuần kiểm kê tài nguyên theo AZ, và diễn tập ngắt 1 AZ định kỳ bằng **AWS Fault Injection Service (FIS)**.
 
-**Hệ quả thực tế:** cảnh báo trên **số lần gọi bất thường** (Lambda `Invocations`, SQS `NumberOfMessagesSent`) theo anomaly detection, không chỉ trên lỗi; và cost anomaly detection theo dịch vụ với ngưỡng thấp.
+### 3.2 Post-mortem #4: RDS đầy đĩa lúc nửa đêm (35 phút lỗi ghi)
 
-### 3.7 Thay đổi là nguồn sự cố lớn nhất
+- **Tác động:** 35 phút toàn bộ thao tác ghi của service báo cáo đối tác bị từ chối.
+- **Nguyên nhân gốc:** Một logical replication slot của công cụ CDC đã tắt từ vài tuần trước nhưng không xoá; PostgreSQL tiếp tục giữ WAL không giới hạn đến khi đầy cứng đĩa, trong khi storage autoscaling chưa bật và không có alarm dung lượng.
+- **Phòng ngừa:** Bật storage autoscaling (có trần tối đa); đặt alarm `FreeStorageSpace` < 20% và alarm `OldestReplicationSlotLag`; cấu hình `max_slot_wal_keep_size` để chặn WAL phình vô hạn (đánh đổi: nếu CDC dừng quá lâu, slot bị vô hiệu hoá và phải snapshot lại).
 
-Khi phân loại sự cố theo thời điểm bắt đầu, phần lớn trùng với **một thay đổi**: deploy code, thay đổi Terraform, đổi cấu hình, xoay vòng secret, nâng phiên bản. Hệ quả cho xử lý và phòng ngừa:
+### 3.3 Post-mortem #5: Aurora failover 30 giây nhưng Java app lỗi 4 phút
 
-1. Câu hỏi đầu tiên khi có sự cố: "điều gì vừa thay đổi?" CloudTrail (thay đổi hạ tầng), lịch sử deploy, lịch sử cờ tính năng và cấu hình trả lời trong vài phút.
-2. Đường lui nhanh nhất thường là **quay lại thay đổi**, không phải sửa tiếp: rollback task definition, tắt cờ tính năng, revert Terraform.
-3. **Giảm blast radius của thay đổi:** canary và deploy theo từng phần (bài 3.5), thay đổi Terraform theo từng môi trường và từng service, thay đổi lớn chia nhỏ.
-4. Đánh dấu mọi thay đổi trên dashboard để thấy ngay tương quan với chỉ số xấu đi.
+- **Tác động:** 4 phút lỗi ghi đơn hàng trong đợt bảo trì có failover.
+- **Nguyên nhân gốc:** Mặc dù Aurora chuyển writer mới trong ~30 giây, ứng dụng Spring Boot vẫn lỗi vì **JVM cache DNS** quá lâu và HikariCP giữ kết nối chết tới writer cũ.
+- **Phòng ngừa:** Dùng **AWS Advanced JDBC Wrapper** (nhận biết topology cụm Aurora để chuyển hướng kết nối nhanh), kết hợp diễn tập failover hằng quý có đo thời gian hồi phục đầu cuối từ góc nhìn ứng dụng.
 
-**Hệ quả thực tế:** mọi thay đổi production phải có đường lui đã biết trước và người thực hiện phải theo dõi chỉ số trong một khoảng thời gian sau đó.
+## 4. Nhóm sự cố 3: Chi phí "chảy máu im lặng" và Lộ quyền
 
-### 3.8 Ai phát hiện sự cố trước
+### 4.1 Post-mortem #6: Hoá đơn NAT Gateway gấp 10 lần (+9.000 USD)
 
-Một chỉ số đơn giản nói nhiều về mức trưởng thành vận hành: tỉ lệ sự cố được phát hiện bởi **alarm** so với bởi **khách hàng** hay bởi **hoá đơn**. Ở ShopNow năm đầu, khoảng một nửa sự cố do khách hàng hoặc bộ phận chăm sóc khách hàng báo trước. Các nguyên nhân: alarm trên metric kỹ thuật không phản ánh trải nghiệm (CPU thay vì tỉ lệ thanh toán thành công), alarm cấu hình sai về dữ liệu thiếu (bài 3.4), và các sự cố "lặng lẽ" (mất dữ liệu, chi phí) không có alarm nào. Mỗi post-mortem có câu hỏi bắt buộc: "nếu khách hàng phát hiện trước, alarm nào lẽ ra phải bắn?", và câu trả lời trở thành một alarm mới được kiểm chứng.
+- **Tác động:** Chi phí tháng tăng thêm ~9.000 USD (số liệu minh hoạ), không ảnh hưởng người dùng.
+- **Phát hiện & nguyên nhân:** Cost Anomaly Detection báo động vào ngày thứ 3 của tháng. Một job backup mới chạy từ task trong subnet private đẩy 4 TB dữ liệu mỗi đêm lên S3; VPC staging mới tạo lại thiếu **Gateway VPC Endpoint cho S3**, khiến toàn bộ 4 TB/đêm đi vòng qua NAT Gateway và bị tính phí theo từng GB xử lý.
+- **Phòng ngừa:** Đóng cứng Gateway Endpoint cho S3 và DynamoDB vào module VPC Terraform chuẩn (không cho tắt tùy chọn); gắn alarm trên metric `BytesOutToDestination` của mỗi NAT; đặt AWS Budgets theo ngày cho từng tag `env` và review chi phí truyền dữ liệu trước khi rollout mọi job batch lớn.
 
-Sau hai năm áp dụng câu hỏi này, tỉ lệ sự cố do khách hàng phát hiện trước ở ShopNow giảm xuống dưới một phần năm (số liệu minh hoạ). Phần còn lại chủ yếu là sự cố dữ liệu lặng lẽ, nơi alarm nghiệp vụ (tỉ lệ "đã thanh toán nhưng không có đơn", số đơn mỗi phút thấp bất thường so với cùng giờ tuần trước) bắt được nhiều hơn alarm kỹ thuật.
+### 4.2 Post-mortem #7: Poison message lặp đốt tiền gấp 3 và che lấp lỗi thật
 
-**Hệ quả thực tế:** đo MTTD theo nguồn phát hiện; mục tiêu là mọi sự cố ảnh hưởng người dùng đều được alarm phát hiện trước.
+- **Tác động:** Chi phí Lambda và SQS tăng gấp 3 trong hai tuần; một lỗi thật của consumer email bị chìm nghỉm trong biển log lỗi lặp.
+- **Nguyên nhân gốc:** Hàng đợi email không có **Dead-Letter Queue (DLQ)**. Sau một lần đổi schema, vài message sai định dạng bị giao đi giao lại liên tục suốt 14 ngày retention, mỗi lần kích hoạt một lượt chạy Lambda. Alarm tỷ lệ lỗi bật đỏ suốt tuần khiến đội ngũ bị "chai cảm giác" (alert fatigue) và bỏ qua luôn lỗi thật.
+- **Các vòng lặp đốt tiền tương tự trên cloud:** Lambda kích hoạt bởi S3 nhưng lại ghi file đầu ra vào chính prefix kích hoạt nó (dù Lambda đã có cơ chế phát hiện vòng lặp đệ quy cho một số tổ hợp SQS/SNS, nó không bắt được vòng lặp qua API tự viết); hoặc một lỗi lặp đẻ hàng GB log / custom metric có dimension mới mỗi giây.
+- **Phòng ngừa:** Mọi queue bắt buộc phải có DLQ trong module chuẩn, gắn alarm khi số message trong DLQ > 0; bật `ReportBatchItemFailures` cho Lambda đọc SQS; gắn **anomaly detection trên lưu lượng gọi** (`Invocations`, `NumberOfMessagesSent`) thay vì chỉ cảnh báo theo tỷ lệ lỗi.
 
-## 4. Sử dụng trong thực tế
+### 4.3 Post-mortem #8: Access key lộ trên GitHub bị đào tiền ảo (+14.000 USD)
 
-Mục này trình bày tám post-mortem rút gọn của ShopNow. Đây là tình huống minh hoạ, dựng từ các kiểu sự cố phổ biến trên AWS, không phải sự cố công khai của một công ty cụ thể.
+- **Tác động:** ~14.000 USD chi phí EC2 GPU ở ba Region ShopNow không dùng (`sa-east-1`, `eu-north-1`, `ap-south-1`, số liệu minh hoạ). May mắn không lộ dữ liệu khách vì key không có quyền đọc S3 production.
+- **Dòng thời gian:** Từ lúc push nhầm key lên repo công khai đến khi kẻ xấu dựng máy đào tiền ảo và cài cửa sau chỉ mất **20 phút**:
 
-### 4.1 Post-mortem: một AZ gặp sự cố, hệ thống "multi-AZ" vẫn sập 47 phút
+```flow
+title: Access key lộ trên GitHub: từ lúc đẩy code tới khi bị chiếm quyền
+actors: Lập trình viên, GitHub công khai, Bot quét của kẻ xấu, Account AWS
+Lập trình viên -> GitHub công khai: push script thử nghiệm chứa AKIA... | 14:00 (key cũ tạo 3 năm trước của legacy-uploader).
+Bot quét của kẻ xấu -> GitHub công khai: quét liên tục mọi commit công khai | Phát hiện chỉ sau vài phút.
+Bot quét của kẻ xấu -> Account AWS: chạy sts get-caller-identity & dò quyền | Key có quyền tạo EC2 ở mọi Region.
+Bot quét của kẻ xấu -> Account AWS: dựng EC2 GPU ở 3 Region lạ + tạo user cửa sau support-admin | 14:20.
+Account AWS -> Lập trình viên: GuardDuty mức High & cảnh báo AWS | 16:05 đội trực nhận cảnh báo.
+Lập trình viên -> Account AWS: vô hiệu hoá key, truy vết CloudTrail, xoá EC2 & user cửa sau | Xử lý đúng thứ tự (Mục 5.1).
+note: AWS có thể tự gắn policy hạn chế khi phát hiện key lộ, nhưng không thay được bước điều tra và dọn cửa sau
+```
 
-*Tác động:* 47 phút gần như mọi API lỗi hoặc chậm; đặt hàng giảm 85%.
+- **Phòng ngừa:** Bỏ hoàn toàn IAM user có access key dài hạn (chuyển sang IAM Role / OIDC); chạy credential report xoá mọi key không dùng quá 90 ngày; bật **SCP (Service Control Policy)** chặn toàn bộ Region ngoài danh sách cho phép và cấm tạo IAM user/access key mới; đẩy finding mức High của **GuardDuty** thẳng vào kênh trực phản hồi trong 15 phút; bật secret scanning trên mọi repo.
 
-*Dòng thời gian:* 10:12 AWS Health báo sự cố kết nối ở `ap-southeast-1a`. 10:13 tỉ lệ lỗi tăng vọt ở mọi service, kể cả task ở AZ b và c. 10:25 xác định: task ở AZ b, c không ra Internet được (cổng thanh toán, SMS lỗi) vì cả ba route table private trỏ về **một** NAT Gateway ở AZ a; cache lỗi vì ElastiCache primary ở AZ a không bật tự động failover. 10:40 tạo NAT mới ở AZ b, sửa route table (control plane chậm vì sự cố chung, mất 12 phút). 10:59 hồi phục.
+## 5. Sai lầm phổ biến KHI ĐANG XỬ LÝ sự cố
 
-*Nguyên nhân gốc:* hai phụ thuộc một AZ ẩn trong hệ thống được mô tả là multi-AZ.
+Một phần ba sự cố trở nên tồi tệ hơn không phải vì lỗi gốc mà vì phản xạ xử lý sai trong lúc hoảng loạn:
 
-*Yếu tố góp phần:* VPC dựng tay trước khi có module chuẩn; chưa từng diễn tập mất AZ; khắc phục phụ thuộc vào control plane đang chậm.
+### 5.1 Xoá ngay access key bị lộ trước khi điều tra
 
-*Hành động:* một NAT mỗi AZ (module VPC chuẩn); ElastiCache Multi-AZ với tự động failover; script hằng tuần liệt kê tài nguyên theo AZ và báo phụ thuộc một AZ; diễn tập FIS hằng tháng trên staging.
+- **Triệu chứng:** Key vừa lộ bị xoá lập tức, đến lúc điều tra thì mất mốc tra cứu nhanh theo `accessKeyId`, khó khẳng định kẻ xấu đã tạo thêm user cửa sau nào chưa.
+- **Nguyên nhân:** Phản xạ "xoá cho yên tâm" thay vì vô hiệu hoá.
+- **Cách phát hiện:** Thiếu danh sách đầy đủ hành động theo key trong quá trình lập báo cáo sự cố.
+- **Cách sửa:** Luôn đặt trạng thái **`Inactive`** trước (ngắt quyền dùng ngay lập tức mà vẫn giữ đủ metadata), truy vết toàn bộ lịch sử CloudTrail ở mọi Region, xoá tài nguyên và cửa sau, cuối cùng mới xoá key.
 
-### 4.2 Post-mortem: hoá đơn NAT Gateway gấp mười
+### 5.2 Nới trần giới hạn làm sập tầng phía sau
 
-*Tác động:* chi phí tháng tăng khoảng 9.000 đô (số liệu minh hoạ), không ảnh hưởng người dùng.
+- **Triệu chứng:** Thấy Lambda bị throttle liền tăng concurrency; vài phút sau Aurora chạm `max_connections`, kéo sập hàng loạt service khác.
+- **Nguyên nhân:** Quên rằng throttling ở tầng trên thực chất đang làm lá chắn bảo vệ database yếu hơn bên dưới.
+- **Cách phát hiện:** Lỗi DB/downstream bùng lên ngay sau thời điểm tăng quota hoặc concurrency.
+- **Cách sửa:** Trả giới hạn về cũ, bóp đúng thành phần nền gây tải (như đặt trần cho job nhập dữ liệu ở Mục 2.1). Ghi chú rõ trong runbook giới hạn nào đang bảo vệ tầng nào.
 
-*Phát hiện:* Cost Anomaly Detection báo ngày thứ 3 của tháng; trước khi có anomaly detection, những sự cố tương tự chỉ được thấy khi hoá đơn về.
+### 5.3 Xoá vội tài nguyên đắt tiền khi cắt chi phí mà không lưu dữ liệu
 
-*Nguyên nhân gốc:* một job sao lưu mới đẩy 4 TB mỗi đêm từ task trong subnet private lên S3; VPC staging mới tạo thiếu gateway endpoint S3, lưu lượng đi qua NAT với phí mỗi GB.
+- **Triệu chứng:** Để chặn hoá đơn tăng, xoá thẳng một cluster tưởng là môi trường thử nghiệm — hoá ra chứa dữ liệu của một tính năng đang pilot với khách thật.
+- **Nguyên nhân:** Tài nguyên không có tag `owner`/`env` rõ ràng, không kiểm tra trước khi xoá.
+- **Cách phát hiện:** Đội sản phẩm báo mất dữ liệu ngay sau thao tác dọn dẹp.
+- **Cách sửa:** Luôn **stop hoặc scale về 0** trước thay vì terminate/delete; luôn chụp final snapshot; bắt buộc gắn tag `owner` và bật deletion protection cho mọi DB.
 
-*Hành động:* gateway endpoint S3 và DynamoDB trong module VPC chuẩn, không tuỳ chọn; alarm trên `BytesOutToDestination` của mỗi NAT; budget theo ngày cho tag `env` với cảnh báo dự báo; review chi phí cho mọi job mới truyền dữ liệu lớn.
+### 5.4 Không kiểm tra AWS Health và không mở support case sớm
 
-### 4.3 Post-mortem: Lambda nhập dữ liệu chiếm hết concurrency, API giỏ hàng lỗi
+- **Triệu chứng:** Cả đội mất 2 tiếng đọc code và rollback trong vô vọng khi nguyên nhân nằm ở một dịch vụ AWS trong Region (Health Dashboard công khai thường cập nhật chậm hơn sự kiện riêng trong account).
+- **Nguyên nhân:** Quên kiểm tra AWS Health trong 10 phút đầu.
+- **Cách phát hiện:** Sau khi sự cố qua đi mới thấy thông báo trong AWS Health.
+- **Cách sửa:** Đẩy sự kiện AWS Health qua EventBridge thẳng vào kênh trực; với gói Business Support trở lên, mở case mức độ nghiêm trọng cao ngay khi nghi lỗi hạ tầng AWS.
 
-*Tác động:* 22 phút thêm vào giỏ hàng lỗi khoảng 40% đúng giờ cao điểm.
+### 5.5 Hotfix tay trên AWS Console rồi quên đưa vào Terraform
 
-*Dòng thời gian:* 20:00 job nhập danh mục từ người bán đẩy 2 triệu message vào SQS. 20:02 Lambda xử lý tăng concurrency lên gần 950. 20:03 Lambda API giỏ hàng bắt đầu bị throttle (luồng ở mục 3.1). 20:10 người trực tăng tay reserved concurrency cho hàm giỏ hàng; nhưng phần còn lại không đủ cho hàm khác, và hàm nhập dữ liệu với 950 kết nối làm Aurora chạm `max_connections`, kéo theo cả service ECS lỗi. 20:22 đặt reserved concurrency của hàm nhập dữ liệu về 50, hồi phục.
+- **Triệu chứng:** NAT Gateway tạo tay lúc cứu cháy vẫn chạy nhưng không nằm trong Terraform state; lần `terraform apply` tuần sau tự động xoá nó hoặc tạo trùng gây lỗi lại.
+- **Nguyên nhân:** Sửa tay khẩn cấp trên Console nhưng không đồng bộ lại vào Infrastructure as Code (IaC).
+- **Cách phát hiện:** `terraform plan` báo thay đổi lạ (drift).
+- **Cách sửa:** Quy định bắt buộc trong mọi post-mortem: mọi thay đổi tay trên Console phải được `terraform import` hoặc đưa lại vào code trong vòng 24 giờ.
 
-*Nguyên nhân gốc:* hàm nền không có trần concurrency, dùng chung pool với hàm phục vụ người dùng.
+## 6. Trade-off phòng thủ và Runbook 10 phút đầu
 
-*Hành động:* reserved concurrency cho mọi hàm API; `maximum_concurrency` cho mọi event source mapping SQS; hàm ghi database đi qua RDS Proxy; job nhập dữ liệu chạy ngoài giờ cao điểm; alarm trên `ConcurrentExecutions` của account ở 80% và `Throttles` theo hàm.
+### 6.1 Đánh đổi của các lớp phòng thủ
 
-### 4.4 Post-mortem: access key lộ và bị dùng đào tiền ảo
+Không có lớp phòng thủ nào miễn phí — hãy chọn theo mức độ rủi ro và bài học từ sự cố thật thay vì bật tất cả cùng lúc:
 
-*Tác động:* khoảng 14.000 đô chi phí EC2 GPU ở ba Region ShopNow không dùng (số liệu minh hoạ); không lộ dữ liệu khách hàng (key không có quyền đọc S3 production).
-
-*Dòng thời gian:* 14:00 key của user `legacy-uploader` (tạo 3 năm trước cho một công cụ cũ) bị đẩy lên repository công khai trong một script thử nghiệm. 14:20 instance GPU xuất hiện ở `sa-east-1`, `eu-north-1`, `ap-south-1`; kẻ xấu tạo thêm user `support-admin`. 16:05 GuardDuty báo; đội vô hiệu hoá key, điều tra CloudTrail theo key id, xoá instance và user cửa sau, kiểm tra mọi Region. AWS Support xem xét giảm trừ một phần chi phí.
-
-*Nguyên nhân gốc:* access key dài hạn có quyền tạo EC2 ở mọi Region, của một công cụ không còn ai nhớ.
-
-*Hành động:* xoá mọi IAM user có key dài hạn không dùng trong 90 ngày (credential report); SCP chặn mọi Region ngoài hai Region dùng; SCP cấm tạo IAM user và access key; GuardDuty findings mức cao gửi thẳng tới kênh trực có người phản hồi trong 15 phút; secret scanning trên mọi repository, kể cả cá nhân của nhân viên dùng cho công việc.
-
-### 4.5 Post-mortem: RDS đầy đĩa lúc nửa đêm
-
-*Tác động:* 35 phút mọi thao tác ghi của service báo cáo đối tác lỗi (database RDS riêng, không phải Aurora chính).
-
-*Nguyên nhân gốc:* một replication slot logic của công cụ CDC đã ngừng, PostgreSQL giữ lại WAL không giới hạn; storage autoscaling không bật; không có cảnh báo dung lượng.
-
-*Hành động:* storage autoscaling có trần; alarm `FreeStorageSpace` dưới 20%; alarm trên độ trễ của replication slot (`OldestReplicationSlotLag`); `max_slot_wal_keep_size` để giới hạn WAL giữ lại cho slot (đánh đổi: slot quá xa sẽ bị vô hiệu hoá, CDC phải chụp lại).
-
-### 4.6 Post-mortem: failover Aurora 30 giây, ứng dụng lỗi 4 phút
-
-*Tác động:* 4 phút lỗi ghi đơn hàng trong một lần bảo trì có failover.
-
-*Nguyên nhân gốc:* JVM cache DNS, pool giữ kết nối tới writer cũ (bài 2.3).
-
-*Hành động:* AWS Advanced JDBC Wrapper cho mọi service dùng Aurora; diễn tập failover hằng quý có đo thời gian phục hồi của ứng dụng; cửa sổ bảo trì đặt vào giờ thấp điểm.
-
-### 4.7 Post-mortem: poison message lặp làm tăng chi phí và che lỗi thật
-
-*Tác động:* chi phí Lambda và SQS tăng gấp ba trong hai tuần; một lỗi thật của consumer email bị che lấp trong log lặp.
-
-*Nguyên nhân gốc:* hàng đợi email không có redrive policy; vài message sai định dạng (sau một lần đổi schema) được giao lại liên tục tới hết retention 14 ngày, mỗi lần một lần gọi Lambda; log lỗi lặp làm alarm "tỉ lệ lỗi" luôn ở mức cao nên mọi người quen bỏ qua.
-
-*Hành động:* mọi hàng đợi có DLQ (module chuẩn, không tuỳ chọn); alarm DLQ khác 0; phản hồi từng phần cho Lambda đọc SQS; schema sự kiện có phiên bản và consumer chịu được phiên bản cũ.
-
-### 4.8 Post-mortem: staging scale làm production không scale được
-
-*Tác động:* 15 phút đầu sale, service catalog không tăng được task, độ trễ cao.
-
-*Nguyên nhân gốc:* staging (cùng account với production lúc đó) đang chạy load test lớn, dùng gần hết quota vCPU Fargate của Region; production chạm trần khi cần scale.
-
-*Hành động:* tách staging sang account riêng (đã có trong kế hoạch, được ưu tiên ngay); alarm sử dụng quota ở 80%; load test lớn phải đăng ký lịch, không chạy trước sự kiện sale.
-
-### 4.9 Checklist phòng ngừa rút ra
-
-| Nhóm | Mục | Từ sự cố |
+| Lớp phòng thủ | Ngăn được họ sự cố | Chi phí / Đánh đổi phải trả |
 |---|---|---|
-| AZ | Một NAT mỗi AZ, endpoint mọi AZ, cache và database Multi-AZ, diễn tập FIS | 4.1 |
-| Chi phí | Endpoint S3/DynamoDB bắt buộc, anomaly detection, budget theo ngày theo tag | 4.2 |
-| Giới hạn dùng chung | Reserved concurrency cho hàm API, trần cho hàm nền, account riêng cho môi trường, alarm quota | 4.3, 4.8 |
-| Quyền | Không key dài hạn, SCP chặn Region và tạo key, GuardDuty có người trực | 4.4 |
-| Dữ liệu | Storage autoscaling, cảnh báo dung lượng và replication slot | 4.5 |
-| Ứng dụng | JDBC wrapper, DLQ cho mọi hàng đợi, retry một tầng có backoff | 4.6, 4.7 |
+| **Account riêng theo môi trường** | Tranh quota, nhầm thao tác lên prod | Thêm công quản trị AWS Organizations & mạng chéo account |
+| **Reserved concurrency cho API** | Hàm nền chiếm sạch pool Lambda | Trừ bớt phần concurrency chung, đặt trần mở rộng cho chính hàm đó |
+| **Ổn định tĩnh (Static stability)** | Sập khi mất 1 AZ & control plane chậm | Dư tải ở các AZ còn lại (ví dụ chạy 3 AZ phải gánh tải với 2 AZ → +50% compute) |
+| **SCP chặn Region & chặn tạo key** | Lạm dụng key, dựng tài nguyên Region lạ | Có thể chặn nhầm dịch vụ global (như IAM/CloudFront ở `us-east-1`), phải test ở sandbox |
+| **Cost Anomaly + Budget theo ngày** | Chảy máu chi phí im lặng | Cần người đọc và phản hồi; vẫn có độ trễ dữ liệu billing vài giờ đến 1 ngày |
+| **Module Terraform chuẩn bắt buộc** | Quên VPC endpoint, DLQ, NAT mỗi AZ | Giảm độ linh hoạt cho các bài toán ngoại lệ |
 
-Mỗi mục trong bảng được chuyển thành kiểm tra tự động (AWS Config rule, kiểm tra Terraform, script hằng tuần) thay vì dựa vào trí nhớ. Kết quả kiểm tra được gom vào một báo cáo tuần cho mọi đội.
+### 6.2 Runbook 10 phút đầu cho mọi sự cố
 
-### 4.10 Runbook 10 phút đầu cho mọi sự cố
+Mọi sự cố đều nên bắt đầu bằng một quy trình 10 phút chuẩn hoá để người trực lúc 3 giờ sáng không phải đoán mò (và nhớ rằng **phần lớn sự cố trùng với một thay đổi vừa diễn ra**):
 
-Trang runbook chung ShopNow mở đầu mọi sự cố, trước runbook riêng của từng loại:
+1. **Phút 0–2 (Nhận lệnh):** Xác nhận trên kênh sự cố, phân công rõ 1 người chỉ huy (Incident Commander — không trực tiếp gõ lệnh) và 1 người ghi dòng thời gian.
+2. **Phút 2–5 (Khoanh phạm vi):** Ảnh hưởng 1 service hay nhiều service? 1 AZ hay cả Region (nhìn dashboard phân theo AZ)? Bắt đầu chính xác lúc nào?
+3. **Phút 5–7 (Soi thay đổi gần nhất):** Kiểm tra lịch sử deploy 2 giờ qua, CloudTrail sự kiện ghi (thay đổi Terraform/IAM/route table), bật tắt feature flag. Nếu trùng thời điểm sự cố, ưu tiên **rollback ngay** thay vì ngồi sửa tiếp.
+4. **Phút 7–9 (Kiểm tra AWS):** Xem sự kiện AWS Health cho Region/dịch vụ liên quan; nếu nghi lỗi phía AWS thì mở support case mức cao.
+5. **Phút 9–10 (Giảm tác động & thông báo):** Thực thi biện pháp cắt máu đầu tiên (rollback, bóp tải hàm nền, chuyển đọc sang replica) và cập nhật trạng thái cho các bên liên quan.
 
-1. **Phút 0–2:** người nhận cảnh báo xác nhận trong kênh sự cố, chỉ định người chỉ huy (có thể là chính mình) và người ghi chép.
-2. **Phút 2–5:** phạm vi: một service hay nhiều? Một AZ hay cả Region (dashboard theo AZ)? Bắt đầu lúc nào?
-3. **Phút 5–7:** điều gì vừa thay đổi: deploy trong 2 giờ qua, thay đổi Terraform (CloudTrail sự kiện ghi), cờ tính năng, cấu hình. Có thay đổi trùng thời điểm thì cân nhắc quay lại ngay.
-4. **Phút 7–9:** AWS Health có sự kiện cho Region và dịch vụ liên quan không; nếu nghi lỗi phía AWS, mở support case mức cao.
-5. **Phút 9–10:** chọn hành động giảm tác động đầu tiên (rollback, tắt tính năng, chuyển đọc sang replica, giới hạn tải) và thông báo trạng thái ban đầu cho các bên liên quan.
+### 6.3 Tự động hoá phản ứng an toàn và Game day hằng quý
 
-Mỗi bước có lệnh hoặc đường dẫn dashboard cụ thể ngay trong runbook để người trực lúc 3 giờ sáng không phải nhớ. Runbook được kiểm tra trong mỗi game day: người chưa từng trực đọc và làm theo, chỗ nào vướng thì sửa.
+- **Tự động hoá bước cắt máu đầu tiên (EventBridge + Lambda)** chỉ cho các hành động **an toàn và đảo ngược được**: ví dụ GuardDuty phát hiện role bất thường → gắn policy từ chối các phiên cấp trước thời điểm hiện tại; Lambda có số lượt gọi tăng gấp 10 lần cùng giờ tuần trước → hạ reserved concurrency xuống mức thấp (không phải 0) để vừa giảm thiệt hại vừa không chết hẳn chức năng. Mọi thao tác tự động phải gửi tin vào kênh sự cố kèm **lệnh hoàn tác ngay**.
+- **Đo MTTD theo nguồn phát hiện:** Mục tiêu là mọi sự cố ảnh hưởng khách hàng phải do **alarm** (đặc biệt là alarm nghiệp vụ như "đã thanh toán nhưng không có đơn", số đơn/phút sụt bất thường) phát hiện trước, không để khách hàng hay hoá đơn cuối tháng báo.
+- **Game day hằng quý:** Chọn lại 1 post-mortem cũ để tái hiện trên staging (ngắt AZ bằng FIS, bơm backlog SQS lớn, giả lập key thử nghiệm) nhằm chắc chắn alarm còn bắn và runbook không bị lỗi thời.
 
-### 4.11 Tự động hoá phản ứng cho sự cố lặp lại
+## 7. Checklist phòng ngừa trước khi lên Production
 
-Với vài loại sự cố đã hiểu rõ, ShopNow tự động hoá bước giảm tác động đầu tiên bằng EventBridge và Lambda:
+Biến mọi mục dưới đây thành kiểm tra tự động (AWS Config rule, kiểm tra Terraform trên CI, script kiểm kê hằng tuần) thay vì dựa vào trí nhớ:
 
-- **GuardDuty phát hiện credential bị dùng bất thường:** tự động gắn policy từ chối mọi phiên của role đó được cấp trước thời điểm hiện tại (bài 3.1 mục 4.8) và báo người trực.
-- **Cost anomaly lớn từ EC2 ở Region không dùng:** báo ngay (SCP đã chặn tạo mới, cảnh báo này là lưới an toàn cho tài nguyên đã có).
-- **DLQ nhận message:** tạo ticket kèm mẫu message và đường dẫn runbook redrive.
-- **Hàm Lambda có số lần gọi tăng gấp mười so với cùng giờ tuần trước:** đặt reserved concurrency của hàm về mức thấp (không phải 0, để chức năng vẫn chạy chậm) và báo người trực.
-
-Nguyên tắc: tự động hoá chỉ những hành động **an toàn và đảo ngược được**, với điều kiện kích hoạt hẹp, có log và thông báo cho người; quyết định lớn (failover Region, xoá tài nguyên) vẫn do người làm. Mỗi tự động hoá cũng được diễn tập, vì một tự động hoá phản ứng sai có thể gây ra chính sự cố mới. Mỗi hành động tự động ghi một dòng vào kênh sự cố kèm lệnh đảo ngược, để người trực hiểu ngay hệ thống vừa tự làm gì và hoàn tác được trong vài giây nếu cần.
-
-## 5. Bẫy thường gặp và sự cố
-
-Mục này nói về sai lầm **khi xử lý** sự cố trên AWS.
-
-### 5.1 Xoá access key trước khi điều tra
-
-- **Triệu chứng:** key bị lộ đã bị xoá ngay, sau đó không xác định được đầy đủ hành động của kẻ xấu vì mất mốc tra cứu nhanh theo key id.
-- **Nguyên nhân:** phản xạ "xoá ngay" thay vì "vô hiệu hoá ngay".
-- **Phát hiện:** quy trình điều tra thiếu thông tin.
-- **Khắc phục:** tra CloudTrail theo tên user và khoảng thời gian.
-- **Phòng ngừa:** runbook: vô hiệu hoá (`Inactive`), điều tra, dọn cửa sau, rồi mới xoá; ghi lại key id trong ticket.
-
-### 5.2 Tăng giới hạn làm vỡ thành phần phía sau
-
-- **Triệu chứng:** Lambda bị throttle, người trực tăng concurrency của account; ngay sau đó database chạm giới hạn kết nối, sự cố lan rộng.
-- **Nguyên nhân:** throttling đang bảo vệ database; bỏ giới hạn chuyển nút cổ chai xuống tầng yếu hơn.
-- **Phát hiện:** lỗi database xuất hiện ngay sau thay đổi giới hạn.
-- **Khắc phục:** trả giới hạn về, giới hạn đúng thành phần gây tải.
-- **Phòng ngừa:** runbook ghi rõ giới hạn nào đang bảo vệ thành phần nào; mỗi trần (concurrency, `max_capacity`) có ghi chú lý do.
-
-### 5.3 Tắt tài nguyên đắt mà không lưu dữ liệu
-
-- **Triệu chứng:** để cắt chi phí khẩn cấp, xoá một cluster tưởng là thử nghiệm; hoá ra chứa dữ liệu một tính năng đang thử với khách thật.
-- **Nguyên nhân:** tài nguyên không có tag `owner`, không có snapshot cuối.
-- **Phát hiện:** khiếu nại từ đội sở hữu.
-- **Khắc phục:** khôi phục từ snapshot tự động nếu còn.
-- **Phòng ngừa:** dừng (stop, scale về 0) trước khi xoá; luôn snapshot cuối; tag bắt buộc; deletion protection cho database.
-
-### 5.4 Không mở support case
-
-- **Triệu chứng:** đội mất hai giờ nghi ngờ code của mình trong khi lỗi nằm ở một dịch vụ AWS trong Region; Health Dashboard công khai chưa cập nhật.
-- **Nguyên nhân:** không xem sự kiện AWS Health trong account, không mở support case sớm.
-- **Phát hiện:** sau sự cố, AWS Health có sự kiện từ sớm.
-- **Khắc phục:** mở case, theo dõi Health.
-- **Phòng ngừa:** sự kiện AWS Health qua EventBridge vào kênh trực; runbook có bước "kiểm tra AWS Health và mở case" trong 10 phút đầu.
-
-### 5.5 Sửa tay trong sự cố rồi để nguyên
-
-- **Triệu chứng:** sau sự cố NAT ở mục 4.1, NAT mới tạo tay vẫn chạy nhưng không có trong Terraform; lần apply sau xoá nó hoặc tạo trùng.
-- **Nguyên nhân:** sửa tay trên Console trong lúc khẩn cấp, không ghi lại vào code.
-- **Phát hiện:** `terraform plan` hiện thay đổi lạ; drift detection.
-- **Khắc phục:** import tài nguyên vào state hoặc thay bằng tài nguyên do Terraform tạo.
-- **Phòng ngừa:** hành động bắt buộc trong post-mortem: mọi thay đổi tay được đưa vào code trong 24 giờ.
-
-## 6. Trade-off, so sánh và khi nào không dùng
-
-| Phòng thủ | Ngăn được | Chi phí |
-|---|---|---|
-| Account riêng cho môi trường | Tranh quota, nhầm môi trường | Thêm công quản lý Organizations |
-| Reserved concurrency | Hàm nền chiếm hết Lambda | Giảm phần concurrency dùng chung, giới hạn mở rộng |
-| SCP chặn Region, chặn tạo key | Lạm dụng key, tài nguyên ở Region lạ | Có thể chặn nhầm, cần thử ở sandbox |
-| Cost anomaly detection, budget theo ngày | Hoá đơn bất ngờ | Cần người đọc và phản hồi |
-| Diễn tập FIS | Phụ thuộc một AZ ẩn | Thời gian đội, rủi ro nhỏ trên staging |
-| Module chuẩn bắt buộc | Thiếu endpoint, DLQ, NAT mỗi AZ | Kém linh hoạt cho trường hợp đặc biệt |
-
-## 7. Vận hành production
-
-**Quy trình sự cố trên AWS của ShopNow:** sự kiện AWS Health, GuardDuty mức cao, cost anomaly và alarm ứng dụng cùng đổ vào một kênh trực qua EventBridge và SNS (hoặc AWS Systems Manager Incident Manager). Mười phút đầu của mọi sự cố: xác định phạm vi (một service, nhiều service, một AZ, cả Region), kiểm tra AWS Health, xem thay đổi gần nhất trong CloudTrail và lịch sử deploy, quyết định mở support case. Người chỉ huy không gõ lệnh; một người ghi lại dòng thời gian.
-
-**Chỉ số theo dõi:** số sự cố mỗi quý theo họ (hạ tầng, chi phí, quyền, giới hạn, cấu hình), MTTD theo nguồn phát hiện (alarm hay khách hàng), tỉ lệ hành động post-mortem hoàn thành đúng hạn, số sự cố lặp lại.
-
-**Game day hằng quý:** chọn một post-mortem cũ, tái hiện trên staging (mất AZ bằng FIS, đẩy backlog lớn vào hàng đợi có Lambda, giả lập key bị lộ bằng một key thử với quyền tối thiểu), xác nhận cảnh báo bắn, runbook đúng, phòng thủ hoạt động.
+- **Đa AZ thực sự:** Mỗi AZ đều có NAT Gateway và VPC Endpoint riêng; ElastiCache và Aurora bật Multi-AZ + auto-failover; đủ năng lực chạy khi mất 1 AZ; đã diễn tập FIS ít nhất một lần trên staging.
+- **Cô lập tài nguyên dùng chung:** Tách account dev/staging/prod; đặt reserved concurrency cho mọi Lambda API và `maximum_concurrency` cho mọi SQS trigger; gắn alarm Service Quotas ở mức 80%.
+- **Chặn cháy chi phí:** Module VPC bắt buộc có Gateway Endpoint S3/DynamoDB; mọi SQS đều có DLQ + alarm DLQ > 0; bật Cost Anomaly Detection và budget theo ngày theo tag `env`.
+- **Khoá chặt quyền:** Không còn IAM user/key dài hạn không dùng quá 90 ngày; SCP chặn Region không dùng và chặn tạo access key; GuardDuty High nối thẳng vào kênh trực; bật secret scanning trên Git.
+- **Dữ liệu & ứng dụng Java:** RDS bật storage autoscaling có trần + alarm `FreeStorageSpace` & `OldestReplicationSlotLag`; dùng AWS Advanced JDBC Wrapper cho Aurora; chỉ retry ở một tầng với backoff + jitter.
 
 ## 8. Góc phỏng vấn
 
 :::interview "Kể một sự cố AWS trên production bạn từng gặp hoặc biết: nguyên nhân và cách phòng tránh."
-Kể theo cấu trúc post-mortem: bối cảnh và tác động có số liệu, dòng thời gian, nguyên nhân gốc là điều kiện hệ thống, yếu tố góp phần, hành động phòng ngừa có cách kiểm chứng, bài học. Ví dụ phù hợp: một AZ gặp sự cố mà hệ thống multi-AZ vẫn sập vì một NAT Gateway duy nhất; Lambda nền chiếm hết concurrency của account làm API bị throttle; access key dài hạn lộ trên GitHub bị dùng đào tiền ảo; hoá đơn NAT tăng vì thiếu VPC endpoint. Điểm cộng: nói được phòng thủ đã chuyển thành kiểm tra tự động; điểm trừ: kết thúc bằng "cần cẩn thận hơn".
+Trình bày theo đúng khung post-mortem chuyên nghiệp (không kể lan man):
+1. **Bối cảnh & tác động có số liệu:** Ví dụ mất 1 AZ khiến hệ thống "Multi-AZ" vẫn sập 47 phút (đặt hàng giảm 85%), hoặc Lambda nhập dữ liệu chiếm 950/1.000 concurrency làm API giỏ hàng lỗi 40% trong 22 phút.
+2. **Dòng thời gian & nguyên nhân gốc (điều kiện hệ thống, không đổ lỗi cá nhân):** Chỉ ra phụ thuộc 1 AZ ẩn (1 NAT Gateway duy nhất + ElastiCache không auto-failover) hoặc hàm nền không có trần concurrency dùng chung pool với API.
+3. **Hành động phòng ngừa có kiểm chứng:** Không dừng ở "rút kinh nghiệm", nêu rõ rào chắn tự động đã thêm (module VPC chuẩn bắt buộc 1 NAT/AZ, script kiểm kê theo AZ, diễn tập FIS hằng tháng).
+
+**Follow-up hay gặp:**
+- *"Nếu làm lại, bạn phát hiện sự cố đó sớm hơn bằng cách nào?"* → Chuyển từ chờ khách báo sang alarm theo AZ và alarm nghiệp vụ (tỷ lệ thanh toán thành công, số đơn/phút so với tuần trước), đồng thời đổ sự kiện AWS Health vào kênh trực qua EventBridge.
+- *"Hành động phòng ngừa nào của bạn đã được tự động hoá để không tái diễn?"* → Đóng cứng cấu hình bắt buộc (NAT mỗi AZ, VPC Endpoint, DLQ) vào module Terraform chung, thêm check trên CI và AWS Config rule báo drift hằng tuần.
+
+**Bị trừ điểm:** kể không có số liệu tác động, đổ lỗi cho lập trình viên, hoặc kết luận bằng câu sáo rỗng "team sẽ cẩn thận hơn khi review".
 :::
 
-:::interview "Một Availability Zone gặp sự cố, hệ thống vẫn sập dù 'đã multi-AZ': vì sao và thiết kế lại thế nào?"
-Vì còn phụ thuộc một AZ ẩn: một NAT Gateway cho mọi subnet, interface endpoint ở một AZ, cache hoặc database không có bản dự phòng tự động ở AZ khác, task dồn vào một AZ do subnet khác hết IP; hoặc không đủ năng lực ở các AZ còn lại và khắc phục phụ thuộc control plane đang chậm. Thiết kế lại: một NAT và endpoint ở mỗi AZ, ElastiCache và Aurora Multi-AZ có failover tự động, ổn định tĩnh (đủ năng lực khi mất một AZ), liệt kê tài nguyên theo AZ bằng công cụ, diễn tập mất AZ bằng Fault Injection Service.
+:::interview "Một Availability Zone gặp sự cố, hệ thống vẫn sập dù 'đã Multi-AZ': vì sao và thiết kế lại thế nào?"
+Nguyên nhân thường nằm ở **phụ thuộc một AZ ẩn** và **thiếu ổn định tĩnh**:
+- Toàn bộ subnet private trỏ ra duy nhất 1 NAT Gateway ở AZ bị lỗi; Interface Endpoint chỉ gắn 1 AZ; ElastiCache/Aurora không có bản dự phòng tự động ở AZ khác; hoặc task bị dồn vào 1 AZ do subnet khác hết IP.
+- Các AZ còn lại không đủ năng lực gánh tải nên cố auto-scale, nhưng đúng lúc có sự cố thì **control plane AWS chậm hoặc lỗi** nên không tạo thêm được tài nguyên.
+
+**Thiết kế lại:** 1 NAT và endpoint cho mỗi AZ; Aurora và ElastiCache Multi-AZ có auto-failover; thiết kế **ổn định tĩnh** (dư tải để mất 1 AZ vẫn chạy mượt không cần gọi control plane); kiểm kê tài nguyên theo AZ bằng công cụ và diễn tập bằng FIS.
+
+**Follow-up hay gặp:**
+- *"Ổn định tĩnh tốn thêm chi phí thế nào, khi nào đáng đầu tư?"* → Nếu chạy trên 3 AZ mà muốn chịu được mất 1 AZ không cần scale, bạn phải giữ mức dùng trung bình ≤ 66% (tốn thêm ~50% chi phí compute); nếu chạy 2 AZ thì phải dư tới 100%. Chỉ nên áp dụng cho luồng trọng yếu mang doanh thu (đặt hàng, thanh toán); các luồng phụ chấp nhận giảm tải hoặc scale dần.
+- *"Diễn tập mất AZ an toàn trên production ra sao?"* → Chạy thành thục trên staging trước với FIS; trên production chỉ chạy vào giờ thấp điểm, có stop condition tự động huỷ thí nghiệm ngay khi tỷ lệ lỗi chạm ngưỡng nhỏ, đủ người trực và thông báo trước cho các bên liên quan.
+
+**Bị trừ điểm:** chỉ nói "bật Multi-AZ cho RDS và ECS" mà quên NAT Gateway, VPC Endpoint, IP subnet và vấn đề control plane chậm khi scale.
 :::
 
-:::interview "Lambda hoặc API bị throttle vì chạm service quota: phân tích và phòng tránh?"
-Concurrency Lambda và nhiều hạn mức khác dùng chung trong account và Region; một hàm nền xử lý backlog có thể chiếm hết, làm hàm phục vụ người dùng bị throttle. Phòng: reserved concurrency cho hàm quan trọng (bảo đảm phần riêng), trần cho hàm nền và `maximum_concurrency` cho event source mapping SQS, account riêng cho từng môi trường, alarm `ConcurrentExecutions` và sử dụng quota ở 80%, xin tăng quota trước sự kiện. Với API của AWS bị throttle: retry một tầng có backoff và jitter, adaptive retry, gom lô, cache. Khi xử lý, cẩn thận: bỏ giới hạn có thể chuyển nút cổ chai xuống database.
+:::interview "Lambda hoặc AWS API bị throttle vì chạm service quota: phân tích và phòng tránh?"
+Concurrency Lambda (mặc định 1.000/account/Region) và nhiều hạn mức dịch vụ khác là **tài nguyên dùng chung**. Một hàm nền xử lý backlog SQS lớn có thể hút cạn pool, làm các hàm API phục vụ người dùng văng `TooManyRequestsException`.
+
+**Phòng tránh:**
+- Đặt **reserved concurrency** cho hàm API quan trọng (đảm bảo suất riêng) và đặt trần `maximum_concurrency` trên SQS event source mapping cho hàm nền.
+- Tách account riêng cho từng môi trường (tránh staging ăn hết quota của production), gắn alarm `ConcurrentExecutions` và Service Quotas ở 80%, xin tăng quota trước sự kiện lớn.
+- Với AWS API bị throttle: chỉ retry ở đúng 1 tầng (SDK) có backoff + jitter, bật `RetryMode.ADAPTIVE`, kết hợp cache/gom lô.
+
+**Follow-up hay gặp:**
+- *"Reserved concurrency khác provisioned concurrency thế nào?"* → **Reserved concurrency** là phần *dành riêng và đồng thời là trần tối đa* của hàm (miễn phí, mục đích chống hàm khác chiếm suất và chống hàm đó chạy vượt trần làm sập DB). **Provisioned concurrency** giữ sẵn môi trường thực thi đã khởi động ấm (có tính phí theo giờ, mục đích loại bỏ cold start).
+- *"Vì sao nới giới hạn concurrency lúc đang có sự cố lại có thể làm cháy to hơn?"* → Vì throttling đôi khi đang đóng vai trò van giảm áp bảo vệ tầng yếu hơn phía sau (như kết nối tới Aurora); mở van mà không có RDS Proxy hoặc không bóp nguồn gây tải sẽ chuyển nút cổ chai xuống DB và kéo sập cả hệ thống.
+
+**Bị trừ điểm:** đề xuất tăng thẳng quota/concurrency lên thật cao mà không kiểm tra sức chịu tải của database phía sau, hoặc bọc thêm retry ở tầng ứng dụng chồng lên retry của AWS SDK.
 :::
 
 ## Key takeaways
 
-- Phần lớn sự cố trên AWS đến từ cách dùng AWS: phụ thuộc một AZ ẩn, chi phí, quyền, giới hạn dùng chung.
-- Account và Region là hộp tài nguyên dùng chung: việc nền không được tranh concurrency, quota với đường đi của người dùng.
-- Access key dài hạn bị lộ bị lạm dụng trong vài phút; phòng ngừa bằng role, SCP, GuardDuty có người trực.
-- Khi xử lý: vô hiệu hoá trước khi xoá, cẩn thận khi bỏ giới hạn, kiểm tra AWS Health và mở support case sớm.
-- Mỗi bài học post-mortem phải thành kiểm tra tự động hoặc module chuẩn, và được diễn tập lại.
+- Phần lớn sự cố trên AWS đến từ cách cấu hình (phụ thuộc 1 AZ ẩn, chi phí, quyền, quota dùng chung), không phải do AWS sập.
+- Account và Region là hộp tài nguyên dùng chung: tác vụ nền và staging không được phép tranh concurrency hay quota với luồng khách hàng.
+- Access key dài hạn bị lộ trên repo công khai bị lạm dụng trong vài phút; phòng ngừa bằng IAM Role, SCP chặn Region và GuardDuty có người trực.
+- Khi đang ứng cứu: vô hiệu hoá key trước khi xoá, cẩn thận khi nới giới hạn bảo vệ DB, kiểm tra AWS Health và ưu tiên rollback thay đổi gần nhất.
+- Mọi bài học post-mortem phải thành kiểm tra tự động (module Terraform chuẩn, AWS Config, alarm) và được diễn tập lại trong game day.

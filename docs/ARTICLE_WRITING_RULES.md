@@ -1,270 +1,236 @@
-# Quy tắc viết bài chuyên sâu – InterviewVault
+# Quy tắc viết bài chuyên sâu – InterviewVault (v2)
 
-Tài liệu này là **bộ quy tắc bắt buộc** khi viết (hoặc yêu cầu AI viết) một bài chuyên sâu cho InterviewVault. Nó bổ sung cho [`content/SPEC.md`](../content/SPEC.md): SPEC quy định **định dạng dữ liệu** (front matter, callout, validator), còn tài liệu này quy định **cách dẫn dắt, cấu trúc và chất lượng nội dung**.
+Tài liệu này là **bộ quy tắc bắt buộc** khi viết mới hoặc viết lại bài chuyên sâu cho InterviewVault. Nó bổ sung cho [`content/SPEC.md`](../content/SPEC.md): SPEC quy định **định dạng dữ liệu** (front matter, callout, sơ đồ `flow`, validator), còn tài liệu này quy định **tư duy dẫn dắt, cấu trúc theo loại bài, giọng văn và chất lượng nội dung**.
 
-> **Nguyên tắc số 1:** Người đọc phải hiểu **mình đang đọc về cái gì, nó dùng để làm gì và tại sao cần nó** trước khi thấy bất kỳ dòng code, cấu hình hay chi tiết nội bộ nào.
+> **Nguyên tắc số 1:** Viết như **một đồng nghiệp Senior/Staff Java Backend** chia sẻ kinh nghiệm thực chiến — không lên lớp kiểu giáo trình đại học. Người đọc phải thấy ngay **vấn đề thật trong công việc hàng ngày** trước khi đi sâu vào cơ chế hay giải pháp.
 
 ---
 
 ## 1. Người đọc là ai
 
-- Lập trình viên Java backend người Việt, đang ôn phỏng vấn lên **Senior**.
-- Có nền tảng lập trình vững nhưng **có thể chưa từng dùng** công nghệ của bài (chưa đụng Kafka, chưa nghe virtual thread, chưa đọc plan của PostgreSQL bao giờ).
-- Đọc trên web và điện thoại, thường đọc từng đoạn ngắn, cần biết mình đang ở đâu trong bài.
+- Lập trình viên Java/Spring backend người Việt (phổ biến từ **Middle đến Senior 3–6+ năm kinh nghiệm**), đọc để vừa **áp dụng vào codebase hàng ngày** (thiết kế, review PR, xử lý sự cố), vừa **ôn phỏng vấn lên Senior / Lead**.
+- Có nền tảng lập trình và làm dự án thật, nhưng **có thể chưa đụng sâu một công nghệ cụ thể** (ví dụ làm Spring Boot lâu năm nhưng chưa cấu hình Kafka Connect hay chưa đọc `EXPLAIN ANALYZE` của PostgreSQL).
+- Đọc trên web và điện thoại, hay quét nhanh theo tiêu đề và code, rất dị ứng với văn học thuật dài dòng, câu mở đầu sáo rỗng và bảng từ điển khô khốc trước khi vào việc.
 
-Hệ quả: **không được giả định người đọc đã biết thuật ngữ, bối cảnh hay động cơ.** Bài viết phải tự đứng được một mình.
+**Hệ quả:**
+- **Không giảng giải vòng vo** những thứ dev đi làm đã biết, nhưng **vẫn tự đứng được một mình** bằng cách giải thích ngắn gọn thuật ngữ chuyên ngành ngay trong ngữ cảnh lần đầu xuất hiện.
+- **Tôn trọng thời gian của người có kinh nghiệm**: có gợi ý đọc nhanh để họ nhảy thẳng tới phần sâu nếu đã biết nền.
 
-## 2. Nguyên tắc dẫn dắt: đi từ "tại sao" tới "như thế nào"
+---
 
-Mọi bài đi theo trình tự **từ tổng quan tới chi tiết**, không đảo ngược:
+## 2. Nguyên tắc dẫn dắt thực chiến
 
-```text
-Vấn đề  →  Nó là gì  →  Dùng để làm gì / vì sao chọn nó  →  Khái niệm nền
-   →  Cơ chế hoạt động (sơ đồ)  →  Cách dùng (code)  →  Bẫy & sự cố
-   →  Trade-off & lựa chọn thay thế  →  Vận hành production  →  Góc phỏng vấn  →  Key takeaways
-```
+Mọi bài viết vẫn đi từ **"tại sao cần"** tới **"làm thế nào"** và **"khi nào không dùng"**, nhưng linh hoạt theo bản chất chủ đề thay vì nhồi mọi bài vào một khuôn cứng.
 
-Năm quy tắc dẫn dắt:
+Sáu quy tắc dẫn dắt cốt lõi:
 
-1. **Không code trước mục Tổng quan.** Code, cấu hình, lệnh CLI, plan, log chỉ được xuất hiện từ mục 3 trở đi.
-2. **Định nghĩa trước khi dùng.** Thuật ngữ lần đầu xuất hiện phải được **in đậm** và giải thích ngay trong câu đó hoặc đã có trong bảng thuật ngữ (mục 2 của bài).
-3. **Sơ đồ trước code.** Khi giải thích một cơ chế, đưa sơ đồ hoặc mô tả từng bước trước, sau đó mới tới code minh hoạ.
-4. **Mỗi mục lớn mở đầu bằng một "câu cầu nối"** (1–2 câu) nói mục này trả lời câu hỏi gì và vì sao người đọc cần nó lúc này.
-5. **Mỗi khối code có câu dẫn trước và giải thích sau.** Câu dẫn nói khối code minh hoạ điều gì, cần để ý dòng nào; phần sau giải thích kết quả hoặc điều rút ra.
+1. **Vào thẳng nỗi đau thực tế ngay từ 3 dòng đầu.** Tránh mở bài sách giáo khoa. Với bài về thiết kế/code (Loại B), **khuyến khích đưa 10–15 dòng code "xấu / gây bug"** ngay ở Mục 1 để người đọc nhận ra vấn đề trong 5 giây.
+2. **Giải thích thuật ngữ ngay lúc dùng.** Lần đầu xuất hiện thuật ngữ chuyên ngành, **in đậm** và giải thích ngay trong câu theo ngôn ngữ đi làm. Chỉ tạo bảng thuật ngữ riêng khi bài có hệ thống khái niệm hoàn toàn mới (như OAuth2, Kafka internals, K8s).
+3. **Không lặp nội dung giữa đầu bài và cuối bài.** Đầu bài chỉ chốt *Vấn đề* + *Bản chất & Mental Model*. Bảng so sánh chi tiết và "khi nào không dùng" chỉ viết **một lần duy nhất, đủ sâu** ở mục Trade-off sau khi người đọc đã hiểu cơ chế.
+4. **Không cần mục "Bài viết này đi qua những gì".** Client đã tự sinh Mục lục (TOC) từ `##`/`###`. Thay vào đó, có thể thêm 1 dòng *"Đọc nhanh cho người đã có nền"* ngay dưới Lead (nếu cần).
+5. **Sơ đồ trước hoặc song hành cùng code.** Luồng giao tiếp theo thời gian dùng ` ```flow ` (sơ đồ động); sơ đồ cấu trúc dùng ` ```text `.
+6. **Mỗi khối code đều có ngữ cảnh.** Câu dẫn ngắn trước code (chỉ rõ cần để ý điểm gì) và giải thích sắc gọn sau code (kết quả, bẫy Spring/JVM, lý do chọn phương án này thay vì phương án khác).
 
-## 3. Cấu trúc bắt buộc của một bài
+---
 
-### 3.1 Khung mục (H2)
+## 3. Ba khuôn mẫu cấu trúc theo loại bài (Article Archetypes)
 
-| # | Mục | Bắt buộc | Có code? | Mục đích |
-|---|---|---|---|---|
-| — | **Lead** (đoạn mở đầu, không có heading) | Có | Không | 2–3 câu: chủ đề là gì, vấn đề gì, vì sao Senior phải biết |
-| 1 | **Tổng quan: X là gì và tại sao cần** | Có | **Không** | Bức tranh toàn cảnh (xem 3.2) |
-| 2 | **Khái niệm nền và thuật ngữ** | Có | Không (sơ đồ được phép) | Bảng thuật ngữ + mô hình tư duy |
-| 3 | **Cơ chế hoạt động** | Có | Ít, chỉ để minh hoạ | Bên trong nó chạy thế nào, có sơ đồ |
-| 4 | **Sử dụng trong thực tế** | Có | Có | Code/cấu hình Java, Spring Boot, CLI chạy được |
-| 5 | **Bẫy thường gặp và sự cố** | Có | Có | Lỗi kinh điển, triệu chứng, cách phát hiện, cách sửa |
-| 6 | **Trade-off, so sánh và khi nào không dùng** | Có | Không bắt buộc | Bảng so sánh với phương án thay thế, cây quyết định |
-| 7 | **Vận hành production** | Bắt buộc với `advanced`, `expert` | Có | Metric, công cụ chẩn đoán, cấu hình, checklist |
-| 8 | **Góc phỏng vấn** | Có | Không bắt buộc | Câu hỏi hay gặp, cách trả lời tốt, câu trả lời bị trừ điểm |
-| — | **Key takeaways** | Có (luôn là mục cuối) | Không | 3–6 ý, mỗi ý ≤ 160 ký tự |
+Thay vì ép mọi bài vào một bộ khung duy nhất, chọn đúng **1 trong 3 khuôn mẫu** dưới đây trước khi viết. Tiêu đề H2 luôn đánh số `## N. ...` (yêu cầu của validator), trừ `## Key takeaways` luôn nằm cuối cùng.
 
-Được phép tách một mục thành hai (ví dụ cơ chế phức tạp thành "3. Cơ chế A" và "4. Cơ chế B") nhưng **không được bỏ hoặc đảo thứ tự** các mục 1, 2 và mục cơ chế. Tiêu đề H2 luôn đánh số `## N. ...` (yêu cầu của validator), trừ `## Key takeaways`.
+### 3.1 Loại A — Công nghệ, Hạ tầng & Internals
 
-### 3.2 Mục 1 "Tổng quan" – chi tiết bắt buộc
+**Áp dụng cho:** Kafka, Redis, Database, AWS, DevOps, Elasticsearch, Security hạ tầng, JVM/GC, kiến trúc phân tán, AI platform/RAG.
 
-Đây là mục quan trọng nhất của bài. Người đọc chỉ đọc mục này cũng phải trả lời được: **nó là gì, giải quyết vấn đề gì, dùng khi nào, tại sao chọn nó.** Mục 1 có đủ các mục con sau, theo đúng thứ tự:
+| # | Mục (H2) | Bắt buộc | Mục đích |
+|---|---|---|---|
+| — | **Lead** (2–3 câu) + *(tùy chọn)* dòng **Đọc nhanh** | Có | Vấn đề thật + vì sao Senior cần nắm; gợi ý nhảy mục cho người đã biết nền |
+| 1 | **Tổng quan: bài toán và bản chất của X** | Có | `1.1 Vấn đề thực tế` (bối cảnh, hậu quả, con số minh hoạ) · `1.2 X là gì và đứng ở đâu` (định nghĩa ngắn + sơ đồ vị trí trong hệ thống + 3–5 use case) |
+| 2 | **Kiến trúc và cơ chế hoạt động** *(có thể tách thành 2 mục nếu phức tạp)* | Có | Bên trong X chạy thế nào theo từng bước đánh số, có sơ đồ `flow`/`text`, giá trị mặc định theo phiên bản. *(Bảng thuật ngữ ngắn đặt ở đầu mục này chỉ khi thực sự có nhiều khái niệm mới)* |
+| 3 | **Triển khai thực tế và kiểm thử** | Có | Code/cấu hình Java 21 / Spring Boot 3.x chạy được (Before/After nếu có), giải thích từng tham số quan trọng, kèm cách kiểm chứng (unit/integration test, lệnh CLI, log) |
+| 4 | **Bẫy thường gặp và sự cố** | Có | 3–5 lỗi kinh điển, mỗi lỗi đủ 4 ý: **Triệu chứng → Nguyên nhân → Cách phát hiện → Cách sửa** |
+| 5 | **Trade-off, so sánh và khi nào không dùng** | Có | Viết **một lần duy nhất**: bảng so sánh với 2–3 phương án thay thế + tối thiểu 2 trường hợp không nên dùng + cây quyết định |
+| 6 | **Vận hành production** | Bắt buộc với `advanced`, `expert` | Metric cần alert, công cụ chẩn đoán, cấu hình production, checklist vận hành |
+| 7 | **Checklist áp dụng / Review PR** | Khuyến khích | 3–6 điểm kiểm tra nhanh dùng ngay khi review code hoặc cấu hình trong team |
+| 8 | **Góc phỏng vấn** | Có | 1–2 callout `:::interview` gồm trả lời mẫu + **1–2 câu follow-up** kiểu Senior + lỗi bị trừ điểm |
+| — | **Key takeaways** | Có (mục cuối) | 3–6 gạch đầu dòng, mỗi dòng ≤ 160 ký tự |
 
-#### 1.1 Vấn đề cần giải quyết
+### 3.2 Loại B — Thiết kế, Nguyên lý, Design Pattern & Java/Spring Coding
 
-- Mô tả một **tình huống thực tế cụ thể** trong hệ thống backend (ưu tiên bối cảnh thương mại điện tử, thanh toán, SaaS mà người đọc dễ hình dung).
-- Nói rõ **chuyện gì xảy ra nếu không có giải pháp**: chậm, mất dữ liệu, trùng giao dịch, sập service, tốn tiền.
-- Có thể dùng một con số đơn giản để thấy mức độ nghiêm trọng (ví dụ: 200 thread × 100 ms = tối đa 2.000 request/giây).
+**Áp dụng cho:** SOLID, Clean Code, Clean/Hexagonal Architecture, DDD, toàn bộ 28 bài Design Pattern, Java Core/Concurrency coding, Spring coding (`@Transactional`, DI, JPA patterns...).
 
-#### 1.2 X là gì
+> **Điểm khác biệt cốt lõi:** Không tách cứng lý thuyết vào "Cơ chế hoạt động" rồi mới đẩy hết code xuống dưới. Đi theo **từng cụm vấn đề khép kín** (`Code Before gây đau → Bản chất / Nguyên lý → Code After → Lưu ý Spring/Production & Unit Test`) để người đọc không phải nhảy qua lại trong đầu.
 
-- **Định nghĩa 1–2 câu bằng ngôn ngữ thường**, không dùng thuật ngữ chưa giải thích.
-- **Một phép so sánh đời thường** (analogy) giúp hình dung, kèm nói rõ phép so sánh đúng tới đâu.
-- Vị trí của X trong hệ thống: nằm ở tầng nào, đứng cạnh những thành phần nào (sơ đồ khối nhỏ bằng ` ```text ` được khuyến khích).
+| # | Mục (H2) | Bắt buộc | Mục đích |
+|---|---|---|---|
+| — | **Lead** (2–3 câu) + *(tùy chọn)* dòng **Đọc nhanh** | Có | Chạm thẳng nỗi đau trong codebase thực tế |
+| 1 | **Bài toán thực tế và bản chất của X** | Có | `1.1 Nỗi đau trong codebase` (**được phép kèm 10–15 dòng code xấu minh hoạ**) · `1.2 Bản chất & mô hình tư duy` (mental model ngắn gọn + sơ đồ `text` nếu cần) |
+| 2..k | **Đi sâu từng nguyên lý / khía cạnh cốt lõi** *(mỗi phần lớn một H2 rõ nghĩa)* | Có | Mỗi phần đi trọn vòng: **Nỗi đau (Before) → Nguyên lý & sơ đồ `flow` → Refactor thực tế (After) → Bẫy Spring/Java & Unit Test ngắn** |
+| k+1 | **Bẫy thường gặp và over-engineering** | Có | Các lỗi dev đi làm hay vấp phải (như `*ServiceImpl` thừa, shared `*Utils`, áp dụng máy móc), đủ 4 ý **Triệu chứng → Nguyên nhân → Cách phát hiện → Cách sửa** |
+| k+2 | **Trade-off và khi nào KHÔNG dùng** | Có | Bảng so sánh (Không dùng / Vừa đủ / Quá đà) + cây quyết định nhanh (` ```text `) |
+| k+3 | **Checklist khi Review PR** | Có | 4–6 câu hỏi / dấu hiệu cụ thể để dùng ngay khi review PR trong team |
+| k+4 | **Góc phỏng vấn** | Có | 1–2 callout `:::interview` có ví dụ Java/Spring thật + **1–2 câu follow-up** xoáy sâu + lỗi bị trừ điểm |
+| — | **Key takeaways** | Có (mục cuối) | 3–6 gạch đầu dòng, mỗi dòng ≤ 160 ký tự |
 
-#### 1.3 Dùng để làm gì
+### 3.3 Loại C — Sự cố Production, Post-mortem & Case Study Thiết kế
 
-- 3–5 **use case điển hình**, mỗi cái một dòng, gắn với bài toán cụ thể.
-- Nêu ít nhất một ví dụ hệ thống/sản phẩm thực tế hay dùng (nếu có và chắc chắn đúng).
+**Áp dụng cho:** Các bài `*-production-incidents`, `sre-slo-incident`, `system-design-flash-sale`, `system-design-payment-ledger`, `system-design-news-feed`, `system-design-ride-hailing`, `ai-capstone-*`.
 
-#### 1.4 Vì sao chọn X (và khi nào không)
+| # | Mục (H2) | Bắt buộc | Mục đích |
+|---|---|---|---|
+| — | **Lead** (2–3 câu) | Có | Bối cảnh hệ thống, mức độ nghiêm trọng và bài học lớn nhất |
+| 1 | **Bối cảnh hệ thống và yêu cầu / triệu chứng** | Có | Kiến trúc ban đầu (sơ đồ `text`), tải/ràng buộc cụ thể hoặc triệu chứng sự cố trên production |
+| 2..k | **Phân tích chuyên sâu theo từng kịch bản / bài toán con** | Có | Với Post-mortem: `Timeline (sơ đồ flow) → Điều tra & Root cause → Khắc phục tức thời & triệt để`. Với Case Study: `Ước lượng & nút thắt → Thiết kế từng tầng → Xử lý trường hợp biên` |
+| k+1 | **Trade-off và phương án thay thế** | Có | Vì sao chọn cách này mà không chọn cách kia; điểm giới hạn của thiết kế |
+| k+2 | **Checklist phòng ngừa / Vận hành** | Có | Metric, alert, circuit breaker, diễn tập / runbook cần có trước khi lên production |
+| k+3 | **Góc phỏng vấn** | Có | Câu hỏi thiết kế / xử lý sự cố kèm **follow-up** (ví dụ: "tải tăng 10× thì vỡ ở đâu trước?") |
+| — | **Key takeaways** | Có (mục cuối) | 3–6 gạch đầu dòng, mỗi dòng ≤ 160 ký tự |
 
-- **Bảng so sánh ngắn** X với 2–3 phương án thay thế phổ biến: ưu điểm, nhược điểm, khi nào phù hợp.
-- **Khi nào không nên dùng X**: tối thiểu 2 trường hợp.
+---
 
-#### 1.5 Bài viết này đi qua những gì
+## 4. Một ví dụ xuyên suốt (nhưng không gượng ép)
 
-- Danh sách ngắn các phần tiếp theo và **đọc xong người đọc làm được gì** (ví dụ: "đọc được một plan EXPLAIN ANALYZE và chỉ ra node gây chậm").
+- Ưu tiên chọn **một tình huống nghiệp vụ quen thuộc** (như **ShopNow** — đặt hàng, thanh toán, khuyến mãi, kho hàng — hoặc hệ thống ví điện tử/SaaS) và dùng xuyên suốt trong cùng một bài để người đọc không phải nạp lại ngữ cảnh nhiều lần.
+- **Không ép dùng ShopNow** khi một ví dụ khác tự nhiên hơn nhiều (ví dụ bài về bảng xếp hạng game, hệ thống gọi xe, hay ví tiền đa ngoại tệ).
+- Tên class, method phải mang nghĩa nghiệp vụ thật (`PlaceOrderService`, `DiscountRule`, `reserveStock()`); tránh `Foo`, `Bar`, `doSomething()`.
 
-### 3.3 Mục 2 "Khái niệm nền và thuật ngữ"
+---
 
-- **Bảng thuật ngữ** gồm 5–12 thuật ngữ sẽ xuất hiện trong bài: `Thuật ngữ | Giải thích ngắn | Ví dụ`.
-- Một **mô hình tư duy** (mental model): sơ đồ hoặc mô tả các thành phần chính và quan hệ giữa chúng.
-- Thuật ngữ giữ nguyên tiếng Anh; phần giải thích bằng tiếng Việt.
-
-### 3.4 Từ mục 3 trở đi
-
-- **Cơ chế hoạt động**: mô tả theo **từng bước đánh số** ("1. Client gửi... 2. Broker ghi...") hoặc timeline. Có ít nhất một sơ đồ.
-- **Sử dụng thực tế**: code tối thiểu nhưng chạy được, ưu tiên Java 21 và Spring Boot 3.x. Luôn có phiên bản "sai" và phiên bản "đúng" nếu có lỗi phổ biến.
-- **Bẫy và sự cố**: mỗi bẫy có đủ 4 phần **Triệu chứng → Nguyên nhân → Cách phát hiện → Cách sửa**.
-- **Trade-off**: kết thúc bằng bảng hoặc cây quyết định "dùng / cân nhắc / không dùng".
-- **Góc phỏng vấn**: tối thiểu 1 callout `:::interview`, đưa câu trả lời mẫu có cấu trúc, và chỉ ra câu trả lời nào bị trừ điểm.
-
-## 4. Một ví dụ xuyên suốt
-
-- Chọn **một tình huống nghiệp vụ** ngay ở mục 1.1 (ví dụ: hệ thống đặt hàng, ví điện tử, trang quản trị SaaS đa tenant) và **dùng lại** nó trong các mục cơ chế, code, sự cố.
-- Không đổi bối cảnh ví dụ giữa chừng khi không cần thiết; người đọc không phải tải lại ngữ cảnh mới ở mỗi mục.
-
-## 5. Quy tắc cho code, sơ đồ và bảng
+## 5. Quy tắc cho code, sơ đồ, testing và callout
 
 ### 5.1 Code
 
-- Luôn có ngôn ngữ cho fenced block: `java`, `yaml`, `properties`, `sql`, `bash`, `json`, `lua`, `text`.
-- **Câu dẫn trước code**: "Đoạn code dưới đây cho thấy... Để ý dòng..."
-- **Giải thích sau code**: kết quả là gì, điều gì đã thay đổi so với cách cũ.
-- Comment trong code bằng tiếng Việt, ngắn, chỉ ở dòng quan trọng.
-- Một khối code ≤ 40 dòng. Dài hơn thì tách và giải thích từng phần.
-- Không viết code giả kiểu `doSomething()` nếu có thể đặt tên theo ví dụ xuyên suốt (`placeOrder()`, `reserveStock()`).
+- Luôn ghi rõ ngôn ngữ cho fenced block: `java`, `yaml`, `properties`, `sql`, `bash`, `json`, `lua`, `text`, `flow`.
+- Ưu tiên **Java 21** và **Spring Boot 3.x** (dùng `record`, `sealed interface`, constructor injection, không nhồi nhiều câu lệnh trên 1 dòng).
+- **Câu dẫn trước code** + **giải thích sau code** tập trung vào *lý do chọn* và *bẫy dễ dính* (ví dụ `Propagation.REQUIRES_NEW` khi dùng `@TransactionalEventListener`).
+- Comment trong code bằng tiếng Việt, ngắn, chỉ đặt ở dòng mang ý nghĩa quyết định.
+- Một khối code ≤ 40 dòng. Dài hơn thì tách thành các phần rõ ràng.
+- **Góc nhìn Testing**: Với bài Loại A và Loại B có code, khuyến khích kèm ít nhất **1 đoạn test ngắn (5–15 dòng JUnit/Mockito/Testcontainers)** hoặc chỉ rõ cách viết test kiểm chứng/tái hiện bug.
 
-### 5.2 Sơ đồ
+### 5.2 Sơ đồ (`flow` và `text`)
 
-- Dùng ` ```text ` với ký tự ASCII (validator không cho HTML, chưa hỗ trợ Mermaid).
-- Rộng tối đa khoảng 70 ký tự để không vỡ trên điện thoại.
-- Timeline sự cố vẽ theo cột thời gian hoặc cột tác nhân (Client A | Server | Client B).
+- **Sơ đồ luồng theo thời gian** (request qua các tầng, transaction xen kẽ, retry/failover, sự cố lan truyền): dùng khối ` ```flow ` theo cú pháp ở [`content/SPEC.md`](../content/SPEC.md#L72-L98).
+  - Tối thiểu: bài `basic` ≥ 1 sơ đồ `flow`; `intermediate`/`advanced`/`expert` ≥ 2 sơ đồ `flow` (khi chủ đề có luồng tương tác).
+  - Giới hạn: ≤ 4 actor, ≤ 12 bước mỗi sơ đồ; có giải thích sau ` | ` ở các bước quan trọng; có câu dẫn trước khối.
+- **Sơ đồ cấu trúc** (kiến trúc khối, ranh giới module, cây quyết định, bố cục bộ nhớ): dùng ` ```text ` với ký tự ASCII, **rộng tối đa ~70 ký tự** để không vỡ dòng trên điện thoại.
 
 ### 5.3 Bảng
 
-- Dùng cho so sánh, tham số cấu hình (`Tham số | Mặc định | Ý nghĩa`), thuật ngữ.
-- Tối đa khoảng 5 cột; nội dung ô ngắn.
+- Dùng cho so sánh phương án, tham số cấu hình (`Tham số | Mặc định | Ý nghĩa`), bảng phân loại.
+- Tối đa 4–5 cột, mỗi ô ngắn gọn dễ quét mắt.
 
 ### 5.4 Callout
 
 | Loại | Dùng khi | Số lượng gợi ý |
 |---|---|---|
-| `:::tip` | Mẹo, best practice có tác động lớn | 1–3 |
-| `:::pitfall` | Lỗi nguy hiểm, dễ mắc, hậu quả lớn | 1–3 |
-| `:::interview` | Câu hỏi phỏng vấn và cách trả lời | 1–2 |
+| `:::tip` | Mẹo thực chiến, cách kiểm chứng nhanh, kinh nghiệm review PR | 1–3 |
+| `:::pitfall` | Bẫy nguy hiểm, dễ mắc trên production, hậu quả lớn | 1–3 |
+| `:::interview` | Câu hỏi phỏng vấn + trả lời mẫu + **1–2 câu follow-up Senior** + lỗi bị trừ điểm | 1–2 |
 
-Không lạm dụng callout; nội dung chính phải nằm trong thân bài.
+Không lạm dụng callout; nội dung chính phải nằm trong thân bài. Luôn đóng đủ `:::`.
+
+---
 
 ## 6. Độ chính xác và trung thực
 
-- **Thông tin phụ thuộc phiên bản phải ghi phiên bản**: "từ Java 21", "PostgreSQL 15+", "Kafka 3.0 trở đi", "Spring Boot 3.2+".
-- **Giá trị mặc định phải đúng** và ghi rõ là mặc định của phiên bản nào nếu đã thay đổi theo thời gian.
-- **Số liệu minh hoạ phải được đánh dấu** ("số liệu minh hoạ") và tự nhất quán (phép tính khớp, đơn vị đúng).
-- **Không bịa benchmark, sự cố hay trích dẫn.** Chỉ nhắc tới sự cố công khai (ví dụ bài post-mortem của một công ty) khi chắc chắn tồn tại; mô tả ở mức tóm tắt.
-- Khi có tranh luận trong cộng đồng (ví dụ Redlock), trình bày **lập luận của các bên** trước rồi mới nêu kết luận.
-- Nói rõ **giới hạn của giải pháp**: nó không xử lý được điều gì.
+- **Thông tin phụ thuộc phiên bản phải ghi phiên bản**: "từ Java 21", "PostgreSQL 15+", "Kafka 3.0+", "Spring Boot 3.2+".
+- **Giá trị mặc định phải đúng** và nêu rõ phiên bản nếu đã thay đổi theo thời gian.
+- **Số liệu minh hoạ phải được đánh dấu** ("số liệu minh hoạ") và phép tính bên trong phải tự nhất quán.
+- **Không bịa benchmark, sự cố hay trích dẫn.** Chỉ nhắc tới sự cố công khai khi chắc chắn tồn tại.
+- Khi có tranh luận trong cộng đồng (ví dụ Redlock, Microservices vs Modular Monolith), trình bày **lập luận các bên và điều kiện áp dụng** trước khi kết luận.
+- Luôn nêu rõ **giới hạn của giải pháp**: nó giải quyết được trục nào và *không* giải quyết được gì.
+
+---
 
 ## 7. Giọng văn và ngôn ngữ
 
-- Tiếng Việt có dấu, giữ nguyên thuật ngữ kỹ thuật tiếng Anh (`consumer group`, `connection pool`, `index`).
-- Câu ngắn, mỗi đoạn 2–5 câu, một ý chính mỗi đoạn.
-- Viết cho người **chưa biết** nhưng **thông minh**: giải thích đủ, không giảng giải dài dòng, không lặp ý.
-- Tránh câu sáo rỗng ("Trong thế giới công nghệ ngày nay...", "Như chúng ta đã biết..."). Câu đầu tiên của bài phải nói tới vấn đề thật.
-- Dùng "bạn" khi nói với người đọc; tránh "chúng ta" quá nhiều.
-- Số viết theo kiểu Việt Nam: `2.000 request`, `0,5 giây`; giữ dạng gốc trong code và cấu hình (`0.01`, `30000`).
+- **Giọng văn kỹ sư đi làm, không học thuật:** nói thẳng bằng ngôn ngữ công việc hàng ngày (PR, Jira ticket, merge conflict, regression, blast radius, mock dependency, rollout production).
+- **Tránh mẫu câu máy móc lặp đi lặp lại:** không kết thúc mọi mục con bằng cùng một nhãn cứng (như lặp lại "Hệ quả thực tế:" ở mọi đoạn); không dùng câu mở đầu sáo rỗng ("Trong thế giới công nghệ ngày nay...", "Như chúng ta đã biết...").
+- Tiếng Việt có dấu, giữ nguyên thuật ngữ kỹ thuật tiếng Anh (`consumer group`, `connection pool`, `blast radius`, `idempotency`).
+- Câu ngắn, đoạn văn 2–4 câu, một ý chính mỗi đoạn. Dùng "bạn" khi nói với người đọc; tránh "chúng ta" quá nhiều.
+- Số viết theo kiểu Việt Nam trong văn xuôi (`2.000 request`, `0,5 giây`); giữ dạng gốc trong code và cấu hình (`0.01`, `30000`).
 
-## 8. Độ dài và độ sâu theo cấp độ
+---
 
-| level | Độ dài thân bài | Mục 1 Tổng quan | Cơ chế nội bộ | Mục Vận hành production |
-|---|---|---|---|---|
-| `basic` | 1.500–2.500 từ | Rất kỹ, nhiều ví dụ đời thường | Mức khái niệm | Không bắt buộc |
-| `intermediate` | 2.500–3.500 từ | Kỹ | Đi vào cơ chế chính | Khuyến khích |
-| `advanced` | 3.500–5.000 từ | Đủ 5 mục con, súc tích | Chi tiết, có số liệu và cấu hình | Bắt buộc |
-| `expert` | 4.000–6.000 từ | Đủ 5 mục con, súc tích | Sâu tới mức triển khai, so sánh phiên bản | Bắt buộc, có case study sự cố |
+## 8. Độ dài theo hàm lượng kỹ thuật (không ép nhồi chữ)
 
-Ở **mọi cấp độ**, mục 1 Tổng quan đều bắt buộc. Bài cấp cao chỉ được viết mục này **ngắn gọn hơn**, không được bỏ.
+Ưu tiên **mật độ thông tin thực chiến** thay vì kéo dài câu chữ cho đủ chỉ tiêu. Độ dài tham khảo (đã gồm code, bảng, sơ đồ):
 
-`readTimeMin` = số từ thân bài / 200, làm tròn lên.
+| level | Độ dài tham khảo | Trọng tâm |
+|---|---|---|
+| `basic` | 1.800–3.200 từ | Nắm chắc bản chất, phân biệt hiểu lầm phổ biến, ví dụ code Before/After sạch |
+| `intermediate` | 2.500–4.200 từ | Đi vào cơ chế chính, tình huống thực tế trong Spring/Java, testability, bẫy thường gặp |
+| `advanced` | 3.200–5.200 từ | Chi tiết nội bộ, cấu hình & tham số thật, trade-off sâu, mục vận hành production bắt buộc |
+| `expert` | 3.800–6.000 từ | Phân tích sự cố/case study ở quy mô lớn, xử lý trường hợp biên, so sánh kiến trúc |
 
-## 9. Ví dụ: mở bài sai và mở bài đúng
+`readTimeMin` = tổng số từ thân bài (`len(body.split())`) chia 200, làm tròn lên.
 
-### Sai: nhảy thẳng vào chi tiết
+---
 
-```markdown
-## 1. Bài toán: Little's Law và giới hạn thread-per-request
+## 9. Khung bài mẫu nhanh (copy theo loại bài)
 
-Tomcat mặc định `server.tomcat.threads.max=200`. Nếu mỗi request mất 100 ms...
-
-## 2. Mô hình M:N: virtual thread, carrier và scheduler
-
-Virtual thread là một instance của `java.lang.Thread`... bọc một continuation...
-```
-
-Vấn đề: người đọc chưa biết virtual thread là gì, thread-per-request là gì, "carrier" và "continuation" là gì, và tại sao lại phải quan tâm.
-
-### Đúng: tổng quan trước
-
-```markdown
-## 1. Tổng quan: virtual thread là gì và tại sao cần
-
-### 1.1 Vấn đề cần giải quyết
-Một API đặt hàng mất 100 ms cho mỗi request, nhưng 90 ms trong đó chỉ là chờ
-database và dịch vụ thanh toán trả lời. Trong lúc chờ, thread xử lý request
-không làm gì nhưng vẫn bị giữ chặt... Khi lượng truy cập tăng đột biến,
-server hết thread và request mới phải xếp hàng, dù CPU vẫn rảnh.
-
-### 1.2 Virtual thread là gì
-**Virtual thread** là thread "nhẹ" do JVM quản lý thay vì hệ điều hành. Khi nó
-phải chờ I/O, JVM cất nó sang một bên và dùng thread hệ điều hành bên dưới để
-chạy việc khác. Hình dung như nhân viên nhà hàng: thay vì đứng chờ bếp nấu xong
-mới phục vụ bàn tiếp theo, nhân viên ghi order rồi đi phục vụ bàn khác...
-
-### 1.3 Dùng để làm gì
-- Service REST gọi nhiều database/API, phần lớn thời gian là chờ.
-- ...
-
-### 1.4 Vì sao chọn virtual thread (và khi nào không)
-| Cách | Ưu | Nhược | Hợp khi |
-|---|---|---|---|
-| Thread pool truyền thống | ... | ... | ... |
-| Reactive (WebFlux) | ... | ... | ... |
-| Virtual thread | ... | ... | ... |
-
-### 1.5 Bài viết này đi qua những gì
-...
-```
-
-## 10. Khung bài mẫu (copy để bắt đầu)
+### 9.1 Khung Loại A (Công nghệ / Hạ tầng)
 
 ````markdown
 ---
 id: art-<slug>
 slug: <slug>
 title: "<≤ 80 ký tự>"
-summary: "<≤ 220 ký tự: bài giúp người đọc hiểu/làm được gì>"
+summary: "<≤ 220 ký tự: bài giúp người đọc giải quyết/làm được gì>"
 topic: <topic>
 subtopic: "<subtopic>"
 level: <basic|intermediate|advanced|expert>
-readTimeMin: <số từ / 200>
+readTimeMin: <số từ / 200 làm tròn lên>
 tags: [..]
 updatedAt: YYYY-MM-DD
 relatedQuestions: [q-<topic>-NN]
 relatedArticles: []
 ---
 
-<Lead 2–3 câu: chủ đề là gì, vấn đề gì, vì sao Senior phải biết.>
+<Lead 2–3 câu: vấn đề thật trên hệ thống và vì sao Senior phải hiểu.>
+*(Đã quen cơ bản? Bạn có thể nhảy thẳng tới Mục 3–4 để xem cấu hình Spring Boot và các bẫy production.)*
 
-## 1. Tổng quan: <X> là gì và tại sao cần
+## 1. Tổng quan: bài toán và bản chất của <X>
 
-### 1.1 Vấn đề cần giải quyết
-### 1.2 <X> là gì
-### 1.3 Dùng để làm gì
-### 1.4 Vì sao chọn <X> (và khi nào không)
-### 1.5 Bài viết này đi qua những gì
+### 1.1 Vấn đề thực tế
+### 1.2 <X> là gì và đứng ở đâu trong hệ thống
 
-## 2. Khái niệm nền và thuật ngữ
+## 2. Kiến trúc và cơ chế hoạt động
 
-| Thuật ngữ | Giải thích | Ví dụ |
-|---|---|---|
+<Câu dẫn. Sơ đồ flow/text. Các bước đánh số và giá trị mặc định.>
 
-## 3. Cơ chế hoạt động
+## 3. Triển khai thực tế và kiểm thử
 
-<Câu cầu nối. Sơ đồ. Các bước đánh số.>
+<Code/cấu hình Java 21 / Spring Boot 3.x + đoạn test hoặc lệnh kiểm chứng.>
 
-## 4. Sử dụng trong thực tế
+## 4. Bẫy thường gặp và sự cố
 
-<Câu dẫn → code → giải thích. Phiên bản sai/đúng nếu có.>
+### 4.1 <Tên bẫy>
+- **Triệu chứng:** ...
+- **Nguyên nhân:** ...
+- **Cách phát hiện:** ...
+- **Cách sửa:** ...
 
-## 5. Bẫy thường gặp và sự cố
+## 5. Trade-off, so sánh và khi nào không dùng
 
-### 5.1 <Tên bẫy>
-Triệu chứng / Nguyên nhân / Cách phát hiện / Cách sửa
+<Bảng so sánh + tối thiểu 2 trường hợp không dùng + cây quyết định text.>
 
-## 6. Trade-off, so sánh và khi nào không dùng
+## 6. Vận hành production
 
-## 7. Vận hành production
+<Metric, alert, công cụ chẩn đoán, cấu hình production. (Bắt buộc với advanced/expert)>
+
+## 7. Checklist áp dụng và review
+
+- ...
 
 ## 8. Góc phỏng vấn
 
-:::interview "<Câu hỏi>"
-<Câu trả lời mẫu có cấu trúc; câu trả lời bị trừ điểm.>
+:::interview "<Câu hỏi chính>"
+<Trả lời mẫu có cấu trúc.>
+
+**Follow-up hay gặp:**
+- *"..."* → <Hướng trả lời ngắn, thực chiến.>
+
+**Bị trừ điểm:** <Các lỗi thường gặp.>
 :::
 
 ## Key takeaways
@@ -272,49 +238,102 @@ Triệu chứng / Nguyên nhân / Cách phát hiện / Cách sửa
 - <3–6 ý, mỗi ý ≤ 160 ký tự>
 ````
 
-## 11. Checklist trước khi hoàn thành bài
+### 9.2 Khung Loại B (Thiết kế / Nguyên lý / Pattern / Java-Spring Coding)
 
-**Dẫn dắt và dễ hiểu**
+````markdown
+---
+id: art-<slug>
+slug: <slug>
+title: "<≤ 80 ký tự>"
+summary: "<≤ 220 ký tự>"
+topic: <topic>
+subtopic: "<subtopic>"
+level: <basic|intermediate|advanced|expert>
+readTimeMin: <số từ / 200 làm tròn lên>
+tags: [..]
+updatedAt: YYYY-MM-DD
+relatedQuestions: [q-<topic>-NN]
+relatedArticles: []
+---
 
-- [ ] Người chưa từng nghe về X, chỉ đọc lead + mục 1, trả lời được: X là gì, giải quyết vấn đề gì, dùng khi nào, vì sao chọn nó thay vì cách khác.
-- [ ] Không có code/cấu hình/lệnh nào trước mục 3.
-- [ ] Mọi thuật ngữ được định nghĩa trước hoặc ngay khi xuất hiện lần đầu.
-- [ ] Mỗi mục H2 có câu cầu nối ở đầu.
-- [ ] Mỗi khối code có câu dẫn trước và giải thích sau.
-- [ ] Có một ví dụ nghiệp vụ xuyên suốt.
+<Lead 2–3 câu: nỗi đau thật trong codebase Java/Spring và điều bài viết giúp bạn giải quyết.>
 
-**Chiều sâu**
+## 1. Bài toán thực tế và bản chất của <X>
 
-- [ ] Có ít nhất một sơ đồ cơ chế hoạt động.
-- [ ] Có bảng so sánh với phương án thay thế và trường hợp không nên dùng.
-- [ ] Mỗi bẫy có đủ triệu chứng, nguyên nhân, cách phát hiện, cách sửa.
-- [ ] Bài `advanced`/`expert` có mục vận hành production với metric và công cụ cụ thể.
-- [ ] Có ít nhất một callout `:::interview` với câu trả lời mẫu.
+### 1.1 Nỗi đau trong codebase (kèm 10–15 dòng code xấu)
+### 1.2 Bản chất và mô hình tư duy
 
-**Chính xác**
+## 2. <Khía cạnh / Nguyên lý 1>: từ code xấu tới thiết kế gọn
 
-- [ ] Thông tin theo phiên bản đều ghi phiên bản; giá trị mặc định đã kiểm tra.
-- [ ] Số liệu minh hoạ được đánh dấu và tự nhất quán.
-- [ ] Không có benchmark, sự cố hay trích dẫn bịa đặt.
+<Before (code xấu) → Bản chất + sơ đồ flow → After (code sạch) → Lưu ý Spring/Production & Unit Test.>
 
-**Định dạng (theo SPEC và validator)**
+## 3. <Khía cạnh / Nguyên lý 2>: ...
 
-- [ ] Front matter đủ trường; `slug` trùng tên file; `id` = `art-<slug>`; summary ≤ 220 ký tự.
-- [ ] Không dùng H1, không dùng HTML thô; H2 đánh số `## N. ...`.
-- [ ] Callout chỉ dùng `tip`, `pitfall`, `interview` và đóng đủ `:::`.
-- [ ] Mục cuối là `## Key takeaways` với 3–6 ý, mỗi ý ≤ 160 ký tự.
-- [ ] Câu hỏi trong `relatedQuestions` tồn tại và trỏ ngược `article` về bài này.
-- [ ] `python3 content/tools/validate_content.py` không báo lỗi.
+## 4. Bẫy thường gặp và over-engineering
 
-## 12. Cách dùng tài liệu này khi yêu cầu AI viết bài
+### 4.1 <Tên bẫy>
+Triệu chứng / Nguyên nhân / Cách phát hiện / Cách sửa
 
-Gửi kèm tài liệu này và một yêu cầu ngắn, ví dụ:
+## 5. Trade-off và khi nào không dùng
+
+<Bảng so sánh Không áp dụng / Vừa đủ / Quá đà + cây quyết định text.>
+
+## 6. Checklist khi Review PR
+
+- <4–6 dấu hiệu/câu hỏi dùng ngay khi review PR trong team>
+
+## 7. Góc phỏng vấn
+
+:::interview "<Câu hỏi chính>"
+<Trả lời mẫu kèm ví dụ Java/Spring thật.>
+
+**Follow-up hay gặp:**
+- *"..."* → <Hướng trả lời thực chiến.>
+
+**Bị trừ điểm:** ...
+:::
+
+## Key takeaways
+
+- <3–6 ý, mỗi ý ≤ 160 ký tự>
+````
+
+---
+
+## 10. Checklist trước khi hoàn thành bài
+
+**Dẫn dắt và giọng văn**
+
+- [ ] Chọn đúng khuôn mẫu (Loại A / Loại B / Loại C), không ép gượng tiêu đề.
+- [ ] Giọng văn tự nhiên như Senior chia sẻ kinh nghiệm đi làm; không học thuật, không lặp khuôn mẫu câu cứng nhắc.
+- [ ] Không lặp bảng so sánh giữa đầu bài và mục Trade-off; không còn mục thừa "Bài viết này đi qua những gì".
+- [ ] Mọi thuật ngữ chuyên ngành được giải thích ngắn gọn ngay lần đầu xuất hiện.
+- [ ] Mỗi khối code ≤ 40 dòng, có câu dẫn trước và giải thích điểm quyết định sau.
+
+**Chiều sâu thực chiến**
+
+- [ ] Có ít nhất 1 sơ đồ `flow` (với bài có luồng tương tác) và/hoặc sơ đồ `text` rộng ≤ 70 ký tự.
+- [ ] Có phiên bản Before → After cho các phần refactor/lỗi phổ biến, kèm góc nhìn Testing hoặc cách kiểm chứng.
+- [ ] Mỗi bẫy có đủ 4 phần: Triệu chứng → Nguyên nhân → Cách phát hiện → Cách sửa.
+- [ ] Có mục Checklist áp dụng / Review PR (hoặc Checklist vận hành với Loại C).
+- [ ] Có ít nhất 1 callout `:::interview` kèm câu hỏi follow-up kiểu Senior và lỗi bị trừ điểm.
+
+**Chính xác & Định dạng (SPEC + validator)**
+
+- [ ] Thông tin theo phiên bản có ghi phiên bản; số liệu minh hoạ được đánh dấu rõ; không bịa benchmark/sự cố.
+- [ ] Không làm mất kiến thức đang được kiểm tra bởi `relatedQuestions` và `quizzes` liên quan.
+- [ ] Front matter đủ trường; `slug` trùng tên file; `id` = `art-<slug>`; `summary` ≤ 220 ký tự; `readTimeMin` đã tính lại.
+- [ ] Không dùng H1, không dùng HTML thô; H2 đánh số `## N. ...` trừ `## Key takeaways` (3–6 ý, mỗi ý ≤ 160 ký tự).
+- [ ] `python content/tools/validate_content.py` trả về 0 lỗi.
+
+---
+
+## 11. Cách dùng tài liệu này khi yêu cầu AI viết hoặc sửa bài
 
 ```text
-Viết bài chuyên sâu theo docs/ARTICLE_WRITING_RULES.md và content/SPEC.md.
-Chủ đề: Kafka consumer group và rebalancing
-topic: kafka | level: advanced | relatedQuestions: [q-kafka-03]
-Ví dụ xuyên suốt: hệ thống xử lý đơn hàng thương mại điện tử.
+Viết lại (hoặc viết mới) bài theo docs/ARTICLE_WRITING_RULES.md (v2) và content/SPEC.md.
+Chủ đề: <Tên bài / slug>
+Loại bài: <Loại A: Công nghệ | Loại B: Thiết kế & Coding | Loại C: Sự cố & Case Study>
+topic: <topic> | level: <level> | relatedQuestions: [...]
+Yêu cầu thêm: giọng thực chiến cho Java backend 5–6 năm kinh nghiệm, giữ đủ kiến thức khớp questions/quizzes hiện có, chạy validate_content.py sau khi sửa.
 ```
-
-Sau khi nhận bài, đối chiếu với checklist ở mục 11 trước khi đưa vào `content/articles/`.

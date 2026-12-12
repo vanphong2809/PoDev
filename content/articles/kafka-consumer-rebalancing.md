@@ -2,203 +2,170 @@
 id: art-kafka-consumer-rebalancing
 slug: kafka-consumer-rebalancing
 title: "Consumer group và rebalance: max.poll.interval, cooperative, static membership"
-summary: "Consumer group bên trong: heartbeat, session.timeout.ms và max.poll.interval.ms, eager và cooperative rebalance, static membership, giao thức KIP-848 của Kafka 4.0 và cách tránh rebalance liên tục."
+summary: "Cách consumer group vận hành bên trong: hai nhịp tim heartbeat và poll, eager vs cooperative rebalance, static membership trên K8s, KIP-848 (Kafka 4.0), Testcontainers tái hiện bug và checklist review cấu hình."
 topic: kafka
 subtopic: "Core"
 level: intermediate
-readTimeMin: 25
+readTimeMin: 26
 tags: [kafka, consumer-group, rebalance, cooperative-sticky, static-membership, kip-848, max-poll-interval]
-updatedAt: 2026-11-13
+updatedAt: 2026-12-12
 relatedQuestions: [q-kafka-03, q-kafka-19, q-kafka-20]
 relatedArticles: [kafka-fundamentals, kafka-offset-commit, kafka-partitioning-ordering, kafka-error-handling, kafka-operations-tuning, kafka-production-incidents, kafka-consumer-poll-loop]
 ---
 
-Rebalance là lúc consumer group dừng lại để chia lại partition. Một lần rebalance vài giây không ai để ý. Nhưng nếu nó lặp lại mỗi vài phút, consumer gần như không xử lý được gì, lag tăng không ngừng, và mỗi lần chia lại còn kéo theo một đợt xử lý trùng. "Rebalance liên tục" là một trong những sự cố Kafka hay gặp nhất ở production, và gần như luôn bắt nguồn từ việc hiểu sai hai tham số thời gian. Bài này giải thích group hoạt động thế nào bên trong, các kiểu rebalance, và cách làm cho việc deploy, scale, xử lý chậm không còn làm group đứng hình.
+Một lần rebalance kéo dài vài giây trên Kafka gần như không ai để ý. Nhưng khi rebalance lặp lại mỗi vài phút trên production, consumer group sẽ rơi vào trạng thái đứng hình: lag tăng dựng đứng, cùng một lô message bị xử lý đi xử lý lại, và database phía sau càng quá tải thêm. Phần lớn sự cố "rebalance loop" xuất phát từ việc hiểu nhầm hai ngưỡng timeout của consumer. Bài này mổ xẻ cơ chế bên trong của consumer group và cách cấu hình Spring Kafka để deploy, scale hay gặp tải đột biến không còn làm cả group đứng khựng.
 
-## 1. Tổng quan: rebalance là gì và tại sao cần quan tâm
+*(Đã nắm cơ bản consumer group? Bạn có thể lướt nhanh Mục 1 và nhảy thẳng sang Mục 2.2 trở đi để xem cơ chế hai nhịp tim, cấu hình Spring Boot + K8s, Testcontainers và Checklist review PR.)*
 
-Mục này trả lời: rebalance xảy ra khi nào, tốn gì, và có những công cụ nào để giảm nó.
+## 1. Tổng quan: bài toán và bản chất của rebalance
 
-### 1.1 Vấn đề cần giải quyết
+### 1.1 Vấn đề thực tế trên production
 
-`inventory-service` của **ShopNow** chạy 6 pod đọc `order-events` (12 partition). Trong một đợt flash sale:
+`inventory-service` của **ShopNow** chạy 6 pod Spring Boot đọc topic `order-events` (12 partition). Trong một đợt flash sale, ba chuyện khó chịu xảy ra liên tiếp:
 
-- Mỗi lô 500 record cần trừ kho trong PostgreSQL; database chậm lại, một lô mất hơn 5 phút. Consumer bị loại khỏi group, rebalance, lô bị xử lý lại, lại chậm, lại bị loại. Lag tăng từ vài trăm lên 2 triệu trong 40 phút.
-- Mỗi lần deploy cuốn chiếu 6 pod, cả group dừng xử lý khoảng 12 lần, mỗi lần 10–30 giây.
-- Autoscaler thêm pod khi CPU cao, mỗi pod mới lại gây một lần dừng toàn group.
+- **Rebalance loop đốt lag:** Mỗi lần `poll()` kéo về mặc định 500 record để trừ kho trong PostgreSQL. Khi database chậm lại, xử lý hết một lô mất hơn 5 phút → consumer bị đá khỏi group → partition giao sang pod khác → 500 record đó chạy lại từ đầu, càng dội tải vào database. Chỉ trong 40 phút, lag nhảy từ vài trăm lên **2 triệu message** (số liệu minh hoạ).
+- **Deploy làm đứt quãng thông lượng:** Mỗi lần deploy cuốn chiếu 6 pod, cả group dừng xử lý khoảng 12 lần (mỗi pod tắt và bật lại), mỗi lần đứng hình 10–30 giây.
+- **Scale lên lại gây chậm trước khi nhanh:** Khi HPA thêm pod mới vì CPU cao, pod mới tham gia group lại kích hoạt thêm một đợt dừng toàn group.
 
-### 1.2 Rebalance là gì
+### 1.2 Rebalance là gì và 5 nguyên nhân kích hoạt
 
-Một consumer group cần trả lời liên tục câu hỏi: partition nào đang do thành viên nào đọc? **Rebalance** là quá trình group tính lại câu trả lời khi tập thành viên hoặc tập partition thay đổi. Trong rebalance, những partition bị chuyển chủ phải được thành viên cũ **nhả ra** (commit offset, dừng xử lý) trước khi thành viên mới **nhận** và đọc tiếp từ committed offset.
+Trong một consumer group, mỗi partition tại một thời điểm chỉ do đúng một consumer đọc. **Rebalance** là quá trình group chia lại danh sách partition mỗi khi tập thành viên hoặc tập partition thay đổi: thành viên cũ phải **nhả** partition bị chuyển chủ (commit offset, dừng đọc) trước khi thành viên mới **nhận** và đọc tiếp từ committed offset.
 
-Hình dung một nhóm nhân viên chia nhau 12 quầy thu ngân. Khi có người mới vào ca hoặc có người về, quản lý chia lại quầy. Cách cũ (eager): yêu cầu mọi người rời quầy, chia lại từ đầu, rồi mọi người về quầy mới; trong lúc đó không quầy nào mở. Cách mới (cooperative): chỉ những quầy cần đổi người mới đóng tạm, các quầy khác vẫn phục vụ.
+Nên đọc trước [Offset và commit](kafka-offset-commit) nếu bạn chưa quen cơ chế commit offset. Có đúng 5 tình huống làm Kafka kích hoạt rebalance:
 
-### 1.3 Rebalance xảy ra khi nào
+1. **Thành viên mới vào group** (khởi động pod, autoscaler scale lên, pod restart).
+2. **Thành viên rời chủ động** (ứng dụng tắt sạch và gửi `LeaveGroup`).
+3. **Thành viên mất dấu (coi như chết)**: không gửi **heartbeat** (tín hiệu báo sống từ thread nền) trong khoảng `session.timeout.ms`.
+4. **Thành viên xử lý quá chậm**: không quay lại gọi `poll()` trong khoảng `max.poll.interval.ms` nên tự rời group.
+5. **Thay đổi metadata topic**: tăng số partition của topic đang đọc, hoặc subscription theo regex khớp thêm topic mới vừa tạo.
 
-1. Thành viên mới tham gia (pod mới, scale lên, pod khởi động lại).
-2. Thành viên rời chủ động (tắt ứng dụng sạch sẽ).
-3. Thành viên bị coi là chết: không gửi heartbeat trong `session.timeout.ms`.
-4. Thành viên không gọi `poll()` trong `max.poll.interval.ms`: tự rời group.
-5. Số partition của topic đang đọc thay đổi, hoặc subscription theo regex khớp thêm topic mới.
+## 2. Kiến trúc và cơ chế hoạt động
 
-### 1.4 Khi nào cần đầu tư vào việc giảm rebalance
+Để xử lý triệt để rebalance, bạn cần nhớ một **mô hình tư duy cốt lõi**: mỗi Kafka consumer có **hai nhịp tim độc lập**.
 
-Group nhỏ, xử lý nhanh, deploy ít: cấu hình mặc định đủ dùng. Cần đầu tư khi: group có nhiều thành viên (chục trở lên), mỗi record xử lý lâu hoặc không đều, deploy thường xuyên trên Kubernetes, consumer giữ trạng thái cục bộ (cache, bộ đếm) phải dựng lại khi đổi partition, hoặc yêu cầu độ trễ đầu cuối thấp.
+- **Nhịp tim 1 — Heartbeat thread nền (`session.timeout.ms`, mặc định 45 giây từ Kafka 3.0):** chứng minh *tiến trình JVM* còn sống và còn kết nối mạng.
+- **Nhịp tim 2 — Vòng lặp `poll()` (`max.poll.interval.ms`, mặc định 5 phút):** chứng minh *vòng xử lý nghiệp vụ* vẫn đang tiến tới chứ không bị kẹt.
 
-### 1.5 Bài viết này đi qua những gì
+Một tiến trình sống khoẻ, gửi heartbeat đều đặn mỗi 3 giây nhưng bị treo 6 phút khi gọi database vẫn bị loại khỏi group vì vi phạm nhịp tim thứ hai.
 
-**Nên đọc trước:** [Offset và commit](kafka-offset-commit).
-
-- **Mục 2**: thuật ngữ.
-- **Mục 3**: group coordinator và giao thức cổ điển; heartbeat, `session.timeout.ms`, `max.poll.interval.ms`; chiến lược gán; eager và cooperative; static membership; giao thức mới KIP-848.
-- **Mục 4**: tính tham số poll, chuyển sang cooperative, static membership trên Kubernetes, bật KIP-848, rebalance listener, quan sát rebalance, tắt pod sạch.
-- **Mục 5–6**: sự cố; so sánh.
-- **Mục 7**: phỏng vấn.
-
-## 2. Khái niệm nền và thuật ngữ
-
-| Thuật ngữ | Giải thích | Mặc định |
+| Tham số / Khái niệm | Vai trò | Mặc định (Kafka 3.x) |
 |---|---|---|
-| **Group coordinator** | Broker quản lý thành viên và offset của một group | Leader của partition `__consumer_offsets` tương ứng |
-| **Generation** | Số thế hệ của group, tăng sau mỗi rebalance | — |
-| **Heartbeat** | Tín hiệu "còn sống" gửi từ thread nền | `heartbeat.interval.ms` = 3.000 |
-| **`session.timeout.ms`** | Không có heartbeat quá mức này thì bị coi là chết | 45.000 (từ 3.0) |
-| **`max.poll.interval.ms`** | Khoảng tối đa giữa hai lần `poll()` | 300.000 |
-| **`max.poll.records`** | Số record tối đa một lần `poll()` trả về | 500 |
-| **Assignor** | Thuật toán chia partition | `[RangeAssignor, CooperativeStickyAssignor]` |
-| **Eager rebalance** | Mọi thành viên nhả hết partition rồi nhận lại | Range, RoundRobin, Sticky |
-| **Cooperative rebalance** | Chỉ nhả partition cần chuyển | CooperativeSticky |
-| **Static membership** | Thành viên có id cố định, khởi động lại không gây rebalance | `group.instance.id` |
-| **KIP-848** | Giao thức consumer group mới, broker tính phân công | `group.protocol=consumer` (Kafka 4.0) |
+| **Group coordinator** | Broker quản lý thành viên & offset của group | Leader của partition `__consumer_offsets` tương ứng |
+| **Generation** | Số phiên bản của phân công partition, tăng sau mỗi rebalance | — |
+| `heartbeat.interval.ms` | Chu kỳ thread nền gửi heartbeat tới coordinator | `3000` (3 giây) |
+| `session.timeout.ms` | Quá mức này không thấy heartbeat → coi như chết | `45000` (45 giây) |
+| `max.poll.interval.ms` | Khoảng thời gian tối đa giữa hai lần gọi `poll()` | `300000` (5 phút) |
+| `max.poll.records` | Số record tối đa trả về trong một lần `poll()` | `500` |
+| `partition.assignment.strategy` | Danh sách **assignor** (thuật toán chia partition) hỗ trợ | `[RangeAssignor, CooperativeStickyAssignor]` |
 
-**Mô hình tư duy:** consumer có **hai nhịp tim**. Nhịp thứ nhất là heartbeat từ thread nền, chứng minh **tiến trình** còn sống (`session.timeout.ms`). Nhịp thứ hai là việc gọi `poll()`, chứng minh **vòng xử lý** còn tiến (`max.poll.interval.ms`). Tiến trình sống nhưng xử lý kẹt (đang chờ database 6 phút) vẫn bị loại vì nhịp thứ hai. Phần lớn sự cố rebalance là nhịp thứ hai bị vi phạm, không phải nhịp thứ nhất.
+### 2.1 Giao thức cổ điển: `JoinGroup` và `SyncGroup`
 
-## 3. Cơ chế hoạt động
+Ở giao thức cổ điển (mặc định trên Kafka 3.x và vẫn tồn tại ở 4.x), mỗi lần rebalance chạy qua 6 bước:
 
-Mục này đi theo vòng đời của một group: tham gia, giữ nhịp, bị loại, chia lại; rồi so sánh các cách chia lại.
+1. **Tìm coordinator:** consumer gửi `FindCoordinator` kèm `group.id` để biết broker nào quản lý group.
+2. **`JoinGroup` (điểm nghẽn rào chắn):** mọi thành viên gửi yêu cầu tham gia kèm danh sách topic và các assignor mình hỗ trợ. Coordinator phải chờ *tất cả* thành viên đang sống quay lại gọi `poll()` để gửi `JoinGroup` (tối đa tới `max.poll.interval.ms` của thành viên chậm nhất).
+3. **Chọn leader và assignor chung:** coordinator tăng **generation**, chọn một consumer làm **group leader** và chọn assignor đầu tiên mà mọi thành viên cùng hỗ trợ.
+4. **Tính phân công ở phía client:** group leader (chính là một consumer, không phải broker) chạy thuật toán assignor để chia partition cho cả group.
+5. **`SyncGroup`:** leader gửi bảng phân công lên coordinator; các thành viên khác gửi `SyncGroup` rỗng để nhận danh sách partition mới của mình.
+6. **Tiếp tục đọc:** mỗi thành viên lấy committed offset cho partition vừa nhận và đọc tiếp.
 
-### 3.1 Giao thức cổ điển: JoinGroup và SyncGroup
+Điểm yếu lớn nhất của giao thức cổ điển nằm ở bước 2: chỉ cần **một** consumer đang bận xử lý một lô mất 4 phút, cả group phải đứng chờ tới 4 phút mới hoàn tất rebalance.
 
-Với giao thức cổ điển (mặc định tới Kafka 3.x, vẫn có ở 4.x), một lần rebalance gồm:
+### 2.2 Hai nhịp tim: vì sao xử lý chậm gây rebalance loop
 
-1. **Tìm coordinator**: consumer gửi `FindCoordinator` với `group.id`, nhận địa chỉ broker coordinator.
-2. **JoinGroup**: mọi thành viên gửi `JoinGroup` kèm danh sách topic đăng ký và các assignor hỗ trợ. Coordinator chờ tất cả thành viên hiện có tham gia lại (tối đa tới `max.poll.interval.ms` của họ, vì thành viên chỉ biết có rebalance khi gọi `poll`).
-3. **Chọn leader và assignor**: coordinator chọn một thành viên làm leader của group và một assignor mà mọi thành viên đều hỗ trợ (theo thứ tự ưu tiên trong `partition.assignment.strategy`). Generation tăng lên.
-4. **Tính phân công**: leader (một consumer, không phải broker) chạy assignor, tính partition cho từng thành viên.
-5. **SyncGroup**: leader gửi kết quả; các thành viên khác gửi `SyncGroup` rỗng và nhận phần của mình.
-6. **Bắt đầu đọc**: mỗi thành viên lấy committed offset cho partition mới và tiếp tục.
+Từ Kafka 0.10.1, heartbeat chạy trên thread nền riêng của consumer:
 
-Bước 2 là "rào chắn": cả group phải chờ thành viên chậm nhất gọi `poll()`. Một thành viên đang xử lý lô 4 phút làm cả group chờ 4 phút.
+1. Thread nền gửi `Heartbeat` mỗi `heartbeat.interval.ms` (3 giây). Nếu coordinator trả về cờ "đang rebalance", consumer sẽ tham gia lại ở lần `poll()` tiếp theo.
+2. Nếu coordinator không nhận được heartbeat trong `session.timeout.ms` (45 giây — do pod bị `SIGKILL`, đứt mạng hoặc GC pause quá dài), coordinator loại thành viên đó và kích hoạt rebalance.
+3. Song song, thread nền kiểm tra thời điểm gọi `poll()` gần nhất. Nếu khoảng cách vượt `max.poll.interval.ms` (5 phút), chính thread nền sẽ **chủ động gửi `LeaveGroup`** để nhả partition cho pod khác xử lý.
+4. Khi luồng chính xử lý xong lô chậm và gọi commit offset, broker từ chối bằng `CommitFailedException` vì generation đã thay đổi. Lần `poll()` kế tiếp, consumer lại xin vào group và kích hoạt thêm một đợt rebalance mới.
 
-### 3.2 Heartbeat, `session.timeout.ms` và `max.poll.interval.ms`
-
-Từ Kafka 0.10.1, heartbeat chạy trên **thread nền** riêng của consumer:
-
-1. Thread nền gửi `Heartbeat` mỗi `heartbeat.interval.ms` (3 giây). Phản hồi có thể báo "group đang rebalance", khi đó consumer sẽ tham gia lại ở lần `poll()` tới.
-2. Coordinator không nhận heartbeat trong `session.timeout.ms` (45 giây): loại thành viên, bắt đầu rebalance. Trường hợp: tiến trình bị kill, máy mất mạng, GC dừng quá lâu.
-3. Thread nền theo dõi thời điểm `poll()` gần nhất. Nếu vượt `max.poll.interval.ms` (5 phút), nó **chủ động gửi `LeaveGroup`**: consumer tự rời group, kích hoạt rebalance.
-4. Khi vòng xử lý cuối cùng xong và gọi commit, commit thất bại với `CommitFailedException` (generation đã cũ, partition đã thuộc về người khác). Lần `poll()` sau, consumer tham gia lại như thành viên mới.
-
-Sơ đồ dưới là đúng sự cố đầu tiên ở mục 1.1:
+Sơ đồ dưới đây tái hiện đúng vòng lặp rebalance trong đợt flash sale ở Mục 1.1:
 
 ```flow
-title: Xử lý một lô quá max.poll.interval.ms: bị loại, rebalance, xử lý lại
+title: Xử lý lô vượt max.poll.interval.ms: bị đá, rebalance, chạy trùng
 actors: Consumer A, Heartbeat thread A, Group coordinator, Consumer B
-Consumer A -> Group coordinator: poll() nhận 500 record của partition 4 | Database chậm, mỗi record mất 0,7 giây: cả lô 350 giây.
-Heartbeat thread A -> Group coordinator: heartbeat mỗi 3 giây | Tiến trình vẫn sống nên session.timeout.ms không hết.
-Heartbeat thread A -> Heartbeat thread A: đã 300 giây chưa thấy poll() | max.poll.interval.ms bị vượt.
-Heartbeat thread A -> Group coordinator: LeaveGroup | Consumer tự rời group để partition không bị kẹt.
-Group coordinator -> Consumer B: rebalance, generation 42 | Toàn group dừng để chia lại (eager).
-Group coordinator --> Consumer B: được gán thêm partition 4
-Consumer B -> Consumer B: đọc partition 4 từ committed offset cũ | 500 record lại được xử lý từ đầu.
-Consumer A -x Group coordinator: commit sau khi xong lô: CommitFailedException | Generation đã đổi, commit bị từ chối.
-Consumer A -> Group coordinator: poll() lần sau: tham gia lại, lại rebalance | Vòng lặp: B cũng xử lý chậm, lại bị loại.
-note Group coordinator: sửa: giảm max.poll.records hoặc tăng max.poll.interval.ms theo thời gian xử lý thật
+Consumer A -> Group coordinator: poll() nhận 500 record của partition 4 | DB chậm (0,7 giây/record) nên cả lô mất 350 giây.
+Heartbeat thread A -> Group coordinator: heartbeat mỗi 3 giây | Tiến trình vẫn sống, session.timeout.ms không nổ.
+Heartbeat thread A -> Heartbeat thread A: đã 300 giây chưa thấy poll() | Vượt ngưỡng max.poll.interval.ms.
+Heartbeat thread A -> Group coordinator: LeaveGroup | Consumer chủ động rời group để partition không bị kẹt.
+Group coordinator -> Consumer B: rebalance, generation 42 | Cả group dừng lại chia partition (eager).
+Group coordinator --> Consumer B: giao thêm partition 4
+Consumer B -> Consumer B: đọc partition 4 từ committed offset cũ | 500 record lại chạy lại từ đầu.
+Consumer A -x Group coordinator: commit sau khi xong lô: CommitFailedException | Generation đã cũ, commit bị từ chối.
+Consumer A -> Group coordinator: poll() lần sau: tham gia lại → rebalance tiếp | Nếu B cũng chậm, vòng lặp cứ thế tiếp diễn.
+note Group coordinator: Sửa đúng chỗ: giảm max.poll.records và đặt DB timeout, không tăng session.timeout.ms
 ```
 
-Hệ quả thực tế: tham số cần điều chỉnh đầu tiên khi xử lý chậm là **`max.poll.records`** (bớt việc mỗi vòng), sau đó mới là `max.poll.interval.ms`. Tăng `session.timeout.ms` không giúp gì cho trường hợp này, chỉ làm phát hiện tiến trình chết thật chậm hơn.
+Khi gặp tình huống này, nút cần vặn đầu tiên là **giảm `max.poll.records`** (giảm khối lượng việc mỗi vòng) và đặt timeout cho phụ thuộc bên ngoài, rồi mới cân nhắc `max.poll.interval.ms`. Tăng `session.timeout.ms` hoàn toàn vô tác dụng vì tiến trình vẫn gửi heartbeat bình thường — thậm chí còn làm chậm thời gian phát hiện khi pod chết thật.
 
-### 3.3 Chiến lược gán partition
+### 2.3 Eager vs Cooperative rebalance và các chiến lược Assignor
 
-| Assignor | Cách chia | Kiểu | Ghi chú |
+| Assignor | Cách chia partition | Kiểu rebalance | Khi nào cần chú ý |
 |---|---|---|---|
-| `RangeAssignor` | Theo từng topic, chia đoạn liên tiếp | Eager | Partition cùng số của các topic về cùng consumer (hữu ích cho join); lệch khi nhiều topic |
-| `RoundRobinAssignor` | Xoay vòng mọi partition | Eager | Đều hơn, không giữ partition cũ |
-| `StickyAssignor` | Đều và cố giữ phân công cũ | Eager | Ít chuyển partition, nhưng vẫn nhả hết |
-| `CooperativeStickyAssignor` | Như Sticky | Cooperative | Chỉ nhả partition cần chuyển |
+| `RangeAssignor` | Chia đoạn liên tiếp theo từng topic | Eager | Dễ lệch tải khi group đọc nhiều topic ít partition |
+| `RoundRobinAssignor` | Chia xoay vòng đều mọi partition | Eager | Đều hơn, nhưng không giữ partition cũ khi rebalance |
+| `StickyAssignor` | Chia đều và cố giữ partition đang có | Eager | Ít đổi chủ hơn nhưng vẫn bắt cả group dừng lúc chia |
+| `CooperativeStickyAssignor` | Chia đều và giữ partition đang có | **Cooperative** | Chỉ tạm dừng đúng các partition phải chuyển chủ |
 
-Từ Kafka 3.0, mặc định là danh sách `[RangeAssignor, CooperativeStickyAssignor]`: group **dùng Range** (vì đứng đầu và mọi thành viên đều hỗ trợ), nhưng danh sách này cho phép chuyển sang cooperative chỉ bằng **một** lượt khởi động lại cuốn chiếu (mục 4.2).
-
-### 3.4 Eager và cooperative rebalance
-
-**Eager** (stop-the-world):
-
-1. Khi bắt đầu rebalance, **mọi** thành viên nhả **mọi** partition (gọi `onPartitionsRevoked`, commit).
-2. JoinGroup, SyncGroup.
-3. Mọi thành viên nhận phân công mới, kể cả những partition không đổi chủ.
-
-Trong suốt bước 1–3, cả group không xử lý gì.
-
-**Cooperative** (incremental, KIP-429):
-
-1. Rebalance thứ nhất: mọi thành viên gửi JoinGroup kèm partition đang giữ, **tiếp tục xử lý** chúng. Leader tính phân công mới; thành viên chỉ nhả những partition **không còn** thuộc về mình.
-2. Những thành viên vừa nhả partition kích hoạt **rebalance thứ hai** ngay sau đó.
-3. Rebalance thứ hai gán các partition vừa được nhả cho chủ mới.
-
-Hai lượt thay vì một, nhưng chỉ các partition di chuyển bị dừng; phần còn lại xử lý liên tục.
+- **Eager (stop-the-world):** Trước khi gửi `JoinGroup`, **mọi** thành viên phải nhả **toàn bộ** partition đang giữ (kể cả những partition lát nữa vẫn trả lại cho chính nó). Trong suốt quá trình rebalance, cả group dừng xử lý.
+- **Cooperative (incremental, KIP-429):** Chia thành **hai lượt nhẹ**:
+  1. Lượt 1: mọi thành viên giữ nguyên và **vẫn tiếp tục xử lý** các partition hiện có trong lúc gửi `JoinGroup`. Nhận kết quả xong, chỉ ai có partition cần chuyển đi mới commit và nhả đúng phần đó.
+  2. Lượt 2: các partition vừa được nhả mới được giao cho chủ mới.
 
 ```flow
-title: Cooperative rebalance khi thêm consumer C vào group 6 partition
+title: Cooperative rebalance khi autoscaler thêm Consumer C (topic 6 partition)
 actors: Consumer A, Consumer B, Consumer C, Group coordinator
-note Group coordinator: trước: A giữ P0 P1 P2, B giữ P3 P4 P5
-Consumer C -> Group coordinator: JoinGroup | Pod mới do autoscaler tạo.
-Group coordinator -> Consumer A: rebalance lượt 1 | A gửi JoinGroup kèm P0 P1 P2 và vẫn xử lý chúng.
+note Group coordinator: Ban đầu: A giữ P0 P1 P2, B giữ P3 P4 P5
+Consumer C -> Group coordinator: JoinGroup | Pod mới khởi động.
+Group coordinator -> Consumer A: rebalance lượt 1 | A gửi JoinGroup kèm P0 P1 P2 và vẫn xử lý bình thường.
 Group coordinator -> Consumer B: rebalance lượt 1 | B vẫn xử lý P3 P4 P5.
-Group coordinator --> Consumer A: phân công đích: P0 P1, hãy nhả P2 | Chỉ partition phải chuyển bị thu hồi.
-Group coordinator --> Consumer B: phân công đích: P3 P4, hãy nhả P5
-Consumer A -> Consumer A: commit và nhả P2, tiếp tục P0 P1 | P0, P1 không dừng giây nào.
-Consumer B -> Consumer B: commit và nhả P5, tiếp tục P3 P4
-Group coordinator -> Consumer C: rebalance lượt 2: nhận P2 P5 | Partition vừa nhả được giao cho C.
-Consumer C -> Consumer C: đọc P2 P5 từ committed offset | Chỉ P2 và P5 gián đoạn trong vài giây.
+Group coordinator --> Consumer A: đích mới P0 P1, nhả P2 | Chỉ thu hồi đúng partition cần chuyển.
+Group coordinator --> Consumer B: đích mới P3 P4, nhả P5
+Consumer A -> Consumer A: commit và nhả P2, giữ P0 P1 chạy tiếp | P0, P1 không gián đoạn giây nào.
+Consumer B -> Consumer B: commit và nhả P5, giữ P3 P4 chạy tiếp
+Group coordinator -> Consumer C: rebalance lượt 2: gán P2 P5 | Giao phần vừa nhả cho C.
+Consumer C -> Consumer C: đọc P2 P5 từ committed offset | Chỉ P2 và P5 ngắt vài giây.
 ```
 
-Hệ quả thực tế: với cooperative, scale lên/xuống và deploy cuốn chiếu chỉ làm gián đoạn phần nhỏ partition. Lưu ý: không trộn thành viên eager và cooperative trong cùng group ngoài quy trình nâng cấp (mục 4.2).
+Từ Kafka 3.0, mặc định của client là `[RangeAssignor, CooperativeStickyAssignor]`: group vẫn dùng `Range` (do đứng đầu), nhưng nhờ có sẵn `CooperativeStickyAssignor` trong danh sách, bạn chỉ cần **một lượt deploy cuốn chiếu** để chuyển hẳn sang cooperative (xem Mục 3.2).
 
-### 3.5 Static membership
+### 2.4 Static membership (KIP-345)
 
-Bình thường mỗi lần consumer khởi động có một `member.id` mới; tắt rồi bật lại là hai rebalance (rời và tham gia). **Static membership** (KIP-345, Kafka 2.3) gán cho mỗi consumer một id cố định `group.instance.id`:
+Bình thường mỗi lần pod khởi động lại sẽ sinh một `member.id` mới, gây ra hai lần rebalance (tắt pod + bật pod). **Static membership** (từ Kafka 2.3) gán cho mỗi consumer một định danh cố định qua `group.instance.id`:
 
-1. Consumer static **không gửi LeaveGroup** khi tắt.
-2. Coordinator giữ phân công của nó, chờ tới `session.timeout.ms`.
-3. Consumer khởi động lại với **cùng** `group.instance.id` trong thời gian đó: coordinator trả lại đúng partition cũ, **không rebalance**.
-4. Quá `session.timeout.ms` mà không quay lại: coi là chết, rebalance như thường.
-5. Hai consumer cùng `group.instance.id` chạy cùng lúc: cái cũ bị fence với `FencedInstanceIdException`.
+1. Khi tắt pod, consumer static **không gửi `LeaveGroup`**.
+2. Coordinator tạm giữ nguyên danh sách partition của nó trong suốt `session.timeout.ms`.
+3. Nếu pod khởi động lại với đúng `group.instance.id` trước khi hết `session.timeout.ms`, coordinator trả lại đúng các partition cũ mà **không có rebalance nào xảy ra**.
+4. Nếu quá `session.timeout.ms` vẫn chưa thấy quay lại, coordinator mới coi là chết thật và rebalance.
+5. Nếu hai pod vô tình chạy cùng một `group.instance.id`, consumer cũ lập tức bị chặn với `FencedInstanceIdException`.
 
-Hệ quả thực tế: deploy cuốn chiếu với static membership gần như không rebalance, nếu mỗi pod khởi động lại nhanh hơn `session.timeout.ms`. Cái giá: khi một pod chết thật, partition của nó đứng yên tới hết `session.timeout.ms` (thường đặt 1–5 phút cho static). Id phải ổn định qua lần khởi động lại, nên hợp với StatefulSet (tên pod cố định) hơn Deployment (tên pod ngẫu nhiên).
+Static membership cực hợp khi deploy cuốn chiếu với StatefulSet (tên pod cố định) hoặc consumer giữ local state/cache nặng. Đổi lại, nếu một pod chết thật, các partition của nó sẽ đứng im chờ hết `session.timeout.ms` (thường đặt 1–3 phút).
 
-### 3.6 Giao thức consumer mới: KIP-848
+### 2.5 Giao thức mới KIP-848 trên Kafka 4.0+
 
-Kafka 4.0 đưa giao thức consumer group thế hệ mới (KIP-848) lên mức sẵn sàng production, bật bằng `group.protocol=consumer` ở client:
+Từ Kafka 4.0, giao thức consumer group thế hệ mới (**KIP-848**) đã sẵn sàng cho production (bật bằng `group.protocol=consumer` ở client) và loại bỏ gần như toàn bộ rào chắn của giao thức cổ điển:
 
-1. Không còn JoinGroup/SyncGroup; consumer chỉ gửi `ConsumerGroupHeartbeat` định kỳ, kèm partition đang giữ.
-2. **Broker** (coordinator) tính phân công bằng assignor phía server (`uniform` hoặc `range`), không cần một consumer làm leader.
-3. Phân công thay đổi theo từng thành viên, không có rào chắn toàn group: một thành viên chậm không bắt cả group chờ.
-4. Luôn là incremental: thành viên chỉ nhả partition cần chuyển.
-5. Các tham số `session.timeout.ms`, `heartbeat.interval.ms`, `partition.assignment.strategy` phía client không còn dùng; thay bằng cấu hình broker `group.consumer.session.timeout.ms`, `group.consumer.heartbeat.interval.ms` và client `group.remote.assignor`. `max.poll.interval.ms` vẫn là của client.
+- **Bỏ `JoinGroup`/`SyncGroup`:** consumer chỉ gửi `ConsumerGroupHeartbeat` định kỳ kèm partition đang giữ.
+- **Broker tính phân công (server-side assignor):** không còn phải chọn một consumer làm leader; broker tự chia bằng assignor `uniform` hoặc `range`.
+- **Không còn rào chắn toàn group:** partition được thu hồi và gán theo từng thành viên độc lập (luôn là incremental), một consumer chậm không còn kéo cả group đứng chờ.
+- **Thay đổi cấu hình:** các tham số `session.timeout.ms`, `heartbeat.interval.ms` và `partition.assignment.strategy` không còn đặt ở client (chuyển sang cấu hình broker `group.consumer.session.timeout.ms`, `group.consumer.heartbeat.interval.ms` và phía client dùng `group.remote.assignor`). Riêng `max.poll.interval.ms` vẫn cấu hình ở client.
 
-Hệ quả thực tế: với cluster và client Kafka 4.0 trở lên, KIP-848 giải quyết phần lớn vấn đề "dừng cả group" mà không cần tinh chỉnh assignor. Kiểm tra phiên bản client mà Spring Boot của bạn kéo vào và trạng thái hỗ trợ trước khi bật.
+## 3. Triển khai thực tế và kiểm thử
 
-## 4. Sử dụng trong thực tế
+Mục này đưa vào cấu hình Spring Boot 3.x, Kubernetes và bài test Testcontainers hoàn chỉnh để khoá chặn sự cố rebalance loop ngay từ CI.
 
-### 4.1 Tính tham số poll cho `inventory-service`
+### 3.1 Tính tham số poll và bật Cooperative Sticky
 
-Đo thực tế trong flash sale: trừ kho một record mất trung bình 40 ms, p99 400 ms, lúc database quá tải có thể 1 giây. Tính:
+Đo thực tế ở `inventory-service` lúc flash sale: trừ kho 1 record trung bình 40 ms, p99 là 400 ms, lúc database căng nhất là 1 giây. Kiểm tra nhanh điều kiện an toàn:
 
 ```text
-thời gian xấu nhất một lô = max.poll.records × thời gian xấu nhất một record
-500 × 1 giây = 500 giây  > 300 giây (max.poll.interval.ms)   → bị loại
-100 × 1 giây = 100 giây  < 300 giây                           → an toàn, dư gấp 3
+Thời gian xấu nhất 1 lô = max.poll.records × thời gian 1 record
+500 × 1s = 500s > 300s (max.poll.interval.ms) -> bị đá khỏi group
+100 × 1s = 100s < 300s                        -> an toàn (dư 3x)
 ```
+
+Cấu hình tương ứng trong `application.yml`:
 
 ```yaml
 spring:
@@ -213,58 +180,33 @@ spring:
         partition.assignment.strategy: org.apache.kafka.clients.consumer.CooperativeStickyAssignor
 ```
 
-Điểm quyết định:
+Ba điểm cần chốt cùng cấu hình trên:
+- **Giảm `max-poll-records` thay vì tăng `max.poll.interval.ms` lên hàng chục phút:** nếu đặt 30 phút, một consumer bị deadlock thật sẽ ôm chết partition suốt 30 phút không ai hay biết.
+- **Giữ `heartbeat.interval.ms` ≤ 1/3 `session.timeout.ms`** để một vài nhịp heartbeat bị trễ mạng không gây rebalance giả.
+- **Đặt timeout cứng ở tầng DB/HTTP** (ví dụ PostgreSQL `statement_timeout = 5s`): bạn chỉ tính được thời gian xấu nhất của một lô khi mỗi lời gọi ra ngoài đều có trần thời gian rõ ràng. Trường hợp cần tạm dừng chờ phụ thuộc bên ngoài hồi phục thay vì `Thread.sleep()` trong listener, hãy gọi `consumer.pause(partitions)` (hoặc `MessageListenerContainer.pause()` trong Spring Kafka) — container vẫn tiếp tục gọi `poll()` rỗng nên không bao giờ vi phạm `max.poll.interval.ms`.
 
-- Giảm `max-poll-records` thay vì tăng `max.poll.interval.ms` lên 30 phút: tăng quá cao làm consumer kẹt thật (deadlock, chờ lock database vô hạn) không bị phát hiện trong 30 phút.
-- Giữ `heartbeat.interval.ms` ≤ 1/3 `session.timeout.ms` (khuyến nghị của Kafka) để vài heartbeat lỡ không bị coi là chết.
-- Đồng thời đặt timeout cho chính lời gọi database (statement timeout 5 giây): giới hạn thời gian xấu nhất của một record thay vì chỉ đoán.
+### 3.2 Chuyển sang Cooperative không downtime
 
-Kiểm chứng: metric `kafka_consumer_fetch_manager_records_lag_max`, `kafka_consumer_coordinator_rebalance_rate_per_hour`; log không còn dòng `consumer poll timeout has expired`.
+- **Nếu dự án đang dùng mặc định của Kafka 3.0+** (`[RangeAssignor, CooperativeStickyAssignor]`): chỉ cần **1 lượt deploy cuốn chiếu** với cấu hình chỉ giữ `CooperativeStickyAssignor` như trên. Khi pod mới đầu tiên lên, giao của hai tập assignor là `CooperativeStickyAssignor`, cả group lập tức chuyển sang cooperative an toàn.
+- **Nếu dự án cũ trước đó đã cấu hình cứng chỉ có `RangeAssignor`**: bắt buộc phải qua **2 lượt deploy** — lượt 1 đặt `[CooperativeStickyAssignor, RangeAssignor]`, lượt 2 mới xoá `RangeAssignor`. Nếu nhảy thẳng sang chỉ `CooperativeStickyAssignor`, pod mới sẽ không có assignor chung với pod cũ và lỗi ngay `InconsistentGroupProtocolException`.
 
-### 4.2 Chuyển group sang cooperative bằng một lượt deploy
+### 3.3 Static membership trên Kubernetes và bật KIP-848
 
-Vì mặc định là `[RangeAssignor, CooperativeStickyAssignor]`, mọi thành viên đã "hỗ trợ" cooperative. Quy trình:
-
-1. Deploy cuốn chiếu với `partition.assignment.strategy` chỉ còn `CooperativeStickyAssignor` (như mục 4.1).
-2. Trong quá trình deploy, group có cả thành viên cũ (Range ưu tiên, hỗ trợ cooperative) và thành viên mới (chỉ cooperative). Coordinator chọn assignor mà mọi thành viên cùng hỗ trợ: cooperative. Group chuyển sang cooperative ngay khi thành viên mới đầu tiên tham gia.
-3. Sau khi xong, mọi rebalance đều incremental.
-
-Nếu group đang dùng cấu hình cũ chỉ có `RangeAssignor` (ứng dụng đặt tường minh từ trước), cần **hai** lượt: lượt 1 đặt `[CooperativeStickyAssignor, RangeAssignor]`, lượt 2 bỏ `RangeAssignor`. Bỏ qua lượt 1 thì giữa chừng có thành viên không chung assignor nào, tham gia group thất bại với `InconsistentGroupProtocolException`.
-
-### 4.3 Static membership trên Kubernetes
-
-Chuyển `inventory-service` sang StatefulSet để tên pod cố định (`inventory-0`, `inventory-1`…), rồi dùng tên pod làm `group.instance.id`:
+Để dùng static membership đúng cách, chuyển service sang **StatefulSet** (tên pod cố định `inventory-0`, `inventory-1`...) và truyền tên pod vào biến môi trường `POD_NAME`:
 
 ```yaml
-# Kubernetes: biến môi trường lấy tên pod
-env:
-  - name: POD_NAME
-    valueFrom:
-      fieldRef:
-        fieldPath: metadata.name
-```
-
-```yaml
-# application.yml
+# application.yml cho StatefulSet (KHÔNG dùng với Deployment có tên pod ngẫu nhiên)
 spring:
   kafka:
     consumer:
       properties:
         group.instance.id: ${POD_NAME}
-        session.timeout.ms: 120000
+        session.timeout.ms: 120000     # lớn hơn thời gian restart pod (~50s), nhỏ hơn group.max.session.timeout.ms
 ```
 
-Với Spring Kafka và `concurrency: 3`, container tự thêm hậu tố cho từng consumer con (`inventory-0-1`, `inventory-0-2`, `inventory-0-3`), nên các id không trùng nhau.
+Khi dùng `concurrency: 3` trong Spring Kafka, framework tự động nối hậu tố cho từng consumer thread (`inventory-0-1`, `inventory-0-2`, `inventory-0-3`) nên không bị trùng ID trong cùng một pod.
 
-Điểm quyết định:
-
-- `session.timeout.ms: 120000`: lớn hơn thời gian một pod khởi động lại (đo được ~50 giây gồm kéo image, khởi động Spring); phải nằm trong `group.max.session.timeout.ms` của broker (mặc định 30 phút).
-- Không dùng tên pod của Deployment (`inventory-7f9c-abcde`): mỗi lần deploy là id mới, coordinator giữ id cũ tới hết session timeout rồi mới rebalance, tệ hơn không dùng static.
-- Cái giá: pod chết thật thì partition của nó ngừng 2 phút; với `inventory` chấp nhận được, với luồng cần độ trễ thấp thì cân nhắc lại.
-
-### 4.4 Bật giao thức KIP-848 trên Kafka 4
-
-Khi broker và client đều ở Kafka 4.0+:
+Nếu cluster và client của bạn đã lên **Kafka 4.0+**, chuyển sang KIP-848 gọn hơn nhiều (nhớ **xoá bỏ** `session.timeout.ms`, `heartbeat.interval.ms`, `partition.assignment.strategy` khỏi client vì client sẽ báo lỗi nếu đặt chung với `group.protocol=consumer`):
 
 ```yaml
 spring:
@@ -275,115 +217,49 @@ spring:
         group.remote.assignor: uniform
 ```
 
-Bỏ các thuộc tính không còn hiệu lực (`session.timeout.ms`, `heartbeat.interval.ms`, `partition.assignment.strategy`) khỏi cấu hình client; client báo lỗi nếu bạn đặt chúng cùng `group.protocol=consumer`. Thời gian session chỉnh ở broker:
+Kiểm tra lại trạng thái group bằng lệnh CLI: `kafka-consumer-groups.sh --describe --group inventory --state`.
 
-```properties
-group.consumer.session.timeout.ms=45000
-group.consumer.heartbeat.interval.ms=5000
-```
+### 3.4 Dọn local state khi mất partition bằng `RebalanceListener`
 
-Chuyển một group đang chạy giao thức cổ điển sang giao thức mới được thực hiện bằng deploy cuốn chiếu (Kafka hỗ trợ group hỗn hợp trong quá trình chuyển, với điều kiện group không rỗng); thử trên staging với đúng phiên bản trước. Kiểm chứng: `kafka-consumer-groups.sh --describe --group inventory --state` hiển thị loại group.
-
-### 4.5 Rebalance listener: dọn trạng thái khi mất partition
-
-`pricing-service` giữ bộ đệm cục bộ của giá theo sản phẩm cho các partition mình đọc, và gom ghi vào database 1 lần mỗi giây. Khi mất partition, phải ghi phần đang gom trước khi người khác nhận:
+Nếu consumer gom batch ghi DB theo thời gian hoặc giữ cache cục bộ theo partition (ví dụ `pricing-service`), bạn bắt buộc phải flush dữ liệu **trước khi** Spring commit offset cho các partition sắp bị thu hồi:
 
 ```java
-import java.util.Collection;
-import org.apache.kafka.clients.consumer.Consumer;
-import org.apache.kafka.common.TopicPartition;
-import org.springframework.kafka.listener.ConsumerAwareRebalanceListener;
-import org.springframework.stereotype.Component;
-
 @Component
 class PricingRebalanceListener implements ConsumerAwareRebalanceListener {
     private final PriceBuffer buffer;
 
-    PricingRebalanceListener(PriceBuffer buffer) { this.buffer = buffer; }
+    PricingRebalanceListener(PriceBuffer buffer) {
+        this.buffer = buffer;
+    }
 
     @Override
     public void onPartitionsRevokedBeforeCommit(Consumer<?, ?> consumer,
                                                 Collection<TopicPartition> partitions) {
-        buffer.flush(partitions);          // ghi phần đang gom trước khi offset được commit
+        buffer.flush(partitions);  // ghi xong xuống DB trước khi offset được commit
     }
 
     @Override
     public void onPartitionsAssigned(Consumer<?, ?> consumer,
                                      Collection<TopicPartition> partitions) {
-        buffer.warmUp(partitions);         // nạp lại trạng thái cho partition mới nhận
+        buffer.warmUp(partitions); // nạp lại state cho các partition vừa nhận
     }
 }
 ```
 
-Đăng ký trên container factory: `factory.getContainerProperties().setConsumerRebalanceListener(listener)`. Điểm quyết định: dùng `onPartitionsRevokedBeforeCommit` để ghi dữ liệu **trước** khi container commit offset của các partition bị thu hồi; ghi sau commit mà chết giữa chừng là mất dữ liệu. Với cooperative, phương thức chỉ nhận đúng những partition bị thu hồi, không phải tất cả.
+Đăng ký listener trên container factory qua `factory.getContainerProperties().setConsumerRebalanceListener(listener)`. Dùng `onPartitionsRevokedBeforeCommit` (không dùng sau commit) đảm bảo nếu pod chết giữa chừng thì offset chưa commit nên dữ liệu không bị mất. Với cooperative rebalance, `partitions` chỉ chứa đúng những partition bị thu hồi, không làm trống cache của các partition còn giữ lại.
 
-### 4.6 Quan sát rebalance
+### 3.5 Testcontainers: tái hiện và khoá chặn rebalance loop trong CI
 
-Metric (Micrometer, tiền tố `kafka_consumer_coordinator_`):
-
-| Metric | Ý nghĩa | Cảnh báo khi |
-|---|---|---|
-| `rebalance_rate_per_hour` | Số rebalance mỗi giờ | > vài lần/giờ ngoài giờ deploy |
-| `rebalance_latency_avg` | Thời gian trung bình một rebalance | > 30 giây |
-| `last_rebalance_seconds_ago` | Lần rebalance gần nhất | Luôn nhỏ: đang rebalance liên tục |
-| `failed_rebalance_rate_per_hour` | Rebalance thất bại | > 0 |
-
-Dòng log cần tìm ở consumer:
-
-```text
-consumer poll timeout has expired. This means the time between subsequent calls to poll()
-was longer than the configured max.poll.interval.ms ...
-```
-
-Dòng này nghĩa là vi phạm nhịp thứ hai (xử lý chậm). Nếu thay vào đó coordinator log thành viên bị loại vì hết session timeout, nhìn vào GC, CPU throttling của container, hoặc mạng.
-
-### 4.7 Tắt pod sạch sẽ
-
-Khi Kubernetes gửi `SIGTERM`, Spring đóng các listener container: dừng poll, chờ xử lý xong record hiện tại, commit, gửi LeaveGroup (với consumer không static). Cần:
-
-```yaml
-spring:
-  lifecycle:
-    timeout-per-shutdown-phase: 60s
-  kafka:
-    listener:
-      shutdown-timeout: 30s
-```
-
-và `terminationGracePeriodSeconds: 90` ở pod. Nếu thời gian ân hạn ngắn hơn thời gian xử lý một lô, Kubernetes `SIGKILL` giữa chừng: không commit, không LeaveGroup, group chờ hết `session.timeout.ms` rồi mới rebalance, và lô bị xử lý lại.
-
-### 4.8 Tái hiện rebalance liên tục trong test
-
-Sự cố 5.1 chỉ lộ ra dưới tải thật, nên ShopNow viết một test tích hợp tái hiện nó ở quy mô nhỏ, rồi dùng chính test đó để chứng minh cấu hình sửa lỗi có hiệu quả. Ý tưởng: thu nhỏ mọi ngưỡng thời gian xuống vài giây và làm listener chậm có chủ đích.
+Rebalance loop thường chỉ lộ dưới tải production, nhưng bạn có thể viết một integration test nhỏ ép ngưỡng thời gian xuống vài giây để tái hiện bug và kiểm chứng cấu hình mới:
 
 ```java
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.awaitility.Awaitility.await;
-
-import java.time.Duration;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicInteger;
-import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
-import org.springframework.context.annotation.Bean;
-import org.springframework.kafka.annotation.KafkaListener;
-import org.springframework.kafka.core.KafkaTemplate;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.kafka.KafkaContainer;
-
 @SpringBootTest(properties = {
     "spring.kafka.consumer.auto-offset-reset=earliest",
-    "spring.kafka.consumer.max-poll-records=10",                    // thử 50 để thấy sự cố
+    "spring.kafka.consumer.max-poll-records=10", // thử 50 sẽ nổ rebalance loop
     "spring.kafka.consumer.properties.max.poll.interval.ms=5000"
 })
 @Testcontainers
 class SlowConsumerRebalanceIT {
-
     @Container @ServiceConnection
     static KafkaContainer kafka = new KafkaContainer("apache/kafka:3.9.0");
 
@@ -391,12 +267,12 @@ class SlowConsumerRebalanceIT {
     @Autowired SlowListener listener;
 
     @Test
-    void processesEveryRecordWithoutEndlessReprocessing() {
+    void processesAllRecordsWithoutRebalanceLoop() {
         for (int i = 0; i < 100; i++) template.send("rebalance-test", "k" + i, "v" + i);
 
         await().atMost(Duration.ofSeconds(60))
                .untilAsserted(() -> assertThat(listener.distinct).hasSize(100));
-        // số lần gọi không vượt quá nhiều so với số record: không có vòng xử lý lại
+        // Số lần gọi không vượt xa 100 → không bị đá khỏi group và chạy lại lô cũ
         assertThat(listener.calls.get()).isLessThan(130);
     }
 
@@ -412,90 +288,155 @@ class SlowConsumerRebalanceIT {
         @KafkaListener(topics = "rebalance-test", groupId = "rebalance-test")
         void on(String value) throws InterruptedException {
             calls.incrementAndGet();
-            Thread.sleep(200);              // 10 × 200 ms = 2 giây < 5 giây: an toàn
+            Thread.sleep(200); // 10×200ms = 2s < 5s (ổn); batch=50 -> 10s > 5s (vỡ)
             distinct.add(value);
         }
     }
 }
 ```
 
-Điểm quyết định: với `max-poll-records=50`, một lô mất 10 giây, vượt ngưỡng 5 giây; test thất bại vì `calls` tăng vượt xa 100 (lô bị xử lý lại) hoặc hết 60 giây chưa xong. Với 10, test qua. Test không chứng minh con số production đúng, nhưng giữ cho mối quan hệ "lô × thời gian một record < ngưỡng" không bị ai phá vỡ khi sửa cấu hình. Biến thể: chạy hai instance listener (`concurrency: 2`) để thấy partition chuyển chủ trong log `partitions revoked/assigned`.
+Thử đổi `max-poll-records=50` và chạy test: mỗi lô tốn 10 giây vượt trần 5 giây, `calls` sẽ nhảy vọt do consumer liên tục bị đá khỏi group và chạy lại cùng một batch. Giữ test này trong CI giúp không ai vô tình sửa cấu hình làm vỡ tỷ lệ an toàn.
 
-## 5. Bẫy thường gặp và sự cố
+## 4. Bẫy thường gặp và sự cố
 
-### 5.1 Rebalance liên tục vì xử lý chậm
+### 4.1 Rebalance liên tục vì xử lý chậm
 
-- **Triệu chứng:** lag tăng không ngừng, `rebalance_rate_per_hour` vài chục, log đầy `consumer poll timeout has expired` và `CommitFailedException`; database bị dội cùng một lô nhiều lần.
-- **Nguyên nhân gốc:** `max.poll.records × thời gian xử lý` vượt `max.poll.interval.ms` khi phụ thuộc chậm lại; mỗi lần bị loại, lô bị xử lý lại, càng làm phụ thuộc chậm hơn.
-- **Khắc phục ngay:** giảm `max.poll.records` (ví dụ 500 → 50), deploy lại; tạm giảm số consumer nếu database là nút thắt.
-- **Phòng ngừa:** timeout cho mọi lời gọi ra ngoài; tính tham số theo p99 xấu nhất; cảnh báo theo `rebalance_rate_per_hour`.
+- **Triệu chứng:** Lag tăng không ngừng, `rebalance_rate_per_hour` lên hàng chục, log đầy `consumer poll timeout has expired` và `CommitFailedException`, DB bị dội lại cùng một lô record.
+- **Nguyên nhân:** `max.poll.records × thời gian xử lý thực tế` vượt `max.poll.interval.ms` khi DB hoặc downstream chậm; mỗi lần chạy lại lô cũ càng làm downstream chậm hơn.
+- **Cách phát hiện:** Tìm chuỗi `consumer poll timeout has expired` trong log và đối chiếu biểu đồ `rebalance_rate_per_hour` với độ trễ DB.
+- **Cách sửa:** Giảm gấp `max.poll.records` (ví dụ 500 → 50–100), đặt timeout cứng cho DB/HTTP, và đảm bảo consumer xử lý idempotent (xem [Idempotency](system-design-idempotency)).
 
-### 5.2 Deploy cuốn chiếu làm group dừng hàng chục lần
+### 4.2 Deploy cuốn chiếu làm cả group đứng hình thành hình răng cưa
 
-- **Triệu chứng:** mỗi lần deploy 10 pod, lag tăng vọt trong 10 phút; biểu đồ thông lượng có hình răng cưa.
-- **Nguyên nhân gốc:** eager rebalance: mỗi pod tắt và bật gây 2 rebalance, mỗi lần toàn group dừng.
-- **Khắc phục ngay:** giảm tốc độ deploy (`maxUnavailable: 1`, chờ sẵn sàng) để rebalance không chồng nhau.
-- **Phòng ngừa:** chuyển sang `CooperativeStickyAssignor` hoặc KIP-848; static membership với StatefulSet nếu cần gần như không gián đoạn.
+- **Triệu chứng:** Mỗi lần deploy 10 pod, lag dựng cột trong 5–10 phút, throughput tụt về 0 theo nhịp hình răng cưa.
+- **Nguyên nhân:** Dùng eager rebalance (`RangeAssignor` mặc định); mỗi pod tắt và bật gây 2 lần stop-the-world.
+- **Cách phát hiện:** Xem log `Selected protocol` / assignor đang dùng lúc startup hoặc `kafka-consumer-groups.sh --describe --state`.
+- **Cách sửa:** Chuyển sang `CooperativeStickyAssignor` (hoặc KIP-848 trên Kafka 4.0); nếu consumer có state nặng và chạy StatefulSet thì bật thêm static membership.
 
-### 5.3 `session.timeout.ms` quá thấp với GC dừng lâu
+### 4.3 `session.timeout.ms` copy từ cấu hình cũ quá thấp gặp GC pause
 
-- **Triệu chứng:** rebalance ngẫu nhiên không liên quan deploy; thường đi kèm cảnh báo GC hoặc CPU throttling.
-- **Nguyên nhân gốc:** cấu hình cũ copy từ thời Kafka 2.x (`session.timeout.ms=10000`); container bị giới hạn CPU, GC dừng 12 giây, heartbeat lỡ, bị coi là chết.
-- **Khắc phục ngay:** nâng về mặc định 45 giây.
-- **Phòng ngừa:** không đặt thấp hơn mặc định trừ khi có lý do; theo dõi GC pause; tránh CPU limit quá chặt cho consumer.
+- **Triệu chứng:** Rebalance lác đác ngẫu nhiên ngoài giờ deploy, đi kèm cảnh báo GC pause hoặc CPU throttling của container Kubernetes.
+- **Nguyên nhân:** Copy cấu hình cũ thời Kafka 2.x (`session.timeout.ms=10000`); khi pod bị CPU limit bóp hoặc GC dừng 12 giây, thread heartbeat không kịp gửi tin nên bị coi là chết.
+- **Cách phát hiện:** Log broker báo loại member do hết session timeout (không phải `poll timeout`), trùng thời điểm GC pause / `container_cpu_cfs_throttled_seconds_total` tăng.
+- **Cách sửa:** Trả `session.timeout.ms` về mặc định 45 giây và rà lại CPU limit cho consumer pod.
 
-### 5.4 Static membership với id không ổn định hoặc trùng
+### 4.4 Bật static membership nhưng `group.instance.id` không ổn định hoặc bị trùng
 
-- **Triệu chứng (id ngẫu nhiên):** sau mỗi deploy, một nửa partition đứng yên 2 phút rồi mới chạy lại.
-- **Triệu chứng (id trùng):** consumer liên tục bị `FencedInstanceIdException`, khởi động lại vòng tròn.
-- **Nguyên nhân gốc:** dùng tên pod của Deployment (đổi mỗi lần), hoặc dùng một hằng số cho mọi pod.
-- **Khắc phục ngay:** bỏ `group.instance.id` hoặc chuyển sang StatefulSet.
-- **Phòng ngừa:** id lấy từ danh tính ổn định và duy nhất; test deploy trên staging và đo thời gian partition không có chủ.
+- **Triệu chứng:** Sau mỗi lần deploy, một nửa partition đứng im suốt 2 phút mới chạy lại (nếu ID đổi theo mỗi lần tạo pod); hoặc pod liên tục văng `FencedInstanceIdException` (nếu ID trùng).
+- **Nguyên nhân:** Gán `group.instance.id` bằng tên pod của Kubernetes Deployment (`inventory-7f9c-abcde` đổi sau mỗi lần deploy) hoặc hardcode một chuỗi cố định cho mọi replica.
+- **Cách phát hiện:** Log xuất hiện `FencedInstanceIdException`, hoặc lag đứng im đúng bằng `session.timeout.ms` sau mỗi lần rollout.
+- **Cách sửa:** Chỉ dùng static membership với StatefulSet (danh tính ổn định, duy nhất); nếu dùng Deployment thì bỏ `group.instance.id` và dùng `CooperativeStickyAssignor`.
 
-### 5.5 Tăng partition hoặc subscription regex gây rebalance bất ngờ
+### 4.5 Subscription bằng regex gây rebalance bất ngờ
 
-- **Triệu chứng:** group của `audit-service` rebalance vào lúc không ai deploy; trùng với lúc đội khác tạo topic mới.
-- **Nguyên nhân gốc:** `@KafkaListener(topicPattern = "shopnow\\..*-events")`; topic mới khớp mẫu, consumer phát hiện khi làm mới metadata (`metadata.max.age.ms`, 5 phút) và kích hoạt rebalance. Tăng partition của topic đang đọc cũng vậy.
-- **Khắc phục ngay:** không cần; rebalance tự kết thúc.
-- **Phòng ngừa:** dùng danh sách topic tường minh cho group quan trọng; thông báo khi thay đổi partition.
+- **Triệu chứng:** Consumer group của `audit-service` tự dưng rebalance giữa ngày không ai deploy, trùng lúc một đội khác tạo topic mới.
+- **Nguyên nhân:** Dùng `@KafkaListener(topicPattern = "shopnow\\..*-events")`; khi consumer refresh metadata (mặc định `metadata.max.age.ms = 5 phút`), phát hiện topic mới khớp mẫu nên kích hoạt rebalance. Tăng partition topic đang đọc cũng tương tự.
+- **Cách phát hiện:** So sánh thời điểm rebalance với audit log tạo topic / tăng partition trên cluster.
+- **Cách sửa:** Liệt kê tường minh danh sách topic cho các service quan trọng; thông báo trước khi tăng partition.
 
-:::pitfall Tăng `max.poll.interval.ms` lên vài giờ để "hết rebalance"
-Đặt 2 giờ thì không còn bị loại vì xử lý chậm, nhưng một consumer kẹt thật (chờ lock, deadlock) giữ partition 2 giờ mà không ai biết, và mọi rebalance phải chờ nó tới 2 giờ. Giảm lượng việc mỗi vòng và đặt timeout cho phụ thuộc, không nới ngưỡng phát hiện.
+:::pitfall Đừng tăng `max.poll.interval.ms` lên hàng giờ để "dập" rebalance
+Đặt `max.poll.interval.ms` lên 2 tiếng có thể làm log hết báo lỗi tạm thời, nhưng nếu một consumer bị deadlock thật, nó sẽ ôm chết partition suốt 2 tiếng mà không ai phát hiện, và mọi lần rebalance khác cũng bị kẹt chờ nó tới 2 tiếng. Giải pháp đúng luôn là giảm `max.poll.records`, đặt timeout downstream, hoặc tách việc nặng ra async/pause partition.
 :::
 
-## 6. Trade-off, so sánh và khi nào không dùng
+## 5. Trade-off, so sánh và khi nào không dùng
 
-| Cách | Gián đoạn khi deploy/scale | Phát hiện pod chết | Độ phức tạp | Dùng khi |
+| Cơ chế | Gián đoạn khi deploy/scale | Tốc độ phát hiện pod chết | Độ phức tạp | Phù hợp khi |
 |---|---|---|---|---|
-| Eager (Range, mặc định cổ điển) | Cả group dừng mỗi lần | Theo session timeout | Thấp | Group nhỏ, ít deploy |
-| Cooperative sticky | Chỉ partition di chuyển | Theo session timeout | Thấp, một lượt deploy để chuyển | Mặc định nên dùng với giao thức cổ điển |
-| Static membership | Gần như không khi khởi động lại nhanh | Chậm (session timeout dài) | Cần id ổn định | Consumer có trạng thái, StatefulSet |
-| KIP-848 (Kafka 4.0+) | Chỉ partition di chuyển, không rào chắn | Theo cấu hình broker | Cần client và broker mới | Cluster đã lên Kafka 4 |
+| **Eager (`Range`)** | Dừng toàn bộ group | Nhanh (45s) | Thấp nhất | Group rất nhỏ (2–3 pod), ít deploy, xử lý nhanh |
+| **Cooperative sticky** | Chỉ partition chuyển chủ | Nhanh (45s) | Thấp (1 lượt deploy từ 3.0+) | **Mặc định nên dùng** cho hầu hết service trên Kafka 3.x |
+| **Static membership** | Gần như bằng 0 khi restart nhanh | Chậm (chờ hết `session.timeout.ms`) | Cần StatefulSet + ID ổn định | Consumer giữ local cache/state nặng, deploy thường xuyên |
+| **KIP-848 (Kafka 4.0+)** | Chỉ partition chuyển chủ, không rào chắn | Theo cấu hình broker | Cần cả broker và client 4.0+ | Hệ thống đã nâng cấp lên Kafka 4 |
+
+**Đánh đổi giữa 3 tham số chính:**
 
 | Tham số | Tăng lên | Giảm xuống |
 |---|---|---|
-| `max.poll.records` | Thông lượng cao hơn, lô lâu hơn, dễ vượt poll interval | An toàn hơn, nhiều vòng poll hơn |
-| `max.poll.interval.ms` | Chịu xử lý chậm hơn, phát hiện kẹt chậm hơn | Phát hiện kẹt nhanh, dễ bị loại |
-| `session.timeout.ms` | Chịu GC/mạng tốt hơn, phát hiện pod chết chậm | Phát hiện nhanh, dễ rebalance giả |
+| `max.poll.records` | Throughput batch cao hơn, nhưng thời gian xử lý lô dài → dễ vượt poll interval | An toàn trước rebalance loop hơn, nhiều lượt `poll()` hơn |
+| `max.poll.interval.ms` | Chịu được lô chậm tốt hơn, nhưng phát hiện consumer treo chậm | Phát hiện treo nhanh, nhưng dễ bị đá khi downstream chậm nhẹ |
+| `session.timeout.ms` | Chịu được GC pause / chập chờn mạng, nhưng phát hiện pod chết chậm | Phát hiện pod chết nhanh, dễ dính rebalance giả |
 
-## 7. Góc phỏng vấn
+**Khi nào KHÔNG cần tối ưu cầu kỳ:**
+- Consumer group chỉ có 2–3 pod, xử lý mỗi record < 10 ms và hiếm khi deploy trong giờ cao điểm: chỉ cần chuyển sang `CooperativeStickyAssignor` là quá đủ, đừng chuyển sang StatefulSet làm tăng gánh nặng vận hành Kubernetes.
+- Dịch vụ đòi hỏi độ trễ thấp và failover pod chết dưới 1 phút: **không nên** bật static membership với `session.timeout.ms` dài 3–5 phút.
 
-:::interview "Consumer group rebalance là gì? Nguyên nhân và cách giảm tác động."
-Rebalance là lúc group chia lại partition giữa các thành viên, xảy ra khi thành viên tham gia hoặc rời, hết `session.timeout.ms` không heartbeat, vượt `max.poll.interval.ms` giữa hai lần poll, hoặc số partition hay tập topic thay đổi. Với eager rebalance, cả group dừng xử lý; partition đổi chủ được đọc lại từ committed offset nên có xử lý trùng. Giảm tác động: cooperative sticky assignor (chỉ nhả partition cần chuyển), static membership với `group.instance.id` ổn định, KIP-848 ở Kafka 4.0, tính `max.poll.records` theo thời gian xử lý xấu nhất, tắt pod sạch sẽ, theo dõi `rebalance_rate_per_hour`.
+```text
+Kafka 4.0+ (broker & client)?     -> bật KIP-848
+Kafka 3.x?                        -> CooperativeStickyAssignor
+Deploy nhiều + local state nặng?  -> thêm Static (StatefulSet)
+Rebalance loop khi DB/API chậm?   -> giảm max.poll.records + timeout
+Chờ downstream hồi phục lâu?      -> consumer.pause() thay sleep
+```
+
+## 6. Vận hành production
+
+### 6.1 Metric cần cảnh báo và phân biệt log
+
+Theo dõi các metric Micrometer (tiền tố `kafka_consumer_coordinator_`):
+
+| Metric | Ý nghĩa | Ngưỡng cảnh báo gợi ý |
+|---|---|---|
+| `rebalance_rate_per_hour` | Số lần rebalance mỗi giờ | > 3–5 lần/giờ ngoài khung giờ deploy |
+| `rebalance_latency_avg` | Thời gian trung bình một lần rebalance | > 30 giây |
+| `last_rebalance_seconds_ago` | Thời gian từ lần rebalance gần nhất | Liên tục nhỏ → đang rebalance loop |
+| `failed_rebalance_rate_per_hour` | Số lần rebalance thất bại | > 0 |
+
+Khi debug từ log: thấy `consumer poll timeout has expired` → kiểm tra tốc độ xử lý & DB/HTTP timeout (nhịp `poll`). Thấy coordinator báo loại member vì hết session timeout → kiểm tra GC pause, CPU throttling và mạng (nhịp `heartbeat`).
+
+### 6.2 Tắt pod sạch trên Kubernetes (Graceful Shutdown)
+
+Khi nhận `SIGTERM`, Spring Kafka dừng poll mới, xử lý nốt lô đang chạy, commit offset rồi gửi `LeaveGroup` (với consumer dynamic). Bắt buộc đồng bộ 3 mốc thời gian:
+
+```yaml
+spring:
+  lifecycle:
+    timeout-per-shutdown-phase: 60s
+  kafka:
+    listener:
+      shutdown-timeout: 30s
+```
+
+Đồng thời đặt `terminationGracePeriodSeconds: 90` (lớn hơn `timeout-per-shutdown-phase`) ở pod spec. Nếu pod bị `SIGKILL` trước khi kịp commit và gửi `LeaveGroup`, cả group phải chờ hết `session.timeout.ms` rồi chạy lại toàn bộ lô dở dang.
+
+## 7. Checklist khi Review PR và Cấu hình
+
+- **`max.poll.records` có được tính theo p99 xấu nhất không?** Đừng để mặc định `500` cho consumer có gọi DB, payment gateway hay HTTP bên ngoài.
+- **Mọi lời gọi I/O trong `@KafkaListener` đã có timeout cứng chưa?** Thiếu timeout = không thể kiểm soát `max.poll.interval.ms`.
+- **Đã bật `CooperativeStickyAssignor` (hoặc KIP-848) chưa?** Nếu nâng cấp từ cấu hình cứng `RangeAssignor`, kiểm tra xem có tách đúng 2 lượt deploy không.
+- **Nếu có `group.instance.id`, workload có phải StatefulSet không?** Cấm dùng tên pod của Deployment làm static ID.
+- **Consumer có xử lý idempotent không?** Vì rebalance giữa chừng luôn có thể giao lại các record chưa kịp commit offset cho pod khác.
+
+## 8. Góc phỏng vấn
+
+:::interview "Consumer group rebalance là gì? Phân biệt `session.timeout.ms`, `heartbeat.interval.ms` và `max.poll.interval.ms`?"
+**Rebalance** là quá trình chia lại partition giữa các consumer trong group khi thành viên vào/ra, mất heartbeat, xử lý quá lâu hoặc đổi số partition/topic.
+
+Phân biệt theo mô hình **hai nhịp tim**:
+- **Heartbeat thread nền** gửi tín hiệu mỗi `heartbeat.interval.ms` (mặc định 3s) để chứng minh *tiến trình còn sống*; quá `session.timeout.ms` (mặc định 45s từ Kafka 3.0) không có heartbeat thì bị coi là chết.
+- **Vòng lặp `poll()`** chứng minh *vòng xử lý vẫn tiến*; quá `max.poll.interval.ms` (mặc định 5 phút) không gọi lại `poll()`, thread nền chủ động gửi `LeaveGroup`, và lệnh commit sau đó sẽ văng `CommitFailedException`.
+
+**Follow-up hay gặp:**
+- *"Vì sao consumer xử lý chậm bị đá khỏi group mà tăng `session.timeout.ms` lại không tác dụng?"* → Vì thread heartbeat chạy riêng vẫn gửi đều nên không vi phạm `session.timeout.ms`; nguyên nhân là vi phạm `max.poll.interval.ms`. Cần giảm `max.poll.records`, đặt timeout downstream, rồi mới điều chỉnh `max.poll.interval.ms`.
+- *"Nếu downstream đang chết 2 phút, làm sao tạm chờ mà không bị đá khỏi group?"* → Dùng `consumer.pause(partitions)` (hoặc `MessageListenerContainer.pause()` trong Spring Kafka) thay vì `Thread.sleep()`; container vẫn gọi `poll()` rỗng đều đặn để giữ nhịp `max.poll.interval.ms`, khi downstream hồi phục thì `resume()`.
+- *"Làm sao tránh xử lý trùng khi rebalance xảy ra giữa chừng?"* → Rebalance luôn có thể giao lại các record chưa commit offset (at-least-once), nên phải kết hợp commit sạch trong `onPartitionsRevokedBeforeCommit` và thiết kế consumer **idempotent** (deduplication key / unique constraint ở DB).
+
+**Bị trừ điểm:** nhầm `session.timeout.ms` với `max.poll.interval.ms`, hoặc đề xuất tăng `max.poll.interval.ms` lên vài tiếng.
 :::
 
-:::interview "max.poll.interval.ms, session.timeout.ms, heartbeat khác nhau thế nào? Xử lý chậm bị loại khỏi group thì sửa ra sao?"
-Heartbeat chạy trên thread nền mỗi `heartbeat.interval.ms`, chứng minh tiến trình còn sống; không có heartbeat trong `session.timeout.ms` (45 giây) thì bị coi là chết. `max.poll.interval.ms` (5 phút) giới hạn khoảng giữa hai lần `poll()`, chứng minh vòng xử lý còn tiến; vượt thì thread nền tự gửi LeaveGroup, commit sau đó thất bại với `CommitFailedException`. Xử lý chậm bị loại là do vi phạm cái thứ hai: giảm `max.poll.records`, đặt timeout cho lời gọi ngoài, chỉ tăng `max.poll.interval.ms` vừa đủ; tăng `session.timeout.ms` không giúp gì.
-:::
+:::interview "Cooperative rebalance, static membership và KIP-848 giảm gián đoạn khi deploy thế nào?"
+- **Eager** bắt mọi thành viên nhả toàn bộ partition rồi chia lại (stop-the-world). **Cooperative (`CooperativeStickyAssignor`)** chạy 2 lượt nhẹ: thành viên giữ nguyên và tiếp tục xử lý các partition không đổi, chỉ nhả đúng partition phải chuyển chủ.
+- **Static membership** gán `group.instance.id` cố định (phù hợp StatefulSet): khi tắt không gửi `LeaveGroup`, restart trong `session.timeout.ms` nhận lại đúng partition cũ mà không rebalance; đánh đổi là pod chết thật phải chờ hết `session.timeout.ms`.
+- **KIP-848 (Kafka 4.0+)** bỏ `JoinGroup`/`SyncGroup`, đưa việc chia partition lên broker (`group.protocol=consumer`), luôn incremental và bỏ rào chắn chờ thành viên chậm nhất.
 
-:::interview "Cooperative rebalance và static membership giảm gián đoạn thế nào?"
-Eager bắt mọi thành viên nhả mọi partition rồi nhận lại. Cooperative (CooperativeStickyAssignor) cho thành viên giữ và tiếp tục xử lý partition không đổi, chỉ nhả partition cần chuyển, rồi một rebalance thứ hai giao chúng cho chủ mới. Static membership gán `group.instance.id` cố định; consumer tắt không gửi LeaveGroup, khởi động lại trong `session.timeout.ms` thì nhận lại đúng partition mà không rebalance; đổi lại pod chết thật thì partition đứng tới hết session timeout, và id phải ổn định, duy nhất (StatefulSet). Điểm cộng: chuyển sang cooperative từ mặc định chỉ cần một lượt deploy; KIP-848 ở Kafka 4.0 chuyển việc tính phân công về broker.
+**Follow-up hay gặp:**
+- *"Chuyển group đang chạy `RangeAssignor` sang cooperative cần mấy lượt deploy?"* → Nếu dùng mặc định Kafka 3.0+ (`[RangeAssignor, CooperativeStickyAssignor]`) thì chỉ cần **1 lượt**; nếu trước đó cấu hình cứng chỉ có `RangeAssignor` thì phải **2 lượt** (thêm cooperative trước rồi mới xoá Range), nếu không sẽ văng `InconsistentGroupProtocolException`.
+
+**Bị trừ điểm:** nói bật static membership bằng tên pod của Deployment, hoặc quên đánh đổi khi pod chết thật.
 :::
 
 ## Key takeaways
 
-- Consumer có hai nhịp: heartbeat (`session.timeout.ms`) và poll (`max.poll.interval.ms`); rebalance liên tục thường do nhịp poll.
-- Tính `max.poll.records × thời gian xấu nhất một record` nhỏ hơn hẳn `max.poll.interval.ms`; đặt timeout cho mọi lời gọi ra ngoài.
-- Dùng `CooperativeStickyAssignor` (hoặc KIP-848 trên Kafka 4) để deploy và scale không dừng cả group.
-- Static membership cần id ổn định và duy nhất, `session.timeout.ms` lớn hơn thời gian khởi động lại.
-- Ghi trạng thái cục bộ trong `onPartitionsRevokedBeforeCommit`; tắt pod với thời gian ân hạn đủ dài.
+- Consumer có hai nhịp tim: heartbeat (`session.timeout.ms`) và poll (`max.poll.interval.ms`); rebalance loop gần như luôn do nhịp poll.
+- Tính `max.poll.records × thời gian xấu nhất 1 record` nhỏ hơn hẳn `max.poll.interval.ms`, và luôn đặt timeout cứng cho DB/HTTP.
+- Dùng `CooperativeStickyAssignor` (hoặc KIP-848 trên Kafka 4.0+) để deploy và scale không làm dừng toàn bộ group.
+- Chỉ bật static membership với danh tính ổn định (StatefulSet); cân nhắc đánh đổi thời gian chờ khi pod chết thật.
+- Flush local state trong `onPartitionsRevokedBeforeCommit`, cấu hình graceful shutdown đồng bộ với K8s và giữ consumer idempotent.
