@@ -2,201 +2,29 @@
 id: art-design-patterns-introduction
 slug: design-patterns-introduction
 title: "Design pattern là gì: 3 nhóm GoF và các nguyên lý đứng sau"
-summary: "Design pattern giải quyết vấn đề gì, 23 pattern GoF chia thành 3 nhóm ra sao, các nguyên lý program to an interface và composition over inheritance, đọc sơ đồ lớp, và khi nào không nên dùng pattern."
+summary: "Hiểu đúng bản chất design pattern trong Java 21 và Spring Boot 3: 3 nhóm GoF, 3 nguyên lý thiết kế nền, refactor thực chiến kèm unit test, khi nào lambda/enum/Spring thay gọn pattern và checklist review PR."
 topic: design-pattern
 subtopic: "Nhập môn"
 level: basic
-readTimeMin: 21
+readTimeMin: 23
 tags: [design-pattern, gof, composition-over-inheritance, program-to-interface, uml]
-updatedAt: 2026-11-12
+updatedAt: 2026-12-12
 relatedQuestions: [q-design-pattern-07, q-design-pattern-08]
 relatedArticles: [singleton-pattern, strategy-pattern, adapter-pattern, design-patterns-in-spring, factory-method-pattern, builder-pattern, template-method-pattern, observer-pattern, facade-pattern]
 ---
 
-Mỗi lần thêm một cổng thanh toán, một loại phí vận chuyển hay một kênh thông báo, đội backend lại phải quyết định "đặt code này ở đâu, nối nó với phần còn lại thế nào". Design pattern là những câu trả lời đã được kiểm chứng cho các câu hỏi lặp đi lặp lại đó, kèm một bộ từ vựng chung để cả đội nói về thiết kế. Phỏng vấn từ Junior tới Senior đều hỏi pattern; người được đánh giá cao là người nói được **vấn đề** mà pattern giải quyết và **khi nào không cần nó**.
+Mỗi khi sản phẩm đòi thêm một cổng thanh toán, một kiểu tính phí vận chuyển hay một kênh thông báo mới, đội backend lại đứng trước cùng một câu hỏi: *"đặt đoạn code này ở đâu và nối với phần còn lại thế nào để tháng sau không vỡ?"*. Design pattern là tập giải pháp đã qua kiểm chứng cho những bài toán tổ chức code lặp đi lặp lại đó — đồng thời là bộ từ vựng chung để review PR trong vài câu thay vì tranh luận nửa tiếng. Trong phỏng vấn Java backend, người được đánh giá cao không phải người thuộc lòng 23 cái tên, mà là người chỉ ra được **vấn đề cụ thể** pattern giải quyết và **khi nào nên bỏ qua nó**.
 
-## 1. Tổng quan: design pattern là gì và tại sao cần
+*(Đã quen tên 3 nhóm GoF? Bạn có thể lướt nhanh Mục 1–2 rồi xuống thẳng Mục 3–4 để xem refactor Spring Boot 3, khi nào dùng `enum`/lambda thay pattern và Checklist Review PR.)*
 
-Mục này trả lời: design pattern giải quyết vấn đề gì, nó là gì, và nên dùng nó ở mức nào.
+## 1. Bài toán thực tế và bản chất của design pattern
 
-### 1.1 Vấn đề cần giải quyết
+### 1.1 Nỗi đau trong codebase thực tế
 
-Đội backend của **ShopNow**, một sàn thương mại điện tử, có ba lập trình viên cùng làm module đặt hàng trong một quý:
-
-- An thêm cổng thanh toán ví điện tử bằng một nhánh `else if` mới trong method `pay()` dài 300 dòng.
-- Bình thêm phí vận chuyển hoả tốc bằng cách tạo class con `ExpressOrder extends Order`, rồi `OrderService` phải ép kiểu ở năm chỗ.
-- Chi thêm thông báo Zalo bằng cách chép nguyên class `EmailNotifier` và sửa vài dòng.
-
-Ba người giải ba bài toán **cùng một dạng** ("có nhiều biến thể của một việc, sẽ còn thêm biến thể nữa") bằng ba cách khác nhau. Code review kéo dài vì mỗi người phải giải thích lại ý tưởng của mình. Sáu tháng sau, mỗi lần thêm một biến thể là phải sửa code cũ ở nhiều nơi, và lần nào cũng có lỗi hồi quy (regression: tính năng cũ đang chạy bị hỏng).
-
-### 1.2 Design pattern là gì
-
-**Design pattern** (mẫu thiết kế) là một **giải pháp mẫu, đã được đặt tên**, cho một vấn đề thiết kế hay gặp trong một bối cảnh cụ thể. Nó không phải đoạn code để chép, mà là **cách sắp xếp các class và object** để giải bài toán, bạn tự cài đặt lại cho hệ thống của mình.
-
-Hình dung các mẫu thiết kế trong xây nhà: "giếng trời" là cách quen thuộc để đưa ánh sáng vào nhà ống. Kiến trúc sư nói "làm giếng trời ở giữa" là cả đội hiểu vấn đề (thiếu sáng), giải pháp (khoảng trống xuyên tầng) và cái giá (mất diện tích, phải chống mưa). Mỗi ngôi nhà làm giếng trời một kiểu khác nhau. Pattern trong phần mềm cũng vậy: tên gọi mang theo cả vấn đề, giải pháp và hệ quả. Phép so sánh dừng ở chỗ: pattern phần mềm có thể kết hợp và thay đổi khi chạy, còn giếng trời thì không.
-
-Bộ pattern nổi tiếng nhất đến từ cuốn sách *Design Patterns: Elements of Reusable Object-Oriented Software* (1994) của bốn tác giả, thường gọi là **Gang of Four (GoF)**. Sách mô tả **23 pattern** chia thành 3 nhóm:
-
-```text
- Creational  (5)  : tạo object thế nào cho linh hoạt
- Structural  (7)  : ghép class/object thành cấu trúc lớn hơn
- Behavioral (11)  : chia trách nhiệm và cách các object trao đổi
-```
-
-Pattern nằm ở tầng giữa trong các mức thiết kế:
-
-```text
- Idiom                 -> vài dòng, gắn với ngôn ngữ (try-with-resources)
- Design pattern        -> vài class phối hợp (Strategy, Observer)
- Architectural pattern -> toàn bộ hệ thống (layered, hexagonal, microservices)
-```
-
-### 1.3 Dùng để làm gì
-
-- **Thêm biến thể mà không sửa code cũ**: thêm cổng thanh toán bằng một class mới thay vì một nhánh `else if` mới.
-- **Từ vựng chung khi review**: nói "chỗ này dùng Strategy" thay cho năm phút giải thích.
-- **Đọc hiểu framework**: `java.io` dùng Decorator, Spring AOP dùng Proxy, `JdbcTemplate` dùng Template Method; nhận ra pattern giúp bạn đoán đúng cách framework hoạt động.
-- **Giảm phụ thuộc chặt**: code nghiệp vụ phụ thuộc vào interface, nên thay cài đặt (hoặc dùng bản giả khi test) không phải sửa nơi gọi.
-
-### 1.4 Vì sao dùng pattern (và khi nào không)
-
-| Cách làm | Ưu điểm | Nhược điểm | Hợp khi |
-|---|---|---|---|
-| Tự nghĩ giải pháp riêng | Nhanh lúc đầu, đúng ý mình | Người khác khó hiểu, dễ lặp lại sai lầm đã biết | Bài toán thật sự mới |
-| **Áp dụng pattern đã biết** | Giải pháp đã kiểm chứng, có tên gọi chung | Thêm class, thêm tầng gián tiếp | Vấn đề lặp lại và sẽ còn thay đổi |
-| Dùng tính năng có sẵn của ngôn ngữ/framework | Ít code nhất | Phải hiểu framework | Lambda thay Strategy nhỏ, Spring thay Singleton tự viết |
-
-**Khi nào không nên dùng pattern:**
-
-- Chỉ có **một** cách làm và chưa có dấu hiệu sẽ có thêm: một `if` đơn giản dễ đọc hơn ba class.
-- Ngôn ngữ đã giải quyết sẵn: Java hiện đại có lambda, `enum`, `record`; Spring đã quản lý vòng đời object thay cho Singleton tự viết.
-- Đang làm bản thử nghiệm (prototype) sẽ bỏ đi: chi phí trừu tượng không đáng.
-
-### 1.5 Bài viết này đi qua những gì
-
-**Nên đọc trước:** [OOP trong Java](java-oop-fundamentals) (interface, kế thừa, đa hình).
-
-- **Mục 2**: thuật ngữ, bản đồ 23 pattern GoF và pattern nào hay bị hỏi.
-- **Mục 3**: ba nguyên lý đứng sau hầu hết pattern và cách đọc sơ đồ lớp.
-- **Mục 4**: áp dụng ba nguyên lý vào bài toán phí vận chuyển của ShopNow.
-- **Mục 5–6**: các cách dùng pattern sai, khi nào dùng và khi nào không.
-- **Mục 7**: cách trả lời câu hỏi phỏng vấn nhập môn.
-
-Đọc xong, bạn giải thích được pattern là gì, kể được 3 nhóm GoF kèm ví dụ, và lập luận được khi nào một pattern đáng dùng.
-
-## 2. Khái niệm nền và thuật ngữ
-
-Các bài pattern sau đều dùng lại những thuật ngữ dưới đây, nên nắm chắc chúng trước.
-
-| Thuật ngữ | Giải thích | Ví dụ trong ShopNow |
-|---|---|---|
-| **Interface** | Hợp đồng hành vi: nói "làm được gì", không nói "làm thế nào" | `PaymentGateway.charge()` |
-| **Implementation** | Class cài đặt cụ thể một interface | `MomoGateway`, `CardGateway` |
-| **Composition** | Object **chứa** object khác và nhờ nó làm việc | `OrderService` chứa một `ShippingFeePolicy` |
-| **Delegation** | Chuyển việc cho object được chứa thay vì tự làm | `orderService` gọi `feePolicy.calculate()` |
-| **Coupling** | Mức độ một class phụ thuộc vào chi tiết của class khác; càng thấp càng dễ thay đổi | `OrderService` gọi thẳng `new MomoGateway()` là coupling cao |
-| **Cohesion** | Mức độ các phần trong một class cùng phục vụ một mục đích; càng cao càng tốt | `ShippingFeePolicy` chỉ lo tính phí |
-| **Client** | Code sử dụng pattern (bên gọi) | `OrderService` là client của `PaymentGateway` |
-| **Anti-pattern** | Cách làm phổ biến nhưng gây hại lâu dài | Một service 3.000 dòng làm mọi việc (God object) |
-| **UML class diagram** | Sơ đồ mô tả class và quan hệ giữa chúng | Sơ đồ ở mục 3.4 |
-
-**Bản đồ 23 pattern GoF.** Mỗi pattern có một bài riêng; dấu ⭐ là pattern hay gặp trong phỏng vấn Java backend, cột cuối là nấc trong lộ trình (nên đọc nấc nền tảng trước).
-
-| Nhóm | Pattern (mỗi pattern một bài) | Nấc |
-|---|---|---|
-| Creational | [Singleton](singleton-pattern) ⭐, [Factory Method](factory-method-pattern) ⭐, [Builder](builder-pattern) ⭐ | Nền tảng |
-| Creational | [Abstract Factory](abstract-factory-pattern), [Prototype](prototype-pattern) | Core |
-| Structural | [Adapter](adapter-pattern) ⭐, [Facade](facade-pattern) ⭐ | Nền tảng |
-| Structural | [Decorator](decorator-pattern) ⭐, [Proxy](proxy-pattern) ⭐, [Composite](composite-pattern), [Bridge](bridge-pattern), [Flyweight](flyweight-pattern) | Core |
-| Behavioral | [Strategy](strategy-pattern) ⭐, [Template Method](template-method-pattern) ⭐, [Observer](observer-pattern) ⭐ | Nền tảng |
-| Behavioral | [State](state-pattern) ⭐, [Command](command-pattern), [Chain of Responsibility](chain-of-responsibility-pattern) ⭐, [Iterator](iterator-pattern), [Mediator](mediator-pattern), [Memento](memento-pattern), [Visitor](visitor-pattern), [Interpreter](interpreter-pattern) | Core |
-
-**Mô hình tư duy:** mỗi pattern trả lời một câu hỏi "**cái gì hay thay đổi**, và làm sao cô lập nó". Creational cô lập *việc tạo object nào*, Structural cô lập *cách ghép object*, Behavioral cô lập *thuật toán hoặc luồng giao tiếp*.
-
-## 3. Cơ chế hoạt động
-
-Pattern không có "cơ chế chạy" như một thư viện. Thứ làm chúng hoạt động là vài nguyên lý thiết kế lặp lại trong gần như mọi pattern. Hiểu ba nguyên lý này, bạn tự suy ra được phần lớn pattern thay vì học thuộc.
-
-### 3.1 Cô lập phần hay thay đổi (encapsulate what varies)
-
-Tìm phần code **thay đổi theo yêu cầu** (cách tính phí, loại cổng thanh toán, kênh thông báo) và tách nó ra khỏi phần **ổn định** (luồng đặt hàng). Khi yêu cầu đổi, bạn chỉ sửa hoặc thêm ở phần đã tách, phần ổn định không bị chạm vào. Nguyên lý này được phổ biến rộng qua sách *Head First Design Patterns*; GoF diễn đạt ý tương tự là "đóng gói khái niệm hay biến đổi".
-
-### 3.2 Lập trình theo interface, không theo cài đặt
-
-"Program to an interface, not an implementation" là một trong hai nguyên lý GoF nêu ngay ở chương 1. Client khai báo biến, tham số, field theo **interface**; chỉ một nơi duy nhất biết class cụ thể (thường là Spring container hoặc một factory). Nhờ đa hình, client gọi `gateway.charge()` mà không cần biết đó là ví hay thẻ.
-
-### 3.3 Ưu tiên composition hơn kế thừa
-
-Nguyên lý thứ hai ở chương 1 của GoF: "favor object composition over class inheritance". Kế thừa cố định hành vi **lúc biên dịch** và buộc class con phụ thuộc chi tiết của class cha. Composition cho phép **thay hành vi lúc chạy** bằng cách gắn object khác vào. Đa số pattern GoF (Strategy, Decorator, State, Observer...) dựa trên composition; chỉ một số ít như Template Method và Factory Method dựa trên kế thừa.
-
-### 3.4 Đọc sơ đồ lớp tối thiểu
-
-Các bài pattern dùng sơ đồ ASCII với quy ước sau:
-
-```text
- A ----|> B      A kế thừa (extends) hoặc cài đặt (implements) B
- A <>--- B       A chứa B (composition): A giữ một field kiểu B
- A ----> B       A dùng B (dependency): gọi B trong method
- <<interface>>   đánh dấu interface
-```
-
-Ví dụ: `OrderService` chứa một `ShippingFeePolicy`; hai class cụ thể cài đặt interface đó.
-
-```text
- +--------------+        +---------------------+
- | OrderService |<>----->| <<interface>>       |
- +--------------+        | ShippingFeePolicy   |
- | placeOrder() |        | calculate(order)    |
- +--------------+        +---------------------+
-                              ^            ^
-                              |            |
-                    +-----------+    +------------+
-                    | Standard  |    | Express    |
-                    | FeePolicy |    | FeePolicy  |
-                    +-----------+    +------------+
-```
-
-Sơ đồ này thể hiện cả ba nguyên lý: phần hay thay đổi (cách tính phí) được tách ra, `OrderService` chỉ biết interface, và hành vi được gắn vào bằng composition. Đây cũng chính là hình dáng của pattern **Strategy**.
-
-### 3.5 Nguyên lý SOLID đứng sau các pattern
-
-Ba nguyên lý ở trên thường được nói lại dưới dạng năm nguyên lý SOLID (Robert C. Martin). Mỗi pattern là một cách cụ thể để giữ một hoặc vài nguyên lý trong số đó:
-
-| Nguyên lý | Ý chính | Pattern hay dùng để giữ nó |
-|---|---|---|
-| **S**ingle Responsibility | Mỗi class chỉ có một lý do để thay đổi | Strategy, Command, Facade (tách trách nhiệm ra class riêng) |
-| **O**pen/Closed | Mở để mở rộng, đóng với việc sửa | Strategy, Decorator, Observer, Template Method (thêm hành vi bằng class mới) |
-| **L**iskov Substitution | Class con thay được class cha mà không làm hỏng client | Mọi pattern dựa trên đa hình đều giả định điều này |
-| **I**nterface Segregation | Client không phụ thuộc method nó không dùng | Adapter, Facade (đưa ra interface nhỏ đúng nhu cầu) |
-| **D**ependency Inversion | Module cấp cao phụ thuộc abstraction, không phụ thuộc chi tiết | Factory, Abstract Factory, và Spring DI nói chung |
-
-Đọc theo chiều ngược lại, bảng này là công cụ chẩn đoán: thấy một class phải sửa mỗi khi thêm loại phí mới (vi phạm Open/Closed) thì nghĩ tới Strategy; thấy service phụ thuộc trực tiếp vào SDK của cổng thanh toán (vi phạm Dependency Inversion) thì nghĩ tới interface kèm Adapter.
-
-### 3.6 Ba nhóm pattern của GoF
-
-Sách *Design Patterns* (Gamma, Helm, Johnson, Vlissides, 1994) mô tả 23 pattern, chia theo **mục đích**:
-
-| Nhóm | Giải quyết | Các pattern |
-|---|---|---|
-| **Creational** (khởi tạo) | Tạo object thế nào, ai quyết định class cụ thể | Factory Method, Abstract Factory, Builder, Prototype, Singleton |
-| **Structural** (cấu trúc) | Ghép class và object thành cấu trúc lớn hơn | Adapter, Bridge, Composite, Decorator, Facade, Flyweight, Proxy |
-| **Behavioral** (hành vi) | Phân chia trách nhiệm và cách object giao tiếp | Chain of Responsibility, Command, Interpreter, Iterator, Mediator, Memento, Observer, State, Strategy, Template Method, Visitor |
-
-GoF còn chia theo **phạm vi**: pattern ở mức **class** dựa trên kế thừa, quan hệ cố định lúc biên dịch (Factory Method, Template Method, Adapter dạng class, Interpreter); pattern ở mức **object** dựa trên composition, quan hệ thay đổi được lúc chạy (phần lớn còn lại). Phân loại này khớp với nguyên lý 3.3: đa số pattern nằm ở mức object.
-
-### 3.7 Pattern chạy thế nào trong JVM
-
-Lúc chạy, một pattern không có gì đặc biệt: chỉ là các object giữ tham chiếu tới nhau và các lời gọi method qua interface. Chi phí của "thêm một tầng interface" là một lần gọi ảo, và JIT gần như xoá chi phí đó: chỗ gọi `policy.calculate(cart)` thực tế chỉ gặp một hoặc hai class cài đặt sẽ được gọi thẳng, thậm chí chép thân method vào chỗ gọi (bài OOP, mục overriding). Vì vậy lý do để **không** dùng một pattern hầu như không bao giờ là hiệu năng, mà là **độ phức tạp**: thêm class, thêm tầng gián tiếp, người đọc phải nhảy qua nhiều file để hiểu một luồng. Cân nhắc ở mục 4.5.
-
-## 4. Sử dụng trong thực tế
-
-Mục này áp dụng ba nguyên lý vào bài toán phí vận chuyển của ShopNow, và chỉ ra cách đọc một pattern bất kỳ.
-
-### 4.1 Trước: một method biết mọi loại phí
-
-Đoạn code dưới đây là phiên bản ban đầu. Để ý chuỗi `if` theo `shippingType`: mỗi loại phí mới là một nhánh mới trong method này.
+Hãy nhìn một đoạn code rất quen trong dự án thương mại điện tử **ShopNow**. Chỉ trong một quý, ba lập trình viên cùng nhận ticket trên module đặt hàng: thêm ví điện tử bằng nhánh `else if`, thêm giao hoả tốc bằng class con `ExpressOrder extends Order`, rồi thêm gửi Zalo bằng cách copy-paste `EmailNotifier`. Kết quả sau vài sprint, `OrderService` biến thành một hàm dài hàng trăm dòng:
 
 ```java
+// TRƯỚC KHI ÁP DỤNG PATTERN: luồng đặt hàng dính chặt chi tiết từng loại phí
 @Service
 public class OrderService {
 
@@ -206,67 +34,178 @@ public class OrderService {
             fee = cart.total() >= 300_000 ? 0 : 30_000;
         } else if ("EXPRESS".equals(shippingType)) {
             fee = 60_000;
-        } else if ("SAME_DAY".equals(shippingType)) {   // thêm tháng trước
+        } else if ("SAME_DAY".equals(shippingType)) { // mới thêm tháng trước
             fee = cart.weightKg() > 5 ? 120_000 : 80_000;
         } else {
-            throw new IllegalArgumentException(shippingType);
+            throw new IllegalArgumentException("Không hỗ trợ: " + shippingType);
         }
+        // ... bên dưới còn 2 chuỗi if-else tương tự cho cổng thanh toán và kênh thông báo
         return Order.create(cart, fee);
     }
 }
 ```
 
-Code chạy đúng, nhưng `OrderService` vừa lo luồng đặt hàng vừa biết chi tiết mọi loại phí. Muốn test riêng phí giao trong ngày phải dựng cả luồng đặt hàng.
+Ba bài toán trên thực chất cùng một dạng: **có nhiều biến thể của một hành vi và sẽ còn thêm biến thể mới**. Nhưng vì mỗi người tự sáng chế một kiểu xử lý, PR nào cũng kéo theo tranh cãi cấu trúc. Sáu tháng sau, mỗi lần thêm một loại giao hàng lại phải mở `OrderService` ra sửa, merge conflict liên tục và rất dễ làm hỏng nhánh cũ (**regression** — tính năng đang chạy ổn bị gãy sau thay đổi mới). Muốn viết unit test kiểm tra đúng công thức phí giao trong ngày cũng phải dựng luôn ngữ cảnh của `OrderService`.
 
-### 4.2 Sau: tách phần hay thay đổi ra sau interface
+### 1.2 Bản chất của design pattern và bản đồ 23 pattern GoF
 
-Phiên bản dưới tách mỗi cách tính phí thành một class. Để ý `OrderService` chỉ phụ thuộc vào `ShippingFeePolicy` và nhận các cài đặt từ Spring.
+**Design pattern** (mẫu thiết kế) là một **giải pháp mẫu đã được đặt tên** cho một bài toán thiết kế hướng đối tượng lặp lại trong một bối cảnh cụ thể. Nó không phải đoạn code để copy-paste nguyên xi, mà là cách sắp xếp các class/object để bạn tự hiện thực cho phù hợp với hệ thống của mình.
+
+Cuốn sách nền tảng *Design Patterns: Elements of Reusable Object-Oriented Software* (1994) của nhóm bốn tác giả — thường gọi là **Gang of Four (GoF)** — mô tả mỗi pattern qua đúng **4 yếu tố**: **Tên** (từ vựng chung), **Vấn đề** (bối cảnh cần giải quyết), **Giải pháp** (cách tổ chức class/object) và **Hệ quả** (trade-off được gì, mất gì).
+
+Pattern không đứng một mình mà nằm ở tầng giữa trong ba mức thiết kế phần mềm, và khác hẳn với thuật toán:
+
+```text
+Idiom         -> vài dòng, gắn ngôn ngữ (try-with-resources)
+Design        -> vài class phối hợp (Strategy, Adapter, Observer)
+Architectural -> cấu trúc toàn hệ thống (Layered, Hexagonal, MVC)
+```
+
+- **Thuật toán** (như QuickSort, Dijkstra) giải bài toán tính toán có đầu vào/đầu ra xác định, đúng hoặc sai rõ ràng.
+- **Design pattern** giải bài toán tổ chức code; luôn có đánh đổi và phải điều chỉnh theo ngôn ngữ, framework và bối cảnh dự án.
+
+Sách GoF gom **23 pattern** vào **3 nhóm** theo mục đích. Dấu ⭐ là những pattern hay gặp nhất trong công việc và phỏng vấn Java/Spring backend:
+
+| Nhóm | Câu hỏi giải quyết | Bản đồ 23 pattern GoF (bấm để đọc bài chi tiết) |
+|---|---|---|
+| **Creational** (5) | Tạo object nào, bao nhiêu, theo cách nào? | [Singleton](singleton-pattern) ⭐, [Factory Method](factory-method-pattern) ⭐, [Builder](builder-pattern) ⭐, [Abstract Factory](abstract-factory-pattern), [Prototype](prototype-pattern) |
+| **Structural** (7) | Ghép class/object thành cấu trúc lớn hơn ra sao? | [Adapter](adapter-pattern) ⭐, [Facade](facade-pattern) ⭐, [Decorator](decorator-pattern) ⭐, [Proxy](proxy-pattern) ⭐, [Composite](composite-pattern), [Bridge](bridge-pattern), [Flyweight](flyweight-pattern) |
+| **Behavioral** (11) | Ai làm việc gì, giao tiếp với nhau thế nào? | [Strategy](strategy-pattern) ⭐, [Template Method](template-method-pattern) ⭐, [Observer](observer-pattern) ⭐, [State](state-pattern) ⭐, [Chain of Responsibility](chain-of-responsibility-pattern) ⭐, [Command](command-pattern), [Iterator](iterator-pattern), [Mediator](mediator-pattern), [Memento](memento-pattern), [Visitor](visitor-pattern), [Interpreter](interpreter-pattern) |
+
+Ngoài mục đích, GoF còn phân theo **phạm vi (scope)**:
+- **Class-scope** (dựa trên kế thừa, cố định lúc biên dịch): chỉ gồm vài pattern như Factory Method, Template Method, class Adapter, Interpreter.
+- **Object-scope** (dựa trên ghép object, đổi được lúc chạy): chiếm phần lớn trong 23 pattern (Strategy, Decorator, Proxy, Observer, State...).
+
+**Mô hình tư duy quan trọng nhất:** mọi pattern đều xoay quanh việc nhận diện **"cái gì hay thay đổi"** và cô lập nó để giảm **coupling** (mức độ phụ thuộc chặt giữa các class) và tăng **cohesion** (mức độ các thành phần trong một class tập trung phục vụ cùng một mục đích).
+
+## 2. Ba nguyên lý đứng sau hầu hết design pattern
+
+Bạn không cần học thuộc lòng 23 sơ đồ UML. Hiểu chắc ba nguyên lý thiết kế dưới đây, bạn sẽ tự suy ra được lý do tồn tại của phần lớn pattern GoF và đọc hiểu ngay kiến trúc của JDK hay Spring.
+
+### 2.1 Cô lập phần hay thay đổi, lập trình theo interface và ưu tiên composition
+
+1. **Cô lập phần hay thay đổi (Encapsulate what varies):** tách phần logic hay đổi theo yêu cầu nghiệp vụ (cách tính phí vận chuyển, cổng thanh toán, kênh gửi tin) ra khỏi phần luồng ổn định (quy trình đặt hàng). Khi nghiệp vụ thêm biến thể, code phần ổn định không bị đụng tới.
+2. **Lập trình theo interface, không theo cài đặt (Program to an interface, not an implementation):** **client** (bên gọi, như `OrderService`) khai báo field và tham số theo **interface** (hợp đồng hành vi như `ShippingFeePolicy`), không phụ thuộc trực tiếp vào class cài đặt cụ thể (**implementation**, như `ExpressFeePolicy`). Chỉ đúng một nơi — thường là Spring container hoặc factory — biết cần khởi tạo class cụ thể nào. Nhờ đa hình, thay implementation hoặc truyền bản giả khi viết unit test không cần sửa bên gọi.
+3. **Ưu tiên composition hơn kế thừa (Favor object composition over class inheritance):** kế thừa khoá chặt hành vi từ lúc biên dịch, kéo theo cây phân cấp sâu dễ vỡ khi lớp cha đổi chi tiết. Ngược lại, **composition** là việc một object *chứa* một object khác và **delegation** (uỷ quyền) công việc cho nó. Bạn có thể thay đổi hành vi ngay lúc runtime bằng cách gắn một object khác vào, và dễ phối hợp nhiều hành vi độc lập với nhau.
+
+Ba nguyên lý này liên hệ trực tiếp với **SOLID** và là công cụ chẩn đoán nhanh khi review code:
+
+| Nguyên lý SOLID | Dấu hiệu vi phạm trong PR | Pattern thường dùng để xử lý |
+|---|---|---|
+| **S**ingle Responsibility | Một **God object** (class ôm đồm nghìn dòng làm đủ mọi việc) | Strategy, Command, Facade |
+| **O**pen/Closed | Thêm biến thể mới phải chêm `else if` vào hàm đang chạy ổn | Strategy, Decorator, Observer, Template Method |
+| **L**iskov Substitution | Class con ném `UnsupportedOperationException` phá vỡ hành vi lớp cha | Mọi pattern dùng đa hình đều đòi hỏi tuân thủ LSP |
+| **I**nterface Segregation | Interface phình to ép bên gọi phụ thuộc method không dùng | Adapter, Facade |
+| **D**ependency Inversion | Service nghiệp vụ gọi thẳng SDK của nhà cung cấp bên thứ ba | Factory, Abstract Factory, Adapter + Spring DI |
+
+### 2.2 Đọc sơ đồ lớp tối thiểu và chi phí thật trong JVM
+
+Xuyên suốt các bài pattern, sơ đồ cấu trúc dùng ký hiệu ASCII gọn để xem nhanh cả trên điện thoại:
+
+```text
+ A ----|> B      A kế thừa (extends) hoặc cài đặt (implements) B
+ A <>--- B       A chứa B (composition): A giữ field kiểu B
+ A ----> B       A dùng B (dependency): gọi B trong method
+ <<interface>>   đánh dấu interface
+```
+
+Ví dụ minh hoạ ba nguyên lý trên khi áp dụng cho bài toán tính phí của ShopNow (cũng chính là hình dáng của **Strategy pattern**):
+
+```text
+ +--------------+        +---------------------+
+ | OrderService |<>----->| <<interface>>       |
+ +--------------+        | ShippingFeePolicy   |
+ | placeOrder() |        | calculate(cart)     |
+ +--------------+        +---------------------+
+                              ^            ^
+                              |            |
+                    +-----------+    +------------+
+                    | Standard  |    | Express    |
+                    | FeePolicy |    | FeePolicy  |
+                    +-----------+    +------------+
+```
+
+**Lưu ý về hiệu năng trên JVM:** nhiều người ngại tách interface vì sợ "gọi ảo (virtual/interface dispatch) làm chậm hệ thống". Thực tế, trình biên dịch JIT của HotSpot liên tục theo dõi điểm gọi; khi thấy một vị trí gọi chỉ gặp một hoặc hai implementation (monomorphic / bimorphic), JIT sẽ khử chi phí tra bảng và thậm chí inline thân method trực tiếp vào nơi gọi. Do đó, lý do để **không** dùng pattern hầu như không bao giờ là hiệu năng CPU, mà là **độ phức tạp nhận thức**: thêm file, thêm tầng gián tiếp khiến đồng nghiệp phải `Ctrl+Click` qua nhiều lớp mới đọc hiểu được một luồng đơn giản.
+
+## 3. Áp dụng thực chiến trong Java 21 / Spring Boot 3
+
+Hãy quay lại đoạn `OrderService` đầy `if-else` ở Mục 1.1 để thấy ba nguyên lý ở trên biến thành code sạch trong Spring Boot 3 như thế nào — và khi nào một tính năng có sẵn của Java lại gọn hơn cả pattern.
+
+### 3.1 Từ chuỗi `if-else` sang interface + Spring DI (Before → After)
+
+Sơ đồ dưới đây mô tả luồng phối hợp giữa Spring container và `OrderService` sau khi tách `ShippingFeePolicy`. Để ý rằng `OrderService` không hề biết sự tồn tại của từng class cài đặt cụ thể:
+
+```flow
+title: Program to an interface kết hợp Spring DI cho phí vận chuyển
+actors: Spring container, ExpressFeePolicy, OrderService, CheckoutController
+Spring container -> ExpressFeePolicy: khởi tạo bean @Component | Mỗi loại phí là một class độc lập.
+Spring container -> OrderService: inject List<ShippingFeePolicy> | Dựng Map tra cứu O(1) một lần lúc startup.
+CheckoutController -> OrderService: placeOrder(cart, "EXPRESS")
+OrderService -> OrderService: policies.get("EXPRESS") | Không còn chuỗi if-else.
+OrderService -> ExpressFeePolicy: calculate(cart) | Gọi đa hình qua interface ShippingFeePolicy.
+ExpressFeePolicy --> OrderService: 60.000
+OrderService --> CheckoutController: Order
+note: Thêm loại phí mới chỉ cần thêm 1 bean @Component; OrderService giữ nguyên
+```
+
+Cài đặt sạch trong Java 21 / Spring Boot 3:
 
 ```java
+// Hợp đồng chung: cô lập phần hay thay đổi
 public interface ShippingFeePolicy {
-    String type();                      // "STANDARD", "EXPRESS", ...
+    String type();
     long calculate(Cart cart);
 }
 
 @Component
-class ExpressFeePolicy implements ShippingFeePolicy {
-    public String type() { return "EXPRESS"; }
-    public long calculate(Cart cart) { return 60_000; }
+class StandardFeePolicy implements ShippingFeePolicy {
+    @Override
+    public String type() { return "STANDARD"; }
+
+    @Override
+    public long calculate(Cart cart) {
+        return cart.total() >= 300_000 ? 0 : 30_000;
+    }
 }
 
+@Component
+class ExpressFeePolicy implements ShippingFeePolicy {
+    @Override
+    public String type() { return "EXPRESS"; }
+
+    @Override
+    public long calculate(Cart cart) { return 60_000; }
+}
+```
+
+`OrderService` gom tất cả bean `ShippingFeePolicy` thành `Map` bất biến ngay trong constructor:
+
+```java
 @Service
 public class OrderService {
     private final Map<String, ShippingFeePolicy> policies;
 
-    public OrderService(List<ShippingFeePolicy> all) {   // Spring inject mọi cài đặt
+    public OrderService(List<ShippingFeePolicy> all) {
+        // Bắt ngay lỗi trùng key lúc khởi động app thay vì âm thầm ghi đè
         this.policies = all.stream()
-            .collect(Collectors.toUnmodifiableMap(ShippingFeePolicy::type, p -> p));
+            .collect(Collectors.toUnmodifiableMap(ShippingFeePolicy::type, Function.identity()));
     }
 
     public Order placeOrder(Cart cart, String shippingType) {
         ShippingFeePolicy policy = policies.get(shippingType);
-        if (policy == null) throw new UnsupportedShippingException(shippingType);
+        if (policy == null) {
+            throw new UnsupportedShippingException(shippingType);
+        }
         return Order.create(cart, policy.calculate(cart));
     }
 }
 ```
 
-Thêm phí giao trong ngày giờ là thêm một class `@Component` mới; `OrderService` không đổi. Mỗi cách tính phí test được bằng một unit test nhỏ không cần Spring.
+Hai điểm ăn tiền trong sản phẩm thật:
+- **Fail-fast khi startup:** `Collectors.toUnmodifiableMap` không truyền merge function sẽ ném `IllegalStateException` ngay lúc Spring khởi động nếu hai lập trình viên vô tình cùng khai báo `type() = "EXPRESS"`. Lỗi bị chặn ở CI thay vì lọt lên production.
+- **Đọc hiểu framework nhờ nhận diện pattern:** khi đã quen mô hình này, bạn sẽ thấy ngay `java.io` áp dụng Decorator (`BufferedInputStream` bọc `FileInputStream`), Spring AOP dùng Proxy cho `@Transactional`/`@Cacheable`, còn `JdbcTemplate` dùng Template Method kết hợp callback.
 
-### 4.3 Đọc một pattern bất kỳ theo 4 phần
-
-GoF mô tả mỗi pattern bằng 4 yếu tố chính. Khi học hoặc trả lời phỏng vấn về một pattern, hãy đi đủ 4 ý này:
-
-| Yếu tố | Câu hỏi | Áp dụng cho ví dụ trên (Strategy) |
-|---|---|---|
-| Tên | Gọi là gì? | Strategy |
-| Vấn đề | Khi nào cần? | Nhiều cách làm cùng một việc, chọn lúc chạy |
-| Giải pháp | Các class sắp xếp ra sao? | Interface chung, mỗi cách một class, client giữ tham chiếu interface |
-| Hệ quả | Được gì, mất gì? | Thêm cách mới không sửa client; đổi lại có nhiều class nhỏ hơn |
-
-### 4.4 Test cho phiên bản đã tách
-
-Phiên bản ở mục 4.2 dễ test ở hai mức. Mỗi cách tính phí là một unit test nhỏ, không cần Spring:
+Lợi ích thấy ngay ở tầng kiểm thử: test từng công thức tính phí chạy trong vài mili-giây không cần Spring context, kèm một bài kiểm tra cấu hình đảm bảo không thiếu loại giao hàng nào:
 
 ```java
 class StandardFeePolicyTest {
@@ -275,111 +214,169 @@ class StandardFeePolicyTest {
     @Test
     void freeShippingFrom300k() {
         assertThat(policy.calculate(cartWithTotal(300_000))).isZero();
-        assertThat(policy.calculate(cartWithTotal(299_999))).isEqualTo(30_000);   // biên ngay dưới ngưỡng
+        assertThat(policy.calculate(cartWithTotal(299_999))).isEqualTo(30_000);
     }
 }
-```
 
-Và một test cấu hình đảm bảo mọi loại giao hàng đều có đúng một cách tính phí:
-
-```java
 @SpringBootTest
 class ShippingPolicyRegistryTest {
-    @Autowired List<ShippingFeePolicy> policies;
+    @Autowired
+    List<ShippingFeePolicy> policies;
 
     @ParameterizedTest
     @ValueSource(strings = {"STANDARD", "EXPRESS", "SAME_DAY"})
     void everyShippingTypeHasExactlyOnePolicy(String type) {
-        assertThat(policies).filteredOn(p -> p.type().equals(type)).hasSize(1);
+        assertThat(policies)
+            .filteredOn(p -> p.type().equals(type))
+            .hasSize(1);
     }
 }
 ```
 
-Một chi tiết của mục 4.2 giúp bắt lỗi sớm: `Collectors.toUnmodifiableMap` ném `IllegalStateException` khi gặp **khoá trùng**. Hai class cùng khai báo `type() = "EXPRESS"` làm constructor của `OrderService` thất bại, và ứng dụng **không khởi động** được, thay vì âm thầm dùng một trong hai.
+### 3.2 Khi Java 21 và Spring Boot 3 thay gọn pattern cổ điển
 
-### 4.5 Khi nào **không** tách ra pattern
+Một lỗi rất phổ biến khi mới học pattern là bê nguyên cấu trúc năm 1994 vào Java 21 / Spring Boot 3. Nhiều pattern cổ điển giờ có thể viết gọn chỉ trong vài dòng nhờ tính năng của ngôn ngữ và framework:
 
-Pattern có giá: thêm interface, thêm class, thêm một bước gián tiếp khi đọc code. Phiên bản `if` ở mục 4.1 là lựa chọn đúng khi:
+| Pattern GoF cổ điển | Cách làm gọn hơn trong Java 21 / Spring Boot 3 | Khi nào vẫn cần bản đầy đủ |
+|---|---|---|
+| **Singleton** viết tay (`getInstance()`) | Bean scope mặc định (`@Service`, `@Component`) của Spring | Thư viện thuần Java không có DI container |
+| **Strategy** / **Command** 1 method không dependency | Lambda, `Function<T, R>`, `Comparator.comparing(...)` | Strategy cần inject repository, HTTP client hoặc nhiều method |
+| **Strategy / State** tập đóng, logic ngắn | `enum` có method abstract, hoặc `sealed interface` + `switch` | Tập biến thể mở liên tục hoặc cần đọc cấu hình/DB |
+| **Prototype** (`Cloneable`) | Java `record` bất biến + method wither (`withPrice(...)`) | Đồ thị object mutable phức tạp cần nhân bản |
 
-1. **Chỉ có hai, ba nhánh và hiếm khi đổi.** Quy tắc thực tế "ba lần mới trừu tượng hoá" (*rule of three*): lần đầu viết thẳng, lần hai chấp nhận lặp, lần ba mới tách.
-2. **Logic mỗi nhánh rất ngắn** (một dòng tính toán), tách ra class riêng làm người đọc phải mở bốn file để hiểu điều trước đây nằm gọn trong mười dòng.
-3. **Không có nhu cầu thay đổi lúc chạy hay test riêng từng nhánh.**
-
-Có một mức trung gian rất hợp với Java: **enum có hành vi**. Mỗi giá trị enum mang cách tính riêng, và compiler đảm bảo không giá trị nào bị bỏ sót:
+Ví dụ, nếu ShopNow chỉ có đúng 3 mức phí giao hàng **ổn định**, không gọi API hãng vận chuyển và không đọc DB, một `enum` có hành vi gọn hơn hẳn việc đẻ ra 4 file class:
 
 ```java
+// Gọn hơn tách nhiều bean khi tập loại phí đóng và không có dependency ngoài
 public enum ShippingType {
-    STANDARD { long fee(Cart c) { return c.total() >= 300_000 ? 0 : 30_000; } },
-    EXPRESS  { long fee(Cart c) { return 60_000; } },
-    SAME_DAY { long fee(Cart c) { return c.weightKg() > 5 ? 120_000 : 80_000; } };
+    STANDARD {
+        @Override
+        long fee(Cart c) { return c.total() >= 300_000 ? 0 : 30_000; }
+    },
+    EXPRESS {
+        @Override
+        long fee(Cart c) { return 60_000; }
+    },
+    SAME_DAY {
+        @Override
+        long fee(Cart c) { return c.weightKg() > 5 ? 120_000 : 80_000; }
+    };
 
     abstract long fee(Cart cart);
 }
-
-long fee = ShippingType.valueOf(shippingType).fee(cart);
 ```
 
-Cách này hợp khi tập loại phí là **đóng** và mỗi cách tính không cần phụ thuộc nào từ Spring (không gọi dịch vụ, không đọc cấu hình). Khi một cách tính cần gọi API của hãng vận chuyển hoặc đọc bảng giá từ database, chuyển sang interface và bean như mục 4.2.
+Chỉ khi một loại phí bắt đầu cần gọi API bên thứ ba (như GHN, GHTK) hoặc đọc bảng giá động từ database, bạn mới nâng cấp từ `enum` lên interface + Spring bean như Mục 3.1.
 
-Câu hỏi để quyết định, theo thứ tự: phần này **có thật sự thay đổi** không (có bằng chứng từ lịch sử commit hay yêu cầu sắp tới)? Thay đổi **theo trục nào** (thêm loại mới, hay đổi luồng chung)? Pattern nào tách đúng trục đó? Không trả lời được câu đầu thì chưa cần pattern.
+## 4. Bẫy thường gặp và over-engineering
 
-## 5. Bẫy thường gặp và sự cố
+Áp dụng pattern sai lúc hoặc sai chỗ làm codebase khó bảo trì không kém gì việc nhồi hết vào một hàm 500 dòng.
 
-Pattern sai chỗ gây hại không kém việc không dùng pattern. Ba bẫy dưới đây hay gặp nhất ở người mới học.
+### 4.1 Hội chứng "cầm búa thấy gì cũng là đinh" (Golden Hammer)
 
-### 5.1 Dùng pattern vì muốn dùng pattern
+- **Triệu chứng:** Interface chỉ có đúng 1 implementation suốt nhiều năm; class `*Factory` chỉ bọc một lệnh `new`; đọc một API CRUD bình thường phải nhảy qua 5–6 tầng interface và wrapper.
+- **Nguyên nhân:** Chọn pattern trước khi bài toán thực sự xuất hiện, áp dụng theo kiểu "biết đâu sau này cần mở rộng".
+- **Cách phát hiện:** Đặt hai câu hỏi khi review PR: *"Biến thể thứ hai đang ở đâu?"* và *"Nếu xoá tầng trung gian này đi, tính năng nào bị khó hơn?"*. Không trả lời được nghĩa là tầng đó đang thừa.
+- **Cách sửa:** Viết thẳng, đơn giản trước (**YAGNI** — You Aren't Gonna Need It). Chỉ tách sang pattern khi biến thể thứ 2–3 thực sự xuất hiện và việc sửa code cũ bắt đầu gây đau (**Rule of Three**).
 
-- **Triệu chứng:** interface chỉ có một cài đặt, factory chỉ bọc một lệnh `new`, đọc một luồng đơn giản phải nhảy qua năm file.
-- **Nguyên nhân:** chọn pattern trước khi có vấn đề; tâm lý "cầm búa thấy gì cũng là đinh" (golden hammer).
-- **Cách phát hiện:** hỏi "biến thể thứ hai ở đâu?" và "nếu xoá tầng này, cái gì khó hơn?". Không trả lời được nghĩa là tầng đó thừa.
-- **Cách sửa:** viết code đơn giản trước, chỉ tách ra pattern khi biến thể thứ hai hoặc thứ ba thật sự xuất hiện.
+### 4.2 Nhận diện pattern bằng hình dáng sơ đồ thay vì ý định
 
-### 5.2 Nhận diện pattern theo hình dáng sơ đồ
+- **Triệu chứng:** Gộp chung Strategy và State thành một, hoặc không phân biệt nổi Decorator với Proxy dù cả hai đều bọc cùng một interface.
+- **Nguyên nhân:** Nhiều pattern GoF có sơ đồ class gần như trùng khớp nhau; điểm phân biệt nằm ở **ý định (intent)** — giải quyết bài toán nào và ai nắm quyền kiểm soát.
+- **Cách phát hiện:** Chỉ vẽ được mũi tên kế thừa/chứa nhau nhưng không giải thích được khi nào chọn cái này thay vì cái kia.
+- **Cách sửa:** Luôn học và trình bày pattern theo 4 yếu tố GoF, bắt đầu từ **Vấn đề** (ví dụ: Decorator *thêm hành vi* do client tự lắp chồng; Proxy *kiểm soát truy cập* và thường tự quản lý object thật).
 
-- **Triệu chứng:** trả lời "Strategy và State giống nhau" hoặc "Decorator và Proxy là một".
-- **Nguyên nhân:** nhiều pattern có sơ đồ lớp gần như trùng nhau; khác nhau ở **ý định** (intent).
-- **Cách phát hiện:** không nói được pattern giải quyết vấn đề gì, chỉ vẽ được sơ đồ.
-- **Cách sửa:** học mỗi pattern bắt đầu từ phần "Vấn đề" trong bảng 4 yếu tố; so sánh hai pattern bằng câu hỏi "ai quyết định, vì mục đích gì".
+### 4.3 Chép nguyên mẫu code năm 1994 bất chấp Java 21 và Spring
 
-### 5.3 Chép nguyên mẫu code năm 1994
+- **Triệu chứng:** Tự viết Singleton `getInstance()` trong ứng dụng Spring Boot; tạo cả hệ thống class `Command` cho một callback 2 dòng có thể dùng lambda; cài `Cloneable` cho DTO.
+- **Nguyên nhân:** Học thuộc ví dụ C++/Java thời cũ mà tách rời khỏi công cụ hiện đại của nền tảng đang làm việc.
+- **Cách phát hiện:** Thấy nhiều class rỗng ruột chỉ bọc một dòng lệnh, hoặc lời gọi `X.getInstance()` nằm lẫn trong `@Service` của Spring.
+- **Cách sửa:** Giữ **ý tưởng cốt lõi** của pattern, nhưng chọn **cách hiện thực nhẹ nhất** mà Java 21 và Spring Boot 3 đã hỗ trợ sẵn.
 
-- **Triệu chứng:** tự viết Singleton với `getInstance()` trong ứng dụng Spring; viết cả họ class Command cho việc một lambda làm được.
-- **Nguyên nhân:** học pattern từ ví dụ C++/Java cũ mà quên rằng Java hiện đại và Spring đã có sẵn công cụ.
-- **Cách sửa:** giữ **ý tưởng**, chọn **cách cài đặt** hợp với nền tảng: bean singleton thay Singleton tự viết, lambda thay Strategy một method, `enum` cho State đơn giản.
-
-:::pitfall Pattern không thay được việc hiểu bài toán
-Một thiết kế dùng đúng 5 pattern vẫn có thể sai nếu tách sai chỗ hay thay đổi. Luôn bắt đầu từ câu hỏi "yêu cầu nào sẽ đổi trong 6 tháng tới", rồi mới chọn pattern.
+:::pitfall Pattern không cứu được việc chọn sai trục thay đổi
+Một thiết kế áp dụng đúng 5 pattern vẫn có thể thất bại nếu bạn tách abstraction ở chỗ cả năm không đổi, còn phần tuần nào cũng đổi lại để trần trong `if-else`. Hãy nhìn vào lịch sử commit và roadmap sản phẩm 6 tháng tới trước khi quyết định trừu tượng hoá.
 :::
 
-## 6. Trade-off, so sánh và khi nào không dùng
+## 5. Trade-off và khi nào không dùng
 
-Mọi pattern đều đổi **sự linh hoạt** lấy **độ gián tiếp**: thêm interface, thêm class, thêm một bước nhảy khi đọc code. Quyết định dùng hay không là bài toán chi phí.
+Mọi design pattern đều đánh đổi **độ gián tiếp** (nhiều file hơn, khó truy vết bằng mắt hơn) để lấy **sự linh hoạt** (thêm biến thể ít rủi ro, tách biệt khi test).
+
+| Mức độ | Không dùng pattern (`if/switch` trực tiếp) | Áp dụng vừa đủ (mục tiêu) | Áp dụng quá đà (over-engineering) |
+|---|---|---|---|
+| **Số file & độ đọc** | Ít file, đọc thẳng từ trên xuống | Tách vừa đúng phần hay biến đổi | Nhảy qua 6–7 file cho 1 logic đơn giản |
+| **Thêm biến thể mới** | Sửa code cũ, dễ gây regression | Thêm class/bean mới, code cũ đứng yên | Phải nối qua nhiều tầng factory/wrapper thừa |
+| **Kiểm thử (Testing)** | Khó test rời từng nhánh | Unit test cô lập nhanh, rõ ràng | Tốn công dựng mock cho tầng trung gian vô nghĩa |
+| **Phù hợp khi** | 1–2 nhánh ổn định, code thử nghiệm | Đã có 2–3 biến thể lặp lại theo một trục | Không bao giờ là mục tiêu |
+
+**Những trường hợp KHÔNG nên dùng design pattern:**
+- Chỉ có **một** biến thể duy nhất và chưa có bằng chứng rõ ràng sẽ phát sinh thêm trong tương lai gần.
+- Chỉ có 2–3 nhánh logic ngắn (1–2 dòng mỗi nhánh) đã ổn định nhiều năm, không có dependency bên ngoài.
+- Code chạy một lần (script migrate dữ liệu, PoC sẽ bỏ đi).
+- Ngôn ngữ hoặc framework đã cung cấp giải pháp tự nhiên hơn (lambda, `enum`, `record`, `sealed interface`, Spring DI).
+
+Cây quyết định nhanh trước khi đưa một pattern vào PR:
 
 ```text
-Phần này có >= 2 biến thể, và sẽ còn thêm?        -> dùng pattern
-Có 2 biến thể nhưng ổn định nhiều năm?             -> cân nhắc; if/switch có thể đủ
-Chỉ 1 biến thể, "biết đâu sau này cần"?            -> không dùng; tách khi cần
-Ngôn ngữ/framework có sẵn (lambda, enum, Spring)?  -> dùng công cụ có sẵn
+Ngôn ngữ / Spring đã có sẵn?         -> dùng công cụ có sẵn
+Chỉ 1 biến thể, phòng hờ tương lai?  -> KHÔNG dùng (YAGNI)
+2-3 nhánh ngắn, đóng, không DI?      -> if/switch hoặc enum
+>= 2-3 biến thể, sẽ thêm / cần DI?   -> tách interface + pattern
 ```
 
-Pattern khác architectural pattern ở phạm vi: design pattern sắp xếp vài class và do lập trình viên quyết định trong lúc code; architectural pattern (layered, hexagonal, event-driven) định hình toàn hệ thống và thường do tech lead chọn từ đầu. Pattern cũng không phải thuật toán: thuật toán (như quick sort) giải một bài toán tính toán cụ thể với đầu vào và đầu ra rõ ràng; pattern giải bài toán **tổ chức code** và luôn phải điều chỉnh theo bối cảnh.
+## 6. Checklist khi Review PR
+
+Dùng nhanh 5 dấu hiệu sau mỗi khi mở một PR có thêm hoặc thiếu design pattern:
+
+- **PR có đang chêm nhánh `else if` / `case` thứ 3–4 vào cùng một hàm không?** Nếu logic mỗi nhánh bắt đầu dài hoặc cần dependency riêng, đây là lúc đề xuất tách interface theo nguyên lý cô lập phần hay thay đổi.
+- **Interface mới tạo có từ 2 implementation thật (hoặc là port hạ tầng cần mock) không?** Nếu chỉ có duy nhất một `*Impl` không có lý do tách biệt, cân nhắc bỏ interface thừa.
+- **Có lớp kế thừa nào sâu từ 3 tầng trở lên hoặc override làm thay đổi hành vi lớp cha không?** Kiểm tra xem chuyển sang composition có gọn và an toàn hơn không.
+- **PR có tự viết boilerplate mà Java 21 / Spring đã có sẵn không?** Ví dụ tự viết Singleton `getInstance()` thay vì bean Spring, hoặc tạo class Strategy 1 dòng thay vì lambda / `enum`.
+- **Tên pattern đặt cho class có phản ánh đúng ý định không?** Tránh đặt tên `*Factory` cho hàm helper bình thường hay gọi nhầm Simple Factory là Factory Method.
 
 ## 7. Góc phỏng vấn
 
-Câu hỏi nhập môn kiểm tra bạn hiểu pattern ở mức ý định, không phải học thuộc 23 cái tên.
+Với câu hỏi nhập môn design pattern, interviewer muốn đánh giá tư duy thiết kế và khả năng cân nhắc trade-off chứ không phải trí nhớ danh sách 23 cái tên.
 
-:::interview "Design pattern là gì? Kể ba nhóm và ví dụ."
-Pattern là giải pháp mẫu đã đặt tên cho một vấn đề thiết kế lặp lại, gồm vấn đề, giải pháp và hệ quả. Ba nhóm GoF: Creational (tạo object: Singleton, Factory Method, Builder), Structural (ghép object: Adapter, Decorator, Proxy), Behavioral (chia trách nhiệm: Strategy, Observer, Template Method). Điểm cộng: nêu hai nguyên lý nền "program to an interface" và "composition over inheritance", kèm một ví dụ thật bạn đã dùng. Bị trừ điểm: chỉ kể tên mà không nói pattern giải quyết vấn đề gì.
+:::interview "Design pattern là gì? Ba nhóm GoF khác nhau thế nào? Giải thích 'program to an interface' và 'composition over inheritance'."
+Trả lời gọn theo 3 phần kèm ví dụ thật:
+
+1. **Bản chất:** Design pattern là giải pháp mẫu có tên cho một bài toán thiết kế lặp lại, mô tả qua 4 yếu tố: Tên, Vấn đề, Giải pháp và Hệ quả — không phải đoạn code để copy-paste.
+2. **Ba nhóm GoF (1994, 23 pattern):**
+   - *Creational* (tạo object): Singleton, Factory Method, Builder, Abstract Factory, Prototype.
+   - *Structural* (ghép object): Adapter, Facade, Decorator, Proxy, Composite, Bridge, Flyweight.
+   - *Behavioral* (chia trách nhiệm và giao tiếp): Strategy, Observer, Template Method, State, Chain of Responsibility...
+3. **Hai nguyên lý nền (chương 1 GoF):**
+   - *Program to an interface:* bên gọi khai báo theo interface (`ShippingFeePolicy`), chỉ Spring container hoặc factory biết class cụ thể, nhờ đó thay cài đặt hoặc mock khi test không phải sửa bên gọi.
+   - *Composition over inheritance:* kế thừa cố định hành vi lúc biên dịch và dính chặt chi tiết lớp cha; composition gắn object vào để đổi hành vi lúc chạy và dễ phối hợp nhiều hành vi hơn.
+
+**Follow-up hay gặp:**
+- *"Vì sao kế thừa sâu nhiều tầng khó bảo trì, và pattern nào trong GoF vẫn dựa trên kế thừa?"* → Thay đổi nhỏ ở lớp cha dễ làm vỡ lớp con (fragile base class) và Java chỉ hỗ trợ đơn kế thừa nên dễ bùng nổ tổ hợp class. Đa số pattern GoF dùng composition; số ít dùng kế thừa là Template Method, Factory Method, class Adapter và Interpreter.
+- *"Kể một pattern bạn đã dùng thật trong dự án gần đây?"* → Nêu ngắn gọn bài toán trước khi refactor (ví dụ chuỗi `if-else` chọn cổng thanh toán hoặc phí ship), cách cài với Spring DI (`List<T>` gom thành `Map`), và kết quả đo được (thêm cổng mới không sửa service cũ, unit test độc lập).
+
+**Bị trừ điểm:** chỉ đọc thuộc tên các pattern mà không nói vấn đề chúng giải quyết; hoặc coi pattern như đoạn code mẫu cố định.
 :::
 
-:::interview "Khi nào không nên dùng design pattern?"
-Khi chưa có vấn đề mà pattern giải quyết: chỉ một biến thể, yêu cầu ổn định, code dùng một lần, hoặc ngôn ngữ đã có sẵn công cụ (lambda, enum, Spring container). Nêu cái giá: thêm class, thêm tầng gián tiếp, khó đọc hơn. Câu trả lời tốt kết thúc bằng cách bạn quyết định: viết đơn giản trước, refactor sang pattern khi biến thể thứ hai hoặc thứ ba xuất hiện.
+:::interview "Khi nào KHÔNG nên dùng design pattern? Design pattern khác thuật toán và architectural pattern thế nào?"
+Đi thẳng vào chi phí và ranh giới khái niệm:
+
+1. **Khi không dùng:** Khi chưa xuất hiện vấn đề pattern giải quyết — chỉ có 1 biến thể, 2–3 nhánh `if` ổn định nhiều năm, code thử nghiệm dùng một lần, hoặc ngôn ngữ/framework đã xử lý gọn (lambda, `enum`, `record`, Spring DI). Mọi pattern đều đổi **độ gián tiếp** (thêm class, nhảy nhiều file khi đọc) lấy **sự linh hoạt**; nên áp dụng Rule of Three — viết đơn giản trước, refactor sang pattern khi biến thể thứ 2–3 xuất hiện.
+2. **Phân biệt phạm vi:**
+   - *Thuật toán* (QuickSort, Dijkstra): giải bài toán tính toán có đầu vào/đầu ra và tính đúng/sai rõ ràng.
+   - *Idiom*: mẹo vài dòng gắn chặt ngôn ngữ (`try-with-resources`, holder idiom).
+   - *Design pattern*: tổ chức vài class phối hợp (Strategy, Adapter, Observer).
+   - *Architectural pattern*: định hình cấu trúc toàn hệ thống (Layered, Hexagonal, Microservices).
+
+**Follow-up hay gặp:**
+- *"MVC là design pattern hay architectural pattern?"* → MVC thường được xếp ở mức **architectural pattern** (hoặc compound pattern) vì nó phân chia cấu trúc ở tầng ứng dụng/web; bên trong nó lại kết hợp nhiều design pattern nhỏ như Observer, Strategy và Composite.
+- *"Java hiện đại thay thế pattern nào bằng tính năng ngôn ngữ?"* → Lambda thay Strategy/Command đơn giản; `enum` thay Singleton thuần Java và State nhỏ; `record` bất biến làm giảm hẳn nhu cầu Prototype và một phần Builder; `sealed interface` + pattern matching `switch` thay Visitor cho tập kiểu đóng.
+
+**Bị trừ điểm:** nói "càng áp dụng nhiều pattern thì code càng chuẩn", hoặc không chỉ ra được cái giá của việc thêm tầng trừu tượng.
 :::
 
 ## Key takeaways
 
-- Design pattern là giải pháp mẫu có tên cho vấn đề thiết kế lặp lại, gồm vấn đề, giải pháp và hệ quả; không phải code để chép.
-- 23 pattern GoF chia 3 nhóm: Creational (tạo object), Structural (ghép object), Behavioral (chia trách nhiệm).
-- Ba nguyên lý nền: cô lập phần hay thay đổi, lập trình theo interface, ưu tiên composition hơn kế thừa.
-- Phân biệt pattern bằng ý định, không bằng hình dáng sơ đồ lớp.
-- Mọi pattern đổi độ gián tiếp lấy sự linh hoạt; chỉ dùng khi biến thể thật sự xuất hiện.
+- Design pattern là giải pháp mẫu có tên gồm 4 phần (Tên, Vấn đề, Giải pháp, Hệ quả) cho bài toán thiết kế lặp lại, không phải code để chép.
+- 23 pattern GoF chia thành 3 nhóm: Creational (tạo object), Structural (ghép object) và Behavioral (chia trách nhiệm và giao tiếp).
+- Ba nguyên lý nền của hầu hết pattern: cô lập phần hay thay đổi, lập trình theo interface và ưu tiên composition hơn kế thừa.
+- Phân biệt pattern bằng ý định (vấn đề giải quyết), không bằng hình dáng sơ đồ lớp; ưu tiên tính năng sẵn có của Java 21 và Spring trước khi viết boilerplate.
+- Mọi pattern đều đổi độ gián tiếp lấy sự linh hoạt; viết đơn giản trước và chỉ tách sang pattern khi biến thể thật sự lặp lại.

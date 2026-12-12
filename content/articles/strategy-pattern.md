@@ -2,172 +2,113 @@
 id: art-strategy-pattern
 slug: strategy-pattern
 title: "Strategy pattern: thay khối if-else chọn thuật toán"
-summary: "Strategy đóng gói các cách làm thay thế được sau một interface: cấu trúc, cách tách cả việc chọn strategy, cài trong Spring bằng List và Map theo key nghiệp vụ, khi nào lambda là đủ và khi nào giữ if."
+summary: "Refactor chuỗi if-else chọn thuật toán bằng Strategy trong Java 21 và Spring Boot 3: tách cả bước chọn bằng enum và Map, kiểm tra đủ lúc startup, phân biệt khi nào dùng lambda, bean Spring hay giữ if."
 topic: design-pattern
 subtopic: "Behavioral"
 level: basic
-readTimeMin: 16
+readTimeMin: 21
 tags: [strategy, behavioral, if-else, open-closed, spring, lambda]
-updatedAt: 2026-11-13
+updatedAt: 2026-12-12
 relatedQuestions: [q-design-pattern-11, q-design-pattern-33]
 relatedArticles: [design-patterns-introduction, template-method-pattern, state-pattern, command-pattern, observer-pattern, decorator-pattern, bridge-pattern, refactoring-to-patterns]
 ---
 
-Phần lớn code nghiệp vụ hỏng theo cùng một cách: một method ban đầu gọn gàng, rồi mỗi yêu cầu mới thêm một nhánh `else if`. Strategy là pattern dùng nhiều nhất để chặn quá trình đó: mỗi cách làm thành một object riêng, nơi dùng chỉ biết interface chung. Câu "thay `if-else` bằng Strategy thế nào" có mặt ở hầu hết buổi phỏng vấn Java backend; điểm phân biệt người hiểu với người học thuộc là họ có tách được cả **việc chọn** strategy hay không.
+Phần lớn service nghiệp vụ trong dự án Java phình to theo cùng một kịch bản: một hàm ban đầu gọn gàng, rồi mỗi quý đội sản phẩm thêm một hình thức tính phí, thêm một cổng thanh toán hay một loại voucher, và hàm đó biến thành khối `if-else` vài trăm dòng ai sửa cũng sợ gãy nhánh cũ. **Strategy** là pattern thực chiến nhất để chặn quá trình đó — nhưng điểm phân biệt dev hiểu sâu với người học thuộc là họ có tách được cả **khâu chọn strategy** hay không, và có biết khi nào chỉ cần một dòng lambda Java 21 thay vì tạo thêm năm file class.
 
-## 1. Tổng quan: Strategy là gì và tại sao cần
+*(Đã quen định nghĩa Strategy? Bạn có thể lướt nhanh Mục 1 rồi nhảy thẳng sang Mục 2–3 để xem cách Spring DI nối bean bằng `Map`, ranh giới lambda vs `@Component`, chọn strategy theo cấu hình tenant và bẫy race condition.)*
 
-Mục này trả lời: khối `if-else` theo loại gây ra vấn đề gì, và Strategy giải quyết nó ra sao.
+## 1. Bài toán thực tế và bản chất của Strategy
 
-### 1.1 Vấn đề cần giải quyết
+### 1.1 Nỗi đau trong codebase thực tế
 
-Method tính phí vận chuyển của **ShopNow** có bốn nhánh: tiêu chuẩn (miễn phí cho đơn từ 300.000), hoả tốc, giao trong ngày (phụ thuộc cân nặng), và nhận tại cửa hàng. Mỗi quý đội vận hành thêm một hình thức mới; mỗi lần là một lần sửa method trung tâm của luồng đặt hàng, test lại mọi nhánh cũ, và đã hai lần làm hỏng nhánh tiêu chuẩn khi thêm nhánh mới. Muốn test riêng cách tính "giao trong ngày" phải dựng cả luồng đặt hàng.
-
-### 1.2 Strategy là gì
-
-**Strategy** là pattern đóng gói một **họ thuật toán thay thế được cho nhau** sau cùng một interface. Object dùng thuật toán (gọi là **context**) chỉ giữ tham chiếu tới interface; ai đó **bên ngoài** context quyết định dùng cài đặt nào.
-
-Hình dung việc đi làm: điểm đến không đổi, nhưng mỗi ngày bạn chọn xe máy, xe buýt hay gọi xe tuỳ thời tiết và giờ giấc. Người chờ bạn ở văn phòng không cần biết bạn đi bằng gì. Phép so sánh dừng ở chỗ: trong code, thêm một "phương tiện" mới là thêm một class, không phải sửa người đi.
-
-```text
- OrderService (context) ---giữ---> <<interface>> ShippingFeePolicy
-                                        ^        ^         ^
-                                  Standard   Express   SameDay
- Ai chọn cài đặt? Bên ngoài: cấu hình, loại đơn, hoặc Spring.
-```
-
-### 1.3 Dùng để làm gì
-
-- Tính phí vận chuyển, giảm giá theo loại voucher, thuế theo vùng.
-- Chọn cổng thanh toán, thuật toán xếp hạng sản phẩm, cách nén hoặc mã hoá.
-- Trong JDK: `Comparator` truyền vào `List.sort()`. Trong Spring: `PlatformTransactionManager` có nhiều cài đặt, `@Transactional` không biết cái nào đang chạy.
-
-### 1.4 Vì sao chọn Strategy (và khi nào không)
-
-| Cách làm | Ưu điểm | Nhược điểm | Hợp khi |
-|---|---|---|---|
-| `if-else` / `switch` | Ngắn, đọc một chỗ | Mỗi biến thể mới là sửa code cũ; khó test riêng | 2–3 nhánh, ổn định |
-| **Strategy** | Thêm biến thể bằng class mới; test từng cách; đổi được lúc chạy | Nhiều class nhỏ | Biến thể nhiều và còn tăng |
-| Kế thừa (Template Method) | Dùng lại khung chung | Ràng buộc chặt với lớp cha; chọn lúc tạo | Chung quy trình, khác vài bước |
-
-**Khi nào không nên dùng:**
-
-- Hai nhánh ổn định nhiều năm: một `if` rõ hơn interface với hai class.
-- Thuật toán là một biểu thức không phụ thuộc gì: lambda đủ, không cần class.
-
-### 1.5 Bài viết này đi qua những gì
-
-**Nên đọc trước:** [Design pattern là gì](design-patterns-introduction).
-
-- **Mục 2**: thuật ngữ (context, strategy, Open/Closed...).
-- **Mục 3**: cấu trúc, luồng chạy, và cách Spring nối các strategy lúc khởi động (có sơ đồ động).
-- **Mục 4**: refactor phí vận chuyển của ShopNow; lambda cho strategy nhỏ.
-- **Mục 5–6**: bẫy và cách chọn.
-- **Mục 7**: trả lời phỏng vấn.
-
-Đọc xong, bạn thay được một khối `if-else` bằng Strategy, biết tách cả việc chọn strategy, và biết khi nào không cần.
-
-## 2. Khái niệm nền và thuật ngữ
-
-| Thuật ngữ | Giải thích | Ví dụ trong ShopNow |
-|---|---|---|
-| **Strategy** | Interface cho một họ thuật toán thay thế được | `ShippingFeePolicy` |
-| **Concrete strategy** | Một cách làm cụ thể | `ExpressFeePolicy` |
-| **Context** | Object dùng strategy qua interface | `OrderService` |
-| **Key nghiệp vụ** | Giá trị dùng để chọn strategy, nên là enum | `ShippingMethod.EXPRESS` |
-| **Open/Closed principle** | Mở để mở rộng, đóng để sửa đổi | Thêm cách tính bằng class mới |
-| **Functional interface** | Interface một method trừu tượng, nhận được lambda | `Comparator`, `ToLongFunction<Cart>` |
-
-**Mô hình tư duy:** Strategy tách hai câu hỏi: "**làm thế nào**" (mỗi strategy) và "**dùng cách nào**" (người chọn). Chỉ tách câu thứ nhất mà giữ `if-else` cho câu thứ hai là mới làm được một nửa.
-
-## 3. Cơ chế hoạt động
-
-Mục này theo dõi Strategy lúc chạy, rồi xem Spring chuẩn bị các strategy lúc khởi động.
-
-### 3.1 Một lần tính phí
-
-```flow
-title: Context gọi strategy qua interface, không biết cài đặt cụ thể
-actors: CheckoutController, OrderService, Map theo key, ExpressFeePolicy
-CheckoutController -> OrderService: placeOrder(cart, EXPRESS) | Khách chọn giao hoả tốc.
-OrderService -> Map theo key: get(EXPRESS) | Việc chọn strategy là một lần tra cứu, không còn if-else.
-Map theo key --> OrderService: ExpressFeePolicy
-OrderService -> ExpressFeePolicy: calculate(cart) | OrderService chỉ biết interface ShippingFeePolicy.
-ExpressFeePolicy --> OrderService: 60.000
-OrderService -> OrderService: tạo đơn với phí 60.000
-OrderService --> CheckoutController: Order
-```
-
-Context không có dòng nào nhắc tới "hoả tốc". Thêm "giao bằng drone" là thêm một class; `OrderService` không đổi.
-
-### 3.2 Spring nối các strategy lúc khởi động
-
-Trong ứng dụng Spring, việc "ai đó bên ngoài chọn" được giao cho container: nó tìm mọi bean cài đặt interface và inject cả danh sách. Context dựng bảng tra cứu một lần.
-
-```flow
-title: Lúc khởi động: container gom strategy, context dựng bảng tra
-actors: Spring container, StandardFeePolicy, ExpressFeePolicy, ShippingFeeService
-Spring container -> StandardFeePolicy: tạo bean | Mỗi @Component cài đặt ShippingFeePolicy.
-Spring container -> ExpressFeePolicy: tạo bean
-Spring container -> ShippingFeeService: new ShippingFeeService(List.of(standard, express)) | Inject mọi cài đặt dưới dạng List.
-ShippingFeeService -> ShippingFeeService: dựng Map: method() -> policy | Trùng key thì báo lỗi ngay lúc khởi động.
-ShippingFeeService -> ShippingFeeService: kiểm tra đủ mọi ShippingMethod | Thiếu policy cho một hình thức: ứng dụng không khởi động, thay vì lỗi trên production.
-note: Thêm cách tính mới = thêm một @Component, không sửa ShippingFeeService
-```
-
-### 3.3 Ba vai trò và ai quyết định chọn strategy
-
-Strategy có ba vai trò: **Strategy** (interface chung, `ShippingFeePolicy`), **ConcreteStrategy** (từng cách tính), và **Context** (nơi dùng strategy, `ShippingFeeService`). Điểm khác nhau giữa các cách cài đặt nằm ở câu hỏi **ai chọn** strategy nào:
-
-| Ai chọn | Cách làm | Ví dụ |
-|---|---|---|
-| Client truyền vào | Strategy là tham số của method | `list.sort(comparator)`, `executor.submit(task)` |
-| Context tra theo khoá | Bảng `Map<key, strategy>` dựng sẵn (mục 3.2) | Phí theo `ShippingMethod` khách chọn |
-| Cấu hình quyết định | Tên strategy đọc từ cấu hình hoặc database lúc chạy | Cách làm tròn tiền theo quốc gia (mục 4.4) |
-| Strategy tự nhận | Mỗi strategy có `supports(...)`, context lấy cái đầu tiên khớp | Phí theo tổ hợp vùng và cân nặng (mục 3.4) |
-
-Ba hệ quả kỹ thuật cần nắm:
-
-1. **Strategy nên không có trạng thái.** Một bean strategy được dùng chung bởi mọi request cùng lúc; field có thể thay đổi bên trong nó là race condition (bài Bean scope, mục singleton stateless). Dữ liệu của lần tính đi qua tham số `calculate(cart)`, không lưu vào field.
-2. **Strategy khác State ở chỗ ai đổi.** Với Strategy, bên ngoài chọn và strategy không biết các strategy khác. Với State, chính các trạng thái quyết định chuyển sang trạng thái kế tiếp (bài State). Code giống nhau về hình dáng, khác nhau về trách nhiệm.
-3. **Interface hàm của Java là strategy có sẵn.** `Comparator`, `Predicate`, `Function`, `Supplier` đều là "một cách làm một việc, truyền vào lúc chạy". Mục 4.3 dùng chính điều này.
-
-### 3.4 Khi khoá chọn không còn là một giá trị đơn
-
-Phí giao hàng thực tế phụ thuộc nhiều chiều: hình thức giao, vùng (nội thành, ngoại thành, tỉnh), cân nặng, khách hội viên. Bảng tra theo một khoá không đủ, và bảng tra theo tổ hợp mọi chiều thì bùng nổ. Cách làm phổ biến là để mỗi strategy **tự khai báo điều kiện áp dụng** và context chọn cái đầu tiên khớp theo thứ tự ưu tiên:
-
-1. Mỗi strategy có `boolean supports(ShippingRequest req)` và một độ ưu tiên (`@Order` hoặc `Ordered`).
-2. Context nhận danh sách strategy đã sắp theo ưu tiên (Spring sắp sẵn khi inject `List` có `@Order`).
-3. Khi tính phí, context duyệt danh sách, gọi `supports`, dùng strategy **đầu tiên** trả `true`.
-4. Luôn có một strategy "mặc định" ưu tiên thấp nhất, `supports` luôn đúng, để không request nào rơi vào trường hợp không có strategy.
-
-Cách này trộn Strategy với Chain of Responsibility. Đổi lại sự linh hoạt, việc chọn trở thành logic có thứ tự: thêm một strategy ưu tiên cao với `supports` quá rộng có thể "nuốt" các trường hợp của strategy khác mà không có lỗi nào báo. Cần test cho các tổ hợp đầu vào quan trọng, khẳng định strategy nào được chọn.
-
-## 4. Sử dụng trong thực tế
-
-Mục này refactor phí vận chuyển của ShopNow, rồi xem khi nào lambda thay được class.
-
-### 4.1 Trước: một method biết mọi loại phí
+Tại **ShopNow**, hàm tính phí vận chuyển ban đầu chỉ có giao tiêu chuẩn và giao hoả tốc. Sau một năm, đội vận hành bổ sung thêm giao trong ngày tính theo cân nặng, nhận tại cửa hàng, rồi sắp tới là giao hẹn giờ. Mỗi ticket mới lại mở đúng `OrderService` ra chêm thêm một nhánh `else if`:
 
 ```java
-public long shippingFee(Cart cart, String type) {
-    if ("STANDARD".equals(type)) {
-        return cart.total() >= 300_000 ? 0 : 30_000;
-    } else if ("EXPRESS".equals(type)) {
-        return 60_000;
-    } else if ("SAME_DAY".equals(type)) {
-        return cart.weightKg() > 5 ? 120_000 : 80_000;
+// TRƯỚC KHI REFACTOR: hàm trung tâm ôm mọi cách tính phí vận chuyển
+@Service
+public class OrderService {
+    public long calculateShippingFee(Cart cart, String shippingType) {
+        if ("STANDARD".equals(shippingType)) {
+            return cart.total() >= 300_000 ? 0 : 30_000;
+        } else if ("EXPRESS".equals(shippingType)) {
+            return 60_000;
+        } else if ("SAME_DAY".equals(shippingType)) {
+            return cart.weightKg() > 5 ? 120_000 : 80_000;
+        } else if ("STORE_PICKUP".equals(shippingType)) {
+            return 0;
+        }
+        // Quý sau thêm SCHEDULED, BULKY... lại mở OrderService ra sửa!
+        throw new IllegalArgumentException("Không hỗ trợ: " + shippingType);
     }
-    throw new IllegalArgumentException(type);
 }
 ```
 
-### 4.2 Sau: mỗi cách tính một class, key là enum
+Ba vấn đề lặp lại ở mỗi đợt release:
 
-Mỗi strategy tự khai báo key của nó. Để ý không còn chuỗi `"EXPRESS"` rải rác.
+- **Bán kính ảnh hưởng rộng**: hai lần thêm hình thức giao mới đã vô tình làm sai ngưỡng miễn phí 300.000 đồng của nhánh `STANDARD`, buộc QA phải regression test toàn bộ luồng đặt hàng.
+- **Khó viết unit test cô lập**: muốn test công thức tính phí `SAME_DAY` (về sau còn phải tra bảng giá vùng từ DB), bạn phải dựng cả `OrderService` với hàng loạt dependency không liên quan.
+- **Chuỗi magic string rải rác**: `"SAME_DAY"` lặp lại ở controller, service và job đối soát; gõ sai một ký tự chỉ nổ lỗi khi có đơn thật gọi trúng nhánh đó.
+
+### 1.2 Bản chất và mô hình tư duy
+
+**Strategy** là pattern đóng gói một **họ thuật toán thay thế được cho nhau** sau cùng một interface. Đối tượng sử dụng thuật toán (gọi là **context**, ở đây là `ShippingFeeService`) chỉ giữ tham chiếu tới interface, không hề biết bản cài đặt cụ thể (**concrete strategy**) nào đang chạy.
+
+Trong công việc hàng ngày, hãy giữ một **mô hình tư duy hai tầng**: Strategy tách rời hai câu hỏi độc lập là **"làm thế nào"** (mỗi concrete strategy lo công thức của riêng nó) và **"chọn cách nào"** (tra bảng hoặc cấu hình ở ngoài context). Rất nhiều PR chỉ làm được vế đầu: tạo interface đẹp đẽ rồi vẫn viết một cục `if-else` chọn `new ExpressFeePolicy()` trong factory — như vậy vẫn vi phạm nguyên lý **Open/Closed** (mở để mở rộng bằng class mới, đóng với sửa đổi code cũ).
+
+```text
+  [ Context: ShippingFeeService ]
+         |  tra cứu O(1) theo ShippingMethod (không còn if-else)
+         v
+  Map<ShippingMethod, ShippingFeePolicy>
+         |
+         +--> <<interface>> ShippingFeePolicy
+                 ^              ^               ^
+          StandardFee     ExpressFee      SameDayFee
+          (@Component)    (@Component)    (@Component)
+```
+
+Trong hệ sinh thái Java/Spring, bạn gặp Strategy mỗi ngày: `Comparator` truyền vào `List.sort()`, `PasswordEncoder` trong Spring Security, hay `PlatformTransactionManager` (JDBC, JPA, JTA) đứng sau `@Transactional`.
+
+## 2. Refactor khối `if-else` bằng Strategy và Spring DI
+
+Mục này đi trọn vòng từ cơ chế Spring tự gom bean lúc khởi động, cách tách cả khâu chọn strategy bằng `enum`, tới cách viết unit test độc lập không cần Spring context.
+
+### 2.1 Cách Spring gom strategy lúc khởi động và gọi lúc chạy
+
+Khi mỗi cách tính phí là một `@Component` cài đặt chung `ShippingFeePolicy`, Spring container tự quét toàn bộ bean triển khai interface đó và inject dưới dạng `List<ShippingFeePolicy>` vào constructor của context. Context chỉ làm một việc duy nhất lúc khởi động: chuyển `List` thành `Map` bất biến theo **key nghiệp vụ** (`ShippingMethod` enum) và xác nhận không có hình thức nào bị thiếu cài đặt.
+
+Sơ đồ dưới đây minh hoạ quá trình Spring nối dây khi ứng dụng bật lên:
+
+```flow
+title: Lúc khởi động: Spring gom strategy, service dựng bảng tra
+actors: Spring container, StandardFeePolicy, ExpressFeePolicy, ShippingFeeService
+Spring container -> StandardFeePolicy: tạo bean | Mỗi @Component tự khai báo method() của nó.
+Spring container -> ExpressFeePolicy: tạo bean
+Spring container -> ShippingFeeService: inject List<ShippingFeePolicy> | Tự động gom mọi cài đặt kể cả class mới.
+ShippingFeeService -> ShippingFeeService: dựng Map<ShippingMethod, policy> | Trùng key -> fail ngay lúc startup.
+ShippingFeeService -> ShippingFeeService: đối chiếu với EnumSet.allOf(...) | Thiếu cài đặt -> chặn deploy sớm.
+note: PR thêm hình thức giao mới chỉ tạo 1 file @Component, không sửa ShippingFeeService
+```
+
+Khi request đặt hàng đi vào ở runtime, context không còn bất kỳ nhánh `if-else` nào mà chỉ tra bảng `O(1)` rồi uỷ quyền:
+
+```flow
+title: Lúc chạy: tra cứu O(1) và gọi đa hình qua interface
+actors: CheckoutController, ShippingFeeService, Map theo key, ExpressFeePolicy
+CheckoutController -> ShippingFeeService: feeFor(cart, EXPRESS) | Khách chọn giao hoả tốc.
+ShippingFeeService -> Map theo key: get(EXPRESS) | Chọn strategy chỉ là một phép tra Map.
+Map theo key --> ShippingFeeService: ExpressFeePolicy
+ShippingFeeService -> ExpressFeePolicy: calculate(cart) | Context chỉ thấy interface chung.
+ExpressFeePolicy --> ShippingFeeService: 60.000
+ShippingFeeService --> CheckoutController: 60.000
+```
+
+### 2.2 Triển khai thực tế trong Java 21 / Spring Boot 3 và Unit Test
+
+Định nghĩa `enum` làm key nghiệp vụ và interface `ShippingFeePolicy` để mỗi bản cài đặt tự khai báo key của mình. Cách này loại bỏ hoàn toàn chuỗi string rải rác:
 
 ```java
-public enum ShippingMethod { STANDARD, EXPRESS, SAME_DAY }
+public enum ShippingMethod { STANDARD, EXPRESS, SAME_DAY, STORE_PICKUP }
 
 public interface ShippingFeePolicy {
     ShippingMethod method();
@@ -176,18 +117,32 @@ public interface ShippingFeePolicy {
 
 @Component
 class StandardFeePolicy implements ShippingFeePolicy {
-    public ShippingMethod method() { return ShippingMethod.STANDARD; }
-    public long calculate(Cart cart) { return cart.total() >= 300_000 ? 0 : 30_000; }
+    @Override
+    public ShippingMethod method() {
+        return ShippingMethod.STANDARD;
+    }
+
+    @Override
+    public long calculate(Cart cart) {
+        return cart.total() >= 300_000 ? 0 : 30_000;
+    }
 }
 
 @Component
 class SameDayFeePolicy implements ShippingFeePolicy {
-    public ShippingMethod method() { return ShippingMethod.SAME_DAY; }
-    public long calculate(Cart cart) { return cart.weightKg() > 5 ? 120_000 : 80_000; }
+    @Override
+    public ShippingMethod method() {
+        return ShippingMethod.SAME_DAY;
+    }
+
+    @Override
+    public long calculate(Cart cart) {
+        return cart.weightKg() > 5 ? 120_000 : 80_000;
+    }
 }
 ```
 
-Context dựng bảng tra một lần và kiểm tra đủ, đúng như sơ đồ ở mục 3.2:
+Ở phía context, `ShippingFeeService` dùng `Collectors.toUnmodifiableMap` (tự ném `IllegalStateException` nếu hai class khai báo trùng key) và đối chiếu với `EnumSet.allOf(...)` để phát hiện thiếu cài đặt ngay lúc khởi động thay vì nổ `NullPointerException` trên production:
 
 ```java
 @Service
@@ -195,175 +150,292 @@ public class ShippingFeeService {
     private final Map<ShippingMethod, ShippingFeePolicy> policies;
 
     public ShippingFeeService(List<ShippingFeePolicy> all) {
-        this.policies = all.stream()                    // trùng key -> IllegalStateException
+        this.policies = all.stream()
             .collect(Collectors.toUnmodifiableMap(ShippingFeePolicy::method, p -> p));
+
         EnumSet<ShippingMethod> missing = EnumSet.allOf(ShippingMethod.class);
         missing.removeAll(policies.keySet());
-        if (!missing.isEmpty()) throw new IllegalStateException("Thiếu policy cho " + missing);
+        if (!missing.isEmpty()) {
+            throw new IllegalStateException("Thiếu ShippingFeePolicy cho: " + missing);
+        }
     }
 
     public long feeFor(Cart cart, ShippingMethod method) {
-        return policies.get(method).calculate(cart);
+        ShippingFeePolicy policy = policies.get(method);
+        if (policy == null) {
+            throw new UnsupportedShippingException("Không hỗ trợ phương thức: " + method);
+        }
+        return policy.calculate(cart);
     }
 }
 ```
 
-Unit test cho từng policy chỉ cần `new SameDayFeePolicy().calculate(cart)`; test cho service truyền thẳng một `List` gồm vài policy giả, không cần Spring.
-
-### 4.3 Khi lambda là đủ
-
-Với strategy chỉ là một biểu thức, không phụ thuộc gì, lambda gọn hơn class. Sắp xếp sản phẩm là ví dụ điển hình:
+Kiểm tra `policy == null` vẫn giữ vai trò phòng thủ (ví dụ khi `method` truyền vào là `null`). Lợi ích kiểm thử thấy ngay: từng policy test thuần bằng `new SameDayFeePolicy()`, còn `ShippingFeeService` test được cả lỗi thiếu policy lẫn chọn đúng nhánh mà không cần bật `@SpringBootTest`:
 
 ```java
+@Test
+void failsFastWhenAnyShippingMethodHasNoPolicy() {
+    List<ShippingFeePolicy> incomplete = List.of(new StandardFeePolicy());
+
+    assertThatThrownBy(() -> new ShippingFeeService(incomplete))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("EXPRESS");
+}
+
+@Test
+void sameDayChargesHigherRateAboveFiveKg() {
+    SameDayFeePolicy policy = new SameDayFeePolicy();
+
+    assertThat(policy.calculate(Cart.of(200_000, 6.0))).isEqualTo(120_000);
+    assertThat(policy.calculate(Cart.of(200_000, 3.0))).isEqualTo(80_000);
+}
+```
+
+## 3. Strategy trong Java 21 và các tình huống thực chiến nâng cao
+
+Không phải bài toán chọn thuật toán nào cũng cần tạo cả loạt `@Component` hay khớp đúng một enum duy nhất. Mục này giải quyết bốn tình huống rất hay gặp khi mang Strategy vào dự án thật.
+
+### 3.1 Khi nào Java 21 Lambda thay gọn luôn class Strategy
+
+Từ Java 8 trở đi, mọi **functional interface** (interface có đúng một method trừu tượng như `Comparator`, `Predicate`, `Function`, `ToLongFunction`) chính là một Strategy thu gọn. Khi thuật toán chỉ là biểu thức ngắn, không cần inject dependency và không cần tên riêng trong log/metric, tạo 5 file class là thừa thãi — chỉ cần một `Map` chứa lambda:
+
+```java
+public enum ProductSort { PRICE_ASC, PRICE_DESC, RATING }
+
 private static final Map<ProductSort, Comparator<Product>> SORTS = Map.of(
     ProductSort.PRICE_ASC,  Comparator.comparing(Product::price),
     ProductSort.PRICE_DESC, Comparator.comparing(Product::price).reversed(),
-    ProductSort.RATING,     Comparator.comparing(Product::rating).reversed());
+    ProductSort.RATING,     Comparator.comparing(Product::rating).reversed()
+);
 
-List<Product> sorted(List<Product> products, ProductSort sort) {
-    return products.stream().sorted(SORTS.get(sort)).toList();
+public List<Product> sortProducts(List<Product> products, ProductSort sort) {
+    Comparator<Product> comparator = SORTS.getOrDefault(sort, SORTS.get(ProductSort.RATING));
+    return products.stream().sorted(comparator).toList();
 }
 ```
 
-Ranh giới thực dụng: strategy cần inject repository, đọc cấu hình, hoặc có tên riêng trong log và metric thì là class (thường là bean); strategy vừa một biểu thức thì là lambda.
+Ranh giới chọn giữa **lambda** và **class (`@Component`)** rất rõ ràng:
 
-### 4.4 Chọn strategy theo cấu hình lúc chạy
+- **Dùng lambda** khi logic dài 1–5 dòng, thuần tính toán trên tham số đầu vào, không gọi DB/HTTP và không cần đọc cấu hình.
+- **Dùng class (`@Component`)** khi strategy cần inject repository/client/config, đủ phức tạp để viết unit test riêng, hoặc cần một tên định danh ổn định để gắn tag log/metric khi điều tra sự cố.
 
-ShopNow mở thêm thị trường. Cách làm tròn tiền khác nhau theo quốc gia: Việt Nam làm tròn tới 1.000 đồng, Singapore tới 0,05 đô. Cấu hình quốc gia nằm trong database và đổi được mà không cần deploy:
+### 3.2 Chọn strategy theo cấu hình / tenant lúc chạy
+
+Khi ShopNow mở rộng sang nhiều quốc gia, mỗi thị trường lại có quy tắc làm tròn tiền khác nhau (Việt Nam làm tròn tới 1.000 đồng, Singapore tới 0,05 đô) và đội vận hành muốn đổi quy tắc trong DB mà không cần deploy lại code. Lúc này bạn đặt tên tường minh cho từng strategy và tra từ bảng cấu hình:
 
 ```java
 public interface RoundingPolicy {
+    String code();
     BigDecimal round(BigDecimal amount);
 }
 
-@Component("round-1000")
+@Component
 class RoundToThousand implements RoundingPolicy {
-    public BigDecimal round(BigDecimal a) {
-        return a.divide(BigDecimal.valueOf(1000), 0, RoundingMode.HALF_UP).multiply(BigDecimal.valueOf(1000));
-    }
-}
+    @Override
+    public String code() { return "round-1000"; }
 
-@Component("round-0.05")
-class RoundToFiveCents implements RoundingPolicy {
-    public BigDecimal round(BigDecimal a) {
-        return a.multiply(BigDecimal.valueOf(20)).setScale(0, RoundingMode.HALF_UP)
-                .divide(BigDecimal.valueOf(20), 2, RoundingMode.UNNECESSARY);
+    @Override
+    public BigDecimal round(BigDecimal amount) {
+        return amount.divide(BigDecimal.valueOf(1000), 0, RoundingMode.HALF_UP)
+            .multiply(BigDecimal.valueOf(1000));
     }
 }
 
 @Service
 public class PricingService {
-    private final Map<String, RoundingPolicy> policiesByName;     // Spring inject: key là tên bean
+    private final Map<String, RoundingPolicy> policiesByCode;
     private final CountrySettingsRepository settings;
 
-    public PricingService(Map<String, RoundingPolicy> policiesByName, CountrySettingsRepository settings) {
-        this.policiesByName = policiesByName;
+    public PricingService(List<RoundingPolicy> all, CountrySettingsRepository settings) {
+        this.policiesByCode = all.stream()
+            .collect(Collectors.toUnmodifiableMap(RoundingPolicy::code, p -> p));
         this.settings = settings;
     }
 
-    public BigDecimal finalPrice(BigDecimal raw, String country) {
-        String name = settings.roundingPolicyOf(country);          // ví dụ "round-1000"
-        RoundingPolicy policy = policiesByName.get(name);
+    public BigDecimal finalPrice(BigDecimal raw, String countryCode) {
+        String code = settings.roundingPolicyOf(countryCode);
+        RoundingPolicy policy = policiesByCode.get(code);
         if (policy == null) {
-            throw new IllegalStateException("Cấu hình làm tròn không hợp lệ cho " + country + ": " + name);
+            throw new IllegalStateException("Cấu hình làm tròn không hợp lệ: " + code);
         }
         return policy.round(raw);
     }
 }
 ```
 
-Các điểm quyết định:
+Ba lưu ý để tránh sự cố cấu hình trên production:
 
-1. **Tên bean làm khoá** (`Map<String, RoundingPolicy>`): dữ liệu cấu hình chỉ cần lưu tên, không lưu tên class Java.
-2. **Kiểm tra cấu hình khi lưu**, không chỉ khi dùng: màn hình quản trị chỉ cho chọn trong `policiesByName.keySet()`, để một lỗi gõ tên không làm hỏng mọi đơn của một quốc gia.
-3. **Log và metric ghi tên strategy đã dùng**, để khi khách khiếu nại về số tiền, tra được đơn đó đã áp quy tắc nào.
+1. **Tự khai báo `code()` thay vì dùng tên bean mặc định**: đổi tên class `RoundToThousand` thành `VndRoundingPolicy` không làm gãy cấu hình `"round-1000"` đã lưu trong DB.
+2. **Validate ngay lúc admin lưu cấu hình**: màn hình quản trị chỉ cho chọn trong `policiesByCode.keySet()`, không đợi tới lúc khách checkout mới ném lỗi.
+3. **Ghi `policy.code()` vào audit/metric đơn hàng**: khi khách khiếu nại chênh lệch tiền, bạn tra được ngay đơn đó đã áp quy tắc làm tròn nào.
 
-### 4.5 Strategy cần trạng thái riêng cho mỗi lần dùng
+### 3.3 Khi điều kiện chọn phụ thuộc nhiều chiều (`supports` + `@Order`)
 
-Một strategy tính giảm giá theo bậc cần đếm số sản phẩm cùng loại khi duyệt giỏ hàng. Phiên bản lỗi giữ bộ đếm trong field của bean dùng chung:
+Phí giao hàng thực tế nhiều khi không chọn theo một `ShippingMethod` đơn lẻ mà theo tổ hợp vùng (nội thành/tỉnh), cân nặng và hạng thành viên. Dựng `Map` theo tổ hợp mọi chiều sẽ bùng nổ key. Cách xử lý phổ biến là để mỗi strategy tự khai báo `supports(ShippingRequest)` kết hợp `@Order` của Spring:
 
 ```java
-@Component
-class TieredDiscount implements DiscountPolicy {
-    private int countSameCategory;                       // dùng chung giữa mọi request: race condition
-    public long discount(Cart cart) {
-        countSameCategory = 0;
-        for (CartLine l : cart.lines()) { /* ... đếm và tính ... */ }
-        return computed;
+public interface DynamicFeeRule {
+    boolean supports(ShippingRequest req);
+    long calculate(ShippingRequest req);
+}
+
+@Service
+public class DynamicShippingFeeService {
+    private final List<DynamicFeeRule> rules; // Spring tự sắp xếp theo @Order
+
+    public DynamicShippingFeeService(List<DynamicFeeRule> rules) {
+        this.rules = List.copyOf(rules);
+    }
+
+    public long feeFor(ShippingRequest req) {
+        return rules.stream()
+            .filter(r -> r.supports(req))
+            .findFirst()
+            .orElseThrow(() -> new IllegalStateException("Thiếu rule mặc định"))
+            .calculate(req);
     }
 }
 ```
 
-Hai request cùng lúc ghi đè bộ đếm của nhau, cho ra số giảm giá sai một cách ngẫu nhiên, và test tuần tự không bao giờ thấy. Sửa bằng cách giữ trạng thái trong **biến cục bộ** (cách đơn giản nhất), hoặc khi trạng thái phức tạp, để strategy tạo một object tính toán riêng cho mỗi lần dùng:
+Cách này pha trộn giữa Strategy và [Chain of Responsibility](chain-of-responsibility-pattern). Luôn đặt một rule mặc định có `@Order(Ordered.LOWEST_PRECEDENCE)` với `supports(...)` trả về `true`, và viết test cho các tổ hợp đầu vào quan trọng — vì một rule mới gắn ưu tiên cao nhưng điều kiện `supports` quá rộng có thể âm thầm "nuốt" mất các rule phía sau.
+
+### 3.4 Giữ bean Strategy stateless khi tính toán cần trạng thái trung gian
+
+Bean `@Component` trong Spring mặc định là **singleton** — một instance phục vụ hàng trăm request song song. Nếu một thuật toán giảm giá theo bậc cần biến đếm trung gian trong lúc duyệt giỏ hàng mà bạn khai báo nó làm field của class, race condition sẽ xảy ra ngay dưới tải:
 
 ```java
+// TRƯỚC (LỖI RACE CONDITION): field mutable dùng chung giữa mọi request
+@Component
+class BrokenTieredDiscount implements DiscountPolicy {
+    private int sameCategoryCount; // hai request ghi đè lẫn nhau!
+
+    @Override
+    public long discount(Cart cart) {
+        sameCategoryCount = 0;
+        for (CartLine line : cart.lines()) {
+            // ... đếm và tính toán bằng sameCategoryCount
+        }
+        return sameCategoryCount >= 3 ? 50_000 : 0;
+    }
+}
+
+// SAU (AN TOÀN): trạng thái trung gian nằm trong biến cục bộ hoặc object riêng cho mỗi lần gọi
 @Component
 class TieredDiscount implements DiscountPolicy {
+    @Override
     public long discount(Cart cart) {
-        return new TierCalculation(cart).run();          // object mới cho mỗi lần: không chia sẻ trạng thái
+        return new TierCalculation(cart).run(); // mỗi request 1 instance trên stack/heap riêng
     }
 }
 ```
 
-Quy tắc: bean strategy chỉ giữ **phụ thuộc** (repository, cấu hình) trong field `final`; mọi thứ thuộc về một lần tính nằm trên stack hoặc trong object tạo riêng cho lần đó.
+Quy tắc bất di bất dịch: field của một bean Strategy chỉ được phép là `private final` chứa dependency (repository, client, config bất biến); mọi dữ liệu phát sinh theo từng request phải nằm ở biến cục bộ hoặc object tính toán mới tạo riêng cho lần gọi đó.
 
-## 5. Bẫy thường gặp và sự cố
+## 4. Bẫy thường gặp và over-engineering
 
-### 5.1 Có interface nhưng vẫn chọn bằng `if-else`
+### 4.1 Đã tạo interface Strategy nhưng vẫn dùng `if-else` để chọn
 
-- **Triệu chứng:** đã có `ShippingFeePolicy`, nhưng thêm hình thức mới vẫn phải sửa `if (type == EXPRESS) return new ExpressFeePolicy() ...`.
-- **Nguyên nhân:** mới tách "làm thế nào", chưa tách "dùng cách nào".
-- **Cách phát hiện:** đếm số file phải sửa khi thêm một biến thể; lớn hơn một là chưa đạt.
-- **Cách sửa:** mỗi strategy khai báo key; dựng `Map` một lần; để Spring inject danh sách.
+- **Triệu chứng:** Code đã có `ShippingFeePolicy` và bốn class cài đặt, nhưng thêm hình thức giao mới vẫn phải mở `ShippingPolicyFactory` thêm nhánh `if (type == DRONE) return new DroneFeePolicy()`.
+- **Nguyên nhân:** Chỉ tách được vế "làm thế nào" mà quên tách vế "chọn cách nào"; factory vẫn giữ hard-code danh sách concrete class.
+- **Cách phát hiện:** Đếm số file phải sửa trong PR khi thêm một biến thể mới. Nếu phải sửa hơn 1 file logic (ngoài enum/config nếu có), thiết kế chưa đạt Open/Closed.
+- **Cách sửa:** Để mỗi strategy tự khai báo key (`method()`/`code()`), inject `List<T>` vào context để dựng `Map` bất biến lúc khởi động.
 
-### 5.2 Key là tên bean
+### 4.2 Dùng tên bean mặc định làm key trong `Map<String, Strategy>`
 
-- **Triệu chứng:** sau khi đổi tên class `ExpressFee` thành `ExpressFeePolicy`, mọi đơn hoả tốc lỗi `NullPointerException`.
-- **Nguyên nhân:** inject `Map<String, ShippingFeePolicy>`; key là bean name, sinh từ tên class.
-- **Cách sửa:** key nghiệp vụ do strategy tự khai báo (enum), kiểm tra đủ lúc khởi động.
+- **Triệu chứng:** Refactor đổi tên class `ExpressFee` thành `ExpressFeePolicy` cho gọn, compile xanh, test lẻ xanh, nhưng lên staging mọi request gọi theo key `"expressFee"` nổ `NullPointerException`.
+- **Nguyên nhân:** Spring inject `Map<String, ShippingFeePolicy>` lấy tên bean mặc định sinh từ tên class làm key; tên class Java bị gắn chặt vào hợp đồng dữ liệu ngoài DB/API.
+- **Cách phát hiện:** Rà các constructor nhận `Map<String, SomeStrategy>` mà không có `@Component("tên-cố-định")` hoặc không tự dựng `Map` từ `code()`/`enum`.
+- **Cách sửa:** Dùng `enum` làm key cho tập đóng, hoặc bắt buộc mỗi strategy khai báo method `code()` cố định độc lập với tên class, kèm bước kiểm tra lúc startup.
 
-### 5.3 Strategy giữ trạng thái
+### 4.3 Strategy giữ trạng thái theo request trong field singleton
 
-- **Triệu chứng:** phí tính ra lệch ngẫu nhiên dưới tải.
-- **Nguyên nhân:** strategy là bean singleton nhưng có field thay đổi theo request (ví dụ lưu `cart` hiện tại vào field).
-- **Cách sửa:** strategy không trạng thái; mọi dữ liệu theo request đi qua tham số.
+- **Triệu chứng:** Dưới tải cao, số tiền phí/giảm giá thỉnh thoảng lệch ngẫu nhiên rồi tự hết; chạy unit test tuần tự không bao giờ tái hiện được.
+- **Nguyên nhân:** Lưu dữ liệu request (`cart`, biến đếm, cờ tạm) vào instance field không `final` của bean singleton.
+- **Cách phát hiện:** Review PR thấy field không `final` trong `@Component`/`@Service`; hoặc chạy stress test đa luồng với `ExecutorService` trên cùng một instance strategy.
+- **Cách sửa:** Đẩy toàn bộ dữ liệu theo request vào tham số method, biến cục bộ, hoặc khởi tạo object trợ giúp riêng cho mỗi lần chạy.
 
-:::pitfall Strategy cho hai nhánh ổn định
-Interface, hai class, một bảng tra cứu để thay một `if` không bao giờ đổi là chi phí thuần. Tách Strategy khi biến thể thứ ba xuất hiện hoặc khi các nhánh cần test và sở hữu riêng.
+### 4.4 Áp dụng Strategy cho 2 nhánh ổn định hoặc nhồi logic nặng vào lambda
+
+- **Triệu chứng:** Hai kiểu ngược nhau cùng gây đau: hoặc tạo 1 interface + 2 class + 1 factory chỉ để thay một câu `if (vip) ... else ...` suốt ba năm không đổi; hoặc nhét lambda 35 dòng có gọi DB vào `Map`, khi lỗi stack trace chỉ hiện `lambda$static$2`.
+- **Nguyên nhân:** Áp dụng pattern theo phản xạ thay vì đo tần suất thay đổi; hoặc lạm dụng lambda cho logic có phụ thuộc.
+- **Cách phát hiện:** Interface chỉ có 2 implementation không hề có commit thêm biến thể mới trong 1 năm; hoặc lambda vượt quá 5–7 dòng và bắt đầu bắt exception / gọi service ngoài.
+- **Cách sửa:** Giữ `if`/`switch` cho 2–3 nhánh ngắn ổn định (chỉ tách khi xuất hiện biến thể thứ 3 hoặc nhánh cần test riêng); tách lambda dài/có dependency ra thành `@Component` có tên rõ ràng.
+
+:::pitfall Quên xử lý trường hợp key không tồn tại
+Tra `policies.get(method)` rồi gọi thẳng `.calculate(cart)` mà không kiểm tra `null` sẽ trả về lỗi 500 `NullPointerException` mơ hồ thay vì exception nghiệp vụ rõ ràng (400/422) hoặc chiến lược mặc định có chủ đích.
 :::
 
-## 6. Trade-off, so sánh và khi nào không dùng
+## 5. Trade-off và khi nào không dùng
 
-| | Strategy | Template Method | State |
-|---|---|---|---|
-| Cơ chế | Composition: context giữ interface | Kế thừa: lớp con override bước | Composition, state tự chuyển |
-| Ai chọn | Bên ngoài context | Chọn lớp con lúc tạo | Chính các state |
-| Phần thay đổi | Cả thuật toán | Vài bước trong khung | Hành vi theo vòng đời |
-| Đổi lúc chạy | Có | Không | Có, do state quyết định |
+Strategy đổi lấy khả năng mở rộng độc lập và test cô lập bằng cách tăng số lượng file và thêm một lớp gián tiếp khi đọc luồng. Đừng nhầm nó với hai pattern láng giềng có cấu trúc gần giống là [Template Method](template-method-pattern) và [State](state-pattern):
+
+| Tiêu chí | `if-else` / `switch` | Strategy | Template Method | State |
+|---|---|---|---|---|
+| Cơ chế | Rẽ nhánh trực tiếp | Composition qua interface | Kế thừa lớp cha `final` | Composition, state tự chuyển |
+| Ai chọn cài đặt | Chính hàm hiện tại | Bên ngoài (client, cấu hình, Spring) | Lúc khởi tạo lớp con | Chính các state bên trong |
+| Phần thay đổi | Vài dòng trong hàm | Toàn bộ thuật toán | Vài bước trong khung cố định | Hành vi theo vòng đời |
+| Đổi lúc chạy | Không | Có | Không | Có (do state quyết định) |
+| Hợp khi | 2–3 nhánh ngắn, ổn định | Nhiều biến thể và còn tăng | Chung quy trình, khác vài bước | Máy trạng thái có luật chuyển |
+
+**Khi nào KHÔNG dùng Strategy:**
+
+- Chỉ có 2–3 nhánh đơn giản, ít thay đổi và không cần đội khác tự cắm thêm biến thể: một câu `if` hoặc `switch` Java 21 dễ đọc hơn nhiều so với 4 file rời rạc.
+- Các biến thể thực chất là **cùng một công thức chỉ khác tham số số học** (ví dụ ngưỡng freeship hay tỉ lệ % theo hạng thành viên): hãy đọc từ `@ConfigurationProperties` hoặc bảng cấu hình DB thay vì đẻ thêm class.
+
+Cây quyết định nhanh trước khi refactor:
 
 ```text
-Nhiều cách làm cùng một việc, sẽ còn thêm?
-  - Mỗi cách là một biểu thức, không phụ thuộc   -> lambda trong Map
-  - Có phụ thuộc, cấu hình, cần tên              -> class (bean) + Map theo enum
-Chung một quy trình, khác vài bước?             -> Template Method hoặc callback
-Hành vi đổi theo trạng thái của object?        -> State
-Chỉ 2 nhánh, ổn định                            -> if / switch
+Nhiều cách làm cùng một việc, sẽ còn thêm biến thể?
+  |-- Chỉ khác con số / ngưỡng / tỉ lệ -> Config / DB
+  |-- Biểu thức ngắn, không dependency -> Lambda trong Map
+  |-- Có dependency, config, log/test  -> @Component + Map<Enum, T>
+  +-- Chọn theo nhiều chiều            -> List<Rule> + supports()
+Chung quy trình, chỉ khác vài bước?    -> Template Method / Callback
+Hành vi đổi theo vòng đời, tự chuyển?  -> State pattern
+Chỉ 2 nhánh ngắn, ổn định nhiều năm?   -> Giữ if / switch
 ```
+
+## 6. Checklist khi Review PR
+
+Khi review PR có đụng tới phân nhánh thuật toán hoặc Strategy trong Spring Boot, hãy kiểm nhanh 5 điểm sau:
+
+- **PR có đang chêm nhánh `else if` / `case` thứ 3–4 vào cùng một service không?** Nếu nhánh mới bắt đầu dài hoặc cần dependency riêng, đây là thời điểm đẹp để tách Strategy.
+- **Có còn `if-else` chọn concrete strategy ở factory/service không?** Kiểm tra xem thêm biến thể sau này có thực sự chỉ cần tạo 1 file `@Component` mới hay vẫn phải sửa bộ điều phối.
+- **Key tra cứu có độc lập với tên class Java không?** Tránh `Map<String, T>` dùng bean name mặc định; ưu tiên `enum` kèm kiểm tra đủ (fail-fast) trong constructor lúc khởi động.
+- **Bean strategy có hoàn toàn stateless không?** Mọi field trong `@Component` cài đặt Strategy phải là `final` và bất biến/thread-safe; không lưu biến tạm theo request ở cấp field.
+- **Đã xử lý rõ trường hợp không tìm thấy key chưa?** Kiểm tra xem `policies.get(key)` trả `null` thì ném exception nghiệp vụ có ý nghĩa hay rơi về chiến lược mặc định an toàn.
 
 ## 7. Góc phỏng vấn
 
-:::interview "Thay khối if-else chọn cách tính phí bằng Strategy thế nào?"
-Tạo interface (`ShippingFeePolicy`), mỗi nhánh thành một class, context giữ tham chiếu interface. Quan trọng là tách cả việc chọn: mỗi strategy khai báo key nghiệp vụ (enum), dựng `Map` một lần (Spring inject `List<T>`), kiểm tra trùng và thiếu lúc khởi động, xử lý key lạ. Kết quả: thêm cách mới không sửa code cũ (Open/Closed), test từng cách độc lập. Điểm cộng: biết giữ `if` cho 2–3 nhánh ổn định. Bị trừ điểm: vẫn chọn strategy bằng `if-else`.
+:::interview "Strategy pattern là gì? Thay khối if-else chọn cách tính phí vận chuyển bằng Strategy thế nào?"
+**Trả lời mẫu:** Strategy đóng gói một họ thuật toán thay thế được cho nhau sau cùng một interface (`ShippingFeePolicy`), còn context (`ShippingFeeService`) chỉ giữ tham chiếu interface và không biết cài đặt cụ thể nào đang chạy. Để refactor triệt để khối `if-else` trong Spring Boot:
+
+1. Định nghĩa `enum ShippingMethod` làm key nghiệp vụ và interface `ShippingFeePolicy` có `method()` + `calculate(Cart)`.
+2. Tách từng nhánh `if` thành một `@Component` stateless cài đặt interface đó.
+3. Context nhận `List<ShippingFeePolicy>` từ Spring DI, dựng `Map<ShippingMethod, ShippingFeePolicy>` bằng `Collectors.toUnmodifiableMap` (bắt trùng key lúc startup) và so với `EnumSet.allOf(...)` (bắt thiếu cài đặt lúc startup).
+4. Trong `feeFor()`, tra `Map` thay cho `if-else`, xử lý rõ trường hợp key lạ, và viết unit test cô lập từng policy không cần khởi động Spring.
+
+**Follow-up hay gặp:**
+- *"Làm sao chọn strategy theo tenant hoặc cấu hình thay đổi được lúc chạy mà không quay lại `if-else`?"* → Cho mỗi strategy khai báo một mã `code()` ổn định (tách khỏi tên class), dựng `Map<String, T>` theo `code()`, đọc mã cấu hình của tenant từ DB/cache để tra `Map`, đồng thời validate mã hợp lệ ngay lúc lưu cấu hình ở màn hình admin.
+- *"Strategy khác State thế nào khi cấu trúc class nhìn gần như giống hệt?"* → Khác ở **ý định và ai quyết định đổi**: Strategy do bên ngoài (client, cấu hình) chọn một thuật toán và các strategy không biết nhau; còn State để chính trạng thái nội tại tự quyết định chuyển sang trạng thái kế tiếp theo vòng đời (`NEW -> PAID -> SHIPPED`).
+
+**Bị trừ điểm:** Tạo xong interface nhưng vẫn giữ khối `if-else` chọn `new XxxPolicy()` trong factory; quên xử lý trường hợp không tìm thấy strategy; hoặc nói lúc nào cũng nên thay mọi `if` bằng Strategy.
 :::
 
-:::interview "Strategy nên viết bằng lambda hay class? Khi nào nên là bean Spring?"
-Lambda khi strategy là một biểu thức, không phụ thuộc, không cần tên riêng (`Comparator`). Class khi strategy có phụ thuộc (repository, client API), cấu hình, cần tên trong log/metric hoặc test riêng; trong ứng dụng Spring, class đó thường là bean để được inject và tự động gom vào `List<T>`. Bean strategy phải không trạng thái vì là singleton. Bị trừ điểm: lambda 30 dòng có gọi database.
+:::interview "Strategy nên viết bằng lambda hay class? Khi nào strategy nên là bean Spring?"
+**Trả lời mẫu:** Trong Java hiện đại, functional interface một method trừu tượng cho phép thay Strategy gọn bằng lambda. Chọn **lambda** khi thuật toán chỉ là biểu thức ngắn 1–5 dòng, không có dependency, không cần tên riêng trong log/metric (ví dụ `Map<ProductSort, Comparator<Product>>`). Chọn **class** khi thuật toán có phụ thuộc (repository, API client, config), đủ phức tạp để unit test độc lập, hoặc cần tên định danh rõ khi ghi log và đo metric. Trong ứng dụng Spring, class đó thường được đánh dấu `@Component` để container inject dependency và tự gom vào `List<T>` theo Open/Closed — và vì bean mặc định là singleton, strategy bắt buộc phải stateless.
+
+**Follow-up hay gặp:**
+- *"Lambda có được Spring inject dependency tự động không?"* → Bản thân biểu thức lambda không tự nhận `@Autowired`; nếu muốn dùng lambda có dependency, bạn phải khai báo `@Bean` trong `@Configuration` nhận dependency qua tham số method rồi capture vào lambda — nhưng khi đã cần dependency, viết một `@Component` có tên rõ ràng vẫn dễ đọc stack trace và dễ bảo trì hơn.
+- *"Nếu thuật toán bắt buộc cần biến đếm tạm trong lúc tính thì làm sao để bean strategy không bị race condition?"* → Không bao giờ lưu biến tạm vào field của bean singleton; giữ chúng ở biến cục bộ trong method, hoặc để method strategy khởi tạo một object tính toán riêng (`new TierCalculation(cart).run()`) cho từng request.
+
+**Bị trừ điểm:** Nhét lambda 30 dòng có gọi database vào `Map` làm mất tên trong stack trace và khó test; hoặc tạo 5 file class riêng chỉ để bọc vài dòng `Comparator`.
 :::
 
 ## Key takeaways
 
-- Strategy đóng gói các cách làm thay thế được sau một interface; context không biết cài đặt cụ thể.
-- Tách cả việc chọn strategy: key nghiệp vụ (enum), Map dựng một lần, kiểm tra trùng và thiếu lúc khởi động.
-- Không dùng bean name làm key; đổi tên class không được làm đổi hành vi.
-- Strategy là một biểu thức thì dùng lambda; có phụ thuộc hoặc cần tên thì dùng class (bean), và không giữ trạng thái.
-- Hai nhánh ổn định thì giữ if; Strategy đáng dùng khi biến thể nhiều và còn tăng.
+- Strategy tách rời hai câu hỏi "làm thế nào" (mỗi implementation) và "chọn cách nào" (tra Map theo key nghiệp vụ), giúp thêm biến thể mới mà không sửa context.
+- Trong Spring Boot, inject `List<T>` rồi dựng `Map<Enum, T>` bất biến lúc khởi động để bắt trùng key và thiếu cài đặt sớm thay vì lỗi trên production.
+- Không dùng tên bean mặc định làm key vì đổi tên class sẽ làm gãy cấu hình; luôn dùng `enum` hoặc `code()` cố định do strategy tự khai báo.
+- Biểu thức ngắn, không dependency thì dùng lambda Java 21; có dependency, cấu hình hoặc cần log/test riêng thì dùng `@Component` và giữ nó hoàn toàn stateless.
+- Chỉ 2–3 nhánh ngắn ổn định hoặc chỉ khác tham số số học thì giữ `if`/`switch` hoặc cấu hình ngoài; đừng áp dụng Strategy máy móc.

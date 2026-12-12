@@ -2,331 +2,381 @@
 id: art-facade-pattern
 slug: facade-pattern
 title: "Facade pattern: một lối vào gọn cho nhiều module phức tạp"
-summary: "Facade gom một luồng nhiều bước qua nhiều module thành một method có tên: khi nào cần, Facade khác application service và Adapter ra sao, Facade làm API công khai của module, và cách tránh để Facade thành God object."
+summary: "Cách dùng Facade gom luồng checkout nhiều module và bù trừ về một chỗ, làm API công khai cho Modular Monolith với Spring Modulith, tránh God object và bẫy @Transactional."
 topic: design-pattern
 subtopic: "Structural"
 level: basic
-readTimeMin: 15
+readTimeMin: 18
 tags: [facade, structural, orchestration, module-api, modular-monolith]
-updatedAt: 2026-11-13
+updatedAt: 2026-12-12
 relatedQuestions: [q-design-pattern-37, q-design-pattern-38]
 relatedArticles: [design-patterns-introduction, adapter-pattern, mediator-pattern]
 ---
 
-Luồng checkout của một sàn thương mại điện tử chạm vào năm module: tồn kho, giá, khuyến mãi, thanh toán, vận chuyển. Nếu mỗi controller tự gọi năm module theo đúng thứ tự, thì thứ tự đó được viết lại ở mỗi controller, và sớm muộn một bản sẽ sai. Facade là pattern đơn giản nhất trong nhóm cấu trúc: đặt tên cho một luồng nhiều bước và viết nó đúng một lần. Cái khó không nằm ở cách viết, mà ở việc giữ Facade **mỏng**.
+Luồng đặt hàng của một sàn thương mại điện tử chạm vào năm module: tồn kho, tính giá, khuyến mãi, thanh toán và vận chuyển. Nếu web, mobile app và API đối tác tự gọi từng module theo thứ tự riêng, chỉ cần một controller quên bước nhả tồn kho khi thanh toán lỗi là cả trăm sản phẩm sẽ bị "treo kho" giữa đợt sale. **Facade** là pattern đơn giản nhất nhóm Structural về mặt cú pháp, nhưng lại cực kỳ quan trọng về kiến trúc: viết luồng điều phối đúng một lần, tạo ranh giới sạch cho module và giữ cho bản thân nó đủ mỏng để không biến thành God object.
 
-## 1. Tổng quan: Facade là gì và tại sao cần
+*(Đã quen định nghĩa Facade và `JdbcTemplate`? Bạn có thể đi thẳng xuống Mục 2–3 để xem cách xử lý lỗi bù trừ không nhốt connection DB trong `@Transactional`, thiết kế Module API với Spring Modulith và Checklist Review PR.)*
 
-Mục này trả lời: client gọi nhiều module trực tiếp gặp vấn đề gì, và Facade gom chúng lại ra sao.
+## 1. Bài toán thực tế và bản chất của Facade
 
-### 1.1 Vấn đề cần giải quyết
+### 1.1 Nỗi đau khi nhiều client tự điều phối subsystem
 
-**ShopNow** có ba nơi tạo đơn hàng: web, ứng dụng di động và API cho đối tác bán hàng. Cả ba controller đều tự gọi: giữ tồn kho, tính giá, áp khuyến mãi, thu tiền, đặt vận chuyển, và nếu thu tiền thất bại thì nhả tồn kho. Ba bản viết lệch nhau theo thời gian; bản của API đối tác quên nhả tồn kho khi thanh toán thất bại, và sau một đợt sale có 300 sản phẩm bị "giữ chỗ" mãi mãi, hiển thị hết hàng dù kho còn.
-
-### 1.2 Facade là gì
-
-**Facade** là pattern cung cấp **một interface đơn giản hơn** cho một nhóm thành phần phức tạp phía sau (**subsystem**). Facade không thêm tính năng mới; nó **đặt tên và sắp thứ tự** các lời gọi. Các thành phần phía sau vẫn dùng trực tiếp được khi cần.
-
-Hình dung quầy lễ tân khách sạn: bạn chỉ nói "tôi muốn trả phòng", lễ tân tự làm việc với buồng phòng (kiểm tra minibar), kế toán (tính tiền), bảo vệ (trả xe). Bạn vẫn có thể gọi thẳng buồng phòng nếu muốn, nhưng không phải biết quy trình. Phép so sánh dừng ở chỗ: lễ tân không tự dọn phòng; Facade cũng không tự làm phần việc của module nào.
-
-```text
- WebController ----+
- AppController ----+--> CheckoutFacade.checkout(cart, customer)
- PartnerApi -------+        tồn kho -> giá -> khuyến mãi -> thanh toán -> vận chuyển
-```
-
-### 1.3 Dùng để làm gì
-
-- Gom một use case nhiều bước để nhiều client dùng chung: checkout, hoàn tiền, đăng ký tài khoản.
-- Lối vào gọn cho một thư viện hoặc SDK phức tạp: một `MailFacade.send(to, template, data)` che cấu hình SMTP, template engine, retry.
-- **API công khai của một module**: module khác chỉ gọi qua Facade, không chạm vào repository hay service nội bộ.
-- Ví dụ quen thuộc: `JdbcTemplate` là một facade lên JDBC; `SLF4J` là facade lên các thư viện log.
-
-### 1.4 Vì sao chọn Facade (và khi nào không)
-
-| Cách làm | Ưu điểm | Nhược điểm | Hợp khi |
-|---|---|---|---|
-| Client gọi từng module | Linh hoạt tối đa | Thứ tự và xử lý lỗi bị chép ở mỗi client | Chỉ một client |
-| **Facade** | Luồng viết một lần, client đơn giản | Thêm một lớp; dễ phình thành God object | Nhiều client dùng cùng luồng; ranh giới module |
-| Gộp mọi module thành một service lớn | Một chỗ duy nhất | Mất ranh giới, service khổng lồ | Không nên |
-
-**Khi nào không nên dùng:** Facade chỉ chuyển tiếp **một** lời gọi tới **một** module; đó là tầng thừa.
-
-### 1.5 Bài viết này đi qua những gì
-
-**Nên đọc trước:** [Adapter pattern](adapter-pattern) (để phân biệt hai pattern hay bị nhầm).
-
-- **Mục 2**: thuật ngữ (subsystem, orchestration, module API).
-- **Mục 3**: luồng checkout qua Facade, kể cả khi một bước thất bại (có sơ đồ động); Facade làm ranh giới module.
-- **Mục 4**: cài `CheckoutFacade` và Facade cho module tồn kho.
-- **Mục 5–6**: bẫy (God object, chứa luật nghiệp vụ) và so sánh.
-- **Mục 7**: trả lời phỏng vấn.
-
-## 2. Khái niệm nền và thuật ngữ
-
-| Thuật ngữ | Giải thích | Ví dụ trong ShopNow |
-|---|---|---|
-| **Facade** | Lớp cung cấp interface gọn cho nhiều thành phần | `CheckoutFacade` |
-| **Subsystem** | Các module phía sau Facade | `InventoryService`, `PaymentGateway` |
-| **Orchestration** | Điều phối thứ tự lời gọi và xử lý lỗi giữa các bước | Thu tiền thất bại thì nhả tồn kho |
-| **Application service** | Lớp điều phối một use case trong kiến trúc nhiều tầng; thường đóng vai Facade | `PlaceOrderService` |
-| **Module API** | Facade công khai của một module, các phần khác của module là nội bộ | `InventoryApi` |
-
-**Mô hình tư duy:** Facade biết **thứ tự**, module biết **luật**. Mỗi khi muốn viết một `if` về nghiệp vụ trong Facade, hãy hỏi "luật này thuộc module nào?".
-
-## 3. Cơ chế hoạt động
-
-### 3.1 Luồng checkout qua Facade
-
-```flow
-title: CheckoutFacade điều phối năm module
-actors: Controller, CheckoutFacade, Inventory, Payment, Shipping
-Controller -> CheckoutFacade: checkout(cart, customer) | Ba controller đều gọi đúng một method này.
-CheckoutFacade -> Inventory: reserve(items) | Giữ tồn kho trước khi thu tiền.
-Inventory --> CheckoutFacade: Reservation
-CheckoutFacade -> CheckoutFacade: tính giá, áp khuyến mãi (gọi Pricing, Promotion) | Gộp hai module cho sơ đồ gọn.
-CheckoutFacade -> Payment: charge(request)
-Payment --> CheckoutFacade: SUCCESS
-CheckoutFacade -> Shipping: book(cart, address)
-Shipping --> CheckoutFacade: mã vận đơn
-CheckoutFacade --> Controller: CheckoutResult.ok | Controller không biết có năm module phía sau.
-```
-
-### 3.2 Khi một bước thất bại
-
-Giá trị lớn nhất của Facade thường nằm ở nhánh lỗi: xử lý bù trừ được viết một lần, không thể bị quên ở một client nào đó.
-
-```flow
-title: Thu tiền thất bại: Facade nhả tồn kho, ở đúng một chỗ
-actors: Controller, CheckoutFacade, Inventory, Payment
-Controller -> CheckoutFacade: checkout(cart, customer)
-CheckoutFacade -> Inventory: reserve(items)
-Inventory --> CheckoutFacade: Reservation
-CheckoutFacade -> Payment: charge(request)
-Payment --> CheckoutFacade: DECLINED | Thẻ bị từ chối.
-CheckoutFacade -> Inventory: release(reservation) | Bước bù trừ: sản phẩm không bị giữ chỗ mãi mãi.
-CheckoutFacade --> Controller: CheckoutResult.failed("Thẻ bị từ chối")
-```
-
-Lỗi "300 sản phẩm bị giữ chỗ" ở mục 1.1 biến mất vì không còn client nào tự viết luồng này.
-
-### 3.3 Facade làm API công khai của module
-
-Trong một modular monolith, Facade còn là **ranh giới**: module đặt hàng chỉ gọi `InventoryApi`, không được gọi `StockRepository` của module tồn kho. Nhờ đó module tồn kho tự do đổi cách lưu trữ bên trong.
-
-```flow
-title: Module khác chỉ đi qua Facade của module tồn kho
-actors: Module đặt hàng, InventoryApi (facade), StockService (nội bộ), StockRepository (nội bộ)
-Module đặt hàng -> InventoryApi (facade): reserve(sku, qty) | API công khai, ổn định.
-InventoryApi (facade) -> StockService (nội bộ): reserve(...) | Luật giữ chỗ nằm ở đây, không ở Facade.
-StockService (nội bộ) -> StockRepository (nội bộ): UPDATE ... WHERE available >= qty
-StockRepository (nội bộ) --> StockService (nội bộ): 1 dòng
-InventoryApi (facade) --> Module đặt hàng: Reservation (kiểu công khai) | Không trả về entity nội bộ.
-note Module đặt hàng: không import StockRepository; có test kiến trúc chặn
-```
-
-### 3.4 Facade có quyền gì, và không có quyền gì
-
-Theo GoF, Facade là một **lối vào thuận tiện**, không phải một bức tường: các class của hệ thống con vẫn dùng được trực tiếp nếu ai đó cần. Trong ứng dụng thật, điều đó dẫn tới việc "một controller gọi thẳng `StockRepository` cho nhanh", và Facade mất tác dụng. Java có các cách biến lối vào thành ranh giới thật:
-
-| Cơ chế | Cách làm | Mức chặn |
-|---|---|---|
-| Phạm vi truy cập | Class nội bộ để package-private, chỉ Facade và kiểu công khai là `public` (mục 4.2) | Compiler chặn, nhưng chỉ trong phạm vi package |
-| Module Java (JPMS) | `module-info.java` chỉ `exports` package chứa API | Compiler và JVM chặn |
-| Test kiến trúc | ArchUnit hoặc Spring Modulith kiểm tra phụ thuộc (mục 4.4) | Build thất bại |
-
-Hai nguyên tắc giữ Facade lành mạnh:
-
-1. **Facade chỉ điều phối**: gọi các thành phần theo thứ tự, xử lý bù trừ, chuyển đổi kiểu dữ liệu. Luật nghiệp vụ (giá, tồn kho) nằm trong các thành phần. Facade chứa luật nghiệp vụ dần thành một "god object" biết mọi thứ.
-2. **Chia theo trường hợp sử dụng** khi Facade lớn lên: `CheckoutFacade`, `ReturnFacade`, `ReorderFacade` thay vì một `OrderFacade` có 40 method.
-
-Facade khác **Mediator** ở chiều phụ thuộc: các thành phần sau Facade **không biết** Facade tồn tại, giao tiếp một chiều; các thành phần trong Mediator **biết** mediator và gửi thông báo qua nó (bài Mediator).
-
-Facade xuất hiện ở nhiều nơi quen thuộc: SLF4J là facade đứng trước các thư viện log (Logback, Log4j2), `JdbcTemplate` là facade đơn giản hoá JDBC, `RestClient` đơn giản hoá việc dựng request HTTP.
-
-### 3.5 Facade và lỗi ở giữa chừng
-
-Luồng ở mục 3.2 giả định bước bù trừ luôn thành công. Thực tế có ba tình huống khó hơn mà Facade phải quyết định:
-
-1. **Bù trừ cũng lỗi**: `inventory.release()` thất bại vì mất kết nối. Không thể để hàng bị giữ mãi, nên bản giữ chỗ nên có **thời hạn** (hết 15 phút tự nhả), và một job dọn các bản giữ chỗ quá hạn. Bù trừ trong Facade là đường nhanh, thời hạn là lưới an toàn.
-2. **Không biết bước trước thành công hay chưa**: gọi thanh toán bị timeout, không rõ tiền đã trừ chưa. Facade không được giả định thất bại rồi nhả hàng; trạng thái đúng là "chờ xác nhận", và kết quả cuối cùng đến qua callback hoặc truy vấn lại (bài Adapter, mục callback).
-3. **Thứ tự các bước quyết định chi phí của lỗi**: giữ hàng (rẻ, đảo ngược được) trước, thu tiền (đắt, khó đảo ngược) sau, đặt vận chuyển (phụ thuộc thanh toán) cuối cùng. Đổi thứ tự là đổi loại lỗi mà hệ thống phải xử lý.
-
-Khi luồng trải qua nhiều dịch vụ riêng (không còn là module trong một ứng dụng), những quyết định này trở thành pattern **Saga** với trạng thái được lưu bền, không còn nằm trong một method của Facade.
-
-## 4. Sử dụng trong thực tế
-
-### 4.1 `CheckoutFacade`
-
-Để ý Facade chỉ gọi và sắp thứ tự; không có luật tính giá hay luật tồn kho nào ở đây.
+**ShopNow** có ba lối tạo đơn: Web, App di động và Partner API. Ban đầu mỗi controller tự inject các service con và gọi lần lượt. Sau vài sprint, code ở `PartnerOrderController` lệch dần so với web và bỏ sót nhánh nhả tồn kho khi thanh toán thất bại:
 
 ```java
-@Service
-public class CheckoutFacade {
-    private final InventoryApi inventory; private final PricingService pricing;
-    private final PaymentGateway payment;  private final ShippingService shipping;
-    // constructor injection lược bớt
+// TRƯỚC KHI DÙNG FACADE: logic điều phối 5 bước bị copy ra 3 controller
+@RestController
+@RequestMapping("/partner/orders")
+class PartnerOrderController {
+    private final InventoryService inventory;
+    private final PricingService pricing;
+    private final PaymentGateway payment;
+    private final ShippingService shipping;
 
-    public CheckoutResult checkout(Cart cart, Customer customer) {
-        Reservation reservation = inventory.reserve(cart.items());
-        Quote quote = pricing.quote(cart, customer);
-        PaymentResult paid = payment.charge(PaymentRequest.of(quote, customer));
+    @PostMapping
+    OrderResponse create(@RequestBody PartnerOrderRequest req) {
+        Reservation r = inventory.reserve(req.items());
+        Quote quote = pricing.quote(req.cart(), req.customer());
+        PaymentResult paid = payment.charge(PaymentRequest.of(quote, req.customer()));
         if (!(paid instanceof PaymentResult.Success)) {
-            inventory.release(reservation);                   // bù trừ, viết đúng một lần
-            return CheckoutResult.failed("Thanh toán không thành công");
+            // BUG: quên gọi inventory.release(r)!
+            throw new PaymentFailedException("Thanh toán thất bại");
         }
-        return CheckoutResult.ok(shipping.book(cart, customer.address()));
+        Shipment s = shipping.book(req.cart(), req.address());
+        return OrderResponse.from(s);
     }
 }
 ```
 
-Thu tiền nằm ngoài transaction database ở đây là có chủ đích: giữ transaction mở trong lúc chờ cổng thanh toán làm cạn connection pool (xem bài `@Transactional` của chủ đề Spring).
+Đúng đợt flash sale, hàng loạt thẻ bị từ chối ở kênh đối tác khiến hơn 300 sản phẩm bị giữ chỗ mãi mãi dù trong kho vẫn còn hàng. Ngoài việc lặp code và sót bước bù trừ, khi đội Tồn kho muốn thay đổi chữ ký hàm hay tách bảng kho, họ phải đi sửa cả ba controller.
 
-### 4.2 Facade cho module tồn kho
+### 1.2 Bản chất và mô hình tư duy
 
-Module tồn kho công khai đúng một interface và các kiểu dữ liệu của nó; mọi thứ khác để package-private.
+**Facade** cung cấp **một interface đơn giản hơn** đứng trước một nhóm thành phần phức tạp (**subsystem**). Facade không tự tạo ra luật nghiệp vụ mới; nó **đặt tên và điều phối (orchestration)** thứ tự các lời gọi cùng nhánh bù trừ khi có lỗi. Các module phía sau vẫn hoàn toàn có thể được gọi trực tiếp khi cần.
+
+```text
+  WebController ----+
+  AppController ----+--> CheckoutFacade.checkout(cart, customer)
+  PartnerApi -------+        |
+                             +--> 1. InventoryApi (giữ chỗ / nhả chỗ)
+                             +--> 2. PricingService (giá + khuyến mãi)
+                             +--> 3. PaymentGateway (thu tiền)
+                             +--> 4. ShippingService (đặt vận chuyển)
+```
+
+Mô hình tư duy cốt lõi để không làm hỏng Facade: **Facade biết thứ tự, module biết luật.** Bất cứ khi nào bạn định viết một nhánh `if` kiểm tra quy tắc tính giá hay tồn kho ngay trong Facade, hãy dừng lại và hỏi *"luật này thuộc về module nào?"*.
+
+Trong hệ sinh thái Java/Spring, Facade xuất hiện rất tự nhiên:
+
+- **`JdbcTemplate`** là Facade che đi toàn bộ sự rườm rà của JDBC (mở connection, tạo `PreparedStatement`, đóng `ResultSet`, dịch `SQLException`).
+- **`SLF4J`** là Facade thống nhất phía trước các thư viện ghi log (Logback, Log4j2).
+- **`RestClient`** (Spring 6 / Spring Boot 3.2+) là Facade gọn gàng che việc dựng request HTTP, serializer và đọc response.
+
+## 2. Orchestration Facade: gom luồng nhiều bước và nhánh bù trừ
+
+Giá trị lớn nhất của Facade trên production thường không nằm ở nhánh thành công (happy path), mà ở việc **đảm bảo nhánh lỗi và bước bù trừ được viết và kiểm thử đúng một lần**.
+
+### 2.1 Luồng điều phối và bù trừ khi thanh toán thất bại
+
+Sơ đồ dưới đây minh hoạ khi cổng thanh toán từ chối thẻ: `CheckoutFacade` chịu trách nhiệm nhả tồn kho ngay lập tức, nên không một controller nào có thể quên bước này:
+
+```flow
+title: Thanh toán thất bại: CheckoutFacade bù trừ ở đúng một chỗ
+actors: Controller, CheckoutFacade, InventoryApi, PaymentGateway
+Controller -> CheckoutFacade: checkout(cart, customer) | Cả 3 controller gọi đúng 1 method này.
+CheckoutFacade -> InventoryApi: reserve(items) | Giữ chỗ trước khi thu tiền.
+InventoryApi --> CheckoutFacade: Reservation(RSV-1)
+CheckoutFacade -> PaymentGateway: charge(PaymentRequest) | Thu tiền sau khi đã tính giá.
+PaymentGateway --> CheckoutFacade: PaymentResult.Declined | Thẻ bị từ chối.
+CheckoutFacade -> InventoryApi: release(RSV-1) | Bước bù trừ viết đúng một lần.
+InventoryApi --> CheckoutFacade: released
+CheckoutFacade --> Controller: CheckoutResult.failed | Không đặt vận chuyển cho đơn lỗi.
+```
+
+### 2.2 Cài đặt `CheckoutFacade` và xử lý tình huống lỗi giữa chừng
+
+Để ý hai quyết định quan trọng trong đoạn code Spring Boot 3 dưới đây: **không đặt `@Transactional` bao quanh lời gọi HTTP thanh toán**, và **phân biệt rõ `Declined` với `Pending`/timeout**:
 
 ```java
-package vn.shopnow.inventory;
+@Service
+public class CheckoutFacade {
+    private final InventoryApi inventory;
+    private final PricingService pricing;
+    private final PaymentGateway payment;
+    private final ShippingService shipping;
 
+    public CheckoutFacade(InventoryApi inventory, PricingService pricing,
+                          PaymentGateway payment, ShippingService shipping) {
+        this.inventory = inventory;
+        this.pricing = pricing;
+        this.payment = payment;
+        this.shipping = shipping;
+    }
+
+    // KHÔNG gắn @Transactional ở đây: tránh giữ DB connection khi gọi mạng!
+    public CheckoutResult checkout(Cart cart, Customer customer) {
+        Reservation reservation = inventory.reserve(cart.items());
+        Quote quote = pricing.quote(cart, customer);
+        return switch (chargeSafely(quote, customer)) {
+            case PaymentResult.Success s ->
+                CheckoutResult.ok(shipping.book(cart, customer.address()));
+            case PaymentResult.Declined d -> {
+                inventory.release(reservation); // chắc chắn thất bại -> nhả kho ngay
+                yield CheckoutResult.failed(d.reason());
+            }
+            case PaymentResult.Pending p ->
+                CheckoutResult.pending(p.transactionId()); // chờ đối soát
+        };
+    }
+
+    private PaymentResult chargeSafely(Quote quote, Customer customer) {
+        try {
+            return payment.charge(PaymentRequest.of(quote, customer));
+        } catch (PaymentUnavailableException e) {
+            return new PaymentResult.Pending("timeout");
+        }
+    }
+}
+```
+
+Ba lưu ý production sống còn khi viết Orchestration Facade:
+
+- **Tuyệt đối không bọc `@Transactional` quanh Facade có gọi HTTP ngoài:** Nếu `payment.charge()` mất 3–5 giây, connection trong HikariCP bị giữ chết suốt thời gian đó và cạn pool rất nhanh khi có tải. Mỗi module tự giữ transaction ngắn quanh thao tác ghi DB của riêng nó.
+- **Nếu chính bước `inventory.release()` cũng lỗi (mất mạng/crash pod):** bản giữ chỗ `Reservation` phải có **TTL** (ví dụ hết 15 phút tự hết hạn) kèm job dọn dẹp làm lưới an toàn.
+- **Khi luồng vượt ra khỏi một service sang nhiều microservice độc lập:** đừng cố nhồi vào một method Facade đồng bộ — hãy nâng cấp sang **Saga pattern** với trạng thái lưu bền (orchestrator hoặc choreography).
+
+### 2.3 Kiểm thử nhánh bù trừ và thứ tự lời gọi bằng Mockito `InOrder`
+
+Vì nhánh bù trừ là lý do tồn tại của `CheckoutFacade`, hãy viết unit test kiểm tra cả thứ tự lẫn việc không gọi `shipping` khi thanh toán lỗi, và không gọi `release` khi bị timeout:
+
+```java
+class CheckoutFacadeTest {
+    private final InventoryApi inventory = mock(InventoryApi.class);
+    private final PricingService pricing = mock(PricingService.class);
+    private final PaymentGateway payment = mock(PaymentGateway.class);
+    private final ShippingService shipping = mock(ShippingService.class);
+    private final CheckoutFacade facade =
+        new CheckoutFacade(inventory, pricing, payment, shipping);
+
+    @Test
+    void declinedPaymentReleasesStockAndSkipsShipping() {
+        Reservation r = new Reservation("RSV-1");
+        when(inventory.reserve(any())).thenReturn(r);
+        when(pricing.quote(any(), any())).thenReturn(sampleQuote(199_000));
+        when(payment.charge(any())).thenReturn(new PaymentResult.Declined("card declined"));
+
+        CheckoutResult result = facade.checkout(sampleCart(), sampleCustomer());
+
+        assertThat(result.isFailed()).isTrue();
+        InOrder order = inOrder(inventory, payment);
+        order.verify(inventory).reserve(any());
+        order.verify(payment).charge(any());
+        order.verify(inventory).release(r);
+        verifyNoInteractions(shipping);
+    }
+
+    @Test
+    void paymentTimeoutKeepsReservationPendingInsteadOfReleasing() {
+        when(inventory.reserve(any())).thenReturn(new Reservation("RSV-2"));
+        when(pricing.quote(any(), any())).thenReturn(sampleQuote(199_000));
+        when(payment.charge(any())).thenThrow(new PaymentUnavailableException("momo", null));
+
+        CheckoutResult result = facade.checkout(sampleCart(), sampleCustomer());
+
+        assertThat(result.isPending()).isTrue();
+        verify(inventory, never()).release(any());
+        verifyNoInteractions(shipping);
+    }
+}
+```
+
+## 3. Facade làm API công khai của module (Modular Monolith)
+
+Trong kiến trúc **Modular Monolith** bằng Spring Boot, Facade đảm nhận vai trò thứ hai cực kỳ giá trị: làm **ranh giới công khai duy nhất** của một module. Module `ordering` chỉ được gọi `InventoryApi`, không bao giờ được inject `StockRepository` hay đụng tới entity `StockEntity` của module `inventory`.
+
+### 3.1 Ranh giới module một chiều và cách khoá cứng bằng Spring Modulith
+
+Sơ đồ dưới đây minh hoạ nguyên tắc một chiều: module bên ngoài chỉ giao tiếp với Facade công khai và nhận về `record` DTO ổn định, không bao giờ chạm tới entity hay repository nội bộ:
+
+```flow
+title: Module khác chỉ đi qua Facade công khai của module tồn kho
+actors: Module ordering, InventoryApi (Facade), StockService (nội bộ), StockRepository
+Module ordering -> InventoryApi (Facade): reserve(items) | Chỉ thấy interface public ở package gốc.
+InventoryApi (Facade) -> StockService (nội bộ): reserveAll(items) | Luật kiểm kho nằm ở đây.
+StockService (nội bộ) -> StockRepository: UPDATE stock WHERE available >= qty
+StockRepository --> StockService (nội bộ): 1 row updated
+StockService (nội bộ) --> InventoryApi (Facade): StockReservationEntity
+InventoryApi (Facade) --> Module ordering: Reservation (public record) | Không trả entity JPA ra ngoài.
+note Module ordering: Spring Modulith đánh fail build nếu import package internal
+```
+
+Cấu trúc package chuẩn cho **Spring Modulith** (mỗi package con ngay dưới root là một module; mọi thứ nằm trong `.internal` là nội bộ):
+
+```text
+  vn.shopnow.inventory          InventoryApi, Reservation (public)
+  vn.shopnow.inventory.internal InventoryFacade, StockService, Repo
+  vn.shopnow.ordering           CheckoutFacade (chỉ dùng InventoryApi)
+```
+
+Class Facade cài đặt `InventoryApi` để **package-private** (Spring vẫn tạo bean và inject qua interface `InventoryApi` bình thường):
+
+```java
+// package vn.shopnow.inventory (công khai cho các module khác)
 public interface InventoryApi {
     Reservation reserve(List<CartItem> items);
     void release(Reservation reservation);
     int available(String sku);
 }
 
+// package vn.shopnow.inventory.internal (nội bộ, không public)
 @Service
-class InventoryFacade implements InventoryApi {            // package-private: module khác không thấy
+class InventoryFacade implements InventoryApi {
     private final StockService stock;
-    InventoryFacade(StockService stock) { this.stock = stock; }
 
-    public Reservation reserve(List<CartItem> items) { return stock.reserveAll(items); }
-    public void release(Reservation r) { stock.release(r.id()); }
-    public int available(String sku) { return stock.availableOf(sku); }
-}
-```
+    InventoryFacade(StockService stock) {
+        this.stock = stock;
+    }
 
-Spring vẫn inject được `InventoryApi` vào module đặt hàng. Thư viện Spring Modulith có thể kiểm tra tự động rằng module không truy cập package nội bộ của module khác.
+    @Override
+    public Reservation reserve(List<CartItem> items) {
+        return stock.reserveAll(items).toPublicRecord();
+    }
 
-### 4.3 Test nhánh lỗi của Facade
+    @Override
+    public void release(Reservation r) {
+        stock.release(r.id());
+    }
 
-Nhánh bù trừ là lý do tồn tại của Facade, nên nó cần test riêng. Các thành phần phía sau được thay bằng mock; test kiểm tra thứ tự và việc bù trừ:
-
-```java
-class CheckoutFacadeTest {
-    InventoryApi inventory = mock(InventoryApi.class);
-    PricingService pricing = mock(PricingService.class);
-    PaymentGateway payment = mock(PaymentGateway.class);
-    ShippingService shipping = mock(ShippingService.class);
-    CheckoutFacade facade = new CheckoutFacade(inventory, pricing, payment, shipping);
-
-    @Test
-    void declinedPaymentReleasesStockAndBooksNoShipment() {
-        Reservation r = new Reservation("RSV-1");
-        when(inventory.reserve(any())).thenReturn(r);
-        when(pricing.quote(any(), any())).thenReturn(quote(199_000));
-        when(payment.charge(any())).thenReturn(new PaymentResult.Declined("card declined"));
-
-        CheckoutResult result = facade.checkout(cart(), customer());
-
-        assertThat(result.success()).isFalse();
-        InOrder order = inOrder(inventory, payment);
-        order.verify(inventory).reserve(any());
-        order.verify(payment).charge(any());
-        order.verify(inventory).release(r);                  // bù trừ đúng bản giữ chỗ
-        verifyNoInteractions(shipping);                       // không đặt vận chuyển cho đơn chưa trả tiền
+    @Override
+    public int available(String sku) {
+        return stock.availableOf(sku);
     }
 }
 ```
 
-Thêm một test cho tình huống 2 ở mục 3.5: `payment.charge` ném exception timeout. Kết quả mong đợi tuỳ quyết định thiết kế, nhưng test phải khẳng định rõ ràng nó, ví dụ: **không** gọi `release` và trả về trạng thái "chờ xác nhận".
-
-### 4.4 Kiểm tra ranh giới module bằng Spring Modulith
-
-Ranh giới ở mục 4.2 dựa vào package-private, nhưng chỉ cần ai đó đổi một class nội bộ sang `public` là module khác lại dùng được. Spring Modulith coi mỗi package con trực tiếp của package gốc là một module, và kiểm tra rằng module khác chỉ dùng phần công khai (các kiểu nằm ngay trong package gốc của module):
+Để ngăn lập trình viên tiện tay đổi `StockRepository` thành `public` rồi inject thẳng vào `ordering`, thêm đúng một test **Spring Modulith** (hoặc ArchUnit) chạy trong CI:
 
 ```java
 class ModularityTest {
-
-    private final ApplicationModules modules = ApplicationModules.of(ShopNowApplication.class);
-
-    @Test
-    void modulesOnlyUseEachOthersPublicApi() {
-        modules.verify();                     // lỗi nếu ordering dùng class trong vn.shopnow.inventory.internal
-    }
+    private final ApplicationModules modules =
+        ApplicationModules.of(ShopNowApplication.class);
 
     @Test
-    void writeModuleDocumentation() {
-        new Documenter(modules).writeModulesAsPlantUml();   // sinh sơ đồ phụ thuộc giữa các module
+    void modulesOnlyDependOnEachOthersPublicFacade() {
+        // Đánh fail build nếu ordering import vn.shopnow.inventory.internal
+        // hoặc có vòng phụ thuộc giữa hai module
+        modules.verify();
     }
 }
 ```
 
-Cấu trúc package tương ứng:
+Lợi ích dài hạn rất thực tế: đội Tồn kho tự do đổi schema DB, tách bảng theo kho vùng miền mà không làm vỡ biên dịch module Đặt hàng; và nếu sau này cần tách `inventory` thành microservice riêng, `InventoryApi` chỉ việc chuyển cài đặt sang HTTP/gRPC client mà code ở `ordering` gần như giữ nguyên.
 
-```text
-vn.shopnow.inventory            InventoryApi, Reservation        (công khai)
-vn.shopnow.inventory.internal   StockService, StockRepository    (nội bộ: module khác không được dùng)
-vn.shopnow.ordering             CheckoutFacade                    (chỉ được dùng InventoryApi)
-```
+### 3.2 Facade vs Application Service trong Spring Boot: đừng tạo tầng thừa
 
-Test thứ nhất làm build thất bại kèm thông báo chỉ rõ class nào của module nào đang dùng phần nội bộ của module khác, và còn phát hiện **vòng phụ thuộc** giữa các module (ordering gọi inventory, inventory lại gọi ngược ordering). Sơ đồ sinh ra từ test thứ hai cho thấy kiến trúc thật đang có, không phải kiến trúc trong tài liệu.
+Một câu hỏi thực tế rất hay gặp khi review PR: *"Project đã có `PlaceOrderService` rồi, có cần viết thêm `PlaceOrderFacade` bọc ngoài nó nữa không?"*.
 
-## 5. Bẫy thường gặp và sự cố
+Câu trả lời là **không**. Trong kiến trúc nhiều tầng hoặc Clean Architecture bằng Spring Boot, chính **Application Service** (`PlaceOrderService`, `CheckoutService`) đứng điều phối nhiều repository/domain service cho một use case **đã là Facade** theo nghĩa pattern. Tạo thêm một `OrderFacade` chỉ chuyển tiếp 1-1 sang `OrderService` chỉ sinh thêm boilerplate vô ích.
 
-### 5.1 Facade thành God object
+## 4. Bẫy thường gặp và over-engineering
 
-- **Triệu chứng:** `CheckoutFacade` 2.000 dòng, chứa luật khuyến mãi, kiểm tra tồn kho, định dạng email.
-- **Nguyên nhân:** coi Facade là nơi tiện để đặt mọi logic.
-- **Cách phát hiện:** Facade có `if` về nghiệp vụ, truy cập repository trực tiếp, hoặc có hơn khoảng 8 phụ thuộc.
-- **Cách sửa:** Facade chỉ điều phối; luật về đúng module. Tách Facade theo use case (`CheckoutFacade`, `RefundFacade`).
+### 4.1 Biến Facade thành God Object
 
-### 5.2 Facade trả về kiểu nội bộ
+- **Triệu chứng:** `OrderFacade` dài 1.800 dòng, inject 14 dependency, vừa tính thuế, vừa lọc khuyến mãi, vừa tự gọi `JdbcTemplate` và gửi email.
+- **Nguyên nhân:** Thấy Facade đứng sẵn ở tầng trên nên mọi ticket mới đều nhét thẳng logic nghiệp vụ vào đó cho nhanh.
+- **Cách phát hiện:** Facade chứa nhiều `if/else` về luật nghiệp vụ, inject thẳng repository của nhiều module khác nhau, hoặc constructor vượt quá 7–8 phụ thuộc.
+- **Cách sửa:** Trả luật nghiệp vụ về đúng module/domain object; Facade chỉ giữ thứ tự lời gọi và bù trừ. Chia nhỏ Facade theo từng use case (`CheckoutFacade`, `RefundFacade`, `CancelOrderFacade`) thay vì một `OrderFacade` khổng lồ.
 
-- **Triệu chứng:** đổi entity `Stock` của module tồn kho làm vỡ biên dịch ở module đặt hàng.
-- **Nguyên nhân:** Facade trả thẳng entity JPA thay vì kiểu công khai.
-- **Cách sửa:** Facade trả về `record` công khai, ổn định; entity ở lại trong module.
+### 4.2 Module Facade trả thẳng JPA Entity nội bộ ra ngoài
 
-### 5.3 Facade chuyển tiếp một lời gọi
+- **Triệu chứng:** Module `inventory` đổi cột hoặc tách bảng trên `StockEntity` làm vỡ biên dịch ở `ordering`; hoặc `ordering` chạm vào lazy association trên entity trả về gây `LazyInitializationException` / vô tình sửa field khiến Hibernate dirty-checking ghi đè DB.
+- **Nguyên nhân:** Lười viết DTO/record công khai nên để `InventoryApi` trả thẳng `@Entity`.
+- **Cách phát hiện:** Kiểm tra kiểu trả về và tham số của các interface công khai ở package gốc của module xem có class nào gắn `@Entity` không.
+- **Cách sửa:** Facade module luôn nhận và trả về **Java `record` bất biến** thuộc API công khai; giữ `@Entity` ở lại trong package `.internal`.
 
-- **Triệu chứng:** `UserFacade.findById()` chỉ gọi `userService.findById()`.
-- **Nguyên nhân:** tạo Facade "cho đủ tầng".
-- **Cách sửa:** gọi thẳng service; chỉ tạo Facade khi nó gom nhiều bước hoặc là ranh giới module.
+### 4.3 Facade pass-through chỉ chuyển tiếp đúng 1 lời gọi
 
-:::pitfall Facade không phải nơi giấu transaction dài
-Đặt `@Transactional` trên một method Facade gọi cổng thanh toán và hãng vận chuyển giữ connection database trong suốt các lời gọi mạng đó. Giữ transaction ngắn quanh phần ghi database; lời gọi ra ngoài đặt ngoài transaction.
-:::
+- **Triệu chứng:** `UserFacade.findById(id)` chỉ có đúng 1 dòng `return userService.findById(id);` cho toàn bộ 10 method.
+- **Nguyên nhân:** Áp dụng khuôn mẫu tầng cứng nhắc ("mọi controller bắt buộc phải đi qua Facade") ngay cả với CRUD đơn giản.
+- **Cách phát hiện:** Mở class `*Facade` thấy mọi method đều chỉ uỷ thác 1-1 sang duy nhất một service phía dưới mà không gom bước hay đổi ranh giới module nào.
+- **Cách sửa:** Xoá class Facade thừa, cho controller gọi thẳng service; chỉ giữ Facade khi nó gom luồng nhiều bước hoặc làm API công khai của một module.
 
-## 6. Trade-off, so sánh và khi nào không dùng
+### 4.4 Đặt `@Transactional` trên method Facade gọi dịch vụ mạng
 
-| | Facade | Adapter | Mediator |
+- **Triệu chứng:** Khi đối tác thanh toán phản hồi chậm 4 giây, toàn bộ ứng dụng treo cứng với lỗi `HikariPool - Connection is not available` dù các API khác không hề liên quan đến thanh toán.
+- **Nguyên nhân:** Đặt `@Transactional` ngay đầu hàm `CheckoutFacade.checkout()`, khiến DB connection bị giữ suốt lúc chờ cổng thanh toán và API vận chuyển.
+- **Cách phát hiện:** Rà các method vừa có `@Transactional` vừa gọi `RestClient`, `WebClient`, Feign client hoặc SDK bên thứ ba.
+- **Cách sửa:** Bỏ `@Transactional` khỏi Facade điều phối gọi mạng; giữ transaction ngắn gọn ở từng module ghi DB và xử lý đồng bộ bằng bước bù trừ + TTL / Outbox.
+
+## 5. Trade-off và khi nào không dùng
+
+Facade là pattern ít chi phí nhất nhưng dễ trượt sang God object nếu thiếu kỷ luật. Bảng dưới phân biệt dứt khoát Facade với hai pattern dễ bị nhầm nhất là **Adapter** và **Mediator**:
+
+| Tiêu chí | Facade | Adapter | Mediator |
 |---|---|---|---|
-| Ý định | Đơn giản hoá lối vào | Làm khớp interface | Điều phối các object ngang hàng gọi nhau |
-| Hướng gọi | Client → Facade → subsystem (một chiều) | Client → Adapter → adaptee | Các thành phần ↔ Mediator (hai chiều) |
-| Thành phần phía sau biết Facade? | Không | Không | Có, chúng gửi sự kiện cho mediator |
+| **Ý định cốt lõi** | Đơn giản hoá lối vào cho nhiều module | Làm khớp 1 interface không tương thích | Điều phối các object ngang hàng giao tiếp nhau |
+| **Chiều phụ thuộc** | Một chiều: Client → Facade → Subsystem | Một chiều: Client → Adapter → Adaptee | Hai chiều: các thành phần ↔ Mediator |
+| **Thành phần sau biết nó?** | **Không** | **Không** | **Có** (chúng báo sự kiện về Mediator) |
+
+**Khi nào không nên dùng Facade:**
+- Chỉ có đúng 1 bước gọi tới 1 service nội bộ (pass-through thừa).
+- Các thành phần phía sau cần tương tác hai chiều chằng chịt với nhau (ví dụ các ô nhập liệu trong form hoặc các bước thương lượng ngang hàng) → dùng **Mediator** hoặc Event.
+- Luồng trải dài qua nhiều microservice phân tán cần retry/khôi phục sau crash → dùng **Saga**, không dùng một Facade đồng bộ trong bộ nhớ.
+
+Cây quyết định nhanh:
 
 ```text
-Nhiều client lặp lại cùng một chuỗi lời gọi?       -> Facade
-Muốn module khác chỉ dùng API công khai?            -> Facade làm module API
-Một interface không khớp với interface cần dùng?    -> Adapter
-Các thành phần ngang hàng gọi nhau chằng chịt?      -> Mediator
-Chỉ chuyển tiếp một lời gọi?                        -> không cần Facade
+Nhiều client lặp lại luồng nhiều module?   -> Facade (App Service)
+Cần API công khai cho Modular Monolith?    -> Module Facade + Modulith
+Một interface có sẵn không khớp cần dùng?  -> Adapter
+Các module ngang hàng gọi chéo chằng chịt? -> Mediator / Event
+Chỉ chuyển tiếp 1-1 tới một service?       -> Gọi thẳng, bỏ Facade
 ```
+
+## 6. Checklist khi Review PR
+
+Áp dụng nhanh 5 kiểm tra này khi review PR có Facade hoặc Application Service:
+
+- **Facade có đang chứa luật nghiệp vụ (`if/else` tính giá, kiểm kho) không?** Nếu có, đẩy luật về đúng module hoặc domain entity.
+- **Method Facade có gắn `@Transactional` bao quanh lời gọi HTTP/SDK bên ngoài không?** Nếu có, yêu cầu tách transaction ngắn về từng bước ghi DB.
+- **Nhánh lỗi và nhánh timeout đã được tách bạch chưa?** Thanh toán `Declined` thì bù trừ nhả kho; `Timeout/Pending` tuyệt đối không được vội nhả kho.
+- **Module Facade có trả về JPA `@Entity` không?** Yêu cầu map sang Java `record` công khai ở ranh giới module.
+- **Facade có chỉ chuyển tiếp 1-1 sang đúng một service duy nhất không?** Nếu không phải ranh giới module, cân nhắc xoá tầng thừa để giảm độ gián tiếp.
 
 ## 7. Góc phỏng vấn
 
-:::interview "Facade pattern là gì? Khác application service ra sao, và khi nào Facade thành God object?"
-Facade cung cấp interface gọn cho nhiều thành phần phía sau, đặt tên và sắp thứ tự lời gọi, không thêm tính năng. Application service điều phối một use case thường chính là một Facade. Facade thành God object khi chứa luật nghiệp vụ, truy cập repository trực tiếp, có quá nhiều phụ thuộc; sửa bằng cách giữ Facade chỉ điều phối và tách theo use case. Bị trừ điểm: nói Facade "thay thế" các module bên dưới.
+:::interview "Facade pattern là gì? Facade khác Application Service ra sao, và khi nào Facade thành God object?"
+Trả lời đi thẳng vào vai trò điều phối và ranh giới trách nhiệm:
+
+- **Bản chất:** Facade cung cấp một interface gọn gàng phía trước nhiều thành phần phức tạp (**subsystem**). Nó đặt tên cho một luồng nhiều bước (như `CheckoutFacade.checkout()` gọi tồn kho, tính giá, thanh toán, vận chuyển) và tập trung bước bù trừ khi lỗi ở đúng một chỗ cho mọi client (Web, App, Partner API).
+- **Facade vs Application Service:** Trong Spring / kiến trúc nhiều tầng, lớp Application Service điều phối một use case qua nhiều module (như `PlaceOrderService`) thường **chính là một Facade** theo nghĩa pattern; sự khác nhau chỉ là cách đặt tên, không cần bọc thêm một lớp `*Facade` thừa bên ngoài.
+- **Dấu hiệu God object & cách phòng:** Facade biến chất khi chứa luật nghiệp vụ của các module, inject trực tiếp nhiều repository khác miền, hoặc phình lên trên 8–10 dependency. Cách giữ mỏng: *"Facade biết thứ tự, module biết luật"*, và tách Facade theo từng use case (`CheckoutFacade`, `RefundFacade`).
+
+**Follow-up hay gặp:**
+- *"Có nên đặt `@Transactional` trên method Facade gọi API thanh toán không?"* → **Không.** Giữ transaction DB mở trong lúc chờ lời gọi mạng 2–5 giây sẽ nhanh chóng làm cạn connection pool (HikariCP). Hãy giữ transaction ngắn bên trong từng module ghi DB, còn ở Facade dùng bù trừ (`release`) + TTL giữ chỗ hoặc Transactional Outbox / Saga.
+- *"Facade khác Adapter thế nào?"* → Adapter giải bài toán *"không khớp"* (thường bọc 1 SDK/object để chuyển sang target interface có sẵn); Facade giải bài toán *"quá phức tạp"* (tạo interface mới gọn hơn cho cả một nhóm module).
+
+**Bị trừ điểm:** nói Facade "thay thế" hoàn toàn các module bên dưới, đặt luật nghiệp vụ vào Facade, hoặc tạo Facade chỉ chuyển tiếp một lời gọi đơn lẻ.
 :::
 
-:::interview "Vì sao module khác nên gọi qua Facade (API công khai) thay vì gọi thẳng repository hay service nội bộ?"
-Facade là ranh giới: module bên trong tự do đổi cấu trúc, cách lưu trữ, luật nội bộ mà không làm vỡ module khác, miễn API công khai giữ nguyên. Facade trả kiểu công khai thay vì entity. Có thể kiểm tra ranh giới tự động (ArchUnit, Spring Modulith). Đây cũng là bước chuẩn bị nếu sau này tách module thành service riêng: Facade trở thành API qua mạng.
+:::interview "Vì sao module khác nên gọi qua Facade (API công khai) thay vì gọi thẳng repository hay service nội bộ của module?"
+Trả lời dưới góc nhìn **Modular Monolith** và bảo trì dài hạn:
+
+- **Che giấu chi tiết nội bộ:** Facade (`InventoryApi`) tạo ra ranh giới ổn định để module `inventory` tự do refactor schema DB, đổi cách lưu tồn kho hay thêm cache mà không làm vỡ biên dịch hay chạy sai luật ở module `ordering`.
+- **Không rò rỉ entity:** Facade chỉ trao đổi bằng các kiểu dữ liệu công khai bất biến (`record Reservation`), giữ `@Entity` ở lại bên trong module.
+- **Sẵn sàng tách service:** Khi cần tách `inventory` thành microservice riêng, chỉ cần thay cài đặt `InventoryApi` bằng HTTP/gRPC client; toàn bộ module gọi nó gần như không phải sửa.
+
+**Follow-up hay gặp:**
+- *"Làm sao kiểm tra tự động trong CI để ngăn dev khác gọi thẳng vào class nội bộ?"* → Kết hợp để class nội bộ trong package `.internal` (hoặc package-private) và dùng **Spring Modulith** (`ApplicationModules.of(App.class).verify()`) hoặc **ArchUnit** đánh fail build ngay khi có import vượt ranh giới hay vòng phụ thuộc.
+- *"Module Facade trả về trực tiếp JPA `@Entity` có vấn đề gì?"* → Làm module ngoài dính chặt vào cấu trúc bảng DB, dễ nổ `LazyInitializationException` khi chạm vào quan hệ lazy ngoài session, hoặc vô tình sửa trường dữ liệu khiến Hibernate dirty-checking ghi đè ngoài ý muốn.
+
+**Bị trừ điểm:** cho phép module khác inject thẳng `StockRepository` nội bộ, hoặc chỉ nói miệng về ranh giới mà không có cơ chế kiểm tra tự động trong build.
 :::
 
 ## Key takeaways
 
-- Facade đặt tên và sắp thứ tự một luồng nhiều module, viết đúng một lần cho mọi client.
-- Giá trị lớn của Facade thường ở nhánh lỗi: bước bù trừ không thể bị quên.
-- Facade biết thứ tự, module biết luật; Facade chứa luật nghiệp vụ là bắt đầu thành God object.
-- Facade làm API công khai của module, trả kiểu công khai thay vì entity nội bộ.
-- Facade chỉ chuyển tiếp một lời gọi là tầng thừa.
+- Facade đặt tên và điều phối luồng nhiều module ở đúng một chỗ, đảm bảo nhánh lỗi và bước bù trừ không bao giờ bị quên giữa các client.
+- Nguyên tắc giữ Facade mỏng: Facade biết thứ tự, module biết luật; tránh nhồi logic nghiệp vụ làm Facade phình thành God object.
+- Không đặt `@Transactional` bao quanh method Facade có gọi API mạng; giữ transaction ngắn ở từng bước DB và dùng bù trừ kết hợp TTL/Saga.
+- Trong Modular Monolith, dùng Facade làm API công khai trả về `record` bất biến (không trả `@Entity`) và khoá ranh giới bằng Spring Modulith hoặc ArchUnit.
+- Đừng tạo lớp `*Facade` chỉ để chuyển tiếp 1-1 sang một service duy nhất; bản thân Application Service nhiều bước đã là Facade.

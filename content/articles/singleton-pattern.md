@@ -2,248 +2,163 @@
 id: art-singleton-pattern
 slug: singleton-pattern
 title: "Singleton pattern: một instance, thread-safe và khi nào để Spring lo"
-summary: "Singleton giải quyết vấn đề gì, vì sao lazy init ngây thơ tạo ra hai instance, ba cách viết thread-safe (enum, holder, DCL), các cách Singleton bị phá, và vì sao trong Spring nên dùng bean thay cho Singleton tự viết."
+summary: "Cách viết Singleton thread-safe trong Java (enum, holder idiom, DCL với volatile), cách Singleton bị phá bởi reflection/serialization/đa pod, và vì sao trong Spring Boot 3 nên dùng bean DI thay vì tự viết."
 topic: design-pattern
 subtopic: "Creational"
 level: basic
-readTimeMin: 20
+readTimeMin: 21
 tags: [singleton, creational, thread-safe, holder-idiom, enum, dependency-injection]
-updatedAt: 2026-11-13
+updatedAt: 2026-12-12
 relatedQuestions: [q-design-pattern-01, q-design-pattern-16]
 relatedArticles: [design-patterns-introduction, factory-method-pattern, flyweight-pattern]
 ---
 
-Singleton là pattern bị hỏi nhiều nhất ở phỏng vấn Junior và cũng bị dùng sai nhiều nhất trong code thật. Viết nó thì dễ, viết nó **đúng khi có nhiều thread** thì cần hiểu cách JVM khởi tạo class, còn biết **khi nào không nên tự viết nó** mới là điều người phỏng vấn muốn nghe. Bài này đi từ vấn đề, qua ba cách cài đặt an toàn, tới lý do ứng dụng Spring gần như không cần Singleton tự viết.
+Singleton là pattern bị hỏi nhiều nhất ở phỏng vấn Java nhưng cũng là pattern bị lạm dụng và viết sai nhiều nhất trong dự án thật. Viết một Singleton chạy đúng với 1 thread thì chỉ mất 5 dòng, nhưng viết nó **an toàn dưới tải đa luồng** đòi hỏi hiểu cơ chế khởi tạo class của JVM, còn biết **vì sao không nên tự viết nó trong Spring Boot** mới là điều giúp bạn ghi điểm Senior.
 
-## 1. Tổng quan: Singleton là gì và tại sao cần
+*(Đã thuộc cách cài `enum`, holder và DCL? Bạn có thể lướt nhanh Mục 1–2 rồi xuống thẳng Mục 3 để xem so sánh Spring bean singleton vs GoF Singleton, hot-reload bảng giá bất biến và cách dùng `ObjectProvider`.)*
 
-Mục này trả lời: vấn đề nào cần "chỉ một instance", và Singleton giải quyết nó ra sao.
+## 1. Bài toán thực tế và bản chất của Singleton
 
-### 1.1 Vấn đề cần giải quyết
+### 1.1 Nỗi đau trong codebase thực tế
 
-Module vận chuyển của **ShopNow** có class `ShippingRateTable`: khi khởi tạo, nó đọc bảng giá vận chuyển 20.000 dòng từ file và giữ trong bộ nhớ. Năm chỗ trong code gọi `new ShippingRateTable()`, nên bảng bị đọc năm lần, tốn bộ nhớ gấp năm và làm chậm khởi động. Tệ hơn, một lần cập nhật giá chỉ được nạp lại ở một trong năm bản; hai request cùng lúc có thể tính ra hai mức phí khác nhau.
+Trong module vận chuyển của **ShopNow**, class `ShippingRateTable` cần đọc bảng giá 20.000 dòng từ file vào bộ nhớ khi khởi tạo. Ban đầu, năm service khác nhau đều tự gọi `new ShippingRateTable()`: bảng giá bị đọc năm lần, tốn bộ nhớ gấp năm, và khi một service nạp lại giá mới thì bốn service còn lại vẫn tính theo bảng cũ.
 
-Thứ cần ở đây là: **đúng một** bảng giá, **mọi nơi** dùng chung bảng đó.
+Để sửa nhanh, một lập trình viên chuyển `ShippingRateTable` sang kiểu **lazy initialization** (chỉ khởi tạo ở lần dùng đầu tiên) nhưng quên đồng bộ đa luồng:
 
-### 1.2 Singleton là gì
+```java
+// TRƯỚC KHI SỬA: Lazy Singleton ngây thơ, hỏng âm thầm dưới tải đa luồng
+public final class ShippingRateTable {
+    private static ShippingRateTable instance;
 
-**Singleton** là pattern bảo đảm một class chỉ có **một instance** và cung cấp **một điểm truy cập chung** tới instance đó.
+    private ShippingRateTable() {
+        loadTwentyThousandRowsFromDisk(); // tốn ~400 ms và 40 MB heap
+    }
 
-Hình dung con dấu của một công ty: cả công ty chỉ có một con dấu, ai cần đóng dấu đều phải tới cùng một chỗ, và không ai được tự khắc thêm con dấu thứ hai. Phép so sánh dừng ở chỗ: trong code, "tự khắc con dấu" có thể xảy ra vô tình (hai thread cùng tạo, hai class loader cùng nạp class), nên Singleton phải chặn cả những đường đó.
-
-```text
- OrderService ----+
- CheckoutService -+--> ShippingRateTable.getInstance() --> [một instance duy nhất]
- PricingJob ------+
+    public static ShippingRateTable getInstance() {
+        if (instance == null) {                // kiểm tra không đồng bộ!
+            instance = new ShippingRateTable();
+        }
+        return instance;
+    }
+}
 ```
 
-### 1.3 Dùng để làm gì
+Đoạn code này vượt qua toàn bộ unit test đơn luồng. Nhưng ngay sáng đầu tiên chạy chiến dịch flash sale, hai request thanh toán đến cách nhau vài mili-giây cùng thấy `instance == null` và cùng nạp file. Tệ hơn, khi viết unit test cho `CheckoutService` (bên gọi `ShippingRateTable.getInstance()`), mọi ca test đều buộc phải đọc file bảng giá thật và làm bẩn trạng thái dùng chung của nhau.
 
-- Đối tượng **đắt để tạo** và **dùng chung được**: bảng tra cứu, cấu hình đã nạp, bộ cache.
-- Đối tượng đại diện cho tài nguyên **chỉ có một** trong process: `Runtime.getRuntime()` của JDK.
-- Điểm điều phối dùng chung: registry, bộ đếm metric trong một process.
+### 1.2 Bản chất và mô hình tư duy
 
-### 1.4 Vì sao chọn Singleton (và khi nào không)
+**Singleton** là pattern thuộc nhóm Creational mang theo đúng **hai lời hứa**:
+1. Bảo đảm một class chỉ có **duy nhất một instance** trong phạm vi tồn tại của nó.
+2. Cung cấp **một điểm truy cập toàn cục** tới instance đó.
 
-| Cách làm | Ưu điểm | Nhược điểm | Hợp khi |
-|---|---|---|---|
-| `new` ở mỗi nơi dùng | Đơn giản | Tạo trùng, tốn tài nguyên, dữ liệu lệch nhau | Object rẻ, không có trạng thái dùng chung |
-| **Singleton tự viết** | Một instance, truy cập ở đâu cũng được | Trạng thái toàn cục, khó test, phụ thuộc bị giấu | Thư viện thuần Java, không có DI container |
-| Bean singleton của Spring | Một instance, được inject, dễ thay khi test | Cần container | Hầu hết ứng dụng Spring |
-
-**Khi nào không nên dùng Singleton tự viết:**
-
-- Trong ứng dụng Spring: mọi `@Component` mặc định đã là singleton của container.
-- Khi object giữ **trạng thái theo request** (khách hàng hiện tại, giỏ hàng): dùng chung giữa các thread là sai về bản chất.
-- Khi "một instance" thực ra phải đúng trên **toàn hệ thống nhiều máy**: Singleton chỉ có tác dụng trong một JVM.
-
-### 1.5 Bài viết này đi qua những gì
-
-**Nên đọc trước:** [Design pattern là gì](design-patterns-introduction), [OOP trong Java](java-oop-fundamentals).
-
-- **Mục 2**: thuật ngữ (lazy, eager, class initialization...).
-- **Mục 3**: cấu trúc, vì sao bản lazy ngây thơ sai khi có nhiều thread, và JVM bảo đảm gì khi khởi tạo class (có sơ đồ động).
-- **Mục 4**: ba cách viết thread-safe và cách làm trong Spring.
-- **Mục 5–6**: các cách Singleton bị phá, bẫy trạng thái dùng chung, khi nào dùng gì.
-- **Mục 7**: trả lời phỏng vấn.
-
-Đọc xong, bạn viết được Singleton thread-safe, giải thích được vì sao nó đúng, và biết lúc nào nên để container lo.
-
-## 2. Khái niệm nền và thuật ngữ
-
-Các thuật ngữ dưới đây xuất hiện xuyên suốt bài.
-
-| Thuật ngữ | Giải thích | Ví dụ |
-|---|---|---|
-| **Instance** | Một object cụ thể được tạo từ class | Bảng giá đang nằm trong bộ nhớ |
-| **Eager initialization** | Tạo instance ngay khi class được khởi tạo | `static final INSTANCE = new ...` |
-| **Lazy initialization** | Chỉ tạo khi có người dùng lần đầu | Tạo ở lần gọi `getInstance()` đầu tiên |
-| **Thread-safe** | Chạy đúng khi nhiều thread gọi đồng thời | Hai request cùng lúc vẫn chỉ có một bảng |
-| **Race condition** | Kết quả phụ thuộc thứ tự chạy của các thread | Hai thread cùng thấy `instance == null` |
-| **Class initialization** | Bước JVM chạy khối `static` và gán field `static` của một class, đúng một lần | Gán `Holder.INSTANCE` |
-| **Class loader** | Thành phần JVM nạp class; cùng một class nạp bởi hai class loader là hai class khác nhau | Plugin có class loader riêng |
-| **Dependency injection (DI)** | Phụ thuộc được đưa vào từ ngoài, thường qua constructor | Spring inject `ShippingRateTable` |
-
-**Mô hình tư duy:** Singleton gồm hai lời hứa: "chỉ một instance" và "ai cũng lấy được". Lời hứa thứ nhất là kỹ thuật (phải đúng khi có nhiều thread). Lời hứa thứ hai là thiết kế, và chính nó gây ra phần lớn tác hại (trạng thái toàn cục, phụ thuộc bị giấu).
-
-## 3. Cơ chế hoạt động
-
-Mục này mô tả cấu trúc của Singleton, rồi xem điều gì xảy ra khi nhiều thread cùng gọi nó.
-
-### 3.1 Cấu trúc
+Cấu trúc cổ điển của Singleton gồm ba phần bắt buộc: **constructor `private`** (chặn bên ngoài gọi `new`), một **field `static`** giữ instance duy nhất, và một **method `static getInstance()`** làm cửa truy cập chung:
 
 ```text
  +---------------------------------------+
  | ShippingRateTable                     |
  |---------------------------------------|
  | - static instance: ShippingRateTable  |  <- giữ instance duy nhất
- | - ShippingRateTable()   [private]     |  <- bên ngoài không gọi new được
+ | - ShippingRateTable()   [private]     |  <- chặn new từ bên ngoài
  |---------------------------------------|
- | + static getInstance()                |  <- điểm truy cập chung
+ | + static getInstance()                |  <- điểm truy cập toàn cục
  | + feeFor(from, to, weight)            |
  +---------------------------------------+
 ```
 
-1. Constructor `private`: code bên ngoài không tạo thêm được.
-2. Field `static` giữ instance.
-3. Method `static getInstance()` trả về instance đó, tạo nó nếu cần.
+Trong JDK, `Runtime.getRuntime()` là ví dụ kinh điển cho tài nguyên vốn chỉ có đúng một trong mỗi tiến trình JVM.
 
-### 3.2 Lazy init ngây thơ và race condition
+**Mô hình tư duy quan trọng:** Lời hứa thứ nhất (*chỉ một instance*) là bài toán kỹ thuật về concurrency và vòng đời object. Lời hứa thứ hai (*điểm truy cập toàn cục*) lại là bài toán thiết kế — và chính nó sinh ra phần lớn rắc rối của Singleton: **trạng thái toàn cục (global state)** và **phụ thuộc ẩn** khiến code rất khó viết unit test.
 
-Cách lazy đơn giản nhất là `if (instance == null) instance = new ShippingRateTable();`. Với một thread, nó đúng. Với nhiều thread, phép kiểm tra và phép gán là **hai bước tách rời**, và một thread khác có thể chen vào giữa. Bấm Phát để xem:
+## 2. Viết Singleton thread-safe đúng chuẩn trong Java thuần
+
+Khi làm thư viện thuần Java không có DI container (như Spring), bạn phải giải quyết trọn vẹn bài toán **thread-safe** (chạy đúng khi nhiều thread gọi đồng thời) và chặn các đường phá vỡ tính duy nhất.
+
+### 2.1 Vì sao lazy init ngây thơ tạo ra hai instance
+
+Ở bản lỗi tại Mục 1.1, phép kiểm tra `instance == null` và phép gán `instance = new ...` là hai bước tách rời nhau, tạo ra **race condition** (kết quả phụ thuộc thứ tự chạy ngẫu nhiên của các thread):
 
 ```flow
 title: Hai thread cùng tạo Singleton khi lazy init không đồng bộ
 actors: Thread A, ShippingRateTable, Thread B
 Thread A -> ShippingRateTable: getInstance() | Request thứ nhất cần bảng giá.
-ShippingRateTable --> Thread A: instance == null? đúng | A thấy chưa có instance và chuẩn bị tạo.
-Thread B -> ShippingRateTable: getInstance() | Request thứ hai tới trước khi A tạo xong.
-ShippingRateTable --> Thread B: instance == null? đúng | B cũng thấy null vì A chưa gán xong.
-Thread A -> ShippingRateTable: instance = new ShippingRateTable() | A đọc file 20.000 dòng rồi gán instance.
-Thread B -> ShippingRateTable: instance = new ShippingRateTable() | B đọc file lần nữa và ghi đè instance của A.
-note: Hai instance tồn tại; A và B giữ hai bảng giá khác nhau
+ShippingRateTable --> Thread A: instance == null (đúng) | A chuẩn bị khởi tạo.
+Thread B -> ShippingRateTable: getInstance() | Request thứ hai tới trước khi A gán xong.
+ShippingRateTable --> Thread B: instance == null (đúng) | B cũng thấy null.
+Thread A -> ShippingRateTable: instance = new ShippingRateTable() | Đọc file 20.000 dòng lần 1.
+Thread B -> ShippingRateTable: instance = new ShippingRateTable() | Đọc file lần 2 và ghi đè instance của A.
+note: Hai instance tồn tại đồng thời; A và B giữ hai bảng giá khác nhau
 ```
 
-Lỗi này hiếm khi lộ ra trong test (chỉ một thread) và xuất hiện ngẫu nhiên dưới tải. Đặt `synchronized` lên cả `getInstance()` thì sửa được, nhưng mọi lần gọi đều phải tranh khoá, kể cả hàng triệu lần sau khi instance đã có.
+Đặt `synchronized` lên cả method `getInstance()` sửa được race condition, nhưng buộc **mọi lần gọi về sau** — kể cả hàng triệu request sau khi instance đã khởi tạo xong — đều phải tranh khoá vô ích.
 
-### 3.3 JVM bảo đảm gì khi khởi tạo class
+### 2.2 Ba cách viết thread-safe chuẩn: Enum, Holder idiom và DCL
 
-Cách sửa tốt hơn dựa vào một bảo đảm có sẵn của JVM: **mỗi class chỉ được khởi tạo một lần**, và nếu nhiều thread cùng chạm vào một class chưa khởi tạo, JVM để một thread khởi tạo và bắt các thread khác **chờ** tới khi xong (đặc tả Java, mục 12.4.2). Nếu instance được gán trong bước khởi tạo class, bạn có thread-safe mà không phải viết khoá nào.
+Giải pháp tốt hơn tận dụng bảo đảm sẵn có trong đặc tả JVM (JLS §12.4.2): **class initialization** (bước JVM chạy khối `static` và gán field `static`) chỉ diễn ra **đúng một lần** cho mỗi class và được JVM đồng bộ sẵn.
 
-**Holder idiom** đặt instance vào một class lồng; class lồng chỉ được khởi tạo khi `getInstance()` chạm tới nó lần đầu, nên vừa lazy vừa an toàn:
+Dựa trên cơ chế đó, **Initialization-on-demand Holder idiom** giấu instance vào một class lồng `static`. Class lồng chỉ được khởi tạo ở lần đầu tiên `getInstance()` chạm tới `Holder.INSTANCE`, nên vừa **lazy** vừa **không tốn khoá ở các lần đọc sau**:
 
 ```flow
 title: Holder idiom: JVM khởi tạo class lồng đúng một lần
 actors: Thread A, JVM, Holder, Thread B
-Thread A -> JVM: getInstance() chạm Holder.INSTANCE | Lần đầu tiên có người dùng bảng giá.
-JVM -> Holder: khởi tạo class Holder | JVM giữ khoá khởi tạo của class Holder.
-Thread B -> JVM: getInstance() chạm Holder.INSTANCE | B tới khi Holder đang được khởi tạo.
-note Thread B: chờ, không tự tạo instance
-Holder --> JVM: INSTANCE = new ShippingRateTable() | Chỉ một lần đọc file.
+Thread A -> JVM: getInstance() chạm Holder.INSTANCE | Lần gọi đầu tiên.
+JVM -> Holder: khởi tạo class Holder | JVM tự giữ khoá khởi tạo class.
+Thread B -> JVM: getInstance() chạm Holder.INSTANCE | B đến khi Holder đang khởi tạo.
+note Thread B: chờ JVM khởi tạo xong, không tự tạo mới
+Holder --> JVM: INSTANCE = new ShippingRateTable() | Chỉ đọc file đúng 1 lần.
 JVM --> Thread A: trả về INSTANCE
-JVM --> Thread B: trả về cùng INSTANCE | B nhận đúng object A đã tạo.
-note: Các lần gọi sau chỉ đọc field, không còn khoá
+JVM --> Thread B: trả về cùng INSTANCE | Nhận đúng object A đã khởi tạo.
+note: Các lần gọi sau chỉ đọc field bình thường, không còn khoá
 ```
 
-### 3.4 Double-checked locking
-
-Cách thứ ba là kiểm tra `null` hai lần, khoá ở giữa: lần một không khoá (nhanh), lần hai trong `synchronized` (an toàn). Cách này **chỉ đúng khi field được khai báo `volatile`**. Không có `volatile`, JVM được phép sắp xếp lại các lệnh, và một thread có thể thấy tham chiếu tới object **chưa chạy xong constructor**. Lý do chi tiết nằm ở bài [Java Memory Model](java-memory-model). Vì dài và dễ sai, DCL ít khi là lựa chọn đầu tiên.
-
-### 3.5 "Duy nhất" trong phạm vi nào
-
-Singleton đảm bảo một instance trong một phạm vi cụ thể, và phạm vi đó hẹp hơn nhiều người nghĩ:
-
-| Phạm vi | Có thể có nhiều instance khi |
-|---|---|
-| Một class loader | Cùng class được nạp bởi hai class loader (Spring DevTools khởi động lại, webapp trong Tomcat, plugin): mỗi loader một field `static` riêng, tức hai instance |
-| Một JVM | Luôn đúng trong một JVM, nếu chỉ một class loader |
-| Một container Spring | Bean singleton là duy nhất **trong một context**; test tạo nhiều context, hoặc ứng dụng có context cha và con, thì có nhiều bean |
-| Cả hệ thống | **Không bao giờ** tự đúng: 6 pod là 6 JVM, 6 instance |
-
-Hệ quả thực tế: Singleton không phải công cụ để phối hợp giữa các instance của dịch vụ. Bộ đếm "số đơn hôm nay" trong một singleton chỉ đếm đơn của pod đó; khoá trong singleton chỉ chặn được thread của cùng pod. Trạng thái dùng chung giữa các pod phải nằm ở database, Redis hoặc dịch vụ phối hợp.
-
-Hai cách phá vỡ tính duy nhất ngay trong một JVM, và cách chặn:
-
-1. **Reflection**: `Constructor.setAccessible(true)` rồi `newInstance()` gọi được constructor `private`. Có thể ném exception trong constructor nếu instance đã tồn tại, nhưng không chặn được trường hợp reflection chạy **trước** lần khởi tạo bình thường. Riêng `enum` được JVM bảo vệ: tạo instance enum bằng reflection luôn ném `IllegalArgumentException: Cannot reflectively create enum objects`.
-2. **Serialization**: đọc lại một object đã serialize tạo object **mới**. Class phải cài `readResolve()` trả về instance duy nhất; `enum` được JVM xử lý tự động.
-
-Đây là lý do *Effective Java* khuyên dùng enum một phần tử khi thật sự cần Singleton viết tay (mục 4.3).
-
-### 3.6 Vì sao Singleton toàn cục làm khó test
-
-Vấn đề lớn nhất của Singleton không nằm ở thread-safety mà ở **phụ thuộc ẩn**. Một method gọi `ShippingRateTable.getInstance()` bên trong thân của nó:
-
-1. **Chữ ký không cho biết phụ thuộc**: đọc constructor và tham số của `CheckoutService` không thấy nó cần bảng giá vận chuyển.
-2. **Không thay được trong test**: test muốn dùng bảng giá giả phải sửa trạng thái `static`, ảnh hưởng mọi test khác chạy cùng JVM.
-3. **Thứ tự test quyết định kết quả**: test A nạp bảng giá thật, test B giả định bảng rỗng; chạy riêng thì qua, chạy cùng bộ thì hỏng tuỳ thứ tự.
-4. **Trạng thái sống suốt tiến trình**: Singleton có trạng thái thay đổi được là biến toàn cục mang tên khác.
-
-Dependency injection giải quyết cả bốn: một instance vẫn là một instance (bean singleton), nhưng được **truyền vào** qua constructor, nên phụ thuộc hiện rõ và test truyền được bản giả (mục 4.5, 4.7).
-
-## 4. Sử dụng trong thực tế
-
-Mục này viết ba phiên bản đúng cho `ShippingRateTable`, rồi phiên bản nên dùng trong ứng dụng Spring.
-
-### 4.1 Eager: đơn giản nhất
-
-Khi việc tạo instance không quá đắt hoặc chắc chắn sẽ dùng tới, tạo ngay khi class được khởi tạo:
+Dưới đây là ba cách viết chuẩn trong Java thuần (cộng thêm dạng **eager initialization** đơn giản nhất: `private static final INSTANCE = new ...` khi object nhẹ và chắc chắn sẽ dùng):
 
 ```java
-public final class ShippingRateTable {
-    private static final ShippingRateTable INSTANCE = new ShippingRateTable();
-
-    private ShippingRateTable() { /* đọc file bảng giá */ }
-
-    public static ShippingRateTable getInstance() { return INSTANCE; }
-}
-```
-
-An toàn nhờ bảo đảm khởi tạo class ở mục 3.3. Nhược điểm: bảng giá được đọc ngay khi class bị chạm tới lần đầu, kể cả khi chỉ dùng một hằng số `static` khác của class.
-
-### 4.2 Holder idiom: lazy, không khoá
-
-```java
-public final class ShippingRateTable {
-    private ShippingRateTable() { /* đọc file bảng giá */ }
-
-    private static final class Holder {               // chỉ khởi tạo khi getInstance() chạy
-        static final ShippingRateTable INSTANCE = new ShippingRateTable();
-    }
-
-    public static ShippingRateTable getInstance() { return Holder.INSTANCE; }
-}
-```
-
-Đây là luồng ở sơ đồ thứ hai: lần gọi đầu kích hoạt khởi tạo `Holder`, các lần sau chỉ là một lần đọc field.
-
-### 4.3 Enum: ngắn nhất và chống được reflection, serialization
-
-```java
+// 1) ENUM SINGLETON (Effective Java khuyên dùng: ngắn nhất, chống reflection & serialization)
 public enum Currencies {
     INSTANCE;
 
     private final Set<String> supported = Set.of("VND", "USD");
-    public boolean isSupported(String code) { return supported.contains(code); }
+
+    public boolean isSupported(String code) {
+        return supported.contains(code);
+    }
 }
-// Dùng: Currencies.INSTANCE.isSupported("VND")
+
+// 2) HOLDER IDIOM (Lazy initialization, thread-safe, không cần synchronized)
+public final class ShippingRateTable {
+    private ShippingRateTable() {
+        // đọc file bảng giá
+    }
+
+    private static final class Holder {
+        static final ShippingRateTable INSTANCE = new ShippingRateTable();
+    }
+
+    public static ShippingRateTable getInstance() {
+        return Holder.INSTANCE;
+    }
+}
 ```
 
-JVM bảo đảm mỗi hằng `enum` có đúng một instance; reflection không gọi được constructor của `enum`, và deserialization trả về hằng có sẵn thay vì tạo mới. Sách *Effective Java* khuyên dùng cách này khi cần Singleton thuần Java. Hạn chế: không kế thừa được class khác, và khởi tạo theo kiểu eager.
-
-### 4.4 Double-checked locking (biết để đọc code cũ)
+Cách thứ ba là **Double-Checked Locking (DCL)** — chủ yếu cần biết để đọc và sửa legacy code hoặc khi cần truyền tham số lúc khởi tạo lười:
 
 ```java
+// 3) DOUBLE-CHECKED LOCKING: BẮT BUỘC có từ khoá volatile
 public final class ExchangeRates {
-    private static volatile ExchangeRates instance;     // BẮT BUỘC volatile
+    private static volatile ExchangeRates instance;
 
-    private ExchangeRates() { /* gọi API tỉ giá */ }
+    private ExchangeRates() {
+        // tải tỉ giá ban đầu
+    }
 
     public static ExchangeRates getInstance() {
-        ExchangeRates local = instance;                  // đọc volatile một lần
+        ExchangeRates local = instance; // đọc volatile đúng 1 lần trên đường nhanh
         if (local == null) {
             synchronized (ExchangeRates.class) {
                 local = instance;
-                if (local == null) instance = local = new ExchangeRates();
+                if (local == null) {
+                    instance = local = new ExchangeRates();
+                }
             }
         }
         return local;
@@ -251,156 +166,239 @@ public final class ExchangeRates {
 }
 ```
 
-Biến `local` giúp chỉ đọc field `volatile` một lần ở đường nhanh. Nếu bạn gặp DCL thiếu `volatile` trong code cũ, đó là lỗi cần sửa.
+Hai điểm kỹ thuật sống còn cần nhớ:
+- **Tại sao DCL thiếu `volatile` là lỗi nghiêm trọng?** Không có `volatile`, JVM và CPU được phép sắp xếp lại lệnh (instruction reordering): tham chiếu `instance` có thể được gán *trước khi* constructor chạy xong. Thread khác kiểm tra `if (local == null)` thấy khác `null` và dùng ngay một object đang khởi tạo dở (xem chi tiết ở bài [Java Memory Model](java-memory-model)).
+- **Vì sao `enum` an toàn nhất?** Ngoài việc thread-safe sẵn, `enum` miễn nhiễm với cả hai cách phá Singleton ngay trong cùng một JVM:
+  1. **Reflection:** gọi `Constructor.setAccessible(true)` + `newInstance()` có thể gọi lén constructor `private` của class thường; nhưng với `enum`, JVM chặn cứng và ném `IllegalArgumentException: Cannot reflectively create enum objects`.
+  2. **Serialization:** deserialize một class `Serializable` thông thường sẽ tạo ra object *mới* trừ khi bạn cài tay `private Object readResolve() { return getInstance(); }`; với `enum`, JVM tự bảo đảm trả về đúng hằng số đã có. Hạn chế duy nhất của `enum` là không thể `extends` class khác và khởi tạo theo kiểu eager.
 
-### 4.5 Trong ứng dụng Spring: dùng bean
+### 2.3 Giới hạn phạm vi "duy nhất" của Singleton
 
-Trong Spring, không viết ba phiên bản trên cho service. Đánh dấu class là bean, container tạo **một instance cho mỗi `ApplicationContext`** và inject vào nơi cần:
+Ngay cả khi viết chuẩn bằng `enum`, tính "một instance" chỉ đúng trong phạm vi rất cụ thể:
+
+| Phạm vi | Khi nào vẫn xuất hiện nhiều instance? |
+|---|---|
+| **Một class loader** | Cùng class nạp bởi hai **class loader** khác nhau (2 webapp trên Tomcat, Spring DevTools restart, hệ thống plugin) tạo ra hai field `static` độc lập |
+| **Một JVM** | Luôn duy nhất nếu chỉ có một class loader |
+| **Một Spring `ApplicationContext`** | Bean `singleton` chỉ duy nhất trong 1 context; test tạo nhiều context hoặc kiến trúc parent/child context sẽ có nhiều bean |
+| **Toàn hệ thống (cluster)** | **Không bao giờ** tự duy nhất: chạy 5 pod là 5 JVM và 5 instance tách biệt |
+
+Mọi trạng thái cần duy nhất trên toàn hệ thống nhiều máy — như rate limiter gọi API đối tác, bộ đếm số đơn toàn sàn, hay khoá chống chạy trùng batch job (distributed lock có thời hạn lease) — đều phải đặt ở **Redis, database hoặc dịch vụ phối hợp**, tuyệt đối không đặt trong Singleton in-memory.
+
+## 3. Trong Spring Boot 3: dùng Bean Singleton thay vì tự viết
+
+Trong ứng dụng Spring Boot, tự viết Singleton với `getInstance()` gần như luôn là lựa chọn tệ. Hãy để Spring IoC container quản lý vòng đời bean.
+
+### 3.1 Spring Bean Singleton vs GoF Singleton và bẫy Service Locator
+
+Đánh dấu class bằng `@Component` hoặc `@Service`, Spring mặc định tạo đúng **một instance cho mỗi `ApplicationContext`** và truyền vào nơi cần qua **Dependency Injection (DI)** ở constructor:
+
+| Tiêu chí | GoF Singleton tự viết | Spring Bean (`singleton` scope) |
+|---|---|---|
+| Ai bảo đảm tính duy nhất | Chính class (`private` constructor) | Spring container |
+| Phạm vi duy nhất | Mỗi class loader | Mỗi `ApplicationContext` |
+| Cách lấy sử dụng | Gọi toàn cục `X.getInstance()` | Inject tường minh qua constructor |
+| Khả năng Unit Test | Khó mock, trạng thái rò rỉ giữa các test | `new CheckoutService(fakeRates)` cực gọn |
+| Điểm giống nhau | Cả hai đều dùng chung giữa nhiều thread → **không giữ trạng thái theo request** |
+
+Một biến thể cần tránh trong Spring là **Service Locator**: rải `applicationContext.getBean(ShippingRateTable.class)` khắp các method nghiệp vụ. Nó che giấu phụ thuộc y hệt `getInstance()`, đẩy lỗi thiếu bean sang lúc runtime và ép unit test phải dựng cả Spring context. Chỉ chấp nhận gọi `getBean()` ở tầng biên hạ tầng (ví dụ bridge với legacy code không được Spring quản lý).
+
+**Tình huống hay bị hỏi ở Spring:** nếu một bean `singleton` cần tạo mới một bean scope `prototype` ở mỗi request thì làm sao? Đừng inject trực tiếp bean `prototype` vào constructor (vì Spring chỉ inject đúng 1 lần lúc khởi tạo singleton); hãy inject `ObjectProvider<T>` để lấy instance mới khi cần:
 
 ```java
-@Component
-public class ShippingRateTable {                      // scope mặc định: singleton
-    public ShippingRateTable(RateFileLoader loader) { /* đọc file một lần */ }
-    public long feeFor(String from, String to, int weightGram) { /* ... */ return 0; }
-}
-
 @Service
-public class CheckoutService {
-    private final ShippingRateTable rates;
-    public CheckoutService(ShippingRateTable rates) { this.rates = rates; }   // phụ thuộc lộ rõ
+public class InvoiceExportService {
+    private final ObjectProvider<PdfReportBuilder> builderProvider;
+
+    public InvoiceExportService(ObjectProvider<PdfReportBuilder> builderProvider) {
+        this.builderProvider = builderProvider;
+    }
+
+    public byte[] export(Order order) {
+        // Mỗi lần gọi getObject() trả về một instance prototype mới tinh
+        PdfReportBuilder builder = builderProvider.getObject();
+        return builder.render(order);
+    }
 }
 ```
 
-Class là class thường: constructor `public`, không có `static`. Unit test tạo `new CheckoutService(fakeRates)` mà không phải "reset Singleton". So sánh đầy đủ giữa bean singleton và Singleton GoF nằm ở mục 7.
+### 3.2 Hot-reload dữ liệu bất biến và gỡ bỏ Singleton cũ kèm Unit Test
 
-### 4.6 Nạp lại bảng giá mà không dừng dịch vụ
-
-Bảng giá vận chuyển đổi mỗi tuần. Singleton nạp một lần lúc khởi động buộc phải khởi động lại ứng dụng. Với bean Spring, giữ bảng giá dưới dạng một **ảnh chụp bất biến** và thay cả ảnh chụp khi nạp lại:
+Quay lại bài toán ShopNow: bảng giá vận chuyển được cập nhật mỗi tuần. Thay vì Singleton nạp 1 lần rồi phải restart service, ta dùng một bean Spring giữ **ảnh chụp bất biến (immutable snapshot)** và thay nguyên khối qua tham chiếu `volatile`:
 
 ```java
+public record RateTable(long version, Map<String, Long> fees) {
+    public RateTable {
+        fees = Map.copyOf(fees); // bất biến hoàn toàn sau khi công bố
+    }
+
+    public long feeFor(String routeKey) {
+        return fees.getOrDefault(routeKey, 30_000L);
+    }
+}
+
 @Component
 public class ShippingRates {
     private final RateSource source;
-    private volatile RateTable current;                       // ảnh chụp bất biến, thay nguyên khối
+    private volatile RateTable current; // thay nguyên khối, đọc không cần khoá
 
     public ShippingRates(RateSource source) {
         this.source = source;
-        this.current = source.load();                         // nạp lần đầu khi tạo bean
+        this.current = source.load();
     }
 
-    public long feeFor(String from, String to, int weightGram) {
-        return current.feeFor(from, to, weightGram);          // đọc một tham chiếu, không khoá
+    public long feeFor(String routeKey) {
+        return current.feeFor(routeKey);
     }
 
-    @Scheduled(fixedDelay = 600_000)                          // kiểm tra mỗi 10 phút
+    @Scheduled(fixedDelay = 600_000)
     void reload() {
-        RateTable fresh = source.load();
-        if (fresh.version() != current.version()) {
-            current = fresh;                                  // ghi volatile: mọi thread thấy bảng mới trọn vẹn
-            log.info("Đã nạp bảng giá phiên bản {}", fresh.version());
+        try {
+            RateTable fresh = source.load();
+            if (fresh.version() != current.version()) {
+                current = fresh; // ghi volatile: mọi thread thấy trọn vẹn bảng mới
+            }
+        } catch (RuntimeException ex) {
+            log.warn("Nạp bảng giá thất bại, giữ nguyên bản version {}", current.version(), ex);
         }
     }
 }
 ```
 
-Các điểm quyết định:
+Vì `RateTable` là Java `record` bất biến (`Map.copyOf`), mọi thread đang tính phí sẽ thấy *hoặc* toàn bộ bảng cũ *hoặc* toàn bộ bảng mới — không bao giờ thấy trạng thái nửa chừng, và đường đọc hoàn toàn không cần khoá. Nếu nạp lỗi, service vẫn chạy ổn bằng bảng cũ.
 
-1. **`RateTable` bất biến** (record với `Map.copyOf` bên trong): thread đang tính phí thấy hoặc toàn bộ bảng cũ, hoặc toàn bộ bảng mới, không bao giờ nửa nọ nửa kia (bài Java Memory Model, mục công bố object).
-2. **Nạp bảng mới ở ngoài** rồi mới thay tham chiếu: nạp lỗi thì bảng cũ vẫn phục vụ bình thường; nên bắt exception trong `reload()` và ghi metric.
-3. **Mỗi pod tự nạp**, nên trong vài phút các pod có thể dùng hai phiên bản khác nhau (mục 3.5). Nếu điều này không chấp nhận được, ghi `version` vào đơn hàng để biết đơn tính theo bảng nào.
+Nếu codebase cũ của bạn đang gọi `ShippingRateTable.getInstance()` ở 14 nơi, đừng sửa một phát 14 file cùng lúc. Hãy tách làm 3 bước an toàn (mỗi bước deploy được độc lập):
+1. Thêm constructor nhận `ShippingRates` cho `CheckoutService`, giữ lại constructor không tham số gọi tạm `ShippingRateTable.getInstance()` để mọi chỗ gọi cũ chưa gãy.
+2. Đăng ký bean Spring và chuyển dần nơi gọi sang inject qua constructor.
+3. Khi không còn chỗ nào gọi `getInstance()`, xoá method `static` và constructor tạm.
 
-### 4.7 Gỡ Singleton cũ khỏi code đang chạy
-
-Code cũ của ShopNow gọi `ShippingRateTable.getInstance()` ở 14 chỗ. Viết lại một lần là rủi ro; làm từng bước:
+Phần thưởng thấy rõ ngay ở unit test — kiểm tra `ShippingRates` lẫn `CheckoutService` chạy song song thoải mái mà không cần khởi động Spring:
 
 ```java
-// Bước 1: thêm constructor nhận phụ thuộc, constructor cũ dùng singleton làm mặc định
-public class CheckoutService {
-    private final ShippingRateTable rates;
+class ShippingRatesTest {
 
-    public CheckoutService() { this(ShippingRateTable.getInstance()); }   // giữ chỗ gọi cũ chạy được
-    public CheckoutService(ShippingRateTable rates) { this.rates = rates; } // test và Spring dùng cái này
+    @Test
+    void keepsPreviousTableWhenReloadFails() {
+        RateSource source = mock(RateSource.class);
+        when(source.load())
+            .thenReturn(new RateTable(1, Map.of("HN-HCM", 35_000L)))
+            .thenThrow(new IllegalStateException("S3 timeout"));
 
-    public long shippingFee(Order o) { return rates.feeFor(o.from(), o.to(), o.weightGram()); }
+        ShippingRates rates = new ShippingRates(source);
+        rates.reload(); // nạp lần 2 gặp lỗi
+
+        assertThat(rates.feeFor("HN-HCM")).isEqualTo(35_000L);
+    }
 }
 ```
 
-1. **Bước 1** tạo một "đường nối" để test truyền bảng giá giả mà không đụng trạng thái `static`; mọi chỗ gọi cũ vẫn chạy.
-2. **Bước 2**: đăng ký `ShippingRateTable` thành bean (`@Bean ShippingRateTable rates() { return ShippingRateTable.getInstance(); }`) và để Spring tạo `CheckoutService` qua constructor có tham số.
-3. **Bước 3**: khi không còn ai gọi constructor không tham số và `getInstance()`, xoá chúng; `ShippingRateTable` trở thành class bình thường với constructor public, và Spring đảm bảo chỉ có một instance.
+## 4. Bẫy thường gặp và over-engineering
 
-Mỗi bước là một thay đổi nhỏ, deploy được độc lập, có test đi kèm. Kiểm chứng sau bước 3: tìm trong mã nguồn không còn lời gọi `getInstance()`, và test của `CheckoutService` chạy song song (JUnit parallel) không còn ảnh hưởng lẫn nhau.
+Các lỗi dưới đây đều biên dịch trơn tru và thường chỉ nổ khi hệ thống gặp tải thật trên production.
 
-## 5. Bẫy thường gặp và sự cố
+### 4.1 Singleton giữ trạng thái mutable theo request
 
-Mỗi bẫy dưới đây đều biên dịch được và chỉ lộ ra khi chạy thật.
+- **Triệu chứng:** Đơn hàng hoặc thông tin của khách A bất ngờ hiển thị sang màn hình của khách B khi traffic tăng cao.
+- **Nguyên nhân:** Khai báo field mutable như `private Customer currentCustomer;` hay `private SimpleDateFormat formatter;` bên trong GoF Singleton hoặc `@Service` của Spring. Vì nhiều thread phục vụ nhiều request dùng chung đúng 1 instance, các thread ghi đè lên nhau.
+- **Cách phát hiện:** Quét toàn bộ field không `final` trong `@Service`/`@Component` (có thể bật rule SonarQube/ArchUnit); chạy load test với nhiều request đồng thời.
+- **Cách sửa:** Giữ bean singleton **stateless** (chỉ chứa dependency `final` và cấu hình/ảnh chụp bất biến); truyền dữ liệu theo request qua tham số method, hoặc dùng `DateTimeFormatter` bất biến thay `SimpleDateFormat`.
 
-### 5.1 Singleton giữ trạng thái theo request
+### 4.2 Che giấu phụ thuộc làm gãy khả năng kiểm thử
 
-- **Triệu chứng:** dữ liệu của khách này lẫn sang khách khác; chỉ xảy ra dưới tải.
-- **Nguyên nhân:** field thay đổi theo request trong Singleton hoặc bean singleton, ví dụ `private Customer currentCustomer`. Mọi thread dùng chung một object nên ghi đè lên nhau.
-- **Cách phát hiện:** tìm field không `final` trong class singleton; test tải nhiều request đồng thời.
-- **Cách sửa:** singleton chỉ giữ phụ thuộc và dữ liệu bất biến; dữ liệu theo request truyền qua tham số.
+- **Triệu chứng:** Unit test chạy lẻ thì xanh, chạy cả suite thì đỏ tuỳ thứ tự; test một logic nhỏ vẫn buộc phải đọc file thật hoặc kết nối Redis thật.
+- **Nguyên nhân:** Gọi `X.getInstance()` hoặc `applicationContext.getBean(...)` trực tiếp bên trong method, tạo phụ thuộc ẩn và giữ trạng thái tồn tại xuyên suốt vòng đời JVM.
+- **Cách phát hiện:** Đọc chữ ký constructor của class không thấy dependency nào, nhưng thân method lại chạm vào bảng giá, đồng hồ hệ thống hay cấu hình toàn cục.
+- **Cách sửa:** Đưa mọi phụ thuộc ra constructor (kể cả `Clock` để test thời gian), để Spring quản lý singleton và truyền fake/mock trực tiếp trong unit test.
 
-### 5.2 Singleton che giấu phụ thuộc
+### 4.3 Nhầm lẫn phạm vi "một instance" khi scale nhiều pod hoặc có nhiều class loader
 
-- **Triệu chứng:** unit test của `CheckoutService` phải đọc file bảng giá thật; test chạy riêng thì qua, chạy cả bộ thì lỗi vì trạng thái còn lại từ test trước.
-- **Nguyên nhân:** gọi `ShippingRateTable.getInstance()` bên trong method; phụ thuộc không hiện ở constructor và không thay được.
-- **Cách sửa:** nhận phụ thuộc qua constructor; trong Spring dùng bean.
+- **Triệu chứng:** Đã viết Singleton chống trùng job hoặc đếm quota gọi API, nhưng khi scale lên 5 pod Kubernetes thì job chạy trùng 5 lần và quota vượt gấp 5.
+- **Nguyên nhân:** Hiểu nhầm Singleton là duy nhất toàn hệ thống phân tán, hoặc không để ý hai ứng dụng web / plugin nạp cùng class bằng hai class loader riêng.
+- **Cách phát hiện:** Rà soát các `Map`, `AtomicLong`, `Set` nằm trong `@Service` dùng cho rate limit, lock hay cache cần đồng bộ giữa các node.
+- **Cách sửa:** Chuyển trạng thái dùng chung liên-node sang Redis (ví dụ distributed lock kèm TTL/lease, token bucket trên Redis) hoặc database; không dùng biến in-memory làm nguồn chân lý chung của cluster.
 
-### 5.3 Singleton bị nhân đôi
-
-- **Triệu chứng:** hai instance tồn tại dù code "đúng".
-- **Nguyên nhân và cách chặn:**
-
-| Cách phá | Cơ chế | Cách chặn |
-|---|---|---|
-| Reflection | `setAccessible(true)` rồi gọi constructor `private` | Dùng `enum`, hoặc constructor ném lỗi nếu đã có instance |
-| Serialization | Deserialize tạo object mới | Dùng `enum`, hoặc cài `readResolve()` trả về instance có sẵn |
-| Nhiều class loader | Mỗi class loader một bản class, mỗi bản một field `static` | Đặt class ở class loader cha dùng chung |
-| Nhiều JVM | Mỗi pod một instance | Trạng thái chung đặt ở Redis hoặc database |
-
-:::pitfall "Một instance" chỉ đúng trong một JVM
-Service chạy 5 pod thì Singleton có 5 bản. Bộ đếm hạn mức gọi API đối tác, khoá chống trùng, cache cần nhất quán đều không thể dựa vào Singleton trong bộ nhớ; trạng thái đó phải nằm ở một kho dùng chung.
+:::pitfall Một instance chỉ đúng trong một JVM (và một class loader)
+Mỗi pod trên Kubernetes là một tiến trình JVM độc lập. Bộ đếm quota, khoá chống xử lý trùng đơn hay cache cần nhất quán giữa các request đi qua load balancer không bao giờ giải quyết được bằng Singleton trong bộ nhớ.
 :::
 
-## 6. Trade-off, so sánh và khi nào không dùng
+## 5. Trade-off và khi nào không dùng
 
-| Cách | Lazy | Thread-safe | Chống reflection/serialization | Độ dài |
+Dưới đây là bảng so sánh tổng hợp một lần duy nhất các cách cài đặt Singleton trong Java và Spring:
+
+| Cách cài đặt | Lazy | Thread-safe | Chống reflection & serialization | Nhận xét thực chiến |
 |---|---|---|---|---|
-| Lazy không đồng bộ | Có | **Không** | Không | Ngắn |
-| `synchronized` cả method | Có | Có, nhưng khoá mọi lần gọi | Không | Ngắn |
-| Eager | Không | Có | Không | Ngắn |
-| Holder idiom | Có | Có, không khoá | Không | Ngắn |
-| Double-checked locking | Có | Có (cần `volatile`) | Không | Dài, dễ sai |
-| `enum` | Không | Có | **Có** | Ngắn nhất |
-| Bean singleton (Spring) | Tuỳ cấu hình | Có (container tạo) | Không áp dụng | Không phải viết |
+| Lazy không đồng bộ | Có | **Không** | Không | Lỗi race condition — tuyệt đối không dùng |
+| `synchronized` cả method | Có | Có | Không | Chậm vì khoá mọi lần đọc về sau |
+| Eager `static final` | Không | Có | Không | Đơn giản, dùng cho object nhẹ trong lib thuần Java |
+| **Holder idiom** | Có | Có (không khoá) | Không | Tốt nhất khi cần lazy trong lib thuần Java |
+| Double-checked locking | Có | Có (bắt buộc `volatile`) | Không | Dài, dễ viết sai — chủ yếu gặp trong code cũ |
+| **`enum` singleton** | Không | Có | **Có** | An toàn nhất trong Java thuần (*Effective Java*) |
+| **Spring bean `singleton`** | Tuỳ (`@Lazy`) | Có (container tạo) | Không áp dụng | Mặc định cho mọi ứng dụng Spring Boot |
+
+**Khi nào KHÔNG dùng GoF Singleton tự viết:**
+- Ứng dụng đang chạy trên Spring Boot, Micronaut, Quarkus hoặc bất kỳ DI container nào.
+- Object giữ trạng thái thay đổi theo từng request hoặc từng người dùng.
+- Bài toán đòi hỏi tính duy nhất trên toàn bộ cluster nhiều node.
+
+Cây quyết định nhanh:
 
 ```text
-Ứng dụng có Spring (hoặc DI container khác)?   -> bean, không tự viết
-Thư viện thuần Java, cần một instance?
-  - Không cần lazy                              -> enum
-  - Cần lazy                                    -> holder idiom
-Object giữ trạng thái theo request?            -> KHÔNG dùng Singleton
-Trạng thái phải chung giữa nhiều máy?          -> Redis / database, không phải Singleton
+Đang dùng Spring / DI container?        -> bean DI, không tự viết
+Object giữ trạng thái theo request?     -> KHÔNG dùng Singleton
+Cần duy nhất trên nhiều pod / cluster?  -> Redis / Database
+Thư viện thuần Java không có DI?
+  - Không cần lazy, không cần kế thừa   -> enum singleton
+  - Cần lazy, không tốn khoá khi đọc    -> Holder idiom
 ```
+
+## 6. Checklist khi Review PR
+
+Trước khi approve một PR đụng tới Singleton hoặc Spring bean scope, rà nhanh 5 điểm sau:
+
+- **Có ai tự viết `private static ... instance` + `getInstance()` trong project Spring Boot không?** Yêu cầu chuyển sang `@Component` / `@Bean` và constructor injection trừ khi có lý do hạ tầng đặc biệt.
+- **Bean `@Service` / `@Component` có field không `final` nào không?** Kiểm tra kỹ: nếu là trạng thái theo request thì chặn ngay; nếu là cache/snapshot cần hot-reload thì phải là object bất biến gắn `volatile` hoặc dùng `ConcurrentHashMap`.
+- **Có lời gọi `applicationContext.getBean(...)` trong code nghiệp vụ không?** Đó là anti-pattern Service Locator; thay bằng constructor injection hoặc `ObjectProvider<T>` (nếu cần bean `prototype`).
+- **Nếu bắt buộc phải review DCL trong legacy code, field `instance` có `volatile` chưa?** Thiếu `volatile` là bug concurrency thực sự trên JVM.
+- **Cache/counter/lock trong singleton có đang giả định hệ thống chỉ chạy 1 pod không?** Kiểm tra ngay kịch bản deploy từ 2 replica trở lên.
 
 ## 7. Góc phỏng vấn
 
-Câu Singleton có hai tầng: viết đúng, và biết khi nào không nên viết.
+Câu hỏi Singleton ở buổi phỏng vấn Java thường đi theo hai lớp: viết đúng thread-safe ở tầng JVM, và chứng minh bạn hiểu kiến trúc DI trong Spring.
 
-:::interview "Viết Singleton thread-safe. Cách nào tốt nhất?"
-Chỉ ra lỗi của bản lazy không đồng bộ (hai thread cùng thấy `null`). Nêu ba cách đúng: `enum` (ngắn nhất, chống reflection và serialization), holder idiom (lazy, không khoá, dựa vào việc JVM khởi tạo class đúng một lần), double-checked locking với `volatile` (dài, dễ sai). Điểm cộng: trong Spring không tự viết mà dùng bean, singleton không giữ trạng thái theo request, và "một instance" chỉ trong một JVM. Bị trừ điểm: quên `volatile` trong DCL, hoặc không biết cái giá của `synchronized` cả method.
+:::interview "Viết Singleton thread-safe trong Java. Có những cách nào và cách nào tốt nhất?"
+Trả lời đi từ bản lỗi tới ba cách chuẩn rồi chốt góc nhìn Spring:
+
+1. **Chỉ ra bản sai:** `if (instance == null) instance = new ...` không đồng bộ sẽ bị race condition khi 2 thread cùng thấy `null`. Đặt `synchronized` lên cả method thì an toàn nhưng gây nghẽn khoá ở mọi lần đọc sau.
+2. **Ba cách đúng chuẩn:**
+   - **`enum` singleton** (*tốt nhất trong Java thuần*): JVM bảo đảm khởi tạo 1 lần thread-safe, miễn nhiễm với reflection và serialization; nhược điểm là eager và không `extends` được class khác.
+   - **Holder idiom**: đặt `static final INSTANCE` trong class lồng `private static class Holder`; vừa lazy vừa không cần khoá nhờ bảo đảm class initialization của JVM.
+   - **Double-Checked Locking (DCL)**: kiểm tra `null` hai lần, khoá ở giữa, và **bắt buộc dùng `volatile`** để chặn sắp xếp lại lệnh khiến thread khác thấy object khởi tạo dở.
+3. **Chốt thực chiến:** Trong dự án Spring Boot, không tự viết Singleton mà dùng bean scope mặc định kết hợp constructor injection để lộ rõ phụ thuộc và dễ viết unit test.
+
+**Follow-up hay gặp:**
+- *"Reflection và serialization phá vỡ Singleton thế nào, `enum` chống bằng cách nào?"* → Reflection dùng `setAccessible(true)` gọi constructor `private`; serialization tạo object mới khi deserialize nếu class thiếu `readResolve()`. JVM đặc biệt cấm tạo `enum` bằng reflection (ném `IllegalArgumentException`) và deserialize `enum` bằng cách tra tên hằng có sẵn.
+- *"Vì sao Singleton thường bị coi là anti-pattern?"* → Vì lời hứa "điểm truy cập toàn cục" tạo ra phụ thuộc ẩn và global mutable state, khiến unit test không thể thay thế phụ thuộc và dễ ảnh hưởng chéo giữa các test.
+
+**Bị trừ điểm:** viết lazy init không đồng bộ; viết DCL nhưng quên `volatile`; hoặc không biết rằng Singleton giữ trạng thái mutable bên trong vẫn phải tự đồng bộ.
 :::
 
-:::interview "Bean singleton của Spring khác Singleton GoF thế nào?"
-GoF: class tự bảo đảm một instance cho mỗi class loader, truy cập toàn cục qua `getInstance()`, constructor `private`. Spring: container bảo đảm một instance cho mỗi `ApplicationContext`; class là class thường, được inject qua constructor, test được bằng `new` với phụ thuộc giả. Cả hai đều dùng chung giữa các thread, nên không giữ trạng thái theo request. Bị trừ điểm: nói bean singleton là "một instance mỗi JVM".
+:::interview "Bean singleton của Spring khác Singleton GoF thế nào? Vì sao DI tốt hơn Singleton và Service Locator?"
+So sánh trực diện theo 4 trục rồi phân tích lợi ích của DI:
+
+1. **Khác biệt cốt lõi:** GoF Singleton tự cưỡng chế 1 instance **mỗi class loader** bằng constructor `private` và truy cập toàn cục qua `getInstance()`. Spring bean `singleton` do **container** quản lý 1 instance **mỗi `ApplicationContext`**; bản thân class vẫn là class thường có constructor `public` (nếu thích vẫn `new` được ngoài container) và được inject qua constructor.
+2. **Vì sao DI thắng Singleton và Service Locator:** Cả `X.getInstance()` lẫn `context.getBean(...)` (Service Locator) đều giấu phụ thuộc trong thân method, đẩy lỗi thiếu bean sang runtime và buộc test phải dựng môi trường phức tạp. Constructor injection làm mọi phụ thuộc lộ rõ ngay ở chữ ký, dễ đổi cài đặt bằng cấu hình và test nhanh bằng `new Service(fakeDep)`.
+
+**Follow-up hay gặp:**
+- *"Bean singleton của Spring có tự động thread-safe không?"* → **Không.** Spring chỉ đảm bảo tạo 1 instance cho context; khi hàng trăm HTTP request đồng thời gọi vào bean đó, nếu bean có field mutable không đồng bộ thì vẫn xảy ra race condition. Hãy giữ bean stateless hoặc chỉ giữ dữ liệu bất biến.
+- *"Làm sao inject một bean `prototype` vào trong bean `singleton`?"* → Không inject trực tiếp vào constructor (sẽ bị ghim chết đúng 1 instance); hãy inject `ObjectProvider<T>` (hoặc `@Lookup`) rồi gọi `getObject()` mỗi khi cần instance mới.
+
+**Bị trừ điểm:** nói bean singleton của Spring là "một instance mỗi JVM", hoặc khuyên dùng `ApplicationContext.getBean()` rải rác trong tầng service.
 :::
 
 ## Key takeaways
 
-- Singleton bảo đảm một instance và một điểm truy cập; lời hứa thứ hai (truy cập toàn cục) gây ra phần lớn tác hại.
-- Lazy init không đồng bộ tạo ra hai instance dưới tải; holder idiom và enum an toàn nhờ JVM khởi tạo class đúng một lần.
-- Double-checked locking chỉ đúng khi field là volatile.
-- Trong Spring, dùng bean singleton được inject thay cho Singleton tự viết.
-- Singleton không giữ trạng thái theo request, và chỉ là một instance trong một JVM, không phải trong cả hệ thống.
+- Singleton gồm hai lời hứa: chỉ một instance (bài toán kỹ thuật) và điểm truy cập toàn cục (nguồn gốc của phụ thuộc ẩn và khó test).
+- Lazy init không đồng bộ gây race condition dưới tải; trong Java thuần, ưu tiên enum (chống reflection/serialization) hoặc Holder idiom (lazy, không khoá).
+- Double-checked locking bắt buộc phải khai báo field là volatile để tránh thread khác nhìn thấy object chưa khởi tạo xong.
+- Trong Spring Boot, dùng bean singleton + constructor injection thay GoF Singleton hay Service Locator; cần prototype bên trong thì dùng ObjectProvider.
+- Cả GoF Singleton lẫn Spring bean singleton đều dùng chung giữa các thread (không giữ trạng thái theo request) và không duy nhất trên nhiều pod.

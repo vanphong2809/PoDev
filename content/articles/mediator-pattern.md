@@ -2,329 +2,419 @@
 id: art-mediator-pattern
 slug: mediator-pattern
 title: "Mediator pattern: gom phối hợp giữa nhiều thành phần về một chỗ"
-summary: "Mediator gom phối hợp giữa nhiều thành phần về một chỗ: phiên checkout tính lại phí, voucher, thanh toán khi đổi địa chỉ; command bus; khác Observer và Facade; tránh để mediator thành God object."
+summary: "Gỡ mạng gọi chéo trong phiên checkout Java/Spring bằng Mediator: tính lại từ trạng thái nguồn, quản lý phiên đa pod với optimistic lock, đánh giá Command Bus kiểu MediatR và điểm dừng tránh God Object."
 topic: design-pattern
 subtopic: "Behavioral"
 level: intermediate
-readTimeMin: 16
+readTimeMin: 22
 tags: [mediator, behavioral, coordination, command-bus, coupling]
-updatedAt: 2026-11-13
+updatedAt: 2026-12-12
 relatedQuestions: [q-design-pattern-52, q-design-pattern-53]
 relatedArticles: [observer-pattern, facade-pattern, chain-of-responsibility-pattern, memento-pattern]
 ---
 
-Trong phiên checkout, đổi địa chỉ giao hàng làm phí vận chuyển đổi; phí vận chuyển đổi có thể làm voucher "miễn phí vận chuyển" hết hợp lệ; đổi tổng tiền làm phương thức "thanh toán khi nhận hàng" bật hoặc tắt. Nếu mỗi thành phần tự gọi các thành phần liên quan, số đường gọi tăng theo bình phương và không ai vẽ được toàn bộ. Mediator là pattern đặt **một điểm điều phối** ở giữa: các thành phần chỉ báo cho mediator, mediator quyết định ai cần cập nhật. Phỏng vấn hay hỏi Mediator trong câu so sánh với Observer và Facade.
+Trong màn hình checkout thực tế, chỉ một thao tác đổi địa chỉ giao hàng của khách đã kéo theo cả dây chuyền: phí ship tăng, voucher miễn phí vận chuyển bị giảm mức hỗ trợ, tổng tiền đổi và phương thức thanh toán COD bị khoá. Khi mỗi thành phần tự gọi chéo các thành phần còn lại để đồng bộ, codebase nhanh chóng thành mạng nhện không ai dám sửa và đôi khi nổ luôn `StackOverflowError`. Bài này chỉ cách dùng **Mediator** để gom toàn bộ logic điều phối về một chỗ trong Java 21 / Spring Boot 3, cách giữ phiên checkout an toàn trên nhiều pod, và đánh giá thẳng thắn xem Command Bus kiểu MediatR có đáng dùng trong dự án Spring hay không.
 
-## 1. Tổng quan: Mediator là gì và tại sao cần
+*(Đã nắm khái niệm Mediator? Bạn có thể nhảy thẳng xuống Mục 2 để xem cách viết `CheckoutSession` không phụ thuộc thứ tự thao tác, hoặc Mục 3 để cân nhắc Command Bus trong Spring Boot.)*
 
-Mục này trả lời: khi nào các thành phần gọi nhau trực tiếp trở thành vấn đề, và Mediator gỡ nó ra sao.
+## 1. Bài toán thực tế và bản chất của Mediator
 
-### 1.1 Vấn đề cần giải quyết
+### 1.1 Nỗi đau trong codebase: mạng gọi chéo trong phiên checkout
 
-Phiên checkout của **ShopNow** có bốn thành phần: địa chỉ, báo giá vận chuyển, voucher, phương thức thanh toán. Ban đầu mỗi thành phần tự gọi những thành phần nó ảnh hưởng: địa chỉ gọi báo giá; báo giá gọi voucher và thanh toán; voucher gọi lại báo giá (vì voucher miễn phí vận chuyển đổi phí). Một lần đổi địa chỉ kích hoạt chuỗi gọi qua lại; có trường hợp voucher và báo giá gọi nhau vòng tròn tới khi tràn stack. Thêm thành phần thứ năm (điểm thưởng) phải sửa ba thành phần cũ.
-
-```text
- Không có Mediator (n thành phần, tới n*(n-1) đường gọi)    Có Mediator (n đường)
-   Address <----> Shipping                                  Address --+
-      ^    \    /    ^                                      Shipping -+--> CheckoutSession
-      |     \  /     |                                      Voucher --+     (mediator)
-   Payment <--> Voucher                                     Payment --+
-```
-
-### 1.2 Mediator là gì
-
-**Mediator** là pattern đóng gói **cách một nhóm object tương tác** vào một object riêng. Các thành phần (**colleague**) không tham chiếu nhau; chúng chỉ báo cho mediator khi có thay đổi, và mediator quyết định cập nhật những thành phần nào, theo thứ tự nào.
-
-Hình dung đài kiểm soát không lưu: các máy bay không liên lạc trực tiếp với nhau để xin đường băng; tất cả nói chuyện với đài, đài điều phối thứ tự cất hạ cánh. Phép so sánh dừng ở chỗ: đài kiểm soát là chuyên môn riêng; mediator trong code dễ bị nhồi thêm mọi luật nghiệp vụ và phình thành God object.
-
-### 1.3 Dùng để làm gì
-
-- Phiên checkout, giỏ hàng, form nhiều bước: nhiều thành phần phụ thuộc lẫn nhau.
-- Điều phối nhiều module trong một use case phức tạp, nơi các module có tương tác hai chiều.
-- **Command bus / request dispatcher**: controller gửi command cho một mediator, mediator tìm handler phù hợp và chạy các bước chung (log, validate, transaction). Thư viện MediatR của .NET là ví dụ nổi tiếng; trong Java, ý tưởng tương tự xuất hiện ở các command bus tự viết hoặc framework như Axon.
-
-### 1.4 Vì sao chọn Mediator (và khi nào không)
-
-| Cách làm | Ưu điểm | Nhược điểm | Hợp khi |
-|---|---|---|---|
-| Thành phần gọi nhau trực tiếp | Không thêm lớp | Mạng phụ thuộc chằng chịt, vòng lặp | 2 thành phần |
-| Observer (sự kiện) | Lỏng, thêm bên nghe dễ | Thứ tự và vòng lặp khó kiểm soát; luồng khó đọc | Phản ứng độc lập, không cần thứ tự |
-| **Mediator** | Luồng phối hợp ở một chỗ, thứ tự rõ | Mediator có thể phình to | Nhiều thành phần phụ thuộc lẫn nhau theo thứ tự |
-
-**Khi nào không nên dùng:** quan hệ chỉ một chiều (A gọi B) và đơn giản; mediator chỉ thêm tầng.
-
-### 1.5 Bài viết này đi qua những gì
-
-**Nên đọc trước:** [Observer pattern](observer-pattern).
-
-- **Mục 2**: thuật ngữ.
-- **Mục 3**: phiên checkout tính lại khi đổi địa chỉ; command bus kiểu mediator (có sơ đồ động).
-- **Mục 4**: cài `CheckoutSession` và một command bus nhỏ.
-- **Mục 5–6**: bẫy (God object, vòng lặp) và so sánh với Observer, Facade.
-- **Mục 7**: trả lời phỏng vấn.
-
-## 2. Khái niệm nền và thuật ngữ
-
-| Thuật ngữ | Giải thích | Ví dụ trong ShopNow |
-|---|---|---|
-| **Mediator** | Object điều phối tương tác giữa các thành phần | `CheckoutSession` |
-| **Colleague** | Thành phần tham gia, chỉ biết mediator | `ShippingQuote`, `VoucherSlot` |
-| **Coupling hai chiều** | A gọi B và B gọi lại A | Voucher và báo giá gọi nhau |
-| **Command bus** | Mediator nhận command và chuyển cho đúng handler | `bus.send(new PlaceOrder(...))` |
-| **Pipeline behavior** | Bước chung chạy quanh mọi handler trong command bus | Log, validate, transaction |
-
-**Mô hình tư duy:** với mỗi thay đổi, hỏi "**ai cần biết, theo thứ tự nào**". Nếu câu trả lời phụ thuộc vào trạng thái của nhiều thành phần cùng lúc, câu trả lời đó nên nằm ở một chỗ: mediator.
-
-## 3. Cơ chế hoạt động
-
-### 3.1 Đổi địa chỉ trong phiên checkout
-
-```flow
-title: Mediator tính lại theo thứ tự cố định khi địa chỉ thay đổi
-actors: Khách, CheckoutSession (mediator), ShippingQuote, VoucherSlot, PaymentOptions
-Khách -> CheckoutSession (mediator): addressChanged(Quận 7 -> Cần Thơ) | Thành phần địa chỉ chỉ báo cho mediator.
-CheckoutSession (mediator) -> ShippingQuote: recalculate(address, cart) | Thứ tự do mediator quyết định: phí ship trước.
-ShippingQuote --> CheckoutSession (mediator): 65.000 (trước đó 25.000)
-CheckoutSession (mediator) -> VoucherSlot: revalidate(shippingFee=65.000) | Voucher "miễn phí ship tối đa 30.000" vẫn hợp lệ nhưng chỉ giảm 30.000.
-VoucherSlot --> CheckoutSession (mediator): giảm 30.000
-CheckoutSession (mediator) -> PaymentOptions: refresh(total, address) | Cần Thơ ngoài vùng hỗ trợ thanh toán khi nhận hàng.
-PaymentOptions --> CheckoutSession (mediator): tắt COD
-CheckoutSession (mediator) --> Khách: tổng mới, voucher đã điều chỉnh, COD không khả dụng
-```
-
-Không thành phần nào gọi thành phần khác; voucher không thể gọi ngược lại báo giá, nên vòng lặp ở mục 1.1 biến mất.
-
-### 3.2 Command bus: mediator giữa controller và handler
-
-```flow
-title: Command bus: controller không biết handler nào xử lý
-actors: OrderController, CommandBus (mediator), Các bước chung, PlaceOrderHandler
-OrderController -> CommandBus (mediator): send(PlaceOrder(cartId, customerId))
-CommandBus (mediator) -> Các bước chung: log, validate, mở transaction | Viết một lần cho mọi command.
-CommandBus (mediator) -> CommandBus (mediator): tìm handler theo kiểu command
-CommandBus (mediator) -> PlaceOrderHandler: handle(command)
-PlaceOrderHandler --> CommandBus (mediator): OrderId
-CommandBus (mediator) -> Các bước chung: commit, ghi metric theo tên command
-CommandBus (mediator) --> OrderController: OrderId
-```
-
-Controller chỉ phụ thuộc `CommandBus`; mỗi use case là một handler nhỏ. Đổi lại, "Go to definition" từ controller không còn dẫn thẳng tới code xử lý; luồng phải tra qua kiểu command.
-
-### 3.3 Từ lưới sang hình sao, và cái giá của trung tâm
-
-N thành phần gọi nhau trực tiếp có thể tạo tới N(N−1)/2 mối liên kết: 4 thành phần là 6, 8 thành phần là 28. Mediator đổi lưới thành hình sao: mỗi thành phần chỉ biết mediator, tổng cộng N liên kết. Đổi lại, toàn bộ **logic phối hợp** dồn vào một chỗ, và đó vừa là ưu điểm (đọc một method là hiểu thứ tự) vừa là rủi ro (mediator lớn dần thành "god object" biết mọi chi tiết). Dấu hiệu cần tách: mediator chứa luật nghiệp vụ của từng thành phần (cách tính phí ship nằm trong `recalculate()` thay vì trong `ShippingQuote`), hoặc một mediator phục vụ nhiều luồng không liên quan.
-
-Mediator dễ bị nhầm với hai pattern khác:
-
-| | Mediator | Observer | Facade |
-|---|---|---|---|
-| Thành phần biết gì | Biết mediator, báo thay đổi cho nó | Subject không biết ai đang nghe | Không biết facade tồn tại |
-| Ai quyết định phản ứng | Mediator, theo thứ tự nó đặt ra | Mỗi listener tự quyết | Facade, nhưng chỉ theo một chiều |
-| Chiều giao tiếp | Hai chiều qua trung tâm | Một chiều: subject → listener | Một chiều: client → hệ thống con |
-
-Một event bus nơi mọi thành phần phát và nghe sự kiện của nhau là dạng "mediator phân tán": bớt phụ thuộc trực tiếp hơn nữa, nhưng **mất thứ tự rõ ràng**, đúng thứ mà ví dụ checkout cần. Khi thứ tự cập nhật quan trọng, mediator tường minh như mục 4.1 dễ hiểu và dễ test hơn.
-
-### 3.4 Tính lại từ đầu thay vì vá từng phần
-
-`recalculate()` ở mục 4.1 không "sửa" kết quả cũ theo thay đổi vừa xảy ra; nó **tính lại toàn bộ** từ trạng thái hiện tại (giỏ hàng, địa chỉ, voucher đã chọn). Cách này có ba hệ quả tốt:
-
-1. **Kết quả không phụ thuộc thứ tự thao tác**: đổi địa chỉ rồi áp voucher, hay áp voucher rồi đổi địa chỉ, đều cho cùng màn hình cuối.
-2. **Không có trạng thái suy diễn bị lệch**: không có biến `currentFee` nào có thể quên cập nhật.
-3. **Dễ test**: mỗi kết quả là một hàm của trạng thái đầu vào.
-
-Cái giá là tính lại cả phần không đổi; khi một bước đắt (gọi API báo giá vận chuyển), bước đó tự cache theo đầu vào của nó (bài Decorator, mục cache) thay vì mediator cố gắng đoán bước nào cần chạy lại.
-
-Mediator giữ trạng thái của **một phiên** (giỏ hàng của một khách), nên không được là bean singleton dùng chung: mỗi phiên một instance, tạo theo từng request từ dữ liệu đã lưu (mục 4.4).
-
-## 4. Sử dụng trong thực tế
-
-### 4.1 `CheckoutSession` làm mediator
-
-Các thành phần nhận mediator qua constructor và chỉ báo thay đổi; mediator giữ thứ tự cập nhật.
+Trong luồng checkout của **ShopNow**, ban đầu chỉ có bốn thành phần: địa chỉ giao hàng, báo giá vận chuyển (`ShippingQuote`), voucher (`VoucherSlot`) và phương thức thanh toán (`PaymentOptions`). Để "tiện cập nhật", từng thành phần giữ tham chiếu tới những thành phần nó ảnh hưởng:
 
 ```java
-public class CheckoutSession {
-    private final ShippingQuote shipping; private final VoucherSlot voucher; private final PaymentOptions payment;
-    private Cart cart; private Address address;
+// TRƯỚC KHI DÙNG MEDIATOR: các thành phần gọi chéo nhau trực tiếp
+class ShippingQuote {
+    private VoucherSlot voucher;
+    private PaymentOptions payment;
 
-    public CheckoutSession(Cart cart, ShippingQuote shipping, VoucherSlot voucher, PaymentOptions payment) {
-        this.cart = cart; this.shipping = shipping; this.voucher = voucher; this.payment = payment;
+    void recalculate(Address address, Cart cart) {
+        long fee = quoteFromCarrier(address, cart);
+        voucher.onShippingFeeChanged(fee);      // báo cho voucher tính lại
+        payment.refresh(cart.total() + fee, address);
+    }
+}
+
+class VoucherSlot {
+    private ShippingQuote shipping;
+    private PaymentOptions payment;
+
+    void onShippingFeeChanged(long fee) {
+        if (currentVoucher.isFreeShip()) {
+            shipping.applyFreeShipCap(30_000);  // điểm nổ: gọi ngược lại ShippingQuote!
+        }
+        payment.refresh(recomputedTotal(), currentAddress);
+    }
+}
+```
+
+Đoạn code trên sinh ra ba nỗi đau rất quen trong các PR kéo dài:
+
+- **Vòng lặp gọi ngược (ping-pong):** `ShippingQuote` cập nhật làm `VoucherSlot` tính lại, `VoucherSlot` áp freeship lại gọi ngược về `ShippingQuote` khiến hệ thống rơi vào đệ quy vô hạn hoặc lệch tổng tiền tuỳ vào việc khách chọn địa chỉ trước hay nhập voucher trước.
+- **Chi phí mở rộng tăng theo cấp số nhân:** khi Product yêu cầu thêm "Điểm thưởng" (giảm tiền theo điểm, ảnh hưởng ngược lại điều kiện tổng đơn tối thiểu của voucher và COD), bạn phải mở cả 3–4 class cũ ra sửa constructor và thêm lời gọi chéo.
+- **Unit test thành ác mộng:** muốn test riêng `ShippingQuote` phải mock cả `VoucherSlot` và `PaymentOptions`, dù nhiệm vụ thật của nó chỉ là tính phí vận chuyển.
+
+### 1.2 Bản chất và mô hình tư duy
+
+**Mediator** là pattern đóng gói **cách một nhóm object tương tác với nhau** vào một object điều phối trung tâm. Các thành phần tham gia (**colleague** — những object cùng phối hợp trong một ngữ cảnh) không giữ tham chiếu trực tiếp tới nhau; chúng chỉ nhận dữ liệu và báo thay đổi cho mediator, còn mediator quyết định **ai cần chạy tiếp và theo thứ tự nào**.
+
+Về mặt cấu trúc, với $N$ thành phần có **coupling hai chiều** (A gọi B và B gọi ngược lại A), số đường liên kết có thể lên tới $N(N-1)/2$ (4 thành phần có 6 cạnh, 8 thành phần có 28 cạnh). Mediator biến mạng lưới đó thành mô hình hình sao với đúng $N$ đường:
+
+```text
+  Gọi chéo trực tiếp (lưới)          Có Mediator (hình sao)
+
+  Address <----> Shipping            Address  --+
+     ^     \  /     ^                Shipping --+--> CheckoutSession
+     |      \/      |                Voucher  --+      (Mediator)
+     |      /\      |                Payment  --+
+  Payment <----> Voucher
+```
+
+Hãy hình dung đài kiểm soát không lưu: phi công các máy bay không tự liên lạc trực tiếp với nhau để tranh đường băng; tất cả báo trạng thái về đài và đài quyết định thứ tự cất hạ cánh. Trong code backend cũng vậy: **mỗi khi câu trả lời cho câu hỏi "ai cập nhật sau ai?" phụ thuộc vào trạng thái của nhiều thành phần cùng lúc, logic điều phối đó nên nằm ở một mediator duy nhất.**
+
+Điểm giới hạn của phép so sánh: đài kiểm soát chỉ điều phối chứ không tự lái máy bay; trong codebase, nếu bạn tiện tay nhồi luôn công thức tính phí ship hay luật voucher vào mediator, nó sẽ biến thành một **God Object** còn tệ hơn mạng gọi chéo ban đầu.
+
+## 2. Điều phối checkout theo thứ tự cố định với Mediator
+
+Mục này đi trọn vòng refactor phiên checkout của ShopNow: cố định thứ tự tính toán, tránh trạng thái lệch khi đổi thứ tự thao tác, lưu phiên an toàn giữa nhiều pod HTTP và viết unit test kiểm chứng.
+
+### 2.1 Nguyên lý: tính lại toàn bộ từ trạng thái nguồn
+
+Sơ đồ dưới đây cho thấy luồng khi khách đổi địa chỉ từ Quận 7 (TP.HCM) sang Cần Thơ. Thay vì để `ShippingQuote` tự đi gõ cửa `VoucherSlot` và `PaymentOptions`, `CheckoutSession` đứng giữa nắm trọn thứ tự:
+
+```flow
+title: Mediator tính lại theo thứ tự cố định khi đổi địa chỉ
+actors: CheckoutSession, ShippingQuote, VoucherSlot, PaymentOptions
+CheckoutSession -> ShippingQuote: quote(Cần Thơ, cart) | Bước 1: tính lại phí ship trước.
+ShippingQuote --> CheckoutSession: 65.000 (cũ 25.000)
+CheckoutSession -> VoucherSlot: discountFor(cart, 65.000) | Bước 2: voucher freeship tối đa 30.000.
+VoucherSlot --> CheckoutSession: giảm 30.000
+CheckoutSession -> PaymentOptions: availableFor(total, Cần Thơ) | Bước 3: Cần Thơ không hỗ trợ COD.
+PaymentOptions --> CheckoutSession: [VNPAY, MOMO] (tắt COD)
+note: Thứ tự cập nhật cố định ở 1 hàm; voucher không thể gọi ngược lại phí ship
+```
+
+Một kỹ thuật cực kỳ thực dụng ở đây là **tính lại toàn bộ từ trạng thái nguồn (recompute from source state)** thay vì cố "vá từng phần" dựa trên sự kiện vừa xảy ra:
+
+1. **Kết quả bất biến theo thứ tự thao tác:** đổi địa chỉ trước rồi áp voucher, hay áp voucher trước rồi đổi địa chỉ, luôn ra đúng một màn hình cuối.
+2. **Không bao giờ lệch dữ liệu suy diễn:** không lưu biến trung gian `currentShippingFee` hay `currentDiscount` nên không có chuyện quên cập nhật một biến nào đó.
+3. **Bước nào đắt thì tự cache ở chính bước đó:** nếu gọi API hãng vận chuyển tốn thời gian, hãy bọc `ShippingQuote` bằng cache theo `(address, weight)` thay vì để mediator đoán xem có cần gọi lại hay không.
+
+### 2.2 Refactor `CheckoutSession` và quản lý phiên đa pod trong Spring Boot 3
+
+Trong code sau khi refactor, ba thành phần `ShippingQuote`, `VoucherSlot` và `PaymentOptions` hoàn toàn không biết đến nhau. `CheckoutSession` chỉ giữ trạng thái nguồn của một phiên và thứ tự phối hợp trong `recalculate()`:
+
+```java
+public record CheckoutView(
+    long subtotal, long shippingFee, long discount,
+    long total, List<PaymentMethod> paymentMethods
+) {}
+
+public class CheckoutSession {
+    private final ShippingQuote shipping;
+    private final VoucherSlot voucher;
+    private final PaymentOptions payment;
+    private Cart cart;
+    private Address address;
+
+    public CheckoutSession(Cart cart, ShippingQuote shipping,
+                           VoucherSlot voucher, PaymentOptions payment) {
+        this.cart = cart;
+        this.shipping = shipping;
+        this.voucher = voucher;
+        this.payment = payment;
     }
 
-    public CheckoutView addressChanged(Address newAddress) { this.address = newAddress; return recalculate(); }
-    public CheckoutView cartChanged(Cart newCart)         { this.cart = newCart;       return recalculate(); }
-    public CheckoutView voucherApplied(String code)       { voucher.select(code);      return recalculate(); }
+    public CheckoutView addressChanged(Address newAddress) {
+        this.address = newAddress;
+        return recalculate();
+    }
 
-    private CheckoutView recalculate() {                       // thứ tự cập nhật ở đúng một chỗ
+    public CheckoutView voucherApplied(String code) {
+        voucher.select(code);
+        return recalculate();
+    }
+
+    private CheckoutView recalculate() {
         long fee = shipping.quote(address, cart);
         long discount = voucher.discountFor(cart, fee);
-        long total = cart.total() + fee - discount;
+        long total = Math.max(0, cart.total() + fee - discount);
         List<PaymentMethod> methods = payment.availableFor(total, address);
         return new CheckoutView(cart.total(), fee, discount, total, methods);
     }
 }
 ```
 
-Mỗi thay đổi đi qua đúng một hàm `recalculate()`, theo thứ tự cố định. Thêm điểm thưởng là thêm một bước trong `recalculate()`; ba thành phần cũ không đổi. Các thành phần vẫn giữ luật của riêng chúng (cách tính phí, điều kiện voucher); mediator chỉ giữ **thứ tự và luồng dữ liệu**.
+Khi triển khai lên backend chạy nhiều pod Kubernetes, mỗi thao tác của khách là một HTTP request độc lập có thể rơi vào các pod khác nhau. **Tuyệt đối không giữ `CheckoutSession` trong bean `@Service` singleton** vì nó mang trạng thái riêng của từng khách. Thay vào đó, chỉ lưu **trạng thái nguồn** (`cart`, `address`, `voucherCode`, `version`) vào Redis với TTL (ví dụ 30 phút), và dựng lại `CheckoutSession` theo từng request:
 
-### 4.2 Command bus nhỏ
+```java
+@Service
+public class CheckoutService {
+    private final CheckoutStateStore store; // Redis: checkout:{sessionId}, TTL 30m
+    private final ShippingQuote shipping;
+    private final VoucherSlot voucher;
+    private final PaymentOptions payment;
+
+    public CheckoutService(CheckoutStateStore store, ShippingQuote shipping,
+                           VoucherSlot voucher, PaymentOptions payment) {
+        this.store = store;
+        this.shipping = shipping;
+        this.voucher = voucher;
+        this.payment = payment;
+    }
+
+    public CheckoutView changeAddress(String sessionId, long expectedVersion, Address addr) {
+        CheckoutState state = store.load(sessionId);
+        if (state.version() != expectedVersion) {
+            throw new StaleCheckoutException(sessionId); // chống ghi đè giữa 2 tab
+        }
+        CheckoutSession session = new CheckoutSession(state.cart(), shipping, voucher, payment);
+        session.restore(state.address(), state.voucherCode());
+        CheckoutView view = session.addressChanged(addr);
+        store.save(sessionId, state.withAddress(addr).nextVersion());
+        return view;
+    }
+}
+```
+
+Ba lưu ý production quan trọng ở đoạn trên:
+
+- **Chỉ lưu trạng thái nguồn, không lưu số đã tính:** phí ship hay tổng tiền được tính lại mỗi request, nên giá hiển thị luôn khớp với biểu phí mới nhất.
+- **Chống lost update bằng `expectedVersion`:** nếu khách mở hai tab, tab A đổi địa chỉ còn tab B áp voucher, không có cơ chế kiểm tra version (optimistic locking) thì request sau sẽ âm thầm ghi đè thao tác của tab trước.
+- **Tính giá lần cuối khi bấm đặt hàng:** số trên `CheckoutView` chỉ để hiển thị; khi tạo đơn thật trong `@Transactional`, luôn tính lại toàn bộ từ dữ liệu nguồn trong DB.
+
+### 2.3 Unit test kiểm chứng tính bất biến theo thứ tự thao tác
+
+Vì `CheckoutView` là Java `record` (so sánh theo giá trị) và mọi thành phần đều tách rời, bạn viết được bài test cực mạnh mà không cần khởi động Spring context — bắt chính xác lỗi thứ tự và lỗi cộng dồn voucher của bản cũ:
+
+```java
+class CheckoutSessionTest {
+    private final ShippingQuote shipping = (addr, cart) ->
+        "HCM".equals(addr.province()) ? 25_000L : 65_000L;
+    private final PaymentOptions payment = (total, addr) ->
+        "HCM".equals(addr.province())
+            ? List.of(PaymentMethod.COD, PaymentMethod.VNPAY)
+            : List.of(PaymentMethod.VNPAY);
+
+    @Test
+    void orderOfActionsDoesNotChangeFinalCheckoutView() {
+        CheckoutSession s1 = new CheckoutSession(cart(500_000), shipping, new VoucherSlot(), payment);
+        s1.addressChanged(address("CANTHO"));
+        CheckoutView viewA = s1.voucherApplied("FREESHIP30");
+
+        CheckoutSession s2 = new CheckoutSession(cart(500_000), shipping, new VoucherSlot(), payment);
+        s2.voucherApplied("FREESHIP30");
+        CheckoutView viewB = s2.addressChanged(address("CANTHO"));
+
+        assertThat(viewA).isEqualTo(viewB);
+        assertThat(viewA.total()).isEqualTo(535_000L);
+        assertThat(viewA.paymentMethods()).doesNotContain(PaymentMethod.COD);
+    }
+}
+```
+
+## 3. Command Bus trong Spring Boot 3: Mediator giữa Controller và Handler
+
+Trong thế giới .NET, nhiều kỹ sư biết đến Mediator thông qua thư viện **MediatR** (pattern **Command Bus** — bộ trung gian nhận một object `Command`, chạy các bước dùng chung rồi chuyển tới đúng `Handler`). Khi chuyển sang Java/Spring, rất nhiều team tự đặt câu hỏi: có nên dựng một `CommandBus` tương tự không?
+
+### 3.1 Cơ chế và triển khai gọn với Spring DI
+
+Luồng đi qua `CommandBus` giúp controller hoàn toàn tách khỏi danh sách service bên dưới; mọi bước cắt ngang (**pipeline behavior** — giống Chain of Responsibility / Decorator bọc quanh handler) như ghi metric, validate, audit log, mở transaction được viết một lần duy nhất:
+
+```flow
+title: Command Bus làm mediator giữa Controller và Handler
+actors: OrderController, CommandBus, Pipeline, PlaceOrderHandler
+OrderController -> CommandBus: send(PlaceOrder(cartId, userId)) | Controller chỉ phụ thuộc CommandBus.
+CommandBus -> Pipeline: log, validate, mở transaction | Bước chung áp dụng cho mọi command.
+Pipeline -> PlaceOrderHandler: handle(command) | Bus định tuyến theo kiểu command.
+PlaceOrderHandler --> Pipeline: OrderId
+Pipeline --> CommandBus: commit, ghi metric theo tên command
+CommandBus --> OrderController: OrderId
+```
+
+Trong Spring Boot 3, bạn không cần thư viện ngoài hay reflection phức tạp để làm một `CommandBus` gọn, an toàn kiểu dữ liệu và báo lỗi ngay lúc khởi động nếu có hai handler đăng ký trùng một command:
 
 ```java
 public interface Command<R> {}
+
 public interface CommandHandler<C extends Command<R>, R> {
-    Class<C> type();
+    Class<C> commandType();
     R handle(C command);
 }
 
 @Component
 public class CommandBus {
     private final Map<Class<?>, CommandHandler<?, ?>> handlers;
-    private final TransactionTemplate tx; private final MeterRegistry registry;
+    private final TransactionTemplate tx;
+    private final MeterRegistry registry;
 
-    public CommandBus(List<CommandHandler<?, ?>> all, TransactionTemplate tx, MeterRegistry registry) {
-        this.handlers = all.stream().collect(Collectors.toUnmodifiableMap(CommandHandler::type, h -> h));
-        this.tx = tx; this.registry = registry;
+    public CommandBus(List<CommandHandler<?, ?>> all,
+                      TransactionTemplate tx, MeterRegistry registry) {
+        this.handlers = all.stream().collect(
+            Collectors.toUnmodifiableMap(CommandHandler::commandType, h -> h));
+        this.tx = tx;
+        this.registry = registry;
     }
 
     @SuppressWarnings("unchecked")
     public <R> R send(Command<R> command) {
         var handler = (CommandHandler<Command<R>, R>) handlers.get(command.getClass());
-        if (handler == null) throw new IllegalStateException("Không có handler cho " + command.getClass());
-        return registry.timer("command", "type", command.getClass().getSimpleName())
+        if (handler == null) {
+            throw new IllegalStateException("Chưa đăng ký handler cho " + command.getClass().getName());
+        }
+        return registry.timer("command.exec", "type", command.getClass().getSimpleName())
             .record(() -> tx.execute(status -> handler.handle(command)));
     }
 }
 ```
 
-Trùng handler cho một kiểu command báo lỗi lúc khởi động (`toUnmodifiableMap`). Command bus đáng dùng khi có nhiều use case cần cùng một bộ bước chung; với vài use case, gọi service trực tiếp rõ ràng hơn.
-
-### 4.3 Test mediator: kết quả không phụ thuộc thứ tự thao tác
-
-Mediator tính lại từ đầu (mục 3.4) cho phép một kiểu test mạnh: mọi thứ tự thao tác dẫn tới cùng trạng thái phải cho cùng màn hình.
+Test nhanh cơ chế fail-fast khi đăng ký trùng hoặc thiếu handler:
 
 ```java
-class CheckoutSessionTest {
-    ShippingQuote shipping = new FakeShippingQuote(Map.of("HCM", 25_000L, "CANTHO", 65_000L));
-    VoucherSlot voucher = new VoucherSlot(voucherRepo());          // FREESHIP30: giảm phí ship tối đa 30.000
-    PaymentOptions payment = new PaymentOptions(Set.of("HCM"));    // COD chỉ ở HCM
+@Test
+void failsFastWhenDuplicateHandlersRegisteredForSameCommand() {
+    CommandHandler<PlaceOrder, String> h1 = stubHandler(PlaceOrder.class);
+    CommandHandler<PlaceOrder, String> h2 = stubHandler(PlaceOrder.class);
 
-    @Test
-    void movingToCanThoCapsFreeShipAndDisablesCod() {
-        CheckoutSession s = new CheckoutSession(cart(500_000), shipping, voucher, payment);
-        s.addressChanged(address("HCM"));
-        s.voucherApplied("FREESHIP30");
-        CheckoutView view = s.addressChanged(address("CANTHO"));
-
-        assertThat(view.shippingFee()).isEqualTo(65_000);
-        assertThat(view.discount()).isEqualTo(30_000);             // voucher bị giới hạn ở mức tối đa
-        assertThat(view.total()).isEqualTo(535_000);
-        assertThat(view.paymentMethods()).doesNotContain(PaymentMethod.COD);
-    }
-
-    @Test
-    void orderOfActionsDoesNotMatter() {
-        CheckoutView a = session().addressChanged(address("CANTHO"));
-        CheckoutSession s2 = session();
-        s2.addressChanged(address("CANTHO"));
-        s2.voucherApplied("FREESHIP30");
-        CheckoutView b = s2.voucherApplied("FREESHIP30");          // áp lại lần hai: không cộng dồn
-
-        CheckoutSession s3 = session();
-        s3.voucherApplied("FREESHIP30");
-        CheckoutView c = s3.addressChanged(address("CANTHO"));
-
-        assertThat(b).isEqualTo(c);                                 // record: so sánh theo giá trị
-    }
+    assertThatThrownBy(() -> new CommandBus(List.of(h1, h2), txTemplate, new SimpleMeterRegistry()))
+        .isInstanceOf(IllegalStateException.class);
 }
 ```
 
-Test thứ hai bắt đúng loại lỗi của phiên bản cũ ở mục 1.1 (kết quả phụ thuộc thành phần nào gọi trước), và lỗi áp voucher hai lần bị cộng dồn.
+### 3.2 Điểm dừng thực chiến: khi nào Spring đã đủ, không cần Command Bus
 
-### 4.4 Giữ trạng thái phiên giữa các request
+Khác với nhiều stack khác, **Spring Boot đã có sẵn phần lớn những thứ Command Bus hứa hẹn**: `@Transactional` lo transaction, `@Validated` lo kiểm tra đầu vào, Spring AOP / Micrometer `@Observed` lo log và metric, còn Spring DI lo tách phụ thuộc.
 
-Mỗi thao tác của khách là một request HTTP riêng, có thể tới pod khác. Mediator vì vậy không sống trong bộ nhớ giữa các request: trạng thái nguồn (giỏ hàng, địa chỉ, mã voucher) được lưu, và mỗi request dựng lại mediator rồi tính lại.
+Vì thế, hãy giữ quan điểm tỉnh táo khi có người đề xuất đưa Command Bus vào dự án Spring:
 
-```java
-@Service
-public class CheckoutService {
-    private final CheckoutStateStore store;        // Redis: khoá checkout:{sessionId}, TTL 30 phút
-    private final ShippingQuote shipping; private final VoucherSlot voucher; private final PaymentOptions payment;
+- **Đáng dùng khi:** hệ thống theo kiến trúc CQRS rõ rệt, có hàng chục use case ghi dữ liệu cần cùng một chuỗi bước đặc thù (ví dụ: kiểm tra idempotency key → mở transaction → chạy handler → ghi bảng audit theo tên command → phát outbox) mà bạn muốn gom tập trung thay vì rải nhiều annotation AOP khó đoán thứ tự.
+- **Không đáng dùng khi:** ứng dụng chủ yếu là CRUD hoặc chỉ có 5–10 use case. Lúc này Command Bus đánh đổi khả năng `Ctrl+Click` (**Go to Definition**) trực tiếp từ Controller sang Service, làm stack trace dài thêm vài tầng generic và gây khó chịu cho dev mới khi đọc luồng code.
 
-    public CheckoutView changeAddress(String sessionId, long expectedVersion, Address address) {
-        CheckoutState state = store.load(sessionId);
-        if (state.version() != expectedVersion) {
-            throw new StaleCheckoutException(sessionId);          // tab khác đã đổi phiên này: tải lại
-        }
-        CheckoutSession session = new CheckoutSession(state.cart(), shipping, voucher, payment);
-        session.restore(state.address(), state.voucherCode());    // dựng lại mediator từ trạng thái nguồn
-        CheckoutView view = session.addressChanged(address);
-        store.save(sessionId, state.withAddress(address).nextVersion());
-        return view;
-    }
-}
-```
-
-Các điểm quyết định:
-
-1. **Chỉ lưu trạng thái nguồn**, không lưu phí ship hay tổng tiền đã tính: chúng được suy ra lại ở mỗi request (mục 3.4), nên không bao giờ lệch với giá hiện tại.
-2. **Số phiên bản chống ghi đè giữa hai tab**: khách mở hai tab, đổi địa chỉ ở tab này và áp voucher ở tab kia; không có version, thao tác sau âm thầm xoá thao tác trước (lost update, kiểu optimistic locking của bài Khoá trong database).
-3. **TTL của phiên** giới hạn dữ liệu bỏ dở; khi đặt hàng thật, giá được tính lại lần cuối trong transaction đặt hàng, không tin vào số đã hiển thị.
-
-## 5. Bẫy thường gặp và sự cố
-
-### 5.1 Mediator thành God object
-
-- **Triệu chứng:** `CheckoutSession` 1.500 dòng, chứa luật tính phí, điều kiện voucher, danh sách tỉnh hỗ trợ COD.
-- **Nguyên nhân:** chuyển cả luật của các thành phần vào mediator thay vì chỉ thứ tự phối hợp.
-- **Cách phát hiện:** mediator có `if` về chi tiết nghiệp vụ của một thành phần.
-- **Cách sửa:** luật về đúng thành phần; mediator chỉ giữ "ai cập nhật sau ai, với dữ liệu gì". Mediator quá lớn thì tách theo luồng.
-
-### 5.2 Thành phần vẫn gọi nhau trực tiếp
-
-- **Triệu chứng:** vẫn còn vòng lặp, thứ tự lại khó đoán.
-- **Nguyên nhân:** một số thành phần giữ tham chiếu tới nhau "cho tiện".
-- **Cách sửa:** thành phần chỉ phụ thuộc mediator; kiểm tra bằng test kiến trúc hoặc review phụ thuộc constructor.
-
-### 5.3 Command bus che luồng code
-
-- **Triệu chứng:** người mới không tìm được code xử lý một request; stack trace đi qua nhiều lớp generic.
-- **Nguyên nhân:** áp command bus cho mọi thứ, kể cả use case đơn giản.
-- **Cách sửa:** đặt tên handler theo command (`PlaceOrder` → `PlaceOrderHandler`), cùng package; chỉ dùng bus khi bước chung thật sự đáng giá.
-
-:::pitfall Mediator gọi lại chính nó
-Một thành phần, trong lúc được mediator cập nhật, lại báo thay đổi cho mediator, kích hoạt `recalculate()` lồng nhau. Thành phần được cập nhật bởi mediator không nên phát lại thông báo; hoặc mediator dùng cờ "đang tính lại" để bỏ qua thông báo lồng.
+:::tip Giữ khả năng lần theo luồng nếu quyết định dùng Command Bus
+Quy ước cứng trong team: command và handler phải đặt tên đối xứng (`PlaceOrder` → `PlaceOrderHandler`) và nằm **cùng một package**. Khi bấm tìm file theo tên `PlaceOrder`, IDE luôn hiện cặp command + handler cạnh nhau.
 :::
 
-## 6. Trade-off, so sánh và khi nào không dùng
+## 4. Bẫy thường gặp và over-engineering
 
-| | Mediator | Observer | Facade |
+### 4.1 Mediator phình thành God Object
+
+- **Triệu chứng:** `CheckoutSession` dài 1.500 dòng, chứa cả danh sách tỉnh hỗ trợ COD, công thức tính phí theo cân nặng và điều kiện loại trừ voucher.
+- **Nguyên nhân:** Dev thấy tiện tay nên đẩy luôn luật nghiệp vụ chi tiết của từng colleague vào mediator thay vì chỉ giữ thứ tự phối hợp.
+- **Cách phát hiện:** Review thấy trong mediator xuất hiện nhiều khối `if/else` kiểm tra chi tiết bên trong dữ liệu của một thành phần cụ thể (ví dụ `if (voucher.isVipOnly() && cart.hasElectronics())`).
+- **Cách sửa:** Trả luật nghiệp vụ về đúng colleague (`VoucherSlot`, `PaymentOptions`); mediator chỉ giữ thứ tự gọi và truyền đầu ra của bước trước sang bước sau. Nếu mediator điều phối hai luồng không liên quan (ví dụ vừa checkout vừa quản lý trả hàng), tách thành hai mediator riêng.
+
+### 4.2 Colleague vẫn gọi chéo nhau hoặc gây đệ quy lồng
+
+- **Triệu chứng:** Đã có mediator nhưng vẫn xảy ra `StackOverflowError` hoặc `recalculate()` chạy 3–4 lần trong cùng một thao tác.
+- **Nguyên nhân:** Một colleague giữ tham chiếu tới colleague khác "cho nhanh", hoặc trong lúc được mediator cập nhật lại phát ngược thông báo thay đổi về mediator.
+- **Cách phát hiện:** Kiểm tra constructor các colleague có inject lẫn nhau không; gắn log ở đầu `recalculate()` thấy in lồng nhau trong một request.
+- **Cách sửa:** Cấm colleague giữ tham chiếu sang colleague khác (có thể kiểm tra bằng ArchUnit). Thành phần bị mediator cập nhật không tự báo ngược lại; nếu bất đắc dĩ phải dùng mô hình đẩy sự kiện hai chiều, đặt cờ `boolean recalculating` để chặn gọi lồng.
+
+### 4.3 Khai báo Mediator giữ trạng thái làm Spring bean singleton
+
+- **Triệu chứng:** Chạy test đơn lẻ trên máy luôn xanh, lên staging/production dưới tải đồng thời thì địa chỉ và voucher của khách A bị nhảy sang giỏ hàng của khách B.
+- **Nguyên nhân:** Gắn `@Component` hoặc `@Service` (mặc định scope `singleton`) lên `CheckoutSession` vốn có các field mutable `cart`, `address`.
+- **Cách phát hiện:** Rà các field không `final` trong các class `@Service`/`@Component`.
+- **Cách sửa:** Không biến mediator stateful thành bean singleton; khởi tạo mới theo từng request từ `CheckoutState` tải lên từ Redis/DB (như Mục 2.2).
+
+### 4.4 Bê Command Bus vào mọi thao tác CRUD đơn giản
+
+- **Triệu chứng:** Muốn sửa một API `GET /products/{id}` đơn giản phải mở 4 file (`GetProductQuery`, `GetProductHandler`, `CommandBus`, `ProductController`), không nhảy thẳng bằng IDE được.
+- **Nguyên nhân:** Áp dụng pattern đồng loạt vì nghe đẹp kiến trúc mà không kiểm tra xem nhóm API đó có cần pipeline chung nào không.
+- **Cách phát hiện:** Đa số handler chỉ có đúng 1 dòng gọi `repository.findById(id)` và không hưởng lợi gì từ các bước chung của bus.
+- **Cách sửa:** Cho phép controller gọi thẳng `@Service` / read repository đối với các luồng đọc và CRUD đơn giản; chỉ đi qua `CommandBus` ở những luồng ghi phức tạp thật sự cần bộ bước chung.
+
+:::pitfall Nhầm Event Bus tự do với Mediator có thứ tự
+Nhiều team thay mạng gọi chéo bằng cách cho mọi thành phần cùng `publish` và `@EventListener` sự kiện của nhau. Cách đó gỡ được phụ thuộc trực tiếp, nhưng biến mạng gọi chéo thành **"mạng sự kiện ngầm"**: không ai kiểm soát được thứ tự chạy và vòng lặp sự kiện còn khó debug hơn nhiều. Khi thứ tự cập nhật quan trọng như checkout, hãy dùng Mediator tường minh.
+:::
+
+## 5. Trade-off và khi nào không dùng
+
+Mediator rất dễ bị nhầm với **Observer** và **Facade**. Bảng dưới đây chốt dứt điểm sự khác biệt về hướng giao tiếp và quyền kiểm soát thứ tự:
+
+| Tiêu chí | Mediator | Observer | Facade |
 |---|---|---|---|
-| Hướng | Hai chiều: thành phần ↔ mediator | Một chiều: subject → listener | Một chiều: client → facade → subsystem |
-| Thành phần biết bên giữa? | Có (báo cho mediator) | Subject không biết listener | Subsystem không biết facade |
-| Thứ tự phản ứng | Mediator quyết định, rõ ràng | Không bảo đảm | Facade quyết định |
-| Mục đích | Phối hợp nhiều thành phần phụ thuộc nhau | Báo cho bên quan tâm | Lối vào gọn cho client |
+| **Hướng giao tiếp** | Hai chiều: colleague ↔ mediator | Một chiều: subject → listener | Một chiều: client → facade → subsystem |
+| **Thành phần có biết lớp giữa?** | Có (báo thay đổi cho mediator) | Subject không biết ai đang nghe | Subsystem không biết facade tồn tại |
+| **Kiểm soát thứ tự** | Rõ ràng, do mediator quyết định | Không đảm bảo (nhất là khi async) | Rõ ràng, do facade quyết định |
+| **Mục đích chính** | Điều phối nhiều thành phần phụ thuộc chéo | Thông báo sự kiện cho các bên độc lập | Tạo lối vào gọn che sự phức tạp của subsystem |
+
+Cân bằng mức độ áp dụng để không rơi vào hai thái cực:
+
+| Mức áp dụng | Biểu hiện trong codebase | Hệ quả |
+|---|---|---|
+| **Không dùng** | 4–5 thành phần checkout gọi chéo nhau trực tiếp | Dễ nổ vòng lặp, sửa một chỗ vỡ ba chỗ, test mock nặng |
+| **Vừa đủ (mục tiêu)** | Mediator gọn giữ đúng thứ tự `recalculate()`, luật nằm trong từng colleague | Luồng đọc 10 dòng hiểu ngay, thêm thành phần chỉ thêm 1 bước |
+| **Quá đà** | Dựng Command Bus + Mediator cho cả CRUD 1 dòng hoặc nhồi 1.500 dòng vào mediator | Mất `Go to Definition` hoặc sinh God Object khó bảo trì |
+
+Cây quyết định nhanh khi gặp bài toán phối hợp nhiều thành phần:
 
 ```text
-Nhiều thành phần phụ thuộc lẫn nhau, cần thứ tự cập nhật?   -> Mediator
-Nhiều bên phản ứng độc lập với một sự kiện?                  -> Observer
-Client cần một lối vào gọn cho nhiều module?                 -> Facade
-Nhiều use case cần chung bước log/validate/transaction?      -> command bus (mediator)
+Chỉ có 2 thành phần gọi một chiều (A -> B)?
+  -> Gọi trực tiếp, không cần Mediator
+
+Nhiều bên phản ứng độc lập, không cần thứ tự chặt?
+  -> Observer (ApplicationEventPublisher / Outbox)
+
+Client ngoài cần 1 lối vào gọn cho nhiều service con?
+  -> Facade
+
+>= 3 thành phần phụ thuộc chéo nhau, bắt buộc đúng thứ tự?
+  -> Mediator tường minh (như CheckoutSession)
+
+Nhiều use case ghi cần chung pipeline (idempotency, audit, tx)?
+  -> Cân nhắc Command Bus; giữ gọi thẳng cho CRUD đơn giản
 ```
+
+## 6. Checklist khi Review PR
+
+Khi review PR có sử dụng hoặc cần đến Mediator trong team Java/Spring, hãy kiểm tra nhanh 5 điểm sau:
+
+- **Các colleague có đang inject lẫn nhau không?** Nếu hai service/component trong cùng một màn hình bắt đầu phụ thuộc chéo hoặc phải dùng `@Lazy` để né circular dependency, đây là tín hiệu mạnh cần rút một Mediator ra giữa.
+- **Mediator có đang chứa luật nghiệp vụ chi tiết không?** Nếu thấy hàm điều phối phình quá 50–60 dòng với nhiều `if/else` kiểm tra thuộc tính sâu của từng thành phần, hãy yêu cầu đẩy luật về đúng colleague.
+- **Mediator có giữ field mutable trong bean singleton không?** Tuyệt đối từ chối PR lưu trạng thái theo phiên khách hàng trong field của class `@Service`/`@Component`.
+- **Trạng thái đa request đã có kiểm tra version chưa?** Với phiên lưu Redis/DB, kiểm tra xem hai tab mở song song có ghi đè mất thao tác của nhau không.
+- **PR có đang kéo Command Bus vào luồng đọc/CRUD không cần thiết?** Hỏi thẳng tác giả: *"Nếu bỏ bus và gọi thẳng service ở controller, ta mất bước chung nào?"* — không trả lời được thì bỏ.
 
 ## 7. Góc phỏng vấn
 
-:::interview "Mediator pattern là gì? Khác Observer và Facade thế nào?"
-Mediator gom cách một nhóm object tương tác vào một object: các thành phần không tham chiếu nhau, chỉ báo cho mediator, mediator quyết định ai cập nhật theo thứ tự nào. Observer: một chiều, subject không biết listener, thứ tự không bảo đảm. Facade: một chiều, client gọi qua lối vào gọn, subsystem không biết facade. Ví dụ: phiên checkout tính lại phí, voucher, phương thức thanh toán khi đổi địa chỉ. Bị trừ điểm: nói Mediator và Observer là một.
+Phỏng vấn Middle/Senior thường không hỏi định nghĩa Mediator đứng một mình, mà lồng vào câu so sánh bộ ba **Mediator – Observer – Facade** hoặc hỏi sâu về rủi ro **God Object / Command Bus** trong backend Spring.
+
+:::interview "Mediator pattern là gì? Khác Observer và Facade ở điểm nào?"
+**Trả lời mẫu:**
+Mediator gom logic tương tác giữa một nhóm thành phần ngang hàng vào một điểm điều phối trung tâm. Thay vì $N$ thành phần gọi chéo nhau (dễ tạo vòng lặp và coupling dạng lưới), mỗi thành phần chỉ làm việc với mediator, và mediator quyết định ai cập nhật theo thứ tự nào. Ví dụ thực tế: `CheckoutSession` trong thương mại điện tử, khi khách đổi địa chỉ sẽ chạy theo đúng thứ tự tính phí ship → kiểm tra lại voucher freeship → cập nhật phương thức thanh toán COD.
+
+Phân biệt ngắn gọn theo **hướng giao tiếp** và **thứ tự**:
+- **Mediator:** giao tiếp **hai chiều** giữa các colleague qua trung tâm; các colleague biết mediator; thứ tự cập nhật do mediator kiểm soát chặt.
+- **Observer:** **một chiều** từ subject sang listener; subject không biết ai đang nghe; thứ tự phản ứng không phải trọng tâm (đặc biệt khi chạy bất đồng bộ).
+- **Facade:** **một chiều** từ client đi vào một lớp vỏ gọn che nhiều subsystem; các subsystem bên trong không hề biết facade tồn tại.
+
+**Follow-up hay gặp:**
+- *"Khi nào một Mediator trở thành God Object và bạn kiểm soát thế nào?"* → Khi nó bắt đầu ôm luôn luật nghiệp vụ chi tiết của từng thành phần (ví dụ tự tính công thức thuế hay điều kiện voucher) hoặc gánh nhiều luồng không liên quan. Cách giữ gọn: mediator chỉ giữ thứ tự gọi và luồng dữ liệu, tính lại từ trạng thái nguồn; nếu điều phối nhiều workflow độc lập thì tách riêng từng mediator.
+- *"Nếu một thành phần bị cập nhật lại báo ngược về Mediator gây vòng lặp thì xử lý sao?"* → Thiết kế theo hướng luồng một chiều từ trạng thái nguồn (`recalculate()` gọi lần lượt các colleague trả về giá trị thuần) để colleague không bao giờ phải gọi ngược lại mediator; hoặc dùng cờ chặn gọi lồng nếu dùng mô hình callback.
+
+**Bị trừ điểm:** đánh đồng Mediator và Observer là một; hoặc chỉ vẽ lại sơ đồ UML mà không giải thích được vấn đề coupling chéo và kiểm soát thứ tự.
 :::
 
-:::interview "Mediator trong backend có rủi ro gì? Command bus kiểu MediatR có đáng dùng không?"
-Rủi ro lớn nhất là mediator thành God object khi chứa luật của thành phần; giữ nó chỉ với thứ tự và luồng dữ liệu, tách theo luồng khi lớn. Command bus là mediator giữa controller và handler, đáng dùng khi nhiều use case cần chung bước (log, validate, transaction, metric); cái giá là luồng code khó lần theo hơn, nên đặt tên và vị trí handler nhất quán và không áp cho use case đơn giản.
+:::interview "Command Bus kiểu MediatR có phải là Mediator không? Có nên áp dụng trong Spring Boot không?"
+**Trả lời mẫu:**
+Đúng, Command Bus là một dạng Mediator đặt giữa Controller (hoặc caller) và tập các Use Case Handler. Controller chỉ gọi `bus.send(new PlaceOrder(...))`, bus sẽ tìm đúng handler theo kiểu command và chạy các bước cắt ngang (pipeline behavior) như validate, idempotency, transaction, metric và audit log.
+
+Trong Spring Boot, cần cân nhắc kỹ trước khi áp dụng vì Spring đã có sẵn `@Transactional`, `@Validated`, AOP và Micrometer. Command Bus **chỉ đáng dùng** khi hệ thống có nhiều use case ghi phức tạp cần chung một chuỗi hành vi đặc thù và bạn muốn tập trung nó ở một chỗ rõ ràng. Với các API CRUD đơn giản, gọi trực tiếp `@Service` tốt hơn nhiều vì giữ được khả năng `Ctrl+Click` theo luồng code và tránh stack trace dài dòng.
+
+**Follow-up hay gặp:**
+- *"Pipeline behavior trong Command Bus thực chất là pattern nào?"* → Là **Chain of Responsibility** (kiểu around middleware) hoặc **Decorator** bọc quanh handler, mỗi bước làm việc trước/sau rồi chuyển tiếp sang bước kế.
+- *"Nếu team vẫn quyết dùng Command Bus, bạn tổ chức code thế nào để dev mới không bị lạc?"* → Đặt tên đối xứng (`PlaceOrder` → `PlaceOrderHandler`), để cùng một package, đăng ký bằng Spring DI `List<CommandHandler>` vào `Map` bất biến để báo lỗi ngay lúc khởi động nếu trùng/thiếu handler, và chỉ áp cho luồng ghi thay vì toàn bộ CRUD.
+
+**Bị trừ điểm:** khuyên áp Command Bus cho toàn bộ hệ thống bất kể quy mô; hoặc không nhận ra sự chồng chéo tính năng với Spring AOP / `@Transactional`.
 :::
 
 ## Key takeaways
 
-- Mediator thay mạng gọi nhau chằng chịt bằng một điểm điều phối; thành phần chỉ biết mediator.
-- Mediator giữ thứ tự và luồng dữ liệu; luật nghiệp vụ ở lại trong từng thành phần.
-- Khác Observer: hai chiều và có thứ tự rõ; khác Facade: điều phối thành phần ngang hàng thay vì che subsystem.
-- Command bus là mediator giữa controller và handler, đáng dùng khi có nhiều bước chung.
-- Mediator chứa luật của thành phần là bắt đầu thành God object.
+- Mediator thay mạng gọi chéo $N(N-1)/2$ giữa các thành phần phụ thuộc lẫn nhau bằng một điểm điều phối trung tâm có thứ tự rõ ràng.
+- Luôn giữ luật nghiệp vụ trong từng thành phần; mediator chỉ điều phối thứ tự và luồng dữ liệu để tránh phình thành God Object.
+- Với luồng như checkout, tính lại toàn bộ từ trạng thái nguồn giúp kết quả không phụ thuộc thứ tự thao tác và cực kỳ dễ unit test.
+- Khác Observer (một chiều, không ràng buộc thứ tự) và Facade (vỏ bọc một chiều che subsystem), Mediator điều phối các thành phần ngang hàng.
+- Không biến mediator stateful thành Spring bean singleton; lưu trạng thái nguồn có version chống ghi đè và dựng lại mediator theo từng request.
+- Command Bus trong Spring chỉ đáng dùng khi có nhiều bước chung đặc thù cho các use case phức tạp; tránh áp máy móc cho CRUD đơn giản.

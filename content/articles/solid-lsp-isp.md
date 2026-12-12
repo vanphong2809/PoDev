@@ -2,198 +2,146 @@
 id: art-solid-lsp-isp
 slug: solid-lsp-isp
 title: "SOLID phần 2: Liskov Substitution và Interface Segregation"
-summary: "LSP là hợp đồng hành vi giữa lớp cha và lớp con: tiền điều kiện, hậu điều kiện, bất biến; vi phạm điển hình trong JDK và nghiệp vụ; contract test; ISP tách interface theo client, áp dụng với Spring Data."
+summary: "Thực chiến LSP và ISP trong Java 21 / Spring Boot 3: giữ hợp đồng hành vi bằng contract test, xử lý UnsupportedOperationException, tách Spring Data repository chỉ đọc bằng projection và tránh tách interface quá vụn."
 topic: solid-clean
 subtopic: "SOLID"
 level: intermediate
 readTimeMin: 24
 tags: [solid, lsp, isp, liskov, interface-segregation, contract-test, spring-data]
-updatedAt: 2026-11-13
+updatedAt: 2026-12-12
 relatedQuestions: [q-solid-clean-03, q-solid-clean-14, q-solid-clean-15]
 relatedArticles: [solid-srp-ocp, solid-dip-di-ioc, java-oop-fundamentals]
 ---
 
-Compiler kiểm tra được chữ ký: lớp con có đủ method, kiểu trả về khớp. Compiler **không** kiểm tra được hành vi: lớp con có giữ đúng lời hứa của lớp cha không. Liskov Substitution nói về lời hứa đó; Interface Segregation nói về việc đừng bắt ai hứa những điều họ không làm được. Hai nguyên lý này là "nhóm hợp đồng" của SOLID, và vi phạm của chúng thường không lộ ra lúc biên dịch mà lúc chạy, ở một nhánh hiếm gặp, trên production. Phỏng vấn Middle hay hỏi "cho ví dụ vi phạm LSP"; câu trả lời được đánh giá cao vượt qua ví dụ hình vuông, hình chữ nhật để chỉ ra một vi phạm trong code thật.
+Compiler Java kiểm tra được chữ ký method, nhưng hoàn toàn mù trước **hành vi**: một cài đặt vẫn biên dịch xanh, qua PR review, rồi làm sập batch job lúc 2 giờ sáng vì ném `UnsupportedOperationException` ở một nhánh hiếm. **Liskov Substitution (LSP)** giữ cho lời hứa của đa hình luôn trung thực, còn **Interface Segregation (ISP)** đảm bảo bạn không ép class cài đặt hay bên gọi phải gánh những lời hứa thừa. Bài này đi thẳng vào các lỗi thật trên dự án Spring Boot, cách tách cổng thanh toán, tách Spring Data repository chỉ đọc và viết contract test để bắt vi phạm ngay trong CI.
 
-## 1. Tổng quan: LSP và ISP là gì và tại sao cần
+*(Đã thuộc lý thuyết hình vuông – hình chữ nhật? Bạn có thể lướt nhanh Mục 1 rồi nhảy thẳng xuống Mục 2.3 và Mục 3.2 để xem cách refactor `PaymentGateway`, viết `PaymentGatewayContract` và khóa quyền đọc bằng `Repository<T, ID>` + ArchUnit.)*
 
-Mục này trả lời: đa hình có thể "lừa" người dùng thế nào, và hai nguyên lý giữ cho nó trung thực ra sao.
+## 1. Bài toán thực tế và bản chất của LSP và ISP
 
-### 1.1 Vấn đề cần giải quyết
+### 1.1 Nỗi đau trong codebase: biên dịch xanh nhưng vỡ trên production
 
-Hai sự cố ở **ShopNow**:
-
-- **Hoàn tiền thất bại giữa chừng.** Interface `PaymentGateway` có ba method: `charge`, `refund`, `status`. Cổng thanh toán "trả sau" mới tích hợp không hỗ trợ hoàn tiền tự động, nên cài đặt `refund()` bằng `throw new UnsupportedOperationException()`. Luồng hoàn tiền vẫn gọi `gateway.refund()` cho mọi đơn, vì theo interface thì mọi cổng đều hoàn tiền được. Một đêm, job hoàn tiền cho 300 đơn huỷ dừng ở đơn đầu tiên dùng cổng trả sau; 299 đơn còn lại không được hoàn, khách phản ánh suốt sáng hôm sau.
-- **Job báo cáo ghi nhầm dữ liệu.** Job tính doanh thu nhận `OrderRepository` đầy đủ (đọc, ghi, xoá) vì đó là interface duy nhất có sẵn. Một lập trình viên mới "tiện tay" gọi `save()` để lưu kết quả trung gian vào đơn hàng; job chạy trên dữ liệu thật và sửa 12.000 đơn.
-
-Cả hai đều biên dịch được, đều qua review, vì kiểu dữ liệu không nói sai: chỉ có **hợp đồng** bị phá vỡ.
-
-### 1.2 LSP và ISP là gì
-
-- **Liskov Substitution Principle (LSP)**: nếu `S` là kiểu con của `T`, thì ở mọi nơi chương trình dùng `T`, thay bằng một object `S` không làm chương trình sai. Barbara Liskov phát biểu ý này năm 1987; cùng Jeannette Wing, bà đưa ra định nghĩa hình thức năm 1994 với tên gọi **behavioral subtyping** (kiểu con theo hành vi).
-- **Interface Segregation Principle (ISP)**: client không nên bị buộc phụ thuộc vào method nó không dùng. Thay vì một interface "béo", có nhiều interface nhỏ theo nhu cầu của từng nhóm client.
-
-Hình dung một hãng taxi cam kết "xe nào tới cũng chở được 4 khách và hành lý". Nếu hãng gửi tới một xe máy với lời xin lỗi "không chở được hành lý", cam kết đã bị phá, dù xe máy vẫn là phương tiện của hãng (vi phạm LSP). Ngược lại, khách chỉ cần đi một người không nên bị bắt ký hợp đồng thuê cả xe tải (vi phạm ISP). Phép so sánh dừng ở chỗ: trong code, "cam kết" thường không được viết ra ở đâu ngoài tên method và tài liệu, nên phải chủ động làm rõ.
-
-```text
- LSP: lớp con giữ đúng lời hứa của lớp cha      ISP: client chỉ thấy lời hứa nó cần
-   PaymentGateway hứa: refund() hoàn tiền          ReportJob cần: đọc đơn hàng
-   PayLaterGateway: refund() ném lỗi  -> phá hứa   OrderRepository: đọc + ghi + xoá -> thừa
-```
-
-### 1.3 Dùng để làm gì
-
-- **LSP**: đánh giá một quan hệ kế thừa hoặc một cài đặt interface có đúng không; viết contract test chung cho mọi cài đặt; quyết định dùng kế thừa hay composition.
-- **ISP**: thiết kế interface cho repository, gateway, API nội bộ; giảm phụ thuộc thừa; làm test gọn hơn vì chỉ phải giả lập ít method.
-- **Cả hai**: giữ đa hình an toàn, để code gọi qua interface không phải `instanceof` hay `try/catch` cho từng loại cài đặt.
-
-### 1.4 Vì sao áp dụng (và khi nào không)
-
-| Cách làm | Ưu điểm | Nhược điểm | Hợp khi |
-|---|---|---|---|
-| Một interface lớn cho mọi cài đặt | Ít interface | Cài đặt phải giả vờ hỗ trợ thứ không có; client thấy thứ không cần | Mọi cài đặt thật sự làm được mọi thứ |
-| **Interface nhỏ theo khả năng và theo client** | Cài đặt chỉ hứa điều làm được; client phụ thuộc tối thiểu | Nhiều interface hơn | Khả năng khác nhau giữa các cài đặt; nhiều loại client |
-| Kế thừa để dùng lại code | Ít code | Dễ phá hợp đồng của lớp cha | Quan hệ "là một" thật, lớp cha thiết kế để kế thừa |
-
-**Khi nào không nên tách interface:** chỉ có một client và một cài đặt, interface nhỏ gọn sẵn; tách thêm chỉ tạo tầng.
-
-### 1.5 Bài viết này đi qua những gì
-
-**Nên đọc trước:** [SOLID phần 1: SRP và OCP](solid-srp-ocp), [OOP trong Java](java-oop-fundamentals) (overriding, kế thừa).
-
-- **Mục 2**: thuật ngữ (hợp đồng, tiền điều kiện, hậu điều kiện, bất biến...).
-- **Mục 3**: các quy tắc của LSP, những gì compiler kiểm tra và không kiểm tra, vi phạm điển hình trong JDK, cách phát hiện; ISP và quan hệ giữa hai nguyên lý (có sơ đồ động).
-- **Mục 4**: tách khả năng hoàn tiền khỏi `PaymentGateway`, contract test cho mọi cổng, repository chỉ đọc với Spring Data, tách API đọc và ghi.
-- **Mục 5–6**: bẫy và cách chọn.
-- **Mục 7**: trả lời phỏng vấn.
-
-## 2. Khái niệm nền và thuật ngữ
-
-| Thuật ngữ | Giải thích | Ví dụ trong ShopNow |
-|---|---|---|
-| **Hợp đồng (contract)** | Những gì một kiểu hứa với nơi dùng: điều kiện đầu vào, kết quả, bất biến | `refund()` hoàn tiền hoặc báo lỗi kỹ thuật |
-| **Precondition** (tiền điều kiện) | Điều nơi gọi phải bảo đảm trước khi gọi | `amount > 0` |
-| **Postcondition** (hậu điều kiện) | Điều method bảo đảm sau khi chạy xong | Trả về mã giao dịch hoàn tiền |
-| **Invariant** (bất biến) | Điều luôn đúng với mọi object hợp lệ | Số tiền đã hoàn không vượt số đã thu |
-| **Behavioral subtyping** | Kiểu con theo hành vi: giữ hợp đồng, không chỉ giữ chữ ký | Định nghĩa hình thức của LSP |
-| **Fat interface** | Interface nhiều method phục vụ nhiều nhóm client khác nhau | `OrderRepository` vừa đọc vừa ghi vừa xoá |
-| **Role interface** | Interface nhỏ mô tả một vai trò của client | `OrderReader`, `Refundable` |
-| **Contract test** | Bộ test chung chạy trên mọi cài đặt của một interface | `PaymentGatewayContract` |
-
-**Mô hình tư duy:** đa hình là lời hứa "gọi qua interface thì cài đặt nào cũng được". LSP giữ cho lời hứa đó **đúng**; ISP giữ cho lời hứa đó **nhỏ**, để dễ giữ.
-
-## 3. Cơ chế hoạt động
-
-Mục này đi qua các quy tắc cụ thể của LSP, những gì Java kiểm tra giúp bạn và những gì không, các vi phạm điển hình, cách phát hiện, rồi tới ISP.
-
-### 3.1 Các quy tắc của LSP
-
-Định nghĩa của Liskov và Wing quy về một số quy tắc kiểm tra được khi viết lớp con hoặc cài đặt interface:
-
-1. **Tiền điều kiện không được mạnh hơn.** Nếu `PaymentGateway.charge()` chấp nhận mọi số tiền dương, một cài đặt không được từ chối số tiền dưới 10.000 (trừ khi hợp đồng của interface đã nói "có thể từ chối vì hạn mức" và nơi gọi đã xử lý trường hợp đó).
-2. **Hậu điều kiện không được yếu hơn.** Nếu interface hứa `charge()` trả về mã giao dịch khác `null` khi thành công, một cài đặt không được trả `null` "khi không cần".
-3. **Bất biến của kiểu cha phải được giữ.** Nếu mọi `Account` bảo đảm số dư không âm, lớp con `CreditAccount` cho phép âm là phá bất biến; người dùng `Account` sẽ tính sai.
-4. **Không ném loại lỗi mới mà nơi gọi không thể lường trước.** Lớp con ném `UnsupportedOperationException` từ một method mà hợp đồng không nói là tuỳ chọn là vi phạm điển hình.
-5. **Ràng buộc lịch sử (history constraint).** Lớp con không được cho phép những thay đổi trạng thái mà lớp cha không cho phép. Ví dụ, lớp cha là bất biến (không đổi sau khi tạo) thì lớp con không được thêm setter.
-
-Quy tắc chung: lớp con được phép **chấp nhận nhiều hơn** và **hứa nhiều hơn**, không được **đòi hỏi nhiều hơn** hay **hứa ít hơn**.
-
-**Hệ quả thực tế:** viết hợp đồng ra (Javadoc của interface: đầu vào hợp lệ, kết quả, các exception có thể có) là bước đầu tiên để giữ LSP; không có hợp đồng viết ra thì mỗi cài đặt tự hiểu một kiểu.
-
-### 3.2 Java kiểm tra gì, không kiểm tra gì
-
-Java bảo đảm một phần của LSP **ở mức chữ ký**:
-
-| Quy tắc | Java kiểm tra? | Cách |
-|---|---|---|
-| Kiểu trả về của method override cùng kiểu hoặc kiểu con (covariant return) | Có | Lỗi biên dịch nếu sai |
-| Không ném **checked exception** rộng hơn | Có | Lỗi biên dịch |
-| Không thu hẹp phạm vi truy cập (`public` thành `protected`) | Có | Lỗi biên dịch |
-| Không ném **unchecked exception** mới | Không | `RuntimeException` không bị kiểm tra |
-| Tiền điều kiện, hậu điều kiện, bất biến | Không | Chỉ test và review mới bắt được |
-| Hiệu năng, tác dụng phụ (gọi mạng, ghi đĩa) | Không | Phải ghi vào hợp đồng |
-
-Phần quan trọng nhất (hành vi) nằm ở cột "Không". Đó là lý do vi phạm LSP thường chỉ lộ ra khi chạy.
-
-**Hệ quả thực tế:** đừng coi "biên dịch được" là "thay thế được". Một cài đặt mới của interface cần được test bằng **cùng** bộ test hành vi như các cài đặt cũ (mục 4.2).
-
-### 3.3 Vi phạm điển hình: từ sách giáo khoa tới JDK và code nghiệp vụ
-
-1. **Hình vuông và hình chữ nhật.** `Square extends Rectangle` và ghi đè `setWidth()` để đổi luôn chiều cao. Code dùng `Rectangle` đặt rộng 5, cao 4 và kỳ vọng diện tích 20, nhận được 16. Bất biến "đặt chiều rộng không đổi chiều cao" của `Rectangle` bị phá.
-2. **`java.util.Stack extends Vector`** (JDK 1.0): stack lẽ ra chỉ cho thêm, lấy ở đỉnh, nhưng vì kế thừa `Vector` nên có cả `add(index, e)` và `remove(index)`: một "stack" có thể bị chèn vào giữa. Tài liệu Java hiện khuyên dùng `Deque` (`ArrayDeque`) thay cho `Stack`.
-3. **`java.sql.Timestamp extends java.util.Date`**: `Timestamp` thêm phần nano giây; tài liệu của chính nó ghi rõ `Timestamp.equals(Object)` không đối xứng với `Date.equals`, và khuyên không coi `Timestamp` là một `Date` thông thường. Đặt lẫn hai loại vào `HashSet` cho kết quả khó đoán.
-4. **Collection không sửa được.** `Collections.unmodifiableList(list).add(x)` ném `UnsupportedOperationException`. Về hình thức, tài liệu `List` đánh dấu `add` là "optional operation" nên đây là hành vi được phép theo hợp đồng; về thiết kế, nó cho thấy cái giá của một interface lớn: nơi nhận `List` không biết trước nó có sửa được không.
-5. **Code nghiệp vụ**: cổng thanh toán không hỗ trợ hoàn tiền mà vẫn cài `refund()` bằng cách ném lỗi. Sơ đồ dưới đây là sự cố ở mục 1.1:
-
-```flow
-title: Job hoàn tiền dừng giữa chừng vì một cài đặt phá hợp đồng
-actors: RefundJob, PaymentGateway (interface), MomoGateway, PayLaterGateway
-RefundJob -> PaymentGateway (interface): refund(đơn #1, 450.000) | Job tin mọi cổng đều hoàn tiền được, vì interface hứa vậy.
-PaymentGateway (interface) -> MomoGateway: refund(...)
-MomoGateway --> RefundJob: hoàn tiền thành công
-RefundJob -> PaymentGateway (interface): refund(đơn #2, 1.200.000) | Đơn này dùng cổng trả sau.
-PaymentGateway (interface) -> PayLaterGateway: refund(...)
-PayLaterGateway -x RefundJob: UnsupportedOperationException | Lớp cài đặt hứa ít hơn interface: vi phạm LSP.
-RefundJob -> RefundJob: exception không được bắt, job dừng | 298 đơn phía sau không được xử lý.
-note: Sửa đúng: tách khả năng hoàn tiền thành interface riêng, chỉ cổng làm được mới cài (mục 4.1)
-```
-
-**Hệ quả thực tế:** mỗi lần thấy `throw new UnsupportedOperationException()` trong một cài đặt interface của chính bạn, hỏi: "interface này có đang hứa nhiều hơn mức mọi cài đặt làm được không?". Thường câu trả lời dẫn tới ISP.
-
-### 3.4 Phát hiện vi phạm LSP
-
-Ba tín hiệu đáng tin cậy:
-
-1. **`instanceof` hoặc kiểm tra loại ở nơi gọi.** Code `if (gateway instanceof PayLaterGateway) skip(); else gateway.refund(...)` là nơi gọi đang bù đắp cho một cài đặt không thay thế được. Mỗi cài đặt mới có thể cần thêm một nhánh như vậy.
-2. **Method ném `UnsupportedOperationException` hoặc thân rỗng** trong cài đặt của interface do chính đội viết.
-3. **Test của lớp cha thất bại khi chạy với lớp con.** Đây là phép thử trực tiếp nhất, và là ý tưởng của **contract test**: viết một bộ test cho hợp đồng của interface (dạng abstract test class), mỗi cài đặt kế thừa bộ test đó và cung cấp instance của mình. Một cài đặt không qua được bộ test chung là không thay thế được.
-
-**Hệ quả thực tế:** contract test biến LSP từ "nguyên lý trên giấy" thành kiểm tra tự động; thêm cổng thanh toán mới mà quên một phần hợp đồng thì build đỏ.
-
-### 3.5 Interface Segregation: interface theo nhu cầu client
-
-ISP nhìn từ phía **client**: mỗi client nên phụ thuộc vào interface nhỏ nhất đủ cho nó. Một interface "béo" gây bốn vấn đề:
-
-1. **Quyền thừa.** Client chỉ cần đọc nhưng có quyền ghi và xoá; một lời gọi nhầm là đủ gây sự cố (job báo cáo ở mục 1.1).
-2. **Phụ thuộc thừa.** Đổi chữ ký một method mà client không dùng vẫn buộc client biên dịch lại, và trong hệ nhiều module, phát hành lại.
-3. **Test nặng.** Giả lập (mock) một interface 20 method để test một client chỉ dùng 2 method.
-4. **Cài đặt bị ép.** Cài đặt phải "giả vờ" hỗ trợ mọi method, dẫn thẳng tới vi phạm LSP như mục 3.3.
-
-Sơ đồ dưới đây là sự cố job báo cáo, khi client nhận một interface có nhiều quyền hơn mức nó cần:
-
-```flow
-title: Job báo cáo nhận repository đầy đủ và vô tình ghi dữ liệu
-actors: RevenueReportJob, OrderRepository (đọc + ghi + xoá), Database
-RevenueReportJob -> OrderRepository (đọc + ghi + xoá): findDeliveredIn(tháng 10) | Việc job thực sự cần: đọc.
-OrderRepository (đọc + ghi + xoá) --> RevenueReportJob: 12.000 đơn
-RevenueReportJob -> RevenueReportJob: tính doanh thu, gán kết quả trung gian vào từng đơn | Lập trình viên mới tái dùng field của entity cho tiện.
-RevenueReportJob -> OrderRepository (đọc + ghi + xoá): save(order) x 12.000 | Interface cho phép, compiler không phản đối.
-OrderRepository (đọc + ghi + xoá) -> Database: UPDATE orders ... | Job báo cáo vừa sửa dữ liệu thật.
-note: Với interface chỉ đọc (OrderReader), dòng save() không biên dịch được
-```
-
-ISP và LSP liên quan chặt chẽ: tách interface theo khả năng thật của cài đặt (ISP) loại bỏ nhu cầu "ném lỗi cho method không hỗ trợ" (nguồn vi phạm LSP). Tách interface theo nhu cầu của client (ISP) giới hạn những gì client có thể làm sai.
-
-**Hệ quả thực tế:** khi thiết kế interface, bắt đầu từ câu hỏi "client này cần làm gì?", không từ câu hỏi "cài đặt này làm được gì?". Một cài đặt có thể cài nhiều role interface cùng lúc.
-
-## 4. Sử dụng trong thực tế
-
-Mục này sửa hai sự cố ở mục 1.1 và áp dụng hai nguyên lý cho API nội bộ.
-
-### 4.1 Tách khả năng hoàn tiền khỏi `PaymentGateway`
-
-Interface chung chỉ chứa những gì **mọi** cổng làm được; hoàn tiền là một khả năng riêng. Để ý Javadoc ghi rõ hợp đồng.
+Trong dự án thương mại điện tử **ShopNow**, hai sự cố production liên tiếp xảy ra dù cả hai PR đều biên dịch không một cảnh báo nào:
 
 ```java
-/** Mọi cổng thanh toán. Hợp đồng: amount > 0; trả về Success, Declined hoặc Pending, không trả null;
- *  lỗi kỹ thuật (timeout, mạng) ném PaymentUnavailableException. */
+// SỰ CỐ 1: Cổng trả sau không hỗ trợ hoàn tiền tự động nhưng vẫn bị ép cài refund()
+public interface PaymentGateway {
+    PaymentResult charge(PaymentRequest request);
+    RefundResult refund(String txId, Money amount);
+    PaymentStatus status(String txId);
+}
+
+@Component
+class PayLaterGateway implements PaymentGateway {
+    @Override
+    public RefundResult refund(String txId, Money amount) {
+        throw new UnsupportedOperationException("PayLater không hoàn tiền tự động");
+    }
+    // ... charge() và status()
+}
+
+// SỰ CỐ 2: Job báo cáo chỉ cần đọc nhưng nhận cả JpaRepository có save/delete
+@Component
+class RevenueReportJob {
+    private final OrderRepository orders; // extends JpaRepository<Order, Long>
+
+    void run(YearMonth month) {
+        for (Order order : orders.findDeliveredIn(month)) {
+            order.setTempCalcAmount(calcRevenue(order)); // tận dụng field tạm
+            orders.save(order);                          // vô tình ghi đè 12.000 đơn thật!
+        }
+    }
+}
+```
+
+Đêm đầu tháng, job hoàn tiền cho 300 đơn huỷ dừng ngay ở đơn thứ hai dùng `PayLaterGateway` vì gặp `UnsupportedOperationException` chưa được bắt — 298 đơn phía sau bị bỏ quên đến sáng. Vài tuần sau, một lập trình viên mới bảo trì `RevenueReportJob` "tiện tay" gọi `orders.save(order)` để lưu kết quả trung gian lên entity `Order` và làm sai lệch dữ liệu 12.000 đơn đã giao. Cả hai lỗi đều không phải lỗi cú pháp; cả hai đều xuất phát từ **hợp đồng interface bị thiết kế sai**.
+
+### 1.2 Bản chất và mô hình tư duy
+
+- **Liskov Substitution Principle (LSP)** — do Barbara Liskov đề xuất năm 1987 và cùng Jeannette Wing hình thức hoá năm 1994 dưới tên **behavioral subtyping** (kiểu con theo hành vi): ở mọi nơi chương trình dùng kiểu cha `T`, thay bằng kiểu con `S` đều phải chạy đúng mà bên gọi không cần biết `S` là gì. Nói gọn bằng ngôn ngữ đi làm: lớp con phải giữ đúng **hợp đồng (contract)** của kiểu cha.
+- **Interface Segregation Principle (ISP)**: bên gọi (client) không nên bị ép phụ thuộc vào những method nó không dùng. Thay vì một **fat interface** (interface béo nhồi đủ mọi thao tác), hãy tách thành các **role interface** (interface nhỏ đại diện cho một vai trò hoặc khả năng cụ thể).
+
+Hai nguyên lý này đi thành một cặp không tách rời trong nhóm "hợp đồng" của SOLID (nối tiếp phần tách trách nhiệm ở [SOLID phần 1: SRP và OCP](solid-srp-ocp)):
+
+```text
+  LSP: giữ lời hứa ĐÚNG            ISP: giữ lời hứa NHỎ
+  +----------------------------+   +------------------------------+
+  | PaymentGateway hứa refund()|   | ReportJob chỉ cần đọc đơn    |
+  | PayLater ném lỗi -> VỠ     |   | OrderRepository có save/del  |
+  |                            |   | -> thừa quyền, dễ gọi nhầm   |
+  +----------------------------+   +------------------------------+
+                 \                              /
+                  v                            v
+       Tách interface theo năng lực & client (ISP) => giữ LSP
+```
+
+## 2. Liskov Substitution (LSP): giữ hợp đồng hành vi, không chỉ chữ ký
+
+Đa hình chỉ an toàn khi mọi bản cài đặt tuân thủ cùng một bộ luật hành vi. Mục này làm rõ những gì compiler bỏ qua, các vi phạm kinh điển từ JDK tới nghiệp vụ, và cách dùng contract test để biến LSP thành hàng rào tự động trong CI.
+
+### 2.1 Năm quy tắc hợp đồng và khoảng mù của compiler Java
+
+Một **hợp đồng** của kiểu cha gồm ba thành phần: **precondition** (tiền điều kiện — điều bên gọi phải đảm bảo trước khi gọi, ví dụ `amount > 0`), **postcondition** (hậu điều kiện — điều method cam kết sau khi chạy, ví dụ trả mã giao dịch khác `null`), và **invariant** (bất biến — tính chất luôn đúng suốt vòng đời object, ví dụ số tiền hoàn không vượt số đã thu).
+
+Để `S` thay thế được `T` theo LSP, `S` phải giữ 5 quy tắc:
+
+1. **Tiền điều kiện không mạnh hơn:** `PaymentGateway.charge()` nhận mọi số tiền dương thì cài đặt con không được tự ý từ chối đơn dưới `10.000` (trừ khi hợp đồng interface đã khai báo lỗi hạn mức để bên gọi xử lý).
+2. **Hậu điều kiện không yếu hơn:** interface hứa trả kết quả khác `null` khi thành công thì cài đặt con không được trả `null` ở trường hợp biên.
+3. **Giữ nguyên bất biến:** `Account` cam kết số dư không âm thì lớp con `CreditAccount` cho số dư âm sẽ làm vỡ mọi hàm tính toán tin vào `Account`.
+4. **Không ném exception bất ngờ:** ném `UnsupportedOperationException` hay exception riêng của SDK không có trong hợp đồng khiến bên gọi không kịp trở tay.
+5. **Giữ ràng buộc lịch sử (history constraint):** kiểu cha bất biến sau khi khởi tạo thì lớp con không được thêm setter làm thay đổi trạng thái.
+
+Nói ngắn gọn: **lớp con được quyền nhận đầu vào rộng hơn và cam kết đầu ra chặt hơn, tuyệt đối không đòi hỏi nhiều hơn hay hứa ít hơn**.
+
+Java compiler chỉ kiểm tra giúp bạn phần chữ ký (xem thêm [OOP trong Java](java-oop-fundamentals)), còn toàn bộ phần hành vi nằm ngoài tầm mắt của nó:
+
+| Quy tắc LSP | Compiler kiểm tra? | Cơ chế thực tế |
+|---|---|---|
+| Kiểu trả về cùng kiểu hoặc kiểu con (covariant return) | Có | Lỗi biên dịch ngay |
+| Không ném **checked exception** rộng hơn | Có | Lỗi biên dịch ngay |
+| Không thu hẹp phạm vi truy cập (`public` → `protected`) | Có | Lỗi biên dịch ngay |
+| Không ném **unchecked exception** mới (`RuntimeException`) | **Không** | Chỉ lộ lúc chạy |
+| Precondition, postcondition, invariant | **Không** | Phải khóa bằng Javadoc + contract test |
+| Tác dụng phụ (gọi mạng, ghi DB, thay đổi state ngầm) | **Không** | Phải kiểm chứng qua review & test |
+
+### 2.2 Vi phạm kinh điển: từ JDK đến cổng thanh toán ShopNow
+
+Đi phỏng vấn, ví dụ sách giáo khoa `Square extends Rectangle` chỉ là điểm khởi đầu: `Square` ghi đè `setWidth()` để đổi luôn `height`, phá vỡ bất biến "đổi chiều rộng không ảnh hưởng chiều cao" khiến code gọi `setWidth(5); setHeight(4)` kỳ vọng diện tích `20` lại nhận `16`. Nhưng trong thực tế Java backend, bạn gặp những ví dụ đắt giá hơn nhiều:
+
+- **`java.util.Stack extends Vector` (từ JDK 1.0):** vì kế thừa `Vector` để tái dùng code mảng động, `Stack` bị lộ cả `add(index, e)` và `remove(index)`, cho phép chèn phần tử vào giữa ngăn xếp. Chính Javadoc hiện đại khuyên dùng `Deque` (`ArrayDeque`) thay thế.
+- **`java.sql.Timestamp extends java.util.Date`:** `Timestamp` thêm phần nano giây và ghi đè `equals` khiến `date.equals(timestamp)` có thể khác `timestamp.equals(date)` — phá tính đối xứng của `Object.equals`. Đưa lẫn hai kiểu vào `HashSet` tạo ra bug phụ thuộc thứ tự cực khó lần.
+- **`Collections.unmodifiableList` và `List.of` (Java 9+):** gọi `add()` ném `UnsupportedOperationException`. Vậy JDK có vi phạm LSP không? Xét nghiêm theo hợp đồng thì **không**: Javadoc của `java.util.List` ghi rõ các thao tác chỉnh sửa là *"optional operation"* được phép ném `UnsupportedOperationException`. Nhưng đó là một **đánh đổi có chủ đích** của JDK để tránh nhân đôi số interface (trái với Kotlin tách hẳn `List` chỉ đọc và `MutableList`), cái giá là lỗi chỉ nổ lúc chạy thay vì lúc biên dịch.
+- **Cổng thanh toán ShopNow:** khác với `List` của JDK, `PaymentGateway.refund()` hứa hoàn tiền được với mọi cổng. Sơ đồ dưới đây tái hiện chính xác cách một cài đặt phá hợp đồng làm sập cả batch job:
+
+```flow
+title: Một cài đặt phá hợp đồng làm dừng cả batch hoàn tiền
+actors: RefundJob, PaymentGateway, MomoGateway, PayLaterGateway
+RefundJob -> PaymentGateway: refund(đơn #1, 450.000) | Job tin mọi cổng đều hoàn tiền được.
+PaymentGateway -> MomoGateway: refund(...)
+MomoGateway --> RefundJob: RefundResult.Success
+RefundJob -> PaymentGateway: refund(đơn #2, 1.200.000) | Đơn dùng cổng trả sau.
+PaymentGateway -> PayLaterGateway: refund(...)
+PayLaterGateway -x RefundJob: UnsupportedOperationException | Phá hợp đồng: hứa ít hơn interface.
+RefundJob -> RefundJob: exception không được bắt, job dừng | 298 đơn còn lại bị bỏ lửng.
+note: Tách hoàn tiền sang RefundCapable để compiler và routing xử lý minh bạch
+```
+
+Mỗi khi thấy `throw new UnsupportedOperationException()` hoặc thân method override rỗng trong code do chính team viết, đó gần như chắc chắn là báo động đỏ: interface đang hứa quá nhiều.
+
+### 2.3 Refactor cổng thanh toán và khóa LSP bằng Contract Test
+
+**Sau khi refactor**, `PaymentGateway` chỉ giữ đúng những thao tác mà **100% cổng thanh toán** đều hỗ trợ, kèm Javadoc nêu rõ hợp đồng. Hoàn tiền tự động được tách thành khả năng riêng `RefundCapable`:
+
+```java
+/** Hợp đồng: amount > 0; trả Success/Declined/Pending (không bao giờ null);
+ *  lỗi mạng/timeout phải dịch sang PaymentUnavailableException. */
 public interface PaymentGateway {
     String providerId();
     PaymentResult charge(PaymentRequest request);
     PaymentStatus status(String transactionId);
 }
 
-/** Chỉ cổng hỗ trợ hoàn tiền tự động mới cài. Hợp đồng: amount <= số đã thu của giao dịch. */
+/** Chỉ cổng hỗ trợ hoàn tiền tự động mới cài. Hợp đồng: idempotent theo key. */
 public interface RefundCapable {
     RefundResult refund(String transactionId, Money amount, String idempotencyKey);
 }
@@ -202,10 +150,10 @@ public interface RefundCapable {
 class MomoGateway implements PaymentGateway, RefundCapable { /* cài đủ cả hai */ }
 
 @Component
-class PayLaterGateway implements PaymentGateway { /* không có refund(): không phải hứa điều không làm được */ }
+class PayLaterGateway implements PaymentGateway { /* không hứa điều không làm được */ }
 ```
 
-Luồng hoàn tiền quyết định **một lần**, ở chỗ chọn cổng, thay vì gọi rồi bắt lỗi:
+`RefundService` định tuyến rõ ràng một lần duy nhất theo **khả năng** (`RefundCapable`), không bắt exception và không kiểm tra tên class cụ thể (`PayLaterGateway`):
 
 ```java
 @Service
@@ -213,193 +161,283 @@ public class RefundService {
     private final Map<String, PaymentGateway> gateways;
     private final ManualRefundQueue manualQueue;
 
+    public RefundService(List<PaymentGateway> gatewayList, ManualRefundQueue manualQueue) {
+        this.gateways = gatewayList.stream()
+            .collect(Collectors.toUnmodifiableMap(PaymentGateway::providerId, g -> g));
+        this.manualQueue = manualQueue;
+    }
+
     public RefundOutcome refund(Order order) {
         PaymentGateway gateway = gateways.get(order.paymentProvider());
         if (gateway instanceof RefundCapable refundable) {
-            RefundResult r = refundable.refund(order.transactionId(), order.paidAmount(), "refund-" + order.id());
-            return RefundOutcome.automatic(r);
+            RefundResult result = refundable.refund(
+                order.transactionId(), order.paidAmount(), "refund-" + order.id());
+            return RefundOutcome.automatic(result);
         }
-        manualQueue.enqueue(order);                    // cổng không hỗ trợ: chuyển xử lý tay, có chủ đích
+        manualQueue.enqueue(order); // đường đi chủ đích cho cổng không hỗ trợ tự động
         return RefundOutcome.manual();
     }
 }
 ```
 
-Ba điểm quyết định:
+Điểm cần chú ý ở đây là `instanceof RefundCapable` **không** phải dấu hiệu xấu như `instanceof PayLaterGateway`: nó kiểm tra một **khả năng** khai báo bằng kiểu, nên sau này thêm `CodGateway` hay `BankTransferGateway`, `RefundService` không phải sửa một dòng nào. Tham số `idempotencyKey` cũng là một hậu điều kiện cốt lõi để batch job chạy lại không hoàn tiền hai lần.
 
-- **`instanceof` ở đây khác `instanceof` ở mục 3.4.** Nó kiểm tra một **khả năng** được khai báo bằng kiểu (`RefundCapable`), không kiểm tra một **cài đặt cụ thể** (`PayLaterGateway`). Thêm cổng mới hỗ trợ hoàn tiền chỉ cần cài `RefundCapable`; luồng hoàn tiền không đổi.
-- **Nhánh không hỗ trợ có đường đi rõ ràng** (hàng đợi xử lý tay) thay vì exception làm dừng cả job.
-- **`idempotencyKey`** trong hợp đồng của `refund()`: job chạy lại không hoàn tiền hai lần. Đây là một hậu điều kiện quan trọng mà mọi cài đặt phải giữ, và contract test ở mục 4.2 kiểm tra nó.
-
-Cách kiểm chứng: chạy lại job hoàn tiền trên môi trường test với danh sách đơn trộn lẫn các cổng; khẳng định đơn của cổng trả sau vào hàng đợi xử lý tay và **mọi** đơn còn lại đều được xử lý. Metric `refund.outcome{type=automatic|manual}` cho biết tỉ lệ trên production.
-
-### 4.2 Contract test cho mọi cổng thanh toán
-
-Bộ test chung cho hợp đồng của `PaymentGateway`, viết một lần; mỗi cài đặt cung cấp instance và môi trường giả (sandbox hoặc WireMock):
+Để không ai vô tình phá hợp đồng khi thêm cổng mới (hay khi viết in-memory fake cho test), hãy viết **contract test** — một lớp test trừu tượng mô tả hợp đồng của interface và bắt buộc mọi cài đặt đều kế thừa chạy lại:
 
 ```java
 public abstract class PaymentGatewayContract {
     protected abstract PaymentGateway gateway();
-    protected abstract void simulateTimeout();       // mỗi cài đặt tự giả lập theo cách của nó
+    protected abstract void simulateTimeout();
 
     @Test
-    void successfulChargeReturnsTransactionId() {
-        PaymentResult r = gateway().charge(PaymentRequest.of(UUID.randomUUID(), Money.vnd(450_000)));
-        assertThat(r).isInstanceOf(PaymentResult.Success.class);
-        assertThat(((PaymentResult.Success) r).transactionId()).isNotBlank();
+    void successfulChargeReturnsNonBlankTransactionId() {
+        PaymentResult result = gateway().charge(PaymentRequest.of(UUID.randomUUID(), Money.vnd(450_000)));
+        assertThat(result).isInstanceOf(PaymentResult.Success.class);
+        assertThat(((PaymentResult.Success) result).transactionId()).isNotBlank();
     }
 
     @Test
-    void neverReturnsNull() {
-        assertThat(gateway().charge(PaymentRequest.of(UUID.randomUUID(), Money.vnd(1_000)))).isNotNull();
-    }
-
-    @Test
-    void timeoutIsReportedAsUnavailable() {
+    void timeoutAlwaysTranslatesToPaymentUnavailable() {
         simulateTimeout();
         assertThatThrownBy(() -> gateway().charge(PaymentRequest.of(UUID.randomUUID(), Money.vnd(1_000))))
-            .isInstanceOf(PaymentUnavailableException.class);   // không lọt exception riêng của SDK
+            .isInstanceOf(PaymentUnavailableException.class);
     }
 }
 
 class MomoGatewayContractTest extends PaymentGatewayContract {
-    @RegisterExtension static WireMockExtension momo = WireMockExtension.newInstance().build();
-    protected PaymentGateway gateway() { return new MomoGateway(new MomoClient(momo.baseUrl(), "test-key")); }
-    protected void simulateTimeout() { momo.stubFor(any(anyUrl()).willReturn(ok().withFixedDelay(10_000))); }
-}
-```
+    @RegisterExtension
+    static WireMockExtension momo = WireMockExtension.newInstance().build();
 
-`RefundCapable` có bộ contract test riêng (`RefundCapableContract`) với các ca: hoàn đủ, hoàn một phần, gọi lại với cùng `idempotencyKey` không hoàn hai lần, hoàn vượt số đã thu bị từ chối. Mỗi cổng hỗ trợ hoàn tiền kế thừa cả hai bộ. Biến thể: với cổng có môi trường sandbox thật, chạy bộ contract test đó định kỳ (hằng đêm) trên sandbox để phát hiện khi nhà cung cấp đổi hành vi.
+    @Override
+    protected PaymentGateway gateway() {
+        return new MomoGateway(new MomoClient(momo.baseUrl(), "test-key"));
+    }
 
-### 4.3 Repository chỉ đọc với Spring Data
-
-Spring Data cho phép khai báo repository chỉ với những method cần thiết, bằng cách kế thừa interface đánh dấu `Repository<T, ID>` thay vì `JpaRepository` (vốn có hàng chục method, gồm cả `save`, `delete`, `deleteAll`):
-
-```java
-public interface OrderReader extends Repository<Order, Long> {
-    List<OrderRevenueRow> findByStatusAndDeliveredAtBetween(OrderStatus status, Instant from, Instant to);
-    Optional<Order> findById(Long id);
-}
-
-@Component
-class RevenueReportJob {
-    private final OrderReader orders;                 // chỉ đọc: save() không tồn tại trên kiểu này
-    RevenueReportJob(OrderReader orders) { this.orders = orders; }
-
-    @Transactional(readOnly = true)
-    public RevenueReport run(YearMonth month) {
-        var rows = orders.findByStatusAndDeliveredAtBetween(OrderStatus.DELIVERED,
-            month.atDay(1).atStartOfDay(VN).toInstant(), month.plusMonths(1).atDay(1).atStartOfDay(VN).toInstant());
-        return RevenueReport.from(month, rows);       // kết quả là object riêng, không gán vào entity
+    @Override
+    protected void simulateTimeout() {
+        momo.stubFor(any(anyUrl()).willReturn(ok().withFixedDelay(10_000)));
     }
 }
 ```
 
-Ba điểm quyết định:
+`RefundCapable` cũng có bộ `RefundCapableContract` riêng (hoàn đủ, hoàn một phần, gọi lại cùng `idempotencyKey` không hoàn hai lần, hoàn vượt số đã thu bị từ chối). Khi dự án có cả `PostgresOrderRepository` và `InMemoryOrderRepository`, chạy chung một `OrderRepositoryContract` đảm bảo bản fake hành xử giống hệt DB thật.
 
-- **`OrderRevenueRow` là projection** (interface hoặc `record` chỉ có các cột cần): job không còn nhận entity để "tiện tay" sửa.
-- **`@Transactional(readOnly = true)`**: với Hibernate, Spring đặt chế độ flush thủ công cho session, nên kể cả khi có entity bị đổi trong bộ nhớ cũng không tự động ghi xuống; với một số driver và cấu hình, transaction còn được đánh dấu chỉ đọc ở mức database. Đây là lớp bảo vệ thứ hai, không thay thế lớp thứ nhất (kiểu không có `save`).
-- **Cùng một entity có thể có nhiều role interface**: `OrderReader` cho báo cáo, `OrderRepository extends JpaRepository<Order, Long>` cho luồng đặt hàng. Spring Data tạo cài đặt cho cả hai.
+Một bẫy LSP tinh vi nữa trong Java là **kế thừa class cụ thể rồi thêm field vào `equals`**: `DiscountedPrice extends Price` thêm `discountCode` sẽ làm `price.equals(discounted)` khác `discounted.equals(price)`. Cách phòng gọn nhất trong Java 21 theo thứ tự ưu tiên: dùng **composition** (`DiscountedPrice` chứa `Price` thay vì `extends`), dùng **`record`** cho value object (`record` mặc định `final` và sinh `equals` đủ field), hoặc đánh dấu class **`final`** nếu không chủ đích cho kế thừa. Kiểm chứng nhanh bằng 1 dòng `EqualsVerifier.forClass(Price.class).verify()` trong JUnit. *(Ngoại lệ: với entity JPA dùng Hibernate proxy, cách viết `equals` cần xử lý proxy riêng — xem [Proxy pattern](proxy-pattern)).*
 
-Cách kiểm chứng: test ArchUnit cấm package `report` phụ thuộc vào `OrderRepository` (chỉ được dùng `OrderReader`); và trên database, chạy job báo cáo bằng một user database chỉ có quyền `SELECT` trên môi trường staging. Biến thể: nếu báo cáo chạy trên replica đọc, repository chỉ đọc cũng là điều kiện để định tuyến an toàn.
+## 3. Interface Segregation (ISP): thiết kế interface theo nhu cầu client
 
-### 4.4 Tách API nội bộ theo nhóm client
+Nếu LSP nhìn từ phía **bản cài đặt** (đừng phá lời hứa), thì ISP nhìn từ phía **bên gọi** (chỉ đưa cho client đúng lời hứa nó cần).
 
-Module đơn hàng phục vụ ba nhóm client: giao diện khách (đọc đơn của mình, đặt đơn), công cụ chăm sóc khách hàng (đọc mọi đơn, huỷ, đổi địa chỉ), job báo cáo (chỉ đọc số liệu tổng hợp). Một interface `OrderApi` 18 method buộc mọi nhóm phụ thuộc vào cả 18. Tách theo vai trò:
+### 3.1 Bốn cái giá của fat interface và sự cố job báo cáo
+
+Nhồi mọi thao tác vào một interface lớn như `OrderRepository extends JpaRepository<Order, Long>` hoặc `OrderApi` 18 method tạo ra bốn vấn đề rõ rệt:
+
+1. **Quyền thừa:** job chỉ cần đọc doanh thu lại cầm sẵn `save()`, `delete()`, `deleteAllInBatch()` trong tay.
+2. **Phụ thuộc thừa:** sửa chữ ký một method ghi vẫn buộc các module chỉ đọc phải biên dịch và kiểm thử lại.
+3. **Unit test cồng kềnh:** mock một interface 20 method chỉ để kiểm tra một service gọi đúng 2 method.
+4. **Ép cài đặt giả vờ:** cài đặt không làm được hết mọi method đành ném `UnsupportedOperationException` → đẩy thẳng sang vi phạm LSP.
+
+Sơ đồ dưới đây minh hoạ lại sự cố 12.000 đơn hàng ở Mục 1.1 khi `RevenueReportJob` nhận `OrderRepository` đầy đủ:
+
+```flow
+title: Fat repository cho phép job chỉ đọc vô tình ghi đè dữ liệu thật
+actors: RevenueReportJob, OrderRepository, Database
+RevenueReportJob -> OrderRepository: findDeliveredIn(tháng 10) | Nhu cầu thật của job: chỉ đọc.
+OrderRepository --> RevenueReportJob: 12.000 thực thể Order
+RevenueReportJob -> RevenueReportJob: gán kết quả tính tạm vào field của Order | Tái dùng field trên entity.
+RevenueReportJob -> OrderRepository: save(order) x 12.000 | Fat interface mở sẵn save(), compiler không chặn.
+OrderRepository -> Database: UPDATE orders ... | Sửa hỏng dữ liệu thật trên production.
+note: Dùng OrderReader chỉ có hàm đọc và trả projection record: dòng save() không biên dịch nổi
+```
+
+### 3.2 Refactor Spring Data Repository chỉ đọc và API nội bộ
+
+Spring Data JPA cho phép bạn kế thừa marker interface `org.springframework.data.repository.Repository<T, ID>` thay vì `JpaRepository`. Khi đó repository **chỉ tồn tại đúng những method bạn tự khai báo** — không hề có `save()` hay `delete()`:
 
 ```java
-public interface OrderQueries {                       // ai cũng cần đọc
-    OrderView getOrder(OrderId id);
-    List<OrderSummary> ordersOf(CustomerId customer, Page page);
+// Projection record: chỉ chứa đúng cột cần tính doanh thu, không phải @Entity
+public record OrderRevenueRow(Long orderId, Instant deliveredAt, BigDecimal totalAmount) {}
+
+// Role interface chỉ đọc cho báo cáo
+public interface OrderReader extends Repository<Order, Long> {
+    @Query("""
+        select new vn.shopnow.order.OrderRevenueRow(o.id, o.deliveredAt, o.totalAmount)
+        from Order o
+        where o.status = :status and o.deliveredAt between :from and :to
+        """)
+    List<OrderRevenueRow> findDeliveredRows(OrderStatus status, Instant from, Instant to);
 }
 
-public interface CustomerOrderCommands {              // khách hàng
+@Component
+class RevenueReportJob {
+    private final OrderReader orders; // không có save() hay delete() trên kiểu này
+
+    RevenueReportJob(OrderReader orders) {
+        this.orders = orders;
+    }
+
+    @Transactional(readOnly = true)
+    public RevenueReport run(YearMonth month) {
+        Instant from = month.atDay(1).atStartOfDay(VN).toInstant();
+        Instant to = month.plusMonths(1).atDay(1).atStartOfDay(VN).toInstant();
+        return RevenueReport.from(month, orders.findDeliveredRows(OrderStatus.DELIVERED, from, to));
+    }
+}
+```
+
+Ba lớp bảo vệ phối hợp với nhau trong đoạn code trên:
+
+- **Lớp 1 — Kiểu biên dịch (`OrderReader`):** compiler loại bỏ hoàn toàn khả năng gọi `save()` hay `delete()`.
+- **Lớp 2 — Projection (`OrderRevenueRow`):** job không cầm JPA entity managed trong tay nên kể cả dirty checking của Hibernate cũng không có gì để ghi ngược xuống DB.
+- **Lớp 3 — `@Transactional(readOnly = true)`:** Hibernate chuyển flush mode sang `MANUAL` và mở đường định tuyến sang read replica ở tầng datasource.
+
+Khóa cứng quy tắc này trong CI bằng một bài test ArchUnit để không ai trong package `report` vô tình inject nhầm `OrderRepository` đầy đủ:
+
+```java
+@AnalyzeClasses(packages = "vn.shopnow")
+class ReportIsolationArchTest {
+    @ArchTest
+    static final ArchRule reportOnlyUsesReadOnlyRepository = noClasses()
+        .that().resideInAPackage("..report..")
+        .should().dependOnClassesThat().haveSimpleName("OrderRepository");
+}
+```
+
+Tư duy tương tự áp dụng cho **API nội bộ giữa các module**: thay vì một `OrderApi` 18 method dùng chung, tách theo **nhóm client** (một `@Service` duy nhất vẫn có thể cài đặt cả ba role interface):
+
+```java
+public interface OrderQueries {
+    OrderView getOrder(OrderId id);
+    List<OrderSummary> ordersOf(CustomerId customer, Pageable page);
+}
+
+public interface CustomerOrderCommands {
     OrderId place(PlaceOrderCommand command);
     void cancelOwnOrder(OrderId id, CustomerId requester);
 }
 
-public interface SupportOrderCommands {               // chăm sóc khách hàng
-    void cancel(OrderId id, String reason, StaffId staff);
+public interface SupportOrderCommands {
+    void cancelByStaff(OrderId id, String reason, StaffId staff);
     void changeShippingAddress(OrderId id, Address address, StaffId staff);
 }
 
 @Service
-class OrderModule implements OrderQueries, CustomerOrderCommands, SupportOrderCommands { /* ... */ }
+class OrderFacade implements OrderQueries, CustomerOrderCommands, SupportOrderCommands {
+    // Điều phối các service bên trong; controller khách không thể gọi nhầm hàm của CSKH
+}
 ```
 
-Controller của khách inject `OrderQueries` và `CustomerOrderCommands`; công cụ nội bộ inject `OrderQueries` và `SupportOrderCommands`. Không có đường biên dịch nào để controller của khách gọi nhầm `changeShippingAddress()` của nhân viên. Đây cũng là bước đầu của cách tách đọc và ghi (CQRS ở mức nhẹ): interface đọc và ghi thay đổi vì lý do khác nhau, nên tách chúng làm thay đổi ít lan hơn.
+Controller phía khách hàng chỉ inject `OrderQueries` và `CustomerOrderCommands`; cổng CSKH nội bộ inject `OrderQueries` và `SupportOrderCommands`. Đây cũng là bước đệm nhẹ nhàng cho việc tách đọc/ghi (CQRS) mà chưa cần hạ tầng phức tạp.
 
-### 4.5 Kế thừa và `equals`: giữ LSP khi viết lớp con
-
-Một vi phạm LSP tinh vi trong code nghiệp vụ: lớp con thêm field vào `equals`. `DiscountedPrice extends Price` thêm `discountCode` và ghi đè `equals` để so cả field mới. Kết quả: `price.equals(discounted)` là `true` (theo `Price.equals`) nhưng `discounted.equals(price)` là `false`, phá tính đối xứng mà hợp đồng của `Object.equals` yêu cầu; `HashSet` và `List.contains` trả về kết quả phụ thuộc thứ tự.
-
-Cách tránh, theo thứ tự ưu tiên:
-
-1. **Composition thay vì kế thừa**: `DiscountedPrice` chứa một `Price` và một `discountCode`, không kế thừa.
-2. **`record`** cho value object: `record` là `final` và có `equals` dựa trên mọi thành phần, nên không có lớp con nào phá được.
-3. **Đánh dấu class `final`** nếu nó không được thiết kế để kế thừa.
-
-Cách kiểm chứng: thư viện EqualsVerifier kiểm tra tự động các tính chất của `equals` và `hashCode` (phản xạ, đối xứng, bắc cầu, nhất quán với `hashCode`, xử lý lớp con) chỉ với một dòng `EqualsVerifier.forClass(Price.class).verify()` trong unit test; nó báo lỗi ngay khi một lớp con có thể phá tính đối xứng.
-
-**Biến thể khi điều kiện khác đi:** nếu bắt buộc phải có cây kế thừa (framework yêu cầu), viết `equals` dùng `getClass() != o.getClass()` thay vì `instanceof` để giữ đối xứng; với entity JPA thì ngược lại (xem bài [Proxy pattern](proxy-pattern) về proxy của Hibernate).
-
-## 5. Bẫy thường gặp và sự cố
-
-### 5.1 "Biên dịch được nên thay được"
-
-- **Triệu chứng:** cài đặt mới qua build, lỗi ở production trong một nhánh hiếm.
-- **Nguyên nhân:** chỉ kiểm tra chữ ký, không kiểm tra hành vi.
-- **Cách phát hiện:** chạy contract test chung trên mọi cài đặt.
-- **Cách sửa:** viết hợp đồng ra Javadoc, thêm contract test, review cài đặt mới theo hợp đồng.
-
-### 5.2 `instanceof` theo cài đặt cụ thể ở khắp nơi
-
-- **Triệu chứng:** nhiều chỗ có `if (x instanceof PayLaterGateway)`; thêm cổng mới phải tìm và sửa từng chỗ.
-- **Nguyên nhân:** interface hứa nhiều hơn mức mọi cài đặt làm được, nơi gọi phải bù.
-- **Cách sửa:** tách khả năng thành role interface; kiểm tra khả năng (`instanceof RefundCapable`) ở một chỗ, hoặc cho registry trả về danh sách cổng theo khả năng.
-
-### 5.3 Tách interface quá vụn
-
-- **Triệu chứng:** mỗi method một interface; một service inject tám interface của cùng một module.
-- **Nguyên nhân:** áp ISP theo method thay vì theo nhóm client.
-- **Cách sửa:** gom theo vai trò của client (đọc, lệnh của khách, lệnh của nhân viên), không theo từng method.
-
-:::pitfall Kế thừa class cụ thể để "tái dùng" một phần
-`CachedOrderRepository extends JpaOrderRepository` để thêm cache cho vài method thường dẫn tới lớp con trả dữ liệu cũ ở những method khác mà lớp cha vẫn trả dữ liệu mới, phá hậu điều kiện "đọc thấy dữ liệu đã ghi". Bọc bằng Decorator cùng interface, và ghi rõ trong hợp đồng mức độ "mới" của dữ liệu.
+:::tip Bắt đầu thiết kế interface từ câu hỏi nào?
+Đừng bắt đầu từ câu hỏi *"Class cài đặt này làm được những gì?"*. Hãy hỏi **"Bên gọi cụ thể này cần làm đúng những việc gì?"**. Một implementation class cài 2–3 role interface là hoàn toàn bình thường trong Java.
 :::
 
-## 6. Trade-off, so sánh và khi nào không dùng
+## 4. Bẫy thường gặp và over-engineering
 
-| | Interface lớn | Role interface theo client/khả năng |
-|---|---|---|
-| Số interface | Ít | Nhiều hơn |
-| Cài đặt không hỗ trợ một method | Phải ném lỗi (vi phạm LSP) | Không cài interface đó |
-| Client | Thấy và gọi được mọi thứ | Chỉ thấy thứ cần |
-| Test | Mock nhiều method | Mock ít method |
-| Thay đổi một method | Ảnh hưởng mọi client | Chỉ client dùng nó |
+### 4.1 Tin rằng "biên dịch xanh là thay thế được"
+
+- **Triệu chứng:** Thêm một cài đặt mới cho `PaymentGateway` hoặc `OrderRepository`, PR qua build xanh nhưng nổ lỗi bất ngờ trên production hoặc staging ở nhánh timeout/dữ liệu rỗng.
+- **Nguyên nhân:** Chỉ dựa vào compiler kiểm tra chữ ký, bỏ qua các cam kết hành vi (giá trị `null`, dịch exception, tính idempotent).
+- **Cách phát hiện:** Rà các interface có từ 2 cài đặt trở lên nhưng mỗi cài đặt lại viết một bộ unit test rời rạc, không có lớp test chung.
+- **Cách sửa:** Ghi rõ hợp đồng trên Javadoc của interface và gom toàn bộ ca kiểm thử hành vi cốt lõi vào một lớp abstract contract test.
+
+### 4.2 Rải `instanceof` theo cài đặt cụ thể khắp service
+
+- **Triệu chứng:** Khắp codebase xuất hiện `if (gateway instanceof PayLaterGateway) { ... } else if (gateway instanceof CodGateway) { ... }`. Mỗi lần thêm cổng mới phải đi tìm và sửa 4–5 chỗ.
+- **Nguyên nhân:** Interface ban đầu hứa những thao tác không phải cổng nào cũng làm được, buộc bên gọi phải tự kiểm tra kiểu cụ thể để né lỗi.
+- **Cách phát hiện:** Tìm `instanceof` trỏ vào tên class cụ thể (thay vì interface khả năng) ở tầng service.
+- **Cách sửa:** Tách khả năng tuỳ chọn thành role interface (`RefundCapable`), hoặc để một registry trả về `Optional<RefundCapable>` thay vì ép service đoán kiểu.
+
+### 4.3 Tách interface quá vụn — mỗi method một interface
+
+- **Triệu chứng:** Codebase mọc ra `FindOrderByIdPort`, `FindOrderByCodePort`, `SaveOrderPort`, `DeleteOrderPort`; một service đơn giản phải inject 7–8 interface nhỏ chỉ để làm việc với cùng một bảng `orders`.
+- **Nguyên nhân:** Hiểu máy móc ISP là "mỗi interface chỉ có 1 method" thay vì gom theo vai trò của nhóm client.
+- **Cách phát hiện:** Nhiều interface nhỏ luôn luôn được inject đi kèm cùng nhau trong cùng một constructor của các service.
+- **Cách sửa:** Gom lại theo vai trò gắn kết của bên gọi (`OrderQueries`, `OrderRepository`) — chỉ tách khi thực sự có hai nhóm client với nhu cầu hoặc quyền khác nhau.
+
+:::pitfall Kế thừa class cụ thể để "tái dùng" một phần
+Viết `CachedOrderRepository extends JpaOrderRepository` rồi chỉ override vài hàm `find*` để gắn cache là một bẫy LSP rất phổ biến: các method khác không override vẫn đọc DB mới nhất trong khi hàm có cache trả dữ liệu cũ, phá hậu điều kiện "đọc thấy dữ liệu vừa ghi". Hãy dùng **composition / Decorator** cùng cài một interface và ghi rõ độ trễ dữ liệu trong hợp đồng.
+:::
+
+## 5. Trade-off và khi nào không dùng
+
+Tách interface và viết contract test giúp đa hình an toàn và thu hẹp bán kính ảnh hưởng, nhưng cũng tăng số lượng kiểu cần quản lý. Bảng dưới giúp bạn giữ điểm cân bằng thực dụng:
+
+| Nguyên lý | Không áp dụng | Áp dụng vừa đủ (mục tiêu) | Áp dụng quá đà (over-engineering) |
+|---|---|---|---|
+| **LSP** | Override ném `UnsupportedOperationException`, kế thừa bừa bãi để tái dùng code | Tách khả năng tuỳ chọn, ưu tiên composition/`record`, chạy contract test chung | Cấm tuyệt đối mọi kế thừa kể cả nơi framework/domain thực sự cần |
+| **ISP** | Một fat interface cho mọi client (báo cáo dùng chung `JpaRepository` ghi/xoá) | Tách role interface theo nhóm client (`OrderReader`, `RefundCapable`, `OrderQueries`) | Mỗi method một interface, constructor inject 8 port cho cùng một bảng |
+
+**Khi nào KHÔNG cần tách thêm interface:**
+- Module chỉ có **duy nhất một nhóm client** và interface hiện tại đã nhỏ gọn (3–5 method cùng phục vụ một vai trò).
+- Toàn bộ các bản cài đặt đều hỗ trợ đầy đủ 100% method trong interface mà không có ngoại lệ nào.
+
+Cây quyết định nhanh khi thiết kế hoặc refactor interface:
 
 ```text
-Một cài đặt phải ném UnsupportedOperationException?   -> tách khả năng đó ra interface riêng
-Client chỉ đọc nhưng nhận interface có ghi/xoá?       -> role interface chỉ đọc
-Lớp con thêm field vào equals, hoặc đổi bất biến?     -> composition thay kế thừa, record, final
-Nhiều cài đặt của cùng một interface?                 -> contract test chung
-Một client, một cài đặt, interface đã nhỏ?            -> không cần tách thêm
+Cài đặt ném UnsupportedOperation?     -> tách thành role interface
+Client chỉ đọc thấy save()/delete()?  -> OrderReader + projection
+Muốn tái dùng code của class khác?    -> composition, không extends
+Interface có >= 2 cài đặt (+ fake)?   -> viết contract test chung
+1 client, 1 cài đặt, interface gọn?   -> giữ nguyên, không tách thêm
 ```
+
+## 6. Checklist khi Review PR
+
+Dùng nhanh 5 dấu hiệu sau khi review PR có liên quan đến kế thừa hoặc interface:
+
+- **Có `throw new UnsupportedOperationException()` hay thân method override rỗng không?** Nếu có trong code nội bộ của team, đề nghị tách khả năng đó sang role interface riêng.
+- **Có `instanceof` kiểm tra class cụ thể ở tầng service không?** Đây là triệu chứng LSP bị vỡ; kiểm tra xem có thay được bằng đa hình hoặc role interface không.
+- **Job báo cáo hoặc màn hình chỉ đọc có đang inject `JpaRepository` không?** Đề nghị chuyển sang interface kế thừa `Repository<T, ID>` trả projection `record` kèm `@Transactional(readOnly = true)`.
+- **PR thêm bản cài đặt mới cho một interface quan trọng (gateway, repository) có chạy qua contract test chung chưa?** Nếu chưa có contract test, đây là lúc tốt nhất để tạo.
+- **PR có dùng `extends` một class cụ thể chứa state/logic chỉ để dùng ké vài hàm tiện ích không?** Đề nghị đổi sang composition hoặc `record`/`final` để tránh bẫy `equals` và bất biến.
 
 ## 7. Góc phỏng vấn
 
-:::interview "Nguyên lý Liskov: cho ví dụ vi phạm LSP và cách phát hiện."
-LSP: thay object kiểu cha bằng object kiểu con không làm chương trình sai; nghĩa là lớp con giữ hợp đồng: không đòi tiền điều kiện mạnh hơn, không hứa hậu điều kiện yếu hơn, giữ bất biến, không ném lỗi bất ngờ. Ví dụ: cổng thanh toán trả sau cài `refund()` bằng cách ném `UnsupportedOperationException`, job hoàn tiền dừng giữa chừng; trong JDK: `Stack extends Vector`, `Timestamp` và `Date.equals` không đối xứng. Phát hiện: `instanceof` theo cài đặt ở nơi gọi, method ném unsupported, contract test chung thất bại. Sửa: tách khả năng ra interface riêng, composition thay kế thừa. Bị trừ điểm: chỉ nói hình vuông, hình chữ nhật.
+:::interview "Nguyên lý Liskov (LSP) là gì? Cho ví dụ vi phạm LSP thực tế và cách phát hiện."
+LSP yêu cầu ở mọi nơi dùng kiểu cha `T`, thay bằng kiểu con `S` chương trình vẫn chạy đúng — nghĩa là `S` phải giữ trọn **hợp đồng hành vi**: không đòi tiền điều kiện mạnh hơn, không hứa hậu điều kiện yếu hơn, giữ nguyên bất biến và không ném exception ngoài hợp đồng.
+
+- **Ví dụ thực tế:** `PaymentGateway` khai báo `refund()`, cổng `PayLaterGateway` cài bằng `throw new UnsupportedOperationException()`, khiến batch hoàn tiền dừng giữa chừng. Trong JDK: `Stack extends Vector` lộ `add(index, e)` phá bất biến ngăn xếp; `Timestamp extends Date` phá tính đối xứng của `equals`.
+- **Cách phát hiện:** `instanceof` theo class cụ thể rải ở nơi gọi, method override rỗng hoặc ném unsupported, và bộ **contract test** chung fail khi chạy với cài đặt con.
+- **Cách sửa:** tách khả năng tuỳ chọn sang role interface (`RefundCapable`), ưu tiên composition thay kế thừa.
+
+**Follow-up hay gặp:**
+- *"Contract test cho một interface repository viết ra sao?"* → Tạo lớp `abstract class OrderRepositoryContract` chứa các test hành vi (`saveThenFindById`, `findMissingReturnsEmpty`, `optimisticLockRejectsStaleUpdate`) với abstract method `protected abstract OrderRepository repository()`. Cả `PostgresOrderRepositoryTest` (Testcontainers) và `InMemoryOrderRepositoryTest` đều kế thừa để đảm bảo bản fake hành xử giống hệt DB thật.
+- *"Vì sao ưu tiên composition hơn inheritance?"* → Kế thừa ràng buộc chặt vào cấu trúc nội bộ lớp cha (phá đóng gói, dễ vỡ `equals` và bất biến khi lớp cha đổi), còn composition chỉ phụ thuộc vào hợp đồng công khai và thay đổi hành vi linh hoạt lúc runtime.
+
+**Bị trừ điểm:** chỉ kể ví dụ `Square extends Rectangle` mà không nêu được dấu hiệu nhận biết hay ví dụ thực tế trong dự án Java/Spring.
 :::
 
-:::interview "Interface Segregation: interface 'béo' gây hại gì? Tách interface repository hay gateway thế nào?"
-Interface béo cho client quyền và phụ thuộc thừa (job báo cáo gọi được `save`), làm test phải mock nhiều method, và ép cài đặt giả vờ hỗ trợ mọi thứ (dẫn tới vi phạm LSP). Tách theo nhu cầu client: repository chỉ đọc bằng `Repository<T, ID>` của Spring Data với đúng method cần, projection thay entity; gateway tách khả năng tuỳ chọn (`RefundCapable`). Một class có thể cài nhiều role interface. Bị trừ điểm: tách mỗi method một interface.
+:::interview "Lớp con ném `UnsupportedOperationException` có luôn vi phạm LSP không? So sánh `Collections.unmodifiableList` với cổng thanh toán."
+Phải xét theo **hợp đồng của kiểu cha**:
+
+- **Cổng thanh toán `PayLaterGateway`:** nếu `PaymentGateway.refund()` hứa hoàn tiền được mà cài đặt con ném `UnsupportedOperationException`, đó là **vi phạm LSP**. Cách sửa đúng là tách `RefundCapable` để compiler chặn lời gọi sai và luồng hoàn tiền có nhánh xử lý tay rõ ràng.
+- **`Collections.unmodifiableList` / `List.of` trong JDK:** Javadoc của `java.util.List` ghi rõ `add`/`remove` là **"optional operation"** được phép ném `UnsupportedOperationException`, nên về hình thức không phá hợp đồng đã viết. Tuy nhiên cái giá là lỗi chỉ lộ lúc chạy vì kiểu `List` không phân biệt đọc/ghi (khác với Kotlin tách `List` và `MutableList`).
+
+**Follow-up hay gặp:**
+- *"Nếu `RefundService` dùng `if (gateway instanceof RefundCapable)` thì có vi phạm LSP/OCP không?"* → Không, miễn là kiểm tra **khả năng** (role interface) đúng một lần tại điểm định tuyến và có nhánh nghiệp vụ rõ (chuyển hàng đợi xử lý tay), thay vì kiểm tra class cụ thể (`PayLaterGateway`).
+
+**Bị trừ điểm:** kết luận máy móc mọi `UnsupportedOperationException` đều vi phạm LSP mà không xét hợp đồng, hoặc sửa bằng `instanceof` rải khắp nơi.
+:::
+
+:::interview "Interface 'béo' (fat interface) gây hại gì? Bạn áp dụng ISP cho Spring Data repository và gateway thế nào?"
+Interface béo gây bốn tác hại: trao **quyền thừa** (job báo cáo gọi nhầm `save`), tạo **phụ thuộc thừa** (đổi hàm ghi ảnh hưởng bên đọc), làm **test nặng** vì phải mock nhiều method không dùng, và **ép cài đặt giả vờ hỗ trợ** mọi thứ dẫn tới vi phạm LSP.
+
+- **Với Spring Data:** thay vì inject `JpaRepository` cho job báo cáo, tạo `interface OrderReader extends Repository<Order, Long>` chỉ khai báo đúng query cần thiết, trả projection `record` và gắn `@Transactional(readOnly = true)`.
+- **Với Gateway / API nội bộ:** tách khả năng tuỳ chọn (`RefundCapable`) và tách API theo vai trò client (`OrderQueries`, `CustomerOrderCommands`, `SupportOrderCommands`); một `@Service` có thể cài nhiều role interface cùng lúc.
+
+**Follow-up hay gặp:**
+- *"Làm sao đảm bảo trong team không ai ở package báo cáo vô tình inject lại `OrderRepository`?"* → Viết test ArchUnit chặn `..report..` phụ thuộc `OrderRepository` chạy trong CI, kết hợp dùng DB user chỉ có quyền `SELECT` cho job báo cáo ở staging/production.
+- *"ISP liên quan trực tiếp gì tới LSP?"* → Khi tách interface theo khả năng thật và nhu cầu client (ISP), bản cài đặt không còn bị ép cài những method nó không hỗ trợ, loại bỏ nguyên nhân phổ biến nhất gây vi phạm LSP.
+
+**Bị trừ điểm:** tách vụn mỗi method thành một interface riêng khiến constructor inject tràn lan.
 :::
 
 ## Key takeaways
 
-- LSP là hợp đồng hành vi: lớp con không đòi hỏi nhiều hơn, không hứa ít hơn, giữ bất biến, không ném lỗi bất ngờ.
-- Compiler chỉ kiểm tra chữ ký; hành vi phải được kiểm tra bằng contract test chạy trên mọi cài đặt.
-- Cài đặt ném UnsupportedOperationException là dấu hiệu interface hứa quá nhiều; tách khả năng thành interface riêng.
-- ISP: client phụ thuộc vào interface nhỏ nhất đủ cho nó; Spring Data cho phép repository chỉ đọc với đúng method cần.
-- Ưu tiên composition, record và class final thay vì kế thừa class cụ thể để tái dùng code.
+- LSP là hợp đồng hành vi: lớp con không đòi tiền điều kiện mạnh hơn, không hứa hậu điều kiện yếu hơn, giữ bất biến và không ném lỗi ngoài hợp đồng.
+- Compiler Java chỉ kiểm tra chữ ký; hành vi phải được khóa tự động bằng contract test chạy chung cho mọi cài đặt và cả bản fake.
+- Ném `UnsupportedOperationException` trong code nội bộ là tín hiệu interface hứa quá nhiều; hãy tách khả năng tuỳ chọn thành role interface.
+- ISP bảo vệ bên gọi khỏi quyền và phụ thuộc thừa; trong Spring Data, dùng `Repository<T, ID>` kèm projection `record` cho luồng chỉ đọc.
+- Ưu tiên composition, `record` và class `final` thay vì kế thừa class cụ thể để tái dùng code; tránh tách vụn mỗi method một interface.

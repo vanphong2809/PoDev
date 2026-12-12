@@ -2,289 +2,229 @@
 id: art-ddd-aggregates-domain-events
 slug: ddd-aggregates-domain-events
 title: "DDD tactical phần 2: aggregate, ranh giới nhất quán và domain event"
-summary: "Chọn ranh giới aggregate theo bất biến, một transaction một aggregate, tham chiếu bằng id, optimistic locking trên root; domain event và nhất quán cuối cùng; bù trừ khi bước sau lỗi; case study flash sale."
+summary: "Vẽ ranh giới aggregate theo bất biến thật, giữ quy tắc một transaction một aggregate, xử lý optimistic locking cho entity con, nối aggregate qua domain event và bù trừ, kèm case study điểm nóng flash sale."
 topic: solid-clean
 subtopic: "DDD"
 level: expert
-readTimeMin: 33
+readTimeMin: 27
 tags: [ddd, aggregate, domain-event, eventual-consistency, optimistic-locking, outbox, saga]
-updatedAt: 2026-11-13
+updatedAt: 2026-12-12
 relatedQuestions: [q-solid-clean-06, q-solid-clean-28]
 relatedArticles: [ddd-building-blocks, ddd-strategic-design, modular-monolith-spring-modulith, state-pattern, spring-data-jpa-relationships]
 ---
 
-Aggregate là khái niệm quan trọng nhất và khó nhất của DDD tactical. Nó trả lời một câu hỏi tưởng đơn giản: **những dữ liệu nào phải luôn nhất quán với nhau ngay lập tức**, và vì vậy phải được thay đổi cùng nhau trong một transaction? Chọn ranh giới quá rộng, hệ thống nghẽn khoá dưới tải; quá hẹp, bất biến bị phá. Domain event là nửa còn lại: cách các aggregate phản ứng với nhau khi chúng không còn chung một transaction. Phỏng vấn Senior+ hay hỏi "anemic hay rich, aggregate là gì, ranh giới transaction ở đâu" và "cập nhật nhiều aggregate thế nào"; câu trả lời tốt có ví dụ về tranh chấp dữ liệu thật, không chỉ định nghĩa.
+Aggregate là khái niệm khó nhất — và cũng quyết định trực tiếp hệ thống của bạn có trụ được dưới tải cao hay không — trong toàn bộ DDD tactical. Nó trả lời câu hỏi cốt lõi: **những dữ liệu nào phải nhất quán tức thì trong cùng một transaction, và dữ liệu nào nên tách ra để đồng bộ dần qua sự kiện**? Vẽ aggregate quá to, hệ thống nổ `OptimisticLockException` và deadlock liên tục; vẽ quá nhỏ mà thiếu cơ chế khoá đúng, bất biến bị phá âm thầm. Bài này đi thẳng vào cách chọn ranh giới, chống ghi đồng thời trên JPA/Hibernate, xử lý nhất quán cuối cùng kèm bù trừ và bài học production khi một aggregate trở thành điểm nóng flash sale.
 
-## 1. Tổng quan: aggregate và domain event là gì và tại sao cần
+*(Đã nắm 4 quy tắc Aggregate của Vaughn Vernon? Bạn có thể lướt nhanh Mục 1 rồi đi thẳng xuống Mục 2–4 để xem bẫy `@Version` trên entity con, test tranh chấp `CyclicBarrier`, bù trừ qua sự kiện và case study flash sale.)*
 
-Mục này trả lời: ranh giới nhất quán sai gây ra những sự cố nào, và aggregate cùng domain event giải quyết chúng ra sao.
+## 1. Bài toán thực tế và bản chất của Aggregate & Domain Event
 
-### 1.1 Vấn đề cần giải quyết
+### 1.1 Ba sự cố production vì vẽ sai ranh giới nhất quán
 
-Ba sự cố ở **ShopNow** trong một quý:
-
-- **Aggregate quá lớn**: `Customer` chứa danh sách đơn hàng, địa chỉ, danh sách yêu thích, điểm thưởng. Mỗi thao tác (thêm sản phẩm yêu thích, cộng điểm sau đơn) nạp và khoá cả cụm. Trong giờ cao điểm, khách đặt hàng trên app trong khi hệ thống cộng điểm cho đơn trước của chính khách đó: một trong hai thao tác thất bại vì xung đột phiên bản, khách nhận lỗi "vui lòng thử lại".
-- **Một transaction sửa nhiều aggregate**: luồng đặt hàng trong cùng một transaction tạo đơn, trừ tồn kho của từng sản phẩm, cộng điểm cho khách, cập nhật thống kê của chiến dịch. Dưới tải, hai đơn có cùng hai sản phẩm theo thứ tự ngược nhau khoá chéo: PostgreSQL phát hiện deadlock và huỷ một transaction.
-- **Bất biến bị phá qua đường vòng**: hai nhân viên cùng sửa một đơn trên trang quản trị, một người đổi số lượng dòng hàng, người kia áp mã giảm giá. Cả hai lưu thành công; giảm giá được tính trên số lượng cũ.
-
-### 1.2 Aggregate và domain event là gì
-
-- **Aggregate** là một cụm entity và value object được coi là **một đơn vị nhất quán**: mọi bất biến bên trong cụm luôn đúng sau mỗi transaction. Cụm có một **aggregate root**, entity duy nhất mà bên ngoài được tham chiếu tới và được gọi để thay đổi cụm. Aggregate là **ranh giới transaction**: một transaction thay đổi một aggregate.
-- **Domain event** là một object ghi lại **điều đã xảy ra** trong nghiệp vụ mà các phần khác quan tâm: `OrderPlaced`, `PaymentCompleted`, `StockReserved`. Domain event là cách các aggregate phản ứng với nhau **ngoài** ranh giới transaction, theo kiểu **nhất quán cuối cùng**.
-
-Hình dung một chuyến bay: **chuyến bay** là một aggregate (số ghế, danh sách hành khách đã đặt, luật "không bán quá số ghế" phải luôn đúng ngay lập tức). **Hành khách** là aggregate khác: đổi số điện thoại của hành khách không cần khoá chuyến bay. Khi vé được xác nhận, hệ thống **phát một sự kiện**, và chương trình khách hàng thân thiết cộng dặm bay sau đó vài phút; không ai đòi dặm bay phải được cộng trong cùng giây với lúc giữ ghế. Phép so sánh dừng ở chỗ: trong code, "vài phút sau" phải được bảo đảm là sẽ xảy ra, kể cả khi hệ thống khởi động lại giữa chừng.
-
-```text
- Aggregate Order (một transaction)          Aggregate StockItem (transaction riêng)
-  [Order] root                                [StockItem SKU-1] root
-    +-- OrderLine x N                            available, reserved
-  bất biến: tổng = tổng dòng; trạng thái hợp lệ  bất biến: reserved <= onHand
-        |
-        +-- OrderPlaced (domain event) ------> nhất quán cuối cùng: giữ hàng
-  Tham chiếu sang aggregate khác bằng id: customerId, sku (không giữ object)
-```
-
-### 1.3 Dùng để làm gì
-
-- Xác định **dữ liệu nào khoá cùng nhau**: ranh giới khoá và ranh giới transaction.
-- Bảo vệ bất biến nghiệp vụ ở một chỗ, kể cả khi nhiều người cùng thao tác.
-- Giữ transaction nhỏ để hệ thống mở rộng được dưới tải.
-- Nối các aggregate (và các module, service) bằng sự kiện thay vì transaction lớn.
-
-### 1.4 Vì sao chọn aggregate nhỏ và sự kiện (và khi nào không)
-
-| Cách làm | Ưu điểm | Nhược điểm | Hợp khi |
-|---|---|---|---|
-| Một transaction sửa mọi thứ liên quan | Nhất quán tức thì ở mọi nơi | Khoá rộng, deadlock, không mở rộng được, khó tách module | Tải thấp, ít người dùng đồng thời |
-| Aggregate lớn (cả khách hàng và đơn) | Mọi luật trong một chỗ | Tranh chấp phiên bản, nạp nặng | Gần như không bao giờ |
-| **Aggregate nhỏ + domain event** | Transaction nhỏ, ít tranh chấp, tách module dễ | Nhất quán cuối cùng, cần xử lý lỗi và bù trừ | Phần lớn hệ thống có tải thật |
-
-**Khi nào không nên tách thành nhiều aggregate với nhất quán cuối cùng:** khi nghiệp vụ **thật sự** yêu cầu hai dữ liệu khớp nhau tức thì và việc vi phạm, dù trong vài trăm mili-giây, gây thiệt hại không chấp nhận được. Khi đó chúng thuộc cùng một aggregate, hoặc cần một cơ chế khoá cấp database có chủ đích.
-
-### 1.5 Bài viết này đi qua những gì
-
-**Nên đọc trước:** [DDD building blocks](ddd-building-blocks); về khoá và isolation: [Locking trong database](database-locking).
-
-- **Mục 2**: thuật ngữ.
-- **Mục 3**: aggregate là ranh giới nhất quán; bốn quy tắc thiết kế; chọn ranh giới theo bất biến thật; một transaction một aggregate; optimistic locking trên root (có sơ đồ động); domain event; nhất quán cuối cùng và bù trừ (có sơ đồ động).
-- **Mục 4**: thiết kế lại `Order`, `StockItem`, `Customer`; khoá phiên bản khi chỉ đổi entity con; phát domain event bằng Spring Data; xử lý sự kiện giữa aggregate, bù trừ, thử lại; collection không giới hạn; test tranh chấp.
-- **Mục 5–6**: bẫy và cách chọn.
-- **Mục 7**: vận hành production và case study tồn kho flash sale.
-- **Mục 8**: trả lời phỏng vấn.
-
-## 2. Khái niệm nền và thuật ngữ
-
-| Thuật ngữ | Giải thích | Ví dụ trong ShopNow |
-|---|---|---|
-| **Aggregate** | Cụm object nhất quán, thay đổi trong một transaction | `Order` cùng `OrderLine` |
-| **Aggregate root** | Entity gốc, cửa duy nhất vào cụm | `Order` |
-| **True invariant** | Luật phải đúng **ngay lập tức** sau mỗi transaction | Tổng tiền bằng tổng các dòng |
-| **Transactional consistency** | Nhất quán trong một transaction | Bên trong một aggregate |
-| **Eventual consistency** | Nhất quán sau một khoảng thời gian, thường qua sự kiện | Điểm thưởng cộng sau khi đơn hoàn tất |
-| **Domain event** | Ghi nhận điều đã xảy ra trong nghiệp vụ, đặt tên ở thì quá khứ | `OrderPlaced` |
-| **Optimistic locking** | Phát hiện ghi đồng thời bằng số phiên bản, không giữ khoá | `@Version` trên `Order` |
-| **Compensation** | Hành động nghiệp vụ đảo lại một bước đã thành công khi bước sau thất bại | Huỷ đơn khi không giữ được hàng |
-| **Process manager / saga** | Thành phần điều phối một quy trình nhiều bước qua nhiều aggregate | Quy trình đặt hàng: giữ hàng, thanh toán, xác nhận |
-
-**Mô hình tư duy:** với mỗi luật nghiệp vụ, hỏi hai câu: **dữ liệu nào** luật này đụng tới, và **vi phạm trong vài giây có chấp nhận được không**. Không chấp nhận được thì dữ liệu đó cùng một aggregate; chấp nhận được thì tách và nối bằng sự kiện.
-
-## 3. Cơ chế hoạt động
-
-Mục này giải thích aggregate như ranh giới nhất quán, cách chọn ranh giới, cách aggregate chống ghi đồng thời, rồi tới domain event và nhất quán cuối cùng.
-
-### 3.1 Aggregate là ranh giới nhất quán
-
-Một aggregate hứa ba điều:
-
-1. **Mọi bất biến bên trong luôn đúng** sau khi một transaction thay đổi nó commit. Không có trạng thái "nửa vời" nào được lưu xuống.
-2. **Mọi thay đổi đi qua root**. Bên ngoài không giữ tham chiếu tới `OrderLine`; muốn đổi số lượng thì gọi `order.changeQuantity(lineId, qty)`, và root kiểm tra mọi luật liên quan tới cả cụm.
-3. **Cả cụm được nạp và lưu cùng nhau** qua một repository của root (xem [DDD building blocks](ddd-building-blocks)).
-
-Hệ quả kỹ thuật quan trọng nhất: aggregate cũng là **đơn vị khoá**. Hai người dùng sửa hai aggregate khác nhau không bao giờ chặn nhau; hai người sửa cùng một aggregate thì một trong hai phải chờ hoặc thử lại. Vì vậy **kích thước** của aggregate quyết định trực tiếp mức tranh chấp của hệ thống dưới tải.
-
-**Hệ quả thực tế:** sự cố "đặt hàng thất bại vì đang cộng điểm" ở mục 1.1 là hệ quả trực tiếp của việc `Customer` và đơn hàng, điểm thưởng nằm trong cùng một aggregate.
-
-### 3.2 Bốn quy tắc thiết kế aggregate
-
-Vaughn Vernon tổng kết trong loạt bài "Effective Aggregate Design" (2011) bốn quy tắc, được dùng rộng rãi:
-
-1. **Bảo vệ bất biến thật bên trong ranh giới nhất quán.** Chỉ đặt vào cùng aggregate những dữ liệu tham gia vào một luật phải đúng ngay lập tức.
-2. **Thiết kế aggregate nhỏ.** Mặc định là root cùng vài value object; chỉ thêm entity con khi có bất biến thật cần chúng. Aggregate nhỏ nạp nhanh, ít tranh chấp, dễ hiểu.
-3. **Tham chiếu aggregate khác bằng định danh.** `Order` giữ `CustomerId`, không giữ object `Customer`; giữ `Sku`, không giữ `Product`. Nhờ vậy nạp một đơn không kéo theo khách hàng và catalog, và không ai vô tình sửa khách hàng qua đơn hàng.
-4. **Dùng nhất quán cuối cùng bên ngoài ranh giới.** Khi một thay đổi ở aggregate A cần dẫn tới thay đổi ở aggregate B, phát domain event từ A, xử lý ở B trong transaction riêng.
-
-**Hệ quả thực tế:** quy tắc 3 là quy tắc dễ áp dụng nhất và có tác dụng lớn nhất; chỉ riêng việc thay quan hệ `@ManyToOne Customer` bằng một field `CustomerId` đã cắt rất nhiều tranh chấp và truy vấn thừa.
-
-### 3.3 Chọn ranh giới theo bất biến thật
-
-Cách xác định ranh giới, từng bước:
-
-1. **Liệt kê luật nghiệp vụ** liên quan tới khái niệm, cùng chuyên gia nghiệp vụ. Ví dụ với đơn hàng: tổng tiền bằng tổng các dòng; tối đa 50 dòng; không sửa dòng khi đơn đã thanh toán; giảm giá không vượt tổng tiền; không bán quá tồn kho; khách VIP được cộng điểm gấp đôi.
-2. **Với mỗi luật, ghi dữ liệu nó đụng tới**: luật 1 đụng đơn và các dòng; luật 5 đụng dòng hàng và tồn kho của từng sản phẩm; luật 6 đụng đơn và hạng khách.
-3. **Với mỗi luật, hỏi "vi phạm trong vài giây có chấp nhận được không, và có cách bù trừ không?"**. Tổng tiền lệch dòng hàng: không bao giờ. Điểm thưởng cộng chậm 30 giây: chấp nhận được. Bán quá tồn kho: tuỳ chính sách (mục 7 bàn chi tiết).
-4. **Gom các dữ liệu của luật "không chấp nhận được" vào một aggregate**; các luật "chấp nhận được" trở thành phản ứng qua sự kiện.
-5. **Kiểm tra lại kích thước**: nếu aggregate kéo theo một collection không giới hạn (mọi đơn của khách) hay dữ liệu dùng chung bởi rất nhiều người (tồn kho của một sản phẩm hot), xem lại ranh giới hoặc cách lưu.
-
-Kết quả cho ShopNow: `Order` (đơn và dòng hàng), `StockItem` (tồn kho của một SKU), `Customer` (thông tin khách), `LoyaltyAccount` (điểm thưởng) là bốn aggregate riêng.
-
-**Hệ quả thực tế:** nhiều "bất biến" khi hỏi kỹ nghiệp vụ hoá ra chấp nhận được nhất quán cuối cùng; đó là tin tốt cho khả năng mở rộng.
-
-### 3.4 Một transaction một aggregate
-
-Quy tắc "mỗi transaction chỉ thay đổi một aggregate" là hệ quả của mục 3.1, với ba lý do kỹ thuật:
-
-1. **Khoá**: transaction sửa nhiều aggregate giữ khoá trên nhiều dòng; hai transaction sửa cùng các aggregate theo thứ tự khác nhau dẫn tới deadlock (sự cố mục 1.1).
-2. **Thời gian giữ khoá**: transaction lớn chạy lâu hơn, giữ connection lâu hơn, làm cạn connection pool dưới tải.
-3. **Khả năng tách**: hai aggregate được sửa chung một transaction không thể nằm ở hai module có database riêng hay hai service sau này.
-
-Quy tắc này có ngoại lệ hợp lý: thao tác hành chính hiếm (gộp hai tài khoản khách), hoặc khi chi phí của nhất quán cuối cùng cao hơn rủi ro tranh chấp và tải thấp. Ngoại lệ phải là quyết định có chủ đích, ghi lại lý do, không phải mặc định.
-
-**Hệ quả thực tế:** application service đặt hàng giờ chỉ lưu `Order`; giữ hàng, cộng điểm, thống kê chiến dịch xảy ra trong các transaction riêng, phản ứng với sự kiện.
-
-### 3.5 Chống ghi đồng thời: optimistic locking trên root
-
-Aggregate root mang số phiên bản (`@Version` trong JPA). Mỗi lần lưu, câu `UPDATE` kèm điều kiện `WHERE version = ?`; nếu ai đó đã lưu trước, không dòng nào được cập nhật và Hibernate ném `OptimisticLockException` (Spring đổi thành `ObjectOptimisticLockingFailureException`). Sơ đồ dưới đây là sự cố hai nhân viên ở mục 1.1, sau khi có khoá phiên bản trên root:
-
-```flow
-title: Hai nhân viên cùng sửa một đơn: phiên bản trên root chặn người ghi sau
-actors: Nhân viên A, Order #1001 (root v7), Nhân viên B, Database
-Nhân viên A -> Order #1001 (root v7): nạp đơn, đổi số lượng dòng 2 | A đọc version 7.
-Nhân viên B -> Order #1001 (root v7): nạp đơn, áp mã giảm 10% | B cũng đọc version 7, trên số lượng cũ.
-Nhân viên A -> Database: UPDATE orders SET version = 8 ... WHERE id = 1001 AND version = 7 | Kèm cập nhật dòng hàng, cùng transaction.
-Database --> Nhân viên A: 1 dòng: thành công
-Nhân viên B -> Database: UPDATE orders SET version = 8 ... WHERE id = 1001 AND version = 7
-Database -x Nhân viên B: 0 dòng: OptimisticLockException | Version đã là 8.
-Nhân viên B -> Order #1001 (root v7): nạp lại (version 8), áp lại mã giảm trên số lượng mới | Giảm giá tính đúng.
-```
-
-Một chi tiết hay bị bỏ qua: nếu A chỉ đổi **dòng hàng** (entity con) mà không đổi field nào của root, Hibernate **không** tăng version của root trong cấu hình hai chiều thông thường (`@OneToMany(mappedBy = ...)`), vì collection đó không thuộc phía sở hữu của root. Khi đó khoá trên root không bảo vệ gì. Có hai cách sửa: buộc tăng version khi nạp aggregate để sửa (`LockModeType.OPTIMISTIC_FORCE_INCREMENT`), hoặc để root luôn có một field thay đổi trong mọi thao tác (ví dụ `updatedAt`, hoặc tổng tiền được lưu). Mục 4.2 có code.
-
-**Hệ quả thực tế:** optimistic locking chỉ bảo vệ aggregate nếu **mọi** thay đổi trong cụm làm tăng version của root; kiểm tra điều này bằng test tranh chấp (mục 4.7).
-
-### 3.6 Domain event: ghi nhận điều đã xảy ra
-
-Domain event là một object bất biến mô tả một sự việc nghiệp vụ đã hoàn tất. Các nguyên tắc:
-
-1. **Tên ở thì quá khứ, theo ngôn ngữ chung**: `OrderPlaced`, `OrderCancelled`, `StockReserved`. Không phải `OrderUpdated` (quá chung) hay `SendEmailEvent` (là lệnh, không phải sự việc).
-2. **Phát từ aggregate** khi hành vi tạo ra sự việc: `Order.place()` ghi nhận `OrderPlaced`. Aggregate không gửi sự kiện đi (không biết hạ tầng); nó **thu thập** sự kiện, và tầng ứng dụng hoặc repository phát chúng khi lưu.
-3. **Payload đủ cho phần lớn người nghe**: id của aggregate, các giá trị quan trọng (tổng tiền, danh sách SKU và số lượng), thời điểm. Không đưa cả object entity (sẽ đổi sau đó, và kéo theo lazy loading).
-4. **Phát sau khi trạng thái đã thực sự thay đổi**: listener làm việc quan trọng chỉ chạy sau commit (`@TransactionalEventListener`), hoặc sự kiện được ghi vào outbox cùng transaction.
-5. **Người nghe idempotent**: sự kiện có thể được giao nhiều lần (thử lại, phát lại).
-
-Spring Data cung cấp `AbstractAggregateRoot<A>`: aggregate gọi `registerEvent(event)` trong method nghiệp vụ, và khi repository `save()` aggregate đó, Spring Data phát các sự kiện đã thu thập qua `ApplicationEventPublisher` rồi xoá danh sách. Việc phát diễn ra trong transaction đang mở, nên listener `@TransactionalEventListener` sẽ chạy sau commit.
-
-**Hệ quả thực tế:** sự kiện là **hợp đồng** giữa aggregate (và giữa module); đổi nghĩa một trường của sự kiện là thay đổi phá vỡ, như đổi API.
-
-### 3.7 Nhất quán cuối cùng giữa aggregate và bù trừ
-
-Khi đặt hàng không còn trừ tồn kho trong cùng transaction, giữ hàng trở thành phản ứng với `OrderPlaced`. Phản ứng đó có thể thất bại (hết hàng), và khi đó cần một **hành động bù trừ** ở phía đơn hàng:
-
-```flow
-title: Đặt hàng và giữ hàng ở hai transaction, có bù trừ khi hết hàng
-actors: Order (aggregate), Outbox / sự kiện, StockItem (aggregate), Process đặt hàng
-Order (aggregate) -> Outbox / sự kiện: commit đơn PENDING_STOCK + OrderPlaced | Transaction 1: chỉ đơn hàng.
-Outbox / sự kiện -> StockItem (aggregate): OrderPlaced: giữ 2 x SKU-1, 1 x SKU-2 | Transaction 2: chỉ tồn kho.
-StockItem (aggregate) -> StockItem (aggregate): SKU-2 còn 0: không giữ được | Bất biến reserved <= onHand được bảo vệ.
-StockItem (aggregate) -> Outbox / sự kiện: StockReservationFailed(order, SKU-2) | Giữ được SKU-1 thì nhả lại trong cùng transaction.
-Outbox / sự kiện -> Process đặt hàng: StockReservationFailed
-Process đặt hàng -> Order (aggregate): cancel(OUT_OF_STOCK) | Transaction 3: bù trừ ở phía đơn.
-Order (aggregate) -> Outbox / sự kiện: OrderCancelled | Thông báo khách, hoàn tiền nếu đã thu.
-note: Trường hợp thường: StockReserved -> đơn chuyển sang CONFIRMED trong vài trăm mili-giây
-```
-
-Ba hệ quả phải thiết kế từ đầu:
-
-1. **Trạng thái trung gian là thật**: đơn có trạng thái `PENDING_STOCK`; giao diện hiển thị "đang xác nhận", và mọi luồng (huỷ đơn, thanh toán) phải biết xử lý trạng thái này.
-2. **Bù trừ là nghiệp vụ, không phải rollback**: huỷ đơn có lý do, có thông báo, có thể có hoàn tiền; nó được ghi lại, không biến mất như transaction bị rollback.
-3. **Ai điều phối**: với quy trình ngắn (hai, ba bước), các aggregate phản ứng với sự kiện của nhau (choreography) là đủ; với quy trình dài (giữ hàng, thanh toán, đặt vận chuyển, mỗi bước có bù trừ), một **process manager** (saga) giữ trạng thái quy trình rõ ràng dễ theo dõi hơn.
-
-**Hệ quả thực tế:** nhất quán cuối cùng không miễn phí; cái giá là trạng thái trung gian, bù trừ và giám sát. Nó đáng khi lợi ích về tranh chấp và khả năng tách lớn hơn cái giá đó.
-
-## 4. Sử dụng trong thực tế
-
-Mục này thiết kế lại các aggregate của ShopNow, viết khoá phiên bản đúng, phát và xử lý domain event, xử lý thử lại, và kiểm chứng bằng test tranh chấp.
-
-### 4.1 Thiết kế lại: bốn aggregate nhỏ, tham chiếu bằng id
+Nhìn đoạn code đặt hàng rất phổ biến trong các hệ thống Spring Boot ban đầu — vừa gom entity quá lớn theo khoá ngoại DB, vừa sửa nhiều thực thể trong duy nhất một `@Transactional`:
 
 ```java
-@Entity @Table(name = "orders")
+// TRƯỚC KHI THIẾT KẾ LẠI: 1 transaction khoá 4 bảng lớn và kéo theo cả cây Customer
+@Entity
+class Customer {
+    @Id UUID id;
+    @OneToMany(mappedBy = "customer") List<Order> orders; // collection không giới hạn!
+    long loyaltyPoints;                                   // cộng điểm cũng khoá luôn Customer!
+    @Version long version;
+}
+
+@Service
+class CheckoutService {
+    @Transactional
+    public void placeOrder(CheckoutCmd cmd) {
+        Customer customer = customers.findById(cmd.customerId()).orElseThrow();
+        Order order = createOrder(customer, cmd.lines());
+        for (var line : cmd.lines()) {
+            StockItem item = stock.findBySkuForUpdate(line.sku()); // khoá nhiều SKU không theo thứ tự!
+            item.deduct(line.qty());
+        }
+        customer.setLoyaltyPoints(customer.getLoyaltyPoints() + order.points());
+        campaigns.incrementUsage(cmd.campaignId()); // khoá luôn dòng chiến dịch dùng chung!
+        orders.save(order);
+    }
+}
+```
+
+Trong một quý ở **ShopNow**, kiểu thiết kế này kéo theo ba sự cố nghiêm trọng:
+
+- **Aggregate quá lớn gây tranh chấp giả:** `Customer` ôm cả địa chỉ, danh sách đơn hàng, danh sách yêu thích và điểm thưởng. Giờ cao điểm, khách bấm đặt đơn mới đúng lúc job nền đang cộng điểm đơn cũ — cả hai cùng đụng `Customer.version`, một bên văng `OptimisticLockException`, khách nhận lỗi *"Vui lòng thử lại"*.
+- **Deadlock từ transaction quá rộng:** hai đơn hàng cùng mua `(SKU-A, SKU-B)` nhưng theo thứ tự ngược nhau trong giỏ hàng. Transaction 1 khoá `SKU-A` chờ `SKU-B`, transaction 2 khoá `SKU-B` chờ `SKU-A` — PostgreSQL ném `deadlock detected` và huỷ một đơn.
+- **Bất biến bị phá vì sửa song song entity con:** hai nhân viên CSKH mở cùng một đơn; người A đổi số lượng dòng hàng, người B áp mã giảm giá 10%. Cả hai đều lưu thành công mà không xung đột vì thay đổi trên `OrderLine` không làm tăng `@Version` của `Order`, khiến mã giảm giá tính sai trên số lượng cũ.
+
+### 1.2 Bản chất, 4 quy tắc Vaughn Vernon và mô hình tư duy
+
+- **Aggregate** là một cụm entity và value object được coi là **một đơn vị nhất quán tức thì** (*transactional consistency*): mọi bất biến bên trong cụm luôn đúng sau mỗi transaction. Cụm chỉ có duy nhất một **Aggregate Root** làm cửa vào; mọi thay đổi đều đi qua root và cả cụm được nạp/lưu nguyên khối. Đồng thời, aggregate cũng chính là **ranh giới khoá và ranh giới transaction**.
+- **Domain Event** là đối tượng bất biến ghi nhận **điều đã xảy ra trong nghiệp vụ** (đặt tên thì quá khứ: `OrderPlaced`, `StockReserved`, `OrderCancelled`). Nó là sợi dây nối các aggregate lại với nhau **ngoài ranh giới transaction** theo kiểu **nhất quán cuối cùng** (*eventual consistency*).
+
+```text
+ Aggregate Order (Tx 1)               Aggregate StockItem (Tx 2)
+ +---------------------------+        +-------------------------+
+ | [Order] (Root, @Version)  |        | [StockItem: SKU-1] Root |
+ |   +-- OrderLine x N (<=50)|        |   onHand, reserved      |
+ | Invariant: total==sum     |        | Invariant: res<=onHand  |
+ +---------------------------+        +-------------------------+
+              |                                    ^
+              +-- Domain Event: OrderPlaced -------+
+                  (nhất quán cuối cùng sau commit)
+ * Tham chiếu aggregate khác chỉ bằng ID (customerId, sku)
+```
+
+**Bốn quy tắc thiết kế Aggregate** (Vaughn Vernon, *Effective Aggregate Design*):
+
+1. **Bảo vệ bất biến thật (*true invariant*) bên trong ranh giới:** chỉ gom vào cùng một aggregate những dữ liệu bắt buộc phải khớp nhau **ngay lập tức** sau mỗi commit.
+2. **Giữ aggregate nhỏ:** mặc định một aggregate chỉ gồm root và vài value object; chỉ thêm entity con khi có bất biến bắt buộc ràng buộc chúng với root.
+3. **Tham chiếu aggregate khác bằng định danh (ID):** `Order` giữ `CustomerId` và `Sku`, **không** giữ `@ManyToOne Customer` hay `@ManyToOne Product`. Quy tắc này cắt đứt việc nạp dây chuyền và ngăn bạn vô tình sửa aggregate khác trong cùng transaction.
+4. **Dùng nhất quán cuối cùng bên ngoài ranh giới:** khi thay đổi ở aggregate A cần tác động sang aggregate B, phát domain event từ A để B xử lý ở transaction riêng.
+
+**Mô hình tư duy nhanh:** đứng trước bất kỳ luật nghiệp vụ nào, hỏi chuyên gia nghiệp vụ đúng hai câu: *"Luật này đụng tới những dữ liệu nào?"* và *"Nếu hai dữ liệu đó lệch nhau trong vài giây rồi tự khớp lại (hoặc bù trừ nếu lỗi), doanh nghiệp có chấp nhận không?"*. Nếu **không bao giờ chấp nhận** (tổng tiền đơn lệch tổng dòng) → cùng một aggregate. Nếu **chấp nhận được** (điểm thưởng cộng chậm 10 giây, tồn kho xác nhận sau vài trăm mili-giây) → tách aggregate và nối bằng domain event.
+
+## 2. Thiết kế ranh giới Aggregate và chống ghi đồng thời
+
+### 2.1 Từ quy trình 5 bước tới 4 aggregate nhỏ gọn
+
+Áp dụng câu hỏi tư duy ở trên cho luồng đặt hàng của ShopNow:
+
+1. **Liệt kê luật nghiệp vụ:** tổng tiền bằng tổng dòng hàng; tối đa 50 dòng/đơn; không sửa dòng khi đã thanh toán; không bán vượt tồn kho (`reserved <= onHand`); khách đặt đơn thành công được cộng điểm thưởng.
+2. **Xác định dữ liệu & mức chịu đựng trễ:** ba luật đầu chỉ đụng `Order` và `OrderLine`, tuyệt đối không được lệch dù 1 mili-giây → gom chung vào aggregate `Order`. Tồn kho của từng sản phẩm là bất biến riêng theo từng SKU (`StockItem`). Điểm thưởng cộng chậm vài giây hoàn toàn chấp nhận được → tách thành `LoyaltyAccount` riêng khỏi `Customer`.
+3. **Loại bỏ collection không giới hạn:** `Customer` tuyệt đối **không** chứa `List<Order>` (khách mua 3.000 đơn trong 5 năm sẽ làm vỡ RAM/DB mỗi lần tải). Danh sách đơn của khách là một truy vấn đọc (`OrderQueries.ordersOf(customerId, pageable)`), không phải field của aggregate. (Kiểm tra mọi `@OneToMany` trong dự án: `Order.lines` có trần nghiệp vụ 50 dòng thì ổn; `Customer.orders` không có trần thì phải cắt.)
+
+Kết quả sau khi thiết kế lại thành các aggregate nhỏ, chỉ tham chiếu nhau bằng ID và đều có `@Version`:
+
+```java
+@Entity
+@Table(name = "orders")
 public class Order extends AbstractAggregateRoot<Order> {
     @Id private UUID id;
-    @Embedded private CustomerRef customer;                 // chỉ id (và tên hiển thị chụp lại lúc đặt), không @ManyToOne Customer
+    @Embedded private CustomerRef customer; // chỉ ID + snapshot tên, không @ManyToOne
     @Enumerated(EnumType.STRING) private OrderStatus status;
     @OneToMany(mappedBy = "order", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<OrderLine> lines = new ArrayList<>();
-    private long totalAmount;                               // lưu để truy vấn; luôn được tính lại từ dòng
+    private long totalAmount;               // luôn tính lại từ lines; không có setter
     @Version private long version;
-
     protected Order() {}
 }
 
-@Entity @Table(name = "stock_items")
-public class StockItem {                                    // một aggregate cho mỗi SKU
+@Entity
+@Table(name = "stock_items")
+public class StockItem {                    // 1 aggregate cho từng SKU -> không khoá chéo
     @Id private String sku;
     private int onHand;
     private int reserved;
     @Version private long version;
 }
 
-@Entity @Table(name = "loyalty_accounts")
-public class LoyaltyAccount {                               // tách khỏi Customer: cộng điểm không khoá thông tin khách
+@Entity
+@Table(name = "loyalty_accounts")
+public class LoyaltyAccount {               // tách khỏi Customer -> không tranh chấp đặt đơn
     @Id private UUID customerId;
     private long points;
     @Version private long version;
 }
 ```
 
-Ba điểm quyết định:
+### 2.2 Optimistic Locking trên Root và bẫy Hibernate khi chỉ đổi Entity con
 
-- **`CustomerRef` là embeddable chứa id** (và có thể tên chụp lại tại thời điểm đặt): đơn hàng không bao giờ nạp hay khoá `Customer`. Hoá đơn hiển thị tên khách tại lúc đặt, đó cũng là đúng nghiệp vụ.
-- **`StockItem` theo SKU**: giữ hàng cho hai sản phẩm khác nhau không chặn nhau.
-- **`LoyaltyAccount` tách khỏi `Customer`**: cộng điểm sau đơn không tranh chấp với việc khách sửa địa chỉ hay đặt đơn mới.
+Khi aggregate root có `@Version`, mỗi lệnh `UPDATE` của Hibernate tự gắn `WHERE id = ? AND version = ?`. Nếu hai người cùng sửa một đơn, người lưu sau nhận 0 dòng cập nhật và nhận `ObjectOptimisticLockingFailureException`:
 
-Cách kiểm chứng: sau khi thay đổi, tỉ lệ `OptimisticLockException` trên `Customer` (metric theo loại aggregate) giảm từ vài trăm mỗi giờ cao điểm xuống gần 0 (số liệu minh hoạ); deadlock trong log PostgreSQL (`deadlock detected`) biến mất vì không còn transaction khoá nhiều SKU cùng lúc với đơn.
+```flow
+title: Optimistic Locking trên Root chặn ghi đè khi 2 nhân viên sửa cùng đơn
+actors: Nhân viên A, Order #1001 (v7), Nhân viên B, Database
+Nhân viên A -> Order #1001 (v7): tải đơn (v7), đổi số lượng dòng 2
+Nhân viên B -> Order #1001 (v7): tải đơn (v7), áp mã giảm giá 10% | Đọc trên số lượng cũ.
+Nhân viên A -> Database: UPDATE orders SET version=8 ... WHERE id=1001 AND version=7 | Cập nhật cả dòng hàng trong 1 tx.
+Database --> Nhân viên A: 1 row updated (thành công)
+Nhân viên B -> Database: UPDATE orders SET version=8 ... WHERE id=1001 AND version=7
+Database -x Nhân viên B: 0 rows -> OptimisticLockException | Version đã là 8.
+Nhân viên B -> Order #1001 (v7): tải lại v8, tính lại giảm giá trên số lượng mới | Bất biến được giữ trọn.
+```
 
-### 4.2 Tăng phiên bản root khi chỉ đổi entity con
+**Bẫy cực kỳ nguy hiểm trong JPA/Hibernate:** với quan hệ hai chiều chuẩn `@OneToMany(mappedBy = "order")`, bảng `orders` không sở hữu khoá ngoại. Vì vậy, nếu nhân viên A chỉ sửa một cột trên `OrderLine` (entity con) mà **không đổi field nào trên bảng `orders` (root)**, Hibernate sẽ chỉ `UPDATE order_lines` và **KHÔNG tăng `version` của `Order`**. Khoá phiên bản lúc đó hoàn toàn vô tác dụng!
 
-Như mục 3.5, đổi số lượng một `OrderLine` không làm Hibernate tăng `version` của `Order`. Cách thứ nhất: nạp aggregate để sửa với khoá `OPTIMISTIC_FORCE_INCREMENT`:
+Hai cách khắc phục chắc chắn:
+
+1. **Ép tăng version khi nạp aggregate để ghi bằng `LockModeType.OPTIMISTIC_FORCE_INCREMENT`:** Hibernate chắc chắn sinh lệnh tăng `version` của root khi commit kể cả khi chỉ entity con thay đổi.
+2. **Để mọi thao tác trên con đều cập nhật một field trên root** (ví dụ `this.totalAmount = computeTotal()` hoặc `updatedAt`). Tuy nhiên cách 1 an toàn hơn khi không chắc 100% thao tác đều đụng field của root.
 
 ```java
 public interface OrderRepository extends Repository<Order, UUID> {
     @Lock(LockModeType.OPTIMISTIC_FORCE_INCREMENT)
     @EntityGraph(attributePaths = "lines")
     @Query("select o from Order o where o.id = :id")
-    Optional<Order> findForUpdate(UUID id);                 // dùng trong mọi use case sửa đơn
+    Optional<Order> findForUpdate(UUID id); // dùng cho mọi use case sửa đơn
 
     @EntityGraph(attributePaths = "lines")
-    Optional<Order> findById(UUID id);                      // chỉ đọc
+    Optional<Order> findById(UUID id);
 
     Order save(Order order);
 }
 ```
 
-Với khoá này, Hibernate tăng `version` của root khi transaction commit dù root không đổi field nào, nên mọi thay đổi trong cụm đều xung đột đúng với nhau. Cách thứ hai, không cần chế độ khoá: root có field luôn đổi theo thao tác. Ở `Order` của ShopNow, `totalAmount` được tính lại mỗi khi dòng hàng đổi:
+**Xử lý khi gặp `ObjectOptimisticLockingFailureException`:**
+- **Tác nhân là người dùng trên UI:** trả HTTP `409 Conflict` kèm dữ liệu mới để người dùng tự quyết định — không tự retry ngầm vì có thể áp nhầm thao tác lên trạng thái đã đổi.
+- **Tác nhân là hệ thống (event listener, job nền):** retry tự động vài lần với exponential backoff ngẫu nhiên bằng `@Retryable` (Spring Retry). **Chú ý bẫy proxy Spring:** `@Retryable` bắt buộc phải bọc **bên ngoài** `@Transactional` để mỗi lần thử lại mở một transaction mới và nạp lại dữ liệu mới nhất từ DB (nên đặt `@Retryable` ở một bean bao ngoài hoặc kiểm tra rõ `@Order` của advisor):
 
 ```java
-public void changeQuantity(UUID lineId, Quantity quantity) {
-    requireStatus(OrderStatus.PLACED);
-    line(lineId).changeQuantity(quantity);
-    this.totalAmount = computeTotal();                      // root đổi field: Hibernate tăng version
+@Component
+class LoyaltyRetryFacade {
+    private final LoyaltyUpdater updater;
+
+    LoyaltyRetryFacade(LoyaltyUpdater updater) {
+        this.updater = updater;
+    }
+
+    @Retryable(
+        retryFor = ObjectOptimisticLockingFailureException.class,
+        maxAttempts = 4,
+        backoff = @Backoff(delay = 50, multiplier = 2, random = true))
+    public void addPointsWithRetry(UUID customerId, long points, UUID sourceOrderId) {
+        updater.addPoints(customerId, points, sourceOrderId); // method này gắn @Transactional
+    }
 }
 ```
 
-Cách thứ hai chỉ đúng khi **mọi** thao tác trên con đều đổi một field của root; khi không chắc, dùng cách thứ nhất. Cách kiểm chứng: test tranh chấp ở mục 4.7 với hai thao tác chỉ đổi dòng hàng.
+### 2.3 Kiểm chứng bất biến đồng thời bằng Testcontainers và `CyclicBarrier`
 
-### 4.3 Phát domain event từ aggregate
+Đừng đoán xem `@Version` đã hoạt động trên entity con chưa — hãy viết test tranh chấp thật trên PostgreSQL bằng Testcontainers để bắn hai thread chạm vào cùng một đơn tại đúng một thời điểm:
 
-`Order` thu thập sự kiện trong method nghiệp vụ; Spring Data phát khi `save()`:
+```java
+@Test
+void concurrentLineEditsOnSameOrderMustConflict() throws Exception {
+    UUID orderId = givenPlacedOrderWithTwoLines();
+    CyclicBarrier barrier = new CyclicBarrier(2);
+    Callable<Boolean> editLine1 = () -> { barrier.await(); return tryChangeQty(orderId, 0, 3); };
+    Callable<Boolean> editLine2 = () -> { barrier.await(); return tryChangeQty(orderId, 1, 5); };
+
+    try (ExecutorService pool = Executors.newFixedThreadPool(2)) {
+        List<Future<Boolean>> results = pool.invokeAll(List.of(editLine1, editLine2));
+        long succeeded = results.stream().filter(this::uncheckedGet).count();
+        assertThat(succeeded).isEqualTo(1); // bắt buộc đúng 1 thread thắng, 1 thread dính optimistic lock
+    }
+}
+```
+
+Nếu bài test này trả về `succeeded == 2`, chắc chắn `version` của `Order` chưa được tăng khi chỉ sửa `OrderLine` (xem lại `OPTIMISTIC_FORCE_INCREMENT`).
+
+## 3. Domain Event, nhất quán cuối cùng và bù trừ giữa nhiều Aggregate
+
+### 3.1 Phát Domain Event từ Aggregate và phân biệt với Integration Event
+
+Quy tắc **"một transaction chỉ sửa một aggregate"** giúp giữ khoá hẹp, tránh deadlock, giảm thời gian giữ DB connection và giữ đường tách microservice sau này. Khi một nghiệp vụ cần chạm sang aggregate thứ hai, aggregate đầu tiên đăng ký **Domain Event** trong method hành vi của nó, rồi `AbstractAggregateRoot` của Spring Data sẽ tự phát sự kiện qua `ApplicationEventPublisher` đúng lúc gọi `repository.save(order)`:
 
 ```java
 public static Order place(CustomerRef customer, List<NewLine> newLines, Clock clock) {
-    if (newLines.isEmpty()) throw new EmptyOrderException();
+    if (newLines.isEmpty()) {
+        throw new EmptyOrderException();
+    }
     Order order = new Order(UUID.randomUUID(), customer, OrderStatus.PENDING_STOCK);
     newLines.forEach(order::addLineInternal);
     order.totalAmount = order.computeTotal();
-    order.registerEvent(new OrderPlaced(order.id, customer.id(), order.lineSnapshots(), order.totalAmount, clock.instant()));
+    order.registerEvent(new OrderPlaced(
+        order.id, customer.id(), order.lineSnapshots(), order.totalAmount, clock.instant()));
     return order;
 }
 
@@ -295,50 +235,73 @@ public void confirmStock() {
 }
 
 public void cancel(CancellationReason reason) {
-    if (status == OrderStatus.SHIPPED || status == OrderStatus.CANCELLED) throw new IllegalOrderStateException(id, status, "cancel");
+    if (status == OrderStatus.SHIPPED || status == OrderStatus.CANCELLED) {
+        throw new IllegalOrderStateException(id, status, "cancel");
+    }
     status = OrderStatus.CANCELLED;
     registerEvent(new OrderCancelled(id, reason, lineSnapshots()));
 }
 ```
 
 ```java
-public record OrderPlaced(UUID orderId, UUID customerId, List<LineSnapshot> lines, long total, Instant at) {}
+public record OrderPlaced(
+    UUID orderId, UUID customerId, List<LineSnapshot> lines, long total, Instant at) {}
+
 public record LineSnapshot(String sku, int quantity) {}
 ```
 
-Application service chỉ lưu; sự kiện tự đi theo:
+**Phân biệt Domain Event và Integration Event:**
+- **Domain Event** là sự việc **nội bộ trong một Bounded Context** (như `OrderPlaced` nối `Order` với `StockItem` hoặc `LoyaltyAccount` trong cùng hệ thống), mang ngôn ngữ chi tiết của domain đó và có thể đổi nhanh theo nhu cầu nội bộ.
+- **Integration Event** là **hợp đồng công khai** bắn ra ngoài ranh giới context/service (thường qua Kafka/RabbitMQ từ Transactional Outbox), có schema ổn định, đánh phiên bản (`OrderPlacedV2`) và chỉ chứa các trường cần thiết cho bên ngoài để tránh làm lộ mô hình nội bộ.
 
-```java
-@Transactional
-public UUID place(PlaceOrderCommand command) {
-    Order order = Order.place(command.customer(), command.lines(), clock);
-    orders.save(order);                                     // Spring Data phát OrderPlaced trong transaction này
-    return order.id();
-}
+### 3.2 Nối nhiều Aggregate kèm trạng thái trung gian và hành động bù trừ
+
+Khi tách giữ tồn kho ra khỏi transaction tạo đơn, đơn hàng có trạng thái trung gian thật là `PENDING_STOCK`. Nếu bước giữ hàng thất bại (hết hàng), hệ thống **không thể rollback** transaction 1 đã commit — mà phải thực hiện **hành động bù trừ (compensation)** mang nghĩa nghiệp vụ (chuyển đơn sang `CANCELLED` với lý do `OUT_OF_STOCK`):
+
+```flow
+title: Nối Order và StockItem qua Domain Event kèm bù trừ khi hết hàng
+actors: Order (Tx 1), Outbox / Registry, StockItem (Tx 2), Order Handler (Tx 3)
+Order (Tx 1) -> Outbox / Registry: commit đơn PENDING_STOCK + ghi OrderPlaced | Transaction 1 chỉ khoá đúng 1 đơn hàng.
+Outbox / Registry -> StockItem (Tx 2): giao OrderPlaced (giữ 2x SKU-1, 1x SKU-2) | Transaction 2 chạy sau commit.
+StockItem (Tx 2) -> StockItem (Tx 2): khoá SKU theo thứ tự chữ cái; SKU-2 còn 0 | Bảo vệ reserved <= onHand, tránh deadlock.
+StockItem (Tx 2) -> Outbox / Registry: phát StockReservationFailed(orderId, SKU-2) | Không giữ nửa vời.
+Outbox / Registry -> Order Handler (Tx 3): giao StockReservationFailed
+Order Handler (Tx 3) -> Order (Tx 1): cancel(OUT_OF_STOCK) -> phát OrderCancelled | Bù trừ nghiệp vụ, thông báo khách.
+note: Trường hợp thành công: phát StockReserved -> Order chuyển sang CONFIRMED sau vài trăm ms
 ```
 
-Điểm quyết định: `LineSnapshot` là bản chụp giá trị (SKU, số lượng), không phải entity `OrderLine`; listener không bao giờ chạm vào persistence context của transaction đã đóng. Khi sự kiện phải sang module có database riêng hoặc service khác, listener trong cùng ứng dụng ghi sự kiện vào **outbox** trong cùng transaction (hoặc dùng event publication registry của Spring Modulith, xem [Modular monolith](modular-monolith-spring-modulith)).
-
-### 4.4 Xử lý sự kiện ở aggregate khác: giữ hàng và bù trừ
-
-Listener giữ hàng chạy sau commit, trong transaction riêng, và idempotent theo đơn:
+Cài đặt listener giữ hàng thể hiện rõ ba kỷ luật thực chiến: (1) chạy sau commit trong transaction riêng, (2) **idempotent** theo `orderId`, và (3) **sắp xếp danh sách SKU tăng dần trước khi `SELECT ... FOR UPDATE`** để triệt tiêu deadlock khi hai đơn cùng chứa nhiều SKU trùng nhau:
 
 ```java
 @Component
 class ReserveStockOnOrderPlaced {
-    private final StockItemRepository stock; private final ReservationLog log;
+    private final StockItemRepository stock;
+    private final ReservationLog log;
     private final ApplicationEventPublisher events;
+
+    ReserveStockOnOrderPlaced(StockItemRepository stock, ReservationLog log,
+                              ApplicationEventPublisher events) {
+        this.stock = stock;
+        this.log = log;
+        this.events = events;
+    }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void on(OrderPlaced event) {
-        if (log.alreadyHandled(event.orderId())) return;                    // idempotent
-        List<String> skus = event.lines().stream().map(LineSnapshot::sku).sorted().toList();   // thứ tự cố định: tránh deadlock
-        Map<String, StockItem> items = stock.findAllForUpdateBySkuIn(skus);
-        Optional<String> missing = event.lines().stream()
-            .filter(l -> !items.get(l.sku()).canReserve(l.quantity())).map(LineSnapshot::sku).findFirst();
-        if (missing.isPresent()) {
-            events.publishEvent(new StockReservationFailed(event.orderId(), missing.get()));
+        if (log.alreadyHandled(event.orderId())) {
+            return; // chặn trừ tồn kho 2 lần khi sự kiện được phát lại
+        }
+        List<String> sortedSkus = event.lines().stream()
+            .map(LineSnapshot::sku).sorted().toList(); // thứ tự cố định -> chặn deadlock
+        Map<String, StockItem> items = stock.findAllForUpdateBySkuIn(sortedSkus);
+
+        Optional<String> outOfStock = event.lines().stream()
+            .filter(l -> !items.get(l.sku()).canReserve(l.quantity()))
+            .map(LineSnapshot::sku).findFirst();
+
+        if (outOfStock.isPresent()) {
+            events.publishEvent(new StockReservationFailed(event.orderId(), outOfStock.get()));
         } else {
             event.lines().forEach(l -> items.get(l.sku()).reserve(l.quantity(), event.orderId()));
             events.publishEvent(new StockReserved(event.orderId()));
@@ -348,75 +311,25 @@ class ReserveStockOnOrderPlaced {
 }
 ```
 
-Hai điểm quyết định:
+Hai lưu ý thiết kế rất đáng chú ý từ đoạn code trên:
+- **Ngoại lệ có chủ đích cho "1 tx = 1 aggregate":** giữ tồn kho cho tất cả SKU của cùng một đơn trong 1 transaction là đánh đổi có cân nhắc (vì nghiệp vụ không muốn giữ nửa đơn), và rủi ro deadlock đã được chặn bằng cách khoá theo thứ tự SKU cố định. Với các trường hợp sống còn không được mất sự kiện khi server crash sau commit, bắt buộc dùng **Transactional Outbox** hoặc **Spring Modulith Event Publication Registry** (xem [Modular monolith](modular-monolith-spring-modulith)) thay cho in-memory event thuần, cộng thêm job đối soát quét các đơn bị kẹt `PENDING_STOCK` quá 2 phút.
+- **Saga — Choreography hay Orchestration (Process Manager)?** Khi luồng chỉ có 2–3 bước đơn giản (đặt đơn → giữ hàng → xác nhận/huỷ), để các aggregate phản ứng trực tiếp với event của nhau (**Choreography**) rất gọn. Nhưng khi quy trình phình lên 4–6 bước phức tạp kèm nhiều nhánh bù trừ (giữ hàng → khoá voucher → thu tiền thẻ → đặt đơn vận chuyển → lỗi ở bước 4 phải hoàn tiền + mở voucher + nhả hàng), hãy dùng một **Orchestrator / Process Manager** tập trung lưu trạng thái quy trình để dễ theo dõi và gỡ lỗi.
 
-- **Giữ hàng cho mọi SKU của một đơn trong một transaction** là ngoại lệ có chủ đích của quy tắc "một transaction một aggregate": nghiệp vụ không muốn giữ được một nửa đơn. Để giảm deadlock, khoá các `StockItem` theo **thứ tự SKU cố định**.
-- **Kết quả là sự kiện**, không phải lời gọi vào `Order`: phía đơn hàng phản ứng với `StockReserved` (xác nhận) hoặc `StockReservationFailed` (huỷ với lý do hết hàng), mỗi phản ứng trong transaction riêng của `Order`.
+### 3.3 Màn hình cần dữ liệu của nhiều Aggregate: Read Model
 
-`@TransactionalEventListener` mặc định không chạy nếu không có transaction đang mở khi sự kiện được phát; trong luồng này sự kiện luôn được phát trong transaction của `save()`, nên điều kiện thoả. Sự kiện trong bộ nhớ vẫn có thể mất nếu ứng dụng tắt ngay sau commit; vì vậy ShopNow dùng registry của Spring Modulith cho các listener quan trọng, cộng một job đối soát tìm đơn `PENDING_STOCK` quá 2 phút để phát lại.
+Quy tắc "nạp cả aggregate" **chỉ áp dụng cho đường ghi**. Trang quản trị chi tiết đơn hàng hiển thị đồng thời thông tin đơn, hạng khách hàng, trạng thái kho và điểm thưởng — nếu nạp cả 4 aggregate rồi ghép trong Java sẽ cực chậm và dễ sinh N+1. Thay vào đó:
 
-### 4.5 Thử lại khi xung đột phiên bản
-
-Xung đột phiên bản là bình thường dưới tải; cách xử lý tuỳ người gây ra thao tác:
-
-- **Người dùng trên giao diện** (nhân viên sửa đơn): trả 409 kèm phiên bản mới, giao diện tải lại và cho người dùng quyết định; không tự thử lại, vì người dùng có thể không muốn áp thay đổi của mình lên dữ liệu mới.
-- **Hệ thống** (listener, job): thử lại tự động vài lần với độ trễ ngẫu nhiên, vì thao tác có thể áp lại an toàn.
-
-```java
-@Retryable(retryFor = ObjectOptimisticLockingFailureException.class, maxAttempts = 4,
-           backoff = @Backoff(delay = 50, multiplier = 2, random = true))
-@Transactional
-public void addLoyaltyPoints(UUID customerId, long points, UUID sourceOrderId) {
-    LoyaltyAccount account = accounts.findById(customerId).orElseThrow();
-    account.add(points, sourceOrderId);                     // idempotent theo sourceOrderId
-}
-```
-
-`@Retryable` (thư viện Spring Retry, cần `@EnableRetry`) phải bọc **ngoài** `@Transactional` để mỗi lần thử là một transaction mới với dữ liệu mới; đặt hai annotation trên cùng method chỉ đúng khi proxy retry nằm ngoài proxy transaction, nên cách rõ ràng hơn là để retry ở một bean gọi vào method có `@Transactional`.
-
-### 4.6 Collection không giới hạn: đừng để aggregate phình
-
-`Customer` cũ có `List<Order> orders`. Một khách mua 3.000 đơn trong 5 năm làm mỗi thao tác trên khách nạp 3.000 đơn (hoặc nổ lazy loading). Quy tắc: aggregate không chứa collection **không giới hạn**. Thay vào đó:
-
-1. Đơn tham chiếu khách bằng id (mục 4.1); "các đơn của khách" là một **truy vấn** (`OrderQueries.ordersOf(customerId, page)`), không phải field.
-2. Nếu có bất biến cần số lượng (khách chỉ được có tối đa 5 đơn đang chờ thanh toán), giữ một **bộ đếm** trong aggregate phù hợp và cập nhật qua sự kiện, hoặc kiểm tra bằng truy vấn trong use case và chấp nhận vượt tạm thời nếu nghiệp vụ cho phép.
-
-Cách kiểm chứng: liệt kê mọi `@OneToMany` trong các aggregate và hỏi "số phần tử có giới hạn nghiệp vụ không?"; `Order.lines` có giới hạn 50, `Customer.orders` thì không.
-
-### 4.7 Test tranh chấp
-
-Bất biến dưới đồng thời phải được test bằng đồng thời thật, với database thật (Testcontainers):
-
-```java
-@Test
-void concurrentLineChangesOnSameOrderConflict() throws Exception {
-    UUID orderId = givenPlacedOrderWithTwoLines();
-    CyclicBarrier barrier = new CyclicBarrier(2);
-    Callable<Boolean> changeLine1 = () -> { barrier.await(); return tryChange(orderId, 0, 3); };
-    Callable<Boolean> changeLine2 = () -> { barrier.await(); return tryChange(orderId, 1, 5); };
-
-    List<Future<Boolean>> results = Executors.newFixedThreadPool(2).invokeAll(List.of(changeLine1, changeLine2));
-
-    long succeeded = results.stream().filter(f -> uncheckedGet(f)).count();
-    assertThat(succeeded).isEqualTo(1);                     // thao tác thứ hai phải xung đột
-}
-```
-
-`tryChange` mở transaction, nạp đơn bằng `findForUpdate`, đổi số lượng một dòng, commit, và trả `false` nếu gặp `ObjectOptimisticLockingFailureException`. Nếu test này cho ra 2 thành công, version của root không được tăng khi chỉ đổi dòng hàng (mục 4.2), và bất biến cấp aggregate không được bảo vệ. Chạy test vài chục lần trong CI (`@RepeatedTest`) để giảm khả năng hai luồng không thật sự chạy chồng nhau.
-
-### 4.8 Màn hình cần dữ liệu của nhiều aggregate: read model
-
-Trang "chi tiết đơn hàng" cho nhân viên hiển thị đơn, tên và hạng khách, trạng thái giữ hàng của từng dòng, điểm thưởng dự kiến. Nạp bốn aggregate rồi ghép trong code là lãng phí và dễ sinh N+1; nạp chúng để **sửa** thì càng sai. Quy tắc "nạp cả aggregate" chỉ áp dụng cho đường **ghi**.
-
-Hai cách cho đường đọc:
-
-1. **Truy vấn trực tiếp** bằng projection, join các bảng cần thiết trong một câu SQL, trả về một `record` phục vụ đúng màn hình đó. Đây là cách đơn giản nhất khi các aggregate cùng một database (cùng module, hoặc module trong cùng monolith mà đội chấp nhận đọc chéo bằng view chỉ đọc).
-2. **Read model dựng từ sự kiện**: một bảng `order_admin_view` được cập nhật bởi listener của `OrderPlaced`, `StockReserved`, `OrderCancelled`, `LoyaltyPointsAdded`. Mỗi listener cập nhật đúng phần của nó. Cách này dùng khi dữ liệu nằm ở nhiều module có schema riêng, hoặc khi truy vấn join quá đắt.
+- Nếu cùng database/module, dùng một truy vấn projection trực tiếp trả về `record` đọc.
+- Nếu đã tách module/schema riêng, dựng **read model** (`order_admin_view`) cập nhật bằng event listener dùng `upsert` theo `orderId` để vừa idempotent vừa chịu được sự kiện đến sai thứ tự:
 
 ```java
 @Component
 class OrderAdminViewProjector {
     private final OrderAdminViewRepository views;
+
+    OrderAdminViewProjector(OrderAdminViewRepository views) {
+        this.views = views;
+    }
 
     @ApplicationModuleListener
     void on(OrderPlaced e) {
@@ -430,108 +343,133 @@ class OrderAdminViewProjector {
 }
 ```
 
-Hai điểm quyết định: **`upsert` theo id đơn** làm projector idempotent và chịu được sự kiện đến không theo thứ tự (một dòng của view được tạo ra dù `StockReserved` đến trước `OrderPlaced`); và read model **có thể trễ** vài trăm mili-giây so với aggregate, nên màn hình hiển thị thời điểm cập nhật cuối, và mọi thao tác **sửa** từ màn hình đó vẫn đi qua aggregate với kiểm tra phiên bản.
+## 4. Vận hành production và Case Study điểm nóng Flash Sale
 
-Cách kiểm chứng: test tích hợp phát các sự kiện theo thứ tự đảo ngược và lặp lại, khẳng định bảng view cuối cùng đúng; trên production, đo độ trễ giữa thời điểm sự kiện và thời điểm view được cập nhật.
+### 4.1 Năm metric sống còn của kiến trúc Aggregate & Event
 
-## 5. Bẫy thường gặp và sự cố
+- **Tỉ lệ `OptimisticLockException` theo từng loại Aggregate:** đột biến trên một aggregate là tín hiệu rõ nhất cho thấy ranh giới đang quá rộng hoặc đã xuất hiện điểm nóng ghi đồng thời.
+- **Số lần retry và tỉ lệ cạn lượt retry:** retry tự động có thể che giấu tranh chấp cho tới khi bùng phát thành bão tải.
+- **Độ trễ nhất quán cuối cùng (p50/p95/p99):** đo thời gian từ lúc `OrderPlaced` tới lúc `StockReserved` và đếm số đơn kẹt ở trạng thái trung gian (`PENDING_STOCK` > 2 phút).
+- **Backlog của Outbox / Event Registry:** tổng bản ghi chưa hoàn tất và tuổi của bản ghi cũ nhất.
+- **Log `deadlock detected` của PostgreSQL:** đếm theo thời gian kèm câu SQL gây khoá chéo.
 
-### 5.1 Aggregate theo quan hệ trong database
+### 4.2 Case study: điểm nóng tồn kho Flash Sale trên một Aggregate
 
-- **Triệu chứng:** aggregate `Customer` có mọi thứ có khoá ngoại tới bảng `customers`; nạp chậm, tranh chấp cao.
-- **Nguyên nhân:** vẽ aggregate theo sơ đồ quan hệ thay vì theo bất biến.
-- **Cách sửa:** chọn ranh giới theo luật phải đúng ngay lập tức (mục 3.3); quan hệ khác thành tham chiếu bằng id.
+Đây là tình huống minh hoạ tổng hợp lỗi kinh điển trên production khi một aggregate đúng về bất biến nhưng không chịu nổi mẫu truy cập cực đoan (số liệu minh hoạ).
 
-### 5.2 Khoá phiên bản không bảo vệ entity con
+**Bối cảnh:** Đợt flash sale lúc 12:00 mở bán 5.000 tai nghe giá 99.000đ. `StockItem` là một aggregate cho từng SKU có `@Version`. Toàn bộ traffic 3.000 đơn/giây đều dồn vào **cùng một dòng** `StockItem(sku = 'SKU-TAI-NGHE')`:
 
-- **Triệu chứng:** hai thay đổi đồng thời trên dòng hàng cùng thành công, bất biến cấp đơn bị phá.
-- **Nguyên nhân:** Hibernate không tăng version của root khi chỉ entity con (phía `mappedBy`) thay đổi.
-- **Cách sửa:** `OPTIMISTIC_FORCE_INCREMENT` khi nạp để sửa, hoặc root luôn đổi một field; xác nhận bằng test tranh chấp.
+```text
+12:00:00  Mở bán: ~3.000 đơn/giây giữ hàng trên 1 dòng StockItem
+12:00:01  Vài chục tx/giây commit; phần lớn dính OptimisticLock
+12:00:02  @Retryable thử lại 4 lần -> khuếch đại tải ghi gấp 4-5 lần!
+12:00:05  HikariCP pool cạn -> các API sản phẩm thường cũng sập theo
+12:00:30  Hàng nghìn đơn kẹt PENDING_STOCK, nhiều đơn bị huỷ oan
+12:02:00  Tắt auto-retry cho SKU flash sale -> hệ thống ổn định dần
+```
 
-### 5.3 Listener sự kiện không idempotent
+**Root cause:** Ranh giới bất biến (`reserved <= onHand`) hoàn toàn đúng, nhưng **cơ chế optimistic locking + retry** không hợp với mẫu truy cập hàng nghìn concurrent writes lên 1 dòng — mỗi lần fail lại đẻ thêm một lần thử, cộng hưởng với việc dùng chung connection pool đã hạ gục toàn bộ hệ thống.
 
-- **Triệu chứng:** tồn kho bị giữ hai lần cho một đơn sau khi sự kiện được phát lại.
-- **Nguyên nhân:** giả định sự kiện được giao đúng một lần.
-- **Cách sửa:** ghi nhận đã xử lý theo id đơn (hoặc id sự kiện) trong cùng transaction với thay đổi.
+**Khắc phục triệt để mà không đánh mất bất biến:**
 
-:::pitfall Sự kiện chứa entity
-Đưa nguyên `Order` (entity JPA) vào sự kiện làm listener chạy sau commit chạm quan hệ lazy của một persistence context đã đóng, hoặc đọc dữ liệu đã bị transaction khác thay đổi. Sự kiện chỉ chứa id và bản chụp giá trị.
+1. **Chuyển sang câu lệnh `UPDATE` có điều kiện nguyên tử cho SKU nóng:** thay vì đọc entity vào RAM rồi check `@Version`, đẩy kiểm tra bất biến thẳng xuống một lệnh SQL duy nhất:
+   `UPDATE stock_items SET reserved = reserved + :qty WHERE sku = :sku AND on_hand - reserved >= :qty`.
+   Nếu số dòng bị ảnh hưởng là 0 nghĩa là hết hàng — không cần đọc trước, không cần retry, bất biến vẫn nguyên vẹn 100%.
+2. **Chia nhỏ tồn kho thành nhiều ngăn (`stock_bucket`):** với SKU cực nóng, tách 5.000 chiếc thành 20 dòng bucket (mỗi bucket 250 chiếc) và chọn ngẫu nhiên bucket khi giữ hàng để chia độ tranh chấp đi 20 lần.
+3. **Ngân sách retry và tách bulkhead:** đặt circuit breaker cho tổng lượt retry mỗi giây và tách riêng connection pool/thread pool cho luồng flash sale để không kéo sập sản phẩm thường.
+4. **Hàng đợi đầu vào (waiting room / Kafka queue):** nhận đơn vào hàng đợi rồi xử lý đúng tốc độ DB chịu tải được, kết hợp test tải một SKU nóng trước ngày mở bán.
+
+Bài học lớn: thiết kế aggregate phải cân đối cả **bất biến nghiệp vụ** lẫn **mẫu truy cập (access pattern)**. Khi xuất hiện điểm nóng, không bỏ bất biến — hãy đổi *cơ chế kỹ thuật* để thực thi bất biến đó.
+
+## 5. Bẫy thường gặp và over-engineering
+
+### 5.1 Vẽ Aggregate theo sơ đồ khoá ngoại trong Database
+
+- **Triệu chứng:** `Customer` chứa `@OneToMany orders`, `@OneToMany addresses`, `@OneToMany wishlists`; mỗi thao tác nhỏ tải cả nghìn dòng và thường xuyên đụng `OptimisticLockException`.
+- **Nguyên nhân:** Sao chép 1–1 sơ đồ ERD (quan hệ cha-con trong DB) thành quan hệ object trong aggregate thay vì phân tích bất biến thật.
+- **Cách phát hiện:** Rà mọi `@OneToMany` và `@ManyToOne` giữa các bảng nghiệp vụ lớn; kiểm tra metric xung đột `@Version` cao bất thường.
+- **Cách sửa:** Chỉ giữ entity con bên trong aggregate khi tồn tại true invariant bắt buộc; mọi quan hệ còn lại đổi sang giữ ID kiểu mạnh (`CustomerId`, `Sku`).
+
+### 5.2 Đặt `@Version` trên Root nhưng quên Entity con
+
+- **Triệu chứng:** Hai nhân viên chỉnh sửa song song các dòng hàng của cùng một đơn đều báo thành công, làm lệch giảm giá hoặc tổng tiền.
+- **Nguyên nhân:** Với `@OneToMany(mappedBy = ...)`, Hibernate không tăng `version` của root khi chỉ bảng con thay đổi.
+- **Cách phát hiện:** Chạy test tranh chấp đa luồng bằng `CyclicBarrier` sửa hai dòng hàng khác nhau trên cùng một đơn.
+- **Cách sửa:** Dùng `@Lock(LockModeType.OPTIMISTIC_FORCE_INCREMENT)` trên method nạp để ghi (`findForUpdate`), hoặc bảo đảm mọi thao tác đều thay đổi một cột trên root.
+
+### 5.3 Phát Event trước commit hoặc viết Listener không Idempotent
+
+- **Triệu chứng:** Listener chạy trên thread khác báo `OrderNotFoundException` vì đọc DB trước khi transaction phát kịp commit; hoặc tồn kho bị trừ hai lần sau một lần retry/restart.
+- **Nguyên nhân:** Dùng `@Async @EventListener` thường (chạy ngay trước khi commit) thay vì `@TransactionalEventListener(AFTER_COMMIT)`, và giả định event chỉ giao đúng một lần.
+- **Cách phát hiện:** Kiểm tra annotation listener và chạy unit/integration test bắn cùng một sự kiện 2 lần liên tiếp.
+- **Cách sửa:** Luôn xử lý sau commit (tốt nhất qua Outbox hoặc Spring Modulith Registry) và lưu khoá chống trùng (`orderId` / `eventId`) trong cùng transaction với tác vụ nghiệp vụ của listener.
+
+:::pitfall Nhét cả JPA Entity vào payload của Domain Event
+Nếu bạn truyền thẳng `Order` entity vào `new OrderPlaced(order)`, listener chạy sau commit sẽ vấp ngay `LazyInitializationException` khi chạm vào `order.getLines()` vì Persistence Context đã đóng — hoặc tệ hơn, đọc phải trạng thái đã bị transaction khác sửa đổi. Payload sự kiện bắt buộc phải là **ID và các bản chụp giá trị bất biến** (`record` như `LineSnapshot`).
 :::
 
-## 6. Trade-off, so sánh và khi nào không dùng
+## 6. Trade-off và khi nào không dùng
 
-| | Một aggregate lớn | Nhiều aggregate nhỏ + sự kiện |
-|---|---|---|
-| Nhất quán | Tức thì trong cả cụm | Tức thì trong từng aggregate, cuối cùng giữa chúng |
-| Tranh chấp dưới tải | Cao | Thấp |
-| Độ phức tạp | Thấp ở code, cao ở vận hành khi tải lớn | Trạng thái trung gian, bù trừ, idempotency |
-| Tách module hay service | Khó | Dễ |
+| Khía cạnh | Một Aggregate lớn / 1 Tx sửa hết | **Aggregate nhỏ + Domain Event (Mục tiêu)** | Tách quá vụn (Over-engineering) |
+|---|---|---|---|
+| **Nhất quán** | Tức thì ở mọi nơi | Tức thì trong aggregate, cuối cùng giữa các aggregate | Đẩy cả bất biến thật sang eventual consistency -> sinh bug |
+| **Tranh chấp & Lock** | Cao, dễ deadlock dưới tải | Thấp, transaction ngắn, khoá hẹp | Thấp nhưng tràn ngập trạng thái trung gian & logic bù trừ |
+| **Khả năng tách service** | Rất khó vì khoá chung DB | Dễ tách thành module/microservice | Khó hiểu luồng vì quá nhiều event nhỏ lẻ |
 
-| Cách nối aggregate | Hợp khi |
-|---|---|
-| Sự kiện trong process sau commit | Phản ứng chấp nhận mất khi tắt máy đột ngột (email) |
-| Sự kiện có registry hoặc outbox | Phản ứng phải xảy ra (giữ hàng, cộng điểm) |
-| Process manager / saga | Quy trình nhiều bước, nhiều bù trừ, cần theo dõi trạng thái |
-| Cùng transaction (ngoại lệ) | Thao tác hiếm, tải thấp, nghiệp vụ không chấp nhận trạng thái trung gian |
+Chọn đúng cơ chế nối giữa các aggregate theo nhu cầu thực tế:
 
 ```text
-Luật phải đúng ngay lập tức?                       -> dữ liệu của nó cùng một aggregate
-Vi phạm vài giây chấp nhận được, có bù trừ?          -> aggregate riêng, nối bằng domain event
-Collection không giới hạn trong aggregate?          -> thay bằng truy vấn và tham chiếu bằng id
-Quy trình nhiều bước có bù trừ?                     -> process manager / saga
+Luật phải đúng ngay (lệch 1ms là sai)? -> Chung 1 aggregate
+Lệch vài giây chấp nhận, có bù trừ?    -> Tách aggregate + event
+Phản ứng mất cũng được (log/gợi ý)?    -> @TransactionalEventListener
+Phản ứng không được mất (kho, điểm)?   -> Outbox / Registry
+Quy trình dài >= 4 bước kèm bù trừ?    -> Saga Orchestrator
+1 SKU / 1 tài khoản là điểm nóng?      -> Atomic SQL UPDATE / bucket
 ```
 
-## 7. Vận hành production
+## 7. Checklist khi Review PR
 
-### 7.1 Tín hiệu cần theo dõi
+Trước khi approve PR thêm hoặc sửa Aggregate / Domain Event, kiểm tra nhanh 6 điểm sau:
 
-- **Xung đột phiên bản theo loại aggregate**: metric đếm `OptimisticLockException` theo aggregate và use case. Tăng đột biến trên một loại aggregate là dấu hiệu ranh giới quá rộng hoặc có điểm nóng.
-- **Số lần thử lại và tỉ lệ thất bại sau khi hết lượt thử**: thử lại che giấu tranh chấp cho tới khi không che nổi.
-- **Độ trễ nhất quán cuối cùng**: thời gian từ `OrderPlaced` tới `StockReserved` (phân vị 50, 95, 99); số đơn ở trạng thái trung gian quá ngưỡng (`PENDING_STOCK` quá 2 phút).
-- **Sự kiện chưa xử lý**: bảng outbox hoặc registry: số bản ghi chưa xử lý, tuổi bản ghi cũ nhất.
-- **Deadlock**: PostgreSQL ghi `deadlock detected` vào log; đếm theo thời gian, kèm câu lệnh liên quan.
-
-### 7.2 Case study: tồn kho flash sale và điểm nóng trên một aggregate
-
-Đây là một tình huống minh hoạ, gộp các lỗi điển hình khi aggregate trở thành điểm nóng; số liệu là số minh hoạ.
-
-**Bối cảnh.** Sau khi thiết kế lại (mục 4.1), `StockItem` là một aggregate cho mỗi SKU với `@Version`. Đợt flash sale bán 5.000 chiếc tai nghe giá 99.000 đồng lúc 12:00. Mọi đơn của đợt sale đều giữ hàng trên **cùng một** dòng `StockItem`.
-
-```text
- 12:00:00  Mở bán; khoảng 3.000 đơn mỗi giây cùng giữ hàng SKU-TAI-NGHE
- 12:00:01  Mỗi giây chỉ vài chục transaction thành công; còn lại OptimisticLockException
- 12:00:02  Listener tự thử lại 4 lần với backoff: lượng ghi lên dòng đó tăng gấp nhiều lần
- 12:00:05  Connection pool cạn: luồng đặt hàng các sản phẩm khác cũng chờ connection
- 12:00:30  Hàng nghìn đơn ở PENDING_STOCK; một phần bị huỷ sau khi hết lượt thử dù vẫn còn hàng
- 12:02:00  Đội trực tắt thử lại tự động cho SKU flash sale; hệ thống ổn định dần
-```
-
-**Nguyên nhân gốc.** Thiết kế aggregate đúng về bất biến (`reserved <= onHand` cho một SKU) nhưng không phù hợp với **mẫu truy cập**: hàng nghìn người cùng ghi một aggregate trong một giây. Optimistic locking với thử lại biến tranh chấp thành **khuếch đại tải**: mỗi lần thất bại tạo thêm lần ghi. Ba yếu tố cộng hưởng: (1) không phân biệt SKU thường với SKU flash sale; (2) thử lại tự động không giới hạn tổng lượng; (3) giữ hàng dùng chung connection pool với luồng đặt hàng chính.
-
-**Khắc phục.**
-
-1. **Trừ tồn kho bằng câu lệnh có điều kiện** cho SKU nóng, thay vì nạp aggregate rồi lưu với version: `UPDATE stock_items SET reserved = reserved + :q WHERE sku = :sku AND on_hand - reserved >= :q`. Database thực hiện kiểm tra và cập nhật trong một bước nguyên tử trên dòng; không cần thử lại, kết quả "0 dòng" nghĩa là hết hàng. Bất biến vẫn được bảo vệ, chỉ là bởi database thay vì bởi object trong bộ nhớ.
-2. **Chia tồn kho thành nhiều "ngăn"** (ví dụ 20 dòng `stock_bucket` mỗi dòng 250 chiếc) cho SKU dự kiến cực nóng, giữ hàng ở ngăn chọn ngẫu nhiên: tranh chấp chia cho 20.
-3. **Giới hạn thử lại** bằng tổng ngân sách (circuit breaker trên số lần thử lại mỗi giây), và tách connection pool cho luồng giữ hàng.
-4. **Hàng đợi vào cửa** cho đợt sale: nhận yêu cầu vào hàng đợi, xử lý theo tốc độ database chịu được, trả kết quả bất đồng bộ cho khách.
-5. **Test tải trước đợt sale** với kịch bản một SKU, đo xung đột phiên bản và độ trễ giữ hàng.
-
-Bài học chung: ranh giới aggregate phải đúng về **bất biến** và phù hợp với **mẫu truy cập**. Khi một aggregate là điểm nóng, giải pháp không phải là bỏ bất biến, mà là đổi cách bảo vệ nó (câu lệnh nguyên tử, chia nhỏ, xếp hàng).
+- **Có `@OneToMany` nào không có trần số lượng nghiệp vụ không?** (Như `Customer.orders`, `Product.reviews`.) Yêu cầu gỡ bỏ và chuyển sang truy vấn đọc theo ID.
+- **Có `@ManyToOne` trỏ thẳng sang một Aggregate Root khác không?** Đổi sang giữ ID kiểu mạnh (`CustomerId`) hoặc embeddable snapshot (`CustomerRef`).
+- **Use case có đang sửa nhiều hơn một Aggregate trong cùng một `@Transactional` không?** Nếu không phải ngoại lệ có lý do rõ ràng (và đã khoá theo thứ tự cố định chống deadlock), yêu cầu tách qua Domain Event.
+- **Use case sửa entity con đã bảo vệ bằng `OPTIMISTIC_FORCE_INCREMENT` (hoặc đổi field trên root) và có test tranh chấp chưa?**
+- **Payload Domain Event có chứa JPA Entity hoặc collection mutable không?** Yêu cầu đổi sang Java `record` chỉ chứa ID và bản chụp giá trị.
+- **Listener sự kiện có chạy `AFTER_COMMIT`, có `REQUIRES_NEW` (hoặc `@ApplicationModuleListener`) và đã có cơ chế chống xử lý trùng (idempotency) chưa?**
 
 ## 8. Góc phỏng vấn
 
 :::interview "Anemic domain model khác rich domain model thế nào? Giải thích aggregate và ranh giới transaction trong DDD."
-Anemic: entity chỉ có dữ liệu, luật nằm rải ở service, mọi service phải nhớ kiểm tra; rich: luật nằm trong entity, value object, aggregate, object không thể ở trạng thái sai. Aggregate là cụm object có bất biến phải đúng ngay lập tức, thay đổi qua root, nạp và lưu cùng nhau, và là ranh giới transaction: một transaction một aggregate. Bốn quy tắc: bảo vệ bất biến thật, aggregate nhỏ, tham chiếu aggregate khác bằng id, nhất quán cuối cùng bên ngoài. Điểm cộng: nêu optimistic locking trên root và bẫy entity con không tăng version. Bị trừ điểm: aggregate theo quan hệ khoá ngoại.
+**Trả lời mẫu:**
+- **Anemic vs Rich:** Ở *anemic model*, entity chỉ có getter/setter, còn mọi luật nằm rải trong service nên bất kỳ chỗ nào gọi `setStatus()` cũng có thể đưa entity vào trạng thái sai. Ở *rich model*, entity và value object đóng gói hành vi (`order.addLine()`, `order.pay()`, `order.cancel()`), bỏ setter công khai và tự bảo vệ **bất biến (invariant)** ở một chỗ duy nhất.
+- **Aggregate** là một cụm đối tượng được đối xử như một đơn vị nhất quán tức thì, truy cập qua duy nhất **Aggregate Root**. Bên ngoài chỉ giữ tham chiếu tới root và **tham chiếu sang aggregate khác bằng ID**, không giữ tham chiếu đối tượng (`@ManyToOne`). Repository chỉ tồn tại cho root, nạp và lưu cả cụm.
+- **Ranh giới transaction:** quy tắc chuẩn là **mỗi transaction chỉ sửa một aggregate** để giữ khoá hẹp, tránh deadlock và giữ khả năng tách module/service. Giữa các aggregate dùng **domain event** và nhất quán cuối cùng (kèm Outbox / Event Publication Registry).
+
+**Follow-up hay gặp:**
+- *"Vì sao phải tham chiếu aggregate khác bằng ID thay vì đối tượng?"* → Giữ tham chiếu đối tượng dễ vô tình sửa hai aggregate trong cùng transaction, làm Hibernate kéo theo đồ thị dữ liệu khổng lồ qua lazy/eager loading, và trói chặt hai aggregate vào cùng một database nên không thể tách module hay microservice sau này.
+- *"Nếu chỉ sửa entity con `OrderLine`, `@Version` trên `Order` có tự tăng trong JPA không?"* → Không, với `@OneToMany(mappedBy = ...)` Hibernate không tăng version của root nếu không có field nào của root thay đổi. Phải nạp bằng `LockModeType.OPTIMISTIC_FORCE_INCREMENT` hoặc luôn cập nhật một field của root, và kiểm chứng bằng test tranh chấp đa luồng.
+
+**Bị trừ điểm:** vẽ aggregate theo quan hệ khoá ngoại DB (`Customer` chứa toàn bộ `Order`); sửa 3–4 aggregate trong một transaction rồi vẫn gọi là chuẩn DDD; hoặc giữ `setStatus()` công khai trên root.
 :::
 
-:::interview "Chọn ranh giới aggregate thế nào? Vì sao 'một transaction chỉ sửa một aggregate', và cập nhật nhiều aggregate ra sao?"
-Liệt kê luật, ghi dữ liệu mỗi luật đụng tới, hỏi vi phạm vài giây có chấp nhận được và bù trừ được không; dữ liệu của luật không chấp nhận được gom vào một aggregate. Một transaction một aggregate để khoá hẹp, tránh deadlock, transaction ngắn, và tách module được. Nhiều aggregate: aggregate phát domain event, aggregate khác phản ứng trong transaction riêng (sau commit, qua outbox hoặc registry nếu không được mất), listener idempotent, có trạng thái trung gian và bù trừ; quy trình dài thì process manager. Điểm cộng: nói về điểm nóng (một SKU flash sale) và cách bảo vệ bất biến bằng câu lệnh nguyên tử.
+:::interview "Chọn ranh giới aggregate thế nào? Khi một nghiệp vụ cần cập nhật nhiều aggregate, bạn thiết kế ra sao?"
+**Trả lời mẫu:**
+- **Chọn ranh giới theo bất biến thật (*true invariant*):** liệt kê toàn bộ luật nghiệp vụ, xem mỗi luật chạm dữ liệu nào, rồi hỏi chuyên gia nghiệp vụ xem *"nếu dữ liệu lệch nhau vài giây rồi khớp lại hoặc bù trừ thì có chấp nhận được không?"*. Luật không chấp nhận lệch (tổng tiền đơn = tổng dòng) thì gom vào cùng một aggregate nhỏ gọn; luật chấp nhận trễ (cộng điểm thưởng, giữ tồn kho) thì tách thành các aggregate riêng.
+- **Cập nhật nhiều aggregate:** Aggregate 1 thực hiện thay đổi trạng thái và đăng ký **domain event** (`AbstractAggregateRoot.registerEvent`). Khi `save()` commit, sự kiện được ghi bền vững qua **Transactional Outbox** hoặc **Event Publication Registry** rồi giao cho listener của Aggregate 2 chạy trong transaction mới (`AFTER_COMMIT` + `REQUIRES_NEW`). Listener bắt buộc **idempotent** và thiết kế rõ trạng thái trung gian (`PENDING_STOCK`) kèm **hành động bù trừ** (`Order.cancel(OUT_OF_STOCK)`) khi bước sau thất bại.
+- **Điểm cộng thực chiến:** Với điểm nóng cực đoan (flash sale 1 SKU), optimistic locking + retry sẽ khuếch đại tải làm sập pool; hãy đổi cơ chế bảo vệ bất biến sang câu lệnh SQL có điều kiện nguyên tử (`WHERE on_hand - reserved >= :q`) hoặc chia nhỏ `stock_bucket`.
+
+**Follow-up hay gặp:**
+- *"Domain event khác Integration event ở điểm nào?"* → Domain event phục vụ nội bộ một bounded context, mang chi tiết ngôn ngữ của domain đó và thay đổi linh hoạt. Integration event là hợp đồng công khai đi qua message broker giữa các context/service, có schema đánh phiên bản (`OrderPlacedV2`) để giữ tương thích ngược.
+- *"Khi nào dùng Saga Choreography và khi nào dùng Orchestration (Process Manager)?"* → Quy trình ngắn 2–3 bước ít nhánh lỗi thì Choreography (các bên tự phản ứng event) gọn nhẹ và ít phụ thuộc trung tâm; quy trình dài nhiều bước kèm chuỗi bù trừ phức tạp thì Orchestration giúp nhìn rõ toàn bộ trạng thái tiến trình ở một chỗ và dễ vận hành/gỡ lỗi.
+
+**Bị trừ điểm:** phát event trước khi transaction commit khiến listener đọc dữ liệu chưa tồn tại; truyền nguyên JPA entity vào payload event; hoặc quên xử lý idempotency và bù trừ.
 :::
 
 ## Key takeaways
 
-- Aggregate là cụm object có bất biến phải đúng ngay lập tức; nó là ranh giới transaction và đơn vị khoá.
-- Thiết kế aggregate nhỏ, tham chiếu aggregate khác bằng id, không chứa collection không giới hạn.
-- Optimistic locking chỉ bảo vệ cả cụm khi mọi thay đổi tăng version của root; dùng OPTIMISTIC_FORCE_INCREMENT khi chỉ đổi entity con.
-- Domain event đặt tên ở thì quá khứ, chứa id và bản chụp giá trị, được phát sau commit; listener phải idempotent.
-- Nhất quán cuối cùng cần trạng thái trung gian, bù trừ và giám sát; aggregate là điểm nóng thì đổi cách bảo vệ bất biến, không bỏ bất biến.
+- Aggregate là ranh giới bảo vệ bất biến thật, đồng thời là ranh giới transaction và khoá; luôn thiết kế nhỏ và bỏ mọi collection không giới hạn.
+- Tham chiếu aggregate khác chỉ bằng ID kiểu mạnh thay cho `@ManyToOne` để tránh khoá chéo, nạp dây chuyền và giữ đường tách module/service.
+- Bảo vệ ghi đồng thời bằng `@Version` trên root và nhớ dùng `OPTIMISTIC_FORCE_INCREMENT` khi chỉ sửa entity con; luôn kiểm chứng bằng test tranh chấp đa luồng.
+- Cập nhật nhiều aggregate qua Domain Event (chỉ ID và snapshot) sau commit kèm Outbox/Registry, listener idempotent, trạng thái trung gian và bù trừ.
+- Khi một aggregate thành điểm nóng (như tồn kho flash sale), đổi cách thực thi bất biến sang SQL nguyên tử hoặc chia bucket thay vì để retry khuếch đại tải.

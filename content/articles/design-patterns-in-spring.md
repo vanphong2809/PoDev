@@ -2,326 +2,280 @@
 id: art-design-patterns-in-spring
 slug: design-patterns-in-spring
 title: "Design pattern trong JDK và Spring: nhận diện và dùng đúng"
-summary: "Nhận ra Decorator, Iterator, static factory trong JDK và Proxy, Template Method, Observer, Strategy trong Spring; hiểu đảm bảo và bẫy đi kèm: view không bất biến, event đồng bộ, chọn strategy lúc chạy."
+summary: "Nhận diện Decorator, View, Proxy, Template Method callback, Observer và Strategy đứng sau JDK & Spring Boot 3; nắm cam kết, đọc stack trace proxy, gỡ bẫy @EventListener đồng bộ và chọn strategy an toàn lúc chạy."
 topic: design-pattern
 subtopic: "Patterns trong Spring"
 level: intermediate
 readTimeMin: 23
 tags: [spring, jdk, proxy, template-method, observer, strategy, application-event, jdbc-template]
-updatedAt: 2026-11-12
+updatedAt: 2026-12-12
 relatedQuestions: [q-design-pattern-05, q-design-pattern-20, q-design-pattern-21, q-design-pattern-27]
 relatedArticles: [proxy-pattern, template-method-pattern, observer-pattern, extensible-design-patterns, hexagonal-architecture-spring, design-patterns-introduction]
 ---
 
-Bạn dùng design pattern mỗi ngày mà có thể không để ý: `BufferedReader` là Decorator, `List.of()` là static factory, `@Transactional` là Proxy, `JdbcTemplate` là Template Method, `ApplicationEventPublisher` là Observer. Nhận ra pattern đứng sau một API giúp bạn đoán đúng nó hoạt động thế nào và **bẫy của nó nằm ở đâu**, thay vì học thuộc từng API. Phỏng vấn Middle và Senior hay hỏi "kể các pattern trong Spring" và "event của Spring đồng bộ hay bất đồng bộ"; câu trả lời tốt đi kèm hệ quả thực tế của từng pattern.
+Mỗi ngày viết Java/Spring bạn đều dùng hàng loạt design pattern có sẵn: `BufferedInputStream` là Decorator, `Collections.unmodifiableList` là View, `@Transactional` là Proxy, `JdbcTemplate` là Template Method dạng callback, `ApplicationEventPublisher` là Observer. Điểm khác biệt giữa dùng theo thói quen và dùng ở mức Senior là **nhận ra pattern đứng sau API để đoán đúng cam kết và cái bẫy đi kèm** — thay vì chờ tới khi gửi email lỗi làm rollback đơn hàng hoặc đổi tên class làm sập strategy trên production mới đi debug. Bài này mổ xẻ các pattern cốt lõi trong JDK và Spring Boot 3 qua bốn lỗi thực tế, kèm cách tự viết template và chọn strategy an toàn lúc chạy.
 
-## 1. Tổng quan: nhận diện pattern trong framework là gì và tại sao cần
+*(Đã thuộc bảng ánh xạ pattern trong JDK/Spring? Bạn có thể nhảy thẳng xuống Mục 3 để xem viết template callback riêng, Mục 4 để gỡ bẫy `@EventListener`, và Mục 5 để chọn Strategy an toàn theo key nghiệp vụ.)*
 
-Mục này trả lời: vì sao biết tên pattern đứng sau một API lại giúp tránh lỗi, và bài này phủ những pattern nào.
+## 1. Bài toán thực tế và bản chất nhận diện pattern trong JDK & Spring
 
-### 1.1 Vấn đề cần giải quyết
+### 1.1 Nỗi đau trong codebase: bốn sự cố vì quên pattern đứng sau API
 
-Bốn lỗi thật ở **ShopNow** trong một quý, cả bốn đều do không nhận ra pattern:
+Chỉ trong một quý ở **ShopNow**, ba đoạn code nhìn rất "đúng chuẩn Spring" dưới đây đã gây ra ba sự cố production liên tiếp:
 
-- **"Danh sách bất biến" vẫn bị đổi.** `Cart.items()` trả về `Collections.unmodifiableList(items)`. Một lập trình viên tin rằng giá trị trả về là bản chụp, lưu nó vào hoá đơn; sau đó giỏ hàng thêm sản phẩm và hoá đơn cũng "tự" có thêm dòng.
-- **Gửi email lỗi làm hỏng đặt hàng.** Đội dùng `@EventListener` để gửi email sau khi đặt hàng, tin rằng event "tự chạy nền". Khi server email lỗi, exception bay ngược về `placeOrder()`, transaction rollback, khách không đặt được hàng.
-- **Rò rỉ connection.** Một báo cáo tự viết JDBC thuần, quên đóng `ResultSet` trong một nhánh lỗi. Sau hai ngày, connection pool cạn và cả service treo.
-- **Strategy biến mất sau khi đổi tên class.** Code chọn cách tính phí bằng `Map<String, ShippingFeePolicy>` với key là tên bean. Ai đó đổi tên class `ExpressFee` thành `ExpressFeePolicy`, key đổi theo, và mọi đơn hoả tốc lỗi `NullPointerException` trên production.
+```java
+// Lỗi 1: tưởng Collections.unmodifiableList là bản sao đóng băng
+List<OrderItem> invoiceItems = Collections.unmodifiableList(cart.items());
+cart.addItem(mouse); // hoá đơn vừa tạo cũng "tự" mọc thêm 1 dòng mouse!
 
-### 1.2 Nhận diện pattern là gì
+// Lỗi 2: tưởng @EventListener tự chạy nền nên gửi mail trực tiếp
+@Component
+class OrderEmailListener {
+    @EventListener
+    void on(OrderPlaced event) {
+        mailClient.sendConfirmation(event.orderId()); // Mail server lỗi -> ROLLBACK luôn đơn hàng!
+    }
+}
 
-**Nhận diện pattern** là nhìn một API của JDK hay Spring và gọi được tên pattern GoF đứng sau nó. Tên pattern mang theo **cam kết** và **giới hạn**: biết `unmodifiableList` là một lớp bọc (view) thì biết nó không phải bản sao; biết event của Spring là Observer gọi lần lượt thì biết listener chạy cùng thread.
+// Lỗi 3: inject Map<String, T> dùng bean name làm key nghiệp vụ
+@Service
+class ShippingFeeService {
+    private final Map<String, ShippingFeePolicy> policies; // key = "expressFeePolicy"
+    long fee(Cart cart, String method) {
+        // Đổi tên class ExpressFee -> ExpressFeePolicy: NPE ngay trên production!
+        return policies.get(method).calculate(cart);
+    }
+}
+```
 
-Giống như biết luật giao thông chung: sang một thành phố lạ, bạn chưa từng thấy ngã tư đó nhưng vẫn đoán đúng ý nghĩa của biển báo. Phép so sánh dừng ở chỗ: framework đôi khi "biến tấu" pattern (Template Method dạng callback), nên vẫn phải đọc tài liệu cho chi tiết.
+Cộng thêm sự cố thứ tư: một báo cáo tự viết JDBC thuần quên đóng `ResultSet` trong nhánh `catch`, làm cạn connection pool sau 48 giờ. Cả bốn sự cố không phải lỗi logic nghiệp vụ phức tạp — chúng đều đến từ việc dùng API mà không nhớ **cam kết của pattern đứng sau nó**.
 
-| Pattern | Trong JDK | Trong Spring |
-|---|---|---|
-| Decorator | `BufferedInputStream`, `Collections.unmodifiableList` | `BeanPostProcessor` bọc bean |
-| Adapter | `InputStreamReader`, `Arrays.asList` | `HandlerAdapter` của Spring MVC |
-| Proxy | `java.lang.reflect.Proxy` | AOP: `@Transactional`, `@Cacheable`, `@Async` |
-| Static factory / Factory | `List.of`, `Integer.valueOf` | `BeanFactory`, `FactoryBean` |
-| Builder | `StringBuilder`, `HttpClient.newBuilder()` | `RestClient.builder()`, `UriComponentsBuilder` |
-| Iterator | `Iterable`, `Iterator` | `Page`/`Slice` của Spring Data |
-| Template Method | `AbstractList`, `HttpServlet.service()` | `JdbcTemplate`, `TransactionTemplate` (dạng callback) |
-| Strategy | `Comparator` | Inject `List<T>`/`Map<String, T>`, `PlatformTransactionManager` |
-| Observer | `java.util.Observer` (deprecated từ Java 9) | `ApplicationEventPublisher`, `@EventListener` |
-| Chain of Responsibility | — | `SecurityFilterChain`, `HandlerInterceptor` |
-| Composite | — | `CompositeCacheManager`, `CompositePropertySource` |
+### 1.2 Bản đồ nhanh: pattern nào đứng sau JDK và Spring?
 
-### 1.3 Dùng để làm gì
+Nhận diện được pattern giúp bạn vừa đọc mã nguồn Spring nhanh hơn (tên class nói thẳng vai trò: `*Adapter`, `*Template`, `*Builder`, `Composite*`, `*Interceptor`), vừa đoán ngay giới hạn kỹ thuật của nó:
 
-- **Debug nhanh**: thấy stack trace có `$$SpringCGLIB$$` là biết đang đi qua proxy; thấy listener chạy trong thread của request là biết event đồng bộ.
-- **Đoán đúng hành vi**: view phản ánh thay đổi của dữ liệu gốc; template lo đóng tài nguyên.
-- **Dùng lại điểm mở rộng của framework** thay vì tự viết lại: inject `List<T>` thay cho factory tự viết, `TransactionTemplate` thay cho `try/commit/rollback` thủ công.
-- **Viết code của bạn theo cùng phong cách**: một template với callback cho lời gọi API ngoài, giống `JdbcTemplate`.
-
-### 1.4 Vì sao dùng pattern có sẵn của framework (và khi nào không)
-
-| Cách làm | Ưu điểm | Nhược điểm | Hợp khi |
+| Pattern | Trong JDK | Trong Spring Boot 3 | Hệ quả cần nhớ |
 |---|---|---|---|
-| Tự cài pattern từ đầu | Kiểm soát hoàn toàn | Lặp lại thứ framework đã có, dễ sai biên | Thư viện không phụ thuộc Spring |
-| **Dùng điểm mở rộng của framework** | Ít code, đã kiểm chứng, đồng bộ với hệ sinh thái | Phải hiểu cơ chế ẩn bên dưới | Ứng dụng Spring thông thường |
-| Kế thừa class nội bộ của framework | Tuỳ biến sâu | Dễ vỡ khi nâng cấp phiên bản | Gần như không bao giờ |
+| **Decorator / View** | `BufferedInputStream`, `Collections.unmodifiableList` | `BeanPostProcessor` bọc bean | View phản ánh list gốc; đóng stream ngoài cùng đóng cả chuỗi |
+| **Adapter** | `InputStreamReader`, `Arrays.asList` | `HandlerAdapter`, `RestClientAdapter` | `DispatcherServlet` gọi mọi kiểu handler qua 1 interface |
+| **Static Factory / Flyweight** | `List.of()`, `Integer.valueOf()` | `BeanFactory`, `FactoryBean` | `Integer.valueOf` cache -128..127 (đừng so `==`) |
+| **Proxy** | `java.lang.reflect.Proxy` | `@Transactional`, `@Cacheable`, `@Async` | Bỏ qua nếu self-invocation hoặc method `final`/`private` |
+| **Template Method** | `AbstractList`, `HttpServlet.service()` | `JdbcTemplate`, `TransactionTemplate` | Spring dùng callback thay kế thừa; tự lo đóng tài nguyên |
+| **Observer** | `java.util.Observer` (deprecated Java 9) | `ApplicationEventPublisher`, `@EventListener` | Mặc định **đồng bộ**, cùng thread & transaction, mất khi crash |
+| **Strategy** | `Comparator` | Inject `List<T>`, `PlatformTransactionManager` | Chọn theo key nghiệp vụ, không dùng bean name |
+| **Chain of Responsibility** | — | `SecurityFilterChain`, `HandlerInterceptor`, `ClientHttpRequestInterceptor` | Thứ tự quyết định hành vi; quên gọi tiếp sẽ cắt chuỗi |
+| **Builder / Composite** | `HttpClient.newBuilder()`, `Iterable` | `RestClient.builder()`, `CompositeCacheManager` | Nhiều thành phần gom thành 1 interface thống nhất |
 
-**Khi nào không nên:**
-
-- Đừng ép code nghiệp vụ vào hình dáng pattern chỉ vì framework làm thế; một service gọi thẳng một method vẫn là thiết kế tốt.
-- Đừng dùng event của Spring cho việc **phải** thành công cùng đặt hàng (trừ tồn kho) hoặc cho giao tiếp giữa các service: dùng lời gọi trực tiếp hoặc message broker.
-
-### 1.5 Bài viết này đi qua những gì
-
-**Nên đọc trước:** [Proxy](proxy-pattern), [Template Method](template-method-pattern), [Observer](observer-pattern), [Strategy](strategy-pattern); về cơ chế Spring: [Spring IoC và DI](spring-ioc-di), [Spring AOP và proxy](spring-aop-proxy).
-
-- **Mục 2**: thuật ngữ (view, callback, multicaster...).
-- **Mục 3**: các pattern trong JDK; cách Spring cài Proxy, Template Method, Observer và Strategy.
-- **Mục 4**: sửa bốn lỗi của ShopNow; viết template theo kiểu Spring cho code của bạn.
-- **Mục 5–6**: bẫy và bảng chọn giữa tự viết và dùng sẵn.
-- **Mục 7**: trả lời phỏng vấn.
-
-Đọc xong, bạn kể được pattern trong JDK và Spring kèm hệ quả của từng cái, và dùng đúng event, template, strategy của Spring.
-
-## 2. Khái niệm nền và thuật ngữ
-
-Bảng dưới gom thuật ngữ của JDK và Spring dùng trong bài.
-
-| Thuật ngữ | Giải thích | Ví dụ |
-|---|---|---|
-| **View** | Lớp bọc nhìn vào dữ liệu gốc, không sao chép | `Collections.unmodifiableList(items)` |
-| **Callback** | Hàm bạn truyền vào để framework gọi ở bước thích hợp | `RowMapper` trong `JdbcTemplate` |
-| **BeanFactory / ApplicationContext** | Container tạo và quản lý bean; một factory lớn | `context.getBean(OrderService.class)` |
-| **FactoryBean** | Bean đặc biệt dùng để tạo bean khác | Spring Data tạo repository từ interface |
-| **BeanPostProcessor** | Móc để xử lý, hoặc thay bean bằng proxy, sau khi tạo | Nơi Spring AOP tạo proxy |
-| **ApplicationEvent** | Sự kiện trong process; từ Spring 4.2 có thể là object bất kỳ | `OrderPlaced` record |
-| **ApplicationEventMulticaster** | Thành phần phát sự kiện tới các listener | `SimpleApplicationEventMulticaster` |
-| **`@EventListener`** | Đánh dấu method nhận sự kiện | `on(OrderPlaced e)` |
-| **`@TransactionalEventListener`** | Listener chạy theo pha của transaction (mặc định sau commit) | Gửi email sau khi đơn đã lưu |
-| **Bean name** | Tên của bean trong container; mặc định là tên class viết thường chữ đầu | `expressFeePolicy` |
-
-**Mô hình tư duy:** Spring là một **Factory** lớn tạo các bean **singleton**, rồi bọc chúng bằng **Proxy** khi cần; phần còn lại của framework cung cấp **Template** để bạn khỏi viết code lặp, **Observer** để tách module, và nhận **Strategy** qua dependency injection.
-
-## 3. Cơ chế hoạt động
-
-Mục này đi từ JDK sang Spring, mỗi pattern kèm điều nó cam kết và điều nó không cam kết.
-
-### 3.1 Pattern trong JDK
-
-- **Decorator trong `java.io`**: `FilterInputStream` là lớp cha của các decorator (`BufferedInputStream`, `DataInputStream`). Mỗi lớp nhận một stream khác qua constructor và thêm một khả năng. Đóng lớp ngoài cùng sẽ đóng cả chuỗi.
-- **View trong `Collections`**: `unmodifiableList`, `synchronizedList` bọc list gốc. `unmodifiableList` chặn **sửa qua view**, không chặn sửa list gốc; mọi thay đổi trên list gốc hiện ra qua view. Muốn bản chụp bất biến thật, dùng `List.copyOf()` (Java 10+).
-- **Static factory**: `List.of()`, `Map.of()` (Java 9+) trả về collection bất biến; `Integer.valueOf()` trả về object dùng chung cho giá trị -128 tới 127 (Flyweight).
-- **Iterator**: mọi `Iterable` dùng được trong `for-each`. Collection không đồng bộ dùng iterator **fail-fast**: sửa collection trong lúc duyệt (không qua `iterator.remove()`) ném `ConcurrentModificationException`.
-- **Strategy**: `Comparator` truyền vào `sort()`; `List.sort(Comparator.comparing(Order::total))`.
-- **Observer**: `java.util.Observer`/`Observable` đã bị deprecated từ Java 9 vì mô hình quá hạn chế; ngày nay dùng listener tự định nghĩa, `PropertyChangeListener`, hoặc event của framework.
-
-### 3.2 Spring container: Factory, Singleton và Proxy
-
-Một bean đi qua các bước sau khi container khởi động:
+Mô hình tư duy tổng thể vòng đời một bean trong Spring container — **Factory + Singleton + Proxy**:
 
 ```text
- 1. BeanFactory đọc định nghĩa bean           (Factory)
- 2. Tạo instance, inject phụ thuộc
- 3. BeanPostProcessor xử lý bean
-      - nếu bean có @Transactional/@Async/...  -> trả về PROXY bọc bean
- 4. Lưu vào container, scope singleton        (một instance mỗi container)
- 5. Nơi khác inject -> nhận proxy, không phải object gốc
+  1. BeanFactory đọc định nghĩa bean           (Factory)
+  2. Khởi tạo instance + inject constructor
+  3. BeanPostProcessor chạy chuỗi xử lý        (Decorator / Chain)
+       -> có @Transactional? trả về PROXY      (Proxy CGLIB/JDK)
+  4. Lưu vào container theo scope singleton    (1 instance/Context)
+  5. Nơi khác inject -> nhận PROXY, không phải object gốc
 ```
 
-Hệ quả cần nhớ: bean singleton dùng chung giữa mọi request nên không giữ trạng thái theo request; mọi annotation dựa trên proxy chỉ có tác dụng khi lời gọi **đi qua proxy**. Chi tiết JDK dynamic proxy, CGLIB và bẫy self-invocation nằm ở bài [Spring AOP và proxy](spring-aop-proxy).
+## 2. View & Decorator trong JDK và đọc Stack Trace Proxy của Spring
 
-### 3.3 Template Method dạng callback: `JdbcTemplate`, `TransactionTemplate`
+### 2.1 View không phải bản sao bất biến (`unmodifiableList` vs `List.copyOf`)
 
-Template Method cổ điển bắt bạn kế thừa lớp cha. Spring giữ ý tưởng "khung cố định, phần thay đổi do bạn viết" nhưng nhận phần thay đổi qua **callback**:
-
-```text
- jdbcTemplate.query(sql, rowMapper, params)
-   1. lấy connection từ DataSource          (khung, Spring lo)
-   2. tạo PreparedStatement, bind params    (khung)
-   3. execute, duyệt ResultSet
-        mỗi dòng -> rowMapper.mapRow(rs, i) (phần của bạn: callback)
-   4. đổi SQLException -> DataAccessException (khung)
-   5. đóng ResultSet, Statement, trả connection (khung, kể cả khi lỗi)
-```
-
-Vì sao callback tốt hơn kế thừa ở đây:
-
-1. **Một template, nhiều cách dùng**: không cần một lớp con cho mỗi câu truy vấn.
-2. **Composition**: `JdbcTemplate` là bean inject được, dùng chung, thread-safe sau khi cấu hình.
-3. **Lambda**: callback là interface một method, viết gọn bằng lambda.
-4. **Bảo đảm tài nguyên**: bước đóng connection nằm trong khung, bạn không thể quên.
-
-`TransactionTemplate.execute(status -> ...)` áp dụng cùng ý tưởng cho transaction: mở, chạy callback, commit hoặc rollback.
-
-### 3.4 Observer: `ApplicationEventPublisher`
-
-```flow
-title: @EventListener mặc định: đồng bộ, cùng thread, cùng transaction
-actors: placeOrder(), Multicaster, EmailListener, LoyaltyListener
-placeOrder() -> placeOrder(): mở transaction, lưu đơn
-placeOrder() -> Multicaster: publishEvent(OrderPlaced)
-Multicaster -> EmailListener: on(event) | Multicaster gọi trực tiếp listener trong thread của request.
-EmailListener -x Multicaster: MailException | Server email lỗi; exception không dừng lại ở listener.
-Multicaster -x placeOrder(): MailException | Lỗi lan ngược về người phát.
-note LoyaltyListener: không được gọi
-placeOrder() -> placeOrder(): rollback | Đơn hàng không được lưu chỉ vì email lỗi.
-```
-
-1. `publishEvent()` chuyển sự kiện cho multicaster.
-2. Mặc định multicaster gọi từng listener **đồng bộ, trong thread của người phát**, theo thứ tự `@Order`. Listener chạy **trong cùng transaction** với người phát.
-3. Exception của listener lan về người phát và có thể làm rollback transaction.
-4. Muốn bất đồng bộ: thêm `@Async` cho listener (cần `@EnableAsync`); listener khi đó chạy ở thread khác, **ngoài transaction** của người phát, exception không về người phát nữa.
-5. Muốn chỉ chạy khi transaction commit thành công: `@TransactionalEventListener` (mặc định pha `AFTER_COMMIT`). Các pha, cách ghi database trong listener và cách bảo đảm không mất sự kiện bằng outbox được phân tích ở bài [@Transactional](spring-transactional).
-
-Event của Spring nằm **trong bộ nhớ của một process**: không lưu bền, mất khi service tắt giữa chừng, không tới được instance khác.
-
-### 3.5 Strategy qua dependency injection
-
-Spring không có class "Strategy", nhưng DI chính là cơ chế cắm strategy:
-
-- Inject `List<ShippingFeePolicy>`: mọi bean cài đặt interface, sắp theo `@Order`.
-- Inject `Map<String, ShippingFeePolicy>`: key là **bean name**.
-- Inject một bean theo `@Qualifier` hoặc theo cấu hình (`@ConditionalOnProperty`): chọn strategy lúc khởi động.
-- Ví dụ trong chính Spring: `PlatformTransactionManager` có nhiều cài đặt (JPA, JDBC, JTA), `@Transactional` không biết cái nào đang dùng.
-
-Dùng bean name làm key là nguồn của lỗi thứ tư ở mục 1.1: key phụ thuộc tên class, một thay đổi không liên quan tới nghiệp vụ.
-
-### 3.6 Chain of Responsibility và Decorator trong vòng đời request
-
-Một request HTTP tới ứng dụng Spring Boot đi qua nhiều chuỗi lồng nhau, mỗi chuỗi là một pattern quen thuộc:
-
-1. **Servlet filter chain** (Chain of Responsibility kiểu bọc): mỗi filter gọi `chain.doFilter()` ở giữa method của mình, chạy được code trước và sau phần còn lại; filter bảo mật dừng chuỗi bằng cách không gọi tiếp (bài Chain of Responsibility, mục filter).
-2. **`HandlerInterceptor`** của Spring MVC: chuỗi `preHandle` (trả `false` để dừng), rồi handler, rồi `postHandle` và `afterCompletion` theo thứ tự ngược.
-3. **`BeanPostProcessor`** lúc khởi động: mỗi bean đi qua chuỗi post-processor, và mỗi post-processor được phép **trả về một object khác** thay cho bean, tức là bọc nó. Proxy cho `@Transactional`, `@Async`, `@Validated` đều được tạo theo cách này: bean cuối cùng trong container là kết quả của một chuỗi decorator do framework lắp.
-4. **`ClientHttpRequestInterceptor`** của `RestClient`: chuỗi bọc quanh mỗi request đi ra, nơi thêm header, ghi log, đo thời gian (mục 4.5).
-
-### 3.7 Adapter, Builder, Facade và Composite trong Spring
-
-| Pattern | Ở đâu trong Spring | Vai trò |
-|---|---|---|
-| **Adapter** | `HandlerAdapter` (`RequestMappingHandlerAdapter`, `HttpRequestHandlerAdapter`) | `DispatcherServlet` gọi được nhiều kiểu handler khác nhau (method `@RequestMapping`, `HttpRequestHandler`, function endpoint) qua một interface chung |
-| **Adapter** | `RestClientAdapter` cho HTTP interface | Nối proxy của interface khai báo với client HTTP cụ thể |
-| **Builder** | `RestClient.builder()`, `UriComponentsBuilder`, `MockMvcRequestBuilders`, `ResponseEntity.ok().header(...)` | Dựng object nhiều tuỳ chọn, đọc được |
-| **Facade** | `JdbcClient`, `JdbcTemplate`, `RestClient` | Che chi tiết JDBC, HTTP sau API đơn giản |
-| **Composite** | `CompositePropertySource`, `CompositeMeterRegistry`, `CompositeHealthContributor` | Nhiều thành phần, client thấy như một |
-| **Proxy + Strategy** | Repository của Spring Data | Proxy cài interface repository; mỗi method được giao cho một chiến lược thực thi (query từ tên method, `@Query`, method có sẵn) |
-
-Nhận ra các pattern này giúp đọc mã nguồn Spring nhanh hơn: tên class thường nói thẳng vai trò (`...Adapter`, `...Template`, `...Builder`, `Composite...`, `...Interceptor`), và khi biết vai trò thì biết luôn cách mở rộng: cài thêm một `HandlerInterceptor` thay vì sửa controller, đăng ký thêm một `HealthIndicator` thay vì sửa endpoint health.
-
-## 4. Sử dụng trong thực tế
-
-Mục này sửa bốn lỗi của ShopNow, rồi áp dụng phong cách template của Spring cho code của bạn.
-
-### 4.1 View và bản chụp
-
-Đoạn dưới cho thấy khác biệt giữa view và bản chụp. Để ý dòng cuối: view thấy phần tử mới.
+Trong JDK, `Collections.unmodifiableList()`, `Map.keySet()` và `List.subList()` là **view** (lớp bọc nhìn thẳng vào dữ liệu gốc). View chỉ chặn thao tác ghi *đi qua view*, nhưng mọi thay đổi trên list gốc vẫn lập tức hiện ra trên view — thậm chí gây `ConcurrentModificationException` nếu thread khác sửa list gốc khi bạn đang duyệt view.
 
 ```java
 List<OrderItem> items = new ArrayList<>(List.of(laptop));
 List<OrderItem> view = Collections.unmodifiableList(items);
-List<OrderItem> snapshot = List.copyOf(items);
+List<OrderItem> snapshot = List.copyOf(items); // Java 10+: bản chụp bất biến thật
 
-items.add(mouse);                       // sửa list gốc
-view.size();      // 2: view phản ánh thay đổi của list gốc
-snapshot.size();  // 1: bản chụp không đổi
-view.add(mouse);  // UnsupportedOperationException: chỉ chặn sửa QUA view
+items.add(mouse);
+// view.size() == 2 (phản ánh list gốc!)
+// snapshot.size() == 1 (an toàn để lưu vào hoá đơn)
 ```
 
-Hoá đơn lưu `List.copyOf(cart.items())`, không lưu view. Quy tắc chung: trả view khi muốn bên ngoài **đọc** dữ liệu sống, trả bản chụp khi bên ngoài **giữ lại** dữ liệu.
+Quy tắc thực dụng: trả view khi chỉ muốn caller đọc dữ liệu sống tạm thời; **luôn dùng `List.copyOf()` / `Map.copyOf()`** khi đối tượng khác cần giữ lại bản chụp dữ liệu.
 
-### 4.2 Template của Spring và template của bạn
+### 2.2 Đọc Stack Trace Spring để nhìn thấy Proxy, Adapter và Chain
 
-Báo cáo viết lại bằng `JdbcTemplate`. Để ý bạn chỉ viết câu SQL và cách đổi một dòng thành object.
+Khi gặp bug kiểu "`@Transactional` không mở transaction" hoặc "request bị 403 không rõ lý do", bạn không cần đoán mò — hãy đọc stack trace từ dưới lên, mỗi nhóm dòng là một pattern đang chạy:
+
+```text
+at vn.shopnow.OrderService.placeOrder(line:42)      <- code của bạn
+at ..TransactionInterceptor.invoke(..)              <- Proxy @Tx
+at ..CglibAopProxy$DynamicAdvisedInterceptor(..)    <- CGLIB Proxy
+at vn.shopnow.OrderService$$SpringCGLIB$$0.place(..)<- class sinh
+at vn.shopnow.OrderController.create(line:31)
+at ..RequestMappingHandlerAdapter.invokeHandler(..) <- Adapter
+at ..DispatcherServlet.doDispatch(..)               <- Front Ctrl
+at ..FilterChainProxy.doFilter(..)                  <- Security Chain
+at ..OncePerRequestFilter.doFilter(..)              <- Template
+at ..ApplicationFilterChain.doFilter(..)            <- Servlet Chain
+```
+
+Mẹo debug ngay lập tức: nếu gọi `placeOrder()` mà trong stack trace **không có** `TransactionInterceptor` và `$$SpringCGLIB$$`, chắc chắn lời gọi đã bỏ qua proxy (tự gọi `this.placeOrder()` trong cùng class, hoặc method bị đánh `private`/`final`, xem [Spring AOP và proxy](spring-aop-proxy)).
+
+Tương tự ở chiều gọi ra ngoài, `RestClient` trong Spring Boot 3 dùng Chain of Responsibility qua `ClientHttpRequestInterceptor`. Đăng ký bằng `RestClientCustomizer` giúp mọi client tạo từ builder của Spring tự động gắn `X-Correlation-Id` và log lỗi mà không sửa từng client:
 
 ```java
-public List<DailyRevenue> revenueBetween(LocalDate from, LocalDate to) {
-    return jdbcTemplate.query("""
-            select placed_date, sum(total) as revenue
-            from orders where placed_date between ? and ? and status = 'DELIVERED'
-            group by placed_date order by placed_date
-            """,
-        (rs, rowNum) -> new DailyRevenue(rs.getObject("placed_date", LocalDate.class),
-                                         rs.getLong("revenue")),
-        from, to);
+public class CorrelationInterceptor implements ClientHttpRequestInterceptor {
+    @Override
+    public ClientHttpResponse intercept(HttpRequest req, byte[] body,
+                                        ClientHttpRequestExecution exec) throws IOException {
+        String cid = Optional.ofNullable(MDC.get("traceId"))
+            .orElseGet(() -> UUID.randomUUID().toString());
+        req.getHeaders().set("X-Correlation-Id", cid);
+        ClientHttpResponse res = exec.execute(req, body); // chuyển tiếp mắt xích kế
+        if (res.getStatusCode().isError()) {
+            log.warn("{} {} -> {} (cid={})", req.getMethod(), req.getURI(), res.getStatusCode(), cid);
+        }
+        return res;
+    }
+}
+
+@Bean
+RestClientCustomizer partnerDefaults() {
+    return builder -> builder.requestInterceptor(new CorrelationInterceptor());
 }
 ```
 
-Không còn `close()` nào để quên. Cùng ý tưởng, ShopNow viết một template cho mọi lời gọi API bên ngoài: khung lo đo thời gian, gắn tên đối tác và đổi lỗi kỹ thuật thành exception thống nhất; callback chỉ chứa lời gọi thật.
+Lưu ý nhỏ nhưng hay dính: **đừng đọc `res.getBody()` trong interceptor** nếu không bọc response bằng bản có bộ đệm (`BufferingClientHttpRequestFactory`), vì stream body chỉ đọc được một lần duy nhất.
+
+## 3. Template Method dạng callback: `JdbcTemplate`, `TransactionTemplate` và template của bạn
+
+### 3.1 Vì sao Spring dùng Callback thay vì kế thừa cổ điển?
+
+Template Method cổ điển bắt bạn tạo một lớp con cho mỗi câu SQL (`class FindPaidOrdersQuery extends JdbcQuery`) — dự án 200 câu query sẽ mọc ra 200 class gắn chặt vào lớp cha. Spring giữ trọn tinh thần **"khung cố định do framework lo, phần biến đổi do bạn viết"**, nhưng truyền phần biến đổi qua **callback** (`RowMapper`, `TransactionCallback`) — thực chất là kết hợp Template Method với Strategy:
+
+1. **Composition + bean dùng chung:** `JdbcTemplate` và `TransactionTemplate` là bean thread-safe sau khi cấu hình, inject vào mọi repository/service.
+2. **Không bùng nổ lớp con + gọn với lambda:** mỗi truy vấn chỉ là một lời gọi method truyền lambda.
+3. **An toàn tài nguyên và dịch lỗi thống nhất:** khung nằm trong `try/finally` tự đóng `ResultSet`/`PreparedStatement`/trả connection và dịch `SQLException` thành cây `DataAccessException` (unchecked).
+
+Một mẹo thực chiến với `TransactionTemplate`: khi một method vừa gọi API đối tác bên ngoài vừa ghi DB, dùng `@Transactional` trên cả method sẽ **giữ connection DB suốt thời gian chờ mạng**; hãy dùng `TransactionTemplate.execute(...)` để bó gọn transaction chỉ quanh vài dòng ghi DB, đồng thời tránh luôn bẫy self-invocation của `@Transactional`.
+
+### 3.2 Áp dụng phong cách Spring: viết `ExternalCallTemplate` và Unit Test
+
+Bất cứ khi nào codebase có đoạn khung lặp lại (mở timer, bắt lỗi mạng, dịch exception, đóng khoá phân tán), hãy viết một template callback thay vì lặp `try/catch/finally` ở 15 client:
 
 ```java
 @Component
 public class ExternalCallTemplate {
     private final MeterRegistry registry;
-    public ExternalCallTemplate(MeterRegistry registry) { this.registry = registry; }
+
+    public ExternalCallTemplate(MeterRegistry registry) {
+        this.registry = registry;
+    }
 
     public <T> T execute(String partner, String operation, Supplier<T> call) {
         Timer.Sample sample = Timer.start(registry);
         String outcome = "success";
         try {
-            return call.get();                                   // phần của người dùng
-        } catch (ResourceAccessException e) {                    // lỗi mạng của RestClient
+            return call.get();
+        } catch (ResourceAccessException e) {
             outcome = "io_error";
             throw new PartnerUnavailableException(partner, operation, e);
         } finally {
-            sample.stop(registry.timer("partner.call", "partner", partner,
-                                       "operation", operation, "outcome", outcome));
+            sample.stop(registry.timer("partner.call",
+                "partner", partner, "operation", operation, "outcome", outcome));
         }
     }
 }
-
-// Nơi dùng:
-Quote q = externalCalls.execute("ghn", "quote", () -> ghnClient.quote(from, to, weight));
 ```
 
-Mọi đối tác có metric cùng tên, cùng tag; thêm đối tác mới không phải nhớ viết đoạn đo thời gian. Đây là Template Method dạng callback, đúng phong cách `JdbcTemplate`.
-
-### 4.3 Event: tách việc phụ mà không làm hỏng đặt hàng
-
-Phiên bản sai: listener đồng bộ gọi server email. Lỗi email làm rollback đơn hàng.
+Unit test kiểm chứng ngay template dịch lỗi đúng và ghi metric đầy đủ mà không cần dựng Spring context:
 
 ```java
-@Component
-class OrderEmailListener {
-    @EventListener                                  // SAI cho việc này: đồng bộ, cùng transaction
-    void on(OrderPlaced e) { mailClient.sendConfirmation(e.orderId()); }
+@Test
+void translatesNetworkErrorAndRecordsFailureMetric() {
+    SimpleMeterRegistry registry = new SimpleMeterRegistry();
+    ExternalCallTemplate template = new ExternalCallTemplate(registry);
+
+    assertThatThrownBy(() -> template.execute("ghn", "quote", () -> {
+        throw new ResourceAccessException("timeout");
+    })).isInstanceOf(PartnerUnavailableException.class);
+
+    Timer timer = registry.find("partner.call").tag("outcome", "io_error").timer();
+    assertThat(timer).isNotNull();
+    assertThat(timer.count()).isEqualTo(1);
 }
 ```
 
-Phiên bản đúng: chỉ gửi sau khi đơn đã commit, chạy ở thread khác để không làm chậm request.
+## 4. Observer trong Spring: gỡ bẫy `@EventListener` đồng bộ
+
+### 4.1 Mặc định của `ApplicationEventPublisher` gây rollback thế nào?
+
+Trong Spring, `publishEvent()` đẩy sự kiện vào `SimpleApplicationEventMulticaster`. Nếu không cấu hình executor riêng, multicaster gọi tuần tự từng `@EventListener` (theo `@Order`) **ngay trong thread của request và trong cùng transaction** với bên phát:
+
+```flow
+title: @EventListener mặc định: lỗi gửi mail làm rollback đơn hàng
+actors: placeOrder(), Multicaster, EmailListener, LoyaltyListener
+placeOrder() -> placeOrder(): mở transaction, lưu đơn hàng
+placeOrder() -> Multicaster: publishEvent(OrderPlaced)
+Multicaster -> EmailListener: on(event) | Chạy ĐỒNG BỘ ngay trong thread và transaction hiện tại.
+EmailListener -x Multicaster: MailException | Server SMTP lỗi.
+Multicaster -x placeOrder(): MailException | Lỗi lan ngược về caller.
+note LoyaltyListener: không bao giờ được chạy
+placeOrder() -> placeOrder(): ROLLBACK | Đơn hàng bị huỷ oan chỉ vì lỗi gửi mail.
+```
+
+Ngoài rủi ro rollback, nếu `EmailListener` gọi SMTP mất 5 giây thì API đặt hàng cũng treo thêm 5 giây.
+
+### 4.2 Tách đúng với `@TransactionalEventListener` + `@Async` và chọn mức đảm bảo
+
+Với tác vụ phụ chấp nhận gửi chậm và không được làm hỏng đơn hàng (như email xác nhận), kết hợp `@TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)` với `@Async` chạy trên một thread pool riêng có giới hạn hàng đợi:
 
 ```java
 @Component
 class OrderEmailListener {
-    @Async("notificationExecutor")                  // executor riêng, có giới hạn
+    private final MailClient mailClient;
+
+    OrderEmailListener(MailClient mailClient) {
+        this.mailClient = mailClient;
+    }
+
+    @Async("notificationExecutor") // thread pool riêng, tránh tràn pool mặc định
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
-    void on(OrderPlaced e) {
-        mailClient.sendConfirmation(e.orderId());   // lỗi ở đây không ảnh hưởng đơn hàng
+    void on(OrderPlaced event) {
+        mailClient.sendConfirmation(event.orderId()); // lỗi không ảnh hưởng đơn đã commit
     }
 }
 ```
 
-Luồng sau khi sửa:
+Luồng sau khi sửa tách hẳn thời gian phản hồi và ranh giới lỗi của email khỏi giao dịch đặt hàng:
 
 ```flow
-title: Sau khi sửa: @TransactionalEventListener kết hợp @Async
-actors: placeOrder(), Multicaster, notificationExecutor, EmailListener
-placeOrder() -> placeOrder(): mở transaction, lưu đơn
-placeOrder() -> Multicaster: publishEvent(OrderPlaced) | Sự kiện được giữ lại, chưa giao cho listener.
-placeOrder() -> placeOrder(): commit | Đơn hàng đã được lưu chắc chắn.
-Multicaster -> notificationExecutor: giao việc sau commit | Listener chạy ở thread khác, request không phải chờ.
-note placeOrder(): trả 201 cho khách
-notificationExecutor -> EmailListener: on(event)
-EmailListener -x notificationExecutor: MailException | Lỗi email không còn ảnh hưởng đơn hàng; cần log và metric để biết.
+title: Sau khi sửa: @TransactionalEventListener(AFTER_COMMIT) + @Async
+actors: placeOrder(), Multicaster, Executor, EmailListener
+placeOrder() -> placeOrder(): mở transaction, lưu đơn hàng
+placeOrder() -> Multicaster: publishEvent(OrderPlaced) | Giữ sự kiện chờ kết quả transaction.
+placeOrder() -> placeOrder(): COMMIT | Đơn đã lưu chắc chắn trong DB.
+Multicaster -> Executor: giao tác vụ sau commit | Trả 201 ngay cho khách, không chờ mail.
+Executor -> EmailListener: on(event)
+EmailListener -x Executor: MailException | Rơi vào AsyncUncaughtExceptionHandler, đơn vẫn nguyên vẹn.
 ```
 
-Đơn hàng được lưu dù server email lỗi; email chỉ gửi cho đơn thật sự đã commit. Cái giá: nếu service tắt ngay sau commit, email có thể không bao giờ được gửi. Với email xác nhận thì chấp nhận được; với việc không được mất (đẩy đơn sang kho), dùng outbox.
+Chọn đúng cơ chế dựa trên mức độ quan trọng của tác vụ phụ:
 
-Việc **phải** thành công cùng đơn hàng (trừ tồn kho) vẫn gọi trực tiếp trong `placeOrder()`, không đưa vào event.
+| Cơ chế | Thread | Transaction | Khi listener lỗi | Phù hợp cho |
+|---|---|---|---|---|
+| **Gọi trực tiếp** | Cùng thread | Cùng transaction | Rollback cùng việc chính | Việc bắt buộc thành công cùng đơn (trừ tồn kho) |
+| **`@EventListener`** | Cùng thread | Cùng transaction | Lan về caller, có thể rollback | Ghi thêm dữ liệu phụ trong cùng DB/transaction (như ghi Outbox) |
+| **`@TransactionalEventListener` + `@Async`** | Thread pool riêng | Ngoài transaction | Tới `AsyncUncaughtExceptionHandler` | Email, thông báo đẩy chấp nhận mất khi pod crash |
+| **Transactional Outbox + Kafka** | Process riêng | Ghi outbox cùng transaction | Có retry, DLQ, không mất | Tích hợp sang service khác hoặc nghiệp vụ không được mất |
 
-### 4.4 Chọn strategy lúc chạy, không phụ thuộc tên bean
+Nhớ rằng `ApplicationEvent` chỉ sống trong **RAM của một process**: nếu pod bị kill đúng khoảnh khắc sau commit trước khi executor chạy xong, sự kiện đó mất vĩnh viễn. Với tác vụ không được phép mất, luôn chuyển sang **Transactional Outbox** (xem thêm [@Transactional](spring-transactional)).
 
-Thay vì `Map<String, T>` theo bean name, mỗi strategy tự khai báo key nghiệp vụ, và có strategy mặc định rõ ràng. Để ý constructor kiểm tra ngay khi khởi động.
+## 5. Strategy qua Spring DI: chọn thuật toán lúc runtime an toàn
+
+### 5.1 Đừng dùng Bean Name làm key nghiệp vụ
+
+Spring cho phép inject `Map<String, ShippingFeePolicy>`, nhưng key mặc định là **bean name** sinh từ tên class (`expressFeePolicy`). Đổi tên class khi refactor là vỡ map ngầm mà compiler không hề báo.
+
+Cách làm chuẩn sản xuất trong Spring Boot 3 là để mỗi strategy tự khai báo **key nghiệp vụ bằng `enum`**, inject `List<ShippingFeePolicy>`, dựng `Map` bất biến bằng `toUnmodifiableMap` (bắt lỗi trùng key ngay lúc khởi động) và đối chiếu với `EnumSet.allOf(...)` (bắt lỗi thiếu bean ngay lúc khởi động):
 
 ```java
+// SAU KHI REFACTOR: key nghiệp vụ bằng enum, fail-fast lúc startup
 public interface ShippingFeePolicy {
-    ShippingMethod method();                 // enum nghiệp vụ, không phải tên class
+    ShippingMethod method();
     long calculate(Cart cart);
 }
 
@@ -330,146 +284,188 @@ public class ShippingFeeService {
     private final Map<ShippingMethod, ShippingFeePolicy> policies;
 
     public ShippingFeeService(List<ShippingFeePolicy> all) {
-        this.policies = all.stream()          // trùng key -> IllegalStateException lúc khởi động
-            .collect(Collectors.toUnmodifiableMap(ShippingFeePolicy::method, p -> p));
+        this.policies = all.stream().collect(
+            Collectors.toUnmodifiableMap(ShippingFeePolicy::method, p -> p));
         EnumSet<ShippingMethod> missing = EnumSet.allOf(ShippingMethod.class);
         missing.removeAll(policies.keySet());
-        if (!missing.isEmpty()) throw new IllegalStateException("Thiếu policy cho " + missing);
+        if (!missing.isEmpty()) {
+            throw new IllegalStateException("Thiếu ShippingFeePolicy cho: " + missing);
+        }
     }
 
     public long feeFor(Cart cart, ShippingMethod method) {
-        return policies.get(method).calculate(cart);   // đã kiểm tra đủ lúc khởi động
+        ShippingFeePolicy policy = policies.get(method);
+        if (policy == null) {
+            throw new UnsupportedShippingException(method); // hoặc fallback có chủ đích + log/metric
+        }
+        return policy.calculate(cart);
     }
 }
 ```
 
-Đổi tên class không còn ảnh hưởng. Thiếu policy cho một phương thức giao hàng làm ứng dụng **không khởi động được** thay vì lỗi trên production. Khi strategy phụ thuộc tenant hoặc cấu hình, giữ cùng cấu trúc: key là giá trị nghiệp vụ đọc từ cấu hình, kiểm tra hợp lệ lúc khởi động. Test `ShippingFeeService` bằng cách truyền thẳng một `List` gồm vài policy giả, không cần Spring.
+Hai tình huống mở rộng hay gặp trong dự án lớn:
 
-### 4.5 Chuỗi interceptor cho mọi lời gọi ra ngoài
+- **Chọn strategy theo tenant hoặc cấu hình:** ánh xạ `tenantId -> ShippingMethod` qua `@ConfigurationProperties` và **validate toàn bộ mapping lúc khởi động** (hoặc khi nạp lại cấu hình động: cấu hình sai thì giữ bản cũ, không ghi đè).
+- **Xử lý key không tồn tại từ dữ liệu ngoài:** trả lỗi nghiệp vụ rõ ràng (HTTP 400); chỉ fallback sang `STANDARD` khi nghiệp vụ yêu cầu rõ ràng và **bắt buộc ghi log cảnh báo + tăng counter metric** để phát hiện cấu hình sai, tuyệt đối không fallback âm thầm.
 
-Mọi request ShopNow gửi tới đối tác phải mang mã tương quan (để tra log hai bên) và được ghi lại khi lỗi. Thay vì sửa từng client, thêm một mắt xích vào chuỗi interceptor của `RestClient`:
+### 5.2 Unit test nhanh không cần Spring + Context test bắt sót `@Component`
+
+Bạn test logic của `ShippingFeeService` tức thì bằng cách truyền thẳng `List.of(...)` giả mà không tốn giây nào khởi động Spring context, cộng thêm một bài test nhỏ kiểm tra đủ bean khi chạy integration:
 
 ```java
-public class CorrelationInterceptor implements ClientHttpRequestInterceptor {
-    @Override
-    public ClientHttpResponse intercept(HttpRequest request, byte[] body,
-                                        ClientHttpRequestExecution execution) throws IOException {
-        String correlationId = Optional.ofNullable(MDC.get("traceId")).orElse(UUID.randomUUID().toString());
-        request.getHeaders().set("X-Correlation-Id", correlationId);       // phần "trước"
-        ClientHttpResponse response = execution.execute(request, body);    // chuyển cho mắt xích kế tiếp
-        if (response.getStatusCode().isError()) {                          // phần "sau"
-            log.warn("{} {} -> {} (correlation {})", request.getMethod(), request.getURI(),
-                     response.getStatusCode(), correlationId);
-        }
-        return response;
+class ShippingFeeServiceTest {
+    @Test
+    void failsFastAtStartupWhenAnyShippingMethodHasNoPolicy() {
+        ShippingFeePolicy onlyStandard = stubPolicy(ShippingMethod.STANDARD, 30_000L);
+
+        assertThatThrownBy(() -> new ShippingFeeService(List.of(onlyStandard)))
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessageContaining("EXPRESS");
+    }
+
+    @Test
+    void routesToMatchingPolicyWithoutSpringContext() {
+        ShippingFeeService service = new ShippingFeeService(List.of(
+            stubPolicy(ShippingMethod.STANDARD, 30_000L),
+            stubPolicy(ShippingMethod.EXPRESS, 60_000L)));
+
+        assertThat(service.feeFor(sampleCart(), ShippingMethod.EXPRESS)).isEqualTo(60_000L);
     }
 }
-
-@Bean
-RestClientCustomizer partnerDefaults() {
-    return builder -> builder.requestInterceptor(new CorrelationInterceptor());   // áp cho mọi RestClient tạo từ builder
-}
 ```
 
-Các điểm quyết định:
+## 6. Bẫy thường gặp và sự cố
 
-1. **`execution.execute(...)` là lời gọi "chuyển tiếp"** của chuỗi; không gọi nó là dừng request (dùng được cho circuit breaker trả lỗi ngay).
-2. **Gắn qua `RestClientCustomizer`** (bài Auto-configuration, mục tuỳ biến) để mọi `RestClient` dựng từ builder của Spring Boot đều có interceptor, kể cả client tạo sau này.
-3. **Không đọc body response trong interceptor** khi không cần: body là luồng đọc một lần; đọc ở đây thì code phía sau không đọc được nữa, trừ khi bọc response bằng bản có bộ đệm.
+### 6.1 Tưởng `Collections.unmodifiableList` / `subList` là bản sao bất biến
 
-### 4.6 Đọc stack trace để thấy các pattern
+- **Triệu chứng:** Entity hoặc hoá đơn lưu kết quả từ `unmodifiableList()` bỗng thay đổi số lượng phần tử khi object nguồn bị chỉnh sửa, hoặc ném `ConcurrentModificationException`.
+- **Nguyên nhân:** Các method trên trả về **view** bọc tham chiếu tới collection gốc, không tạo bản sao mới.
+- **Cách phát hiện:** Rà các field hoặc DTO giữ trực tiếp giá trị trả về của `Collections.unmodifiable*` hay `subList()`.
+- **Cách sửa:** Dùng `List.copyOf()`, `Set.copyOf()`, `Map.copyOf()` (Java 10+) khi cần bản chụp bất biến độc lập.
 
-Một exception ném ra trong `OrderService.placeOrder` cho stack trace (rút gọn, đọc từ dưới lên). Mỗi nhóm dòng là một pattern ở các mục trên:
+### 6.2 Giả định `@EventListener` tự chạy bất đồng bộ
+
+- **Triệu chứng:** API đặt hàng tăng đột biến độ trễ hoặc trả 500 kèm rollback đơn hàng khi dịch vụ gửi mail/loyalty bên ngoài gặp sự cố.
+- **Nguyên nhân:** `SimpleApplicationEventMulticaster` gọi listener đồng bộ trong cùng thread và cùng transaction với `publishEvent()`.
+- **Cách phát hiện:** Stack trace lỗi đặt hàng đi qua `SimpleApplicationEventMulticaster.invokeListener`; distributed trace cho thấy span gửi mail nằm lồng bên trong transaction đặt hàng.
+- **Cách sửa:** Chuyển sang `@TransactionalEventListener(AFTER_COMMIT)` + `@Async("namedExecutor")` cho tác vụ phụ chấp nhận mất; dùng Outbox cho tác vụ bắt buộc không được mất.
+
+### 6.3 Listener `@Async` trả về `void` nuốt exception âm thầm
+
+- **Triệu chứng:** Khách khiếu nại không nhận được email xác nhận suốt nhiều ngày, nhưng dashboard lỗi HTTP vẫn bằng 0 và không có alert nào nổ.
+- **Nguyên nhân:** Ngoại lệ ném ra trong method `@Async` kiểu trả về `void` không quay về caller; mặc định Spring chỉ ghi một dòng log ở `SimpleAsyncUncaughtExceptionHandler`.
+- **Cách phát hiện:** Đối chiếu số đơn hàng thành công với số email gửi ra; kiểm tra xem project có bean cài đặt `AsyncConfigurer` / `AsyncUncaughtExceptionHandler` chưa.
+- **Cách sửa:** Cài `AsyncUncaughtExceptionHandler` tuỳ biến để tăng counter metric và bắn alert; nếu dùng `@TransactionalEventListener(AFTER_COMMIT)` có ghi DB thì phải gắn thêm `@Transactional(propagation = Propagation.REQUIRES_NEW)`.
+
+### 6.4 Dùng bean name làm key Strategy và quên bẫy self-invocation của Proxy
+
+- **Triệu chứng:** Refactor đổi tên class làm API chọn strategy nổ `NullPointerException` trên production; hoặc method gắn `@Transactional` / `@Async` chạy như không có annotation.
+- **Nguyên nhân:** `Map<String, T>` gắn key với tên class; lời gọi nội bộ `this.method()` bỏ qua lớp CGLIB/JDK proxy mà Spring tạo ở `BeanPostProcessor`.
+- **Cách phát hiện:** Rà constructor inject `Map<String, SomeInterface>`; xem stack trace xem có `$$SpringCGLIB$$` không.
+- **Cách sửa:** Dùng enum nghiệp vụ + inject `List<T>` kiểm tra đủ/trùng lúc startup; tách method có annotation proxy sang bean riêng (hoặc dùng `TransactionTemplate`).
+
+:::pitfall Nhầm bean scope `singleton` của Spring với Singleton toàn JVM
+Bean `singleton` của Spring là **một instance cho mỗi `ApplicationContext`**, không phải mỗi JVM hay mỗi cluster. Quan trọng hơn: vì mọi thread HTTP dùng chung đúng 1 instance bean, bất kỳ field mutable nào chứa dữ liệu theo request bên trong `@Service`/`@Component` đều là nguồn race condition cực kỳ nguy hiểm dưới tải.
+:::
+
+## 7. Trade-off và khi nào không dùng
+
+Bảng chọn nhanh giữa việc tận dụng cơ chế sẵn có của Spring/JDK với việc tự cài pattern:
+
+| Nhu cầu thiết kế | Dùng sẵn của Spring / JDK | Chỉ tự viết khi |
+|---|---|---|
+| **Instance dùng chung** | Bean scope `singleton` | Viết thư viện thuần Java không phụ thuộc Spring |
+| **Chọn thuật toán lúc chạy** | Inject `List<T>` + `Map<Enum, T>` | Cần cơ chế plugin động hoặc luật chọn phức tạp theo nhiều chiều |
+| **Transaction, cache, bảo mật** | `@Transactional`, `TransactionTemplate`, `@Cacheable`, `@PreAuthorize` | Không nên tự viết lại hạ tầng này |
+| **Khung lặp lại (metric, retry, đóng tài nguyên)** | `JdbcTemplate`, `TransactionTemplate`, Resilience4j | Khung nghiệp vụ đặc thù (như `ExternalCallTemplate`) |
+| **Tách tác vụ phụ trong 1 service** | `ApplicationEventPublisher` + `@TransactionalEventListener` | Không cần tự viết event bus trong RAM |
+
+Khi phân vân giữa sự kiện nội bộ của Spring với Message Broker:
+
+| Tiêu chí | `ApplicationEvent` (Spring) | Message Broker (Kafka / RabbitMQ + Outbox) |
+|---|---|---|
+| **Phạm vi** | Trong một JVM process | Giữa nhiều service / nhiều instance |
+| **Độ bền** | Mất ngay nếu process tắt | Lưu bền trên đĩa, retry và replay được |
+| **Mặc định** | Đồng bộ, cùng thread và transaction | Bất đồng bộ, tách hẳn transaction |
+| **Khi nào chọn** | Tách module trong monolith, việc phụ chấp nhận mất | Tích hợp liên service, việc không được phép mất |
+
+Cây quyết định nhanh khi tận dụng pattern trong Spring Boot:
 
 ```text
-at com.shopnow.order.OrderService.placeOrder(OrderService.java:42)                       <- code của bạn
-at ...TransactionInterceptor.invoke(TransactionInterceptor.java:119)                     <- Proxy (@Transactional)
-at ...CglibAopProxy$DynamicAdvisedInterceptor.intercept(CglibAopProxy.java:720)          <- Proxy lớp con CGLIB
-at com.shopnow.order.OrderService$$SpringCGLIB$$0.placeOrder(<generated>)                <- class proxy sinh lúc chạy
-at com.shopnow.order.OrderController.create(OrderController.java:31)
-at ...RequestMappingHandlerAdapter.invokeHandlerMethod(...)                              <- Adapter
-at ...DispatcherServlet.doDispatch(DispatcherServlet.java:1089)                          <- Front controller
-at ...FilterChainProxy.doFilter(FilterChainProxy.java:...)                               <- Chain (Spring Security)
-at ...OncePerRequestFilter.doFilter(OncePerRequestFilter.java:116)                       <- Template Method
-at ...ApplicationFilterChain.doFilter(ApplicationFilterChain.java:...)                   <- Chain (servlet filter)
+Tác vụ phụ BẮT BUỘC thành công cùng việc chính (trừ tồn kho)?
+  -> Gọi trực tiếp trong cùng @Transactional, KHÔNG dùng event
+
+Tác vụ phụ không được mất (đẩy sang kho hoặc service khác)?
+  -> Transactional Outbox + Kafka/RabbitMQ
+
+Tác vụ phụ trong monolith, chấp nhận mất khi pod crash (email)?
+  -> @TransactionalEventListener(AFTER_COMMIT) + @Async("pool")
+
+Cần khung xử lý lặp lại có mở/đóng tài nguyên hoặc dịch lỗi?
+  -> Template Method dạng callback (TransactionTemplate, tự viết)
+
+Cần chọn 1 trong N implementation lúc runtime?
+  -> Inject List<T> + enum key + kiểm tra đủ/trùng lúc khởi động
 ```
 
-Cách dùng thực tế: khi `@Transactional` "không có tác dụng", tìm trong stack trace của method đó hai dòng `TransactionInterceptor` và `$$SpringCGLIB$$`; không có nghĩa là lời gọi không đi qua proxy (self-invocation hoặc method `private`, bài AOP và proxy). Khi một request bị từ chối mà không rõ vì sao, các dòng `FilterChainProxy` và tên filter phía trên nó cho biết filter nào đã dừng chuỗi.
+## 8. Checklist khi Review PR
 
-## 5. Bẫy thường gặp và sự cố
+Dùng 5 câu kiểm tra này khi review bất kỳ PR Spring Boot nào:
 
-Mỗi bẫy dưới đây đến từ việc không biết pattern đứng sau API cam kết điều gì.
+- **Có chỗ nào lưu kết quả `Collections.unmodifiableList` / `subList` vào entity hoặc cache không?** Yêu cầu đổi sang `List.copyOf()` để tránh rò rỉ tham chiếu mutable.
+- **Có `@EventListener` nào đang gọi HTTP, gửi email hoặc làm việc chậm không?** Nếu có, kiểm tra nó có nằm trong `@Transactional` không và chuyển sang `@TransactionalEventListener(AFTER_COMMIT)` + `@Async` (kèm tên executor cụ thể, không dùng pool mặc định).
+- **Method `@Async` có xử lý lỗi tập trung chưa?** Xác nhận đã cấu hình `AsyncUncaughtExceptionHandler` có metric/alert thay vì để lỗi chìm trong log.
+- **Có constructor nào inject `Map<String, MyStrategy>` dựa theo bean name không?** Yêu cầu chuyển sang `List<MyStrategy>` với enum key nghiệp vụ và validate đủ/trùng lúc khởi động.
+- **Có lời gọi `this.someAnnotatedMethod()` trong cùng class không?** Nhắc ngay về bẫy proxy AOP của Spring (`@Transactional`, `@Cacheable`, `@Async` sẽ không chạy).
 
-### 5.1 Tưởng view là bản sao
+## 9. Góc phỏng vấn
 
-- **Triệu chứng:** dữ liệu đã "đóng băng" vẫn thay đổi; hoặc `ConcurrentModificationException` khi thread khác sửa list gốc trong lúc duyệt view.
-- **Nguyên nhân:** `Collections.unmodifiableList`, `Map.keySet()`, `subList()` đều là view của dữ liệu gốc.
-- **Cách phát hiện:** tìm các nơi lưu giá trị trả về của các method trên vào field hoặc entity.
-- **Cách sửa:** dùng `List.copyOf()`, `Map.copyOf()` khi cần giữ lại.
+Phỏng vấn Middle/Senior Java rất hay dùng các câu hỏi về pattern trong JDK/Spring để phân biệt người chỉ đọc thuộc lòng danh sách với người thật sự hiểu cơ chế bên dưới để debug production.
 
-### 5.2 Listener đồng bộ làm hỏng người phát
+:::interview "Kể các design pattern bạn thường thấy trong JDK và Spring, kèm hệ quả thực tế của từng cái."
+**Trả lời mẫu:**
+Trình bày theo nhóm, mỗi ví dụ gắn chặt với **một hệ quả kỹ thuật**:
+- **Creational:** `List.of()` / `Integer.valueOf()` là static factory (và Flyweight cache `-128..127` nên không so `Integer` bằng `==`); `HttpClient.newBuilder()` và `RestClient.builder()` là Builder; Spring `BeanFactory` / `FactoryBean` là Factory quản lý bean scope `singleton` (một instance mỗi `ApplicationContext`, phải stateless vì dùng chung nhiều thread).
+- **Structural:** `BufferedInputStream` là Decorator (đóng lớp ngoài đóng cả chuỗi); `Collections.unmodifiableList` là View (không phải bản chụp như `List.copyOf`); `InputStreamReader` và Spring MVC `HandlerAdapter` là Adapter; Spring AOP (`@Transactional`, `@Cacheable`) là Proxy (sinh qua `BeanPostProcessor`, bỏ qua nếu self-invocation hoặc method `final`).
+- **Behavioral:** `Comparator` và Spring DI `List<T>` là Strategy; `JdbcTemplate` / `TransactionTemplate` là Template Method dạng callback; `ApplicationEventPublisher` là Observer (mặc định đồng bộ); `SecurityFilterChain` và `ClientHttpRequestInterceptor` là Chain of Responsibility.
 
-- **Triệu chứng:** API đặt hàng chậm hoặc lỗi, log cho thấy lỗi nằm trong listener gửi email hay cộng điểm.
-- **Nguyên nhân:** `@EventListener` mặc định chạy cùng thread và cùng transaction với `publishEvent()`.
-- **Cách phát hiện:** stack trace của lỗi đặt hàng có `SimpleApplicationEventMulticaster.invokeListener`; trace của request có span của listener.
-- **Cách sửa:** `@TransactionalEventListener` cho việc chỉ nên làm sau commit; `@Async` với executor riêng cho việc chậm; outbox cho việc không được mất.
+**Follow-up hay gặp:**
+- *"Spring tạo Proxy cho bean ở giai đoạn nào của vòng đời bean?"* → Trong `BeanPostProcessor` (cụ thể là `postProcessAfterInitialization`, hoặc `getEarlyBeanReference` khi xử lý circular reference) sau khi bean đã được khởi tạo và inject xong phụ thuộc.
+- *"`Collections.unmodifiableList` khác `List.copyOf` thế nào, và vì sao `java.util.Observer` bị deprecated?"* → `unmodifiableList` chỉ tạo view chặn sửa qua view nhưng vẫn phản ánh mọi thay đổi trên list gốc; `List.copyOf` tạo bản chụp bất biến độc lập (và không chứa `null`). `java.util.Observer`/`Observable` bị deprecated từ Java 9 vì `Observable` là class (chiếm mất quyền kế thừa đơn), không thread-safe toàn diện và không hỗ trợ generic payload giàu thông tin.
 
-### 5.3 Listener bất đồng bộ nuốt lỗi
-
-- **Triệu chứng:** email không được gửi, không có cảnh báo nào.
-- **Nguyên nhân:** exception trong method `@Async` trả về `void` không về người gọi; mặc định chỉ được `AsyncUncaughtExceptionHandler` ghi log.
-- **Cách phát hiện:** đối chiếu số đơn và số email gửi đi.
-- **Cách sửa:** cài `AsyncUncaughtExceptionHandler` riêng có metric và cảnh báo; với việc quan trọng, lưu trạng thái "đã gửi" để có thể chạy lại.
-
-### 5.4 Strategy theo bean name
-
-- **Triệu chứng:** `NullPointerException` hoặc "không hỗ trợ phương thức" ngay sau một lần refactor tưởng vô hại.
-- **Nguyên nhân:** key của `Map<String, T>` là bean name, mà bean name sinh từ tên class.
-- **Cách sửa:** key nghiệp vụ do strategy tự khai báo, kiểm tra đủ và không trùng lúc khởi động như mục 4.4.
-
-:::pitfall Annotation dựa trên proxy không chạy khi tự gọi
-`@Transactional`, `@Async`, `@Cacheable` và cả `@TransactionalEventListener` dựa trên proxy hoặc hạ tầng của container. Gọi method từ chính class đó (`this.sendEmail()`) bỏ qua proxy, nên annotation im lặng không có tác dụng. Chi tiết và cách sửa ở bài Spring AOP và proxy.
+**Bị trừ điểm:** chỉ đọc tên pattern như thuộc bài mà không giải thích cơ chế; gọi `Collections.unmodifiableList` là bản sao bất biến.
 :::
 
-## 6. Trade-off, so sánh và khi nào không dùng
+:::interview "Observer trong Spring (`ApplicationEvent`) chạy đồng bộ hay bất đồng bộ? Listener lỗi thì ảnh hưởng bên phát thế nào?"
+**Trả lời mẫu:**
+Mặc định `ApplicationEventPublisher` chạy **đồng bộ** qua `SimpleApplicationEventMulticaster`: listener chạy tuần tự trong **cùng thread** và **cùng transaction** với bên phát. Do đó listener chậm làm chậm API chính, còn listener ném exception sẽ lan ngược về caller và có thể làm rollback toàn bộ transaction đặt hàng.
 
-Bảng dưới gợi ý khi nào dùng sẵn của Spring, khi nào tự viết pattern.
+Để tách biệt: dùng `@TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)` để chỉ chạy sau khi transaction gốc đã commit thành công, và kết hợp `@Async("customExecutor")` để đẩy sang thread pool riêng. Tuy nhiên event của Spring chỉ nằm trong RAM của một process nên sẽ mất nếu pod tắt đột ngột; với nghiệp vụ không được phép mất phải dùng **Transactional Outbox** + message broker.
 
-| Nhu cầu | Dùng sẵn trong Spring/JDK | Tự viết khi |
-|---|---|---|
-| Một instance dùng chung | Bean singleton | Thư viện không dùng Spring |
-| Chọn cài đặt lúc chạy | Inject `List<T>`, key nghiệp vụ | Logic chọn phức tạp (theo tenant, có fallback) |
-| Thêm transaction, cache, bảo mật | `@Transactional`, `@Cacheable`, `@PreAuthorize` | Không; dùng của framework |
-| Thêm log, metric, retry cho vài client | Resilience4j, Micrometer | Cần hành vi rất riêng: Decorator tự viết |
-| Khung xử lý lặp lại | `JdbcTemplate`, `TransactionTemplate` | Lời gọi API ngoài: template callback của bạn |
-| Tách việc phụ trong một service | `ApplicationEventPublisher` | Không cần tự viết event bus |
+**Follow-up hay gặp:**
+- *"Lỗi ném ra trong `@Async` listener đi đâu? Làm sao không bỏ sót lỗi?"* → Nếu method trả `void`, exception không về caller mà đi tới `AsyncUncaughtExceptionHandler` (mặc định chỉ log). Trên production cần tự cài `AsyncUncaughtExceptionHandler` để ghi metric, bắn alert, và lưu trạng thái xử lý cho các việc cần chạy lại.
+- *"Nếu `@TransactionalEventListener(AFTER_COMMIT)` cần ghi vào database thì có bẫy gì?"* → Lúc pha `AFTER_COMMIT` chạy, transaction gốc đã đóng; nếu không gắn thêm `@Transactional(propagation = Propagation.REQUIRES_NEW)` thì lệnh ghi DB có thể không được commit.
 
-**Event của Spring so với message broker:**
-
-| | `ApplicationEvent` | Message broker (Kafka, RabbitMQ) |
-|---|---|---|
-| Phạm vi | Trong một process | Giữa các service, nhiều instance |
-| Độ bền | Mất khi process tắt | Lưu bền, có thể đọc lại |
-| Mặc định | Đồng bộ, cùng transaction | Bất đồng bộ |
-| Hợp khi | Tách module trong monolith, việc phụ chấp nhận mất | Tích hợp giữa service, việc không được mất |
-
-## 7. Góc phỏng vấn
-
-Câu "kể pattern trong Spring" dễ trả lời bằng danh sách; được điểm cao là khi mỗi pattern đi kèm một hệ quả.
-
-:::interview "Kể các design pattern bạn thấy trong JDK và Spring."
-JDK: Decorator (`BufferedInputStream`), Adapter (`InputStreamReader`, `Arrays.asList`), static factory và Flyweight (`List.of`, `Integer.valueOf`), Iterator, Strategy (`Comparator`). Spring: Factory và Singleton (container, bean scope singleton theo container), Proxy (AOP cho `@Transactional`, `@Cacheable`), Template Method dạng callback (`JdbcTemplate`, `TransactionTemplate`), Observer (`ApplicationEventPublisher`), Strategy qua DI, Chain of Responsibility (`SecurityFilterChain`), Builder (`RestClient.builder()`). Điểm cộng: nêu hệ quả, ví dụ proxy không chạy khi tự gọi, `unmodifiableList` là view. Bị trừ điểm: chỉ đọc tên mà không giải thích được cái nào.
+**Bị trừ điểm:** khẳng định event Spring mặc định chạy bất đồng bộ; đưa nghiệp vụ bắt buộc thành công cùng đơn hàng (như trừ tồn kho) vào listener.
 :::
 
-:::interview "Event của Spring đồng bộ hay bất đồng bộ? Listener lỗi thì sao?"
-Mặc định đồng bộ: multicaster gọi lần lượt listener trong thread của người phát, cùng transaction; listener ném exception thì lỗi lan về người phát và có thể rollback. Bất đồng bộ cần `@Async` (chạy ngoài transaction, lỗi chỉ tới `AsyncUncaughtExceptionHandler`). Chỉ chạy sau commit dùng `@TransactionalEventListener(AFTER_COMMIT)`. Event nằm trong bộ nhớ, mất khi service tắt; việc không được mất thì dùng outbox và message broker. Bị trừ điểm: nói event "tự chạy nền".
+:::interview "Vì sao `JdbcTemplate`/`TransactionTemplate` dùng callback thay vì kế thừa cổ điển? Và làm sao chọn Strategy lúc runtime an toàn trong Spring?"
+**Trả lời mẫu:**
+**Về Template callback:** thay vì bắt tạo hàng trăm lớp con cho mỗi câu SQL như Template Method cổ điển, Spring giữ khung cố định (lấy connection, bind tham số, dịch `SQLException` sang `DataAccessException`, đóng tài nguyên trong `finally`) và nhận phần thay đổi qua callback (`RowMapper`, `TransactionCallback`). Cách này dùng composition nên template là bean thread-safe inject được khắp nơi, gọn gàng với lambda và không bùng nổ lớp con.
+
+**Về chọn Strategy trong Spring:** tuyệt đối không dùng `Map<String, Strategy>` theo bean name vì phụ thuộc tên class. Hãy cho mỗi strategy trả về một **enum key nghiệp vụ**, inject `List<Strategy>`, gom bằng `Collectors.toUnmodifiableMap` (bắt trùng key lúc startup) và kiểm tra đủ mọi giá trị enum bằng `EnumSet.allOf` (bắt thiếu bean lúc startup). Key ngoài không hợp lệ thì ném exception 400 rõ ràng hoặc fallback có chủ đích kèm log và metric.
+
+**Follow-up hay gặp:**
+- *"`TransactionTemplate` hợp hơn `@Transactional` trong tình huống nào?"* → Khi muốn giới hạn phạm vi transaction thật hẹp (ví dụ tránh giữ connection DB trong lúc gọi HTTP đối tác bên ngoài) hoặc khi gọi trong cùng class để tránh bẫy self-invocation của proxy.
+- *"Nếu mỗi tenant cần một Strategy cấu hình API key riêng thì tạo bean và chọn thế nào?"* → Cấu hình danh sách tenant qua `@ConfigurationProperties`, khởi tạo map `tenantId -> Strategy` (hoặc nhà máy tạo client theo cấu hình tenant có cache) lúc startup và validate đủ key cấu hình trước khi nhận traffic.
+
+**Bị trừ điểm:** nói `JdbcTemplate` không liên quan tới Template Method; dùng bean name làm key nghiệp vụ và để lỗi thiếu strategy chỉ lộ khi khách gọi trên production.
 :::
 
 ## Key takeaways
 
-- Tên pattern mang theo cam kết và giới hạn của API; nhận ra pattern giúp đoán đúng hành vi và bẫy.
-- `Collections.unmodifiableList` là view của list gốc; cần giữ lại dữ liệu thì dùng `List.copyOf`.
-- Spring là Factory tạo bean singleton rồi bọc Proxy; annotation dựa trên proxy chỉ chạy khi lời gọi đi qua proxy.
-- `JdbcTemplate` là Template Method dạng callback: khung lo tài nguyên và lỗi, bạn chỉ viết phần thay đổi.
-- Event của Spring mặc định đồng bộ, cùng thread và transaction, nằm trong bộ nhớ; việc không được mất dùng outbox.
-- Chọn strategy theo key nghiệp vụ và kiểm tra đủ lúc khởi động, không theo bean name.
+- Nhận ra pattern đứng sau API JDK/Spring giúp đoán đúng cam kết và bẫy: `unmodifiableList` là view sống, muốn bản chụp bất biến phải dùng `List.copyOf`.
+- Spring kết hợp Factory, Singleton (mỗi `ApplicationContext`) và Proxy; nhìn stack trace tìm `$$SpringCGLIB$$` khi debug annotation không chạy.
+- `JdbcTemplate` và `TransactionTemplate` là Template Method dạng callback — tận dụng phong cách này cho các khung lặp lại như `ExternalCallTemplate`.
+- `ApplicationEvent` mặc định đồng bộ, cùng thread/transaction và mất khi pod tắt; tách việc phụ bằng `@TransactionalEventListener` + `@Async` hoặc Outbox.
+- Chọn Strategy trong Spring bằng `List<T>` và enum key nghiệp vụ, kiểm tra đủ và không trùng ngay trong constructor lúc khởi động thay vì dùng bean name.

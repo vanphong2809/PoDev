@@ -2,330 +2,376 @@
 id: art-observer-pattern
 slug: observer-pattern
 title: "Observer pattern: báo cho nhiều bên mà không cần biết họ là ai"
-summary: "Observer tách bên phát sự kiện khỏi bên nhận: subject, observer, push và pull, vì sao bản đơn giản chạy đồng bộ và lỗi lan ngược, cô lập lỗi từng listener, rò rỉ bộ nhớ do quên huỷ đăng ký, và Observer trong Spring."
+summary: "Áp dụng Observer trong Java và Spring Boot 3: push vs pull, vì sao ApplicationEvent mặc định đồng bộ cùng transaction, dùng @TransactionalEventListener + @Async, cô lập lỗi, chống lapsed listener và unit test."
 topic: design-pattern
 subtopic: "Behavioral"
 level: basic
-readTimeMin: 16
+readTimeMin: 21
 tags: [observer, behavioral, listener, event, publish-subscribe, memory-leak]
-updatedAt: 2026-11-13
+updatedAt: 2026-12-12
 relatedQuestions: [q-design-pattern-12, q-design-pattern-34]
 relatedArticles: [design-patterns-introduction, strategy-pattern, mediator-pattern, design-patterns-in-spring]
 ---
 
-Sau khi một đơn hàng được đặt, có năm việc khác cần xảy ra: gửi email, cộng điểm, báo kho, ghi kiểm toán, cập nhật thống kê. Nếu `placeOrder()` gọi trực tiếp cả năm, mỗi việc mới là một lần sửa luồng đặt hàng, và một việc phụ chậm làm chậm cả luồng chính. Observer là pattern để bên phát chỉ cần nói "chuyện này đã xảy ra", còn ai quan tâm thì tự đăng ký nghe. Phỏng vấn hay hỏi cơ chế push/pull và bẫy "Observer có chạy bất đồng bộ không"; câu trả lời đúng là: mặc định **không**.
+Trong codebase Spring Boot đi làm hàng ngày, hàm `placeOrder()` rất dễ biến thành "bãi đỗ" cho mọi tác vụ ăn theo: gửi email, cộng điểm thưởng, báo kho, ghi audit log, bắn SMS. Mỗi team mới lại xin nhét thêm một dependency vào constructor, rồi một chiều server SMTP chậm 5 giây kéo theo toàn bộ API đặt hàng timeout theo. **Observer** tách bên phát khỏi mọi bên nghe — nhưng nếu hiểu nhầm rằng Observer (hay `ApplicationEventPublisher` của Spring) mặc định chạy **bất đồng bộ**, hoặc quên huỷ đăng ký listener, bạn sẽ sớm gặp sự cố rollback oan và rò rỉ bộ nhớ trên production.
 
-## 1. Tổng quan: Observer là gì và tại sao cần
+*(Đã quen cấu trúc Subject/Observer cơ bản? Bạn có thể lướt nhanh Mục 1 rồi nhảy thẳng xuống Mục 3 để xem `ApplicationEventPublisher`, `@TransactionalEventListener`, bẫy `REQUIRES_NEW` và cách viết test `@RecordApplicationEvents`.)*
 
-Mục này trả lời: vì sao gọi trực tiếp mọi việc phụ là vấn đề, và Observer tách chúng ra thế nào.
+## 1. Bài toán thực tế và bản chất của Observer
 
-### 1.1 Vấn đề cần giải quyết
+### 1.1 Nỗi đau trong codebase thực tế
 
-`OrderService.placeOrder()` của **ShopNow** sau một năm có đuôi dài: `emailService.sendConfirmation()`, `loyaltyService.addPoints()`, `warehouseClient.notify()`, `auditLog.write()`. Đội CRM muốn thêm gửi SMS: phải sửa `OrderService`, thêm phụ thuộc thứ năm vào constructor, và chờ đội sở hữu luồng đặt hàng review. `OrderService` giờ phụ thuộc vào năm module mà về nghiệp vụ nó không cần biết.
+Tại **ShopNow**, sau một năm vận hành, `OrderService.placeOrder()` mang theo một danh sách dài các tác vụ phụ không thuộc trách nhiệm lõi của luồng đặt đơn:
 
-### 1.2 Observer là gì
+```java
+// TRƯỚC KHI TÁCH: luồng đặt hàng bị trói chặt vào 5 module ăn theo
+@Service
+public class OrderService {
+    private final OrderRepository orders;
+    private final EmailService emailService;
+    private final LoyaltyService loyaltyService;
+    private final WarehouseClient warehouseClient;
+    private final AuditLogService auditLog;
+    // Đội CRM sắp xin thêm SmsService vào constructor này!
 
-**Observer** là pattern trong đó một object (**subject**) giữ danh sách các object quan tâm (**observer**, hay **listener**) và báo cho tất cả khi có sự kiện. Subject chỉ biết interface của observer, không biết có bao nhiêu observer hay họ làm gì.
+    @Transactional
+    public Order placeOrder(Cart cart) {
+        Order order = orders.save(Order.from(cart));
+        emailService.sendConfirmation(order);   // SMTP chậm 5s -> API đặt hàng chậm 5s
+        loyaltyService.addPoints(order);        // lỗi cộng điểm -> rollback luôn đơn hàng!
+        warehouseClient.notifyNewOrder(order);
+        auditLog.recordPlaced(order);
+        return order;
+    }
+}
+```
 
-Hình dung kênh video bạn đăng ký: mỗi khi có video mới, mọi người đăng ký đều được báo. Kênh không cần biết ai đang theo dõi; bạn tự đăng ký và tự huỷ. Phép so sánh dừng ở chỗ: ở dạng đơn giản nhất trong code, subject **tự tay gọi từng người** một và chờ từng người xử lý xong, chứ không gửi rồi đi tiếp.
+Cứ mỗi lần đội CRM hay phân tích dữ liệu cần chạy thêm một việc sau khi khách đặt hàng, họ lại phải sửa `OrderService`, thêm bean vào constructor, đẩy PR chờ đội Đặt hàng review và kéo theo một loạt unit test cũ phải sửa mock. Nguy hiểm hơn, một lỗi nhỏ ở dịch vụ email hay điểm thưởng lại làm gãy luôn giao dịch đặt hàng.
+
+### 1.2 Bản chất và mô hình tư duy
+
+**Observer** là pattern trong đó một đối tượng phát sự kiện (**subject** hay **publisher**) giữ danh sách các đối tượng quan tâm (**observer** hay **listener**) và thông báo cho họ mỗi khi có sự kiện (**event**) xảy ra. Subject chỉ phụ thuộc vào interface chung của observer, hoàn toàn không biết có bao nhiêu bên đang nghe hay họ sẽ làm gì.
+
+Mô hình tư duy cốt lõi là **đảo chiều phụ thuộc**: thay vì `OrderService` phải biết `LoyaltyService` và `EmailService`, giờ mọi listener phụ thuộc vào một **event bất biến** (`OrderPlaced`). Bên phát đứng yên, bên nghe thêm bớt tự do:
 
 ```text
- OrderService --publish(OrderPlaced)--> OrderEvents (subject)
-                                          |-> EmailListener
-                                          |-> LoyaltyListener
-                                          |-> WarehouseListener
- OrderService không biết danh sách bên phải dài bao nhiêu.
+  OrderService --publish(OrderPlaced)--> Subject / EventPublisher
+                                           |-> EmailListener
+                                           |-> LoyaltyListener
+                                           |-> AuditListener
+  OrderService không biết danh sách bên phải có bao nhiêu listener.
 ```
 
-### 1.3 Dùng để làm gì
+Một sự thật quan trọng phải nhớ ngay từ đầu: **Observer ở dạng cơ bản chạy hoàn toàn đồng bộ trên cùng thread của bên phát**. Subject duyệt từng listener theo vòng lặp và chờ từng bên xử lý xong mới quay lại. Nếu cần bất đồng bộ hoặc bền vững khi crash, bạn phải chủ động bổ sung cơ chế (`@Async`, thread pool, hoặc message broker).
 
-- Các việc phụ sau một sự kiện nghiệp vụ: thông báo, điểm thưởng, kiểm toán, thống kê.
-- Cập nhật nhiều nơi khi một giá trị thay đổi: cache, bảng tổng hợp.
-- Trong Java: listener của Swing, `PropertyChangeListener`; trong Spring: `ApplicationEventPublisher` và `@EventListener`. (`java.util.Observer` đã bị deprecated từ Java 9.)
+## 2. Cơ chế Observer thuần Java: Push/Pull và cô lập lỗi
 
-### 1.4 Vì sao chọn Observer (và khi nào không)
+Mục này đi từ luồng chạy đồng bộ mặc định, cách chọn mô hình dữ liệu Push/Pull, tới bản cài đặt thuần Java biết cô lập lỗi từng listener và tránh `ConcurrentModificationException`.
 
-| Cách làm | Ưu điểm | Nhược điểm | Hợp khi |
-|---|---|---|---|
-| Gọi trực tiếp | Luồng rõ, lỗi lộ ngay | Bên phát phụ thuộc mọi bên nhận | Ít việc phụ, ổn định, bắt buộc thành công |
-| **Observer** | Bên phát không biết bên nhận; thêm bớt dễ | Luồng khó lần theo; mặc định đồng bộ | Nhiều việc phụ độc lập, hay thay đổi |
-| Message broker (Kafka) | Bền, bất đồng bộ, giữa các service | Hạ tầng, nhất quán phức tạp | Giao tiếp giữa service, không được mất |
+### 2.1 Luồng đồng bộ mặc định và bài toán cô lập lỗi
 
-**Khi nào không nên dùng:**
+Khi `OrderService` gọi `publish(OrderPlaced)`, subject gọi tuần tự từng listener trên đúng thread hiện tại. Tổng thời gian của `publish()` bằng **tổng thời gian** mọi listener cộng lại. Và nếu subject không `try/catch` từng bước, một exception từ `EmailListener` sẽ văng thẳng về `OrderService` và chặn đứng `LoyaltyListener` phía sau.
 
-- Việc phụ **bắt buộc thành công cùng** việc chính (trừ tồn kho khi đặt hàng): gọi trực tiếp để thấy rõ luồng và lỗi.
-- Chỉ có một bên nhận và sẽ không có thêm: sự kiện chỉ làm luồng khó đọc.
-
-### 1.5 Bài viết này đi qua những gì
-
-**Nên đọc trước:** [Strategy pattern](strategy-pattern) (Observer cũng dựa trên composition qua interface).
-
-- **Mục 2**: thuật ngữ (subject, observer, push/pull...).
-- **Mục 3**: luồng phát sự kiện, điều gì xảy ra khi một listener lỗi (có sơ đồ động).
-- **Mục 4**: cài Observer cho ShopNow, rồi bản Spring.
-- **Mục 5**: bẫy, gồm rò rỉ bộ nhớ do quên huỷ đăng ký (có sơ đồ động).
-- **Mục 6–7**: so sánh và trả lời phỏng vấn.
-
-## 2. Khái niệm nền và thuật ngữ
-
-| Thuật ngữ | Giải thích | Ví dụ trong ShopNow |
-|---|---|---|
-| **Subject / Publisher** | Object phát sự kiện, giữ danh sách observer | `OrderEvents` |
-| **Observer / Listener** | Object đăng ký nhận sự kiện | `LoyaltyListener` |
-| **Event** | Object mô tả điều đã xảy ra | `OrderPlaced(orderId, customerId, total)` |
-| **Subscribe / Unsubscribe** | Đăng ký và huỷ đăng ký | `events.subscribe(listener)` |
-| **Push model** | Sự kiện mang sẵn dữ liệu cần thiết | Gửi kèm `total` |
-| **Pull model** | Sự kiện chỉ báo "có thay đổi", observer tự hỏi lại | Listener gọi `orderRepo.findById()` |
-| **Lapsed listener** | Listener không còn dùng nhưng chưa huỷ đăng ký, gây rò rỉ bộ nhớ | Màn hình đã đóng vẫn nhận sự kiện |
-
-**Mô hình tư duy:** Observer đảo chiều phụ thuộc. Thay vì `OrderService` biết `LoyaltyService`, giờ `LoyaltyListener` biết sự kiện `OrderPlaced`. Bên phát ổn định, bên nhận thay đổi tự do.
-
-## 3. Cơ chế hoạt động
-
-Mục này theo dõi một lần phát sự kiện, rồi xem điều gì xảy ra khi có listener lỗi.
-
-### 3.1 Phát sự kiện: tuần tự, cùng thread
+Sơ đồ dưới đây cho thấy cơ chế cô lập lỗi ở một subject tự viết:
 
 ```flow
-title: Observer: OrderService không biết ai đang nghe
+title: Cô lập lỗi: một listener hỏng không chặn các listener phía sau
 actors: OrderService, OrderEvents, EmailListener, LoyaltyListener
-OrderService -> OrderEvents: publish(OrderPlaced) | Đặt hàng xong, OrderService chỉ phát một sự kiện.
-OrderEvents -> EmailListener: onOrderPlaced(e) | Subject gọi listener thứ nhất, cùng thread với OrderService.
-EmailListener --> OrderEvents: xong | Listener này chậm bao lâu thì OrderService phải chờ bấy lâu.
-OrderEvents -> LoyaltyListener: onOrderPlaced(e) | Sau đó mới tới listener thứ hai.
+OrderService -> OrderEvents: publish(OrderPlaced) | Luồng chính chỉ phát sự kiện.
+OrderEvents -> EmailListener: onOrderPlaced(event) | Gọi tuần tự trên cùng thread.
+EmailListener -x OrderEvents: MailException | Server email đang gặp sự cố.
+OrderEvents -> OrderEvents: bắt lỗi, ghi log + metric | Cô lập lỗi, không để lan ngược lên OrderService.
+OrderEvents -> LoyaltyListener: onOrderPlaced(event) | Listener phía sau vẫn chạy bình thường.
 LoyaltyListener --> OrderEvents: xong
-OrderEvents --> OrderService: publish() trả về | Mọi listener chạy xong thì OrderService mới chạy tiếp.
+OrderEvents --> OrderService: publish() trả về | Đơn hàng không bị ảnh hưởng vì lỗi email.
 ```
 
-Hai hệ quả quan trọng của dạng đơn giản: tổng thời gian của `publish()` bằng **tổng** thời gian các listener, và listener chạy **trong cùng thread** (cùng transaction nếu có).
+Khi thiết kế payload cho sự kiện `OrderPlaced`, bạn chọn giữa hai mô hình **Push** và **Pull**:
 
-### 3.2 Một listener lỗi
+- **Push model**: sự kiện mang sẵn dữ liệu cần thiết (`OrderPlaced(orderId, customerId, total)`). Listener xử lý được ngay không cần truy vấn lại DB, nhưng payload có thể chở thừa trường và luôn là bản chụp (snapshot) tại thời điểm phát.
+- **Pull model**: sự kiện chỉ báo id (`OrderPlaced(orderId)`), listener tự hỏi lại repository/service để lấy dữ liệu mới nhất. Linh hoạt và gọn payload, nhưng mỗi listener tốn thêm một truy vấn DB và có thể thấy trạng thái đã thay đổi so với khoảnh khắc phát.
 
-Nếu subject không bắt lỗi, exception của một listener bay ngược lên bên phát, và các listener phía sau không được gọi. Bản cài đặt tốt bắt lỗi từng listener:
+Thực chiến hay chọn **hybrid**: đẩy kèm các trường nhỏ, bất biến và hay dùng nhất (`orderId`, `customerId`, `total`, `occurredAt`), để listener nào cần chi tiết sâu hơn (danh sách dòng hàng) mới tự pull theo `orderId`.
 
-```flow
-title: Cô lập lỗi: một listener lỗi không chặn các listener khác
-actors: OrderService, OrderEvents, EmailListener, LoyaltyListener
-OrderService -> OrderEvents: publish(OrderPlaced)
-OrderEvents -> EmailListener: onOrderPlaced(e)
-EmailListener -x OrderEvents: MailException | Server email lỗi.
-OrderEvents -> OrderEvents: bắt lỗi, ghi log và metric | Không để lỗi bay lên OrderService.
-OrderEvents -> LoyaltyListener: onOrderPlaced(e) | Listener phía sau vẫn được gọi.
-LoyaltyListener --> OrderEvents: xong
-OrderEvents --> OrderService: publish() trả về bình thường | Đơn hàng không bị ảnh hưởng vì email lỗi.
-```
+### 2.2 Bản cài đặt thuần Java an toàn và Unit Test
 
-### 3.3 Push và pull
-
-- **Push**: `OrderPlaced(orderId, customerId, total)` mang sẵn dữ liệu. Listener không phải truy vấn lại; đổi lại, sự kiện có thể chở thừa dữ liệu, và dữ liệu là bản chụp tại thời điểm phát.
-- **Pull**: chỉ gửi `orderId`; listener tự đọc thứ nó cần. Linh hoạt hơn, nhưng mỗi listener một truy vấn, và dữ liệu đọc được có thể đã thay đổi so với lúc phát.
-
-Thực tế hay dùng push với những trường ổn định và nhỏ, kèm id để listener nào cần thêm thì tự đọc.
-
-### 3.4 Spring phát sự kiện thế nào
-
-`ApplicationEventPublisher.publishEvent(event)` chuyển sự kiện cho bộ phát của container (`SimpleApplicationEventMulticaster`). Các bước (rút gọn):
-
-1. **Tìm listener theo kiểu sự kiện.** Lúc khởi động, Spring ghi nhận mọi method `@EventListener` và kiểu tham số của chúng. Khi phát, nó lọc ra listener có kiểu tham số gán được cho kiểu sự kiện (listener nhận `Object` hay một interface chung nhận được nhiều loại), kể cả theo tham số generic. Kết quả lọc được cache theo kiểu sự kiện.
-2. **Sắp thứ tự** theo `@Order` trên method listener; không khai báo thì thứ tự không được đảm bảo.
-3. **Đánh giá điều kiện** nếu có: `@EventListener(condition = "#event.total >= 5000000")` (biểu thức SpEL trên chính sự kiện).
-4. **Gọi lần lượt** từng listener trên thread đang phát. Giá trị trả về của listener (nếu khác `null`, `void`) được **phát tiếp** như một sự kiện mới, cho phép nối chuỗi sự kiện.
-
-Khác biệt quan trọng so với bản tự viết ở mục 4.1: mặc định Spring **không** cô lập lỗi. Exception của một listener bay thẳng lên `publishEvent`, các listener phía sau **không** được gọi, và nếu đang trong transaction, transaction bị rollback. Muốn hành vi như sơ đồ 3.2, cấu hình `ErrorHandler` cho multicaster, hoặc bắt lỗi trong chính listener không quan trọng.
-
-### 3.5 Ba vấn đề kinh điển của Observer
-
-1. **Listener bị bỏ quên (lapsed listener).** Subject giữ tham chiếu mạnh tới mọi listener đã đăng ký. Một object đăng ký vào subject sống lâu (singleton, field `static`) mà quên huỷ đăng ký thì không bao giờ được GC thu hồi, kéo theo mọi thứ nó tham chiếu. Đây là một nguồn rò rỉ bộ nhớ phổ biến (bài GC cơ bản). Trong Spring, listener là bean có vòng đời theo container nên ít gặp; với bản tự viết, luôn có `unsubscribe` và gọi nó khi object kết thúc.
-2. **Phát lại trong lúc đang phát (re-entrancy).** Listener của `OrderPlaced` cập nhật điểm thưởng và phát `PointsChanged`; listener của `PointsChanged` lại cập nhật đơn và phát `OrderPlaced`... tạo vòng lặp vô hạn hoặc thứ tự xử lý khó đoán. Thiết kế sự kiện theo một chiều (từ miền nghiệp vụ "trên" xuống "dưới"), và tránh listener phát lại chính loại sự kiện nó nghe.
-3. **Phụ thuộc vào thứ tự ngầm.** Listener gửi email đọc số điểm thưởng mới, giả định listener điểm thưởng đã chạy trước. Không khai báo `@Order`, giả định này đúng hôm nay và sai sau một lần refactor. Listener nên độc lập với nhau; khi thật sự cần thứ tự, khai báo nó tường minh, hoặc gộp hai việc thành một listener.
-
-## 4. Sử dụng trong thực tế
-
-### 4.1 Observer thuần Java
-
-Để ý `OrderEvents` chỉ biết interface `OrderPlacedListener`, và khối `try/catch` quanh từng listener.
+`java.util.Observer` đã bị **deprecated từ Java 9** (vì `Observable` là class không phải interface, thiếu generic type-safety và không rõ thứ tự đồng bộ). Trong Java 21 thuần, hãy tự định nghĩa `record` sự kiện và listener gọn gàng, dùng `CopyOnWriteArrayList` để không nổ `ConcurrentModificationException` nếu có ai đăng ký/huỷ đăng ký giữa lúc đang phát, đồng thời trả về handle `AutoCloseable` giúp huỷ đăng ký không bao giờ quên:
 
 ```java
 public record OrderPlaced(long orderId, long customerId, long total) {}
 
-public interface OrderPlacedListener { void onOrderPlaced(OrderPlaced event); }
+@FunctionalInterface
+public interface OrderPlacedListener {
+    void onOrderPlaced(OrderPlaced event);
+}
 
 public class OrderEvents {
+    private static final Logger log = LoggerFactory.getLogger(OrderEvents.class);
     private final List<OrderPlacedListener> listeners = new CopyOnWriteArrayList<>();
 
-    public void subscribe(OrderPlacedListener l) { listeners.add(l); }
-    public void unsubscribe(OrderPlacedListener l) { listeners.remove(l); }
+    public AutoCloseable subscribe(OrderPlacedListener listener) {
+        listeners.add(listener);
+        return () -> listeners.remove(listener); // handle giúp huỷ đăng ký gọn qua try-with-resources
+    }
 
     public void publish(OrderPlaced event) {
-        for (OrderPlacedListener l : listeners) {
+        for (OrderPlacedListener listener : listeners) {
             try {
-                l.onOrderPlaced(event);
+                listener.onOrderPlaced(event);
             } catch (RuntimeException ex) {
-                log.warn("Listener {} lỗi với đơn {}", l, event.orderId(), ex);
+                log.warn("Listener {} lỗi với đơn {}", listener.getClass().getSimpleName(), event.orderId(), ex);
             }
         }
     }
 }
 ```
 
-`CopyOnWriteArrayList` cho phép đăng ký thêm listener trong lúc đang phát mà không gặp `ConcurrentModificationException`; đổi lại mỗi lần đăng ký là một lần sao chép mảng, hợp với danh sách ít thay đổi.
+`CopyOnWriteArrayList` sao chép mảng mỗi lần `add`/`remove`, nên chỉ phù hợp khi số lần đọc (`publish`) nhiều hơn rất nhiều so với số lần đăng ký/huỷ đăng ký.
 
-### 4.2 Observer trong Spring
+Kiểm chứng ngay bằng JUnit hai thuộc tính sống còn: cô lập lỗi và huỷ đăng ký qua `AutoCloseable`:
 
-Trong Spring không cần tự viết `OrderEvents`: container là subject, bean có `@EventListener` là observer.
+```java
+@Test
+void failingListenerDoesNotBlockRemainingListenersAndUnsubscribeWorks() throws Exception {
+    OrderEvents events = new OrderEvents();
+    List<Long> received = new ArrayList<>();
+
+    events.subscribe(e -> { throw new IllegalStateException("SMTP down"); });
+    try (AutoCloseable handle = events.subscribe(e -> received.add(e.orderId()))) {
+        events.publish(new OrderPlaced(101L, 7L, 500_000));
+    }
+    events.publish(new OrderPlaced(102L, 7L, 500_000)); // đã unsubscribe
+
+    assertThat(received).containsExactly(101L);
+}
+```
+
+## 3. Observer trong Spring Boot 3: `ApplicationEventPublisher` và bẫy Transaction
+
+Trong ứng dụng Spring Boot, bạn hầu như **không cần tự viết `OrderEvents`**. Spring đã tích hợp sẵn Observer qua `ApplicationEventPublisher` (subject) và `@EventListener` / `@TransactionalEventListener` (observer) chạy qua `SimpleApplicationEventMulticaster`.
+
+### 3.1 Cách Spring xử lý sự kiện và khác biệt quan trọng so với bản tự viết
+
+Khi bạn gọi `events.publishEvent(new OrderPlaced(...))`, `SimpleApplicationEventMulticaster` tìm mọi bean có method `@EventListener` khớp kiểu tham số (kết quả được cache theo kiểu sự kiện), sắp xếp theo `@Order` nếu có, kiểm tra điều kiện SpEL `condition`, rồi **gọi tuần tự trên cùng thread và cùng transaction**.
+
+Hai khác biệt dễ gây sự cố nếu không đọc kỹ:
+
+1. **Spring mặc định KHÔNG cô lập lỗi**: nếu một `@EventListener` ném runtime exception, lỗi văng thẳng về `publishEvent()`, các listener sau không chạy và `@Transactional` của `placeOrder()` bị **rollback toàn bộ**.
+2. **Giá trị trả về của `@EventListener` được phát tiếp thành event mới**: nếu method listener trả về một object khác `null` (không phải `void`), Spring tự coi đó là sự kiện mới và phát tiếp — rất tiện nối chuỗi sự kiện nhưng cũng dễ vô tình tạo vòng lặp (re-entrancy).
+
+### 3.2 Kết hợp `@TransactionalEventListener` và `@Async` đúng chuẩn
+
+Với các tác vụ phụ chỉ nên chạy **sau khi đơn hàng đã commit chắc chắn xuống DB** (như gửi email xác nhận, báo nhóm chăm sóc VIP), hãy chuyển từ `@EventListener` sang `@TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)` và tách sang thread riêng bằng `@Async`:
 
 ```java
 @Service
 public class OrderService {
+    private final OrderRepository orders;
     private final ApplicationEventPublisher events;
-    public OrderService(ApplicationEventPublisher events) { this.events = events; }
+
+    public OrderService(OrderRepository orders, ApplicationEventPublisher events) {
+        this.orders = orders;
+        this.events = events;
+    }
 
     @Transactional
     public Order placeOrder(Cart cart) {
-        Order order = orderRepository.save(Order.from(cart));
+        Order order = orders.save(Order.from(cart));
         events.publishEvent(new OrderPlaced(order.id(), order.customerId(), order.total()));
         return order;
     }
 }
-
-@Component
-class LoyaltyListener {
-    @EventListener
-    void on(OrderPlaced e) { loyalty.addPoints(e.customerId(), e.total() / 10_000); }
-}
 ```
 
-Mặc định Spring cũng gọi listener **đồng bộ, cùng thread, cùng transaction** như sơ đồ 3.1. Cách chạy sau commit, bất đồng bộ, và khi nào cần outbox được phân tích ở bài [Design pattern trong JDK và Spring](design-patterns-in-spring).
-
-### 4.3 Listener có điều kiện và thứ tự
-
-Đơn từ 5 triệu đồng cần thông báo cho bộ phận chăm sóc khách VIP, và việc ghi nhận điểm thưởng phải chạy trước email (email hiển thị số điểm mới):
+Ở phía listener, chú ý cách phối hợp annotation cho ba kịch bản phổ biến:
 
 ```java
 @Component
-class VipOrderListener {
-    @EventListener(condition = "#event.total >= 5000000")     // chỉ đơn từ 5 triệu
-    void notifyVipTeam(OrderPlaced event) {
+class OrderNotificationListeners {
+    private final MailClient mail;
+    private final VipDeskClient vipDesk;
+    private final LoyaltyService loyalty;
+
+    OrderNotificationListeners(MailClient mail, VipDeskClient vipDesk, LoyaltyService loyalty) {
+        this.mail = mail;
+        this.vipDesk = vipDesk;
+        this.loyalty = loyalty;
+    }
+
+    @Async("notificationExecutor")
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    void sendConfirmation(OrderPlaced event) {
+        mail.sendOrderConfirmation(event.orderId()); // lỗi hay chậm không ảnh hưởng đơn hàng
+    }
+
+    @TransactionalEventListener(
+        phase = TransactionPhase.AFTER_COMMIT,
+        condition = "#event.total >= 5000000"
+    )
+    void notifyVipDesk(OrderPlaced event) {
         vipDesk.notify(event.orderId(), event.customerId());
     }
-}
 
-@Component
-class LoyaltyListener {
-    @EventListener
-    @Order(1)                                                  // chạy trước
-    void addPoints(OrderPlaced e) { loyalty.addPoints(e.customerId(), e.total() / 10_000); }
-}
-
-@Component
-class EmailListener {
-    @EventListener
-    @Order(2)                                                  // chạy sau khi đã cộng điểm
-    void sendConfirmation(OrderPlaced e) { email.sendOrderConfirmation(e.orderId()); }
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    @Transactional(propagation = Propagation.REQUIRES_NEW) // bắt buộc mở tx mới khi ghi DB sau commit
+    void addLoyaltyPoints(OrderPlaced event) {
+        loyalty.addPoints(event.customerId(), event.total() / 10_000);
+    }
 }
 ```
 
-Các điểm quyết định:
+Ba điểm kỹ thuật Senior cần nắm chắc khi chạy đoạn code trên:
 
-1. **Điều kiện đặt ở annotation** giữ listener gọn và cho thấy ngay khi đọc lúc nào nó chạy; điều kiện phức tạp hơn một so sánh nên chuyển vào code của listener để test được dễ dàng.
-2. **`@Order` là phụ thuộc tường minh** giữa hai listener (mục 3.5, vấn đề 3). Nếu có thể, tốt hơn là email tự đọc điểm từ dịch vụ điểm thưởng thay vì dựa vào thứ tự.
-3. Cả ba listener vẫn chạy **đồng bộ trong transaction** của `placeOrder`: email lỗi làm đơn bị rollback (mục 3.4). Chuyển email sang `@TransactionalEventListener(phase = AFTER_COMMIT)` (bài `@Transactional`, mục synchronization) để nó chỉ chạy khi đơn đã thật sự được ghi.
+- **Ghi DB trong `AFTER_COMMIT` bắt buộc phải có `Propagation.REQUIRES_NEW`**: tại pha `AFTER_COMMIT`, transaction của `placeOrder()` đã đóng rồi. Nếu chỉ gắn `@Transactional` mặc định (`REQUIRED`), Spring bám vào tài nguyên transaction cũ đã hoàn tất nên thay đổi DB của listener **sẽ không được commit**.
+- **Đặt giới hạn độ bền**: toàn bộ Spring event nằm **trong bộ nhớ RAM (in-memory)**. Nếu pod crash ngay sau khi `placeOrder()` commit nhưng trước khi `sendConfirmation` hay `addLoyaltyPoints` chạy xong, sự kiện sẽ mất vĩnh viễn. Nghiệp vụ không được phép mất (như trừ kho, xuất hoá đơn thuế, thanh toán) phải gọi trực tiếp trong cùng transaction hoặc dùng **Transactional Outbox** kết hợp Kafka/RabbitMQ (xem [Design pattern trong JDK và Spring](design-patterns-in-spring)).
+- **Kiểm soát exception ở `@Async`**: khi method `void` gắn `@Async` ném lỗi, lỗi không quay về caller mà đi tới `AsyncUncaughtExceptionHandler` — hãy đăng ký handler ghi log/metric cảnh báo để lỗi không chìm mất trong im lặng.
 
-### 4.4 Test bên phát và bên nghe
+### 3.3 Kiểm thử cả bên phát lẫn bên nghe
 
-Hai phía của Observer được test riêng. Bên phát: khẳng định đúng sự kiện được phát, không cần listener thật. Spring có sẵn công cụ ghi lại sự kiện trong test:
+Tách biệt hai phía khi test: bên nghe chỉ là một method Java bình thường nên viết unit test thuần (`new OrderNotificationListeners(...).sendConfirmation(event)`). Còn bên phát có thể kiểm chứng nhanh bằng `@RecordApplicationEvents` của Spring Test mà không cần kích hoạt các tác vụ gửi mail thật:
 
 ```java
 @SpringBootTest
-@RecordApplicationEvents                                       // ghi lại mọi sự kiện phát trong test
+@RecordApplicationEvents
 class OrderServiceEventTest {
 
-    @Autowired OrderService orderService;
-    @Autowired ApplicationEvents events;
+    @Autowired
+    OrderService orderService;
+
+    @Autowired
+    ApplicationEvents recordedEvents;
 
     @Test
-    void placingOrderPublishesOrderPlaced() {
+    void placingOrderPublishesOrderPlacedEvent() {
         Order order = orderService.placeOrder(cartWithTotal(6_000_000));
 
-        assertThat(events.stream(OrderPlaced.class))
-                .singleElement()
-                .satisfies(e -> {
-                    assertThat(e.orderId()).isEqualTo(order.id());
-                    assertThat(e.total()).isEqualTo(6_000_000);
-                });
+        assertThat(recordedEvents.stream(OrderPlaced.class))
+            .singleElement()
+            .satisfies(e -> {
+                assertThat(e.orderId()).isEqualTo(order.id());
+                assertThat(e.total()).isEqualTo(6_000_000);
+            });
     }
 }
 ```
 
-Bên nghe: listener chỉ là một method, test như unit test bình thường bằng cách gọi thẳng `new LoyaltyListener(loyaltyMock).addPoints(event)`. Riêng điều kiện SpEL và thứ tự `@Order` chỉ có tác dụng qua container, nên thêm một test tích hợp nhỏ phát `OrderPlaced` với tổng 4.999.999 và 5.000.000 đồng, khẳng định `vipDesk` chỉ được gọi ở trường hợp thứ hai. Test ở biên ngưỡng bắt được lỗi dấu `>` và `>=` trong biểu thức điều kiện.
+Nếu dùng điều kiện SpEL (`condition = "#event.total >= 5000000"`) hoặc `@Order`, hãy viết thêm một integration test ở đúng biên ngưỡng (4.999.999 và 5.000.000) vì SpEL và `@Order` chỉ chạy qua Spring container, unit test gọi thẳng method không bắt được lỗi sai dấu `>` vs `>=`.
 
-## 5. Bẫy thường gặp và sự cố
+## 4. Bẫy thường gặp và over-engineering
 
-### 5.1 Tin rằng Observer chạy bất đồng bộ
+### 4.1 Lapsed listener — rò rỉ bộ nhớ do quên huỷ đăng ký
 
-- **Triệu chứng:** API đặt hàng chậm hoặc lỗi 500 vì server email có vấn đề.
-- **Nguyên nhân:** listener chạy đồng bộ, cùng thread với bên phát.
-- **Cách phát hiện:** trace của request đặt hàng có span của listener.
-- **Cách sửa:** bắt lỗi từng listener; việc chậm chạy bất đồng bộ; việc không được mất dùng cơ chế bền vững (outbox).
-
-### 5.2 Lapsed listener: quên huỷ đăng ký
-
-- **Triệu chứng:** bộ nhớ heap tăng dần theo thời gian; cùng một sự kiện được xử lý nhiều lần.
-- **Nguyên nhân:** object sống ngắn đăng ký vào subject sống lâu mà không huỷ. Subject giữ tham chiếu nên GC không thu hồi được object đó.
+- **Triệu chứng:** Heap tăng đều theo thời gian, Full GC chạy liên tục nhưng không thu hồi được bộ nhớ; cùng một sự kiện bị xử lý lặp đi lặp lại nhiều lần gây quá tải CPU.
+- **Nguyên nhân:** Một đối tượng sống ngắn (ví dụ phiên WebSocket/SSE, màn hình dashboard mở theo request) đăng ký vào một subject sống suốt vòng đời ứng dụng (singleton bean, field `static`) mà quên `unsubscribe()`. Vì subject giữ **tham chiếu mạnh (strong reference)** từ GC root, GC không bao giờ thu hồi được listener chết cùng mọi dữ liệu nó giữ theo.
 
 ```flow
-title: Lapsed listener: subject giữ object đáng lẽ đã được thu hồi
-actors: Mỗi phiên báo cáo, OrderEvents (sống suốt app), GC
-Mỗi phiên báo cáo -> OrderEvents (sống suốt app): subscribe(liveDashboard) | Mỗi lần mở dashboard, một listener mới đăng ký.
-note Mỗi phiên báo cáo: phiên kết thúc, không gọi unsubscribe
-GC -> OrderEvents (sống suốt app): liveDashboard còn được tham chiếu? | GC chỉ thu hồi object không còn ai giữ.
-OrderEvents (sống suốt app) --> GC: còn, nằm trong danh sách listeners | Danh sách listener là một GC root gián tiếp.
-note: Sau 10.000 phiên: 10.000 dashboard chết vẫn nằm trong heap và vẫn nhận sự kiện
+title: Lapsed listener: subject sống lâu giữ chặt object đáng lẽ phải bị GC
+actors: Phiên dashboard, OrderEvents (singleton), GC
+Phiên dashboard -> OrderEvents (singleton): subscribe(liveDashboard) | Mỗi lần người dùng mở màn hình lại đăng ký 1 listener.
+note Phiên dashboard: người dùng đóng tab, code quên gọi unsubscribe
+GC -> OrderEvents (singleton): liveDashboard còn được tham chiếu không?
+OrderEvents (singleton) --> GC: còn, nằm trong List listeners | Tham chiếu mạnh từ singleton (GC root).
+note: Sau 10.000 phiên, 10.000 object chết vẫn nằm trong heap và vẫn chạy mỗi khi có đơn mới
 ```
 
-- **Cách phát hiện:** heap dump cho thấy danh sách listener rất dài; metric số listener tăng không ngừng.
-- **Cách sửa:** gắn đăng ký với vòng đời object (huỷ trong `close()`/`@PreDestroy`); trả về một handle `AutoCloseable` từ `subscribe()`; trong Spring, để listener là bean do container quản lý.
+- **Cách phát hiện:** Gắn gauge metric đếm `listeners.size()` thấy chỉ tăng không giảm; hoặc chụp heap dump phân tích bằng Eclipse MAT (Path to GC Roots) thấy `CopyOnWriteArrayList` của subject giữ hàng nghìn listener cũ.
+- **Cách sửa:** Gắn việc đăng ký với vòng đời object (`close()`, `@PreDestroy`, callback đóng kết nối WebSocket); cho `subscribe()` trả về `AutoCloseable`; trong Spring, để listener là singleton `@Component` do container quản lý thay vì tạo mới mỗi request. Tránh lạm dụng `WeakReference` làm giải pháp mặc định vì listener có thể bị GC quét mất bất cứ lúc nào khó đoán.
 
-### 5.3 Phụ thuộc thứ tự giữa các listener
+### 4.2 Tin rằng Observer / `@EventListener` mặc định chạy bất đồng bộ
 
-- **Triệu chứng:** listener thống kê đọc điểm thưởng chưa được cộng.
-- **Nguyên nhân:** listener này ngầm cần listener kia chạy trước; thứ tự không được bảo đảm.
-- **Cách sửa:** listener phải độc lập; nếu thật sự cần thứ tự, gọi trực tiếp theo thứ tự hoặc dùng `@Order` có test khẳng định.
+- **Triệu chứng:** API đặt hàng đột ngột tăng latency từ 80 ms lên 5 giây hoặc trả lỗi 500 rollback đơn hàng khi nhà cung cấp email chập chờn.
+- **Nguyên nhân:** Mặc định cả Observer thuần Java lẫn `@EventListener` của Spring đều chạy **đồng bộ trên cùng thread và cùng transaction** của bên phát.
+- **Cách phát hiện:** Xem distributed trace của request `POST /orders` thấy span gửi mail/HTTP nằm nối tiếp bên trong luồng chính; hoặc kiểm tra stack trace rollback thấy xuất phát từ một `@EventListener`.
+- **Cách sửa:** Chuyển tác vụ phụ sang `@TransactionalEventListener(phase = AFTER_COMMIT)` kết hợp `@Async` trên thread pool riêng có cấu hình `AsyncUncaughtExceptionHandler` (hoặc Outbox nếu không được mất).
 
-:::pitfall Giấu việc bắt buộc sau một sự kiện
-Trừ tồn kho mà nằm trong listener thì khi listener lỗi và bị bắt lỗi như mục 4.1, đơn hàng vẫn thành công còn tồn kho không bị trừ. Việc phải thành công cùng việc chính thì gọi trực tiếp trong luồng chính.
+### 4.3 Phụ thuộc thứ tự ngầm và vòng lặp sự kiện (Re-entrancy)
+
+- **Triệu chứng:** Listener gửi email lúc hiển thị đúng điểm thưởng mới, lúc lại hiện số điểm cũ sau một lần thêm bean mới; hoặc ứng dụng nổ `StackOverflowError` vì sự kiện A kích hoạt B rồi B lại phát ngược về A.
+- **Nguyên nhân:** Hai listener âm thầm phụ thuộc nhau mà không khai báo `@Order`, hoặc listener phát lại sự kiện tạo thành chu trình kín.
+- **Cách phát hiện:** Chạy test với thứ tự load bean khác nhau bị fail ngẫu nhiên; log/trace xuất hiện chuỗi event gọi lồng nhau sâu bất thường.
+- **Cách sửa:** Thiết kế listener độc lập hoàn toàn với nhau (cần dữ liệu gì tự đọc hoặc nhận trong cùng payload); nếu bắt buộc có thứ tự hãy gom chung một luồng gọi trực tiếp hoặc khai báo `@Order` kèm integration test khẳng định thứ tự. Thiết kế đồ thị sự kiện một chiều (DAG), không để miền "dưới" phát ngược lại sự kiện của miền "trên".
+
+### 4.4 Giấu tác vụ bắt buộc thành công sau sự kiện
+
+- **Triệu chứng:** Đơn hàng báo đặt thành công nhưng kho không bị trừ hàng, gây bán vượt tồn kho (oversell).
+- **Nguyên nhân:** Đưa nghiệp vụ lõi (trừ tồn kho) vào `@EventListener` hoặc listener bất đồng bộ có bắt lỗi, nên khi trừ kho lỗi, đơn hàng vẫn đi qua.
+- **Cách phát hiện:** Rà danh sách `@EventListener` trong dự án xem có listener nào mang tính điều kiện tiên quyết của nghiệp vụ chính hay không.
+- **Cách sửa:** Mọi bước bắt buộc phải thành công cùng giao dịch chính đều gọi trực tiếp rõ ràng trong service điều phối; chỉ tách ra Observer cho các **side-effect** độc lập.
+
+:::pitfall Quên rằng `@TransactionalEventListener` không chạy khi không có transaction
+Mặc định `fallbackExecution = false`: nếu ai đó gọi `publishEvent()` ở một method **không có `@Transactional`** (hoặc tự gọi `this.method()` bỏ qua proxy Spring), mọi `@TransactionalEventListener` sẽ **im lặng không chạy** mà không báo bất kỳ lỗi nào.
 :::
 
-## 6. Trade-off, so sánh và khi nào không dùng
+## 5. Trade-off và khi nào không dùng
 
-| | Gọi trực tiếp | Observer trong process | Message broker |
+Observer giải phóng bên phát khỏi danh sách phụ thuộc dài dằng dặc, nhưng cái giá phải trả là **độ khó lần theo luồng code (indirection)**: nhìn vào `publishEvent(new OrderPlaced(...))`, bạn không thấy ngay ai đang nghe và thứ tự chạy ra sao cho đến khi tìm kiếm toàn dự án.
+
+| Tiêu chí | Gọi trực tiếp | Observer trong process (Spring Event) | Outbox + Message Broker (Kafka) |
 |---|---|---|---|
-| Ghép nối | Chặt | Lỏng trong một process | Lỏng giữa các service |
-| Mặc định | Đồng bộ | Đồng bộ | Bất đồng bộ |
-| Độ bền | Theo transaction | Mất khi process tắt | Lưu bền, có thử lại |
-| Lần theo luồng | Dễ | Khó hơn (ai đang nghe?) | Khó, cần tracing |
+| Mức ghép nối | Chặt (biết từng service) | Lỏng trong cùng một service | Lỏng giữa nhiều microservice |
+| Thực thi mặc định | Đồng bộ, cùng transaction | Đồng bộ, cùng transaction (tự bật `@Async`) | Bất đồng bộ |
+| Độ bền khi crash | An toàn theo DB transaction | **Mất sự kiện** khi pod tắt giữa chừng | Lưu bền, retry tự động |
+| Dễ đọc và debug | Rất dễ (`Ctrl+Click` là thấy) | Trung bình (phải tìm mọi listener) | Khó, cần distributed tracing |
+| Hợp khi | Việc bắt buộc, hoặc chỉ 1–2 bên ổn định | Nhiều tác vụ phụ cục bộ, chấp nhận mất | Liên service hoặc không được phép mất |
+
+**Khi nào KHÔNG dùng Observer:**
+
+- Tác vụ bắt buộc phải thành công cùng nghiệp vụ chính (ví dụ trừ tồn kho, giữ hạn mức ví): gọi trực tiếp để luồng và transaction hiện rõ trên mặt code.
+- Chỉ có duy nhất một bên nhận và không có dấu hiệu mở rộng thêm team/listener nào: phát sự kiện chỉ làm đứt mạch đọc code mà không mang lại giá trị tách rời.
+- Tác vụ phụ quan trọng tuyệt đối không được mất khi ứng dụng restart (gửi yêu cầu xuất hoá đơn điện tử, ghi sổ cái): chuyển sang Outbox + message broker thay vì in-memory Observer.
+
+Cây quyết định nhanh khi thiết kế tác vụ phụ:
 
 ```text
-Việc phụ phải thành công cùng việc chính?              -> gọi trực tiếp
-Nhiều việc phụ độc lập, chấp nhận mất khi crash?        -> Observer (sau commit, bất đồng bộ nếu chậm)
-Việc phụ ở service khác, hoặc không được mất?           -> outbox + message broker
-Chỉ một bên nhận, sẽ không có thêm?                     -> gọi trực tiếp
+Tác vụ phụ có bắt buộc thành công cùng giao dịch chính?
+  |-- Có                                    -> Gọi trực tiếp
+  +-- Không
+       |-- Cần bền / đi sang service khác?  -> Outbox + Broker
+       |-- Chỉ 1 bên nhận, ổn định lâu dài? -> Gọi trực tiếp
+       +-- Nhiều tác vụ phụ trong service?  -> Spring ApplicationEvent
+            |-- Chậm / gọi mạng?            -> AFTER_COMMIT + @Async
+            +-- Ghi DB sau commit?          -> + REQUIRES_NEW
 ```
+
+## 6. Checklist khi Review PR
+
+- **Có nghiệp vụ bắt buộc nào đang bị nhét vào `@EventListener` không?** Các bước như trừ tồn kho hay khoá số dư phải nằm trong luồng chính, không giấu sau event.
+- **Listener gọi mạng/IO (mail, HTTP, SMS) đã tách khỏi transaction chính chưa?** Kiểm tra đã dùng `@TransactionalEventListener(phase = AFTER_COMMIT)` và `@Async` với executor riêng chưa để tránh giữ connection DB lâu hoặc rollback oan.
+- **Listener `AFTER_COMMIT` có thao tác ghi DB không?** Nếu có, kiểm tra đã khai báo `@Transactional(propagation = Propagation.REQUIRES_NEW)` chưa (nếu thiếu, DB sẽ không commit).
+- **Nếu tự viết Subject thuần Java, đã có cơ chế huỷ đăng ký và cô lập lỗi chưa?** Đảm bảo không có object sống ngắn nào đăng ký vào singleton mà thiếu `unsubscribe()`/`AutoCloseable`, và có `try/catch` từng listener.
+- **Event payload có bất biến (`record`) và không mang theo JPA Entity sống không?** Tuyệt đối không đẩy Hibernate entity đang gắn session qua `@Async` listener vì sẽ nổ `LazyInitializationException`.
 
 ## 7. Góc phỏng vấn
 
-:::interview "Observer pattern hoạt động thế nào? Push và pull khác nhau ra sao?"
-Subject giữ danh sách observer đã đăng ký; khi có sự kiện, subject gọi lần lượt từng observer qua interface chung, không biết họ làm gì. Push: sự kiện mang sẵn dữ liệu, observer khỏi truy vấn lại nhưng nhận bản chụp; pull: chỉ báo có thay đổi, observer tự đọc dữ liệu mới nhất. Điểm cộng: nói dạng đơn giản chạy đồng bộ cùng thread, nên phải bắt lỗi từng observer. Bị trừ điểm: nói Observer mặc định bất đồng bộ.
+:::interview "Observer pattern hoạt động thế nào (subject, observer, push và pull)? Cho ví dụ trong Java/Spring."
+**Trả lời mẫu:** **Subject** (publisher) giữ danh sách các **observer** (listener) đã đăng ký qua interface chung; khi trạng thái thay đổi, subject duyệt danh sách và gọi từng observer mà không cần biết chi tiết cài đặt của họ — nhờ đó thêm tác vụ phụ mới không phải sửa bên phát.
+
+- **Push vs Pull:** Push nhét sẵn dữ liệu cần thiết vào event (`record OrderPlaced(orderId, customerId, total)`), listener đỡ phải query lại nhưng nhận snapshot tại thời điểm phát; Pull chỉ gửi `orderId`, listener tự đọc dữ liệu mới nhất nhưng tốn thêm truy vấn.
+- **Trong Java/Spring:** `java.util.Observer` đã deprecated từ Java 9; thực tế dùng listener tự định nghĩa (dùng `CopyOnWriteArrayList`, bắt lỗi từng listener) hoặc `ApplicationEventPublisher` + `@EventListener` của Spring. Mặc định dạng cơ bản chạy **đồng bộ cùng thread**.
+
+**Follow-up hay gặp:**
+- *"Event của Spring chạy đồng bộ hay bất đồng bộ? Làm sao tách transaction cho email listener?"* → Mặc định `SimpleApplicationEventMulticaster` chạy đồng bộ cùng thread và cùng transaction nên listener lỗi có thể rollback luồng chính. Để tách, dùng `@TransactionalEventListener(phase = AFTER_COMMIT)` kết hợp `@Async("customExecutor")` (và `Propagation.REQUIRES_NEW` nếu listener cần ghi DB).
+- *"Observer trong process khác publish/subscribe qua Kafka ở điểm nào?"* → Spring Event nằm trong RAM của 1 JVM, đơn giản không tốn hạ tầng nhưng mất sự kiện nếu pod crash; Kafka/Outbox lưu bền xuống đĩa, có retry, consumer group và xuyên biên giới microservice nhưng đổi lại phức tạp về eventual consistency và idempotency.
+
+**Bị trừ điểm:** Khẳng định Observer hoặc `@EventListener` mặc định chạy bất đồng bộ; để exception của một observer làm chết toàn bộ các observer còn lại; hoặc đưa ví dụ `java.util.Observer` mà không biết nó đã deprecated từ Java 9.
 :::
 
-:::interview "Lapsed listener là gì? Vì sao Observer gây rò rỉ bộ nhớ?"
-Subject giữ tham chiếu mạnh tới mọi observer. Object sống ngắn đăng ký vào subject sống lâu mà không huỷ thì không bao giờ được GC thu hồi, và vẫn nhận sự kiện. Phát hiện bằng heap dump (danh sách listener rất dài) hoặc metric số listener. Sửa: huỷ đăng ký theo vòng đời (`close()`, `@PreDestroy`), `subscribe()` trả về handle `AutoCloseable`; `WeakReference` là lựa chọn nhưng khó đoán thời điểm listener biến mất. Bị trừ điểm: nói "Java có GC nên không rò rỉ".
+:::interview "Lapsed listener là gì? Vì sao Observer có thể gây rò rỉ bộ nhớ và cách phòng tránh?"
+**Trả lời mẫu:** **Lapsed listener** xảy ra vì subject luôn giữ **tham chiếu mạnh** tới mọi observer trong danh sách đăng ký. Khi một object sống ngắn (như phiên dashboard hay handler theo request) đăng ký vào một subject sống lâu (singleton bean, field `static`) mà quên `unsubscribe()`, nó vẫn nối tới GC root nên Garbage Collector không thể thu hồi được, đồng thời vẫn tiếp tục chạy mỗi khi có sự kiện mới — gây tăng heap liên tục và xử lý trùng lặp.
+
+**Cách phòng tránh:** Gắn huỷ đăng ký với vòng đời object (`close()`, `@PreDestroy`), thiết kế `subscribe()` trả về handle `AutoCloseable`, và trong Spring để listener là singleton bean do container quản lý thay vì tạo mới theo request.
+
+**Follow-up hay gặp:**
+- *"Dùng `WeakReference` cho danh sách listener có giải quyết triệt để được không?"* → Không nên mặc định dùng: object không còn biến nào khác giữ có thể bị GC quét mất bất cứ lúc nào ngay cả khi bạn vẫn muốn nó lắng nghe (đặc biệt với lambda/anonymous class), làm hành vi cực kỳ khó đoán.
+- *"Làm sao phát hiện nguyên nhân rò rỉ listener trên production?"* → Gắn gauge metric theo dõi kích thước danh sách listener, và chụp heap dump mở bằng Eclipse MAT xem dominator tree / *Path to GC Roots* — sẽ thấy collection của subject giữ hàng nghìn instance lẽ ra đã chết.
+
+**Bị trừ điểm:** Nói "Java có GC tự dọn nên không thể rò rỉ bộ nhớ"; hoặc khuyên tạo listener mới mỗi request rồi đăng ký thẳng vào singleton bean.
 :::
 
 ## Key takeaways
 
-- Observer cho bên phát chỉ biết interface của bên nhận; thêm việc phụ không sửa bên phát.
-- Dạng đơn giản chạy đồng bộ, cùng thread: listener chậm làm chậm bên phát, lỗi lan ngược nếu không bắt.
-- Bắt lỗi từng listener để một listener hỏng không chặn các listener khác.
-- Quên huỷ đăng ký gây rò rỉ bộ nhớ; gắn đăng ký với vòng đời object.
-- Việc bắt buộc thành công cùng việc chính thì gọi trực tiếp, không giấu sau sự kiện.
+- Observer đảo chiều phụ thuộc: bên phát chỉ phát event bất biến, còn bên nghe tự đăng ký — thêm tác vụ phụ mới không phải sửa luồng chính.
+- Observer thuần Java và `@EventListener` Spring mặc định chạy đồng bộ cùng thread/transaction; hãy tách bằng `@TransactionalEventListener` + `@Async`.
+- Luôn cô lập lỗi từng listener, truyền `record` bất biến thay vì JPA entity, và nhớ `REQUIRES_NEW` khi listener `AFTER_COMMIT` có ghi DB.
+- Quên huỷ đăng ký listener sống ngắn khỏi subject sống lâu gây rò rỉ bộ nhớ (lapsed listener); dùng `AutoCloseable` hoặc quản lý bằng bean Spring.
+- Việc phụ bắt buộc thành công cùng việc chính thì gọi trực tiếp; việc không được mất khi crash thì dùng Outbox + broker thay cho in-memory event.

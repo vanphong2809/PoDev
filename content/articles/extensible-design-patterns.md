@@ -2,271 +2,158 @@
 id: art-extensible-design-patterns
 slug: extensible-design-patterns
 title: "Thiết kế mở rộng được: pipeline, plugin, event bus và rules engine"
-summary: "Bốn cơ chế mở rộng trong một service: pipeline Chain of Responsibility, plugin qua SPI và registry, event bus nội bộ, engine khuyến mãi với Specification và Strategy; cách vận hành, cô lập lỗi và một case study."
+summary: "Thiết kế hệ thống mở rộng an toàn với Java 21 / Spring Boot 3: Pipeline Chain of Responsibility, Plugin SPI + cô lập Resilience4j, Event Bus vs Outbox, Promotion Engine Specification + Strategy, vận hành và case study."
 topic: design-pattern
 subtopic: "Thiết kế & refactoring"
 level: expert
-readTimeMin: 40
+readTimeMin: 31
 tags: [extensibility, pipeline, chain-of-responsibility, plugin, spi, event-bus, specification, rules-engine, promotion]
-updatedAt: 2026-11-13
+updatedAt: 2026-12-12
 relatedQuestions: [q-design-pattern-06, q-design-pattern-28, q-design-pattern-29, q-design-pattern-30]
 relatedArticles: [refactoring-to-patterns, design-patterns-modern-java, design-patterns-in-spring, chain-of-responsibility-pattern, interpreter-pattern]
 ---
 
-Một service thành công sẽ bị yêu cầu thay đổi liên tục, và phần lớn thay đổi rơi vào vài chỗ lặp đi lặp lại: thêm một bước kiểm tra, thêm một nhà cung cấp, thêm một việc phải làm sau khi đặt hàng, thêm một loại khuyến mãi. Thiết kế mở rộng được là biến những chỗ đó thành **điểm mở rộng** có hợp đồng rõ ràng, để tính năng mới được **thêm vào** thay vì **sửa vào** lõi. Ở phỏng vấn Senior+ và Lead, đây là dạng câu hỏi thiết kế mở: "thiết kế pipeline xử lý đơn", "thiết kế cơ chế plugin", "thiết kế engine khuyến mãi"; người phỏng vấn chấm cách bạn chọn cơ chế, nêu trade-off và nghĩ tới vận hành.
+Một service cốt lõi khi kinh doanh tăng trưởng rất nhanh sẽ rơi vào cảnh nghẽn cổ chai tổ chức: đội chống gian lận muốn thêm bước kiểm tra, đội đối tác mỗi quý tích hợp thêm cổng thanh toán, đội CRM muốn cộng điểm sau đặt hàng, còn marketing ra khuyến mãi mới mỗi tuần — và tất cả cùng xếp hàng sửa vào đúng một `CheckoutService`. Thiết kế mở rộng được là tách hệ thống thành **lõi ổn định** và các **điểm mở rộng (extension point)** có hợp đồng chặt chẽ, cô lập lỗi và kiểm soát được trên production. Bài này phân tích bốn cơ chế trụ cột trong Java 21 / Spring Boot 3 — **Pipeline, Plugin SPI, Event Bus/Outbox và Rules Engine** — kèm cách vận hành và post-mortem thực chiến.
 
-## 1. Tổng quan: thiết kế mở rộng được là gì và tại sao cần
+*(Đã nắm mô hình 4 cơ chế? Bạn có thể nhảy thẳng tới Mục 3 để xem thiết kế Plugin SPI + Contract Test + Webhook HMAC, Mục 4 cho Engine khuyến mãi, hoặc Mục 7 cho vận hành production và Case Study.)*
 
-Mục này trả lời: vì sao lõi của một service trở thành điểm nghẽn, và bốn cơ chế mở rộng trong bài giải quyết những dạng thay đổi nào.
+## 1. Bài toán thực tế và bản chất của thiết kế mở rộng được
 
-### 1.1 Vấn đề cần giải quyết
+### 1.1 Nỗi đau trong codebase: `CheckoutService` thành nút thắt của 5 đội
 
-Luồng checkout của **ShopNow** do một đội 6 người sở hữu, nhưng năm đội khác đều cần sửa nó:
+Ở **ShopNow**, một đội 6 người sở hữu `CheckoutService`, nhưng 5 đội khác đều liên tục gửi PR chọc thẳng vào file này:
 
-- Đội chống gian lận muốn thêm bước chấm điểm rủi ro trước khi nhận đơn.
-- Đội đối tác tích hợp thêm cổng thanh toán và hãng vận chuyển mỗi quý.
-- Đội CRM muốn cộng điểm, gửi thông báo, đồng bộ dữ liệu sau mỗi đơn.
-- Đội marketing ra loại khuyến mãi mới gần như mỗi tuần, có đợt cần trong hai ngày.
-
-Mọi yêu cầu đều thành pull request vào `CheckoutService`. Hàng chờ review của đội checkout luôn trên 20 pull request; một lần phát hành gộp thay đổi của bốn đội, lỗi của một đội buộc hoàn tác cả bốn. Loại khuyến mãi "mua X tặng Y" mất ba tuần vì phải sửa code tính giá, test hồi quy toàn bộ và chờ đợt phát hành. Lõi vừa là điểm nghẽn về tổ chức, vừa là nơi mọi rủi ro dồn lại.
-
-### 1.2 Thiết kế mở rộng được là gì
-
-**Thiết kế mở rộng được** là xác định trước những **điểm mở rộng** (extension point): vị trí trong luồng mà hành vi mới có thể được cắm vào qua một **hợp đồng** (interface, sự kiện, hoặc định dạng dữ liệu) mà không sửa code lõi. Lõi quyết định *khi nào* và *theo thứ tự nào* các phần mở rộng chạy; phần mở rộng quyết định *làm gì*.
-
-Hình dung hệ thống điện trong nhà: ổ cắm theo chuẩn là điểm mở rộng, thiết bị nào đúng chuẩn đều cắm được mà không phải đục tường đi lại dây; cầu dao bảo vệ cả nhà khi một thiết bị chập. Phép so sánh nhắc luôn hai điều hay bị quên: phải có **chuẩn ổn định** (hợp đồng), và phải có **cầu dao** (cô lập lỗi). Nó dừng ở chỗ: phần mềm còn cần quản lý **thứ tự** và **phiên bản** của các phần mở rộng.
-
-Bài này bàn bốn cơ chế, mỗi cái cho một dạng thay đổi:
-
-```text
- Dạng thay đổi                           Cơ chế              Pattern nền
- Thêm/bớt BƯỚC trong một luồng           Pipeline            Chain of Responsibility
- Thêm NHÀ CUNG CẤP cho một khả năng      Plugin + registry   Strategy, Abstract Factory, Adapter
- Thêm VIỆC PHẢN ỨNG sau một sự kiện      Event bus nội bộ    Observer
- Thêm LUẬT nghiệp vụ do người vận hành   Rules engine        Specification, Composite, Strategy
+```java
+// TRƯỚC KHI MỞ ĐIỂM MỞ RỘNG: 5 đội cùng sửa 1 file, lỗi 1 đội kéo sập cả checkout
+@Service
+public class CheckoutService {
+    @Transactional
+    public OrderResult checkout(CheckoutRequest req) {
+        validateCart(req);
+        fraudClient.score(req);             // Đội Gian lận sửa liên tục; timeout làm chết checkout
+        long discount = calcPromos(req);    // Đội Marketing: 300 dòng if-else đổi mỗi tuần
+        PaymentResult pay = switch (req.gateway()) { // Đội Đối tác thêm cổng mỗi quý
+            case "VNPAY" -> vnPaySdk.charge(req);
+            case "MOMO"  -> momoSdk.pay(req);
+            default -> throw new IllegalArgumentException();
+        };
+        Order order = orders.save(Order.create(req, discount, pay));
+        crmClient.addLoyaltyPoints(order);  // Đội CRM: lỗi CRM làm rollback cả đơn hàng!
+        warehouseClient.dispatch(order);    // Lỗi mạng -> mất đồng bộ kho
+        return OrderResult.ok(order.id());
+    }
+}
 ```
 
-### 1.3 Dùng để làm gì
+Hàng chờ review PR của đội checkout lúc nào cũng trên 20 PR; mỗi bản release gom code của bốn đội lại với nhau, chỉ một lỗi nhỏ ở bước gian lận hay khuyến mãi là buộc phải rollback toàn bộ bản phát hành.
 
-- **Pipeline**: kiểm tra và làm giàu đơn hàng trước khi nhận, xử lý webhook, import dữ liệu nhiều bước. Trong framework: servlet filter, `SecurityFilterChain`.
-- **Plugin**: cổng thanh toán, hãng vận chuyển, kênh thông báo, nhà cung cấp hoá đơn điện tử. Trong JDK: driver JDBC được nạp qua `ServiceLoader`.
-- **Event bus nội bộ**: cộng điểm, gửi thông báo, ghi kiểm toán, cập nhật bảng thống kê sau khi đơn được tạo.
-- **Rules engine**: khuyến mãi, phí vận chuyển theo vùng, luật chống gian lận, điều kiện hiển thị sản phẩm.
+### 1.2 Bản chất và mô hình tư duy: Lõi ổn định và Rìa hay đổi
 
-### 1.4 Vì sao chọn (và khi nào không)
+Thiết kế mở rộng được đặt ra một ranh giới cứng: **Lõi ổn định** sở hữu trình tự luồng, giao dịch và các bất biến tài chính (tổng tiền không âm, tồn kho không âm, số tiền trừ khớp đơn hàng); **Rìa hay đổi** cắm hành vi mới vào qua một **hợp đồng (contract)** rõ ràng. Chiều phụ thuộc **luôn hướng từ rìa vào hợp đồng của lõi**, không bao giờ ngược lại:
 
-| Cách làm | Ưu điểm | Nhược điểm | Hợp khi |
+```text
+         +------------ LÕI (ổn định) -------------+
+ req --> | pipeline -> tính giá -> lưu đơn        | -event-> listener
+         |    ^          ^         ^              |           (rìa)
+         +----|----------|---------|--------------+
+           bước đội   luật promo  plugin
+             khác      (dữ liệu)  (registry)
+```
+
+Mỗi dạng thay đổi lặp lại từ 3 lần trở lên (theo dữ liệu `git log` 6–12 tháng) khớp với đúng một cơ chế:
+
+| Dạng thay đổi | Cơ chế | Pattern nền | Ai thay đổi |
 |---|---|---|---|
-| Sửa thẳng vào lõi | Đơn giản, luồng rõ ràng | Lõi thành điểm nghẽn, phát hành dính chùm | Thay đổi hiếm, một đội sở hữu |
-| **Điểm mở rộng trong service** | Thêm tính năng không sửa lõi, test riêng, tắt riêng | Gián tiếp hơn; cần hợp đồng, thứ tự, quan sát | Cùng một dạng thay đổi lặp lại nhiều lần |
-| Tách thành service riêng | Triển khai và mở rộng tải độc lập, cô lập mạnh | Mạng, nhất quán dữ liệu, vận hành phức tạp | Đội riêng, tải riêng, code không tin cậy |
+| Thêm/bớt **bước kiểm tra** có quyền chặn luồng | **Pipeline** | Chain of Responsibility | Lập trình viên đội khác |
+| Thêm **nhà cung cấp** cho cùng một khả năng | **Plugin + Registry** | Strategy, Adapter, Abstract Factory | Lập trình viên / Đối tác tin cậy |
+| Thêm **tác vụ phản ứng** sau sự kiện nghiệp vụ | **Event Bus / Outbox** | Observer | Lập trình viên đội khác |
+| Thay đổi **luật nghiệp vụ** hằng tuần không deploy | **Rules Engine** | Specification, Composite, Strategy | Người vận hành / Marketing |
 
-**Khi nào không nên:**
+Khi nhiều phần mở rộng cùng tác động vào một điểm (ví dụ 3 khuyến mãi cùng khớp một giỏ hàng), **ngữ nghĩa kết hợp phải được định nghĩa tường minh** thay vì phụ thuộc ngẫu nhiên vào thứ tự nạp bean: **Người đầu tiên thắng** (chọn cổng thanh toán), **Tất cả cùng chạy** (làm giàu dữ liệu), **Quyền phủ quyết** (pipeline gian lận/hạn mức), **Chọn tốt nhất** (khuyến mãi có lợi nhất), hoặc **Nhóm loại trừ** (mỗi nhóm chọn 1, giữa các nhóm cộng dồn có **trần giảm toàn cục**).
 
-- Chưa có **bằng chứng** thay đổi lặp lại: một điểm mở rộng không ai dùng là chi phí thuần (xem [Refactor bằng pattern](refactoring-to-patterns)). Mở điểm mở rộng khi yêu cầu cùng dạng xuất hiện lần thứ ba.
-- Phần mở rộng cần **giao dịch chung và kết quả ngay** với lõi theo cách phức tạp: gọi trực tiếp rõ ràng hơn.
-- Luật thay đổi vài lần mỗi năm: viết bằng code, đừng xây rules engine.
+## 2. Pipeline nghiệp vụ (Chain of Responsibility) vs Filter/Interceptor trong Spring
 
-### 1.5 Bài viết này đi qua những gì
+### 2.1 Kiểu vòng lặp (Linear) vs Kiểu bọc (Around) và 4 quyết định thiết kế
 
-**Nên đọc trước:** [Refactor bằng pattern](refactoring-to-patterns), [Design pattern trong JDK và Spring](design-patterns-in-spring), [Chain of Responsibility](chain-of-responsibility-pattern), [Interpreter](interpreter-pattern).
-
-- **Mục 2**: thuật ngữ (extension point, SPI, registry, Specification, blast radius...).
-- **Mục 3**: cách tìm điểm mở rộng và cơ chế của bốn kỹ thuật.
-- **Mục 4**: cài đặt pipeline checkout, registry plugin, sự kiện, engine khuyến mãi.
-- **Mục 5–6**: bẫy và bảng chọn cơ chế.
-- **Mục 7**: vận hành: quan sát theo từng phần mở rộng, công tắc ngắt, kiểm tra cấu hình, case study.
-- **Mục 8**: trả lời câu hỏi thiết kế mở.
-
-Đọc xong, bạn chọn được cơ chế mở rộng cho một yêu cầu cụ thể, thiết kế hợp đồng và thứ tự, và nêu được cách vận hành nó an toàn.
-
-## 2. Khái niệm nền và thuật ngữ
-
-Bảng dưới gom thuật ngữ của bốn cơ chế.
-
-| Thuật ngữ | Giải thích | Ví dụ trong ShopNow |
-|---|---|---|
-| **Extension point** | Vị trí trong luồng cho phép cắm hành vi mới qua hợp đồng | Danh sách bước kiểm tra trước khi nhận đơn |
-| **Contract** | Interface, sự kiện hoặc định dạng dữ liệu mà hai bên cam kết | `CheckoutStep`, `OrderPlaced`, JSON khuyến mãi |
-| **Pipeline** | Chuỗi bước xử lý một ngữ cảnh theo thứ tự | Kiểm tra giỏ → hạn mức → gian lận |
-| **Context** | Object mang dữ liệu đi qua các bước | `CheckoutContext` |
-| **SPI** | Service Provider Interface: interface do lõi định nghĩa để bên khác cài đặt | `PaymentGateway` trong module `payment-spi` |
-| **Plugin** | Gói code cài đặt SPI, thêm vào mà không sửa lõi | `plugin-momo` |
-| **Registry** | Nơi lõi tra phần mở rộng theo key | `GatewayRegistry.get("momo")` |
-| **Event bus nội bộ** | Cơ chế phát và nghe sự kiện trong một process | `ApplicationEventPublisher` |
-| **Specification** | Object biểu diễn một điều kiện, kết hợp được bằng and/or/not | "VIP và đơn từ 500.000" |
-| **Rule** | Điều kiện + hành động, lưu dưới dạng dữ liệu | Một khuyến mãi |
-| **Kill switch** | Công tắc tắt một phần mở rộng lúc chạy | Tắt plugin hoặc khuyến mãi đang lỗi |
-| **Blast radius** | Phạm vi ảnh hưởng khi một phần hỏng | Plugin treo làm treo cả checkout hay chỉ một cổng? |
-
-**Mô hình tư duy:** chia hệ thống thành **lõi ổn định** và **rìa hay đổi**. Lõi sở hữu luồng, giao dịch và các bất biến (không bán quá tồn kho, tổng tiền không âm). Rìa cung cấp biến thể. Mũi tên phụ thuộc luôn chỉ từ rìa vào hợp đồng của lõi, không bao giờ ngược lại.
+Pipeline là [Chain of Responsibility](chain-of-responsibility-pattern) với danh sách bước rõ ràng. Bạn chọn giữa hai cấu trúc điều phối:
 
 ```text
-              +------------------- LÕI (ổn định) -------------------+
- request ---> | pipeline: [bước 1] [bước 2] ... -> tính giá -> lưu  | --- event --->  listener
-              |              ^            ^           ^             |                 (rìa)
-              +--------------|------------|-----------|-------------+
-                        bước của      plugin      luật khuyến mãi
-                        đội khác     (registry)    (dữ liệu)
+  Kiểu vòng lặp (Linear)           Kiểu bọc (Around / Middleware)
+  for step in steps:               step.handle(ctx, next):
+    r = step.apply(ctx)              // xử lý TRƯỚC
+    if r.isReject(): return r        res = next.proceed(ctx)
+  return Continue(ctx)               // xử lý SAU (thấy kết quả)
+  + Dễ đo metric từng bước           return res
+  - Không bọc được bước sau        - Quên gọi next là đứt chuỗi
 ```
 
-## 3. Cơ chế hoạt động
+Bốn quyết định thiết kế tạo nên một pipeline chất lượng Senior:
 
-Mục này bắt đầu từ câu hỏi khó nhất, mở ở đâu, rồi đi qua cơ chế của từng kỹ thuật.
+1. **Thứ tự khai báo tập trung tại lõi:** tránh rải `@Order(10)`, `@Order(20)` khắp nhiều module vì cực kỳ dễ va chạm và tạo phụ thuộc ngầm. Đặt thứ tự trong một lớp `@Configuration` duy nhất ở lõi — luôn xếp bước **rẻ trước, đắt sau** (kiểm tra giỏ rỗng trước khi gọi API chấm điểm gian lận tốn tiền).
+2. **Context bất biến và Handler stateless:** mọi bước là bean không giữ trạng thái request (thread-safe); mỗi bước nhận `CheckoutContext` và trả về bản sao mới qua `StepResult.Continue(nextCtx)`.
+3. **Dừng sớm (short-circuit) bằng kiểu trả về:** dùng `sealed interface StepResult` (`Continue` / `Reject`) cho từ chối nghiệp vụ; giữ exception cho lỗi kỹ thuật.
+4. **Hợp đồng `failOpen()` tường minh cho lỗi kỹ thuật:** khi dịch vụ chấm điểm gian lận bị timeout, hệ thống phải chặn đơn (**fail-closed**) hay bỏ qua để không mất doanh thu (**fail-open**)? Quyết định này phải khai báo ngay trên hợp đồng của từng bước.
 
-### 3.1 Tìm điểm mở rộng: phân tích trục thay đổi
+**So với cơ chế sẵn có của Spring:** Servlet `Filter` và `SecurityFilterChain` chạy ở cấp HTTP trước `DispatcherServlet` (hợp xác thực, CORS, nén, correlation ID); `HandlerInterceptor` ở cấp Spring MVC biết handler đích (`preHandle`/`postHandle`/`afterCompletion`); Spring AOP chặn theo method. Pipeline nghiệp vụ tự viết phục vụ các bước **thuộc use case**, cần test và sắp xếp hoàn toàn độc lập với tầng web. (Với audit log: log cấp HTTP dùng Filter/Interceptor; audit log mang ngữ nghĩa nghiệp vụ nên nằm ở use case/pipeline hoặc AOP gắn annotation nghiệp vụ).
 
-Điểm mở rộng đặt sai chỗ tệ hơn không có. Quy trình tìm:
+### 2.2 Triển khai `CheckoutPipeline` có quan sát từng bước và Unit Test
 
-1. **Lấy dữ liệu thay đổi thật**: 6–12 tháng lịch sử commit và backlog của vùng code. Nhóm các thay đổi theo dạng ("thêm bước kiểm tra", "thêm cổng", "thêm loại khuyến mãi").
-2. **Chọn dạng lặp lại từ ba lần trở lên**. Dạng xuất hiện một lần không đáng mở.
-3. **Xác định ai thay đổi**: lập trình viên đội khác (pipeline, plugin, event) hay người vận hành không viết code (rules dạng dữ liệu).
-4. **Xác định quan hệ với lõi**: phần mở rộng có được *chặn* luồng không (bước pipeline), có *trả kết quả* cho lõi không (plugin), hay chỉ *phản ứng* (event)?
-5. **Viết hợp đồng nhỏ nhất** đủ cho ba ví dụ thật, và ghi rõ lõi cam kết gì (thứ tự, giao dịch, timeout).
+Sơ đồ dưới minh hoạ khả năng dừng sớm (short-circuit) giúp không lãng phí lời gọi sang dịch vụ gian lận:
 
-### 3.2 Pipeline
-
-Pipeline là Chain of Responsibility với danh sách bước tường minh. Có hai kiểu điều phối:
-
-```text
- Kiểu vòng lặp (linear)                 Kiểu bọc (around, như servlet filter)
- for step in steps:                     step.handle(ctx, chain):
-   r = step.apply(ctx)                    việc TRƯỚC
-   if r.rejected: return r                result = chain.proceed(ctx)   // các bước sau
- return accepted                          việc SAU (thấy kết quả, bắt lỗi)
-                                          return result
- + đơn giản, đo từng bước chính xác     + bước có thể bọc các bước sau (transaction, retry,
- - bước không can thiệp được               đo tổng thời gian, dọn dẹp)
-   vào kết quả của bước sau             - khó hơn; quên gọi proceed là đứt chuỗi
+```flow
+title: Pipeline checkout dừng sớm khi vượt hạn mức
+actors: CheckoutPipeline, NonEmptyCartStep, PurchaseLimitStep, FraudScoreStep
+CheckoutPipeline -> NonEmptyCartStep: apply(ctx)
+NonEmptyCartStep --> CheckoutPipeline: Continue | Bước rẻ chạy trước, ghi timer checkout.step.
+CheckoutPipeline -> PurchaseLimitStep: apply(ctx)
+PurchaseLimitStep --> CheckoutPipeline: Reject(LIMIT_EXCEEDED) | Khách vượt hạn mức ngày.
+note FraudScoreStep: không được gọi (tiết kiệm chi phí API ngoài)
+CheckoutPipeline -> CheckoutPipeline: trả Reject ngay cho caller
 ```
-
-Bốn quyết định thiết kế của một pipeline:
-
-1. **Thứ tự** do ai định: annotation `@Order` trên từng bước (phân tán, dễ đụng nhau) hay một danh sách khai báo ở lõi (tập trung, đọc một chỗ). Với luồng quan trọng, thứ tự nên nằm ở lõi.
-2. **Context**: bất biến (mỗi bước trả về context mới) an toàn nhất; nếu mutable thì quy định rõ bước nào được ghi trường nào.
-3. **Dừng sớm**: bước trả về kết quả "từ chối kèm lý do" thay vì ném exception cho trường hợp nghiệp vụ; exception dành cho lỗi kỹ thuật.
-4. **Lỗi của bước tuỳ chọn**: bước chấm điểm gian lận hết thời gian chờ thì chặn đơn (fail-closed) hay cho qua (fail-open)? Đây là quyết định nghiệp vụ phải ghi vào hợp đồng của từng bước.
-
-So với cơ chế có sẵn của Spring: servlet `Filter` và `SecurityFilterChain` chạy trước `DispatcherServlet`, hợp cho việc cấp HTTP (xác thực, CORS, log); `HandlerInterceptor` biết handler đích; AOP chặn theo method. Pipeline nghiệp vụ tự viết dành cho các bước **thuộc về use case**, cần test và sắp xếp độc lập với tầng web.
-
-### 3.3 Plugin: SPI, phát hiện, registry
-
-```text
- payment-spi (hợp đồng)      core                        plugin-momo
- PaymentGateway        <---- GatewayRegistry             MomoGateway implements PaymentGateway
- PaymentRequest/Result       tra theo id, bọc cô lập     META-INF/services/...PaymentGateway
- PluginDescriptor                                         hoặc @AutoConfiguration
-        ^                                                        |
-        +-------------------- phụ thuộc -------------------------+
-```
-
-1. **Module SPI** chỉ chứa interface và kiểu dữ liệu; thay đổi chậm và tương thích ngược. Lõi và plugin cùng phụ thuộc vào nó; plugin không phụ thuộc lõi.
-2. **Phát hiện**: `ServiceLoader` đọc file `META-INF/services/<tên đầy đủ của interface>` trong mỗi jar (hoặc khai báo `provides ... with` trong module Java 9+). Trong Spring Boot, plugin là một jar có lớp `@AutoConfiguration` đăng ký trong `META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports`; lõi inject `List<PaymentGateway>`.
-3. **Registry** dựng bảng tra theo id nghiệp vụ, từ chối id trùng và plugin không tương thích phiên bản SPI.
-4. **Cô lập**: mỗi lời gọi vào plugin đi qua một lớp bọc có timeout, bắt exception và circuit breaker, để một plugin hỏng không kéo sập luồng chung.
-5. **Phiên bản hợp đồng**: thêm khả năng mới bằng method `default` hoặc interface tuỳ chọn; thay đổi phá vỡ tăng major version và registry từ chối plugin cũ một cách tường minh.
-
-Nạp và gỡ plugin **lúc chạy** không khởi động lại đòi hỏi class loader riêng cho từng plugin (để gỡ được class và tránh xung đột thư viện); đó là bài toán của các framework chuyên dụng như PF4J hoặc OSGi. Phần lớn backend chỉ cần plugin lúc build: thêm một dependency, phát hành lại.
-
-Plugin chạy trong cùng JVM có toàn quyền của process. Cơ chế này chỉ dành cho code **tin cậy**; code của bên thứ ba không kiểm soát được phải chạy ở process riêng sau một API.
-
-### 3.4 Event bus nội bộ
-
-Lõi phát một sự kiện mô tả điều **đã xảy ra** (`OrderPlaced`); các module khác đăng ký nghe. Lõi không biết ai nghe. Ba mức đảm bảo, chọn theo từng listener:
-
-| Mức | Cách làm trong Spring | Đảm bảo | Dùng cho |
-|---|---|---|---|
-| Cùng transaction | `@EventListener` | Cùng thành công hoặc cùng rollback | Cập nhật dữ liệu phải nhất quán ngay trong cùng database |
-| Sau commit, trong bộ nhớ | `@TransactionalEventListener` (+ `@Async`) | Không ảnh hưởng đơn; **có thể mất** nếu process tắt | Thông báo, cache, thống kê gần đúng |
-| Bền vững | Ghi outbox cùng transaction, tiến trình khác gửi đi | Ít nhất một lần, có thử lại | Tích hợp không được mất, giao tiếp ra service khác |
-
-Sự kiện là **hợp đồng**: tên ở thì quá khứ nghiệp vụ, payload đủ dùng và ổn định, chỉ thêm trường chứ không đổi nghĩa trường cũ. Trong modular monolith, Spring Modulith cung cấp một sổ ghi các sự kiện đã phát để phát lại những sự kiện mà listener chưa xử lý xong, nằm giữa mức hai và mức ba. Cơ chế chi tiết của event trong Spring đã có ở bài [Design pattern trong JDK và Spring](design-patterns-in-spring).
-
-### 3.5 Rules engine: luật là dữ liệu
-
-Khi người thay đổi luật không phải lập trình viên và tần suất là hằng tuần, luật phải rời khỏi code. Mô hình tối thiểu gồm ba phần:
-
-```text
- Promotion = ĐIỀU KIỆN            + PHẦN THƯỞNG           + SIÊU DỮ LIỆU ÁP DỤNG
-             Specification (cây)    Reward (Strategy)       priority, exclusiveGroup,
-             And / Or / Not         PercentOff, AmountOff,   thời hạn, version
-             MinTotal, InCategory   FreeShipping, Gift
-```
-
-1. **Điều kiện** là cây Specification: lá là điều kiện nguyên tố có tham số (`MinTotal(500000)`), nút là `And`, `Or`, `Not`. Đây là Composite; cây được dựng từ JSON do công cụ quản trị lưu.
-2. **Phần thưởng** là Strategy: nhận giỏ hàng và tổng hiện tại, trả về số tiền giảm.
-3. **Bộ áp dụng** là một pipeline nhỏ: lọc luật còn hiệu lực và thoả điều kiện, sắp theo ưu tiên, giải quyết xung đột (nhóm loại trừ), áp lần lượt, chặn bằng **trần giảm giá toàn cục**.
-4. Kết quả gồm cả **lời giải thích**: luật nào được áp, luật nào bị bỏ và vì sao.
-
-Tập loại điều kiện và phần thưởng vẫn là code (thêm loại mới cần lập trình viên), nhưng **tổ hợp** chúng thành khuyến mãi cụ thể là dữ liệu. Ranh giới này giữ cho engine nhỏ, type-safe và test được.
-
-### 3.6 Cái giá của mỗi điểm mở rộng
-
-Mỗi điểm mở rộng (interface SPI, sự kiện công khai, ngôn ngữ luật) là một **API phải giữ ổn định** lâu hơn hầu hết code xung quanh nó. Chi phí đến từ năm nguồn:
-
-1. **Tương thích ngược**: đổi chữ ký một method trong SPI làm hỏng mọi plugin; đổi nghĩa một trường trong sự kiện làm sai mọi listener mà không có lỗi biên dịch nào báo.
-2. **Gián tiếp**: người đọc luồng checkout phải nhảy qua registry, pipeline, danh sách bước được cấu hình để biết thứ gì thật sự chạy. Gỡ lỗi cần thêm công cụ (log từng bước, mục 4.1).
-3. **Tổ hợp kiểm thử**: N plugin và M cấu hình cho N × M tổ hợp; không thể test hết, nên cần hợp đồng rõ và test hợp đồng (mục 4.5).
-4. **Hiệu năng**: mỗi tầng bọc (cô lập, timeout, metric) thêm chi phí; với điểm mở rộng gọi trong vòng lặp nóng, chi phí này đáng đo.
-5. **Bảo mật**: mỗi cách đưa logic từ bên ngoài vào (luật, script, plugin) là một bề mặt tấn công (bài Interpreter, mục an toàn).
-
-Câu hỏi trước khi mở một điểm mở rộng: **ai** sẽ mở rộng (đội khác, đối tác, bộ phận kinh doanh)? **Bao lâu một lần**? Nhu cầu đó có giải được bằng **cấu hình** (bật tắt, tham số) thay vì code mới không? Chưa có ít nhất hai cài đặt thật (hoặc một cài đặt thật và một nhu cầu cụ thể sắp tới), một interface nội bộ thông thường là đủ; nâng nó thành SPI công khai khi có người thứ hai thật sự cần.
-
-### 3.7 Khi nhiều phần mở rộng cùng tác động một chỗ
-
-Pipeline, plugin và luật hiếm khi đứng một mình: ba chương trình khuyến mãi cùng khớp một giỏ hàng, hai plugin cùng muốn sửa phí vận chuyển. Ngữ nghĩa khi kết hợp phải được **định nghĩa tường minh**, nếu không nó được quyết định ngẫu nhiên bởi thứ tự nạp:
-
-| Ngữ nghĩa | Quy tắc | Ví dụ |
-|---|---|---|
-| **Người đầu tiên thắng** | Theo độ ưu tiên, phần mở rộng đầu tiên trả kết quả thì dừng | Chọn cổng thanh toán cho một phương thức |
-| **Tất cả cùng áp dụng** | Mọi phần mở rộng chạy, kết quả cộng dồn theo thứ tự | Nhiều bước làm giàu dữ liệu đơn hàng |
-| **Quyền phủ quyết** | Mọi phần mở rộng phải đồng ý, một bên từ chối là dừng | Kiểm tra gian lận, kiểm tra hạn mức |
-| **Chọn tốt nhất** | Đánh giá tất cả, chọn một theo tiêu chí | Chọn khuyến mãi có lợi nhất cho khách |
-| **Nhóm loại trừ** | Trong mỗi nhóm chỉ một phần tử được áp dụng, giữa các nhóm thì cộng dồn | Một mã giảm giá đơn hàng + một mã miễn phí ship |
-
-Ba quy tắc thực tế đi kèm: luôn có **giới hạn tổng** (khuyến mãi cộng dồn không vượt 50% giá trị đơn) để tổ hợp ngoài dự kiến không gây thiệt hại; **độ ưu tiên** là dữ liệu cấu hình được và hiển thị được, không phải thứ tự đăng ký bean; và kết quả cuối ghi lại **phần mở rộng nào đã tác động** (để trả lời "vì sao đơn này được giảm 300.000").
-
-## 4. Sử dụng trong thực tế
-
-Mục này cài đặt bốn cơ chế cho checkout của ShopNow. Code rút gọn phần constructor và import.
-
-### 4.1 Pipeline checkout có quan sát từng bước
-
-Hợp đồng của một bước và kết quả của nó. Để ý `failOpen()`: mỗi bước tự khai báo hành vi khi gặp lỗi kỹ thuật.
 
 ```java
 public interface CheckoutStep {
-    String name();                                   // dùng cho metric và log
+    String name();
     StepResult apply(CheckoutContext ctx);
-    default boolean failOpen() { return false; }     // lỗi kỹ thuật: mặc định chặn đơn
+    default boolean failOpen() { return false; } // mặc định chặn khi lỗi
 }
 
 public sealed interface StepResult {
-    record Continue(CheckoutContext ctx) implements StepResult {}      // context mới, bất biến
+    record Continue(CheckoutContext ctx) implements StepResult {}
     record Reject(String code, String message) implements StepResult {}
 }
 ```
 
-Bộ điều phối kiểu vòng lặp, thứ tự khai báo tại lõi. Để ý mỗi bước được đo và gắn tag riêng.
+Bộ điều phối vòng lặp giữ thứ tự khai báo tập trung tại lõi và ghi metric `checkout.step` riêng cho từng bước:
 
 ```java
 @Service
 public class CheckoutPipeline {
-    private final List<CheckoutStep> steps;          // thứ tự do CheckoutPipelineConfig quyết định
+    private final List<CheckoutStep> steps; // thứ tự do CheckoutPipelineConfig định
     private final MeterRegistry registry;
+
+    public CheckoutPipeline(List<CheckoutStep> steps, MeterRegistry registry) {
+        this.steps = List.copyOf(steps);
+        this.registry = registry;
+    }
 
     public StepResult run(CheckoutContext ctx) {
         for (CheckoutStep step : steps) {
             Timer.Sample sample = Timer.start(registry);
             String outcome = "continue";
             try {
-                StepResult r = step.apply(ctx);
-                if (r instanceof StepResult.Reject) { outcome = "reject"; return r; }
-                ctx = ((StepResult.Continue) r).ctx();
+                StepResult result = step.apply(ctx);
+                if (result instanceof StepResult.Reject) {
+                    outcome = "reject";
+                    return result;
+                }
+                ctx = ((StepResult.Continue) result).ctx();
             } catch (RuntimeException e) {
                 outcome = step.failOpen() ? "error_skipped" : "error_blocked";
                 log.error("Bước {} lỗi, failOpen={}", step.name(), step.failOpen(), e);
-                if (!step.failOpen()) return new StepResult.Reject("STEP_ERROR", "Không xử lý được đơn, vui lòng thử lại");
+                if (!step.failOpen()) {
+                    return new StepResult.Reject("STEP_ERROR", "Thử lại sau");
+                }
             } finally {
                 sample.stop(registry.timer("checkout.step", "step", step.name(), "outcome", outcome));
             }
@@ -276,37 +163,65 @@ public class CheckoutPipeline {
 }
 ```
 
-Sơ đồ động dưới đây theo một đơn bị từ chối ở bước kiểm tra hạn mức:
-
-```flow
-title: Pipeline checkout: một bước từ chối thì các bước sau không chạy
-actors: CheckoutPipeline, NonEmptyCartStep, PurchaseLimitStep, FraudScoreStep
-CheckoutPipeline -> NonEmptyCartStep: apply(ctx)
-NonEmptyCartStep --> CheckoutPipeline: Continue | Bước rẻ chạy trước; pipeline ghi timer checkout.step cho từng bước.
-CheckoutPipeline -> PurchaseLimitStep: apply(ctx)
-PurchaseLimitStep --> CheckoutPipeline: Reject(LIMIT) | Khách đã vượt hạn mức mua trong ngày.
-note FraudScoreStep: không được gọi
-CheckoutPipeline -> CheckoutPipeline: trả Reject cho nơi gọi | Dừng sớm: bước chấm điểm gian lận (gọi dịch vụ ngoài, tốn tiền) không chạy.
-```
-
-Thứ tự nằm trong một lớp cấu hình duy nhất, đọc từ trên xuống:
+Đoạn unit test kiểm chứng ngắn gọn cả hai hành vi cốt lõi — dừng sớm khi reject và tiếp tục khi bước tuỳ chọn khai báo `failOpen = true`:
 
 ```java
-@Configuration
-class CheckoutPipelineConfig {
-    @Bean
-    List<CheckoutStep> checkoutSteps(NonEmptyCartStep cart, BlockedCustomerStep blocked,
-                                     PurchaseLimitStep limit, StockStep stock, FraudScoreStep fraud) {
-        return List.of(cart, blocked, limit, stock, fraud);   // rẻ trước, đắt (gọi dịch vụ ngoài) sau
-    }
+@Test
+void shortCircuitsOnRejectAndSkipsOptionalStepWhenFailOpen() {
+    CheckoutStep failingOptional = new CheckoutStep() {
+        public String name() { return "fraud"; }
+        public boolean failOpen() { return true; }
+        public StepResult apply(CheckoutContext c) { throw new RuntimeException("timeout"); }
+    };
+    CheckoutStep limitReject = new CheckoutStep() {
+        public String name() { return "limit"; }
+        public StepResult apply(CheckoutContext c) { return new StepResult.Reject("LIMIT", "Quá hạn mức"); }
+    };
+    CheckoutStep neverReached = mock(CheckoutStep.class);
+
+    CheckoutPipeline pipeline = new CheckoutPipeline(
+        List.of(failingOptional, limitReject, neverReached), new SimpleMeterRegistry());
+
+    StepResult res = pipeline.run(sampleContext());
+    assertThat(res).isInstanceOf(StepResult.Reject.class);
+    verifyNoInteractions(neverReached);
 }
 ```
 
-Đội chống gian lận sở hữu `FraudScoreStep` trong module của họ; đội checkout chỉ thêm một dòng vào danh sách. Metric `checkout.step` cho biết ngay bước nào chậm, bước nào từ chối nhiều. Khi một bước cần bọc các bước sau (ví dụ mở một khoá theo khách hàng cho toàn bộ phần còn lại), chuyển sang kiểu bọc: bước nhận thêm tham số `chain` và gọi `chain.proceed(ctx)` ở giữa.
+## 3. Plugin qua SPI, Registry và Webhook ngoài tiến trình
 
-### 4.2 Registry plugin có kiểm tra phiên bản và cô lập lỗi
+### 3.1 Kiến trúc 3 module, cơ chế phát hiện và Versioning Contract
 
-Registry nạp plugin qua `ServiceLoader`. Để ý ba kiểm tra: phiên bản SPI, id trùng, và danh sách plugin bị tắt.
+Để đội đối tác có thể thêm cổng thanh toán mới mà **không đụng một dòng nào vào `core`**, tách một module hợp đồng siêu ổn định gọi là **SPI (Service Provider Interface)**:
+
+```text
+  payment-spi (hợp đồng)   core                  plugin-momo
+  PaymentGateway      <--- GatewayRegistry       MomoGateway
+  Request / Result         tra id, bọc cô lập    META-INF/services/
+  PluginDescriptor                               @AutoConfiguration
+         ^                                              |
+         +--------------- chỉ phụ thuộc SPI ------------+
+```
+
+- **Hai cách phát hiện plugin:** thuần Java dùng **`ServiceLoader`** đọc file `META-INF/services/<interface>` trong JAR (hoặc `provides ... with` với JPMS Java 9+); trong Spring Boot 3, mỗi plugin JAR khai báo lớp `@AutoConfiguration` trong `META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports` để lõi inject `List<PaymentGateway>`.
+- **Version contract (Semantic Versioning):** thêm tính năng vào SPI bằng method `default` để không phá plugin cũ; thay đổi phá vỡ buộc tăng `spiMajor` và registry từ chối tường minh plugin lệch major.
+- **Nạp động và xung đột thư viện:** đa số backend chỉ cần nạp plugin lúc build/khởi động lại (thêm dependency, deploy lại). Nếu thật sự cần nạp/gỡ nóng lúc chạy hoặc hai plugin cần hai phiên bản khác nhau của cùng một thư viện HTTP, phải dùng shading (Maven Shade) hoặc classloader cô lập riêng mỗi plugin (như **PF4J** / OSGi).
+
+### 3.2 `GatewayRegistry`, lớp bọc cô lập `GatewayGuard`, Contract Test và Webhook HMAC
+
+`GatewayRegistry` kiểm tra 3 rào chắn lúc nạp (đúng `SPI_MAJOR`, danh sách tắt cấu hình, chống trùng `id`), rồi dùng Decorator `GatewayGuard` bọc mỗi plugin bằng **executor riêng + TimeLimiter + CircuitBreaker (Resilience4j)** để một cổng thanh toán treo không làm cạn thread pool của toàn hệ thống:
+
+```flow
+title: GatewayGuard cô lập lỗi khi Plugin Momo bị treo
+actors: Checkout, GatewayGuard, PluginMomo
+Checkout -> GatewayGuard: charge(request)
+GatewayGuard -> PluginMomo: charge(request) | Chạy trên pluginExecutor riêng, timeout 8s.
+note PluginMomo: treo không phản hồi
+GatewayGuard -> GatewayGuard: hết 8s TimeLimiter cắt | CircuitBreaker ghi nhận thất bại.
+GatewayGuard -x Checkout: PaymentUnavailableException | Lõi nhận lỗi chuẩn, mời khách chọn cổng khác.
+Checkout -> GatewayGuard: charge(request) của khách kế tiếp
+GatewayGuard -x Checkout: từ chối ngay (breaker OPEN) | Không gọi plugin treo, không giữ thread.
+```
 
 ```java
 public final class GatewayRegistry {
@@ -317,145 +232,183 @@ public final class GatewayRegistry {
         for (PaymentGateway g : ServiceLoader.load(PaymentGateway.class)) {
             PluginDescriptor d = g.descriptor();
             if (d.spiMajor() != SPI_MAJOR) {
-                log.error("Bỏ qua plugin {}: SPI v{} (lõi cần v{})", d.id(), d.spiMajor(), SPI_MAJOR);
+                log.error("Bỏ qua plugin {}: SPI v{} != v{}", d.id(), d.spiMajor(), SPI_MAJOR);
                 continue;
             }
-            if (disabledIds.contains(d.id())) { log.warn("Plugin {} đang bị tắt bằng cấu hình", d.id()); continue; }
+            if (disabledIds.contains(d.id())) {
+                log.warn("Plugin {} đang tắt qua cấu hình", d.id());
+                continue;
+            }
             if (gateways.putIfAbsent(d.id(), guard.wrap(d.id(), g)) != null) {
-                throw new IllegalStateException("Hai plugin cùng id: " + d.id());
+                throw new IllegalStateException("Trùng plugin id: " + d.id());
             }
         }
-        log.info("Đã nạp cổng thanh toán: {}", gateways.keySet());
     }
 
     public PaymentGateway get(String id) {
         PaymentGateway g = gateways.get(id);
-        if (g == null) throw new UnknownGatewayException(id);
+        if (g == null) {
+            throw new UnknownGatewayException(id);
+        }
         return g;
     }
 }
 ```
 
-`GatewayGuard.wrap` là một Decorator: bọc mọi lời gọi vào plugin bằng giới hạn thời gian, circuit breaker và metric gắn `pluginId`. Ví dụ dưới dùng Resilience4j; để ý exception lạ của plugin được đổi thành exception của lõi.
+Lưu ý sống còn với thao tác trừ tiền: **hết thời gian chờ (timeout) KHÔNG đồng nghĩa giao dịch thất bại** — trạng thái phải đánh dấu là *"chưa rõ"* để job đối soát kiểm tra, và mọi lần gọi lại bắt buộc kèm cùng **idempotency key**.
+
+Để đảm bảo mọi đội viết plugin đều tuân thủ đúng cam kết ẩn (như idempotency và ném đúng kiểu `GatewayUnavailableException` khi timeout), lõi phát hành kèm module `payment-spi-tck` chứa bộ **Contract Test** trừu tượng mà mọi plugin phải kế thừa và chạy xanh trong CI:
 
 ```java
-public PaymentGateway wrap(String pluginId, PaymentGateway plugin) {
-    CircuitBreaker breaker = breakers.circuitBreaker("gateway-" + pluginId);
-    TimeLimiter limiter = TimeLimiter.of(Duration.ofSeconds(8));
-    return new PaymentGateway() {
-        public PluginDescriptor descriptor() { return plugin.descriptor(); }
-        public PaymentResult charge(PaymentRequest req) {
-            Supplier<CompletableFuture<PaymentResult>> call =
-                () -> CompletableFuture.supplyAsync(() -> plugin.charge(req), pluginExecutor);
-            try {
-                return breaker.executeCallable(() -> limiter.executeFutureSupplier(call));
-            } catch (Exception e) {                               // timeout, breaker mở, lỗi của plugin
-                throw new PaymentUnavailableException(pluginId, e);
-            }
-        }
-    };
+public abstract class PaymentGatewayContractTest {
+    protected abstract PaymentGateway gateway();
+    protected abstract PaymentRequest approvedRequest();
+
+    @Test
+    void sameIdempotencyKeyDoesNotChargeTwice() {
+        PaymentRequest req = approvedRequest();
+        assertThat(gateway().charge(req)).isEqualTo(gateway().charge(req));
+    }
+
+    @Test
+    void descriptorMatchesSpiMajorVersion() {
+        PluginDescriptor d = gateway().descriptor();
+        assertThat(d.id()).matches("[a-z0-9-]{2,32}");
+        assertThat(d.spiMajor()).isEqualTo(2);
+    }
 }
 ```
 
-Sơ đồ động dưới đây cho thấy lớp bọc xử lý một plugin bị treo:
+**Ranh giới bảo mật — khi nào KHÔNG dùng plugin trong JVM:** plugin nạp qua JAR chạy chung địa chỉ bộ nhớ và có toàn quyền của JVM, nên **chỉ nạp code nội bộ hoặc đối tác tin cậy đã review và ký**. Khi đối tác bên thứ ba không tin cậy muốn mở rộng luồng (ví dụ đồng bộ đơn về kho riêng của họ), hãy tách ra ngoài process bằng **service riêng sau API hoặc Webhook có chữ ký HMAC-SHA256**:
 
-```flow
-title: Plugin treo: lớp bọc cô lập lỗi
-actors: Checkout, GatewayGuard, Plugin Momo
-Checkout -> GatewayGuard: charge(request)
-GatewayGuard -> Plugin Momo: charge(request) | Chạy trên executor riêng, giới hạn 8 giây.
-note Plugin Momo: treo, không trả lời
-GatewayGuard -> GatewayGuard: hết 8 giây: TimeLimiter cắt | Circuit breaker ghi nhận một lần thất bại.
-GatewayGuard -x Checkout: PaymentUnavailableException | Checkout nhận exception của lõi và có thể mời khách chọn cổng khác.
-Checkout -> GatewayGuard: charge(request) của khách khác
-GatewayGuard -x Checkout: từ chối ngay vì breaker đang mở | Sau nhiều lần thất bại, breaker mở: không gọi plugin nữa, không giữ thread.
+```java
+// Gửi từ Transactional Outbox với retry backoff, chống replay bằng timestamp trong chữ ký
+long ts = Instant.now().getEpochSecond();
+String sig = hmacSha256Hex(sub.secret(), ts + "." + payloadJson);
+
+restClient.post().uri(sub.url())
+    .header("X-ShopNow-Event", delivery.eventType())
+    .header("X-ShopNow-Delivery", delivery.id().toString()) // khoá idempotency cho bên nhận
+    .header("X-ShopNow-Signature", "t=" + ts + ",v1=" + sig)
+    .contentType(MediaType.APPLICATION_JSON)
+    .body(payloadJson)
+    .retrieve()
+    .toBodilessEntity();
 ```
 
-Một cổng thanh toán treo giờ chỉ làm cổng đó báo "tạm thời không dùng được" sau 8 giây, rồi circuit breaker ngắt hẳn; khách vẫn chọn được cổng khác. Lưu ý với thao tác trừ tiền: hết thời gian chờ **không** có nghĩa là giao dịch thất bại; kết quả phải là "chưa rõ" và được đối soát, và lời gọi lại cần idempotency key.
+## 4. Event Bus nội bộ vs Outbox và Engine khuyến mãi (Specification + Strategy)
 
-### 4.3 Sự kiện: lõi không biết ai đang nghe
+### 4.1 Event Bus nội bộ, Transactional Outbox và lộ trình tách Service
 
-Lõi chỉ phát sự kiện; mỗi module chọn mức đảm bảo cho listener của mình.
+Lõi chỉ phát sự kiện quá khứ (`OrderPlaced`) là hợp đồng bất biến (chỉ thêm field mới, không đổi nghĩa field cũ); từng listener tự chọn mức đảm bảo phù hợp (xem thêm phân tích chi tiết ở [Design pattern trong JDK và Spring](design-patterns-in-spring)):
+
+- **Cùng transaction (`@EventListener`):** chỉ dùng khi cần ghi cùng DB một cách nhanh chóng (ví dụ ghi dòng vào bảng `outbox`).
+- **Sau commit trong RAM (`@TransactionalEventListener(AFTER_COMMIT)` + `@Async`):** hợp cho tác vụ phụ chấp nhận mất khi pod crash (cộng điểm có đối soát hằng đêm, gửi mail, xoá cache). Trong modular monolith, **Spring Modulith** cung cấp thêm bảng *Event Publication Registry* lưu vết sự kiện chưa hoàn tất để chạy lại sau khi restart.
+- **Transactional Outbox + Message Broker (Kafka/RabbitMQ):** bắt buộc cho tích hợp không được phép mất và giao tiếp sang service khác; khi tách một module monolith thành microservice, bạn giữ nguyên tên sự kiện và payload, chỉ đổi từ listener nội bộ sang relay từ bảng outbox ra Kafka.
+
+```flow
+title: Sự kiện không được mất: ghi Outbox trong cùng transaction đặt hàng
+actors: placeOrder(), Database, OutboxRelay, Warehouse
+placeOrder() -> Database: INSERT orders + INSERT outbox | Ghi đơn và sự kiện trong CÙNG 1 transaction.
+placeOrder() -> Database: COMMIT | Cùng thành công hoặc cùng rollback.
+OutboxRelay -> Database: đọc bản ghi outbox chưa gửi | Tiến trình riêng chạy định kỳ / CDC Debezium.
+OutboxRelay -> Warehouse: gửi OrderPlaced (kèm eventId)
+Warehouse -x OutboxRelay: timeout | Gửi lỗi: bản ghi outbox vẫn còn để retry.
+OutboxRelay -> Warehouse: gửi lại OrderPlaced | Bên nhận xử lý idempotent theo eventId.
+Warehouse --> OutboxRelay: 200 OK
+OutboxRelay -> Database: đánh dấu đã gửi
+```
 
 ```java
 public record OrderPlaced(long orderId, long customerId, long total, Instant placedAt) {}
 
 @Component
-class LoyaltyListener {                       // sau commit, chấp nhận mất, có đối soát hằng đêm
+class LoyaltyListener { // chấp nhận mất khi pod crash, có đối soát đêm
     @Async("crmExecutor")
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
-    void on(OrderPlaced e) { loyalty.addPoints(e.customerId(), e.total() / 10_000); }
+    void on(OrderPlaced e) {
+        loyaltyService.addPoints(e.customerId(), e.total() / 10_000);
+    }
 }
 
 @Component
-class WarehouseOutboxListener {               // không được mất: ghi outbox trong CÙNG transaction
+class WarehouseOutboxListener { // không được mất: ghi bảng outbox trong cùng transaction
     @EventListener
-    void on(OrderPlaced e) { outbox.save(OutboxMessage.of("warehouse.order-placed", e)); }
+    void on(OrderPlaced e) {
+        outboxRepository.save(OutboxMessage.of("warehouse.order-placed", e));
+    }
 }
 ```
 
-Luồng của sự kiện gửi sang kho, từ lúc đặt hàng tới lúc kho nhận được:
+### 4.2 Engine khuyến mãi: Specification (Composite) + Reward (Strategy) + Pipeline áp dụng
 
-```flow
-title: Sự kiện không được mất: outbox trong cùng transaction
-actors: placeOrder(), Database, Outbox relay, Hệ thống kho
-placeOrder() -> Database: INSERT orders
-placeOrder() -> Database: INSERT outbox: warehouse.order-placed | WarehouseOutboxListener ghi sự kiện vào bảng outbox, cùng transaction với đơn.
-placeOrder() -> Database: COMMIT | Đơn và sự kiện cùng được lưu, hoặc cùng không.
-Outbox relay -> Database: đọc dòng outbox chưa gửi | Tiến trình riêng, chạy định kỳ.
-Outbox relay -> Hệ thống kho: gửi order-placed
-Hệ thống kho -x Outbox relay: timeout | Gửi lỗi: dòng outbox vẫn còn đó.
-Outbox relay -> Hệ thống kho: gửi lại order-placed | Thử lại tới khi thành công; phía nhận phải xử lý được tin trùng (idempotent).
-Hệ thống kho --> Outbox relay: 200 OK
-Outbox relay -> Database: đánh dấu đã gửi
-```
-
-Listener thứ hai chạy đồng bộ trong transaction của đơn hàng, nhưng việc nó làm chỉ là một lệnh `INSERT` vào bảng outbox cùng database: nhanh, và cùng commit hoặc cùng rollback với đơn. Việc gửi sang kho do tiến trình đọc outbox đảm nhận, có thử lại.
-
-### 4.4 Engine khuyến mãi: điều kiện, phần thưởng, bộ áp dụng
-
-Điều kiện là cây Specification bằng sealed interface và record. Để ý cây này ánh xạ một-một với JSON do công cụ quản trị lưu.
+Khi marketing đổi khuyến mãi hằng tuần, tách engine thành 3 lớp nhỏ gọn, type-safe và lưu tổ hợp luật dưới dạng **dữ liệu JSON** (đánh index theo danh mục/SKU và cache cấu hình để không duyệt hàng nghìn luật cho mỗi giỏ hàng):
 
 ```java
-public sealed interface Spec permits Spec.MinTotal, Spec.InCategory, Spec.CustomerTier,
-                                     Spec.And, Spec.Or, Spec.Not {
+// 1. Điều kiện: cây Specification (Composite) ánh xạ 1-1 từ JSON cấu hình
+public sealed interface Spec permits Spec.MinTotal, Spec.InCategory,
+                                     Spec.CustomerTier, Spec.And, Spec.Or, Spec.Not {
     boolean test(Cart cart);
 
-    record MinTotal(long amount) implements Spec { public boolean test(Cart c) { return c.total() >= amount; } }
-    record InCategory(String category) implements Spec { public boolean test(Cart c) { return c.hasCategory(category); } }
-    record CustomerTier(String tier) implements Spec { public boolean test(Cart c) { return c.customerTier().equals(tier); } }
-    record And(List<Spec> parts) implements Spec { public boolean test(Cart c) { return parts.stream().allMatch(p -> p.test(c)); } }
-    record Or(List<Spec> parts) implements Spec { public boolean test(Cart c) { return parts.stream().anyMatch(p -> p.test(c)); } }
-    record Not(Spec inner) implements Spec { public boolean test(Cart c) { return !inner.test(c); } }
+    record MinTotal(long amount) implements Spec {
+        public boolean test(Cart c) { return c.total() >= amount; }
+    }
+    record InCategory(String category) implements Spec {
+        public boolean test(Cart c) { return c.hasCategory(category); }
+    }
+    record CustomerTier(String tier) implements Spec {
+        public boolean test(Cart c) { return c.customerTier().equals(tier); }
+    }
+    record And(List<Spec> parts) implements Spec {
+        public boolean test(Cart c) { return parts.stream().allMatch(p -> p.test(c)); }
+    }
+    record Or(List<Spec> parts) implements Spec {
+        public boolean test(Cart c) { return parts.stream().anyMatch(p -> p.test(c)); }
+    }
+    record Not(Spec inner) implements Spec {
+        public boolean test(Cart c) { return !inner.test(c); }
+    }
 }
 
+// 2. Phần thưởng: Strategy
 public interface Reward { long discount(Cart cart, long currentTotal); }
 public record PercentOff(int percent) implements Reward {
     public long discount(Cart cart, long currentTotal) { return currentTotal * percent / 100; }
 }
 
-public record Promotion(String id, int version, int priority, String exclusiveGroup, Spec condition, Reward reward) {}
+public record Promotion(String id, int version, int priority,
+                        String exclusiveGroup, Spec condition, Reward reward) {}
 ```
 
-Bộ áp dụng giải quyết thứ tự, loại trừ và trần giảm. Để ý `floor`: dù cấu hình sai thế nào, tổng không xuống dưới mức sàn.
+**Bộ áp dụng (Pipeline)** phải giải quyết 4 điểm hay bị đánh trượt trong phỏng vấn: **thứ tự xác định** (`priority` giảm dần rồi `id` để cùng giỏ hàng luôn ra cùng kết quả), **nhóm loại trừ (`exclusiveGroup`)**, **trần giảm toàn cục (`floor`)** bảo vệ bất biến tài chính ngay cả khi marketing cấu hình nhầm, và **lời giải thích (`Applied` kèm `version` + `Skipped` kèm lý do)** để CSKH trả lời được câu hỏi *"vì sao đơn này không được giảm?"*:
 
 ```java
 public PricingResult apply(Cart cart, List<Promotion> active) {
     long total = cart.total();
-    long floor = cart.total() * (100 - maxTotalDiscountPercent) / 100;   // trần giảm toàn cục, ví dụ 60%
+    long floor = cart.total() * (100 - maxTotalDiscountPercent) / 100; // hàng rào cuối của lõi
     Set<String> usedGroups = new HashSet<>();
     List<Applied> applied = new ArrayList<>();
     List<Skipped> skipped = new ArrayList<>();
 
     List<Promotion> ordered = active.stream()
-        .sorted(Comparator.comparingInt(Promotion::priority).reversed().thenComparing(Promotion::id)).toList();
+        .sorted(Comparator.comparingInt(Promotion::priority).reversed()
+                          .thenComparing(Promotion::id))
+        .toList();
+
     for (Promotion p : ordered) {
-        if (!p.condition().test(cart)) { skipped.add(new Skipped(p.id(), "Không đủ điều kiện")); continue; }
+        if (!p.condition().test(cart)) {
+            skipped.add(new Skipped(p.id(), "Không đủ điều kiện"));
+            continue;
+        }
         if (p.exclusiveGroup() != null && !usedGroups.add(p.exclusiveGroup())) {
-            skipped.add(new Skipped(p.id(), "Đã áp khuyến mãi khác cùng nhóm")); continue;
+            skipped.add(new Skipped(p.id(), "Đã áp khuyến mãi khác cùng nhóm"));
+            continue;
         }
         long amount = Math.min(p.reward().discount(cart, total), total - floor);
-        if (amount <= 0) { skipped.add(new Skipped(p.id(), "Đã chạm trần giảm giá")); continue; }
+        if (amount <= 0) {
+            skipped.add(new Skipped(p.id(), "Đã chạm trần giảm giá"));
+            continue;
+        }
         total -= amount;
         applied.add(new Applied(p.id(), p.version(), amount));
     }
@@ -463,243 +416,175 @@ public PricingResult apply(Cart cart, List<Promotion> active) {
 }
 ```
 
-`thenComparing(Promotion::id)` làm thứ tự **xác định** khi hai khuyến mãi cùng ưu tiên: cùng một giỏ hàng luôn cho cùng kết quả. `PricingResult` mang cả danh sách đã áp (kèm `version`, lưu vào đơn hàng) và danh sách bị bỏ kèm lý do, để chăm sóc khách hàng trả lời được "vì sao tôi không được giảm". Loại khuyến mãi "mua X tặng Y" giờ là một `Reward` mới cộng với dữ liệu, không chạm vào lõi tính giá.
+## 5. Bẫy thường gặp và over-engineering
 
-### 4.5 Bộ test hợp đồng cho người viết plugin
+### 5.1 Thứ tự ngầm qua `@Order` rải rác và handler giữ trạng thái mutable
 
-Mỗi plugin cổng thanh toán do một đội khác nhau viết. Lõi cung cấp kèm module SPI một **lớp test trừu tượng** mô tả hợp đồng; người viết plugin chỉ cần kế thừa và cung cấp instance của mình (một bộ kiểm tra tương thích thu nhỏ):
+- **Triệu chứng:** Thêm một bước mới làm bước cũ ném `NullPointerException` vì thiếu dữ liệu trong context; hoặc dưới tải cao dữ liệu đơn khách A nhảy sang khách B.
+- **Nguyên nhân:** Để `@Order` phân tán ở nhiều module khiến không ai nhìn ra toàn cảnh thứ tự; handler của pipeline hoặc plugin khai báo field mutable trong bean singleton.
+- **Cách phát hiện:** Test kiến trúc hoặc rà các class bước pipeline có `@Order` và field không `final`.
+- **Cách sửa:** Gom thứ tự pipeline vào một lớp cấu hình trung tâm tại lõi; dùng context bất biến và handler hoàn toàn stateless.
 
-```java
-// Trong module payment-spi-tck, phát hành cùng phiên bản với SPI
-public abstract class PaymentGatewayContractTest {
+### 5.2 Tin tuyệt đối phần mở rộng — để plugin/luật phá bất biến lõi
 
-    protected abstract PaymentGateway gateway();                  // plugin cung cấp, cấu hình sandbox
-    protected abstract PaymentRequest approvedRequest();          // dữ liệu mà sandbox chắc chắn duyệt
+- **Triệu chứng:** Plugin thanh toán trả về `SUCCESS` nhưng số tiền khớp bị lệch; hoặc cấu hình khuyến mãi cộng dồn khiến đơn 1 triệu bị giảm xuống 0 đồng.
+- **Nguyên nhân:** Lõi không kiểm tra lại bất biến sau khi gọi ra rìa.
+- **Cách phát hiện:** Đối soát giao dịch hằng ngày hoặc cảnh báo phân vị p95 tỉ lệ giảm giá.
+- **Cách sửa:** Lõi luôn tự xác minh bất biến ở ranh giới (trần giảm toàn cục `floor`, số tiền thanh toán khớp tổng đơn, tổng không âm).
 
-    @Test
-    void descriptorIsValid() {
-        PluginDescriptor d = gateway().descriptor();
-        assertThat(d.id()).matches("[a-z0-9-]{2,32}");
-        assertThat(d.spiMajor()).isEqualTo(2);
-    }
+### 5.3 Đổi hợp đồng SPI / Event phá vỡ tương thích ngược
 
-    @Test
-    void sameIdempotencyKeyDoesNotChargeTwice() {
-        PaymentRequest req = approvedRequest();
-        PaymentResult first = gateway().charge(req);
-        PaymentResult second = gateway().charge(req);              // gửi lại cùng mã idempotency
-        assertThat(second).isEqualTo(first);
-    }
+- **Triệu chứng:** Nâng cấp lõi làm plugin cũ ném `AbstractMethodError` lúc chạy; hoặc listener đọc field sự kiện đã đổi ngữ nghĩa nên cộng sai điểm.
+- **Nguyên nhân:** Thêm method trừu tượng mới vào SPI, hoặc đổi nghĩa trường đã phát hành của `OrderPlaced`.
+- **Cách phát hiện:** Chạy bộ Contract Test (TCK) của phiên bản SPI cũ trong CI; kiểm tra `spiMajor` trong `GatewayRegistry`.
+- **Cách sửa:** Chỉ mở rộng tương thích ngược (thêm method `default`, thêm trường tuỳ chọn mới); nếu buộc phá vỡ thì tăng `spiMajor` và hỗ trợ song song trong giai đoạn chuyển đổi.
 
-    @Test
-    void timeoutsBecomeUnavailableNotGenericErrors() {
-        assertThatThrownBy(() -> gateway().charge(requestThatTimesOut()))
-                .isInstanceOf(GatewayUnavailableException.class);   // kiểu lỗi lõi dựa vào để thử lại
-    }
+### 5.4 Chuỗi sự kiện dây chuyền (Event Loop) và bất đồng bộ mất thứ tự
 
-    protected PaymentRequest requestThatTimesOut() { return approvedRequest().withTimeoutHint(); }
-}
+- **Triệu chứng:** Một đơn hàng sinh ra hàng chục sự kiện lòng vòng `OrderUpdated → PointsChanged → CustomerUpdated → OrderUpdated`; hai sự kiện `OrderCreated` và `OrderCancelled` của cùng 1 đơn chạy song song trên thread pool bị đảo thứ tự.
+- **Nguyên nhân:** Listener phát tiếp sự kiện cùng miền mà không kiểm soát đồ thị sự kiện; đẩy mọi event vào thread pool chung không phân vùng theo `orderId`.
+- **Cách phát hiện:** Distributed trace hiện cây span sâu bất thường; đếm số sự kiện phát ra mỗi request.
+- **Cách sửa:** Đặt tên sự kiện theo việc đã hoàn tất, tài liệu hoá bản đồ publisher/listener; mọi listener phải idempotent; nếu cần bảo toàn thứ tự theo đơn hàng khi chạy bất đồng bộ, dùng phân vùng (partition key = `orderId` trên Kafka hoặc worker queue chia theo hash `orderId`).
 
-// Trong plugin-momo
-class MomoGatewayContractTest extends PaymentGatewayContractTest {
-    protected PaymentGateway gateway() { return new MomoGateway(MomoTestConfig.sandbox()); }
-    protected PaymentRequest approvedRequest() { return MomoTestData.approved(); }
-}
-```
-
-Các điểm quyết định:
-
-1. **Hợp đồng là code chạy được**, không chỉ là tài liệu: những gì lõi giả định về plugin (idempotency, kiểu exception, định dạng id) được kiểm tra trên **mọi** plugin.
-2. **Phát hành cùng phiên bản SPI**: SPI v2 đi kèm bộ test v2; plugin nâng lên SPI v3 phải qua bộ test v3.
-3. **Lõi chạy lại bộ test** cho mọi plugin trong pipeline tích hợp trước khi nâng phiên bản plugin trên production.
-
-### 4.6 Mở rộng ngoài tiến trình bằng webhook có chữ ký
-
-Đối tác bán hàng muốn chạy logic riêng khi có đơn mới (đồng bộ sang hệ thống kho của họ). Code của họ không thể chạy trong JVM của ShopNow (mục 3.3: plugin trong process chỉ dành cho code tin cậy). Cách mở rộng là gửi sự kiện tới URL của họ, có chữ ký để họ xác thực:
-
-```java
-@Component
-class PartnerWebhookSender {
-    private final RestClient http;                     // cấu hình connect/read timeout ngắn (2 s / 5 s)
-    private final WebhookSubscriptionRepository subs;
-
-    void deliver(WebhookDelivery d) {                  // chạy từ outbox, có thử lại với backoff
-        WebhookSubscription sub = subs.get(d.subscriptionId());
-        String body = d.payloadJson();
-        long ts = Instant.now().getEpochSecond();
-        String signature = hmacSha256Hex(sub.secret(), ts + "." + body);   // ký cả thời điểm để chống phát lại
-
-        http.post().uri(sub.url())
-            .header("X-ShopNow-Event", d.eventType())
-            .header("X-ShopNow-Delivery", d.id().toString())               // khoá idempotency cho bên nhận
-            .header("X-ShopNow-Signature", "t=" + ts + ",v1=" + signature)
-            .contentType(MediaType.APPLICATION_JSON)
-            .body(body)
-            .retrieve()
-            .toBodilessEntity();                        // lỗi 4xx/5xx ném exception: outbox lên lịch thử lại
-    }
-}
-```
-
-Các điểm quyết định:
-
-1. **Gửi từ outbox** (bài `@Transactional`, mục outbox): sự kiện được ghi cùng transaction với đơn, gửi bất đồng bộ, thử lại khi đối tác lỗi, không bao giờ làm chậm hay hỏng việc đặt hàng.
-2. **Chữ ký HMAC trên cả thời điểm và nội dung**: bên nhận kiểm tra chữ ký và từ chối request cũ hơn vài phút, chặn giả mạo và phát lại.
-3. **Mã giao nhận cố định** qua các lần thử lại để bên nhận xử lý idempotent; ShopNow cam kết "ít nhất một lần", không phải "đúng một lần".
-4. **Giới hạn thử lại và tự tắt**: sau N lần thất bại liên tiếp trong nhiều giờ, tạm ngừng đăng ký đó và báo cho đối tác, để một endpoint chết không làm hàng đợi phình mãi.
-
-### 4.7 Theo dõi sức khoẻ của từng phần mở rộng
-
-Hệ thống nhiều điểm mở rộng cần trả lời nhanh câu hỏi "phần mở rộng nào đang gây chậm hoặc lỗi". Gắn cùng một bộ tag cho mọi metric phát ra từ lớp bọc cô lập (mục 4.2), pipeline (mục 4.1) và webhook (mục 4.6):
-
-```java
-Timer.builder("extension.call")
-     .tag("kind", "payment-gateway")              // loại điểm mở rộng: payment-gateway, checkout-step, webhook
-     .tag("id", descriptor.id())                  // tập id hữu hạn, do lõi kiểm soát
-     .tag("outcome", outcome)                     // success, error, timeout, circuit-open
-     .register(registry)
-     .record(elapsed);
-```
-
-Dashboard tương ứng có ba bảng: p99 thời gian theo `kind` và `id`, tỉ lệ `outcome` khác `success` theo `id`, và số lần circuit breaker mở. Cảnh báo theo `id` giúp chuyển đúng sự cố cho đúng đội sở hữu phần mở rộng đó (ghi trong `PluginDescriptor` một trường `owner`), thay vì đội lõi nhận mọi cảnh báo.
-
-Hai quy tắc giữ hệ thống giám sát dùng được: tag `id` chỉ lấy từ danh sách đã đăng ký (không bao giờ từ dữ liệu đối tác gửi lên, tránh bùng nổ số chuỗi metric), và mỗi phần mở rộng bị tắt bằng cấu hình (mục 4.2) vẫn xuất một metric trạng thái bằng 0 để dashboard cho thấy nó đang tắt chứ không phải "mất tích". Kiểm chứng định kỳ bằng một bài diễn tập: cố ý làm chậm sandbox của một plugin trên staging và xác nhận cảnh báo tới đúng đội trong vài phút.
-
-## 5. Bẫy thường gặp và sự cố
-
-Mỗi cơ chế mở rộng đổi một rủi ro tập trung ở lõi lấy những rủi ro phân tán; các bẫy dưới đây là mặt trái đó.
-
-### 5.1 Thứ tự ngầm giữa các bước
-
-- **Triệu chứng:** thêm một bước mới, một bước cũ bắt đầu lỗi `NullPointerException` vì trường trong context chưa được điền; hoặc bước chấm điểm gian lận (tốn tiền mỗi lần gọi) chạy cho cả giỏ hàng rỗng.
-- **Nguyên nhân:** thứ tự phân tán qua `@Order` ở nhiều module; bước này ngầm dựa vào dữ liệu do bước kia ghi.
-- **Cách phát hiện:** test khẳng định danh sách thứ tự; context có trường `null` ở nửa đầu pipeline.
-- **Cách sửa:** thứ tự khai báo tại một chỗ ở lõi; context bất biến với kiểu khác nhau theo giai đoạn (bước sau nhận kiểu đã có đủ dữ liệu) hoặc mỗi bước khai báo dữ liệu nó cần.
-
-### 5.2 Phần mở rộng phá bất biến của lõi
-
-- **Triệu chứng:** một plugin trả về `PaymentResult.success` với số tiền khác số yêu cầu; một bước pipeline sửa giá trong context.
-- **Nguyên nhân:** lõi tin tuyệt đối vào kết quả của phần mở rộng.
-- **Cách phát hiện:** đối soát; kiểm tra kết quả ở ranh giới.
-- **Cách sửa:** lõi **kiểm tra lại** bất biến sau mỗi lời gọi ra rìa (số tiền khớp, tổng không âm, tồn kho không âm). Hợp đồng nói rõ phần mở rộng được và không được thay đổi gì.
-
-### 5.3 Đổi hợp đồng làm gãy phần mở rộng
-
-- **Triệu chứng:** sau khi nâng cấp lõi, một plugin ném `AbstractMethodError` hoặc `NoSuchMethodError` lúc chạy; một listener đọc trường sự kiện đã đổi nghĩa và cộng sai điểm.
-- **Nguyên nhân:** thêm method trừu tượng vào SPI, đổi tên hoặc đổi nghĩa trường của sự kiện.
-- **Cách phát hiện:** test tương thích: chạy bộ test hợp đồng của SPI với bản plugin cũ; kiểm tra phiên bản khi nạp.
-- **Cách sửa:** chỉ thêm (method `default`, trường mới tuỳ chọn); thay đổi phá vỡ thì tăng major version, hỗ trợ song song hai phiên bản trong thời gian chuyển tiếp.
-
-### 5.4 Chuỗi sự kiện dây chuyền
-
-- **Triệu chứng:** một đơn hàng sinh ra hàng chục sự kiện; vòng lặp `OrderUpdated → PointsChanged → CustomerUpdated → OrderUpdated`; không ai giải thích được vì sao email bị gửi hai lần.
-- **Nguyên nhân:** listener phát sự kiện mới; không ai nắm đồ thị tổng thể.
-- **Cách phát hiện:** trace cho thấy cây span sâu bất thường; đếm sự kiện phát ra trên mỗi request.
-- **Cách sửa:** sự kiện mô tả sự việc nghiệp vụ đã hoàn tất, không phải "có gì đó đổi"; tài liệu hoá ai phát, ai nghe; listener idempotent; hạn chế listener phát sự kiện cùng loại miền.
-
-### 5.5 Luật xung đột cho ra kết quả không ai định
-
-- **Triệu chứng:** đơn được giảm 70–80%; hai khuyến mãi tưởng loại trừ nhau lại cùng áp.
-- **Nguyên nhân:** người cấu hình quên nhóm loại trừ; engine không có trần toàn cục; thứ tự áp không xác định.
-- **Cách phát hiện:** metric tỉ lệ giảm trên mỗi đơn có cảnh báo; chạy thử cấu hình mới trên đơn lịch sử.
-- **Cách sửa:** trần toàn cục trong engine, kiểm tra cấu hình khi lưu, thứ tự xác định; xem case study ở mục 7.
-
-:::pitfall Điểm mở rộng không ai dùng
-Một SPI công phu với đúng một cài đặt sau hai năm là over-engineering đã được trả tiền mỗi ngày. Mỗi điểm mở rộng cần ít nhất hai ba người dùng thật ngay khi ra đời; nếu không, gọi trực tiếp và mở sau.
+:::pitfall Điểm mở rộng không ai dùng là khoản nợ trả lãi mỗi ngày
+Một module SPI công phu có phiên bản, registry và contract test nhưng suốt 2 năm chỉ có đúng 1 cổng thanh toán VNPay là over-engineering điển hình. Mở điểm mở rộng theo **Rule of Three**: chỉ trích SPI/pipeline khi đã có ít nhất 2–3 ví dụ thật hoặc yêu cầu chắc chắn đã lên kế hoạch.
 :::
 
-## 6. Trade-off, so sánh và khi nào không dùng
+## 6. Trade-off và khi nào không dùng
 
-Bốn cơ chế khác nhau ở quan hệ giữa phần mở rộng và lõi.
-
-| | Pipeline | Plugin | Event nội bộ | Rules dạng dữ liệu |
+| Tiêu chí | Pipeline | Plugin (SPI) | Event nội bộ / Outbox | Rules dạng dữ liệu |
 |---|---|---|---|---|
-| Ai mở rộng | Lập trình viên | Lập trình viên / đối tác | Lập trình viên | Người vận hành |
-| Chặn được luồng? | Có | Trả kết quả cho lõi | Không (nên thế) | Qua kết quả tính |
-| Lõi biết phần mở rộng? | Biết thứ tự | Biết hợp đồng, tra theo key | Không | Biết loại luật |
-| Thay đổi không cần phát hành | Không | Không (trừ nạp động) | Không | **Có** |
-| Rủi ro chính | Thứ tự, context dùng chung | Hợp đồng, cô lập lỗi | Mất sự kiện, khó lần luồng | Luật xung đột, khó kiểm thử |
+| **Ai mở rộng** | Lập trình viên | Lập trình viên / Đối tác tin cậy | Lập trình viên | Người vận hành |
+| **Chặn được luồng lõi?** | Có (`Reject`) | Trả kết quả cho lõi | Không | Qua kết quả tính toán |
+| **Lõi biết phần mở rộng?** | Biết danh sách thứ tự | Biết hợp đồng, tra theo id | Không biết ai nghe | Biết tập loại điều kiện/thưởng |
+| **Đổi không cần deploy?** | Không | Không (trừ nạp động PF4J) | Không | **Có** |
+| **Rủi ro lớn nhất** | Thứ tự ngầm, context chung | Hợp đồng vỡ, plugin treo | Mất event, vòng lặp, khó trace | Luật xung đột, cấu hình nhầm |
+
+**Tự viết Promotion Engine hay dùng Rule Engine tổng quát (Drools)?** Mô hình tự viết bằng `Specification + Strategy` ở Mục 4.2 nhỏ gọn, type-safe, test bằng JUnit bình thường và giải thích rõ từng lý do bỏ qua — đủ cho 90% bài toán thương mại điện tử. Chỉ cân nhắc Drools khi có hàng trăm luật phụ thuộc chéo do chuyên viên nghiệp vụ tự viết bằng ngôn ngữ luật; đổi lại là thứ tự kích hoạt khó đoán hơn, debug nặng và đội ngũ phải vận hành thêm một nền tảng phức tạp.
+
+Cây quyết định nhanh chọn cơ chế mở rộng:
 
 ```text
-Thay đổi là thêm/bớt một BƯỚC có thể chặn luồng?           -> pipeline
-Thay đổi là thêm một NHÀ CUNG CẤP cùng khả năng?            -> plugin + registry
-Thay đổi là thêm một việc PHẢN ỨNG, lõi không cần kết quả?  -> event (chọn mức đảm bảo)
-Thay đổi do NGƯỜI VẬN HÀNH, hằng tuần?                      -> rules dạng dữ liệu
-Phần mở rộng không tin cậy, hoặc cần tải/triển khai riêng?  -> service riêng sau API
-Chưa có 3 ví dụ thật của dạng thay đổi này?                 -> chưa mở; sửa thẳng vào lõi
+Chưa có >= 3 ví dụ thật của dạng thay đổi này?
+  -> Chưa mở rộng; sửa thẳng trong lõi (YAGNI)
+
+Thêm/bớt bước có quyền CHẶN luồng?
+  -> Pipeline nghiệp vụ
+
+Thêm nhà cung cấp cho cùng 1 khả năng (tin cậy)?
+  -> Plugin SPI + Registry + Guard cô lập
+
+Code đối tác KHÔNG tin cậy / cần scale độc lập?
+  -> Service riêng sau API hoặc Webhook ký HMAC
+
+Thêm tác vụ PHẢN ỨNG sau khi việc chính xong?
+  -> Event nội bộ (hoặc Transactional Outbox nếu không được mất)
+
+Luật nghiệp vụ đổi hằng tuần bởi người vận hành?
+  -> Rules dữ liệu (Specification + Strategy)
 ```
 
-**Tự viết engine hay dùng rule engine có sẵn (ví dụ Drools):** mô hình tự viết nhỏ, type-safe, test bằng unit test thường, giải thích được từng quyết định, đủ cho đa số bài toán khuyến mãi. Rule engine tổng quát hợp khi số loại điều kiện rất lớn và luật do chuyên viên nghiệp vụ viết bằng ngôn ngữ luật; đổi lại là thứ tự kích hoạt khó đoán hơn, kiểm thử và debug cần công cụ riêng, và một ngôn ngữ nữa mà đội phải làm chủ. Bắt đầu bằng mô hình tự viết; chuyển khi giới hạn của nó thành chi phí thật.
+## 7. Vận hành production và Case Study thực chiến
 
-## 7. Vận hành production
+Hệ thống mở rộng được chỉ an toàn khi mọi phần mở rộng **nhìn thấy được (observable)**, **tắt được ngay (kill switch)** và **thử được trước khi bật (dry run)**.
 
-Hệ thống mở rộng được chỉ an toàn khi mỗi phần mở rộng **nhìn thấy được**, **tắt được** và **kiểm tra được trước khi bật**.
+### 7.1 Quan sát theo từng phần mở rộng và hàng rào phát hành
 
-### 7.1 Quan sát theo từng phần mở rộng
+Gắn bộ tag thống nhất cho mọi điểm mở rộng (lưu ý chỉ dùng `id` từ danh sách lõi đăng ký, tuyệt đối không lấy từ input ngoài để tránh bùng nổ cardinality metric):
 
-| Tín hiệu | Tag | Dùng để |
+| Metric / Tín hiệu | Tag chính | Mục đích & Định tuyến Alert |
 |---|---|---|
-| `checkout.step` (timer) | `step`, `outcome` | Bước nào chậm, bước nào từ chối hoặc lỗi nhiều |
-| `gateway.call` (timer) + trạng thái circuit breaker | `pluginId`, `outcome` | Plugin nào đang suy giảm; breaker nào đang mở |
-| `event.listener` (timer) + độ dài hàng đợi executor | `listener`, `outcome` | Listener bất đồng bộ bị dồn hoặc lỗi âm thầm |
-| Số dòng outbox chưa gửi, tuổi dòng cũ nhất | `topic` | Tích hợp bị nghẽn |
-| `promotion.applied` (counter) | `promotionId` | Khuyến mãi nào đang được dùng, đột biến bất thường |
-| Phân phối **tỉ lệ giảm trên mỗi đơn** | — | Phát hiện luật xung đột; đặt cảnh báo theo ngưỡng |
+| `extension.call` (timer) | `kind`, `id`, `outcome` | Theo dõi p99 và tỉ lệ `timeout`/`circuit-open` theo từng plugin/bước; gắn `owner` trong `PluginDescriptor` để báo đúng đội |
+| `event.listener` + queue size | `listener`, `outcome` | Phát hiện listener async nghẽn hàng đợi hoặc lỗi âm thầm |
+| `outbox.pending` & tuổi dòng cũ nhất | `topic` | Cảnh báo sớm khi relay ra Kafka/Webhook bị đứng |
+| Phân phối **tỉ lệ giảm giá trên mỗi đơn** | `promotionId` | Cảnh báo ngay khi phân vị p95 vượt ngưỡng an toàn |
 
-Mỗi bước, mỗi lời gọi plugin, mỗi listener là một span trong trace, gắn id của phần mở rộng. Log khi khởi động in danh sách plugin đã nạp, thứ tự pipeline và phiên bản cấu hình luật; khi điều tra sự cố, câu hỏi đầu tiên luôn là "bản đang chạy gồm những gì".
+Checklist phát hành an toàn cho phần mở rộng mới:
 
-### 7.2 Công tắc ngắt và phát hành an toàn
+- **Kill switch độc lập:** tắt riêng 1 plugin, 1 bước `failOpen` hoặc 1 khuyến mãi bằng cấu hình runtime không cần deploy — và diễn tập bấm thử định kỳ trên staging.
+- **Validate lúc lưu + Dry run lịch sử:** kiểm tra tính hợp lệ của cây JSON, cảnh báo trùng phạm vi chưa đặt `exclusiveGroup`, chạy thử cấu hình mới trên vài nghìn giỏ hàng lịch sử để xem chi phí ước tính trước khi kích hoạt.
+- **Shadow / Canary rollout:** bước pipeline mới chạy ở chế độ quan sát (chỉ ghi log, chưa chặn đơn) trước khi bật quyền `Reject`; khuyến mãi lớn bật cho 1% khách đầu tiên.
+- **Phiên bản hoá:** lưu `(promotionId, version)` và phiên bản plugin vào bảng đơn hàng để đối soát và tái hiện mọi hoá đơn cũ.
 
-- **Kill switch cho từng phần mở rộng**: tắt một plugin, một bước `failOpen`, một khuyến mãi bằng cấu hình đổi lúc chạy, không cần phát hành. Thử công tắc định kỳ; công tắc chưa từng được bấm là công tắc không chắc hoạt động.
-- **Kiểm tra cấu hình khi lưu, không phải khi dùng**: cây điều kiện hợp lệ, phần trăm trong khoảng 0–100, thời hạn hợp lý, cảnh báo khi hai khuyến mãi cùng phạm vi không có nhóm loại trừ. Cấu hình không hợp lệ bị từ chối và engine giữ bản đang chạy.
-- **Chạy thử trên dữ liệu lịch sử (dry run)**: trước khi bật một khuyến mãi, áp cấu hình mới lên vài nghìn giỏ hàng gần đây và xem phân phối tỉ lệ giảm, tổng chi phí ước tính.
-- **Bật dần**: khuyến mãi và bước mới bật cho một phần trăm nhỏ khách trước; bước pipeline mới chạy ở **chế độ quan sát** (ghi kết quả, không chặn) một thời gian trước khi được quyền từ chối đơn.
-- **Phiên bản hoá**: đơn hàng lưu id và version của khuyến mãi đã áp, cùng phiên bản plugin đã xử lý thanh toán, để tái hiện được mọi quyết định cũ.
+### 7.2 Case Study: sự cố cộng dồn khuyến mãi trong 14 phút đầu Flash Sale
 
-### 7.3 Case study: hai khuyến mãi cộng dồn trong đợt sale
+Tình huống dưới đây tổng hợp các lỗ hổng vận hành kinh điển của engine khuyến mãi (số liệu minh hoạ):
 
-Tình huống minh hoạ dưới đây gộp các lỗi điển hình của engine khuyến mãi thiếu hàng rào; số liệu là số minh hoạ.
-
-**Bối cảnh.** Trước đợt sale, marketing tạo hai khuyến mãi: A "giảm 50% ngành hàng điện tử" và B "giảm 40% cho đơn đầu tiên trên ứng dụng". Cả hai để trống nhóm loại trừ. Engine khi đó chưa có trần toàn cục, và B tính trên giá sau khi đã trừ A.
+**Bối cảnh:** trước đợt sale, marketing tạo hai chương trình: **A** (*giảm 50% ngành hàng điện tử*) và **B** (*giảm 40% đơn đầu tiên trên app*). Cả hai đều bỏ trống `exclusiveGroup`, engine lúc đó chưa có trần giảm toàn cục `floor`, và B tính trên giá sau khi trừ A.
 
 ```text
- 00:00  Sale bắt đầu. Khách mới mua đồ điện tử: 1.000.000 -> A: 500.000 -> B: 300.000 (giảm 70%)
- 00:04  Link "mẹo săn sale" lan trên mạng xã hội; lượng khách mới mua điện tử tăng vọt
- 00:09  Cảnh báo "tỉ lệ đặt hàng thành công tăng bất thường" bị coi là tin tốt
- 00:14  Nhân viên trực thấy giá trị trung bình đơn điện tử giảm mạnh, mở vài đơn và thấy cả A và B
- 00:15  Tắt khuyến mãi B bằng kill switch; đơn mới về mức giảm 50%
- Tổng 14 phút đầu: 1.200 đơn bị giảm quá mức, trung bình thiệt 350.000 đồng mỗi đơn (tổng 420 triệu đồng)
+  00:00  Khách mới mua 1.000.000 -> A: 500.000 -> B: 300.000 (-70%)
+  00:04  Link "mẹo săn sale" lan mạng xã hội; đơn mới tăng vọt
+  00:09  Alert "tỉ lệ đặt hàng tăng đột biến" bị tưởng là tin tốt!
+  00:14  On-call thấy AOV điện tử giảm sâu, mở đơn thấy dính A + B
+  00:15  Bấm kill switch tắt B; đơn mới về lại mức giảm 50%
+  Thiệt hại 14 phút: 1.200 đơn x 350.000đ = 420 triệu đ (minh hoạ)
 ```
 
-**Nguyên nhân gốc.** Không phải một lỗi code đơn lẻ: (1) cấu hình thiếu nhóm loại trừ và công cụ quản trị không cảnh báo; (2) engine không có trần giảm toàn cục; (3) không có chạy thử trên dữ liệu lịch sử cho tổ hợp khuyến mãi; (4) không có metric tỉ lệ giảm trên mỗi đơn, nên tín hiệu duy nhất là một cảnh báo bị hiểu ngược.
+**Bốn nguyên nhân gốc:** (1) UI quản trị không cảnh báo hai khuyến mãi lớn trùng phạm vi thiếu nhóm loại trừ; (2) lõi thiếu trần giảm toàn cục `maxTotalDiscountPercent`; (3) không bắt buộc dry run tổ hợp khuyến mãi trên đơn lịch sử; (4) thiếu cảnh báo phân vị p95 tỉ lệ giảm giá trên mỗi đơn.
 
-**Khắc phục.**
+**Năm biện pháp khắc phục triệt để:** khoá cứng `floor` ngay trong `PromotionEngine`; chặn lưu cấu hình thiếu nhóm loại trừ khi trùng phạm vi lớn (trừ khi có duyệt hai cấp); bắt buộc chạy dry run hiển thị mức giảm tối đa có thể đạt; đặt alert p95 tỉ lệ giảm giá; và bật canary 1% trong giờ đầu của đợt sale.
 
-1. Thêm `maxTotalDiscountPercent` vào engine như ở mục 4.4: hàng rào cuối cùng, độc lập với cấu hình.
-2. Công cụ quản trị từ chối lưu khuyến mãi phần trăm lớn nếu trùng phạm vi với khuyến mãi khác mà không cùng nhóm loại trừ, trừ khi người duyệt xác nhận cho cộng dồn.
-3. Bắt buộc dry run trên giỏ hàng lịch sử trước khi kích hoạt; hiển thị mức giảm tối đa có thể xảy ra khi tổ hợp với các khuyến mãi đang chạy.
-4. Thêm metric phân phối tỉ lệ giảm và cảnh báo khi phân vị 95 vượt ngưỡng.
-5. Quy trình: khuyến mãi mới của đợt sale bật trước cho 1% khách trong một giờ.
+## 8. Checklist khi Review PR
 
-Bài học chung cho mọi cơ chế mở rộng: càng trao quyền thay đổi cho bên ngoài lõi (đội khác, đối tác, người vận hành), lõi càng phải **tự bảo vệ bất biến** của mình, thay vì tin rằng mọi phần mở rộng và mọi cấu hình đều đúng.
+Khi review PR mở điểm mở rộng mới (pipeline, plugin, event, promotion rule) ở mức Senior/Lead:
 
-## 8. Góc phỏng vấn
+- **Có bằng chứng >= 3 lần thay đổi lặp lại chưa?** Chặn ngay các SPI/plugin/rule engine "xây sẵn phòng tương lai".
+- **Thứ tự pipeline có tập trung ở lõi, context có bất biến và `failOpen()` đã khai báo rõ chưa?** Tránh `@Order` phân tán và handler giữ trạng thái.
+- **Mọi lời gọi vào plugin đã được bọc timeout, circuit breaker, executor riêng và metric theo `id` chưa?** Kiểm tra xem plugin có chạy code không tin cậy chung JVM không.
+- **Sự kiện quan trọng không được mất đã đi qua Transactional Outbox chưa?** Kiểm tra payload sự kiện có đủ ổn định để làm hợp đồng và listener có idempotent không.
+- **Lõi đã tự kiểm tra lại bất biến tài chính (`floor`, khớp số tiền) và lưu `version` của luật/plugin vào đơn hàng chưa?**
 
-Câu hỏi thiết kế mở được chấm theo cấu trúc: làm rõ yêu cầu, chọn cơ chế, nêu hợp đồng, trade-off, vận hành.
+## 9. Góc phỏng vấn
 
-:::interview "Thiết kế pipeline xử lý đơn hàng bằng Chain of Responsibility. So với Filter/Interceptor của Spring?"
-Hỏi lại: bước có chặn luồng không, ai sở hữu bước, cần xử lý trước và sau không. Thiết kế: interface bước có tên, kết quả `Continue`/`Reject` thay vì exception nghiệp vụ, context bất biến, thứ tự khai báo tập trung ở lõi (rẻ trước, đắt sau), mỗi bước khai báo fail-open hay fail-closed khi lỗi kỹ thuật. Vận hành: metric và span theo từng bước, kill switch, bước mới chạy chế độ quan sát trước. So sánh: Filter và Security chain ở cấp HTTP, Interceptor biết handler, AOP theo method; pipeline nghiệp vụ thuộc use case và test độc lập với web. Bị trừ điểm: thứ tự dựa vào `@Order` rải rác, handler giữ trạng thái, không nói tới lỗi và quan sát.
+Các câu hỏi thiết kế mở ở vòng Senior+ / Lead chấm khả năng **làm rõ yêu cầu, chọn đúng cơ chế, định nghĩa hợp đồng, nêu trade-off và thiết kế vận hành an toàn**.
+
+:::interview "Thiết kế pipeline xử lý đơn hàng bằng Chain of Responsibility. So sánh với Filter, Interceptor và AOP trong Spring."
+**Trả lời mẫu:**
+Trước khi vẽ, làm rõ: các bước có quyền chặn đơn không, có bước nào cần bọc trước/sau (around) không, và ai sở hữu từng bước.
+- **Thiết kế lõi:** định nghĩa `CheckoutStep` với `name()`, `apply(CheckoutContext)` trả `sealed interface StepResult (Continue | Reject)` và `failOpen()`. Nếu cần xử lý quanh bước sau (như mở khoá, đo tổng), chuyển sang chữ ký `handle(ctx, Chain next)` gọi `next.proceed(ctx)`.
+- **Kiểm soát chặt:** handler hoàn toàn **stateless**; context bất biến; **thứ tự khai báo tập trung tại lõi** (bước rẻ chạy trước, bước gọi API ngoài chạy sau) thay vì `@Order` rải rác; mỗi bước đo metric `checkout.step` và gắn trace span.
+- **So với Spring:** Servlet `Filter` / `SecurityFilterChain` chạy trước `DispatcherServlet` ở tầng HTTP (xác thực, CORS, nén); `HandlerInterceptor` ở tầng Spring MVC biết controller handler đích; AOP chặn theo method. Pipeline nghiệp vụ tự viết thuộc tầng use case, dễ sắp xếp và unit test độc lập hoàn toàn với HTTP.
+
+**Follow-up hay gặp:**
+- *"Làm sao đảm bảo thứ tự các handler không bị ai vô tình phá vỡ và kiểm thử từng bước độc lập?"* → Khai báo danh sách thứ tự tường minh tại một `@Configuration` duy nhất kèm một test khẳng định đúng danh sách tên bước theo thứ tự; từng handler nhận `CheckoutContext` thuần nên viết JUnit test độc lập không cần Spring context.
+- *"Audit log nên đặt ở Filter, Interceptor hay AOP?"* → Access log kỹ thuật (URL, status, latency, IP) đặt ở Filter; log gắn endpoint controller đặt ở Interceptor; còn **audit log nghiệp vụ** (ai huỷ đơn nào, lý do gì, giá trị trước/sau) nên đặt ở tầng use case / pipeline hoặc AOP qua annotation nghiệp vụ để ghi nhận chính xác cả khi use case được gọi từ Kafka consumer hay job batch chứ không chỉ HTTP.
+
+**Bị trừ điểm:** dùng `@Order` rải rác tạo phụ thuộc ngầm; cho handler giữ trạng thái mutable; quên gọi `next` hoặc không nhắc tới xử lý lỗi kỹ thuật (`failOpen`) và observability.
 :::
 
-:::interview "Thiết kế engine khuyến mãi với nhiều quy tắc kết hợp, ưu tiên và loại trừ nhau."
-Tách ba phần: điều kiện là Specification dạng cây and/or/not (Composite) dựng từ dữ liệu; phần thưởng là Strategy; bộ áp dụng là pipeline: lọc, sắp theo ưu tiên với thứ tự xác định, nhóm loại trừ, áp lần lượt, trần giảm toàn cục. Kết quả kèm giải thích và version lưu vào đơn. Vận hành: kiểm tra cấu hình khi lưu, dry run trên đơn lịch sử, bật dần, metric tỉ lệ giảm, kill switch từng khuyến mãi. Trade-off: tự viết (nhỏ, type-safe, dễ test) so với rule engine (linh hoạt, khó debug). Bị trừ điểm: `if-else` trong method tính giá, không xử lý xung đột và trần giảm, không nghĩ tới người cấu hình sai.
+:::interview "Thiết kế cơ chế plugin thêm cổng thanh toán mà không sửa lõi: SPI, phát hiện, versioning và cô lập lỗi ra sao?"
+**Trả lời mẫu:**
+- **Cấu trúc 3 module:** tách `payment-spi` chỉ chứa hợp đồng ổn định (`PaymentGateway`, `PaymentRequest`, `PaymentResult`, `PluginDescriptor(id, spiMajor, owner)`). Cả `core` lẫn `plugin-momo` chỉ phụ thuộc `payment-spi`.
+- **Phát hiện & Registry:** nạp qua `ServiceLoader` (`META-INF/services`) hoặc Spring Boot `@AutoConfiguration` (`AutoConfiguration.imports`). `GatewayRegistry` kiểm tra tương thích `spiMajor`, chặn trùng `id`, tôn trọng danh sách tắt cấu hình và phát hành bộ **Contract Test (TCK)** cho mọi plugin chạy xanh.
+- **Versioning & Cô lập lỗi:** SPI theo semver, thêm khả năng mới bằng method `default`. Mọi lời gọi plugin đi qua `GatewayGuard` (Decorator) gắn executor riêng, timeout, circuit breaker (Resilience4j) và metric theo `pluginId`; timeout thanh toán trả trạng thái "chưa rõ" để đối soát kèm idempotency key.
+- **Bảo mật:** plugin chạy chung JVM có toàn quyền process nên chỉ nạp code tin cậy đã review/ký; tích hợp bên thứ ba không tin cậy phải tách thành service riêng hoặc webhook có chữ ký HMAC-SHA256.
+
+**Follow-up hay gặp:**
+- *"Nếu hai plugin cần hai phiên bản xung đột của cùng một thư viện HTTP hoặc yêu cầu nạp/gỡ nóng không restart thì xử lý thế nào?"* → Xung đột thư viện giải quyết bằng shading (đổi package nội bộ khi build JAR plugin) hoặc cô lập **classloader riêng cho mỗi plugin**; nạp/gỡ nóng đòi hỏi quản lý vòng đời classloader và dọn tham chiếu (nên dùng framework chuyên dụng như PF4J thay vì tự viết, và chỉ làm khi thật sự bắt buộc vì độ phức tạp vận hành cao).
+- *"Khi nào bạn chọn tách plugin thành microservice riêng thay vì chạy trong JVM?"* → Khi code do bên thứ ba không tin cậy viết, khi một cổng có mô hình tải/scale hoặc ngôn ngữ khác hẳn lõi, hoặc khi cần chu kỳ deploy độc lập hoàn toàn mà không restart service thanh toán chính.
+
+**Bị trừ điểm:** để lõi import class của từng plugin; không version hợp đồng SPI; không bọc timeout/circuit breaker khiến 1 plugin treo làm treo cả luồng checkout.
+:::
+
+:::interview "Thiết kế Engine khuyến mãi (nhiều quy tắc kết hợp, ưu tiên, loại trừ) và so sánh Event Bus nội bộ với Outbox/Broker."
+**Trả lời mẫu:**
+**Engine khuyến mãi:** tách 3 phần lưu cấu hình bằng dữ liệu JSON: (1) **Điều kiện** là cây `Specification` (`And`/`Or`/`Not` + nút lá `MinTotal`, `InCategory`, `CustomerTier` — cấu trúc Composite); (2) **Phần thưởng** là `Reward` (Strategy); (3) **Pipeline áp dụng**: lọc còn hạn và thoả điều kiện (có index theo SKU/danh mục + cache), sắp thứ tự xác định (`priority` + `id`), áp `exclusiveGroup`, tính giảm nhất quán và chặn cứng bằng **trần giảm toàn cục (`floor`)**. Trả về cả `Applied` (kèm `version` lưu vào đơn) và `Skipped` (lý do cho CSKH). Trước khi bật luôn validate lúc lưu, dry run trên đơn lịch sử, bật canary và đặt alert p95 tỉ lệ giảm kèm kill switch.
+
+**Event Bus nội bộ vs Gọi trực tiếp vs Outbox/Broker:** gọi trực tiếp cho việc bắt buộc thành công cùng giao dịch (trừ tồn kho); Event nội bộ Spring (`@TransactionalEventListener` + `@Async`) cho tách module trong monolith với việc phụ chấp nhận mất khi crash (hoặc dùng Spring Modulith registry); **Transactional Outbox + Kafka** cho việc không được phép mất hoặc giao tiếp liên service.
+
+**Follow-up hay gặp:**
+- *"Hai khuyến mãi nằm trong cùng `exclusiveGroup` thì chọn cái nào và giải thích cho khách ra sao?"* → Phải thống nhất một chính sách duy nhất với nghiệp vụ (ưu tiên cao nhất theo cấu hình hay có lợi nhất cho khách bằng cách tính thử các ứng viên trong nhóm), ghi rõ mã khuyến mãi thắng và đẩy khuyến mãi thua vào danh sách `Skipped` kèm lý do `"Đã áp mã X cùng nhóm loại trừ"` để hiển thị minh bạch trên UI/CSKH.
+- *"Làm sao bảo đảm thứ tự các sự kiện của cùng một đơn hàng khi xử lý bất đồng bộ?"* → Với Kafka, đặt `orderId` làm partition key để mọi sự kiện của đơn đó vào cùng một partition và được một consumer xử lý tuần tự; kết hợp kiểm tra `version`/trạng thái và xử lý idempotent ở phía consumer.
+
+**Bị trừ điểm:** viết khuyến mãi bằng `if-else`, quên trần giảm toàn cục và version lưu trên đơn; dùng Spring event trong RAM cho nghiệp vụ không được mất mà không nhắc rủi ro mất khi process tắt.
 :::
 
 ## Key takeaways
 
-- Mở điểm mở rộng theo bằng chứng: dạng thay đổi lặp lại từ ba lần, hợp đồng nhỏ nhất đủ cho các ví dụ thật.
-- Chọn cơ chế theo quan hệ với lõi: bước chặn luồng → pipeline; nhà cung cấp → plugin; phản ứng → event; luật vận hành → dữ liệu.
-- Thứ tự pipeline khai báo tập trung; mỗi bước nêu rõ fail-open hay fail-closed và được đo riêng.
-- Plugin phụ thuộc module SPI có phiên bản; mọi lời gọi vào plugin có timeout, circuit breaker và metric theo pluginId.
-- Sự kiện là hợp đồng; chọn mức đảm bảo cho từng listener: cùng transaction, sau commit, hoặc outbox.
-- Lõi tự bảo vệ bất biến (trần giảm giá, kiểm tra kết quả); mọi phần mở rộng phải thấy được, tắt được, thử được trước khi bật.
+- Mở điểm mở rộng theo bằng chứng (lặp >= 3 lần); chia rõ **lõi ổn định** (giữ bất biến và luồng) với **rìa hay đổi** phụ thuộc một chiều vào hợp đồng của lõi.
+- Chọn đúng cơ chế: bước chặn luồng → Pipeline; nhà cung cấp → Plugin SPI; phản ứng tách biệt → Event/Outbox; luật đổi hằng tuần bởi vận hành → Rules dữ liệu.
+- Pipeline phải khai báo thứ tự tập trung ở lõi (rẻ trước, đắt sau), dùng context bất biến, handler stateless và hợp đồng `failOpen()` tường minh.
+- Plugin chạy chung JVM chỉ dành cho code tin cậy, phụ thuộc module SPI có semver + Contract Test và luôn được bọc timeout, circuit breaker, executor riêng.
+- Engine khuyến mãi kết hợp Specification (Composite) + Reward (Strategy) + thứ tự xác định + trần giảm toàn cục `floor` + lưu `version` và lý do `Skipped`.
+- Mọi phần mở rộng lên production phải nhìn thấy được (metric theo `id`), thử được trước khi bật (dry run / canary) và tắt được ngay bằng kill switch.

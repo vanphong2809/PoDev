@@ -2,349 +2,428 @@
 id: art-bridge-pattern
 slug: bridge-pattern
 title: "Bridge pattern: tách hai chiều thay đổi để tránh bùng nổ lớp con"
-summary: "Bridge tách abstraction khỏi implementation thành hai cây phân cấp nối bằng composition: loại thông báo × kênh gửi, JDBC và driver, đổi kênh lúc chạy, và khác Adapter, Strategy ra sao."
+summary: "Cách dùng Bridge chặn bùng nổ lớp con M×N thành M+N trong Java/Spring: tách loại thông báo và kênh gửi, failover đổi kênh lúc chạy, thiết kế khả năng kênh bằng default method, JDBC/SLF4J và so sánh với Strategy, Adapter."
 topic: design-pattern
 subtopic: "Structural"
 level: intermediate
-readTimeMin: 16
+readTimeMin: 18
 tags: [bridge, structural, composition, abstraction, implementation, jdbc]
-updatedAt: 2026-11-13
+updatedAt: 2026-12-12
 relatedQuestions: [q-design-pattern-44, q-design-pattern-45]
 relatedArticles: [adapter-pattern, strategy-pattern, abstract-factory-pattern]
 ---
 
-ShopNow gửi ba loại thông báo (xác nhận đơn, giao hàng, khuyến mãi) qua ba kênh (email, SMS, Zalo). Dùng kế thừa cho cả hai chiều thì cần 3 × 3 = 9 class; thêm một kênh là thêm ba class, thêm một loại là thêm ba class nữa. Bridge là pattern tách hai chiều thay đổi đó thành **hai cây phân cấp riêng** nối với nhau bằng một tham chiếu. Bridge ít được hỏi trực tiếp hơn Adapter hay Strategy, nhưng khi được hỏi, người phỏng vấn muốn nghe bạn nhận ra "bùng nổ lớp con" và chỉ ra hai trục.
+Khi một module có hai chiều biến thiên độc lập — ví dụ **loại thông báo** (xác nhận đơn, giao hàng, khuyến mãi) và **kênh gửi** (Email, SMS, Zalo) — dùng kế thừa sẽ khiến số class phình theo phép nhân `M × N`. Mỗi lần thêm một kênh mới hay sửa mẫu nội dung, PR phải đụng hàng loạt file giống nhau đến 80%. **Bridge** tách hai chiều đó thành hai cây phân cấp riêng nối nhau bằng composition, đưa số class về `M + N` và mở luôn khả năng đổi kênh linh hoạt lúc chạy.
 
-## 1. Tổng quan: Bridge là gì và tại sao cần
+*(Đã nắm rõ mô hình Abstraction–Implementor? Bạn có thể nhảy thẳng xuống Mục 2–3 để xem cách thiết kế khả năng kênh tránh vỡ LSP, failover lúc chạy trong Spring Boot 3 và cách phân biệt Bridge với Strategy khi phỏng vấn.)*
 
-Mục này trả lời: khi nào kế thừa dẫn tới bùng nổ lớp con, và Bridge chặn nó ra sao.
+## 1. Bài toán thực tế và bản chất của Bridge
 
-### 1.1 Vấn đề cần giải quyết
+### 1.1 Nỗi đau bùng nổ lớp con trong module thông báo
 
-Module thông báo của **ShopNow** bắt đầu với `OrderConfirmationEmail`, `OrderConfirmationSms`. Rồi thêm thông báo giao hàng: `ShippingUpdateEmail`, `ShippingUpdateSms`. Rồi thêm kênh Zalo: ba class nữa. Rồi khuyến mãi: ba class nữa. Sau một năm có 12 class, mỗi class lặp lại phần dựng nội dung **hoặc** phần gửi qua kênh. Sửa cách dựng nội dung xác nhận đơn phải sửa bốn class; sửa cách gọi API Zalo phải sửa bốn class khác.
-
-```text
- Kế thừa theo hai chiều:          Bridge:
- Notification                     Notification ---giữ---> Channel
-  |-- ConfirmationEmail            |-- Confirmation        |-- EmailChannel
-  |-- ConfirmationSms              |-- ShippingUpdate      |-- SmsChannel
-  |-- ConfirmationZalo             |-- Promotion           |-- ZaloChannel
-  |-- ShippingUpdateEmail ...
- 3 x 3 = 9 class                   3 + 3 = 6 class
-```
-
-### 1.2 Bridge là gì
-
-**Bridge** là pattern tách một khái niệm thành hai phân cấp độc lập: **abstraction** (phần "làm gì", phía client dùng) và **implementation** (phần "làm bằng cách nào", phía nền tảng). Abstraction giữ một tham chiếu tới implementation và uỷ thác phần việc cấp thấp cho nó. Hai phân cấp mở rộng độc lập; số class tăng theo **tổng**, không theo **tích**.
-
-Hình dung điều khiển từ xa và tivi: điều khiển loại cơ bản hay loại có giọng nói là một trục; tivi hãng này hay hãng kia là trục khác. Bất kỳ điều khiển nào cũng dùng với bất kỳ tivi nào qua một giao thức chung, không cần "điều khiển giọng nói riêng cho tivi hãng X". Phép so sánh dừng ở chỗ: trong code, bạn còn có thể đổi tivi khi đang cầm điều khiển (đổi implementation lúc chạy).
-
-### 1.3 Dùng để làm gì
-
-- Loại thông báo × kênh gửi; loại báo cáo × định dạng xuất; loại tài liệu × nơi lưu trữ (S3, ổ đĩa).
-- Tách API nghiệp vụ khỏi nền tảng cụ thể. Ví dụ kinh điển: **JDBC**: code của bạn dùng `Connection`, `PreparedStatement` (abstraction), driver của PostgreSQL hay MySQL cài đặt phía còn lại (implementation).
-- **SLF4J** và các thư viện log: API ghi log một phía, Logback/Log4j2 phía kia.
-
-### 1.4 Vì sao chọn Bridge (và khi nào không)
-
-| Cách làm | Số class (3 loại × 3 kênh) | Thêm kênh mới | Đổi kênh lúc chạy |
-|---|---|---|---|
-| Kế thừa cho mỗi tổ hợp | 9 | +3 class | Không |
-| **Bridge** | 6 | +1 class | Có |
-| Một class với `switch` theo kênh | 3 | Sửa 3 class | Có, nhưng lộn xộn |
-
-**Khi nào không nên dùng:** chỉ có **một** chiều thay đổi (khi đó Strategy là đủ); hoặc hai chiều không độc lập thật sự (loại thông báo nào cũng chỉ đi qua một kênh cố định).
-
-### 1.5 Bài viết này đi qua những gì
-
-**Nên đọc trước:** [Adapter pattern](adapter-pattern), [Strategy pattern](strategy-pattern).
-
-- **Mục 2**: thuật ngữ (abstraction, implementor, refined abstraction).
-- **Mục 3**: một thông báo đi qua cầu nối; JDBC là Bridge (có sơ đồ động).
-- **Mục 4**: module thông báo của ShopNow; đổi kênh khi kênh chính lỗi.
-- **Mục 5–6**: bẫy và so sánh với Adapter, Strategy, Abstract Factory.
-- **Mục 7**: trả lời phỏng vấn.
-
-## 2. Khái niệm nền và thuật ngữ
-
-| Thuật ngữ | Giải thích | Ví dụ trong ShopNow |
-|---|---|---|
-| **Abstraction** | Lớp phía client, định nghĩa "làm gì" | `Notification` |
-| **Refined abstraction** | Biến thể của abstraction | `OrderConfirmation`, `ShippingUpdate` |
-| **Implementor** | Interface của phía nền tảng, "làm bằng cách nào" | `Channel` |
-| **Concrete implementor** | Cài đặt cụ thể của nền tảng | `ZaloChannel`, `SmsChannel` |
-| **Bridge** | Tham chiếu từ abstraction tới implementor | field `channel` trong `Notification` |
-| **Bùng nổ lớp con** | Số lớp con tăng theo tích các chiều thay đổi | 3 loại × 3 kênh = 9 |
-
-**Mô hình tư duy:** tìm hai câu hỏi độc lập mà mỗi class hiện tại đang trả lời cùng lúc ("thông báo gì?" và "gửi qua đâu?"). Mỗi câu hỏi thành một cây; cây thứ nhất giữ tham chiếu tới cây thứ hai.
-
-## 3. Cơ chế hoạt động
-
-### 3.1 Một thông báo đi qua cầu nối
-
-```flow
-title: Abstraction dựng nội dung, implementor lo việc gửi
-actors: OrderService, OrderConfirmation (abstraction), ZaloChannel (implementor), API Zalo
-OrderService -> OrderConfirmation (abstraction): send(order) | OrderService chọn loại thông báo, không chọn kênh.
-OrderConfirmation (abstraction) -> OrderConfirmation (abstraction): dựng tiêu đề và nội dung từ đơn | Phần "làm gì": chỉ nằm ở loại thông báo.
-OrderConfirmation (abstraction) -> ZaloChannel (implementor): deliver(customer, Message) | Đi qua cầu nối: interface Channel.
-ZaloChannel (implementor) -> ZaloChannel (implementor): đổi Message sang template Zalo | Phần "bằng cách nào": chỉ nằm ở kênh.
-ZaloChannel (implementor) -> API Zalo: POST /message
-API Zalo --> ZaloChannel (implementor): 200
-ZaloChannel (implementor) --> OrderConfirmation (abstraction): DeliveryResult.sent
-```
-
-Sửa nội dung xác nhận đơn chỉ chạm `OrderConfirmation`; sửa cách gọi Zalo chỉ chạm `ZaloChannel`.
-
-### 3.2 JDBC là Bridge
-
-Code của bạn và driver database là hai phân cấp độc lập, nối nhau bằng các interface của `java.sql`:
-
-```flow
-title: JDBC: code ứng dụng và driver là hai phía của cầu nối
-actors: OrderRepository, java.sql.Connection (interface), PgConnection (driver PostgreSQL), PostgreSQL
-OrderRepository -> java.sql.Connection (interface): prepareStatement(sql) | Code chỉ biết interface chuẩn của JDBC.
-java.sql.Connection (interface) -> PgConnection (driver PostgreSQL): prepareStatement(sql) | Object thật là của driver.
-PgConnection (driver PostgreSQL) -> PostgreSQL: giao thức riêng của PostgreSQL
-PostgreSQL --> PgConnection (driver PostgreSQL): kết quả
-PgConnection (driver PostgreSQL) --> OrderRepository: ResultSet (cũng là interface)
-note: Đổi sang MySQL: thay driver, OrderRepository không đổi
-```
-
-Cũng có thể nhìn driver như một Adapter (chuyển giao thức của database về interface JDBC). Hai cách nhìn không mâu thuẫn: Adapter mô tả **một** driver, Bridge mô tả **thiết kế tổng thể** cho phép nhiều loại API trên nhiều loại driver.
-
-### 3.3 Vì sao cần cầu nối: bùng nổ lớp con
-
-Không có Bridge, cách tự nhiên là kế thừa theo cả hai chiều cùng lúc: `ZaloOrderConfirmation`, `SmsOrderConfirmation`, `EmailOrderConfirmation`, `ZaloShippingUpdate`... Với M loại thông báo và N kênh, số lớp con là **M × N**: 3 loại và 3 kênh là 9 lớp, 5 loại và 4 kênh là 20 lớp, mỗi lớp lặp lại phần dựng nội dung hoặc phần gọi kênh. Bridge tách hai chiều thành hai phân cấp nối nhau bằng **composition**, nên chỉ cần **M + N** class, và hai chiều thay đổi độc lập:
-
-```text
- Abstraction (làm gì)                         Implementor (bằng cách nào)
- Notification  <>----------------------------> <<interface>> Channel
-   ^        ^         ^                           ^        ^        ^
- OrderConf. Shipping  Promotion               ZaloCh.   SmsCh.   EmailCh.
-```
-
-Phần khó nhất của Bridge là thiết kế **interface của implementor**. Nó phải đủ chung để mọi kênh cài được, nhưng đủ giàu để abstraction diễn đạt điều nó cần:
-
-1. **Quá giàu** (có `sendRichCard`, `attachFile`): kênh SMS không cài được, phải ném `UnsupportedOperationException`, và cầu nối không còn thay thế được tự do.
-2. **Quá nghèo** (chỉ `send(String)`): mọi kênh bị kéo về mức thấp nhất, email mất định dạng, Zalo mất template.
-3. **Cách cân bằng phổ biến**: một kiểu dữ liệu trung lập (`Message` có tiêu đề, nội dung, tham số) kèm **khả năng** mà kênh khai báo (độ dài tối đa, có hỗ trợ định dạng không); abstraction hoặc một bước trung gian điều chỉnh nội dung theo khả năng đó (mục 4.3).
-
-### 3.4 Bridge, Strategy và Adapter
-
-Ba pattern có cùng hình dáng "một object giữ tham chiếu tới interface", khác nhau ở ý định:
-
-| | Bridge | Strategy | Adapter |
-|---|---|---|---|
-| Thiết kế khi nào | **Từ đầu**, khi biết cả hai chiều sẽ mở rộng | Khi có nhiều cách làm một việc | **Sau đó**, khi phải ghép thứ có sẵn không khớp |
-| Phía "giữ tham chiếu" | Là cả một phân cấp, cũng có lớp con | Một context đơn lẻ | Một adapter cho một adaptee |
-| Mục tiêu | Hai chiều thay đổi độc lập | Thay thuật toán | Đổi interface |
-
-Trong JDK và hệ sinh thái Java, ngoài JDBC (mục 3.2), `java.util.logging` có `Logger` (abstraction) và `Handler` (implementor: ghi ra console, file, socket); SLF4J tách API log của ứng dụng khỏi phần cài đặt (Logback, Log4j2) theo cùng ý tưởng.
-
-## 4. Sử dụng trong thực tế
-
-### 4.1 Hai phân cấp
-
-Phía implementation: kênh gửi, không biết gì về nghiệp vụ.
+Module gửi thông báo của **ShopNow** ban đầu chỉ có hai class `OrderConfirmationEmail` và `OrderConfirmationSms`. Một quý sau, sản phẩm thêm thông báo giao hàng, rồi thêm khuyến mãi, rồi tích hợp thêm Zalo OA và Telegram. Với thiết kế kế thừa hai chiều, codebase nhanh chóng mọc ra một rừng class ghép tên:
 
 ```java
-public record Message(String title, String body, Map<String, String> params) {}
+// TRƯỚC KHI DÙNG BRIDGE: mỗi tổ hợp (Loại × Kênh) là một class riêng
+public abstract class Notification {
+    public abstract void send(Customer customer);
+}
+
+public class OrderConfirmationEmail extends Notification {
+    // dựng nội dung xác nhận đơn + gọi SMTP
+}
+
+public class OrderConfirmationSms extends Notification {
+    // lặp lại logic dựng nội dung xác nhận đơn + gọi SMS gateway
+}
+
+public class OrderConfirmationZalo extends Notification {
+    // lặp lại logic dựng nội dung xác nhận đơn + gọi Zalo OA
+}
+
+public class ShippingUpdateEmail extends Notification { /* ... */ }
+public class ShippingUpdateSms extends Notification { /* ... */ }
+public class ShippingUpdateZalo extends Notification { /* ... */ }
+// 4 loại thông báo × 4 kênh = 16 class; thêm 1 kênh phải tạo thêm 4 class!
+```
+
+Hậu quả trong công việc hàng ngày rất rõ: sửa câu chữ xác nhận đơn phải mở 4 file của 4 kênh; đổi token hay retry của API Zalo phải đi sửa 4 file của 4 loại thông báo. Tệ hơn, khi khách hàng chưa kết nối Zalo OA và hệ thống muốn tự động fallback sang SMS, bạn không thể đổi kênh trên cùng một đối tượng thông báo lúc chạy.
+
+### 1.2 Bản chất và mô hình tư duy
+
+**Bridge** tách một khái niệm đang gánh hai trách nhiệm độc lập thành hai cây phân cấp nối nhau qua một tham chiếu (**cầu nối**):
+
+- **Abstraction** (phần *"làm gì"* — phía nghiệp vụ): ví dụ `Notification` và các lớp con `OrderConfirmation`, `ShippingUpdate` lo việc dựng nội dung theo từng nghiệp vụ.
+- **Implementor** (phần *"làm bằng cách nào"* — phía nền tảng): ví dụ interface `Channel` và các cài đặt `EmailChannel`, `SmsChannel`, `ZaloChannel` lo việc gọi API gửi tin.
+
+```text
+  Kế thừa 2 chiều (M x N)       Bridge (M + N)
+  Notification                  Notification --giữ--> <<Channel>>
+   |-- ConfirmationEmail         |-- OrderConfirm      |-- Email
+   |-- ConfirmationSms           |-- ShippingUpdate    |-- Sms
+   |-- ConfirmationZalo          |-- Promotion         |-- Zalo
+   |-- ShippingUpdateEmail ...
+  3 x 3 = 9 class               3 + 3 = 6 class (thêm kênh = +1)
+```
+
+Mô hình tư duy rất đơn giản: **tìm hai câu hỏi độc lập mà mỗi class đang phải trả lời cùng lúc** (*"gửi nội dung gì?"* và *"gửi qua kênh nào?"*). Mỗi câu hỏi trở thành một phân cấp riêng; phân cấp thứ nhất giữ tham chiếu tới interface của phân cấp thứ hai.
+
+Trong hệ sinh thái Java, hai ví dụ Bridge kinh điển nhất mà backend dev nào cũng dùng hàng ngày:
+
+- **JDBC:** Code ứng dụng làm việc với `Connection`, `PreparedStatement`, `ResultSet` (Abstraction), còn driver của PostgreSQL, MySQL hay Oracle cài đặt phía Implementor. Đổi database không phải viết lại code truy cập dữ liệu.
+- **SLF4J và `java.util.logging`:** Code ứng dụng gọi API ghi log (`Logger` — Abstraction), còn việc ghi thực sự ra console, file hay JSON thuộc về backend Logback/Log4j2 (hoặc `Handler` trong JUL — Implementor).
+
+## 2. Tách hai phân cấp và failover đổi kênh lúc chạy
+
+Mục này đi trọn vòng từ cơ chế cầu nối sang cài đặt Spring Boot 3 cho phép đổi kênh dự phòng khi kênh chính thất bại.
+
+### 2.1 Luồng đi qua cầu nối và thiết kế JDBC
+
+Khi `OrderService` gửi xác nhận đơn, phía Abstraction chỉ tập trung dựng thông điệp nghiệp vụ, còn toàn bộ chi tiết giao thức Zalo nằm gọn sau cầu nối `Channel`:
+
+```flow
+title: Bridge tách phần dựng nội dung khỏi phần gửi qua kênh
+actors: OrderService, OrderConfirmation, ZaloChannel, API Zalo
+OrderService -> OrderConfirmation: send(customer) | Nghiệp vụ chọn loại thông báo.
+OrderConfirmation -> OrderConfirmation: compose() từ Order | Phần "làm gì": độc lập với mọi kênh.
+OrderConfirmation -> ZaloChannel: deliver(customer, Message) | Đi qua cầu nối interface Channel.
+ZaloChannel -> API Zalo: POST /template-message | Phần "bằng cách nào": chỉ ZaloChannel biết.
+API Zalo --> ZaloChannel: 200 OK
+ZaloChannel --> OrderConfirmation: DeliveryResult.SENT
+OrderConfirmation --> OrderService: DeliveryResult.SENT
+```
+
+Tương tự trong **JDBC**, driver đóng vai trò Implementor đứng sau interface chuẩn `java.sql.Connection` (nhìn cục bộ thì một driver giống Adapter chuyển giao thức PostgreSQL về JDBC, còn nhìn tổng thể kiến trúc cho phép nhiều API ứng dụng chạy trên nhiều database thì đó chính là Bridge):
+
+```flow
+title: JDBC: ứng dụng và driver database là hai phía của cầu nối
+actors: OrderRepository, java.sql.Connection, PgConnection (driver), PostgreSQL
+OrderRepository -> java.sql.Connection: prepareStatement(sql) | Code chỉ phụ thuộc interface chuẩn.
+java.sql.Connection -> PgConnection (driver): prepareStatement(sql) | Cầu nối trỏ tới driver đang nạp.
+PgConnection (driver) -> PostgreSQL: giao thức mạng PostgreSQL
+PostgreSQL --> PgConnection (driver): rows
+PgConnection (driver) --> OrderRepository: ResultSet
+note: Thay driver MySQL ở cấu hình runtime, OrderRepository không sửa dòng nào
+```
+
+### 2.2 Cài đặt hai phân cấp và đổi kênh dự phòng trong Spring Boot 3
+
+Phía **Implementor** định nghĩa dữ liệu trung lập `Message` (dùng Java `record`) và interface `Channel` không chứa bất kỳ khái niệm nào về đơn hàng hay khuyến mãi:
+
+```java
+public record Message(
+    String templateCode,
+    String title,
+    String body,
+    Map<String, String> params
+) {
+    public Message withPlainBody() {
+        return new Message(templateCode, title, stripHtml(body), params);
+    }
+
+    public Message withBody(String newBody) {
+        return new Message(templateCode, title, newBody, params);
+    }
+}
 
 public interface Channel {
     String name();
     DeliveryResult deliver(Customer to, Message message);
-}
-
-@Component
-class ZaloChannel implements Channel {
-    public String name() { return "zalo"; }
-    public DeliveryResult deliver(Customer to, Message m) {
-        return zaloClient.sendTemplate(to.zaloId(), templateFor(m), m.params());
+    // Khai báo khả năng bằng default method để không vỡ các kênh cũ
+    default int maxBodyLength() {
+        return Integer.MAX_VALUE;
+    }
+    default boolean supportsFormatting() {
+        return true;
     }
 }
 ```
 
-Phía abstraction: loại thông báo, giữ cầu nối tới kênh. Để ý lớp cha nhận `Channel` qua constructor.
+Mỗi kênh là một Spring `@Component` độc lập. Để ý `SmsChannel` khai báo giới hạn **70 ký tự** (do SMS tiếng Việt có dấu dùng mã hoá UCS-2 thay vì 160 ký tự ASCII):
+
+```java
+@Component
+class ZaloChannel implements Channel {
+    private final ZaloClient zaloClient;
+
+    ZaloChannel(ZaloClient zaloClient) {
+        this.zaloClient = zaloClient;
+    }
+
+    @Override
+    public String name() { return "zalo"; }
+
+    @Override
+    public DeliveryResult deliver(Customer to, Message m) {
+        return zaloClient.sendTemplate(to.zaloId(), m.templateCode(), m.params());
+    }
+}
+```
+
+Cài đặt `SmsChannel` khai báo rõ giới hạn độ dài để phía Abstraction tự rút gọn nội dung:
+
+```java
+@Component
+class SmsChannel implements Channel {
+    private final SmsClient smsClient;
+
+    SmsChannel(SmsClient smsClient) {
+        this.smsClient = smsClient;
+    }
+
+    @Override
+    public String name() { return "sms"; }
+
+    @Override
+    public int maxBodyLength() { return 70; }
+
+    @Override
+    public boolean supportsFormatting() { return false; }
+
+    @Override
+    public DeliveryResult deliver(Customer to, Message m) {
+        return smsClient.send(to.phone(), m.body());
+    }
+}
+```
+
+Phía **Abstraction** giữ cầu nối `Channel` và tận dụng thông tin khả năng của kênh để tự rút gọn nội dung đúng ngữ cảnh nghiệp vụ (không để `SmsChannel` tự cắt ngang ký tự thứ 70 làm mất mã đơn hàng):
 
 ```java
 public abstract class Notification {
-    protected final Channel channel;                          // cầu nối
-    protected Notification(Channel channel) { this.channel = channel; }
+    protected final Channel channel;
+
+    protected Notification(Channel channel) {
+        this.channel = channel;
+    }
 
     public final DeliveryResult send(Customer to) {
-        return channel.deliver(to, compose());
+        Message msg = compose();
+        if (!channel.supportsFormatting()) {
+            msg = msg.withPlainBody();
+        }
+        if (msg.body().length() > channel.maxBodyLength()) {
+            msg = shorten(msg);
+        }
+        return channel.deliver(to, msg);
     }
-    protected abstract Message compose();                     // mỗi loại tự dựng nội dung
-}
 
-public class OrderConfirmation extends Notification {
-    private final Order order;
-    public OrderConfirmation(Channel channel, Order order) { super(channel); this.order = order; }
+    protected abstract Message compose();
 
-    @Override protected Message compose() {
-        return new Message("Đã nhận đơn " + order.code(),
-            "Cảm ơn bạn đã đặt hàng. Tổng tiền: " + order.totalFormatted(),
-            Map.of("orderCode", order.code()));
+    protected Message shorten(Message m) {
+        return m.withBody(m.title());
     }
 }
 ```
 
-Ba loại thông báo, ba kênh: sáu class thay vì chín. Thêm kênh Telegram: một class `TelegramChannel`, mọi loại thông báo dùng được ngay.
+Lớp con `OrderConfirmation` tập trung hoàn toàn vào nội dung xác nhận đơn và cách rút gọn giữ lại mã đơn:
 
-### 4.2 Đổi kênh lúc chạy khi kênh chính lỗi
+```java
+public class OrderConfirmation extends Notification {
+    private final Order order;
 
-Vì kênh là một tham chiếu, có thể chọn lại lúc chạy, ví dụ theo cài đặt của khách và dự phòng khi kênh chính lỗi:
+    public OrderConfirmation(Channel channel, Order order) {
+        super(channel);
+        this.order = order;
+    }
+
+    @Override
+    protected Message compose() {
+        return new Message(
+            "ORDER_CONFIRMED",
+            "Đã nhận đơn " + order.code(),
+            "Cảm ơn bạn đã đặt hàng tại ShopNow. Tổng: " + order.totalFormatted(),
+            Map.of("orderCode", order.code(), "total", order.totalFormatted())
+        );
+    }
+
+    @Override
+    protected Message shorten(Message m) {
+        return m.withBody("ShopNow: đơn " + order.code() + " - " + order.totalFormatted());
+    }
+}
+```
+
+Vì cầu nối là composition, `NotificationService` trong Spring Boot có thể inject toàn bộ `List<Channel>`, lập thành `Map<String, Channel>` và **đổi kênh ngay lúc chạy** khi kênh ưu tiên của khách thất bại:
 
 ```java
 @Service
 public class NotificationService {
-    private final Map<String, Channel> channels;              // dựng từ List<Channel>
+    private final Map<String, Channel> channels;
+
+    public NotificationService(List<Channel> allChannels) {
+        this.channels = allChannels.stream()
+            .collect(Collectors.toUnmodifiableMap(Channel::name, c -> c));
+    }
 
     public void confirmOrder(Order order, Customer customer) {
-        for (String channelName : customer.preferredChannels()) {      // ví dụ [zalo, sms]
-            DeliveryResult r = new OrderConfirmation(channels.get(channelName), order).send(customer);
-            if (r.isSent()) return;
-            log.warn("Gửi qua {} thất bại, thử kênh tiếp theo", channelName);
+        for (String channelName : customer.preferredChannels()) {
+            Channel channel = channels.get(channelName);
+            if (channel == null) {
+                continue;
+            }
+            DeliveryResult res = new OrderConfirmation(channel, order).send(customer);
+            if (res.isSent()) {
+                return;
+            }
+            log.warn("Gửi qua {} thất bại cho đơn {}, thử kênh tiếp", channelName, order.code());
         }
         throw new NotificationFailedException(order.id());
     }
 }
 ```
 
+Sơ đồ dưới đây cho thấy lợi thế lớn nhất của Bridge khi chạy production: cùng một đối tượng nghiệp vụ `OrderConfirmation`, chỉ thay cầu nối từ `ZaloChannel` sang `SmsChannel` khi khách chưa bật Zalo OA:
+
 ```flow
-title: Kênh chính lỗi, cùng loại thông báo đi qua kênh dự phòng
+title: Failover lúc chạy: đổi cầu nối từ Zalo sang SMS
 actors: NotificationService, OrderConfirmation, ZaloChannel, SmsChannel
-NotificationService -> OrderConfirmation: new OrderConfirmation(zalo, order).send()
+NotificationService -> OrderConfirmation: send() với ZaloChannel
 OrderConfirmation -> ZaloChannel: deliver(customer, message)
-ZaloChannel --> OrderConfirmation: FAILED: khách chưa kết nối Zalo OA
-NotificationService -> OrderConfirmation: new OrderConfirmation(sms, order).send() | Cùng nội dung, đổi cầu nối sang kênh khác.
-OrderConfirmation -> SmsChannel: deliver(customer, message)
-SmsChannel --> OrderConfirmation: SENT
+ZaloChannel --> OrderConfirmation: FAILED (chưa kết nối Zalo OA)
+OrderConfirmation --> NotificationService: FAILED
+NotificationService -> OrderConfirmation: send() với SmsChannel | Giữ nguyên loại thông báo, đổi kênh.
+OrderConfirmation -> OrderConfirmation: shorten() còn <= 70 ký tự | Tự co nội dung theo khả năng SMS.
+OrderConfirmation -> SmsChannel: deliver(customer, shortMsg)
+SmsChannel --> NotificationService: SENT
 ```
 
-### 4.3 Kênh khai báo khả năng, nội dung tự điều chỉnh
+### 2.3 Kiểm thử độc lập hai phân cấp (`M + N` test thay vì `M × N`)
 
-SMS giới hạn 160 ký tự không dấu (70 ký tự nếu có dấu tiếng Việt, theo mã hoá UCS-2), email thì không. Thay vì để mỗi loại thông báo biết giới hạn của mọi kênh, kênh khai báo khả năng của nó, và lớp cha của abstraction điều chỉnh nội dung một lần cho mọi loại:
-
-```java
-public interface Channel {
-    String name();
-    DeliveryResult deliver(Customer to, Message message);
-    default int maxBodyLength() { return Integer.MAX_VALUE; }      // mặc định: không giới hạn
-    default boolean supportsFormatting() { return true; }
-}
-
-@Component
-class SmsChannel implements Channel {
-    public String name() { return "sms"; }
-    public int maxBodyLength() { return 70; }                       // tiếng Việt có dấu: UCS-2
-    public boolean supportsFormatting() { return false; }
-    public DeliveryResult deliver(Customer to, Message m) { return smsClient.send(to.phone(), m.body()); }
-}
-
-public abstract class Notification {
-    // ... như mục 4.1
-    public final DeliveryResult send(Customer to) {
-        Message m = compose();
-        if (!channel.supportsFormatting()) m = m.withPlainBody();       // bỏ định dạng
-        if (m.body().length() > channel.maxBodyLength()) m = shorten(m); // mỗi loại có thể override shorten
-        return channel.deliver(to, m);
-    }
-    protected Message shorten(Message m) {
-        return m.withBody(m.title());                                    // mặc định: chỉ gửi tiêu đề
-    }
-}
-```
-
-Các điểm quyết định:
-
-1. **Khả năng là method `default`** trong interface implementor: kênh mới không khai báo gì thì được coi là không giới hạn, không phải sửa kênh cũ khi thêm khả năng mới.
-2. **Việc điều chỉnh nằm ở abstraction**, vì chỉ loại thông báo biết phần nào quan trọng: xác nhận đơn rút gọn còn "Đã nhận đơn SN-5001, tổng 1.250.000đ", khuyến mãi rút gọn còn mã giảm giá.
-3. **Kênh không tự cắt nội dung**: cắt ở ký tự thứ 70 có thể làm mất đúng mã đơn hàng.
-
-### 4.4 Test hai phân cấp riêng rẽ
-
-Lợi ích của việc tách hai chiều thể hiện rõ trong test: không cần test M × N tổ hợp.
+Phần thưởng lớn khi tách đúng Bridge là bộ unit test không bị bùng nổ theo tích: phía Abstraction test bằng một `RecordingChannel` giả có cấu hình khả năng, còn phía Implementor test với một `Message` cố định:
 
 ```java
-// Phía abstraction: dùng kênh giả ghi lại message
-class OrderConfirmationTest {
+class NotificationBridgeTest {
     @Test
-    void shortensForSms() {
-        RecordingChannel sms = new RecordingChannel(70, false);
-        new OrderConfirmation(sms, order("SN-5001", 1_250_000)).send(customer());
-        assertThat(sms.lastMessage().body()).hasSizeLessThanOrEqualTo(70).contains("SN-5001");
-    }
-}
+    void orderConfirmationShortensForSmsAndKeepsOrderCode() {
+        RecordingChannel smsStub = new RecordingChannel(70, false);
 
-// Phía implementor: dùng message cố định, kiểm tra cách gọi API của kênh
-class ZaloChannelTest {
+        new OrderConfirmation(smsStub, sampleOrder("SN-5001", 1_250_000))
+            .send(sampleCustomer());
+
+        assertThat(smsStub.lastMessage().body())
+            .hasSizeLessThanOrEqualTo(70)
+            .contains("SN-5001");
+    }
+
     @Test
-    void mapsMessageToTemplateParams() {
+    void zaloChannelMapsTemplateAndParams() {
         ZaloClient client = mock(ZaloClient.class);
-        new ZaloChannel(client).deliver(customer(), new Message("t", "b", Map.of("orderCode", "SN-5001")));
-        verify(client).sendTemplate(eq("zalo-42"), any(), eq(Map.of("orderCode", "SN-5001")));
+        Message msg = new Message("ORDER_CONFIRMED", "t", "b", Map.of("orderCode", "SN-5001"));
+
+        new ZaloChannel(client).deliver(sampleCustomer("zalo-42"), msg);
+
+        verify(client).sendTemplate("zalo-42", "ORDER_CONFIRMED", Map.of("orderCode", "SN-5001"));
     }
 }
 ```
 
-Thêm một test "hợp đồng" nhỏ cho mọi kênh (kênh nào cũng phải chấp nhận một `Message` có độ dài đúng bằng `maxBodyLength()` của chính nó) là đủ để đảm bảo mọi tổ hợp hoạt động, thay vì viết test cho từng cặp loại thông báo và kênh.
+## 3. Thiết kế hợp đồng Implementor và khi nào Spring DI / Java 21 gọn hơn
 
-## 5. Bẫy thường gặp và sự cố
+Điểm khó nhất khi áp dụng Bridge không phải cú pháp, mà là chọn **mức độ giàu/nghèo của interface `Implementor`**:
 
-### 5.1 Implementor biết về nghiệp vụ
+- **Quá giàu** (nhét `sendRichCard()`, `attachPdf()` vào `Channel`): `SmsChannel` không cài được và buộc phải ném `UnsupportedOperationException`, phá vỡ nguyên lý Liskov (LSP) và làm mất khả năng thay thế tự do.
+- **Quá nghèo** (chỉ có `send(String text)`): mọi kênh bị kéo tụt về mẫu số chung thấp nhất — Email mất HTML/tiêu đề, Zalo mất template có tham số.
+- **Cân bằng thực dụng:** truyền một kiểu dữ liệu trung lập (`Message`) kèm các method `default` khai báo khả năng (`maxBodyLength()`, `supportsFormatting()`), để Abstraction chủ động thích nghi mà không cần `instanceof SmsChannel`.
 
-- **Triệu chứng:** `ZaloChannel` có `if (message.type == ORDER_CONFIRMATION)` để chọn template.
-- **Nguyên nhân:** hai phân cấp không thật sự tách; kiến thức nghiệp vụ rò sang phía nền tảng.
-- **Cách sửa:** abstraction truyền đủ dữ liệu (hoặc mã template chung) qua `Message`; implementor chỉ biết cách gửi.
+**Khi nào Java 21 và Spring DI làm Bridge trở nên thừa:**
+- Nếu phía Abstraction **không thật sự cần phân cấp kế thừa** (mọi thông báo chỉ khác dữ liệu template chứ không khác hành vi `compose`/`shorten`), đừng tạo abstract class `Notification` và 5 subclass. Hãy dùng một `NotificationTemplate` (Java `record` hoặc cấu hình) kết hợp với **Strategy** inject `Map<String, Channel>` trong Spring là gọn hơn hẳn.
+- Nếu phía Implementor chỉ có 1 hành vi đơn giản không trạng thái, một functional interface hoặc lambda là đủ, không cần dựng cả hệ thống phân cấp hai bên.
 
-### 5.2 Interface implementor theo kênh đầu tiên
-
-- **Triệu chứng:** `Channel` có method `deliver(String phoneNumber, String smsText)`; thêm Zalo không vừa.
-- **Nguyên nhân:** thiết kế cầu nối từ một cài đặt cụ thể.
-- **Cách sửa:** thiết kế implementor theo những gì **mọi** kênh cần (`Customer`, `Message`), thử trên giấy với kênh thứ hai.
-
-### 5.3 Bridge khi chỉ có một chiều thay đổi
-
-- **Triệu chứng:** hai phân cấp, nhưng phía abstraction chỉ có một class mãi mãi.
-- **Nguyên nhân:** áp Bridge "phòng khi cần".
-- **Cách sửa:** một chiều thay đổi thì dùng Strategy (inject `Channel` vào nơi dùng).
-
-:::tip Nhận ra Bridge từ tên class
-Tên class ghép hai danh từ theo kiểu "LoạiX + CáchY" (`ConfirmationEmail`, `InvoicePdfS3`) và số class bằng tích các lựa chọn là dấu hiệu rõ nhất của nhu cầu Bridge.
+:::tip Nhận diện nhu cầu Bridge ngay từ tên class
+Trong codebase, cứ thấy các class ghép hai danh từ kiểu `LoạiX + CáchY` (`InvoicePdfS3`, `InvoiceExcelLocal`, `OrderConfirmationZalo`) và số class tăng theo phép nhân là tín hiệu mạnh nhất cho thấy cần rút một chiều ra thành Bridge.
 :::
 
-## 6. Trade-off, so sánh và khi nào không dùng
+## 4. Bẫy thường gặp và over-engineering
 
-| | Bridge | Adapter | Strategy | Abstract Factory |
+### 4.1 Kiến thức nghiệp vụ rò sang phía Implementor
+
+- **Triệu chứng:** Bên trong `ZaloChannel` xuất hiện đoạn `if ("ORDER_CONFIRMED".equals(msg.templateCode())) { ... }` hoặc tự format lại giá tiền theo từng loại thông báo.
+- **Nguyên nhân:** Hai phân cấp không thực sự tách biệt; dev tiện tay đặt logic nghiệp vụ vào kênh gửi.
+- **Cách phát hiện:** Mỗi lần thêm một loại thông báo mới (như `RefundProcessed`), PR vẫn phải mở sửa `ZaloChannel` hoặc `EmailChannel`.
+- **Cách sửa:** Abstraction chuẩn bị đủ dữ liệu chuẩn hoá (`templateCode`, `params`, `body`) trong `Message`; Implementor chỉ biết nhận `Message` và gọi API kênh.
+
+### 4.2 Thiết kế interface Implementor theo kênh đầu tiên
+
+- **Triệu chứng:** `Channel` có chữ ký `deliver(String phoneNumber, String smsText)` lấy từ kênh SMS đầu tiên; lúc thêm Email hay Zalo thì không có chỗ truyền tiêu đề, `zaloId` hay tham số template.
+- **Nguyên nhân:** Nhìn vào một cài đặt cụ thể để vẽ interface chung thay vì nhìn từ tập nhu cầu chung.
+- **Cách phát hiện:** Kênh thứ hai phải nhồi JSON vào tham số `String` hoặc đọc thêm DB ngay bên trong channel chỉ để lấy địa chỉ email.
+- **Cách sửa:** Thiết kế `Channel` nhận khái niệm tổng quát (`Customer`, `Message`), thử nháp nhanh hai kênh khác bản chất nhất (ví dụ SMS và Email) trước khi chốt interface.
+
+### 4.3 Dùng Bridge khi thực tế chỉ có một chiều thay đổi
+
+- **Triệu chứng:** Code có `AbstractPaymentProcessor` với đúng 1 lớp con `DefaultPaymentProcessor` suốt hai năm, giữ một `PaymentGateway` bên trong.
+- **Nguyên nhân:** Áp dụng Bridge để "phòng tương lai" dù phía Abstraction không hề có biến thể nào.
+- **Cách phát hiện:** Phía Abstraction chỉ có 1 class cụ thể, mọi phương thức chỉ chuyển tiếp thẳng xuống Implementor.
+- **Cách sửa:** Xoá tầng abstract thừa ở phía Abstraction; giữ lại một `@Service` duy nhất inject interface `PaymentGateway` — lúc đó thiết kế gọn lại thành **Strategy**.
+
+## 5. Trade-off và khi nào không dùng
+
+Bridge đổi một chút độ gián tiếp (tách hai tầng và thiết kế dữ liệu trung lập `Message`) để ngăn bùng nổ lớp con `M × N` và cho phép đổi nền tảng lúc chạy. So sánh nhanh với các pattern dễ nhầm:
+
+| Tiêu chí | Bridge | Strategy | Adapter | Abstract Factory |
 |---|---|---|---|---|
-| Ý định | Tách hai chiều thay đổi | Làm khớp interface đã có | Chọn một thuật toán | Tạo họ object khớp nhau |
-| Thời điểm | Thiết kế từ đầu | Sau khi đã có hai interface | Bất kỳ | Bất kỳ |
-| Số phân cấp | Hai, cùng mở rộng | Một adapter mỗi adaptee | Một | Hai trục: họ và loại |
+| **Mục tiêu** | Tách 2 chiều biến thiên độc lập | Đổi 1 thuật toán / chính sách | Làm khớp 2 interface lệch nhau | Tạo cả họ object phải đi cùng nhau |
+| **Thời điểm áp dụng** | Thiết kế **từ đầu** khi thấy 2 trục | Khi có nhiều cách làm 1 việc | Thêm vào **sau** khi ghép code sẵn | Khi nhiều sản phẩm phải khớp bộ |
+| **Phía giữ tham chiếu** | Cả một **phân cấp** (nhiều subclass) | Một context đơn lẻ | Một adapter cho 1 adaptee | Client nhận factory |
 
-Về cấu trúc, phía implementor của Bridge trông giống hệt Strategy. Khác biệt là Bridge có **thêm một phân cấp ở phía abstraction**; nếu phía đó chỉ có một class, bạn đang dùng Strategy.
+**Khi nào không nên dùng Bridge:**
+- Chỉ có **một** chiều thay đổi thực sự → dùng **Strategy** (inject `List`/`Map` trong Spring).
+- Hai chiều không độc lập (ví dụ thông báo OTP chỉ bao giờ đi qua SMS, báo cáo kế toán chỉ đi qua Email) → tách thành từng service rõ ràng, không cần ghép chéo `M × N`.
+
+Cây quyết định nhanh:
 
 ```text
-Tên class ghép hai chiều, số class = tích các lựa chọn?   -> Bridge
-Chỉ một chiều thay đổi?                                    -> Strategy
-Hai interface có sẵn không khớp nhau?                      -> Adapter
+2 trục độc lập, số class tăng theo M x N?  -> Bridge
+Chỉ 1 trục thay đổi (nhiều kênh, 1 luồng)? -> Strategy
+Hai interface có sẵn không khớp nhau?      -> Adapter
+Chỉ khác template text, không khác logic?  -> Template + Strategy
 ```
+
+## 6. Checklist khi Review PR
+
+Kiểm tra nhanh 5 điểm sau khi review PR có dấu hiệu phân cấp nhiều chiều:
+
+- **Có class mới nào đặt tên ghép hai trục như `XxxEmail`, `XxxZalo`, `YyyPdfS3` không?** Nếu đã xuất hiện từ 2×2 tổ hợp trở lên, cân nhắc tách bằng Bridge.
+- **Class Implementor (`*Channel`, `*Storage`) có chứa `if/switch` theo nghiệp vụ không?** Nếu có, ranh giới Bridge đã bị rò — phải đẩy logic nghiệp vụ về Abstraction.
+- **Có Implementor nào phải ném `UnsupportedOperationException` không?** Nếu có, interface Implementor đang quá cụ thể; chuyển sang mô hình khai báo khả năng (`default` method) hoặc tách interface nhỏ hơn.
+- **Phía Abstraction có thực sự có hơn 1 cài đặt khác hành vi không?** Nếu chỉ có 1 class, đề nghị đơn giản hoá về Strategy để bỏ lớp kế thừa thừa.
+- **Unit test có đang lặp lại cho từng cặp `M × N` không?** Kiểm tra xem có thể tách thành `M` test cho Abstraction (dùng stub) và `N` test cho Implementor không.
 
 ## 7. Góc phỏng vấn
 
-:::interview "Bridge pattern là gì? Khác Adapter và Strategy thế nào?"
-Bridge tách abstraction (làm gì) khỏi implementation (bằng cách nào) thành hai phân cấp, nối bằng một tham chiếu; hai phía mở rộng độc lập, số class tăng theo tổng thay vì tích. Adapter làm khớp hai interface đã có, thường thêm vào sau; Bridge được thiết kế từ đầu. So với Strategy: phía implementor giống Strategy, nhưng Bridge có thêm phân cấp ở phía abstraction. Ví dụ: loại thông báo × kênh gửi; JDBC và driver. Bị trừ điểm: chỉ đọc định nghĩa "decouple abstraction from implementation" mà không có ví dụ hai trục.
+:::interview "Bridge pattern là gì? Bridge khác Adapter và Strategy thế nào?"
+Chốt rõ bằng bài toán **hai trục thay đổi độc lập** thay vì đọc nguyên văn định nghĩa:
+
+- **Bản chất:** Bridge tách **Abstraction** (làm gì) khỏi **Implementor** (làm bằng cách nào) thành hai phân cấp nối nhau qua composition, giúp hai phía mở rộng độc lập và số class tăng theo tổng `M + N` thay vì tích `M × N`.
+- **Khác Adapter:** Adapter thêm vào **sau** để làm khớp hai interface đã tồn tại (bọc SDK bên thứ ba); Bridge được thiết kế **từ đầu** để tách hai chiều phát triển độc lập.
+- **Khác Strategy:** Về hình dáng, phần Implementor của Bridge giống hệt Strategy; điểm khác là Bridge có **thêm cả một phân cấp ở phía Abstraction**. Nếu phía gọi chỉ có một class đơn lẻ, đó là Strategy.
+
+**Follow-up hay gặp:**
+- *"Cho ví dụ Bridge trong JDK hoặc hệ sinh thái Java bạn dùng hàng ngày."* → **JDBC** (`Connection`/`PreparedStatement` ở phía ứng dụng và driver PostgreSQL/MySQL ở phía cài đặt) và **SLF4J** (API log phía ứng dụng tách khỏi Logback/Log4j2 ở runtime).
+- *"Đổi implementation lúc chạy với Bridge trong Spring làm thế nào?"* → Inject `List<Channel>` rồi dựng `Map<String, Channel>` trong service; khi kênh chính (`ZaloChannel`) trả thất bại, truyền `SmsChannel` vào cùng `OrderConfirmation` để failover ngay trong luồng.
+
+**Bị trừ điểm:** chỉ đọc thuộc lòng *"decouple abstraction from implementation"* mà không chỉ ra được hai trục thay đổi cụ thể, hoặc không phân biệt được Bridge với Strategy.
 :::
 
 :::interview "Bùng nổ lớp con: loại thông báo × kênh gửi. Bridge giải quyết thế nào? JDBC là Bridge theo nghĩa nào?"
-Kế thừa hai chiều cần 3 × 3 = 9 class, mỗi chiều mới nhân thêm. Bridge: `Notification` (abstraction, có lớp con cho từng loại) giữ một `Channel` (implementor, có cài đặt cho từng kênh), còn 3 + 3 class, và đổi kênh được lúc chạy. JDBC: code ứng dụng dùng `Connection`, `PreparedStatement`; mỗi driver cài đặt phía còn lại, đổi database không đổi code truy cập dữ liệu.
+Trả lời bằng con số và cơ chế cụ thể:
+
+- **Giải bài toán bùng nổ:** Với 3 loại thông báo × 3 kênh gửi, kế thừa hai chiều tạo `3 × 3 = 9` class và phải lặp code ở cả hai phía. Với Bridge, tách `Notification` (có 3 lớp con theo loại) giữ tham chiếu tới `Channel` (có 3 cài đặt theo kênh): còn `3 + 3 = 6` class. Thêm kênh Telegram chỉ thêm 1 class, mọi loại thông báo dùng được ngay.
+- **Xử lý khác biệt giữa các kênh:** `Channel` khai báo khả năng qua `default` method (`maxBodyLength()` = 70 cho SMS tiếng Việt), để `Notification` tự rút gọn nội dung đúng ngữ cảnh thay vì để kênh cắt ngang chuỗi.
+- **JDBC là Bridge:** Phía Abstraction là các interface `java.sql` (`Connection`, `Statement`, `ResultSet`) mà nhiều loại ứng dụng/ORM gọi tới; phía Implementor là các driver của từng hãng DB cài đặt giao thức mạng riêng. Hai phía tiến hoá độc lập qua cầu nối `DriverManager`/`DataSource`.
+
+**Follow-up hay gặp:**
+- *"Nếu hệ thống chỉ có 1 loại thông báo nhưng 4 kênh gửi, có cần Bridge không?"* → Không. Lúc đó chỉ có 1 trục thay đổi, dùng **Strategy** (một service inject `Map<String, Channel>`) là đủ, không cần tạo abstract class thừa.
+- *"SLF4J là Bridge theo nghĩa nào?"* → SLF4J cung cấp API ghi log cố định cho ứng dụng (Abstraction) và gắn cầu nối tới backend cài đặt thực tế (Logback, Log4j2) lúc runtime qua binding JAR; bạn đổi engine log mà không sửa dòng code gọi `log.info(...)` nào.
+
+**Bị trừ điểm:** để `ZaloChannel`/`SmsChannel` chứa `if` theo từng loại thông báo, làm hai phân cấp dính chặt lại với nhau.
 :::
 
 ## Key takeaways
 
-- Bridge tách hai chiều thay đổi thành hai phân cấp nối bằng một tham chiếu; số class tăng theo tổng thay vì tích.
-- Abstraction biết "làm gì", implementor biết "bằng cách nào"; không để kiến thức nghiệp vụ rò sang implementor.
-- Vì nối bằng composition, có thể đổi implementation lúc chạy, ví dụ chuyển sang kênh dự phòng.
-- JDBC, SLF4J là ví dụ quen thuộc: API một phía, driver hay backend phía kia.
-- Chỉ một chiều thay đổi thì Strategy là đủ.
+- Bridge tách hai trục thay đổi độc lập thành Abstraction (làm gì) và Implementor (bằng cách nào), giảm số class từ `M × N` xuống `M + N`.
+- Nhờ nối bằng composition, bạn có thể đổi Implementor lúc chạy (như failover từ Zalo sang SMS) và test hai phía độc lập.
+- Không để kiến thức nghiệp vụ rò sang Implementor; dùng kiểu trung lập và `default` method khai báo khả năng để xử lý khác biệt giữa các nền tảng.
+- JDBC (ứng dụng vs driver DB) và SLF4J (API log vs Logback/Log4j2) là hai ví dụ Bridge kinh điển trong Java.
+- Nếu chỉ có một chiều biến thiên, Strategy kết hợp Spring DI luôn gọn và dễ bảo trì hơn Bridge.

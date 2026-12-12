@@ -2,174 +2,132 @@
 id: art-decorator-pattern
 slug: decorator-pattern
 title: "Decorator pattern: thêm hành vi bằng cách bọc, xếp chồng được"
-summary: "Decorator thêm log, metric, retry, cache quanh một object mà không sửa nó: cấu trúc cùng interface, thứ tự lắp thay đổi hành vi, ví dụ java.io, lắp ráp trong Spring, và khác Proxy ở ý định."
+summary: "Cách dùng Decorator thêm metric, cache, retry quanh client gọi API mà không bùng nổ lớp con: tầm quan trọng của thứ tự bọc, lắp ráp trong Spring Boot, so sánh thực chiến với Proxy/Spring AOP và unit test."
 topic: design-pattern
 subtopic: "Structural"
 level: intermediate
-readTimeMin: 17
+readTimeMin: 18
 tags: [decorator, structural, wrapper, composition, java-io, retry, metrics]
-updatedAt: 2026-11-13
+updatedAt: 2026-12-12
 relatedQuestions: [q-design-pattern-41, q-design-pattern-04]
 relatedArticles: [adapter-pattern, proxy-pattern, chain-of-responsibility-pattern, strategy-pattern, composite-pattern]
 ---
 
-Đội muốn đo thời gian, ghi log và tự thử lại cho mọi lời gọi tới API hãng vận chuyển. Viết thẳng vào từng client thì mỗi client một kiểu; kế thừa thì cần một lớp con cho mỗi tổ hợp tính năng. Decorator là pattern thêm hành vi bằng cách **bọc** object trong một object khác **cùng interface**, và các lớp bọc xếp chồng lên nhau theo thứ tự bạn chọn. Phỏng vấn Middle và Senior hay hỏi Decorator trong câu so sánh với Proxy; người trả lời tốt biết rằng **thứ tự lắp thay đổi hành vi**.
+Đội vận hành yêu cầu bổ sung đo latency, cache 5 phút và tự retry khi timeout cho 3 client gọi API hãng vận chuyển. Viết tay vào từng client thì mỗi ông một kiểu, từng có lỗi quên chặn số lần thử lại khiến một request bắn 40 lần; còn dùng kế thừa thì sinh ra hàng chục lớp tổ hợp `RetryingMeteredCachedGhnClient`. **Decorator** giải quyết gọn bài toán này bằng cách bọc các tính năng độc lập quanh cùng một interface — nhưng chỉ khi bạn kiểm soát đúng **thứ tự xếp chồng** và biết lúc nào nên giao việc cho Spring AOP.
 
-## 1. Tổng quan: Decorator là gì và tại sao cần
+*(Đã quen cấu trúc `BufferedInputStream` bọc `FileInputStream`? Bạn có thể đi thẳng xuống Mục 2–3 để xem tác động của thứ tự lắp metric/cache/retry, so sánh Decorator viết tay với Spring AOP/Proxy và Checklist Review PR.)*
 
-Mục này trả lời: thêm tính năng phụ vào một object có những cách nào, và vì sao bọc tốt hơn kế thừa.
+## 1. Bài toán thực tế và bản chất của Decorator
 
-### 1.1 Vấn đề cần giải quyết
+### 1.1 Nỗi đau khi nhồi tính năng cắt ngang vào từng client
 
-**ShopNow** gọi API của ba hãng vận chuyển để lấy báo giá. Đội vận hành cần ba thứ cho mọi lời gọi: metric thời gian, log khi chậm, và tự thử lại khi timeout. Phiên bản đầu viết vòng retry và đoạn đo thời gian **bên trong** từng client: ba bản chép, mỗi bản một kiểu tag metric, một bản quên giới hạn số lần thử và từng gọi một API 40 lần trong một request.
+**ShopNow** gọi API của GHN, GHTK và ViettelPost để lấy báo giá vận chuyển. Phiên bản đầu viết thẳng đo thời gian và vòng lặp retry bên trong từng class client:
 
-Thử dùng kế thừa (`RetryingGhnClient extends GhnClient`) thì gặp bùng nổ lớp con: 3 hãng × các tổ hợp {metric, log, retry} là hàng chục class, và không đổi được tổ hợp lúc chạy.
+```java
+// TRƯỚC KHI DÙNG DECORATOR: logic gọi HTTP trộn lẫn metric, cache và retry
+public class GhnQuoteClient implements ShippingQuoteClient {
+    private final RestClient http;
+    private final MeterRegistry registry;
 
-### 1.2 Decorator là gì
+    @Override
+    public Quote quote(Address from, Address to, int weightGram) {
+        Timer.Sample sample = Timer.start(registry);
+        try {
+            for (int attempt = 1; ; attempt++) {
+                try {
+                    return http.post().uri("/fee").body(...).retrieve().body(Quote.class);
+                } catch (CarrierTimeoutException e) {
+                    if (attempt >= 3) throw e;
+                }
+            }
+        } finally {
+            sample.stop(registry.timer("carrier.quote", "carrier", "ghn"));
+        }
+    }
+}
+```
 
-**Decorator** là pattern bọc một object (**component**) trong một object khác **cài đặt cùng interface**, để thêm hành vi trước và/hoặc sau khi chuyển lời gọi vào object bên trong. Vì cùng interface, decorator có thể bọc một decorator khác, tạo thành chuỗi.
+Ba hãng vận chuyển là ba bản copy-paste lệch nhau: bản GHN gắn tag `carrier`, bản GHTK quên ghi `outcome=error`, bản ViettelPost từng quên điều kiện dừng retry. Nếu thử tách bằng kế thừa (`RetryingGhnClient extends GhnClient`), 3 hãng × các tổ hợp `{metric, cache, retry}` sẽ bùng nổ thành hàng chục lớp con và không thể tắt riêng retry trong môi trường integration test.
 
-Hình dung ốp lưng điện thoại: điện thoại vẫn dùng như cũ, ốp có pin dự phòng thêm thời lượng, ốp chống nước thêm khả năng chống nước; bạn chọn lắp ốp nào và theo thứ tự nào. Phép so sánh dừng ở chỗ: trong code, thứ tự các lớp bọc làm hành vi **khác nhau**, ví dụ đo thời gian bên ngoài hay bên trong vòng thử lại.
+### 1.2 Bản chất và mô hình tư duy
+
+**Decorator** bọc một object (**Component**) bên trong một object khác cài đặt **cùng interface**, nhằm thêm hành vi trước và/hoặc sau khi chuyển lời gọi vào lõi bên trong (**delegate/inner**). Vì cùng interface, các decorator xếp chồng lên nhau như những lớp vỏ củ hành: mỗi lớp chỉ nhìn thấy phần bên trong nó và hoàn toàn không biết có gì bọc ngoài nó.
 
 ```text
- client -> MeteredQuoteClient -> RetryingQuoteClient -> GhnQuoteClient -> API GHN
-           (đo thời gian)         (thử lại khi timeout)   (gọi HTTP thật)
-           cùng interface ShippingQuoteClient ở mọi tầng
+  OrderService
+       |
+       v (cùng interface ShippingQuoteClient ở mọi lớp)
+  [ MeteredQuoteClient ]      -> đo tổng thời gian chờ của người dùng
+       |
+  [ CachingQuoteClient ]      -> trượt cache mới đi tiếp vào trong
+       |
+  [ RetryingQuoteClient ]     -> thử lại tối đa 3 lần khi timeout
+       |
+  [ GhnQuoteClient ]          -> chỉ lo đúng việc gọi HTTP GHN
 ```
 
-### 1.3 Dùng để làm gì
+Trong Java và Spring, bạn đã dùng Decorator suốt từ ngày đầu đi làm:
 
-- Tính năng cắt ngang cho một vài client: log, metric, retry, cache, timeout, nén, mã hoá.
-- Thêm khả năng cho luồng dữ liệu. Trong JDK: `BufferedInputStream`, `GZIPInputStream`, `DataInputStream` đều là decorator của `InputStream`; `Collections.unmodifiableList`, `Collections.synchronizedList` bọc một `List`.
-- Trong Spring: `HttpServletRequestWrapper`, `BeanPostProcessor` bọc bean; các thư viện như Resilience4j dùng ý tưởng decorator cho retry và circuit breaker.
+- **`java.io`:** `new BufferedInputStream(new GZIPInputStream(new FileInputStream(file)))` — mỗi lớp bọc thêm bộ đệm hoặc giải nén trên cùng kiểu `InputStream`. Ví dụ `BufferedInputStream` đọc trước khối 8 KB giúp 10.000 lần gọi `read()` từng byte chỉ tốn 2 system call thay vì 10.000.
+- **JDK Collections:** `Collections.unmodifiableList(list)` và `Collections.synchronizedList(list)` trả về lớp bọc cùng interface `List` (nhớ rằng chúng là **view bọc trực tiếp** chứ không sao chép; sửa list gốc thì lớp bọc thấy ngay).
+- **Servlet / Spring:** `HttpServletRequestWrapper` bọc request HTTP; Resilience4j xây các decorator cho retry, circuit breaker, bulkhead.
 
-### 1.4 Vì sao chọn Decorator (và khi nào không)
+## 2. Xếp chồng Metric, Cache, Retry và bẫy thứ tự lắp
 
-| Cách làm | Ưu điểm | Nhược điểm | Hợp khi |
-|---|---|---|---|
-| Viết thẳng vào từng class | Không thêm tầng | Lặp lại, không thống nhất | Một class duy nhất |
-| Kế thừa cho mỗi tổ hợp | Quen thuộc | Bùng nổ lớp con, không đổi lúc chạy | Gần như không bao giờ |
-| **Decorator** | Mỗi tính năng một class; tổ hợp tuỳ ý; lắp lúc khởi động | Stack trace dài hơn; thứ tự phải có chủ đích | Vài client cần vài tính năng phụ |
-| AOP của framework | Áp dụng hàng loạt, không viết lớp bọc | Cơ chế ẩn, có bẫy (self-invocation) | Hàng chục class cùng một tính năng |
+Điểm phân biệt lập trình viên hiểu hời hợt với Senior khi nói về Decorator là **thứ tự bọc làm thay đổi hoàn toàn hành vi runtime**.
 
-**Khi nào không nên dùng:** tính năng cắt ngang cho hàng chục class (transaction, bảo mật): dùng AOP; interface có rất nhiều method mà decorator chỉ quan tâm một: mỗi decorator phải chuyển tiếp mọi method, rất dài.
+### 2.1 Thứ tự bọc quyết định con số bạn thấy trên dashboard
 
-### 1.5 Bài viết này đi qua những gì
-
-**Nên đọc trước:** [Adapter pattern](adapter-pattern), [Strategy pattern](strategy-pattern) (composition qua interface).
-
-- **Mục 2**: thuật ngữ.
-- **Mục 3**: một lời gọi đi qua chuỗi decorator; thứ tự lắp thay đổi hành vi; `java.io` (có sơ đồ động).
-- **Mục 4**: decorator retry, metric và lắp ráp trong Spring.
-- **Mục 5–6**: bẫy và so sánh với Proxy, Adapter, Chain of Responsibility.
-- **Mục 7**: trả lời phỏng vấn.
-
-## 2. Khái niệm nền và thuật ngữ
-
-| Thuật ngữ | Giải thích | Ví dụ trong ShopNow |
-|---|---|---|
-| **Component** | Interface chung của object gốc và các decorator | `ShippingQuoteClient` |
-| **Concrete component** | Object gốc làm việc thật | `GhnQuoteClient` |
-| **Decorator** | Class cùng interface, giữ một component bên trong và thêm hành vi | `RetryingQuoteClient` |
-| **Delegate / inner** | Object bên trong mà decorator chuyển lời gọi tới | field `inner` |
-| **Cross-cutting concern** | Tính năng cắt ngang nhiều class | Log, metric, retry |
-| **Lắp ráp (composition root)** | Nơi duy nhất quyết định chuỗi decorator | Lớp `@Configuration` |
-
-**Mô hình tư duy:** chuỗi decorator giống củ hành: lời gọi đi từ lớp ngoài vào lõi, kết quả đi từ lõi ra ngoài. Mỗi lớp thấy được những gì ở **bên trong** nó, không thấy lớp bên ngoài.
-
-## 3. Cơ chế hoạt động
-
-### 3.1 Một lời gọi đi qua chuỗi
-
-Sơ đồ dưới đây theo một lời gọi khi lần thử đầu tới hãng vận chuyển bị timeout:
+Khi đặt **Metric bọc ngoài Retry** (`Metered → Retrying → Ghn`), một lời gọi bị timeout lần đầu rồi thành công ở lần thứ hai sẽ cho ra một bản ghi thời gian phản ánh đúng thời gian người dùng phải chờ:
 
 ```flow
-title: Một lời gọi đi qua chuỗi decorator (lần đầu timeout, lần hai thành công)
+title: Metric bọc ngoài Retry: đo tổng thời gian người dùng chờ
 actors: OrderService, MeteredQuoteClient, RetryingQuoteClient, GhnQuoteClient
-OrderService -> MeteredQuoteClient: quote(from, to, weight) | Nơi dùng chỉ biết interface ShippingQuoteClient.
-MeteredQuoteClient -> MeteredQuoteClient: bắt đầu đo thời gian
-MeteredQuoteClient -> RetryingQuoteClient: quote(...) | Cùng interface, chuyển tiếp vào tầng trong.
+OrderService -> MeteredQuoteClient: quote(from, to, weight) | Chỉ biết interface ShippingQuoteClient.
+MeteredQuoteClient -> RetryingQuoteClient: quote(...) | Bắt đầu bấm giờ.
 RetryingQuoteClient -> GhnQuoteClient: quote(...) lần 1
-GhnQuoteClient -x RetryingQuoteClient: CarrierTimeoutException | API hãng vận chuyển không trả lời kịp.
-RetryingQuoteClient -> GhnQuoteClient: quote(...) lần 2 | Decorator retry tự thử lại; các tầng ngoài không biết có lỗi.
-GhnQuoteClient --> RetryingQuoteClient: Quote
+GhnQuoteClient -x RetryingQuoteClient: CarrierTimeoutException (2 giây)
+RetryingQuoteClient -> GhnQuoteClient: quote(...) lần 2 | Tự thử lại, tầng ngoài không bị lỗi.
+GhnQuoteClient --> RetryingQuoteClient: Quote (200 ms)
 RetryingQuoteClient --> MeteredQuoteClient: Quote
-MeteredQuoteClient -> MeteredQuoteClient: ghi Timer | Thời gian đo được gồm cả hai lần thử.
-MeteredQuoteClient --> OrderService: Quote
+MeteredQuoteClient --> OrderService: Quote | Ghi 1 Timer = 2,2 giây, outcome=success.
 ```
 
-### 3.2 Thứ tự lắp thay đổi hành vi
-
-Đảo hai lớp bọc (retry ở ngoài, metric ở trong) và metric đo **từng lần thử** thay vì thời gian người dùng thực sự chờ:
+Nhưng nếu bạn **đảo ngược** thứ tự (`Retrying → Metered → Ghn`), dashboard metric sẽ nói dối về trải nghiệm người dùng:
 
 ```flow
-title: Đảo thứ tự: retry bọc ngoài metric
+title: Đảo thứ tự (Retry bọc ngoài Metric): mất tổng thời gian chờ
 actors: OrderService, RetryingQuoteClient, MeteredQuoteClient, GhnQuoteClient
 OrderService -> RetryingQuoteClient: quote(...)
 RetryingQuoteClient -> MeteredQuoteClient: quote(...) lần 1
 MeteredQuoteClient -> GhnQuoteClient: quote(...)
 GhnQuoteClient -x MeteredQuoteClient: timeout sau 2 giây
-MeteredQuoteClient -x RetryingQuoteClient: ghi Timer 2 giây, outcome=error | Metric ghi một lần thất bại.
+MeteredQuoteClient -x RetryingQuoteClient: ghi Timer 2s, outcome=error
 RetryingQuoteClient -> MeteredQuoteClient: quote(...) lần 2
 MeteredQuoteClient -> GhnQuoteClient: quote(...)
 GhnQuoteClient --> MeteredQuoteClient: Quote sau 200 ms
-MeteredQuoteClient --> RetryingQuoteClient: ghi Timer 200 ms, outcome=success
-RetryingQuoteClient --> OrderService: Quote | Người dùng chờ 2,2 giây, nhưng không metric nào ghi con số đó.
+MeteredQuoteClient --> RetryingQuoteClient: ghi Timer 200ms, outcome=success
+RetryingQuoteClient --> OrderService: Quote | Khách chờ 2,2 giây nhưng không metric nào ghi 2,2s.
 ```
 
-Không thứ tự nào "đúng" tuyệt đối; cả hai đều có ích (thời gian người dùng chờ và tỉ lệ lỗi từng lần thử). Điều quan trọng là thứ tự **có chủ đích** và được ghi lại.
+Không thứ tự nào sai tuyệt đối (đo từng lần thử hữu ích để theo dõi SLA của đối tác GHN, còn đo ngoài cùng phản ánh trải nghiệm khách hàng). Điều cốt lõi là **thứ tự phải có chủ đích, lắp tại một chỗ duy nhất và có chú thích rõ ràng**.
 
-### 3.3 Decorator trong `java.io`
+### 2.2 Refactor thực tế trong Java 21 / Spring Boot 3
 
-```flow
-title: BufferedInputStream bọc FileInputStream: giảm số lần gọi hệ điều hành
-actors: Code đọc file, BufferedInputStream, FileInputStream, Hệ điều hành
-Code đọc file -> BufferedInputStream: read() | Đọc từng byte, 10.000 lần.
-BufferedInputStream -> FileInputStream: read(buf, 0, 8192) | Bộ đệm rỗng: đọc một khối 8 KB.
-FileInputStream -> Hệ điều hành: system call read
-Hệ điều hành --> FileInputStream: 8.192 byte
-BufferedInputStream --> Code đọc file: 1 byte từ bộ đệm
-Code đọc file -> BufferedInputStream: read() x 8.191 lần tiếp | Trả từ bộ đệm, không chạm hệ điều hành.
-note: 10.000 lần read() chỉ tốn 2 system call thay vì 10.000
-```
-
-Đóng lớp ngoài cùng (`BufferedInputStream.close()`) sẽ đóng cả lớp bên trong; đây là quy ước chung của decorator trong `java.io`.
-
-### 3.4 Những gì decorator làm mất, và cách tránh
-
-Decorator là một object **khác** đứng thay object gốc. Điều đó có ba hệ quả:
-
-1. **Danh tính và kiểu cụ thể bị che.** `client instanceof GhnQuoteClient` trả `false` khi `client` đã được bọc; `client == real` cũng `false`. Code dựa vào kiểu cụ thể hoặc ép kiểu sẽ hỏng ngay khi có thêm một lớp bọc. Nơi dùng chỉ nên dựa vào interface.
-2. **Interface nhiều method nghĩa là nhiều code chuyển tiếp.** Interface có 12 method thì decorator chỉ muốn đổi một method vẫn phải viết 11 method chỉ để gọi `inner`. Cách giảm lặp là một lớp cơ sở "chuyển tiếp mọi thứ" (thư viện Guava có các class `Forwarding...` cho collection), decorator cụ thể kế thừa nó và chỉ override method cần đổi.
-3. **Method `default` có thể làm mất tối ưu của object gốc.** Interface có `default List<Quote> quoteAll(...)` gọi `quote` trong vòng lặp; class gốc override `quoteAll` bằng một lời gọi API theo lô. Decorator không override `quoteAll` sẽ chạy bản `default` trên chính nó: lặp gọi `quote` từng cái, đi qua retry và metric từng lần, và **không bao giờ** dùng tới bản theo lô của class gốc. Decorator phải chuyển tiếp mọi method, kể cả method `default`.
-
-### 3.5 Decorator, Proxy và AOP của Spring
-
-Proxy do Spring sinh cho `@Transactional`, `@Cacheable`, `@Retryable` về bản chất là decorator được **sinh tự động**: cùng interface (hoặc cùng class), bọc object thật, thêm hành vi trước và sau (bài AOP và proxy). Khác biệt so với decorator viết tay:
-
-| | Decorator viết tay | Proxy/AOP của Spring |
-|---|---|---|
-| Áp dụng cho | Đúng object được bọc trong cấu hình | Mọi bean khớp pointcut hoặc có annotation |
-| Thứ tự | Đọc thẳng trong code lắp ráp (mục 4.3) | Theo `@Order`, dễ bị mơ hồ |
-| Lời gọi nội bộ (`this.method()`) | Không đi qua decorator (giống proxy) | Không đi qua proxy |
-| Hợp với | Hành vi riêng của một client (retry cho hãng vận chuyển) | Hành vi cắt ngang nhiều bean (transaction, log) |
-
-JDK cũng có decorator quen thuộc: `Collections.unmodifiableList(list)` (chặn sửa), `Collections.synchronizedList(list)` (thêm khoá quanh mọi method), các lớp `java.io` ở mục 3.3. Tất cả đều cùng interface với object được bọc, và đều là **lớp bọc** chứ không phải bản sao: sửa list gốc thì lớp bọc thấy ngay.
-
-## 4. Sử dụng trong thực tế
-
-### 4.1 Decorator retry
-
-Mỗi decorator làm đúng một việc. Để ý decorator chỉ thử lại lỗi tạm thời, và chỉ dùng cho thao tác **chỉ đọc** (lấy báo giá); thao tác trừ tiền cần idempotency key trước khi được thử lại.
+Tách mỗi tính năng cắt ngang thành đúng một class gọn gàng, tuân thủ SRP. Đầu tiên là interface chung và `RetryingQuoteClient` (chỉ thử lại **lỗi tạm thời** trên thao tác **chỉ đọc / idempotent**):
 
 ```java
-public interface ShippingQuoteClient { Quote quote(Address from, Address to, int weightGram); }
+public interface ShippingQuoteClient {
+    Quote quote(Address from, Address to, int weightGram);
+}
 
 public class RetryingQuoteClient implements ShippingQuoteClient {
-    private final ShippingQuoteClient inner; private final int maxAttempts;
+    private final ShippingQuoteClient inner;
+    private final int maxAttempts;
 
     public RetryingQuoteClient(ShippingQuoteClient inner, int maxAttempts) {
-        this.inner = inner; this.maxAttempts = maxAttempts;
+        this.inner = inner;
+        this.maxAttempts = maxAttempts;
     }
 
     @Override
@@ -178,21 +136,31 @@ public class RetryingQuoteClient implements ShippingQuoteClient {
             try {
                 return inner.quote(from, to, weightGram);
             } catch (CarrierTimeoutException e) {
-                if (attempt >= maxAttempts) throw e;      // hết lượt thì ném lỗi gốc
+                if (attempt >= maxAttempts) {
+                    throw e; // hết lượt: giữ nguyên lỗi gốc
+                }
             }
         }
     }
 }
 ```
 
-### 4.2 Decorator metric
+Tiếp theo là `MeteredQuoteClient` (đo thời gian kèm outcome) và `CachingQuoteClient` (dùng Caffeine có giới hạn dung lượng và gom bậc cân 500 g để tăng tỉ lệ cache hit):
 
 ```java
 public class MeteredQuoteClient implements ShippingQuoteClient {
-    private final ShippingQuoteClient inner; private final MeterRegistry registry; private final String carrier;
+    private final ShippingQuoteClient inner;
+    private final MeterRegistry registry;
+    private final String carrier;
 
-    public MeteredQuoteClient(ShippingQuoteClient inner, MeterRegistry registry, String carrier) {
-        this.inner = inner; this.registry = registry; this.carrier = carrier;
+    public MeteredQuoteClient(
+        ShippingQuoteClient inner,
+        MeterRegistry registry,
+        String carrier
+    ) {
+        this.inner = inner;
+        this.registry = registry;
+        this.carrier = carrier;
     }
 
     @Override
@@ -205,152 +173,226 @@ public class MeteredQuoteClient implements ShippingQuoteClient {
             outcome = "error";
             throw e;
         } finally {
-            sample.stop(registry.timer("carrier.quote", "carrier", carrier, "outcome", outcome));
+            sample.stop(registry.timer(
+                "carrier.quote", "carrier", carrier, "outcome", outcome
+            ));
         }
     }
 }
 ```
 
-### 4.3 Lắp ráp ở một chỗ
+```java
+public class CachingQuoteClient implements ShippingQuoteClient {
+    private final ShippingQuoteClient inner;
+    private final Cache<QuoteKey, Quote> cache = Caffeine.newBuilder()
+        .maximumSize(50_000)
+        .expireAfterWrite(Duration.ofMinutes(5))
+        .build();
 
-Thứ tự nằm trong một lớp cấu hình duy nhất, có chú thích lý do:
+    public CachingQuoteClient(ShippingQuoteClient inner) {
+        this.inner = inner;
+    }
+
+    @Override
+    public Quote quote(Address from, Address to, int weightGram) {
+        int bucket = (weightGram + 499) / 500; // làm tròn lên bậc 500g
+        QuoteKey key = new QuoteKey(from.districtCode(), to.districtCode(), bucket);
+        // Trượt cache mới gọi vào trong; exception không bị lưu vào cache
+        return cache.get(key, k -> inner.quote(from, to, weightGram));
+    }
+}
+```
+
+Toàn bộ việc xếp chồng nằm tập trung ở một **composition root** (`@Configuration`) duy nhất. Lưu ý không gắn `@Component` lên các class decorator để tránh Spring tự động tạo bean bị mơ hồ (ambiguous bean):
 
 ```java
 @Configuration
 class ShippingClientConfig {
     @Bean
-    ShippingQuoteClient ghnQuoteClient(RestClient ghnRestClient, MeterRegistry registry) {
+    ShippingQuoteClient ghnQuoteClient(
+        RestClient ghnRestClient,
+        MeterRegistry registry
+    ) {
         ShippingQuoteClient real = new GhnQuoteClient(ghnRestClient);
-        // metric bọc ngoài retry: đo thời gian người dùng thật sự chờ, kể cả các lần thử lại
-        return new MeteredQuoteClient(new RetryingQuoteClient(real, 3), registry, "ghn");
+        // Thứ tự có chủ đích: Metric -> Cache -> Retry -> HTTP thật
+        // Cache ngoài Retry để không lưu lỗi và không retry khi đã có cache
+        ShippingQuoteClient withRetry = new RetryingQuoteClient(real, 3);
+        ShippingQuoteClient withCache = new CachingQuoteClient(withRetry);
+        return new MeteredQuoteClient(withCache, registry, "ghn");
     }
 }
 ```
 
-Nơi dùng inject `ShippingQuoteClient` mà không biết có hai lớp bọc. Muốn bỏ retry trong môi trường test, chỉ sửa cấu hình. Thêm hãng vận chuyển thứ tư là thêm một `@Bean` với cùng chuỗi decorator, không chép code đo thời gian.
+### 2.3 Unit test từng decorator và test luôn thứ tự chuỗi
 
-### 4.4 Thêm decorator cache vào chuỗi
-
-Phí vận chuyển giữa hai quận với cùng mức cân nặng không đổi trong vài phút, nhưng trang giỏ hàng gọi báo giá liên tục. Thêm một decorator cache, không sửa decorator nào đã có:
+Mỗi decorator test cực nhanh với một mock cùng interface, cộng thêm một test bảo vệ đúng thứ tự lắp ráp:
 
 ```java
-public class CachingQuoteClient implements ShippingQuoteClient {
-    private final ShippingQuoteClient inner;
-    private final Cache<QuoteKey, Quote> cache = Caffeine.newBuilder()
-            .maximumSize(50_000)
-            .expireAfterWrite(Duration.ofMinutes(5))
-            .build();
-
-    public CachingQuoteClient(ShippingQuoteClient inner) { this.inner = inner; }
-
-    @Override
-    public Quote quote(Address from, Address to, int weightGram) {
-        QuoteKey key = new QuoteKey(from.districtCode(), to.districtCode(), weightBucket(weightGram));
-        return cache.get(key, k -> inner.quote(from, to, weightGram));   // trượt cache mới gọi tầng trong
-    }
-
-    private static int weightBucket(int gram) { return (gram + 499) / 500; }   // làm tròn lên mỗi 500 g
-}
-
-// Lắp ráp: metric > cache > retry > client thật
-return new MeteredQuoteClient(new CachingQuoteClient(new RetryingQuoteClient(real, 3)), registry, "ghn");
-```
-
-Các điểm quyết định:
-
-1. **Khoá cache theo quận và bậc cân nặng**, không theo địa chỉ đầy đủ và cân nặng chính xác: hãng vận chuyển tính phí theo các bậc đó, và khoá thô hơn cho tỉ lệ trúng cao hơn. Khoá sai mức (theo cân nặng chính xác tới gram) làm cache gần như vô dụng.
-2. **Cache nằm trong metric**: metric phản ánh thời gian người dùng thật sự chờ, kể cả các lần trúng cache rất nhanh. Muốn biết tỉ lệ trúng, bật `recordStats()` của Caffeine.
-3. **Cache nằm ngoài retry**: chỉ kết quả **thành công** cuối cùng được lưu; lần thử thất bại không bao giờ vào cache. Đặt cache bên trong retry thì retry không còn tác dụng với khoá đã có trong cache, điều này cũng chấp nhận được, nhưng thứ tự như trên dễ suy luận hơn.
-4. **Exception không được cache**: `cache.get` ném lại lỗi của hàm tải và không lưu gì, nên lần gọi sau thử lại.
-
-### 4.5 Test từng decorator với tầng trong giả
-
-Mỗi decorator test riêng bằng một object giả cài cùng interface, không cần hãng vận chuyển thật:
-
-```java
-class RetryingQuoteClientTest {
-
+class ShippingQuoteDecoratorTest {
     @Test
-    void retriesTimeoutsThenGivesUp() {
-        ShippingQuoteClient alwaysTimeout = mock(ShippingQuoteClient.class);
-        when(alwaysTimeout.quote(any(), any(), anyInt())).thenThrow(new CarrierTimeoutException("ghn"));
+    void retriesTimeoutUpToLimitButNeverRetriesBusinessError() {
+        ShippingQuoteClient inner = mock(ShippingQuoteClient.class);
+        when(inner.quote(any(), any(), anyInt()))
+            .thenThrow(new RouteNotSupportedException());
 
-        ShippingQuoteClient client = new RetryingQuoteClient(alwaysTimeout, 3);
+        ShippingQuoteClient client = new RetryingQuoteClient(inner, 3);
 
-        assertThatThrownBy(() -> client.quote(HN, HCM, 1200)).isInstanceOf(CarrierTimeoutException.class);
-        verify(alwaysTimeout, times(3)).quote(any(), any(), anyInt());   // đúng 3 lần, không hơn
+        assertThatThrownBy(() -> client.quote(HN, ISLAND, 1_200))
+            .isInstanceOf(RouteNotSupportedException.class);
+        verify(inner, times(1)).quote(any(), any(), anyInt());
     }
 
     @Test
-    void doesNotRetryBusinessErrors() {
-        ShippingQuoteClient unsupported = mock(ShippingQuoteClient.class);
-        when(unsupported.quote(any(), any(), anyInt())).thenThrow(new RouteNotSupportedException());
+    void meteredOutsideRetryRecordsSingleSuccessWhenSecondAttemptSucceeds() {
+        ShippingQuoteClient inner = mock(ShippingQuoteClient.class);
+        when(inner.quote(any(), any(), anyInt()))
+            .thenThrow(new CarrierTimeoutException("ghn"))
+            .thenReturn(new Quote(32_000));
+        SimpleMeterRegistry registry = new SimpleMeterRegistry();
 
-        assertThatThrownBy(() -> new RetryingQuoteClient(unsupported, 3).quote(HN, ISLAND, 1200))
-                .isInstanceOf(RouteNotSupportedException.class);
-        verify(unsupported, times(1)).quote(any(), any(), anyInt());     // lỗi nghiệp vụ: không thử lại
+        ShippingQuoteClient chain = new MeteredQuoteClient(
+            new RetryingQuoteClient(inner, 3), registry, "ghn"
+        );
+
+        assertThat(chain.quote(HN, HCM, 800).fee()).isEqualTo(32_000);
+        assertThat(registry.get("carrier.quote").tag("outcome", "success").timer().count())
+            .isEqualTo(1L);
     }
 }
 ```
 
-Test thứ hai bảo vệ một quyết định quan trọng: chỉ lỗi **tạm thời** mới đáng thử lại. Thêm một test cho chuỗi đã lắp ở mục 4.3 (với tầng trong giả) khẳng định thứ tự: tầng trong timeout một lần rồi thành công, timer `carrier.quote` ghi **một** lần với `outcome=success`, đúng như sơ đồ 3.1.
+## 3. Decorator viết tay, Spring AOP/Proxy và Java hiện đại
 
-## 5. Bẫy thường gặp và sự cố
+Trong dự án Spring Boot 3, câu hỏi thực tế nhất không phải *"biết viết Decorator không"*, mà là *"khi nào viết Decorator tay, khi nào dùng Spring AOP (`@Retryable`, `@Cacheable`, `@Transactional`), và khi nào lambda là đủ?"*.
 
-### 5.1 Lắp sai thứ tự
+### 3.1 Decorator viết tay vs Spring AOP / Proxy
 
-- **Triệu chứng:** metric báo 200 ms trong khi người dùng chờ 3 giây; cache lưu cả kết quả lỗi.
-- **Nguyên nhân:** retry bọc ngoài metric (mục 3.2); cache đặt bên trong retry.
-- **Cách phát hiện:** vẽ lại chuỗi từ lớp cấu hình; test trường hợp "lỗi rồi thành công ở lần thử hai".
-- **Cách sửa:** lắp ở một chỗ, thứ tự có chủ đích (thường: metric → cache → retry → client thật), ghi chú lý do.
+Về mặt kỹ thuật, proxy do Spring AOP sinh ra cho `@Transactional`, `@Cacheable`, `@Retryable` hoạt động giống một decorator sinh tự động. Tuy nhiên hai cách làm phục vụ hai phạm vi khác nhau:
 
-### 5.2 Decorator quên chuyển tiếp method
+| Tiêu chí | Decorator viết tay | Spring AOP / Proxy |
+|---|---|---|
+| **Phạm vi áp dụng** | 1–5 client cụ thể có cấu hình riêng từng bean | Hàng chục bean cùng cần một luật cắt ngang (transaction, security) |
+| **Thứ tự thực thi** | Đọc trực tiếp trong 3 dòng `@Bean`, minh bạch tuyệt đối | Dựa vào `@Order` ẩn giữa các aspect, dễ lệch thứ tự |
+| **Linh hoạt theo tham số** | Dễ cấu hình khác nhau cho GHN (3 lần) vs GHTK (2 lần) | Thường gắn cứng qua annotation trên class/method |
+| **Lời gọi nội bộ (`this.m()`)** | Không đi qua lớp bọc ngoài | Không đi qua proxy (self-invocation) |
 
-- **Triệu chứng:** method `cancel()` của client gọi qua chuỗi decorator thì không làm gì.
-- **Nguyên nhân:** interface có nhiều method; decorator chỉ viết lại method nó quan tâm, các method khác có thân rỗng hoặc `default` của interface.
-- **Cách sửa:** decorator phải chuyển tiếp **mọi** method; với interface lớn, tạo lớp cơ sở `ForwardingQuoteClient` chuyển tiếp sẵn, decorator chỉ override phần cần.
+Ngoài ra, Spring còn dùng `BeanPostProcessor` (bọc bean bằng một wrapper cùng interface sau khi khởi tạo) để áp dụng Decorator ở cấp container.
 
-### 5.3 Retry thao tác không idempotent
+### 3.2 Khi nào Java 21 thay thế gọn class Decorator
 
-- **Triệu chứng:** khách bị trừ tiền hai lần.
-- **Nguyên nhân:** gắn decorator retry cho client thanh toán; lần thử đầu thực ra đã thành công nhưng phản hồi bị mất.
-- **Cách sửa:** chỉ retry thao tác idempotent; thao tác có tác dụng phụ cần idempotency key và phía nhận phải chống trùng.
+Nếu bạn chỉ cần ghép các **phép biến đổi thuần tuý không trạng thái** (ví dụ chuẩn hoá chuỗi, áp chuỗi bộ lọc giá trước khi tính thuế), đừng tạo 4 class Decorator đầy boilerplate. `Function.andThen(...)` hoặc `UnaryOperator<OrderPricing>` trong Java giải quyết cùng ý tưởng chỉ trong vài dòng:
 
-:::pitfall Chuỗi decorator quá dài
-Bảy lớp bọc làm stack trace dài, khó biết lỗi phát sinh ở lớp nào, và mỗi lớp thêm một chút chi phí. Khi một tính năng phải áp cho rất nhiều class, chuyển sang AOP hoặc thư viện chuyên dụng thay vì viết thêm decorator.
-:::
+```java
+UnaryOperator<Money> pipeline = ((UnaryOperator<Money>) Money::roundToThousand)
+    .andThen(m -> m.minus(voucherDiscount))
+    .andThen(m -> m.max(Money.ZERO));
+```
 
-## 6. Trade-off, so sánh và khi nào không dùng
+Chỉ dùng class Decorator khi lớp bọc cần **dependency từ Spring** (`MeterRegistry`, `Cache`, `Clock`), cần xử lý `try/catch/finally` hoặc quản lý tài nguyên (như `Closeable`).
 
-| | Decorator | Proxy | Adapter | Chain of Responsibility |
+## 4. Bẫy thường gặp và over-engineering
+
+### 4.1 Quên chuyển tiếp method (đặc biệt là method `default`)
+
+- **Triệu chứng:** Gọi `quoteAll(List<Request>)` qua chuỗi decorator bỗng chậm gấp 10 lần dù `GhnQuoteClient` đã tối ưu gọi batch API; hoặc gọi `cancel()` không có tác dụng.
+- **Nguyên nhân:** Interface `ShippingQuoteClient` có `default List<Quote> quoteAll(...)` gọi lặp `quote(...)`. Decorator không override `quoteAll()`, nên JVM chạy bản `default` trên chính decorator và **không bao giờ** đụng tới bản batch tối ưu của `GhnQuoteClient`.
+- **Cách phát hiện:** Review mọi decorator khi interface thêm method mới hoặc có method `default`; kiểm tra log số lượng HTTP request thực tế.
+- **Cách sửa:** Decorator phải chuyển tiếp **mọi** method kể cả method `default`. Nếu interface có nhiều method (trên 4–5 hàm), tạo một lớp cơ sở `ForwardingShippingQuoteClient` chuyển tiếp sẵn (giống pattern `ForwardingList` của Guava) để decorator chỉ override đúng hàm cần đổi.
+
+### 4.2 Gắn Decorator Retry lên thao tác không idempotent
+
+- **Triệu chứng:** Khách bấm thanh toán một lần nhưng bị trừ tiền hai lần khi mạng chập chờn.
+- **Nguyên nhân:** Thấy `RetryingDecorator` tiện tay liền gắn luôn cho `PaymentGateway.charge()`. Lần gọi đầu thực chất đối tác đã trừ tiền thành công nhưng response bị rớt mạng (timeout), decorator tự bắn thêm lần hai.
+- **Cách phát hiện:** Rà danh sách bean dùng retry decorator/annotation xem có method nào thay đổi trạng thái tiền tệ hoặc tạo đơn không.
+- **Cách sửa:** Chỉ gắn retry tự động cho thao tác chỉ đọc (`quote`, `lookup`) hoặc thao tác đã có **idempotency key** được phía nhận cam kết chống trùng.
+
+### 4.3 Phụ thuộc vào danh tính object hoặc ép kiểu (`instanceof`)
+
+- **Triệu chứng:** Đoạn code `if (client instanceof GhnQuoteClient ghn)` bỗng trả `false` hoặc ném `ClassCastException` ngay sau khi thêm lớp bọc `MeteredQuoteClient`.
+- **Nguyên nhân:** Decorator là một object **khác** đứng thay object gốc (`client == real` là `false`).
+- **Cách phát hiện:** Tìm `instanceof` hoặc ép kiểu sang concrete class của các bean có interface.
+- **Cách sửa:** Client chỉ làm việc qua interface; nếu cần thông tin đặc thù (như tên hãng vận chuyển), đưa nó thành method trên interface (`carrierCode()`).
+
+### 4.4 Lạm dụng chồng 6–7 lớp Decorator thay vì dùng AOP
+
+- **Triệu chứng:** Stack trace dài ngoằng qua 7 lớp bọc, debug phải `Step Into` liên tục, và phải lặp lại việc lắp chuỗi này cho 25 service khác nhau.
+- **Nguyên nhân:** Dùng Decorator viết tay cho những tính năng cắt ngang toàn ứng dụng như transaction, audit log hay kiểm quyền.
+- **Cách phát hiện:** Thấy cùng một tổ hợp 3–4 decorator bị copy lặp lại ở nhiều file `@Configuration`.
+- **Cách sửa:** Giữ Decorator viết tay cho vài external client có tổ hợp đặc thù; chuyển tính năng cắt ngang hàng chục bean sang **Spring AOP** hoặc thư viện chuyên dụng như **Resilience4j**.
+
+## 5. Trade-off và khi nào không dùng
+
+Decorator hay bị hỏi cạnh **Proxy**, **Adapter** và **Chain of Responsibility**. Bảng dưới chốt đúng một lần sự khác biệt theo ý định:
+
+| Tiêu chí | Decorator | Proxy | Adapter | Chain of Responsibility |
 |---|---|---|---|---|
-| Ý định | **Thêm** hành vi | **Kiểm soát** truy cập | Làm khớp interface | Chuyền yêu cầu qua các handler |
-| Interface | Giữ nguyên | Giữ nguyên | Đổi | Interface handler riêng |
-| Ai tạo object bên trong | Người lắp ráp, từ ngoài | Thường proxy tự tạo/định vị | Thường inject | Danh sách handler |
-| Xếp chồng | Có, đó là mục đích | Ít khi | Không | Có |
+| **Ý định cốt lõi** | **Thêm** hành vi, xếp chồng linh hoạt | **Kiểm soát** truy cập (lazy, auth, remote, cache) | Làm khớp 2 interface lệch nhau | Chuyền request qua chuỗi handler, có thể dừng sớm |
+| **Interface** | Giữ nguyên | Giữ nguyên | **Đổi** sang target | Interface handler riêng (`handle(ctx, next)`) |
+| **Ai tạo lõi bên trong** | Client / `@Configuration` lắp từ ngoài | Thường proxy tự tạo, định vị hoặc nạp lười | Thường inject từ ngoài | Danh sách handler tách biệt |
+| **Xếp chồng nhiều lớp** | Có (mục đích chính) | Ít khi (trừ chuỗi AOP advisor) | Không | Có |
+
+**Khi nào không nên dùng Decorator:**
+- Tính năng cắt ngang áp dụng đồng loạt cho hàng chục `@Service` → dùng **Spring AOP** (`@Transactional`, `@PreAuthorize`).
+- Chỉ có đúng 1 class duy nhất cần log/metric và không có nhu cầu tái sử dụng hay đổi tổ hợp → viết thẳng hoặc dùng Micrometer `@Observed` sẽ gọn hơn nhiều.
+- Biến đổi dữ liệu thuần tuý không trạng thái → dùng `Function.andThen(...)`.
+
+Cây quyết định nhanh:
 
 ```text
-Thêm log/metric/retry cho vài client, cần xếp chồng?  -> Decorator
-Cùng một tính năng cho hàng chục class?               -> AOP của framework
-Kiểm soát khi nào/ai được gọi object thật?            -> Proxy
-Interface không khớp?                                 -> Adapter
-Biến đổi đơn giản không trạng thái?                   -> ghép hàm (Function.andThen)
+Thêm metric/cache/retry cho vài client?        -> Decorator
+Cùng một tính năng cho hàng chục service?      -> Spring AOP
+Kiểm soát quyền, tải lười, hoặc gọi từ xa?     -> Proxy
+Hai interface không khớp, cần dịch dữ liệu?    -> Adapter
+Ghép vài phép biến đổi không trạng thái?       -> Function.andThen
 ```
+
+## 6. Checklist khi Review PR
+
+Dùng 5 câu hỏi sau mỗi khi review PR thêm hoặc sửa Decorator:
+
+- **Thứ tự bọc trong `@Configuration` đã có chủ đích và comment giải thích chưa?** Đặc biệt kiểm tra vị trí của `Metric`, `Cache` và `Retry` so với nhau.
+- **Decorator có chuyển tiếp đầy đủ mọi method (kể cả `default` method) của interface không?** Không để method nào bị rơi vào thân rỗng hay làm mất bản tối ưu batch của class gốc.
+- **Decorator retry có chỉ áp dụng cho thao tác idempotent và lỗi tạm thời không?** Đảm bảo không retry lỗi nghiệp vụ (`4xx`, tuyến không hỗ trợ) và không retry thanh toán thiếu idempotency key.
+- **Class Decorator có gắn nhầm `@Component` gây xung đột bean khi inject không?** Các lớp bọc nên được lắp tường minh trong `@Configuration` (hoặc dùng `@Primary` thật cẩn thận nếu có lý do).
+- **Đã có unit test kiểm chứng riêng từng decorator và ít nhất một test xác nhận thứ tự chuỗi chưa?**
 
 ## 7. Góc phỏng vấn
 
-:::interview "Decorator là gì? Vì sao dùng Decorator thay vì kế thừa khi cần thêm log, retry, cache?"
-Decorator bọc một object trong object cùng interface, thêm hành vi rồi chuyển lời gọi vào trong; các decorator xếp chồng được. Kế thừa cần một lớp con cho mỗi tổ hợp tính năng (bùng nổ lớp con) và cố định lúc biên dịch; decorator cho tổ hợp tuỳ ý, lắp ở một chỗ lúc khởi động. Thứ tự lắp thay đổi hành vi (metric ngoài hay trong retry). Ví dụ: `BufferedInputStream`. Bị trừ điểm: không biết thứ tự quan trọng.
+:::interview "Decorator pattern là gì? Vì sao dùng Decorator thay vì kế thừa khi thêm log, retry, cache? Thứ tự lắp có quan trọng không?"
+Trả lời đi từ bài toán tổ hợp tính năng tới điểm ăn điểm nhất là **thứ tự bọc**:
+
+- **Bản chất:** Decorator bọc một object trong một object khác cài **cùng interface** để thêm hành vi trước/sau rồi chuyển lời gọi vào lõi. Các decorator xếp chồng được lên nhau, lắp ráp tập trung tại một `@Configuration`.
+- **Vì sao thay thế kế thừa:** Nếu có 3 client hãng vận chuyển và 3 tính năng `{metric, cache, retry}`, kế thừa cần một lớp con cho từng tổ hợp (bùng nổ lớp con) và cố định lúc biên dịch. Decorator chỉ cần `3 + 3 = 6` class và cho phép thay đổi tổ hợp theo môi trường (ví dụ tắt retry khi chạy test).
+- **Thứ tự lắp cực kỳ quan trọng:** Đặt **Metric ngoài Retry** đo tổng thời gian người dùng chờ; đảo ngược thành **Retry ngoài Metric** thì đo từng lần thử và mất số liệu tổng thời gian chờ. Đặt **Cache ngoài Retry** giúp chỉ cache kết quả thành công cuối cùng và bỏ qua retry khi đã trúng cache.
+- **Ví dụ JDK/Spring:** `BufferedInputStream` bọc `FileInputStream`, `Collections.unmodifiableList`, `HttpServletRequestWrapper`.
+
+**Follow-up hay gặp:**
+- *"Vì sao không nên gắn decorator retry cho client trừ tiền?"* → Vì thao tác trừ tiền không tự nhiên idempotent: lần đầu có thể đã trừ tiền trên cổng thanh toán nhưng response bị timeout; tự retry sẽ trừ tiền khách hai lần trừ khi có **idempotency key** được cả hai bên hỗ trợ.
+- *"Nếu interface có 15 method và có method `default`, viết Decorator gặp vấn đề gì?"* → Sẽ có nhiều boilerplate chuyển tiếp, và nếu quên override method `default` thì decorator sẽ bỏ qua bản cài đặt tối ưu của object gốc. Cách xử lý là tách lớp cơ sở `Forwarding...` chuyển tiếp mọi method (kể cả `default`), hoặc cân nhắc Spring AOP nếu áp dụng rộng.
+
+**Bị trừ điểm:** không nhận ra thứ tự lắp thay đổi hành vi, hoặc dùng kế thừa cho từng tổ hợp tính năng.
 :::
 
-:::interview "Decorator và Proxy giống và khác nhau thế nào?"
-Cùng interface, cùng bọc một object. Decorator thêm hành vi, do client lắp từ ngoài, xếp chồng được. Proxy kiểm soát truy cập (lazy load, kiểm quyền, gọi từ xa, cache), thường tự tạo hoặc định vị object thật. Ranh giới đôi khi mờ (`@Cacheable` là proxy về cơ chế nhưng giống decorator về hiệu quả), nên trả lời bằng ý định. Bị trừ điểm: "giống hệt nhau".
+:::interview "Decorator và Proxy giống và khác nhau thế nào? Cho ví dụ trong Java/Spring."
+Chốt nhanh điểm giống ở cấu trúc và xoáy thẳng vào **ý định + ai quản lý vòng đời object thật**:
+
+- **Giống nhau:** Đều bọc một object cài đặt **cùng interface** và chuyển tiếp lời gọi vào trong.
+- **Khác nhau cốt lõi:**
+  - **Decorator** có ý định **mở rộng/thêm hành vi** (log, nén, bộ đệm, retry), thường nhận object thật **từ bên ngoài** qua constructor và được client lắp chồng nhiều lớp (`new BufferedInputStream(new FileInputStream(f))`).
+  - **Proxy** có ý định **kiểm soát truy cập** tới object thật (tải lười, kiểm quyền, gọi qua mạng, cache), thường **tự tạo, định vị hoặc trì hoãn khởi tạo** object thật mà client không hề hay biết.
+- **Ranh giới thực tế trong Spring:** Về cơ chế kỹ thuật, `@Transactional` và `@Cacheable` là **AOP Proxy** do Spring sinh tự động, nhưng hiệu quả bên ngoài trông khá giống decorator động. Vì ranh giới kỹ thuật đôi khi giao nhau, hãy luôn giải thích bằng **ý định thiết kế** và ví dụ cụ thể.
+
+**Follow-up hay gặp:**
+- *"Hibernate lazy loading là loại proxy nào và `LazyInitializationException` sinh ra từ đâu?"* → Đó là **Virtual Proxy** (lớp con ByteBuddy chỉ giữ ID); khi transaction/session đã đóng ở tầng service mà controller/Jackson mới chạm vào getter của proxy, nó không còn session để truy vấn DB nên ném `LazyInitializationException`.
+- *"Phân biệt nhanh Adapter, Decorator và Proxy?"* → **Adapter** *đổi* interface để hai bên khớp nhau; **Decorator** *giữ nguyên* interface để xếp chồng hành vi; **Proxy** *giữ nguyên* interface để kiểm soát quyền/thời điểm/cách thức truy cập.
+
+**Bị trừ điểm:** trả lời "Decorator và Proxy giống hệt nhau" mà không nêu được sự khác biệt về ý định, hoặc nhầm Proxy với Adapter.
 :::
 
 ## Key takeaways
 
-- Decorator bọc object trong object cùng interface để thêm hành vi; các decorator xếp chồng được.
-- Thứ tự lắp thay đổi hành vi; lắp ở một chỗ và ghi rõ lý do.
-- Decorator thay cho kế thừa khi cần tổ hợp tính năng, tránh bùng nổ lớp con.
-- Decorator phải chuyển tiếp mọi method; chỉ retry thao tác idempotent.
-- Cùng tính năng cho hàng chục class thì dùng AOP; Decorator hợp cho vài client.
+- Decorator bọc object trong object cùng interface để xếp chồng tính năng (metric, cache, retry) mà tránh bùng nổ lớp con của kế thừa.
+- Thứ tự xếp chồng làm thay đổi hành vi runtime; hãy lắp tập trung ở một `@Configuration` (thường là `Metric -> Cache -> Retry -> Real`) kèm comment rõ lý do.
+- Decorator phải chuyển tiếp mọi method kể cả `default` method; chỉ gắn retry cho thao tác idempotent và lỗi tạm thời.
+- Decorator viết tay phù hợp cho vài external client cần tổ hợp riêng; khi tính năng áp cho hàng chục bean, hãy dùng Spring AOP.
+- Khác với Proxy (kiểm soát truy cập, thường tự tạo/định vị object thật), Decorator thêm hành vi và được lắp từ bên ngoài.

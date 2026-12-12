@@ -2,211 +2,126 @@
 id: art-layered-architecture-spring
 slug: layered-architecture-spring
 title: "Kiến trúc nhiều tầng trong Spring Boot: controller, service, repository"
-summary: "Trách nhiệm từng tầng, quy tắc gọi giữa các tầng, một request đi qua controller, service, repository; DTO và mapping, ranh giới transaction, vì sao không trả entity ra controller, giới hạn của layered."
+summary: "Thiết kế đúng kiến trúc nhiều tầng trong Spring Boot 3: ranh giới controller–service–repository, tắt OSIV và không trả JPA entity ra API, mapping bằng MapStruct/projection, ArchUnit và giới hạn của layered."
 topic: solid-clean
 subtopic: "Kiến trúc"
 level: intermediate
-readTimeMin: 23
+readTimeMin: 21
 tags: [layered-architecture, spring-boot, dto, transaction, open-session-in-view, archunit, mapstruct]
-updatedAt: 2026-11-13
+updatedAt: 2026-12-12
 relatedQuestions: [q-solid-clean-18, q-solid-clean-19]
 relatedArticles: [solid-dip-di-ioc, hexagonal-architecture-spring, modular-monolith-spring-modulith, spring-transactional]
 ---
 
-Gần như mọi dự án Spring Boot bắt đầu với ba thư mục: `controller`, `service`, `repository`. Kiến trúc nhiều tầng (layered architecture) là cách tổ chức phổ biến nhất, dễ hiểu nhất, và cũng hay bị dùng sai nhất: entity JPA đi thẳng ra JSON, transaction mở từ controller, service gọi chéo nhau thành mạng nhện. Hiểu layered **đúng** là điều kiện để hiểu vì sao Hexagonal và modular monolith ra đời. Phỏng vấn Middle hay hỏi "trách nhiệm từng tầng" và "có nên trả entity ra controller không"; câu trả lời tốt đi kèm lý do kỹ thuật cụ thể, không chỉ là quy ước.
+Gần như mọi dự án Spring Boot đều khởi đầu bằng ba thư mục quen thuộc: `controller`, `service`, `repository`. **Kiến trúc nhiều tầng (layered architecture)** dễ hiểu và nhanh vào việc nhất, nhưng cũng là thứ hay bị làm hỏng nhất trong thực tế: JPA entity trả thẳng ra JSON, `@Transactional` treo ở controller, và các `@Service` gọi chéo nhau thành mạng nhện. Bài này chỉ rõ ranh giới kỹ thuật của từng tầng trong Spring Boot 3, vì sao phải tắt Open Session in View và không trả entity ra API, kèm code refactor, test và luật ArchUnit để giữ kiến trúc sạch khi team phình to.
 
-## 1. Tổng quan: kiến trúc nhiều tầng là gì và tại sao cần
+*(Đã quen cấu trúc 3 tầng cơ bản? Bạn có thể lướt nhanh Mục 1 rồi tập trung vào Mục 2.2 về test/ArchUnit và Mục 3 về bẫy Open Session in View, MapStruct và tách Query Service.)*
 
-Mục này trả lời: không có tầng thì code gặp vấn đề gì, và layered giải quyết tới đâu.
+## 1. Bài toán thực tế và bản chất của kiến trúc nhiều tầng
 
-### 1.1 Vấn đề cần giải quyết
+### 1.1 Nỗi đau trong codebase: controller ôm hết và entity rò thẳng ra JSON
 
-Phiên bản đầu của API đơn hàng **ShopNow** viết mọi thứ trong controller: đọc request, kiểm tra dữ liệu, gọi `EntityManager`, tính tiền, gửi email, trả entity `Order` ra JSON. Sau một năm:
+Phiên bản đầu của API đơn hàng **ShopNow** được viết nhanh ngay trong controller: vừa kiểm tra đầu vào, vừa tính tiền, vừa giữ transaction và trả thẳng `OrderEntity` ra REST response:
 
-- **Logic bị chép**: luồng đặt hàng từ web, từ app và từ API đối tác là ba controller với ba bản sao logic tính tiền.
-- **API vô tình đổi theo database**: thêm cột `internal_note` vào bảng `orders` làm nó xuất hiện trong JSON trả cho khách. Đổi tên một field của entity làm ứng dụng di động phiên bản cũ hỏng.
-- **Lỗi lazy loading ngẫu nhiên**: JSON trả về có lúc thiếu, có lúc lỗi `LazyInitializationException`, tuỳ việc một quan hệ đã được nạp hay chưa.
-- **Transaction không rõ ràng**: không ai biết thao tác nào chạy trong cùng transaction với thao tác nào.
+```java
+// TRƯỚC KHI TÁCH TẦNG ĐÚNG: mass assignment, lộ schema DB và lỗi lazy loading ngầm
+@RestController
+@RequestMapping("/api/orders")
+class LegacyOrderController {
+    private final OrderRepository orders;
 
-### 1.2 Kiến trúc nhiều tầng là gì
-
-**Kiến trúc nhiều tầng** chia ứng dụng thành các **tầng ngang**, mỗi tầng một loại trách nhiệm, và quy định **tầng trên chỉ gọi tầng dưới**. Với ứng dụng Spring Boot điển hình:
-
-```text
- [ Presentation ]  controller: HTTP, validation đầu vào, DTO request/response
-        |
- [ Application / Service ]  điều phối use case, ranh giới transaction, luật nghiệp vụ
-        |
- [ Persistence ]  repository: đọc ghi database, entity JPA
-        |
-     Database
+    @PostMapping
+    @Transactional // bẫy 1: mở transaction ở controller, giữ connection cả lúc serialize JSON
+    OrderEntity create(@RequestBody OrderEntity body) { // bẫy 2: client gửi status="PAID" cũng nhận!
+        if (body.getLines().isEmpty()) {
+            throw new IllegalArgumentException("Đơn trống");
+        }
+        body.setTotalAmount(calculateTotal(body));      // logic bị chép ở web, mobile, partner API
+        return orders.save(body);                       // bẫy 3: trả entity -> lộ cột internal_note!
+    }
+}
 ```
 
-Hình dung một nhà hàng: phục vụ (controller) nhận yêu cầu từ khách và trả món; bếp (service) quyết định chế biến thế nào; kho (repository) cất và lấy nguyên liệu. Phục vụ không vào kho lấy đồ, kho không ra bàn khách. Phép so sánh dừng ở chỗ: trong code, "phục vụ vào kho" chỉ là một lời gọi `repository.findById()` từ controller, nên ranh giới phải được giữ bằng quy tắc và công cụ.
+Sau một năm vận hành, bốn sự cố bắt đầu nổ liên tiếp:
 
-### 1.3 Dùng để làm gì
+- **Logic trùng lặp:** web, app mobile và API đối tác có ba controller khác nhau với ba bản sao công thức tính giá.
+- **Đổi schema làm vỡ app khách hàng:** thêm cột `internal_note` vào bảng `orders` khiến trường nội bộ lọt ra JSON; đổi tên một field trên entity làm bản mobile cũ crash.
+- **Lỗ hổng Mass Assignment:** nhận `@RequestBody OrderEntity` cho phép kẻ tấn công chèn `"status": "PAID"` hoặc `"totalAmount": 0` ngay trong payload tạo đơn.
+- **Lazy loading thất thường:** lúc thì bắn `LazyInitializationException`, lúc thì sinh hàng chục câu `SELECT` N+1 âm thầm khi Jackson đọc các quan hệ `@OneToMany` ngoài tầm kiểm soát.
 
-- Tách **giao thức** (HTTP, JSON) khỏi **nghiệp vụ** để cùng một use case phục vụ nhiều kênh.
-- Tách **hợp đồng API** (DTO) khỏi **cấu trúc lưu trữ** (entity) để mỗi bên đổi độc lập.
-- Đặt **ranh giới transaction** ở một tầng rõ ràng.
-- Test từng tầng riêng: controller với `@WebMvcTest`, repository với `@DataJpaTest`, service bằng unit test.
+### 1.2 Bản chất và mô hình tư duy
 
-### 1.4 Vì sao chọn layered (và khi nào không)
+**Kiến trúc nhiều tầng** chia ứng dụng theo **tầng kỹ thuật nằm ngang**, mỗi tầng đảm nhận một vai trò phiên dịch riêng biệt và **chỉ gọi xuống tầng dưới**:
 
-| Kiến trúc | Ưu điểm | Nhược điểm | Hợp khi |
+```text
+  [ Web / Presentation ]  Controller + DTO: HTTP, @Valid, status
+            |
+            v
+  [ Application/Service ] Use case, @Transactional, luật nghiệp vụ
+            |
+            v
+  [ Persistence ]         Repository + JPA Entity: SQL, ánh xạ bảng
+            |
+            v
+        PostgreSQL
+```
+
+**Mô hình tư duy "ba lớp phiên dịch":** Controller dịch HTTP/JSON sang lệnh nghiệp vụ; Service dịch lệnh nghiệp vụ thành thao tác dữ liệu trong một ranh giới transaction rõ ràng; Repository dịch thao tác dữ liệu thành SQL. Không tầng nào được nói "ngôn ngữ" của tầng cách nó hai bậc (Service không biết `HttpServletRequest` hay `ResponseEntity`; Controller không biết SQL hay `@Entity`).
+
+Khi áp dụng layered trong Spring Boot, team cần chốt sớm hai quyết định cấu trúc:
+
+- **Strict layering vs Relaxed layering:** *Strict* bắt mọi request phải đi qua tầng ngay dưới (Controller không bao giờ gọi Repository) để giữ một cổng kiểm tra quyền và transaction duy nhất. *Relaxed* cho phép Controller gọi thẳng một read-only query repository cho màn hình đọc đơn giản. ShopNow chọn **strict** để tránh chia đôi đường truy cập dữ liệu.
+- **Package by layer vs Package by feature:** khi vượt khoảng 80–100 class, gom toàn bộ vào `controller/`, `service/`, `repository/` toàn cục khiến mọi class phải khai báo `public` và sửa 1 tính năng phải nhảy 4 thư mục. Hãy tổ chức **package theo tính năng** (`order/`, `customer/`, `shipping/`), giữ các tầng nằm *bên trong* mỗi tính năng để giữ phần lớn class ở mức package-private — đây cũng là bước đệm tự nhiên sang [Modular Monolith](modular-monolith-spring-modulith):
+
+```text
+  Package theo tầng (dễ rối)      Package theo tính năng (nên dùng)
+  controller/                     order/
+    OrderController, ...            web/          OrderController, DTO
+  service/                          service/      PlaceOrderService
+    OrderService, ...               persistence/  OrderRepository
+  repository/                     customer/
+    OrderRepository, ...            web/, service/, persistence/
+```
+
+## 2. Trách nhiệm từng tầng, luồng request và kiểm tra dữ liệu ba lớp
+
+Mục này đi trọn vòng từ ranh giới trách nhiệm, luồng chạy của một request `POST /api/orders`, cách refactor sạch Controller/Service/Error Handler cho tới kiểm thử từng tầng và khoá luật bằng ArchUnit.
+
+### 2.1 Ranh giới Controller – Service – Repository và đường đi của `POST /orders`
+
+Bảng phân vai rõ ràng giúp bạn nhìn ra ngay một đoạn code đang nằm sai tầng (xem thêm nền tảng tại [REST API với Spring MVC](spring-mvc-rest-basics) và [JPA cơ bản](spring-data-jpa-basics)):
+
+| Tầng | Việc phải làm | Việc KHÔNG được làm | Kiểu dữ liệu làm việc |
 |---|---|---|---|
-| Không chia tầng | Nhanh lúc đầu | Logic chép, API dính database | Prototype vài ngày |
-| **Layered** | Dễ hiểu, công cụ và tài liệu sẵn, hợp CRUD | Nghiệp vụ phụ thuộc persistence; service phình to khi lớn | Phần lớn ứng dụng nghiệp vụ vừa |
-| Hexagonal / Clean | Nghiệp vụ độc lập hạ tầng | Nhiều interface, mapping | Nghiệp vụ phức tạp, sống lâu |
-| Modular monolith | Ranh giới theo nghiệp vụ | Cần kỷ luật module | Nhiều đội, nhiều miền nghiệp vụ |
+| **Controller (Web)** | Ánh xạ URL/HTTP, validate định dạng (`@Valid`), lấy user đã xác thực, map DTO ↔ command/result, trả HTTP status | Chứa `if` nghiệp vụ, gọi DB, gắn `@Transactional` | Request/Response DTO, `ResponseEntity` |
+| **Service (Application)** | Một method = một use case, giữ ranh giới `@Transactional`, thực thi/điều phối luật nghiệp vụ, gọi repo & client ngoài | Import `HttpServletRequest`, trả `ResponseEntity` hay API DTO | Command, Result/View, Domain/Entity |
+| **Repository (Persistence)** | Đọc/ghi dữ liệu, truy vấn tối ưu (projection, `JOIN FETCH`) | Chứa luật nghiệp vụ, gọi ngược lên Service | JPA Entity, Projection `record` |
 
-**Khi nào layered không đủ:** nghiệp vụ phức tạp mà muốn test không cần database (cần DIP, xem [Hexagonal](hexagonal-architecture-spring)); ứng dụng nhiều miền nghiệp vụ mà các service gọi chéo nhau (cần module theo nghiệp vụ, xem [Modular monolith](modular-monolith-spring-modulith)).
-
-### 1.5 Bài viết này đi qua những gì
-
-**Nên đọc trước:** [DIP, DI và IoC](solid-dip-di-ioc); về Spring: [REST API với Spring MVC](spring-mvc-rest-basics), [JPA cơ bản](spring-data-jpa-basics).
-
-- **Mục 2**: thuật ngữ.
-- **Mục 3**: trách nhiệm và quy tắc gọi của từng tầng, một request đi qua các tầng, DTO và mapping, ranh giới transaction và lazy loading (có sơ đồ động), package theo tầng hay theo tính năng.
-- **Mục 4**: viết lại API đặt hàng theo layered, mapping bằng MapStruct, projection cho truy vấn đọc, test từng tầng, luật ArchUnit.
-- **Mục 5–6**: bẫy và giới hạn của layered.
-- **Mục 7**: trả lời phỏng vấn.
-
-## 2. Khái niệm nền và thuật ngữ
-
-| Thuật ngữ | Giải thích | Ví dụ trong ShopNow |
-|---|---|---|
-| **Tầng (layer)** | Nhóm class cùng một loại trách nhiệm kỹ thuật | Controller, service, repository |
-| **Strict layering** | Mỗi tầng chỉ gọi tầng **ngay dưới** | Controller không gọi repository |
-| **Relaxed layering** | Tầng trên được gọi mọi tầng dưới | Controller gọi thẳng repository cho truy vấn đơn giản |
-| **DTO** | Object chở dữ liệu qua ranh giới, không có hành vi | `PlaceOrderRequest`, `OrderResponse` |
-| **Entity** | Class ánh xạ bảng database (JPA) | `OrderEntity` |
-| **Projection** | Kiểu chỉ chứa các cột cần cho một truy vấn đọc | `OrderSummaryView` |
-| **Open Session in View (OSIV)** | Giữ persistence context mở suốt request, tới khi render xong response | `spring.jpa.open-in-view` |
-| **Sinkhole** | Request đi qua các tầng mà mỗi tầng chỉ chuyển tiếp, không làm gì | Service chỉ gọi `repository.findById()` |
-
-**Mô hình tư duy:** mỗi tầng là một **lớp phiên dịch**. Controller dịch HTTP sang lời gọi use case; service dịch use case sang thao tác dữ liệu; repository dịch thao tác dữ liệu sang SQL. Không tầng nào nên biết "ngôn ngữ" của tầng cách nó hai bậc.
-
-## 3. Cơ chế hoạt động
-
-Mục này đi qua trách nhiệm của từng tầng, theo một request đi xuyên qua chúng, rồi đi sâu vào hai điểm hay sai nhất: DTO và ranh giới transaction.
-
-### 3.1 Trách nhiệm và quy tắc gọi
-
-| Tầng | Làm | Không làm | Phụ thuộc vào |
-|---|---|---|---|
-| Controller | Ánh xạ URL, đọc request, validate định dạng (`@Valid`), gọi một method service, ánh xạ kết quả sang response và mã HTTP | Luật nghiệp vụ, truy cập database, mở transaction | Service, DTO |
-| Service | Điều phối use case, luật nghiệp vụ, ranh giới transaction, gọi repository và client ngoài | Biết HTTP (`HttpServletRequest`, mã trạng thái), biết JSON | Repository, entity hoặc domain object |
-| Repository | Đọc ghi dữ liệu, truy vấn | Luật nghiệp vụ, gọi service | Entity, database |
-
-Quy tắc gọi:
-
-1. **Chỉ gọi xuống.** Repository không gọi service; service không gọi controller.
-2. **Không gọi ngang tuỳ tiện.** Service A gọi service B được, nhưng vòng (A gọi B, B gọi A) là dấu hiệu ranh giới sai.
-3. **Strict hay relaxed là lựa chọn của đội.** Strict (controller luôn đi qua service) giữ một chỗ cho transaction và kiểm tra quyền; relaxed cho phép controller đọc thẳng repository với truy vấn chỉ đọc đơn giản, đổi lại có hai đường truy cập dữ liệu. ShopNow chọn strict: mọi truy cập dữ liệu đi qua service.
-
-**Hệ quả thực tế:** khi một class tầng dưới cần biết điều gì đó của tầng trên (repository cần biết người dùng hiện tại), đó là tín hiệu thông tin nên được truyền xuống qua tham số, không phải gọi ngược lên.
-
-### 3.2 Một request đi qua các tầng
-
-Sơ đồ dưới đây theo request `POST /orders` đi xuống và kết quả đi lên, kèm việc mỗi tầng làm:
+Luồng request `POST /api/orders` đi qua ba tầng với ranh giới transaction đóng gọn trong tầng Service:
 
 ```flow
-title: POST /orders đi qua ba tầng, mỗi tầng một việc
+title: POST /api/orders: transaction mở và đóng gọn trong Service
 actors: OrderController, PlaceOrderService, OrderRepository, PostgreSQL
-OrderController -> OrderController: @Valid PlaceOrderRequest: thiếu địa chỉ thì trả 400 ngay | Kiểm tra định dạng, không cần chạm database.
-OrderController -> PlaceOrderService: place(command) | Dịch DTO HTTP sang command của use case.
-PlaceOrderService -> PlaceOrderService: mở transaction (proxy @Transactional) | Ranh giới transaction ở tầng service.
-PlaceOrderService -> OrderRepository: findProductsByIds(...), kiểm tra tồn kho, tính tiền | Luật nghiệp vụ ở đây.
-OrderRepository -> PostgreSQL: SELECT ... ; INSERT INTO orders ...
+OrderController -> OrderController: @Valid kiểm tra định dạng | Thiếu địa chỉ -> trả 400 ngay, không chạm DB.
+OrderController -> PlaceOrderService: place(PlaceOrderCommand) | Dịch DTO HTTP sang command nghiệp vụ.
+PlaceOrderService -> PlaceOrderService: proxy @Transactional mở tx | Ranh giới giao dịch thuộc use case.
+PlaceOrderService -> OrderRepository: findAllByIdIn(...) & save(order) | Kiểm tra tồn kho, tính giảm giá.
+OrderRepository -> PostgreSQL: SELECT products ... ; INSERT orders ...
 PostgreSQL --> OrderRepository: ok
-PlaceOrderService -> PlaceOrderService: commit, trả OrderResult (không phải entity) | Transaction đóng trước khi ra khỏi service.
-PlaceOrderService --> OrderController: OrderResult
-OrderController --> OrderController: OrderResult -> OrderResponse, 201 Created + Location | Dịch kết quả sang hợp đồng API.
+PlaceOrderService -> PlaceOrderService: commit tx, map OrderResult | Dữ liệu nạp đủ trước khi đóng session.
+PlaceOrderService --> OrderController: OrderResult (không phải Entity)
+OrderController --> OrderController: map sang OrderResponse, 201 Created | Chi tiết HTTP chỉ nằm ở đây.
 ```
 
-Hai điểm then chốt trong luồng: transaction **mở và đóng trong service**, và cái đi lên khỏi service là **kết quả đã nạp đủ** (DTO hoặc record), không phải entity còn liên kết với persistence context.
+Đi kèm ba tầng là **ba lớp kiểm tra dữ liệu (validation)** bổ trợ nhau, không thay thế nhau:
 
-**Hệ quả thực tế:** đọc một controller tốt chỉ thấy ba việc: nhận, gọi một method, trả. Controller dài hơn vài chục dòng thường đang làm việc của service.
+1. **Định dạng (Controller — Bean Validation):** trường bắt buộc, số lượng `> 0`, email đúng cú pháp → chặn ngay với `400 Bad Request` trước khi tốn connection DB.
+2. **Nghiệp vụ (Service / Domain):** sản phẩm đang mở bán, đủ tồn kho, voucher còn hạn → ném exception nghiệp vụ để trả `409 Conflict` hoặc `422 Unprocessable Entity`.
+3. **Toàn vẹn dữ liệu (Database):** `UNIQUE`, `FOREIGN KEY`, `CHECK (quantity > 0)` → chốt chặn cuối cùng chống race condition, bug hoặc script chạy tay.
 
-### 3.3 DTO và mapping: vì sao không trả entity ra controller
+### 2.2 Refactor Controller, Service, lỗi tập trung và kiểm thử từng tầng
 
-Entity và DTO trông giống nhau nhưng phục vụ hai **hợp đồng** khác nhau:
-
-- **Entity** là hợp đồng với **database**: thay đổi khi schema thay đổi, có quan hệ lazy, có field nội bộ (`internalNote`, `version`).
-- **DTO response** là hợp đồng với **client** (web, app di động phiên bản cũ, đối tác): phải ổn định, chỉ chứa thứ client được thấy.
-
-Trả entity ra JSON gộp hai hợp đồng làm một, gây năm vấn đề:
-
-1. **Lộ dữ liệu**: cột mới (`internal_note`, `cost_price`) tự xuất hiện trong API.
-2. **API dính schema**: đổi tên cột hay tách bảng làm vỡ client.
-3. **Lazy loading khi serialize**: Jackson gọi getter của quan hệ lazy sau khi transaction đã đóng (mục 3.4).
-4. **Vòng lặp vô hạn**: quan hệ hai chiều (`Order` → `Customer` → `orders`) làm Jackson đệ quy tới tràn stack, trừ khi thêm annotation vá.
-5. **Mass assignment ở chiều vào**: nhận entity làm request body cho phép client gửi field không được phép sửa (`status`, `totalAmount`).
-
-Mapping nên đặt ở đâu: phổ biến nhất là **controller ánh xạ request DTO sang command**, **service trả kết quả** (record hoặc DTO của tầng ứng dụng), **controller ánh xạ kết quả sang response DTO**. Service không nhận và không trả DTO của HTTP, để cùng service phục vụ được consumer Kafka hay job.
-
-**Hệ quả thực tế:** chi phí của DTO là code mapping; MapStruct (sinh code lúc biên dịch) hoặc `record` với method tĩnh `from(...)` giữ chi phí đó thấp (mục 4.3).
-
-### 3.4 Ranh giới transaction và lazy loading
-
-Transaction và persistence context của JPA có vòng đời gắn với tầng service. Sơ đồ dưới đây là lỗi kinh điển khi entity rời khỏi service:
-
-```flow
-title: Entity rời service, lazy loading nổ khi serialize JSON
-actors: OrderController, OrderQueryService, Persistence context, Jackson
-OrderController -> OrderQueryService: getOrder(1001)
-OrderQueryService -> Persistence context: findById(1001) trong transaction readOnly | Quan hệ customer và lines là LAZY: chưa nạp.
-Persistence context --> OrderQueryService: OrderEntity (customer là proxy)
-OrderQueryService --> OrderController: trả thẳng OrderEntity | Transaction đóng, persistence context đóng.
-OrderController -> Jackson: serialize OrderEntity
-Jackson -> Persistence context: getCustomer().getName() | Jackson gọi getter của proxy lazy.
-Persistence context -x Jackson: LazyInitializationException: no Session | Không còn session để nạp.
-note: Với open-in-view=true thì không lỗi, nhưng mỗi getter là một SELECT và connection bị giữ suốt request
-```
-
-Spring Boot mặc định bật **Open Session in View** (`spring.jpa.open-in-view=true`) và in cảnh báo lúc khởi động. Khi bật, persistence context sống tới khi response được render xong, nên lỗi trên biến mất, nhưng: connection database bị giữ trong toàn bộ thời gian xử lý request (kể cả lúc render và gửi response), và mỗi quan hệ lazy được chạm khi serialize sinh thêm truy vấn (N+1), ngoài tầng service nên không ai thấy.
-
-Cách đúng là tắt OSIV và để service trả về dữ liệu **đã nạp đủ** cho nhu cầu của use case: dùng `JOIN FETCH` hoặc `@EntityGraph` khi cần entity, hoặc tốt hơn với truy vấn đọc là **projection** chỉ lấy cột cần (mục 4.4).
-
-**Hệ quả thực tế:** `spring.jpa.open-in-view=false` nên là cấu hình đầu tiên của mọi dự án mới; lỗi lazy loading lộ ra trong test thay vì thành truy vấn ẩn trên production.
-
-### 3.5 Package theo tầng hay theo tính năng
-
-Hai cách sắp xếp cùng một kiến trúc layered:
-
-```text
- Package theo tầng                    Package theo tính năng (vẫn có tầng bên trong)
- controller/                          order/
-   OrderController                      OrderController, PlaceOrderService, OrderRepository
-   CustomerController                 customer/
- service/                               CustomerController, CustomerService, ...
-   OrderService, CustomerService      shipping/
- repository/                            ...
-   OrderRepository, ...
-```
-
-Theo tầng dễ bắt đầu, nhưng khi có 40 tính năng, mỗi thư mục chứa hàng trăm class không liên quan nhau, và mọi class phải `public` để tầng khác dùng được. Theo tính năng giữ những thứ thay đổi cùng nhau ở cạnh nhau (cohesion cao), cho phép để phần lớn class **package-private**, và là bước đầu tự nhiên tới modular monolith.
-
-**Hệ quả thực tế:** ShopNow chuyển sang package theo tính năng khi số class vượt khoảng 100; tầng vẫn tồn tại nhưng nằm **bên trong** mỗi tính năng.
-
-### 3.6 Kiểm tra dữ liệu ở tầng nào
-
-Một đơn hàng hợp lệ phải qua ba loại kiểm tra, mỗi loại thuộc một tầng:
-
-1. **Định dạng** (controller, Bean Validation): trường bắt buộc có mặt, số lượng là số dương, email đúng dạng. Không cần dữ liệu nào khác; lỗi trả 400 ngay, không chạm database.
-2. **Nghiệp vụ** (service hoặc domain object): sản phẩm còn bán, đủ tồn kho, voucher còn hạn và khách đủ điều kiện. Cần dữ liệu từ repository; lỗi trả 409 hoặc 422 với mã lỗi nghiệp vụ.
-3. **Toàn vẹn dữ liệu** (database): khoá ngoại, `UNIQUE`, `CHECK (quantity > 0)`. Đây là lớp cuối cùng, chặn cả dữ liệu đi vào từ job, script, hay bug ở tầng trên; vi phạm thành `DataIntegrityViolationException`.
-
-Ba lớp không thay thế nhau: Bean Validation không kiểm tra được tồn kho; service có thể có lỗi; database không trả được thông báo thân thiện cho khách. Điều cần tránh là **lặp** cùng một kiểm tra nghiệp vụ ở controller và service với hai cách viết khác nhau.
-
-**Hệ quả thực tế:** khi một quy tắc phải đúng tuyệt đối (mã đơn không trùng), luôn có ràng buộc database, kể cả khi service đã kiểm tra trước.
-
-## 4. Sử dụng trong thực tế
-
-Mục này viết lại API đặt hàng của ShopNow theo layered đúng cách, rồi thêm mapping, truy vấn đọc, test và luật kiến trúc.
-
-### 4.1 Controller: chỉ nhận, gọi, trả
+**Controller** sau khi dọn mỏng chỉ còn ba bước: nhận và validate DTO, gọi đúng một method Service, và ánh xạ kết quả sang HTTP response:
 
 ```java
 @RestController
@@ -216,16 +131,20 @@ class OrderController {
     private final OrderQueryService queries;
     private final OrderWebMapper mapper;
 
-    OrderController(PlaceOrderService placeOrder, OrderQueryService queries, OrderWebMapper mapper) {
-        this.placeOrder = placeOrder; this.queries = queries; this.mapper = mapper;
+    OrderController(PlaceOrderService placeOrder, OrderQueryService queries,
+                    OrderWebMapper mapper) {
+        this.placeOrder = placeOrder;
+        this.queries = queries;
+        this.mapper = mapper;
     }
 
     @PostMapping
     ResponseEntity<OrderResponse> place(@Valid @RequestBody PlaceOrderRequest request,
-                                       @AuthenticationPrincipal ShopUser user) {
+                                        @AuthenticationPrincipal ShopUser user) {
+        // Lấy customerId từ token xác thực, tuyệt đối không tin client gửi trong body
         OrderResult result = placeOrder.place(mapper.toCommand(request, user.customerId()));
         return ResponseEntity.created(URI.create("/api/orders/" + result.id()))
-                             .body(mapper.toResponse(result));
+            .body(mapper.toResponse(result));
     }
 
     @GetMapping("/{id}")
@@ -237,16 +156,11 @@ class OrderController {
 public record PlaceOrderRequest(
     @NotEmpty List<@Valid LineRequest> lines,
     @NotNull @Valid AddressRequest shippingAddress,
-    String voucherCode) {}
+    String voucherCode
+) {}
 ```
 
-Ba điểm quyết định:
-
-- **`customerId` lấy từ người dùng đã xác thực**, không từ request body: client không gửi được đơn thay người khác. Đây là lý do request DTO không bao giờ là entity.
-- **Validation định dạng ở controller** (`@NotEmpty`, `@Valid` lồng nhau); validation nghiệp vụ (còn hàng, voucher hợp lệ) ở service.
-- **201 Created kèm `Location`**: chi tiết HTTP nằm trọn ở controller.
-
-### 4.2 Service: ranh giới transaction và luật nghiệp vụ
+**Service** giữ ranh giới `@Transactional`, nạp dữ liệu gọn (tránh N+1) và trả `OrderResult` đã hoàn tất trước khi rời transaction:
 
 ```java
 @Service
@@ -255,29 +169,126 @@ public class PlaceOrderService {
     private final ProductRepository products;
     private final DiscountCalculator discounts;
 
-    // constructor injection lược bớt
+    public PlaceOrderService(OrderRepository orders, ProductRepository products,
+                             DiscountCalculator discounts) {
+        this.orders = orders;
+        this.products = products;
+        this.discounts = discounts;
+    }
 
     @Transactional
     public OrderResult place(PlaceOrderCommand command) {
         Map<Long, ProductEntity> found = products.findAllByIdIn(command.productIds()).stream()
             .collect(Collectors.toMap(ProductEntity::getId, p -> p));
-        if (found.size() != command.productIds().size()) throw new UnknownProductException(command.productIds());
-
+        if (found.size() != command.productIds().size()) {
+            throw new UnknownProductException(command.productIds());
+        }
         OrderEntity order = OrderEntity.create(command.customerId(), command.shippingAddress());
         command.lines().forEach(l -> order.addLine(found.get(l.productId()), l.quantity()));
         order.applyDiscount(discounts.bestDiscountFor(order));
         orders.save(order);
-
-        return OrderResult.from(order);           // nạp đủ, không còn phụ thuộc persistence context
+        return OrderResult.from(order); // nạp đủ dữ liệu ngay trong transaction
     }
 }
 ```
 
-Điểm quyết định: `findAllByIdIn` lấy mọi sản phẩm trong **một** truy vấn thay vì gọi `findById` trong vòng lặp (N+1). `OrderResult.from(order)` chạy **trong** transaction nên mọi quan hệ cần thiết được nạp an toàn. Gọi cổng thanh toán ở luồng này cần cân nhắc riêng: không nên giữ transaction database trong lúc chờ API ngoài (xem bài [`@Transactional`](spring-transactional)).
+*(Lưu ý production: nếu luồng có gọi HTTP ra cổng thanh toán ngoài, không đặt cuộc gọi mạng đó bên trong `@Transactional` vì sẽ giữ connection DB quá lâu — xem chi tiết tại [`@Transactional`](spring-transactional)).*
 
-### 4.3 Mapping bằng MapStruct
+Để cùng `PlaceOrderService` phục vụ được cả REST, Kafka consumer và batch job, Service chỉ ném **exception nghiệp vụ không dính HTTP** (`OutOfStockException`), còn tầng Web có một `@RestControllerAdvice` dịch sang RFC 9457 `ProblemDetail` kèm mã lỗi `code` ổn định cho frontend:
 
-MapStruct sinh code mapping lúc biên dịch (không dùng reflection lúc chạy), và **báo lỗi biên dịch** khi một field đích không được ánh xạ nếu cấu hình `unmappedTargetPolicy = ERROR`:
+```java
+@RestControllerAdvice(basePackages = "vn.shopnow.order.web")
+class OrderApiErrors {
+    @ExceptionHandler(OutOfStockException.class)
+    ProblemDetail outOfStock(OutOfStockException e) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+            HttpStatus.CONFLICT, "Một số sản phẩm đã hết hàng");
+        problem.setProperty("code", "OUT_OF_STOCK");
+        problem.setProperty("productIds", e.productIds());
+        return problem;
+    }
+}
+```
+
+Lợi ích rõ ràng nhất của việc tách tầng chuẩn là **test độc lập theo từng lát cắt (slice test)**: `@WebMvcTest` cho controller (từ **Spring Boot 3.4+** dùng `@MockitoBean` thay cho `@MockBean`), unit test hoặc Testcontainers cho service, và `@DataJpaTest` cho repository:
+
+```java
+@WebMvcTest(OrderController.class)
+class OrderControllerTest {
+    @Autowired MockMvc mvc;
+    @MockitoBean PlaceOrderService placeOrder;
+    @MockitoBean OrderQueryService queries;
+    @MockitoBean OrderWebMapper mapper;
+
+    @Test
+    void rejectsEmptyOrderLinesBeforeReachingService() throws Exception {
+        mvc.perform(post("/api/orders").contentType(APPLICATION_JSON)
+                .content("{\"lines\": [], \"shippingAddress\": {\"street\": \"1 Lê Lợi\"}}"))
+            .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(placeOrder);
+    }
+}
+```
+
+Và cuối cùng, khóa cứng quy tắc gọi giữa các tầng trong CI bằng **ArchUnit** (thêm luật cấm package `web` trả về class gắn `@Entity` để không ai vô tình lộ entity ra API):
+
+```java
+@AnalyzeClasses(packages = "vn.shopnow")
+class LayeredArchitectureTest {
+    @ArchTest
+    static final ArchRule strictLayers = layeredArchitecture().consideringAllDependencies()
+        .layer("Web").definedBy("..order.web..")
+        .layer("Service").definedBy("..order.service..")
+        .layer("Persistence").definedBy("..order.persistence..")
+        .whereLayer("Web").mayNotBeAccessedByAnyLayer()
+        .whereLayer("Service").mayOnlyBeAccessedByLayers("Web")
+        .whereLayer("Persistence").mayOnlyBeAccessedByLayers("Service");
+}
+```
+
+## 3. DTO, Entity và bẫy Open Session in View (OSIV)
+
+Đây là cặp câu hỏi xuất hiện thường xuyên nhất trong phỏng vấn Middle/Senior Spring Boot và cũng là nguồn gây sự cố hiệu năng âm thầm phổ biến nhất trên production.
+
+### 3.1 Năm lý do không trả JPA entity ra API và sự cố Lazy Loading
+
+JPA **Entity** là hợp đồng với **database** (đổi theo schema, mang proxy lazy, chứa cột nội bộ như `passwordHash`, `internalNote`, `version`), còn **Response DTO** là hợp đồng với **client** (cần ổn định ngược với app cũ). Gộp hai thứ làm một gây ra năm hậu quả trực tiếp:
+
+1. **Lộ dữ liệu nhạy cảm/nội bộ:** bất kỳ cột mới nào thêm vào entity tự động xuất hiện trong JSON.
+2. **Breaking change không báo trước:** đổi tên field hay tách bảng trong DB làm gãy client bên ngoài.
+3. **`LazyInitializationException` hoặc N+1 ẩn khi Jackson serialize:** xem sơ đồ bên dưới.
+4. **Vòng lặp JSON vô hạn:** quan hệ hai chiều `Order ↔ Customer` làm Jackson đệ quy tràn stack, buộc bạn phải dán `@JsonIgnore` / `@JsonManagedReference` làm bẩn entity.
+5. **Mass Assignment ở chiều vào:** nhận entity làm `@RequestBody` cho phép client ghi đè cột nhạy cảm (`role=ADMIN`, `status=PAID`).
+
+Sơ đồ dưới đây cho thấy điều gì xảy ra ngay khi một `OrderEntity` mang quan hệ `LAZY` rời khỏi tầng Service:
+
+```flow
+title: Trả JPA Entity ra Controller: LazyInitializationException hoặc N+1 ẩn
+actors: OrderController, OrderQueryService, PersistenceContext, Jackson
+OrderController -> OrderQueryService: getOrder(1001)
+OrderQueryService -> PersistenceContext: findById(1001) trong @Transactional(readOnly=true) | customer là LAZY.
+PersistenceContext --> OrderQueryService: OrderEntity (customer là proxy rỗng)
+OrderQueryService --> OrderController: trả thẳng OrderEntity | Transaction đóng, Session kết thúc!
+OrderController -> Jackson: serialize OrderEntity thành JSON
+Jackson -> PersistenceContext: gọi getCustomer().getName() trên proxy
+PersistenceContext -x Jackson: LazyInitializationException: no Session | Không còn session để query.
+note: Bật open-in-view=true sẽ che lỗi này nhưng giữ DB connection suốt request và sinh N+1 ngoài service
+```
+
+Mặc định trong Spring Boot, **`spring.jpa.open-in-view=true`** (OSIV — Open Session in View) được bật sẵn kèm dòng cảnh báo lúc khởi động. OSIV giữ Hibernate `EntityManager` và kết nối DB mở cho đến tận khi tầng Web serialize và gửi xong HTTP response. Hệ quả là lỗi `LazyInitializationException` biến mất, nhưng **connection pool nhanh chóng cạn kiệt dưới tải cao** và hàng loạt câu `SELECT` N+1 chạy lén lúc serialize JSON mà không ai thấy trong tầng Service.
+
+Vì vậy, cấu hình đầu tiên cần đặt trong mọi dự án Spring Boot mới là tắt OSIV:
+
+```properties
+spring.jpa.open-in-view=false
+```
+
+### 3.2 MapStruct, Projection `record` và tách Query Service
+
+Tắt OSIV và dùng DTO không hề làm code rườm rà nếu bạn chọn đúng công cụ cho từng chiều:
+
+- **Mapping DTO ↔ Command/Result bằng MapStruct:** MapStruct sinh code Java thuần lúc biên dịch (không reflection lúc runtime). Luôn bật `unmappedTargetPolicy = ReportingPolicy.ERROR` để mỗi lần ai đó thêm field mới vào response mà quên map, compiler báo lỗi ngay thay vì trả `null` âm thầm ra production:
 
 ```java
 @Mapper(componentModel = "spring", unmappedTargetPolicy = ReportingPolicy.ERROR)
@@ -290,199 +301,121 @@ interface OrderWebMapper {
 }
 ```
 
-Cấu hình `ERROR` biến sự cố "thêm field vào response nhưng quên ánh xạ" (client nhận `null` âm thầm) thành lỗi biên dịch. Với dự án không muốn thêm thư viện, `record` với method tĩnh viết tay là đủ:
+Với những dự án nhỏ không muốn thêm thư viện, viết một factory method tĩnh trên Java 21 `record` (`OrderResponse.from(OrderResult)`) cũng rất gọn và an toàn.
+
+- **Truy vấn đọc dùng JPQL Projection `record`:** màn hình danh sách đơn hàng chỉ cần 4 cột — đừng nạp cả cây entity rồi map sang DTO. Tạo repository chỉ đọc (áp dụng ISP từ [LSP và ISP](solid-lsp-isp)) trả thẳng `record`:
 
 ```java
-public record OrderResponse(long id, String status, long total, String currency) {
-    static OrderResponse from(OrderResult r) {
-        return new OrderResponse(r.id(), r.status().name(), r.total().amount(), r.total().currency());
-    }
-}
-```
+public record OrderSummaryView(long id, Instant placedAt, OrderStatus status, long totalAmount) {}
 
-### 4.4 Truy vấn đọc bằng projection
-
-Màn hình "đơn hàng của tôi" chỉ cần mã đơn, ngày, trạng thái, tổng tiền. Nạp entity với mọi quan hệ là lãng phí; projection lấy đúng cột cần, và không có quan hệ lazy nào để nổ:
-
-```java
 public interface OrderQueryRepository extends Repository<OrderEntity, Long> {
     @Query("""
         select new vn.shopnow.order.OrderSummaryView(o.id, o.placedAt, o.status, o.totalAmount)
-        from OrderEntity o where o.customerId = :customerId order by o.placedAt desc""")
+        from OrderEntity o
+        where o.customerId = :customerId
+        order by o.placedAt desc
+        """)
     List<OrderSummaryView> summariesOf(long customerId, Pageable page);
 }
-
-public record OrderSummaryView(long id, Instant placedAt, OrderStatus status, long totalAmount) {}
 ```
 
-```properties
-spring.jpa.open-in-view=false
-```
+- **Tách Query Service khi truy vấn đọc lấn át:** khi `OrderService` có 6 method ghi nhưng tới 25 method đọc báo cáo/màn hình, hãy tách thành **Command Service** (`PlaceOrderService`, `@Transactional`) và **Query Service** (`OrderQueryService`, `@Transactional(readOnly = true)`, dùng `OrderQueryRepository` trả projection). Cách tách nhẹ kiểu CQRS này vừa giữ SRP vừa mở đường chuyển luồng đọc sang DB replica sau này.
 
-Cách kiểm chứng: bật log SQL trong test (`spring.jpa.show-sql=true` hoặc tốt hơn là đếm truy vấn bằng thư viện như datasource-proxy) và khẳng định trang danh sách sinh đúng **một** câu `SELECT`; với OSIV đã tắt, mọi truy cập lazy ngoài service lộ ra thành lỗi trong test thay vì truy vấn ẩn.
-
-### 4.5 Test từng tầng
-
-Mỗi tầng có kiểu test riêng, nhanh và tập trung:
-
-| Tầng | Test | Thay thế |
-|---|---|---|
-| Controller | `@WebMvcTest(OrderController.class)`: mapping URL, validation, mã HTTP, JSON | Service bằng `@MockitoBean` (Spring Boot 3.4+; trước đó `@MockBean`) |
-| Service | Unit test thuần, hoặc `@DataJpaTest` + service khi luật gắn với truy vấn | Repository bằng bản giả, hoặc database thật qua Testcontainers |
-| Repository | `@DataJpaTest` với PostgreSQL thật (Testcontainers) | Không thay: đây là nơi kiểm tra SQL thật |
-| Toàn bộ | Vài `@SpringBootTest` cho luồng chính | Hạ tầng ngoài bằng WireMock |
-
-Một test controller điển hình kiểm tra hợp đồng HTTP, không kiểm tra nghiệp vụ:
-
-```java
-@WebMvcTest(OrderController.class)
-class OrderControllerTest {
-    @Autowired MockMvc mvc;
-    @MockitoBean PlaceOrderService placeOrder;
-    @MockitoBean OrderQueryService queries;
-    @MockitoBean OrderWebMapper mapper;
-
-    @Test
-    void rejectsOrderWithoutLines() throws Exception {
-        mvc.perform(post("/api/orders").contentType(APPLICATION_JSON)
-                .content("{\"lines\": [], \"shippingAddress\": {\"street\": \"1 Lê Lợi\"}}"))
-           .andExpect(status().isBadRequest());
-        verifyNoInteractions(placeOrder);            // validation chặn trước khi tới service
-    }
-}
-```
-
-### 4.6 Giữ quy tắc tầng bằng ArchUnit
-
-ArchUnit có sẵn API cho kiến trúc nhiều tầng:
-
-```java
-@ArchTest
-static final ArchRule layers = layeredArchitecture().consideringAllDependencies()
-    .layer("Controller").definedBy("..order.web..")
-    .layer("Service").definedBy("..order.service..")
-    .layer("Persistence").definedBy("..order.persistence..")
-    .whereLayer("Controller").mayNotBeAccessedByAnyLayer()
-    .whereLayer("Service").mayOnlyBeAccessedByLayers("Controller")
-    .whereLayer("Persistence").mayOnlyBeAccessedByLayers("Service");
-```
-
-Luật này chặn controller gọi thẳng repository (strict layering) và chặn repository gọi ngược service. Một luật bổ sung hữu ích: không class nào trong package `web` được trả về kiểu có annotation `@Entity`, để entity không bao giờ rò ra API.
-
-Cách kiểm chứng: thêm tạm một dòng `orderRepository.findAll()` vào controller và chạy bộ test; build phải đỏ với thông báo chỉ rõ vi phạm và đường phụ thuộc.
-
-**Biến thể khi điều kiện khác đi:** đội chọn relaxed layering thì đổi dòng `Persistence` thành `mayOnlyBeAccessedByLayers("Service", "Controller")` và giới hạn controller chỉ dùng repository truy vấn (`OrderQueryRepository`); ứng dụng chuyển sang package theo tính năng thì định nghĩa tầng bằng pattern `..web..`, `..service..` trong mỗi tính năng.
-
-### 4.7 Lỗi đi qua các tầng: mỗi tầng một việc
-
-Service ném exception nghiệp vụ, không biết HTTP; một chỗ duy nhất ở tầng web đổi exception thành response. Nhờ vậy cùng `PlaceOrderService` dùng được cho REST, consumer Kafka và job, mỗi nơi tự quyết định cách báo lỗi.
-
-```java
-public class OutOfStockException extends RuntimeException {        // tầng service: không có mã HTTP
-    private final List<Long> productIds;
-    public OutOfStockException(List<Long> productIds) {
-        super("Hết hàng: " + productIds); this.productIds = List.copyOf(productIds);
-    }
-    public List<Long> productIds() { return productIds; }
-}
-
-@RestControllerAdvice(basePackages = "vn.shopnow.order.web")
-class OrderApiErrors {                                               // tầng web: dịch sang HTTP
-    @ExceptionHandler(OutOfStockException.class)
-    ProblemDetail outOfStock(OutOfStockException e) {
-        ProblemDetail p = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, "Một số sản phẩm đã hết hàng");
-        p.setProperty("code", "OUT_OF_STOCK");
-        p.setProperty("productIds", e.productIds());
-        return p;
-    }
-
-    @ExceptionHandler(MethodArgumentNotValidException.class)
-    ProblemDetail invalid(MethodArgumentNotValidException e) {
-        ProblemDetail p = ProblemDetail.forStatus(HttpStatus.BAD_REQUEST);
-        p.setProperty("errors", e.getBindingResult().getFieldErrors().stream()
-            .map(f -> Map.of("field", f.getField(), "message", String.valueOf(f.getDefaultMessage()))).toList());
-        return p;
-    }
-}
-```
-
-Ba điểm quyết định:
-
-- **`code` ổn định** (`OUT_OF_STOCK`) trong response để client xử lý theo mã, không theo câu chữ có thể đổi.
-- **`basePackages`** giới hạn advice cho API đơn hàng; nếu ứng dụng có nhiều API với định dạng lỗi khác nhau, mỗi API một advice.
-- **Consumer Kafka** gọi cùng service sẽ bắt `OutOfStockException` và chuyển message sang hàng đợi lỗi (dead letter) thay vì trả 409; logic nghiệp vụ không đổi.
-
-Cách kiểm chứng: test `@WebMvcTest` với service giả ném `OutOfStockException`, khẳng định mã 409, `code` và danh sách sản phẩm trong JSON.
-
-### 4.8 Khi truy vấn đọc lấn át: tách query service
-
-Sau một thời gian, `OrderService` của ShopNow có 6 method ghi và 23 method đọc phục vụ màn hình, báo cáo, xuất file. Các method đọc kéo theo nhiều phụ thuộc (repository truy vấn, bộ định dạng), làm class phình to và mọi thay đổi màn hình đều chạm vào class chứa luật đặt hàng.
-
-Cách tách thực dụng trong khuôn khổ layered:
-
-1. **Command service** (`PlaceOrderService`, `CancelOrderService`): ghi dữ liệu, có `@Transactional`, chứa luật nghiệp vụ, làm việc với entity.
-2. **Query service** (`OrderQueryService`): chỉ đọc, `@Transactional(readOnly = true)`, trả projection, không đụng entity để sửa.
-3. **Repository tách tương ứng**: `OrderRepository` (ghi) và `OrderQueryRepository` (chỉ đọc, kế thừa `Repository<T, ID>` với các truy vấn projection), như cách tách interface ở bài [LSP và ISP](solid-lsp-isp).
-
-Hai phía thay đổi vì lý do khác nhau (luật nghiệp vụ và nhu cầu hiển thị), nên tách chúng là áp dụng SRP. Query service còn mở đường cho việc định tuyến truy vấn đọc sang replica sau này mà không ảnh hưởng phía ghi.
-
-**Biến thể:** khi màn hình cần dữ liệu tổng hợp từ nhiều module, query service có thể đọc từ một bảng hoặc view được dựng sẵn cho việc đọc thay vì join nhiều bảng lúc chạy; đây là bước tiến tới CQRS đầy đủ, chỉ đáng làm khi truy vấn đọc thật sự là điểm nghẽn.
-
-## 5. Bẫy thường gặp và sự cố
-
-### 5.1 Service chỉ chuyển tiếp (sinkhole)
-
-- **Triệu chứng:** đa số method service chỉ gọi đúng một method repository và trả về.
-- **Nguyên nhân:** strict layering áp cho cả truy vấn đọc đơn giản.
-- **Cách phát hiện:** đếm tỉ lệ method service chỉ có một dòng gọi repository.
-- **Cách sửa:** chấp nhận ở mức hợp lý (một chỗ cho kiểm tra quyền, transaction); nếu tỉ lệ rất cao, cân nhắc relaxed layering cho truy vấn đọc, hoặc tách truy vấn đọc thành query service riêng.
-
-### 5.2 Service gọi chéo nhau thành vòng
-
-- **Triệu chứng:** `OrderService` gọi `CustomerService`, `CustomerService` gọi `OrderService`; Spring báo lỗi vòng phụ thuộc lúc khởi động (mặc định từ Spring Boot 2.6).
-- **Nguyên nhân:** các tầng ngang không nói gì về ranh giới **nghiệp vụ**; service của mọi miền cùng nằm một tầng và gọi nhau tự do.
-- **Cách sửa:** tách logic dùng chung ra service thứ ba, hoặc dùng sự kiện; về lâu dài, tổ chức theo module nghiệp vụ.
-
-### 5.3 Transaction mở ở controller
-
-- **Triệu chứng:** `@Transactional` trên method controller, gọi nhiều service và API ngoài trong một transaction dài.
-- **Nguyên nhân:** muốn "gom" nhiều thao tác cho tiện.
-- **Cách sửa:** một use case một method service có transaction; controller không có `@Transactional`.
-
-:::pitfall Entity làm request body
-Nhận `@RequestBody OrderEntity` cho phép client gửi `status: "PAID"` hay `totalAmount: 1000` và được lưu thẳng nếu code gọi `save()`. Request luôn là DTO chỉ chứa field client được phép gửi.
+:::tip Kiểm chứng SQL thật không để lọt N+1
+Trong `@DataJpaTest`, bật `datasource-proxy` (hoặc assert số lượng query qua `Statistics` của Hibernate) để khẳng định màn hình danh sách chỉ phát sinh đúng **1 câu `SELECT`**. Khi OSIV đã tắt, bất kỳ thao tác chạm vào quan hệ lazy nào ngoài transaction sẽ nổ fail ngay trên CI thay vì lén chạy N+1 trên production.
 :::
 
-## 6. Trade-off, so sánh và khi nào không dùng
+## 4. Bẫy thường gặp và over-engineering
 
-| | Layered | Hexagonal | Modular monolith |
+### 4.1 Service chỉ chuyển tiếp (Architecture Sinkhole)
+
+- **Triệu chứng:** Hơn 70–80% method trong `OrderService` chỉ có đúng một dòng `return orderRepository.findById(id);` không có bất kỳ logic, kiểm tra quyền hay mapping nào.
+- **Nguyên nhân:** Áp dụng strict layering cứng nhắc cho cả những màn hình tra cứu đơn giản hoặc ứng dụng thuần CRUD.
+- **Cách phát hiện:** Rà các method trong tầng service chỉ làm nhiệm vụ pass-through sang repository.
+- **Cách sửa:** Giữ pass-through nếu service đang đóng vai trò ranh giới `@Transactional(readOnly = true)` và kiểm tra phân quyền; nếu ứng dụng lớn với nhiều màn hình đọc thuần, tách `OrderQueryService` chuyên đọc projection (hoặc cân nhắc relaxed layering có kiểm soát chỉ cho read-only query repository).
+
+### 4.2 Service gọi chéo nhau thành vòng (Spaghetti Service Layer)
+
+- **Triệu chứng:** `OrderService` gọi `CustomerService`, `CustomerService` gọi `OrderService`; Spring Boot 2.6+ chặn startup với lỗi circular dependency.
+- **Nguyên nhân:** Kiến trúc nhiều tầng chỉ vẽ ranh giới **ngang** (kỹ thuật), không vẽ ranh giới **dọc** (miền nghiệp vụ), nên các service cùng tầng tự do gọi chéo nhau.
+- **Cách phát hiện:** Đồ thị phụ thuộc giữa các `@Service` rối chằng chịt hoặc ArchUnit báo cycle giữa các package nghiệp vụ.
+- **Cách sửa:** Rút logic dùng chung ra service thứ ba, dùng sự kiện (`ApplicationEventPublisher`), và về dài hạn chuyển sang tổ chức ranh giới dọc kiểu [Modular Monolith](modular-monolith-spring-modulith).
+
+### 4.3 Đặt `@Transactional` trên Controller hoặc gọi API ngoài trong transaction
+
+- **Triệu chứng:** Connection pool PostgreSQL thường xuyên báo `HikariPool - Connection is not available` khi lưu lượng tăng, dù câu SQL rất nhanh.
+- **Nguyên nhân:** Mở `@Transactional` ở controller hoặc gọi HTTP ra đối tác thanh toán/vận chuyển mất 2–5 giây ngay trong lúc đang giữ một DB connection.
+- **Cách phát hiện:** Tìm `@Transactional` trong package `..web..` hoặc theo dõi metric `hikaricp.connections.usage` cùng trace OpenTelemetry.
+- **Cách sửa:** Đặt `@Transactional` tại đúng method use case trong Service; tách lời gọi HTTP ngoài ra khỏi transaction (hoặc dùng mẫu Outbox / trạng thái trung gian `PENDING_PAYMENT`).
+
+:::pitfall Nhận `@RequestBody OrderEntity` gây lỗ hổng Mass Assignment
+Không chỉ chiều trả ra, chiều nhận vào dùng trực tiếp `@RequestBody OrderEntity` hoặc `@RequestBody UserEntity` cực kỳ nguy hiểm: chỉ cần client tự thêm `"role": "ADMIN"` hay `"discount": 999999` vào JSON, Jackson sẽ bind thẳng vào entity và `repository.save()` lưu luôn xuống DB. Request body luôn phải là một DTO `record` chỉ khai báo đúng các trường client được phép gửi.
+:::
+
+## 5. Trade-off và khi nào không dùng
+
+Kiến trúc nhiều tầng là lựa chọn thực dụng số một cho phần lớn dự án Spring Boot khởi đầu, nhưng nó có hai giới hạn cấu trúc rõ rệt: **tầng nghiệp vụ vẫn phụ thuộc xuống persistence** (không có DIP hoàn toàn như [DIP, DI và IoC](solid-dip-di-ioc)) và **không ngăn service gọi chéo giữa các miền nghiệp vụ**.
+
+| Tiêu chí | Layered Architecture | Hexagonal / Clean | Modular Monolith |
 |---|---|---|---|
-| Chia theo | Loại trách nhiệm kỹ thuật | Trong/ngoài (nghiệp vụ/hạ tầng) | Miền nghiệp vụ |
-| Nghiệp vụ phụ thuộc database | Có | Không (DIP) | Tuỳ kiến trúc bên trong module |
-| Độ phức tạp | Thấp | Trung bình | Trung bình |
-| Rủi ro khi lớn | Service phình, gọi chéo | Mapping nhiều | Ranh giới module sai |
+| **Trục phân chia** | Tầng kỹ thuật ngang (Web / Service / Persistence) | Trong / ngoài (Domain Core vs Adapter) | Miền nghiệp vụ dọc (Order, Payment, Inventory) |
+| **Nghiệp vụ phụ thuộc JPA/DB?** | Có | Không (đảo phụ thuộc bằng Port/Adapter) | Tuỳ thiết kế bên trong từng module |
+| **Chi phí boilerplate** | Thấp | Trung bình – Cao (nhiều mapper & port) | Trung bình |
+| **Phù hợp nhất khi** | Ứng dụng vừa, nhiều CRUD, cần giao hàng nhanh | Domain phức tạp, sống lâu, cần test thuần không DB | Nhiều miền nghiệp vụ, nhiều team làm chung một repo |
+
+**Khi nào KHÔNG cần nâng lên Hexagonal (giữ Layered là đủ):**
+- Dịch vụ CRUD hoặc back-office nội bộ có luật nghiệp vụ mỏng — ép tách Domain Model thuần khỏi JPA Entity chỉ đẻ thêm code mapping vô ích. *(Tuy nhiên kể cả với CRUD nhỏ, vẫn nên dùng DTO ở biên API và tắt OSIV.)*
 
 ```text
-Ứng dụng nghiệp vụ vừa, nhiều CRUD?                     -> layered, package theo tính năng
-Nghiệp vụ phức tạp, muốn test không cần database?        -> Hexagonal (port/adapter)
-Nhiều miền nghiệp vụ, nhiều đội, service gọi chéo?       -> modular monolith
-Luôn luôn                                                -> DTO ở biên API, transaction ở service, OSIV tắt
+Ứng dụng vừa, chủ yếu CRUD?            -> Layered + package by feature
+Domain phức tạp, test không cần DB?    -> Hexagonal (Port/Adapter)
+Nhiều miền, service gọi chéo giữa đội? -> Modular Monolith
+Mọi app Spring Boot JPA              -> DTO, tx ở Service, OSIV=false
 ```
+
+## 6. Checklist khi Review PR
+
+Năm dấu hiệu bạn có thể kiểm tra ngay trên mọi PR Spring Boot theo kiến trúc nhiều tầng:
+
+- **Controller có trả về hoặc nhận `@Entity` làm `@RequestBody` không?** Chặn ngay; yêu cầu dùng Request/Response DTO `record` và chỉ lấy `userId`/`customerId` từ security context.
+- **`@Transactional` có đang nằm trên Controller hoặc kéo dài qua lời gọi HTTP/email không?** Yêu cầu chuyển ranh giới transaction về đúng method use case trong Service và đẩy tác vụ mạng ra ngoài.
+- **Service có đang import `HttpServletRequest`, `ResponseEntity` hoặc DTO của tầng `web` không?** Nếu có, đề nghị tách sang `Command` / `Result` để Service tái dùng được cho job hoặc Kafka consumer.
+- **Cấu hình `spring.jpa.open-in-view=false` đã bật chưa, và truy vấn màn hình danh sách có dùng projection chưa?** Tránh nạp cả entity kèm quan hệ lazy chỉ để hiển thị 4 cột.
+- **PR có gọi ngược từ tầng dưới lên tầng trên, hay tạo vòng phụ thuộc giữa hai Service không?** Kiểm chứng bằng bộ test ArchUnit `layeredArchitecture()` trong CI.
 
 ## 7. Góc phỏng vấn
 
-:::interview "Kiến trúc nhiều tầng: trách nhiệm từng tầng, tầng nào được gọi tầng nào, DTO đặt ở đâu?"
-Controller: HTTP, validation định dạng, ánh xạ DTO, mã trạng thái. Service: điều phối use case, luật nghiệp vụ, ranh giới transaction. Repository: đọc ghi dữ liệu. Chỉ gọi xuống, không vòng; strict hay relaxed là lựa chọn của đội. DTO request/response thuộc tầng web; controller ánh xạ sang command, service trả kết quả không phải entity, controller ánh xạ sang response. Điểm cộng: nêu package theo tính năng và luật ArchUnit. Bị trừ điểm: "service gọi repository" mà không nói được vì sao transaction ở service.
+:::interview "Kiến trúc nhiều tầng trong Spring Boot gồm những tầng nào? Trách nhiệm, quy tắc gọi và vị trí đặt DTO ra sao?"
+Ba tầng cốt lõi là **Web (Controller)**, **Application (Service)** và **Persistence (Repository)**, tuân theo nguyên tắc **chỉ gọi từ trên xuống, không gọi ngược, không vòng phụ thuộc**:
+
+- **Controller:** ánh xạ HTTP, validate định dạng (`@Valid`), lấy danh tính từ security context, map Request/Response DTO và trả mã HTTP (`201`, `400`, `409`). Không chứa luật nghiệp vụ hay `@Transactional`.
+- **Service:** một method một use case, giữ ranh giới `@Transactional`, thực thi luật nghiệp vụ và điều phối repository/client ngoài. Không biết HTTP hay `ResponseEntity` để cùng phục vụ REST, Kafka consumer và batch job.
+- **Repository:** truy cập dữ liệu và truy vấn tối ưu (projection, `JOIN FETCH`), không chứa logic nghiệp vụ.
+- **Vị trí DTO:** Request/Response DTO nằm ở tầng Web; Controller map sang `Command`, Service trả `Result`/`View` (không phải entity), Controller map sang Response DTO. Bảo vệ ranh giới bằng **ArchUnit `layeredArchitecture()`**.
+
+**Follow-up hay gặp:**
+- *"Package by layer và package by feature khác nhau thế nào?"* → Package by layer gom toàn bộ `controller/`, `service/`, `repository/` chung một chỗ nên mọi class phải `public` và khó scale khi có hàng chục tính năng. Package by feature gom theo miền (`order/`, `customer/`) với các tầng bên trong, giúp giữ cohesion cao, để được package-private và dễ tiến lên Modular Monolith.
+- *"Validation nên đặt ở tầng nào?"* → Phân thành 3 lớp không thay thế nhau: Bean Validation ở Controller cho định dạng (trả 400 nhanh không chạm DB), luật nghiệp vụ ở Service/Domain (trả 409/422), và ràng buộc toàn vẹn (`UNIQUE`, `CHECK`, FK) ở Database để chặn mọi đường ghi lỗi.
+
+**Bị trừ điểm:** để Service nhận/trả thẳng `ResponseEntity` hay API DTO, cho Controller gọi thẳng Repository tuỳ tiện mà không có quy ước, hoặc không giải thích được vì sao transaction phải nằm ở tầng Service.
 :::
 
-:::interview "Có nên trả entity JPA ra controller không? Mapping ở tầng nào?"
-Không. Entity là hợp đồng với database, DTO là hợp đồng với client; gộp làm một gây lộ dữ liệu, API vỡ khi đổi schema, `LazyInitializationException` hoặc N+1 ẩn khi serialize, vòng lặp quan hệ hai chiều, và mass assignment nếu nhận entity làm request. Tắt Open Session in View, service trả kết quả đã nạp đủ hoặc projection, controller ánh xạ sang response DTO (MapStruct với `unmappedTargetPolicy = ERROR` hoặc `record.from`).
+:::interview "Có nên trả JPA Entity trực tiếp ra Controller không? Mapping Entity sang DTO nên đặt ở tầng nào?"
+**Không nên.** Entity là hợp đồng với database còn DTO là hợp đồng với client; trả entity ra API gây năm rủi ro nghiêm trọng: (1) **coupling schema với API** khiến đổi cột thành breaking change, (2) **lộ dữ liệu nhạy cảm** (`passwordHash`, `internalNote`), (3) **`LazyInitializationException` hoặc truy vấn N+1 ẩn** khi Jackson serialize quan hệ lazy, (4) **vòng lặp JSON hai chiều** phải vá bằng `@JsonIgnore`, và (5) **mass assignment** nếu nhận entity làm `@RequestBody`.
+
+- **Mapping ở đâu:** với luồng đọc danh sách, dùng **projection `record`** (`select new ...`) ngay từ query để không phải nạp entity; với luồng ghi/chi tiết phức tạp, map Entity → `OrderResult` **bên trong transaction ở Service** (kết hợp `JOIN FETCH`/`@EntityGraph` nếu cần), rồi Controller map `OrderResult` → `OrderResponse` cho hợp đồng API.
+
+**Follow-up hay gặp:**
+- *"Open Session in View (OSIV) là gì và có nên tắt không?"* → OSIV (`spring.jpa.open-in-view=true` mặc định trong Spring Boot) giữ Hibernate Session và DB connection mở tới tận lúc render xong HTTP response. Nên **tắt (`false`)** ở mọi dự án production để tránh giữ connection quá lâu gây cạn pool và để lỗi truy cập lazy ngoài transaction lộ ra sớm trong test thay vì thành N+1 ẩn.
+- *"Nên dùng MapStruct hay viết mapper tay?"* → MapStruct sinh code lúc biên dịch (hiệu năng như viết tay) và bật `unmappedTargetPolicy = ReportingPolicy.ERROR` giúp compiler bắt ngay lỗi quên map field mới — rất hợp với DTO nhiều trường. Với DTO ít trường hoặc muốn tối giản dependency, factory method tĩnh `record.from(...)` viết tay vẫn rõ ràng và đủ dùng.
+
+**Bị trừ điểm:** thấy vòng lặp JSON liền dán `@JsonIgnore` lên Entity rồi tiếp tục trả thẳng Entity ra REST; hoặc giữ OSIV bật để "hết lỗi `LazyInitializationException`".
 :::
 
 ## Key takeaways
 
-- Layered chia theo trách nhiệm kỹ thuật: controller lo HTTP, service lo use case và transaction, repository lo dữ liệu; chỉ gọi xuống.
-- Entity là hợp đồng với database, DTO là hợp đồng với client; không trả entity ra API, không nhận entity làm request.
-- Transaction mở và đóng trong service; tắt Open Session in View và trả về dữ liệu đã nạp đủ hoặc projection.
-- Package theo tính năng với tầng bên trong giữ cohesion cao khi ứng dụng lớn dần.
-- Layered không giữ nghiệp vụ độc lập với database và không nói gì về ranh giới nghiệp vụ; đó là việc của Hexagonal và modular monolith.
+- Kiến trúc nhiều tầng tách rõ HTTP (Controller), use case và ranh giới transaction (Service), và truy cập dữ liệu (Repository); chỉ gọi từ trên xuống.
+- Entity là hợp đồng với database, DTO là hợp đồng với client — không trả Entity ra JSON và tuyệt đối không nhận Entity làm `@RequestBody`.
+- Tắt `spring.jpa.open-in-view=false` ngay từ đầu; nạp đủ dữ liệu trong Service hoặc dùng JPQL projection `record` để tránh N+1 và cạn connection pool.
+- Tổ chức package theo tính năng (với các tầng nằm bên trong) và khóa ranh giới bằng ArchUnit `layeredArchitecture()` trong CI.
+- Layered hợp với ứng dụng nghiệp vụ vừa và CRUD; khi domain phức tạp hoặc nhiều team gọi chéo service, hãy nâng cấp sang Hexagonal hoặc Modular Monolith.

@@ -2,184 +2,29 @@
 id: art-clean-code-basics
 slug: clean-code-basics
 title: "Clean Code: đặt tên, hàm, xử lý lỗi và code smell trong Java"
-summary: "Vì sao code sạch giảm chi phí đọc và sửa, quy tắc đặt tên và viết hàm, comment nói vì sao, xử lý lỗi không trả null và không nuốt exception, các code smell hay gặp và cách refactor an toàn có test bảo vệ."
+summary: "Thực chiến Clean Code trong Java 21 / Spring Boot 3: đặt tên nói ý định, cấu trúc hàm một mức trừu tượng, nhận diện 10 code smell, refactor an toàn bằng characterization test và xử lý lỗi với Optional, ProblemDetail."
 topic: solid-clean
 subtopic: "Clean Code"
 level: basic
-readTimeMin: 24
+readTimeMin: 25
 tags: [clean-code, naming, functions, error-handling, code-smell, refactoring]
-updatedAt: 2026-11-13
+updatedAt: 2026-12-12
 relatedQuestions: [q-solid-clean-07, q-solid-clean-08, q-solid-clean-20]
 relatedArticles: [design-principles-coupling-cohesion, solid-srp-ocp, refactoring-to-patterns]
 ---
 
-Một lập trình viên dành phần lớn thời gian để **đọc** code, không phải để viết. Mỗi tên biến mơ hồ, mỗi hàm 300 dòng, mỗi khối `catch` rỗng là một khoản phí mà mọi người đọc sau phải trả, mỗi lần đọc. Clean Code là tập thói quen giúp code nói rõ nó làm gì và vì sao, để người sau sửa được mà không sợ làm hỏng. Phỏng vấn Junior hay hỏi "code sạch là gì" và "kể vài code smell"; câu trả lời được đánh giá cao luôn đi kèm ví dụ cụ thể và lý do, không phải danh sách quy tắc học thuộc.
+Đi làm backend, tỷ lệ thời gian **đọc code** so với **viết code mới** thường lớn hơn 5:1. Một hàm 300 dòng đầy biến `tmp`, hằng số không tên và khối `catch` rỗng có thể giúp bạn xong ticket nhanh hơn 15 phút hôm nay, nhưng sẽ bắt cả team trả lãi mỗi lần điều tra bug hay thêm tính năng sau đó. Bài này bỏ qua khẩu hiệu chung chung để đi thẳng vào cách refactor một hàm tính đơn hàng "nặng mùi" ở ShopNow, chuẩn hoá xử lý lỗi trong Spring Boot 3 bằng `Optional` và `ProblemDetail`, kèm bộ checklist dùng ngay khi review PR.
 
-## 1. Tổng quan: Clean Code là gì và tại sao cần
+*(Đã quen các quy tắc đặt tên cơ bản? Bạn có thể lướt nhanh Mục 1–2.1 rồi tập trung vào Mục 2.2 về characterization test khi refactor legacy code và Mục 3 về xử lý lỗi sạch trong Spring Boot 3.)*
 
-Mục này trả lời: code khó đọc gây ra thiệt hại gì, và "sạch" nghĩa là gì trong thực tế.
+## 1. Bài toán thực tế và bản chất của Clean Code
 
-### 1.1 Vấn đề cần giải quyết
+### 1.1 Nỗi đau trong codebase: hai ngày điều tra cho một dòng sửa lỗi
 
-Module xử lý đơn hàng của **ShopNow** có một method `process(Map<String, Object> d)` dài 320 dòng, viết hai năm trước trong một đợt sale gấp. Biến tên `tmp`, `tmp2`, `flag`, `x`; một khối `catch (Exception e) {}` không làm gì; số `0.08` và `300000` xuất hiện ở năm chỗ mà không ai nhớ ý nghĩa.
-
-Tháng trước, một khách bị tính sai phí vận chuyển. Lập trình viên mới mất hai ngày để tìm ra nguyên nhân: một lỗi đọc bảng giá bị nuốt trong khối `catch` rỗng, hàm trả về `null`, và `null` đó được hiểu là "miễn phí vận chuyển" ở một nhánh `if` cách đó 200 dòng. Bản sửa chỉ có một dòng; hai ngày còn lại là thời gian **đọc hiểu**.
-
-### 1.2 Clean Code là gì
-
-**Clean Code** (code sạch) là code mà một lập trình viên khác, không phải tác giả, đọc được, hiểu được ý định, và sửa được với rủi ro thấp. Nó không phải một phong cách cụ thể hay một bộ quy tắc cứng, mà là kết quả của nhiều thói quen nhỏ: tên nói đúng ý nghĩa, hàm làm một việc, lỗi được báo rõ ràng, không có bất ngờ.
-
-Hình dung một căn bếp nhà hàng: bếp sạch không phải vì đẹp, mà vì đầu bếp ca sau tìm được dao ở đúng chỗ, biết hộp nào là đường hộp nào là muối nhờ nhãn rõ ràng, và không bị đứt tay vì một con dao để lẫn trong chậu rửa. Phép so sánh dừng ở chỗ: bếp được dọn mỗi tối, còn code thì phải giữ sạch ngay trong lúc viết, vì "dọn sau" thường không bao giờ đến.
-
-```text
- Chi phí một thay đổi = thời gian đọc hiểu + thời gian sửa + rủi ro làm hỏng thứ khác
- Clean Code giảm cả ba; trong code bẩn, phần "đọc hiểu" thường lớn nhất.
-```
-
-### 1.3 Dùng để làm gì
-
-- **Sửa lỗi nhanh**: tên và cấu trúc dẫn thẳng tới chỗ cần sửa.
-- **Thêm tính năng an toàn**: hàm nhỏ, ít tác dụng phụ ẩn, thay đổi một chỗ không lan sang chỗ khác.
-- **Review hiệu quả**: người review tập trung vào nghiệp vụ thay vì đoán nghĩa biến.
-- **Onboarding**: người mới đọc được code mà không cần tác giả ngồi cạnh.
-
-### 1.4 Vì sao chọn Clean Code (và khi nào không cần cầu toàn)
-
-| Cách làm | Ưu điểm | Nhược điểm | Hợp khi |
-|---|---|---|---|
-| Viết nhanh, "chạy được là được" | Nhanh hôm nay | Chậm dần mỗi lần sửa, lỗi ẩn | Script dùng một lần |
-| **Clean Code ở mức thói quen** | Đọc nhanh, sửa an toàn, chi phí thấp lúc viết | Cần kỷ luật và review | Code sống lâu, nhiều người sửa |
-| Trừu tượng hoá quá mức | Trông "chuyên nghiệp" | Khó đọc không kém code bẩn | Gần như không bao giờ |
-
-**Khi nào không cần cầu toàn:**
-
-- Script một lần, prototype sẽ bỏ: đủ rõ để chính bạn đọc lại là được.
-- Code sinh tự động (mapper, client từ OpenAPI): đừng sửa tay cho "sạch", sửa ở bộ sinh.
-
-### 1.5 Bài viết này đi qua những gì
-
-**Nên đọc trước:** [OOP trong Java](java-oop-fundamentals), [Xử lý exception](java-exception-handling).
-
-- **Mục 2**: thuật ngữ (code smell, refactoring, side effect...).
-- **Mục 3**: các nguyên tắc làm code dễ đọc: đặt tên, hàm, comment, xử lý lỗi, danh mục code smell (có sơ đồ động).
-- **Mục 4**: refactor method `process()` của ShopNow từng bước; xử lý lỗi với `Optional` và exception nghiệp vụ; công cụ.
-- **Mục 5–6**: bẫy khi "làm sạch" quá tay, và cách cân nhắc.
-- **Mục 7**: trả lời phỏng vấn.
-
-Đọc xong, bạn nhận ra được code smell, sửa được một method dài thành các hàm có tên rõ, và xử lý lỗi theo cách không giấu vấn đề.
-
-## 2. Khái niệm nền và thuật ngữ
-
-| Thuật ngữ | Giải thích | Ví dụ trong ShopNow |
-|---|---|---|
-| **Code smell** | Dấu hiệu bề mặt gợi ý vấn đề thiết kế; không phải lỗi, nhưng làm lỗi dễ xuất hiện | Method 320 dòng |
-| **Refactoring** | Đổi cấu trúc code mà không đổi hành vi | Tách `calculateShippingFee()` khỏi `process()` |
-| **Side effect** | Tác dụng ngoài giá trị trả về: ghi database, đổi field, gửi email | `isValid()` mà lại cập nhật trạng thái |
-| **Command-query separation** | Hàm hoặc **trả lời** (query) hoặc **làm** (command), không vừa làm vừa trả lời | `total()` không được ghi gì |
-| **Magic number** | Hằng số xuất hiện trong code mà không có tên | `300000`, `0.08` |
-| **Primitive obsession** | Dùng kiểu nguyên thuỷ cho khái niệm nghiệp vụ | Tiền là `long`, email là `String` |
-| **Guard clause** | Kiểm tra điều kiện ở đầu hàm và thoát sớm | `if (cart.isEmpty()) throw ...` |
-| **Characterization test** | Test ghi lại hành vi hiện tại để refactor an toàn | Bảng 40 trường hợp tính phí |
-
-**Mô hình tư duy:** đọc code giống đọc một bài báo. Tên class là tiêu đề, tên method công khai là các đề mục, thân method là chi tiết. Người đọc lướt tiêu đề và đề mục để biết có cần đọc chi tiết hay không. Code sạch cho phép **dừng đọc sớm**.
-
-## 3. Cơ chế hoạt động
-
-Code sạch không có "cơ chế chạy" như một thư viện; nó hoạt động bằng cách giảm lượng thông tin người đọc phải giữ trong đầu cùng lúc. Mục này đi qua từng thói quen, mỗi thói quen kèm lý do và hệ quả thực tế.
-
-### 3.1 Đặt tên: tên là tài liệu duy nhất luôn được cập nhật
-
-Tên tốt trả lời ba câu hỏi: **nó là gì, nó làm gì, dùng thế nào**, mà không cần đọc thân hàm. Các quy tắc dưới đây là hệ quả của mục tiêu đó.
-
-1. **Tên theo ý định, không theo cài đặt.** `activeCustomers` thay cho `customerList2`; `shippingFeeFor(cart)` thay cho `calc(cart)`. Nếu cần comment để giải thích một biến, hãy đổi tên biến.
-2. **Dùng từ của nghiệp vụ.** Đội ShopNow nói "đơn", "phí vận chuyển", "mã giảm giá"; code dùng `Order`, `shippingFee`, `Voucher`, không tự đặt ra `Bill`, `deliveryCost`, `Coupon` cho cùng khái niệm. Một khái niệm, một từ, trong cả codebase.
-3. **Loại từ theo vai trò.** Class và biến là danh từ (`Order`, `invoice`); method là động từ (`placeOrder`, `reserveStock`); boolean đọc như câu hỏi (`isPaid`, `hasVoucher`, `canCancel`).
-4. **Độ dài tên tỉ lệ với phạm vi.** Biến vòng lặp ba dòng có thể là `i`; field sống suốt đời object cần tên đầy đủ (`pendingRefundAmount`). Method `public` tên càng rõ càng tốt vì được gọi từ xa.
-5. **Tránh viết tắt và mã hoá kiểu.** `custAddr`, `strName`, `iCount` buộc người đọc giải mã. IDE đã hiển thị kiểu; tên không cần chứa kiểu.
-6. **Tránh tên chung chung.** `Manager`, `Processor`, `Helper`, `Util`, `Data` không nói gì; một class tên `OrderHelper` sớm muộn chứa mọi thứ liên quan tới đơn hàng.
-
-**Hệ quả thực tế:** khi tên đúng, phần lớn comment trở nên thừa, và lỗi kiểu "dùng nhầm biến" (truyền `discount` vào chỗ cần `shippingFee`) dễ lộ ra khi đọc.
-
-### 3.2 Hàm: nhỏ, một việc, một mức trừu tượng
-
-Một hàm dễ đọc khi người đọc giữ được toàn bộ nó trong đầu. Năm quy tắc giúp điều đó:
-
-1. **Một việc.** Kiểm tra: mô tả hàm bằng một câu không có chữ "và". `validateAndSaveAndNotify` là ba việc.
-2. **Một mức trừu tượng.** Thân `placeOrder()` nên đọc như các bước nghiệp vụ (`validate`, `reserveStock`, `charge`, `save`), không lẫn bước nghiệp vụ với chi tiết như nối chuỗi SQL. Các hàm sắp xếp theo kiểu **từ trên xuống**: hàm cấp cao ở trên, chi tiết ở dưới, đọc như một bài báo.
-3. **Ít tham số.** Không, một, hai tham số là tốt; ba trở lên thường là dấu hiệu cần gom thành object (`ShippingRequest`). Tham số `boolean` (`export(orders, true)`) gần như luôn nghĩa là hàm làm hai việc; tách thành hai hàm có tên.
-4. **Không tác dụng phụ ẩn.** `isEligibleForVoucher()` mà lại đánh dấu voucher đã dùng là bẫy: người gọi hỏi một câu hỏi và vô tình làm thay đổi dữ liệu. Áp dụng command-query separation.
-5. **Guard clause thay cho `if` lồng.** Kiểm tra các trường hợp không hợp lệ ở đầu và thoát sớm; phần chính của hàm nằm ở mức thụt lề thấp nhất.
-
-Kích thước bao nhiêu là "nhỏ" không có con số tuyệt đối; dấu hiệu thực dụng là hàm vừa một màn hình, và có thể đặt tên cho mọi khối bên trong.
-
-**Hệ quả thực tế:** hàm nhỏ có tên cho phép test từng bước, review từng bước, và khi có lỗi, stack trace trỏ thẳng vào bước sai (`calculateShippingFee` dòng 12) thay vì "`process` dòng 214".
-
-### 3.3 Comment: nói vì sao, không nói cái gì
-
-Code nói **cái gì** và **thế nào**; comment chỉ nên nói điều code không thể nói:
-
-- **Vì sao** chọn cách này: "Làm tròn xuống nghìn đồng theo yêu cầu của đội tài chính, xem ticket FIN-212".
-- **Cảnh báo**: "Không gọi trong transaction: API hãng vận chuyển có thể chậm 10 giây".
-- **Tài liệu API công khai** (Javadoc) cho thư viện dùng chung: tham số, giá trị trả về, exception.
-
-Comment xấu: lặp lại code (`// tăng i lên 1`), comment "đóng ngoặc", code bị comment lại "phòng khi cần" (đã có Git), và comment **sai** vì code đã đổi mà comment thì không. Comment sai còn tệ hơn không có comment, vì người đọc tin nó.
-
-**Hệ quả thực tế:** trước khi viết comment giải thích một đoạn code, thử tách đoạn đó thành hàm có tên. Nếu tên đủ rõ, comment không cần nữa.
-
-### 3.4 Xử lý lỗi: báo rõ, không giấu
-
-Xử lý lỗi là chỗ code bẩn gây thiệt hại lớn nhất, vì lỗi bị giấu sẽ lộ ra ở một nơi khác, lúc khác, dưới hình dạng khác. Sơ đồ dưới đây là đúng sự cố ở mục 1.1:
-
-```flow
-title: Exception bị nuốt ở tầng dưới, lỗi lộ ra thành NPE ở tầng trên
-actors: OrderController, OrderService, ShippingRateRepository, File bảng giá
-OrderController -> OrderService: placeOrder(cart) | Khách đặt đơn giao tới Cần Thơ.
-OrderService -> ShippingRateRepository: findRate(district) | Cần bảng giá để tính phí.
-ShippingRateRepository -> File bảng giá: đọc dòng của quận
-File bảng giá -x ShippingRateRepository: IOException: file đang được ghi đè | Lỗi thật xảy ra ở đây.
-ShippingRateRepository --> OrderService: null | catch (Exception e) {} return null; lỗi bị nuốt, không log.
-OrderService -> OrderService: rate == null nên phí = 0 | Nhánh if cũ hiểu null là "miễn phí vận chuyển".
-OrderService --> OrderController: đơn với phí vận chuyển 0 | Không ai biết đã có lỗi.
-note: Hai ngày sau mới phát hiện, khi đối soát thấy hàng trăm đơn miễn phí sai
-```
-
-Bốn quy tắc rút ra:
-
-1. **Không nuốt exception.** Khối `catch` hoặc xử lý được lỗi (thử lại, dùng giá trị dự phòng có chủ đích và ghi log), hoặc ném lại kèm ngữ cảnh. `catch (Exception e) {}` không bao giờ đúng.
-2. **Không trả `null` để báo "không có" hay "lỗi".** `null` không mang thông tin, và người gọi rất dễ quên kiểm tra. Dùng `Optional<T>` cho "có thể không có" ở giá trị trả về, và exception cho "đã có lỗi".
-3. **Exception mang ngữ cảnh.** `throw new ShippingRateUnavailableException(districtId, e)` thay cho `throw new RuntimeException(e)`: người đọc log biết ngay quận nào, và giữ nguyên nguyên nhân gốc.
-4. **Phân biệt lỗi nghiệp vụ và lỗi kỹ thuật.** "Hết hàng" là kết quả nghiệp vụ hợp lệ, trả về cho khách thông báo rõ; "không đọc được bảng giá" là lỗi kỹ thuật, cần log, cảnh báo, và không được biến thành một con số sai.
-
-**Hệ quả thực tế:** lỗi được báo ở đúng nơi nó xảy ra, với đủ thông tin, nên thời gian điều tra giảm từ ngày xuống phút.
-
-### 3.5 Danh mục code smell hay gặp
-
-Code smell là dấu hiệu, không phải bản án; mỗi smell gợi ý một câu hỏi để xem xét.
-
-| Smell | Dấu hiệu | Vì sao có hại | Hướng sửa |
-|---|---|---|---|
-| Long method | Hàm dài vài trăm dòng, nhiều khối có comment tiêu đề | Khó hiểu, khó test từng phần | Extract method theo từng khối |
-| Large class / God class | Class nghìn dòng, hàng chục phụ thuộc | Nhiều lý do để thay đổi, xung đột merge | Tách theo trách nhiệm (xem [SRP](solid-srp-ocp)) |
-| Long parameter list | 5–8 tham số, nhiều cái cùng kiểu | Dễ truyền nhầm thứ tự | Gom thành object tham số hoặc Builder |
-| Primitive obsession | Tiền là `long`, email là `String` | Không có chỗ đặt kiểm tra, dễ nhầm đơn vị | Value object (`Money`, `Email`) |
-| Duplicated code | Cùng logic ở nhiều nơi | Sửa một nơi, quên nơi khác | Tách hàm dùng chung (khi thật sự cùng ý nghĩa) |
-| Feature envy | Hàm dùng dữ liệu của class khác nhiều hơn của chính nó | Logic đặt sai chỗ | Chuyển hàm sang class sở hữu dữ liệu |
-| Data clumps | Cùng nhóm biến luôn đi cùng nhau (`street, district, city`) | Khái niệm chưa được đặt tên | Gom thành class (`Address`) |
-| Shotgun surgery | Một thay đổi nhỏ buộc sửa nhiều file | Kiến thức bị rải rác | Gom về một chỗ |
-| Magic number / string | `300000`, `"PAID"` rải rác | Không biết ý nghĩa, sửa sót | Hằng số có tên, `enum` |
-| Dead code | Code không ai gọi, bị comment lại | Gây nhiễu, người đọc tưởng còn dùng | Xoá (Git còn lưu) |
-
-**Hệ quả thực tế:** khi review, gọi đúng tên smell ("chỗ này là feature envy") ngắn gọn hơn nhiều so với giải thích lại từ đầu, giống cách tên pattern giúp nói về thiết kế.
-
-## 4. Sử dụng trong thực tế
-
-Mục này refactor method `process()` của ShopNow từng bước, rồi áp dụng các quy tắc xử lý lỗi và công cụ hỗ trợ.
-
-### 4.1 Trước: một method biết mọi thứ
-
-Đoạn dưới là phiên bản rút gọn của `process()`. Để ý tên biến, số không có tên, và khối `catch` rỗng.
+Đây là đoạn rút gọn của method `process()` dài 320 dòng trong module đơn hàng **ShopNow**, được viết gấp trong một đợt flash sale hai năm trước:
 
 ```java
+// TRƯỚC KHI DỌN: tên mơ hồ, Map thay kiểu nghiệp vụ, magic number và nuốt exception
 public Map<String, Object> process(Map<String, Object> d) {
     List<Map<String, Object>> items = (List<Map<String, Object>>) d.get("items");
     long t = 0;
@@ -190,7 +35,7 @@ public Map<String, Object> process(Map<String, Object> d) {
     try {
         Long r = rateRepo.find((String) d.get("district"));
         if (r != null) f = t >= 300000 ? 0 : r;
-    } catch (Exception e) { }
+    } catch (Exception e) { } // điểm nổ: lỗi đọc file bị nuốt hoàn toàn!
     long disc = 0;
     if (d.get("voucher") != null) {
         Voucher v = voucherRepo.find((String) d.get("voucher"));
@@ -200,55 +45,113 @@ public Map<String, Object> process(Map<String, Object> d) {
     long tax = Math.round((t - disc) * 0.08);
     Map<String, Object> res = new HashMap<>();
     res.put("total", t - disc + f + tax);
-    // TODO lưu đơn, gửi email (khoảng 200 dòng nữa)
+    // ... còn 200 dòng lưu DB, phát hành hoá đơn, gửi email phía dưới
     return res;
 }
 ```
 
-Mọi vấn đề của mục 3 đều có mặt: tên không nói gì (`d`, `t`, `f`, `x`), `Map<String, Object>` thay cho kiểu nghiệp vụ (primitive obsession ở mức cấu trúc), số `300000` và `0.08` không tên, exception bị nuốt, và một hàm làm bốn việc.
+Tháng trước, kế toán đối soát phát hiện hàng trăm đơn hàng giao tỉnh bị tính phí vận chuyển bằng `0`. Một lập trình viên mới mất trọn hai ngày lần log và đọc từng dòng `process()` mới thấy nguyên nhân: file bảng giá bị lỗi I/O lúc cập nhật, khối `catch (Exception e) {}` nuốt sạch lỗi rồi trả `null`, còn nhánh `if` phía sau lại coi `null` là miễn phí vận chuyển. Bản vá chỉ dài vài dòng; gần như toàn bộ hai ngày đó là chi phí **đọc hiểu**.
 
-### 4.2 Bước 0: khoá hành vi bằng test
+### 1.2 Bản chất và mô hình tư duy
 
-Trước khi đổi bất kỳ dòng nào, ghi lại hành vi hiện tại. Test dạng bảng dưới đây gọi `process()` với các tổ hợp đầu vào và khẳng định đúng kết quả **đang có**, kể cả kết quả trông sai:
+**Clean Code** không phải là code ngắn nhất hay dùng nhiều cú pháp thông minh nhất. Code sạch là code mà **một đồng nghiệp khác (không phải tác giả)** đọc hiểu đúng ý định trong vài phút và sửa được với rủi ro làm gãy chỗ khác ở mức thấp nhất.
+
+```text
+  Chi phí thay đổi = Thời gian đọc hiểu + Thời gian sửa + Rủi ro lỗi
+                     ^^^^^^^^^^^^^^^^^^
+           (Trong codebase bẩn, phần này chiếm lớn nhất)
+```
+
+**Mô hình tư duy "đọc code như đọc báo":** tên class là tiêu đề bài báo, tên method `public` là các đề mục, còn thân hàm private là nội dung chi tiết. Code sạch cho phép người đọc **dừng đọc sớm** — nhìn qua tên hàm cấp cao là hiểu luồng nghiệp vụ, chỉ cần bấm vào hàm con khi đúng bước đó đang gặp bug.
+
+## 2. Đặt tên, viết hàm và refactor code smell an toàn
+
+Phần này đi trọn vòng từ quy tắc đặt tên, thiết kế hàm, nhận diện các **code smell** (dấu hiệu bề mặt gợi ý thiết kế đang có vấn đề) cho tới cách refactor `process()` an toàn mà không làm gãy production.
+
+### 2.1 Đặt tên nói ý định, hàm một mức trừu tượng và comment đúng chỗ
+
+**Đặt tên** là tài liệu duy nhất luôn được compiler và IDE cập nhật theo code:
+
+- **Nói ý định và dùng đúng từ của nghiệp vụ:** `activeCustomers`, `shippingFeeFor(cart)` thay cho `list2`, `calc(c)`. Thống nhất **một khái niệm — một từ** trên toàn codebase (`Order`, `Voucher`, `shippingFee`; không trộn lẫn `Bill`, `Coupon`, `deliveryCost`). Nếu cần comment giải thích một biến, hãy đổi tên biến.
+- **Loại từ theo vai trò:** class/biến là danh từ (`OrderQuote`, `invoice`), method là động từ (`placeOrder`, `reserveStock`), biến/hàm `boolean` đọc như câu hỏi (`isPaid`, `hasVoucher`, `canCancel`).
+- **Độ dài tỷ lệ với phạm vi sống:** biến vòng lặp ba dòng có thể tên `i`, nhưng field sống suốt vòng đời object hoặc method `public` gọi từ xa cần tên đầy đủ (`pendingRefundAmount`). Tránh viết tắt khó đoán (`custAddr`, `strName`) và tránh tên chung chung vô nghĩa (`OrderHelper`, `DataManager`, `CommonUtil`).
+
+**Viết hàm dễ giữ trọn trong đầu:**
+
+- **Làm một việc (một câu không có chữ "và"):** `validateAndSaveAndNotify` rõ ràng đang ôm ba việc.
+- **Một mức trừu tượng, sắp xếp từ trên xuống:** hàm cấp cao đọc như danh sách bước nghiệp vụ (`itemsTotalOf` → `discountFor` → `shippingFeeFor` → `vatOn`), chi tiết nằm ở các hàm `private` ngay bên dưới.
+- **Ít tham số và bỏ cờ `boolean`:** từ 3 tham số trở lên nên gom vào một `record` (`QuoteRequest`). Tham số `boolean` gần như luôn là dấu hiệu hàm làm hai việc khác nhau — hãy tách thành hai hàm rõ tên:
+
+```java
+// TRƯỚC: nhìn lời gọi calc(cart, true) không ai đoán được true là gì
+public long calc(Cart c, boolean f) { /* ... */ }
+
+// SAU: tên nói thẳng ý định, tách hai hành vi thay vì truyền cờ boolean
+public Money shippingFeeFor(Cart cart) { /* ... */ }
+public Money expressShippingFeeFor(Cart cart) { /* ... */ }
+```
+
+- **Command-Query Separation (CQS) — không side effect ẩn:** một hàm chỉ nên **hỏi** (query: trả giá trị, không đổi dữ liệu) hoặc **làm** (command: thay đổi trạng thái). Một hàm tên `isEligibleForVoucher()` nhưng lại ngầm đánh dấu voucher đã dùng là **side effect** (tác dụng phụ ẩn) cực kỳ nguy hiểm.
+- **Guard clause thay cho `if` lồng sâu:** kiểm tra điều kiện biên/không hợp lệ ở đầu hàm rồi thoát sớm (`return` hoặc `throw`), giữ luồng chính phẳng ở mức thụt lề thấp nhất.
+
+**Comment chỉ nói *vì sao*, không lặp lại *cái gì*:** giữ comment cho lý do nghiệp vụ đặc biệt (`// Làm tròn xuống nghìn đồng theo ticket FIN-212`), cảnh báo kỹ thuật (`// Không gọi trong @Transactional vì API vận chuyển timeout 10s`), hoặc Javadoc cho API dùng chung. Xoá ngay comment lặp lại code (`// tăng biến đếm`), comment đóng ngoặc và code bị comment lại "phòng khi cần" (Git đã lưu toàn bộ lịch sử).
+
+### 2.2 Nhận diện code smell và refactor `process()` có test bảo vệ
+
+**Code smell** là câu hỏi cần xem xét, không phải bản án tự động — quyết định có sửa hay không phụ thuộc tần suất vùng code đó bị đụng tới. Khi review PR, gọi đúng tên 10 smell phổ biến dưới đây giúp team trao đổi cực nhanh:
+
+| Code smell | Dấu hiệu nhận diện | Hướng xử lý thực dụng |
+|---|---|---|
+| **Long method** | Hàm dài cả trăm dòng, nhiều đoạn có comment tiêu đề | Extract Method theo từng khối có nghĩa |
+| **God class** | Class nghìn dòng, constructor 10+ dependency | Tách theo actor (xem [SRP và OCP](solid-srp-ocp)) |
+| **Long parameter list** | 5–8 tham số, nhiều cái cùng kiểu `String`/`long` | Gom thành `record` tham số hoặc Builder |
+| **Primitive obsession** | Tiền là `long`, email là `String`, giỏ hàng là `Map` | Dùng Value Object tự kiểm tra (`Money`, `Email`) |
+| **Data clumps** | Nhóm `street, district, city` luôn đi cặp với nhau | Gom thành `record Address` |
+| **Feature envy** | Hàm đọc 4–5 getter của class khác để tự tính | Chuyển hàm về class sở hữu dữ liệu |
+| **Shotgun surgery** | Đổi một luật nhỏ phải mở 5–6 file | Gom tri thức nghiệp vụ về một chỗ |
+| **Duplicated code** | Cùng một quy tắc kinh doanh bị chép nhiều nơi | Gộp khi cùng nguồn tri thức (xem [DRY](design-principles-coupling-cohesion)) |
+| **Magic number / string** | `300000`, `0.08`, `"PCT"` rải khắp nơi | Hằng số có tên, `enum`, cấu hình |
+| **Dead code** | Hàm không ai gọi, đoạn code bị comment bỏ | Xoá thẳng (Git giữ lịch sử) |
+
+Nguyên tắc vàng khi refactor một hàm legacy 300 dòng chưa có test: **Bước 0 luôn là khoá hành vi hiện tại bằng characterization test** (test ghi nhận kết quả đang chạy — kể cả hành vi bug hiện hữu — để tách bạch bước *refactor cấu trúc* với bước *sửa logic*):
 
 ```java
 @ParameterizedTest
 @CsvSource({
-    // tổng hàng, quận, voucher, tổng thanh toán mong đợi
-    "250000, Q1,  ,     300000",    // 250.000 + phí 30.000 + thuế 8% trên 250.000 (20.000)
-    "400000, Q1,  ,     432000",    // miễn phí vận chuyển từ 300.000
-    "400000, Q1,  PCT10, 388800",
-    "400000, CT,  ,     432000"     // quận lỗi bảng giá: phí 0 (hành vi sai, ghi nhận trước)
+    // itemsTotal, district, voucher, expectedTotal
+    "250000, Q1, ,      300000", // 250k + ship 30k + VAT 8% trên 250k (20k)
+    "400000, Q1, ,      432000", // freeship từ 300k
+    "400000, Q1, PCT10, 388800",
+    "400000, CT, ,      432000"  // quận lỗi bảng giá: đang ra phí 0 (ghi nhận trước, sửa ở commit sau)
 })
-void keepsCurrentBehaviour(long itemsTotal, String district, String voucher, long expected) {
-    assertThat(process(requestOf(itemsTotal, district, voucher)).get("total")).isEqualTo(expected);
+void locksCurrentBehaviourBeforeRefactoring(long itemsTotal, String district,
+                                            String voucher, long expected) {
+    assertThat(process(requestOf(itemsTotal, district, voucher)).get("total"))
+        .isEqualTo(expected);
 }
 ```
 
-Dòng cuối ghi nhận đúng lỗi ở mục 1.1. Nó sẽ được sửa ở một bước **riêng**, sau khi cấu trúc đã sạch; nếu sửa cùng lúc, khi test đỏ bạn sẽ không biết do refactor hay do sửa lỗi.
-
-### 4.3 Bước 1–3: đổi tên, tách hàm, đặt tên cho hằng số
-
-Các bước nhỏ, mỗi bước chạy test, đều là thao tác có sẵn trong IDE (Rename, Extract Method, Introduce Constant). Sơ đồ dưới đây là nhịp làm việc:
+Sau khi có lưới test bảo vệ, đi từng nhịp nhỏ bằng phím tắt tự động của IDE (`Rename`, `Extract Method`, `Introduce Constant`) và chạy test sau mỗi bước:
 
 ```flow
-title: Refactor an toàn: mỗi bước nhỏ đều chạy test
-actors: Lập trình viên, IDE, Bộ test, Git
-Lập trình viên -> IDE: Rename t thành itemsTotal | Thao tác tự động: IDE đổi mọi chỗ dùng, không bỏ sót.
-Lập trình viên -> Bộ test: chạy test
-Bộ test --> Lập trình viên: xanh | Hành vi không đổi.
-Lập trình viên -> Git: commit "rename biến trong process()" | Bước nhỏ, dễ hoàn tác.
-Lập trình viên -> IDE: Extract Method khối tính phí thành shippingFeeFor()
-Lập trình viên -> Bộ test: chạy test
-Bộ test --> Lập trình viên: đỏ: sai tổng ở dòng 2 | Bước vừa rồi đã đổi hành vi.
-Lập trình viên -> Git: hoàn tác bước vừa rồi | Không vá: làm lại bước đó nhỏ hơn.
-note: Cứ thế cho tới khi process() chỉ còn gọi các hàm có tên
+title: Nhịp refactor an toàn: bước nhỏ, IDE tự động, test xanh mới commit
+actors: Dev, IntelliJ IDEA, JUnit Test, Git
+Dev -> IntelliJ IDEA: Rename biến t thành itemsTotal | Thao tác tự động, không sót chỗ dùng.
+Dev -> JUnit Test: chạy characterization test
+JUnit Test --> Dev: xanh | Hành vi chưa thay đổi.
+Dev -> Git: commit "refactor: đặt lại tên biến trong process()"
+Dev -> IntelliJ IDEA: Extract Method khối tính phí thành shippingFeeFor()
+Dev -> JUnit Test: chạy lại test
+JUnit Test -x Dev: đỏ ở ca số 2 | Bước vừa tách đã làm lệch logic.
+Dev -> Git: revert bước vừa làm | Làm lại bằng bước nhỏ hơn thay vì vá chắp.
+note: Tách riêng commit refactor (không đổi hành vi) khỏi commit sửa bug
 ```
 
-Sau ba bước, hàm cấp cao đọc như các bước nghiệp vụ. Để ý mỗi dòng là một câu, và các hàm phía dưới được sắp xếp theo thứ tự chúng xuất hiện:
+**Sau khi refactor**, phần tính giá của `process()` trở nên phẳng, nói đúng ngôn ngữ nghiệp vụ và đọc từ trên xuống như một đoạn văn:
 
 ```java
-private static final long FREE_SHIPPING_THRESHOLD = 300_000;   // miễn phí vận chuyển từ mức này
+// SAU KHI REFACTOR: có kiểu nghiệp vụ rõ ràng, hằng số có tên, một mức trừu tượng
+private static final Money FREE_SHIPPING_THRESHOLD = Money.vnd(300_000);
 private static final BigDecimal VAT_RATE = new BigDecimal("0.08");
 
 public OrderQuote quote(QuoteRequest request) {
@@ -260,12 +163,16 @@ public OrderQuote quote(QuoteRequest request) {
 }
 
 private Money itemsTotalOf(List<QuoteItem> items) {
-    return items.stream().map(QuoteItem::lineTotal).reduce(Money.ZERO, Money::plus);
+    return items.stream()
+        .map(QuoteItem::lineTotal)
+        .reduce(Money.ZERO, Money::plus);
 }
 
 private Money shippingFeeFor(String district, Money itemsTotal) {
-    if (itemsTotal.isAtLeast(Money.vnd(FREE_SHIPPING_THRESHOLD))) return Money.ZERO;
-    return shippingRates.rateFor(district);          // ném exception nếu không có bảng giá
+    if (itemsTotal.isAtLeast(FREE_SHIPPING_THRESHOLD)) {
+        return Money.ZERO; // guard clause: đủ ngưỡng freeship thì thoát sớm
+    }
+    return shippingRates.rateFor(district);
 }
 
 private Money vatOn(Money taxable) {
@@ -273,131 +180,218 @@ private Money vatOn(Money taxable) {
 }
 ```
 
-Ba điểm quyết định trong code:
+Ba điểm thay đổi mang lại giá trị lớn nhất: thay `Map<String, Object>` bằng `QuoteRequest` / `OrderQuote` để compiler kiểm soát key; thay `long` bằng `Money` để chặn nhầm lẫn giữa tiền và số lượng; và rút toàn bộ phần lưu đơn/gửi email ra service/listener riêng theo [SRP và OCP](solid-srp-ocp).
 
-- **`Map<String, Object>` đổi thành `QuoteRequest` và `OrderQuote`**: compiler bắt lỗi gõ sai tên khoá, và IDE gợi ý được trường.
-- **`long` đổi thành `Money`**: phép cộng tiền và làm tròn nằm ở một chỗ; không còn khả năng cộng nhầm tiền với số lượng.
-- **`shippingFeeFor` không còn `try/catch`**: nếu thiếu bảng giá, exception đi lên tới nơi xử lý chung (mục 4.4) thay vì biến thành phí 0.
+## 3. Xử lý lỗi sạch: không trả `null`, không nuốt exception
 
-Phần lưu đơn và gửi email (200 dòng còn lại) được tách tương tự thành `OrderPlacementService` và listener gửi email; việc tách theo trách nhiệm là chủ đề của bài [SRP và OCP](solid-srp-ocp).
+Một tên biến xấu chỉ làm đồng nghiệp mất thời gian đọc; còn xử lý lỗi cẩu thả sẽ biến sự cố kỹ thuật thành dữ liệu sai âm thầm trên production (xem thêm nền tảng tại [Xử lý exception](java-exception-handling)).
 
-### 4.4 Xử lý lỗi: `Optional`, exception nghiệp vụ, xử lý tập trung
+### 3.1 Vì sao `null` và khối `catch` rỗng nguy hiểm nhất
 
-Repository trả `Optional` khi "không có" là kết quả hợp lệ, và ném exception khi có lỗi kỹ thuật. Để ý hai trường hợp được tách bạch:
+Sơ đồ dưới đây tái hiện đúng chuỗi sự cố ở Mục 1.1: lỗi xảy ra ở tầng đọc file nhưng bị nuốt sạch và chỉ bị phát hiện hai ngày sau qua đối soát tài chính:
+
+```flow
+title: Nuốt exception và trả null biến lỗi I/O thành đơn miễn phí sai
+actors: OrderController, OrderService, ShippingRateRepo, File bảng giá
+OrderController -> OrderService: placeOrder(cart) | Đơn giao tới Cần Thơ.
+OrderService -> ShippingRateRepo: findRate("CT")
+ShippingRateRepo -> File bảng giá: đọc bảng giá quận
+File bảng giá -x ShippingRateRepo: IOException: file đang bị ghi đè | Sự cố thật xảy ra tại đây.
+ShippingRateRepo --> OrderService: null | catch (Exception e) {} return null; nuốt lỗi, không log.
+OrderService -> OrderService: rate == null -> phí = 0 | Nhánh cũ hiểu null là miễn phí vận chuyển.
+OrderService --> OrderController: 200 OK (phí = 0) | Khách vẫn đặt được đơn sai giá.
+note: Báo lỗi ngay tại nguồn giúp thời gian điều tra giảm từ 2 ngày xuống 5 phút
+```
+
+Năm nguyên tắc xử lý lỗi thực chiến trong Java / Spring Boot:
+
+1. **Không nuốt exception:** chỉ `catch` khi bạn thực sự làm được việc có ích (retry, fallback có chủ đích kèm log, hoặc bọc sang exception mang ngữ cảnh mới và **giữ nguyên cause gốc**). Không bao giờ viết `catch (Exception e) {}` hay chỉ `e.printStackTrace()`.
+2. **Không trả `null` để báo "không có" hay "lỗi":** trả **collection rỗng** (`List.of()`) thay cho `null` với danh sách; trả **`Optional<T>`** khi "không tìm thấy" là kết quả nghiệp vụ bình thường (`findByEmail`); ném **exception có ngữ cảnh** khi có lỗi thật.
+3. **Fail fast ngay tại cửa vào:** kiểm tra điều kiện bất biến ngay trong compact constructor của `record` / value object (`Objects.requireNonNull`, `amount >= 0`) để object sai không bao giờ lọt sâu vào hệ thống.
+4. **Phân biệt lỗi nghiệp vụ và lỗi kỹ thuật:** "quận chưa hỗ trợ giao hàng" hay `InsufficientStockException` là lỗi nghiệp vụ (trả 4xx rõ mã lỗi cho client); "mất kết nối DB / lỗi I/O bảng giá" là lỗi kỹ thuật (log stack trace **một lần duy nhất** ở tầng biên, bật alert, trả 5xx).
+5. **Unchecked exception và Spring `@Transactional`:** mặc định trong Spring, transaction chỉ tự động rollback với `RuntimeException` và `Error`, không rollback với checked exception (trừ khi khai báo `rollbackFor`). Vì thế exception nghiệp vụ trong Spring thường kế thừa `RuntimeException` và không dùng exception để điều khiển luồng bình thường.
+
+### 3.2 Áp dụng `Optional`, exception nghiệp vụ và `ProblemDetail` (Spring Boot 3)
+
+**Sau khi sửa**, `FileShippingRateRepository` tách bạch rạch ròi giữa *"không có quận này trong bảng"* (`Optional.empty()` → `UnsupportedDistrictException`) và *"lỗi đọc file"* (`IOException` → `ShippingRateUnavailableException` giữ nguyên cause):
 
 ```java
 public class FileShippingRateRepository implements ShippingRates {
     @Override
     public Money rateFor(String district) {
         return findRate(district)
-            .orElseThrow(() -> new UnsupportedDistrictException(district));   // nghiệp vụ: quận chưa phục vụ
+            .orElseThrow(() -> new UnsupportedDistrictException(district)); // lỗi nghiệp vụ
     }
 
     Optional<Money> findRate(String district) {
         try {
             return Optional.ofNullable(loadTable().get(district)).map(Money::vnd);
         } catch (IOException e) {
-            throw new ShippingRateUnavailableException(district, e);         // kỹ thuật: giữ nguyên nhân gốc
+            throw new ShippingRateUnavailableException(district, e);        // lỗi kỹ thuật, giữ cause
         }
     }
 }
 ```
 
-Ở biên HTTP, một chỗ duy nhất đổi exception thành response, nên các tầng bên trong không phải lo định dạng lỗi:
+Ở biên HTTP, dùng một `@RestControllerAdvice` duy nhất để dịch exception sang chuẩn **RFC 9457 `ProblemDetail`** (có sẵn từ Spring Framework 6 / Spring Boot 3) và log tập trung một lần duy nhất:
 
 ```java
 @RestControllerAdvice
 class ApiErrorHandler {
+    private static final Logger log = LoggerFactory.getLogger(ApiErrorHandler.class);
+
     @ExceptionHandler(UnsupportedDistrictException.class)
     ProblemDetail unsupported(UnsupportedDistrictException e) {
-        return ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_ENTITY,
-            "Chưa hỗ trợ giao tới " + e.district());
+        ProblemDetail detail = ProblemDetail.forStatusAndDetail(
+            HttpStatus.UNPROCESSABLE_ENTITY, "Chưa hỗ trợ giao tới " + e.district());
+        detail.setProperty("code", "UNSUPPORTED_DISTRICT");
+        return detail;
     }
 
     @ExceptionHandler(ShippingRateUnavailableException.class)
     ProblemDetail unavailable(ShippingRateUnavailableException e) {
-        log.error("Không đọc được bảng giá cho {}", e.district(), e);       // log đủ ngữ cảnh một lần
+        log.error("Không đọc được bảng giá cho quận {}", e.district(), e); // log đúng 1 lần tại biên
         return ProblemDetail.forStatus(HttpStatus.SERVICE_UNAVAILABLE);
     }
 }
 ```
 
-`ProblemDetail` có từ Spring Framework 6 (Spring Boot 3), theo chuẩn RFC 9457. Cách kiểm chứng: test `@WebMvcTest` gọi endpoint với quận không hỗ trợ, khẳng định mã 422 và nội dung; test với repository giả ném `ShippingRateUnavailableException`, khẳng định mã 503 và có dòng log lỗi.
+Kiểm chứng nhanh bằng `@WebMvcTest` để đảm bảo lỗi kỹ thuật không bao giờ biến thành mã 200 kèm phí `0`:
 
-Hai lưu ý khi dùng `Optional`: dùng cho **giá trị trả về**, không cho field hay tham số; và không gọi `get()` khi chưa kiểm tra, hãy dùng `orElseThrow`, `map`, `orElse`.
+```java
+@Test
+void returns503WhenShippingRateFileIsUnavailable() throws Exception {
+    when(quoteService.quote(any()))
+        .thenThrow(new ShippingRateUnavailableException("CT", new IOException("locked")));
 
-### 4.5 Công cụ giữ code sạch mỗi ngày
+    mockMvc.perform(post("/api/quotes").contentType(APPLICATION_JSON).content(samplePayload()))
+        .andExpect(status().isServiceUnavailable());
+}
+```
 
-Thói quen tốt cần công cụ nhắc, vì con người quên:
+*(Lưu ý Java 21: với những luồng mà "thất bại" xảy ra thường xuyên như kết quả bình thường — ví dụ gọi cổng thanh toán có 3 nhánh `Success | Declined | Pending` — dùng `sealed interface` làm **Result type** kết hợp pattern matching `switch` sẽ rõ ràng và ít chi phí hơn ném exception.)*
 
-| Công cụ | Làm gì | Cấu hình đáng bật |
-|---|---|---|
-| IDE (IntelliJ IDEA) | Refactoring tự động: Rename, Extract Method/Variable/Constant, Inline, Change Signature | Bật inspection "empty catch block", "unused declaration" |
-| Formatter (google-java-format, Spotless) | Định dạng thống nhất, hết tranh luận về dấu cách | Chạy trong build, chặn commit chưa định dạng |
-| SonarQube / SonarLint | Phát hiện smell: cognitive complexity, code trùng lặp, exception bị nuốt | Quality gate trên code mới: không thêm smell mức "major" |
-| Checkstyle / PMD | Quy tắc độ dài hàm, số tham số, magic number | Ngưỡng thực dụng, ví dụ tối đa 5 tham số |
-| Review | Con người kiểm tra tên và ý định, điều công cụ không làm được | Checklist ngắn trong mô tả pull request |
+## 4. Bẫy thường gặp và over-engineering
 
-Cách kiểm chứng hiệu quả: theo dõi số smell mới mỗi tuần trên SonarQube và thời gian từ khi phát hiện lỗi tới khi sửa; khi code sạch dần, con số thứ hai giảm rõ.
+### 4.1 Tách hàm quá vụn (over-extraction)
 
-**Biến thể khi điều kiện khác đi:** codebase lớn có nhiều code cũ thì đặt quality gate cho **code mới** (chỉ chặn phần thay đổi), không bắt sửa toàn bộ một lần; đội mới thì thống nhất formatter trước, tranh luận phong cách sau.
+- **Triệu chứng:** Đọc một luồng nghiệp vụ đơn giản phải `Ctrl+Click` nhảy qua 15 hàm chỉ dài 1–2 dòng, tên hàm dài hơn cả phần thân.
+- **Nguyên nhân:** Áp dụng máy móc lời khuyên "mỗi hàm tối đa 5 dòng" mà tách cả những phép tính không mang ý nghĩa nghiệp vụ riêng.
+- **Cách phát hiện:** Hàm `private` chỉ được gọi đúng 1 chỗ và thân hàm đọc còn nhanh hơn đọc tên hàm.
+- **Cách sửa:** Inline lại các hàm thừa; chỉ tách khi khối code đại diện cho một bước có thể đặt tên rõ nghĩa hoặc cần tái sử dụng trong cùng ngữ cảnh.
 
-## 5. Bẫy thường gặp và sự cố
+### 4.2 Comment nói dối và code bị comment bỏ
 
-### 5.1 Tách hàm quá vụn
+- **Triệu chứng:** Comment ghi `// freeship đơn từ 500k` trong khi dòng code dưới so sánh `>= 300_000`; hoặc giữa file có 40 dòng code cũ bị `/* ... */` để lại "phòng khi rollback".
+- **Nguyên nhân:** Dev sửa code nhưng quên sửa comment; sợ xoá code cũ dù đã dùng Git.
+- **Cách phát hiện:** Rà các comment lặp lại con số/logic trong code hoặc khối code bị comment khi review PR.
+- **Cách sửa:** Đưa tri thức vào tên hằng số/method (`FREE_SHIPPING_THRESHOLD`), xoá toàn bộ dead code và comment mô tả lại những gì code đã tự nói rõ.
 
-- **Triệu chứng:** đọc một luồng đơn giản phải nhảy qua 15 hàm hai dòng; tên hàm dài hơn thân hàm.
-- **Nguyên nhân:** áp quy tắc "hàm nhỏ" máy móc, tách cả những bước không có ý nghĩa riêng.
-- **Cách phát hiện:** hàm chỉ được gọi một lần và tên của nó không nói thêm gì so với một dòng code.
-- **Cách sửa:** chỉ tách khi khối code có một ý nghĩa đặt tên được; inline lại các hàm không thêm giá trị.
+### 4.3 Lạm dụng `Optional` cho field, tham số hoặc gọi `.get()` trần
 
-### 5.2 Comment nói dối
+- **Triệu chứng:** Entity hoặc DTO có field `Optional<String> voucherCode`, method nhận tham số `Optional<Money>`, hoặc code đầy `opt.get()` không kiểm tra.
+- **Nguyên nhân:** Hiểu sai quy tắc "tránh `null`" thành "bọc mọi thứ bằng `Optional`". `Optional` không `Serializable`, tốn bộ nhớ wrapper và làm API gọi khó chịu hơn khi dùng làm tham số.
+- **Cách phát hiện:** Cảnh báo của SonarLint / IntelliJ inspection (`OptionalUsedAsFieldOrParameterType`, `OptionalGetWithoutIsPresent`).
+- **Cách sửa:** Chỉ dùng `Optional` cho **kiểu trả về**; dùng overload hoặc `@Nullable` cho tham số tuỳ chọn; luôn xử lý bằng `orElseThrow`, `map`, `orElse`, `ifPresent`.
 
-- **Triệu chứng:** comment ghi "miễn phí vận chuyển từ 500.000", code dùng 300.000.
-- **Nguyên nhân:** sửa code mà không sửa comment.
-- **Cách sửa:** đưa thông tin vào tên (`FREE_SHIPPING_THRESHOLD`) thay vì comment; xoá comment lặp lại code.
+### 4.4 Gộp code giống hình dạng (DRY sai chỗ)
 
-### 5.3 DRY sai chỗ
+- **Triệu chứng:** Hai công thức tính phí trông giống nhau được gộp vào một hàm dùng chung, vài tháng sau phải nhét thêm cờ `boolean isWarehouse` để rẽ nhánh.
+- **Nguyên nhân:** Tưởng Clean Code là không bao giờ có hai dòng code giống nhau, bỏ qua việc hai đoạn đó thuộc hai quy tắc kinh doanh độc lập.
+- **Cách phát hiện:** Hàm tiện ích dùng chung liên tục được thêm tham số `boolean` hoặc `enum` loại để phục vụ từng nơi gọi khác nhau.
+- **Cách sửa:** Tách lại thành hai hàm độc lập theo đúng nguồn tri thức (xem chi tiết tại [Coupling, cohesion và DRY](design-principles-coupling-cohesion)).
 
-- **Triệu chứng:** hai đoạn code trông giống nhau được gộp thành một hàm, rồi sau đó hàm phải thêm tham số `boolean` để phục vụ từng nơi.
-- **Nguyên nhân:** gộp hai đoạn **giống về hình dạng** nhưng **khác về ý nghĩa** (phí vận chuyển và phí đóng gói tình cờ cùng công thức).
-- **Cách sửa:** tách lại; chỉ gộp khi hai đoạn cùng thay đổi vì cùng một lý do. Chi tiết ở bài [Coupling, cohesion và DRY](design-principles-coupling-cohesion).
-
-:::pitfall Refactor và sửa hành vi trong cùng một commit
-Khi test đỏ, bạn không biết lỗi đến từ bước đổi cấu trúc hay từ bước sửa logic. Giữ hai loại thay đổi trong hai commit (và tốt nhất là hai pull request), như mục 4.2.
+:::pitfall Trộn refactor và sửa bug vào chung một commit
+Nếu vừa đổi cấu trúc hàm 300 dòng vừa sửa công thức tính phí trong cùng một commit, khi test đỏ bạn sẽ không phân biệt được lỗi do refactor sai hay do sửa logic. Luôn commit (và tốt nhất là mở PR) tách riêng: một bước refactor giữ nguyên 100% hành vi, một bước sửa bug kèm test mới.
 :::
 
-## 6. Trade-off, so sánh và khi nào không dùng
+## 5. Trade-off, công cụ tự động hoá và khi nào không cần cầu toàn
 
-| Quy tắc | Lợi ích | Khi áp dụng máy móc thì hại |
+Giữ code sạch trong một team nhiều người không thể chỉ dựa vào trí nhớ; hãy để công cụ gánh phần máy móc để con người tập trung review tên và ý định nghiệp vụ:
+
+| Công cụ | Việc công cụ làm tốt nhất | Cấu hình thực dụng nên bật |
 |---|---|---|
-| Hàm nhỏ | Dễ đọc, dễ test | Luồng bị băm vụn |
-| Không comment | Code tự giải thích | Mất lý do của quyết định khó |
-| DRY | Một nơi để sửa | Gộp nhầm hai khái niệm khác nhau |
-| Tên dài, đầy đủ | Rõ ý định | Tên 60 ký tự cho biến cục bộ ba dòng |
-| Không `null` | Ít NPE | `Optional` dùng cho field, tham số làm code rối |
+| **Spotless / google-java-format** | Định dạng dấu cách, xuống dòng tự động | Chạy trong Maven/Gradle build, chấm dứt tranh luận format trên PR |
+| **IntelliJ IDEA Inspections** | Bắt `empty catch`, `Optional.get()`, biến/hàm thừa | Dùng phím tắt Rename / Extract Method thay vì sửa tay |
+| **SonarQube / SonarLint** | Đo cognitive complexity, trùng lặp, lỗi nuốt exception | Đặt Quality Gate cho **New Code** để không chặn dự án cũ |
+| **Checkstyle / PMD** | Giới hạn số tham số, magic number | Ngưỡng vừa phải (ví dụ tối đa 4–5 tham số) |
+
+Mức độ đầu tư cho Clean Code cũng cần cân đối theo vòng đời của đoạn code:
+
+| Khía cạnh | Chạy được là được | Clean Code vừa đủ (mục tiêu) | Cầu toàn quá mức |
+|---|---|---|---|
+| **Đặt tên & cấu trúc hàm** | `tmp`, `d`, hàm 300 dòng | Tên sát nghiệp vụ, hàm đọc từ trên xuống vừa màn hình | Tên biến cục bộ dài 60 ký tự, tách hàm 1 dòng vô nghĩa |
+| **Xử lý lỗi** | Trả `null`, `catch {}` rỗng | `Optional` trả về, exception có ngữ cảnh, `@RestControllerAdvice` | Bọc `Optional` cả field/tham số, viết custom exception cho mọi lỗi vụn |
+
+**Khi nào KHÔNG cần cầu toàn dọn code:**
+- Script chạy một lần (migration data dùng xong xoá) hoặc prototype thử nghiệm sẽ vứt bỏ.
+- Code được sinh tự động (OpenAPI generator, MapStruct, jOOQ) — hãy sửa template cấu hình thay vì sửa tay file sinh ra.
+- Một module legacy chạy ổn định nhiều năm và gần như không ai có ticket sửa tới — đừng đập ra dọn khi chưa có lý do kinh doanh (xem [Refactor bằng pattern](refactoring-to-patterns)).
 
 ```text
-Code sống lâu, nhiều người sửa?          -> giữ sạch ngay khi viết, review tên và ý định
-Code cũ, rất bẩn, ít khi sửa?             -> để yên; chỉ dọn phần sắp phải sửa
-Code cũ, bẩn, hay phải sửa?               -> test bao quanh rồi refactor từng bước
-Đội chưa thống nhất phong cách?           -> formatter tự động trước, quy tắc sau
+Code sống lâu, team sửa thường xuyên? -> giữ sạch + CI check
+Code cũ bẩn, không có ticket chạm?    -> để yên, tránh rủi ro
+Code cũ bẩn và sắp phải sửa?          -> characterization test trước
+Team hay tranh cãi format?            -> bật Spotless tự động trước
 ```
+
+## 6. Checklist khi Review PR
+
+Năm điểm kiểm tra nhanh bạn có thể áp dụng cho mọi PR Java/Spring trong team:
+
+- **Tên biến, hàm có dùng đúng từ nghiệp vụ không?** Thấy `tmp`, `data`, `flag`, `Helper`, `Manager` hoặc tham số `boolean` khó đoán ý nghĩa → đề nghị đặt lại tên hoặc tách hàm.
+- **Đọc thân hàm public có hiểu luồng trong dưới 30 giây không?** Nếu `if-else` lồng 4–5 cấp hoặc trộn lẫn bước nghiệp vụ với chi tiết nối chuỗi/parsing → đề nghị dùng guard clause và tách hàm con cùng mức trừu tượng.
+- **Có `catch (Exception e) {}`, `e.printStackTrace()` hay `return null` bất thường không?** Chặn ngay; yêu cầu trả `Optional`/collection rỗng hoặc ném exception có ngữ cảnh giữ nguyên cause gốc.
+- **PR có trộn refactor cấu trúc với sửa hành vi trong cùng một commit lớn không?** Nếu diff dài khó review, đề nghị tách commit refactor riêng để dễ kiểm chứng.
+- **Có log trùng lặp cùng một exception ở nhiều tầng không?** Yêu cầu chỉ log stack trace **một lần** tại điểm xử lý cuối (`@RestControllerAdvice` hoặc boundary job/consumer).
 
 ## 7. Góc phỏng vấn
 
 :::interview "Code sạch là gì? Những quy tắc đặt tên và viết hàm nào bạn áp dụng hằng ngày?"
-Code sạch là code người khác đọc hiểu được ý định và sửa được với rủi ro thấp. Đặt tên theo ý định và theo từ nghiệp vụ, class là danh từ, method là động từ, boolean đọc như câu hỏi, không viết tắt. Hàm làm một việc, một mức trừu tượng, ít tham số, không tác dụng phụ ẩn, dùng guard clause. Comment nói vì sao, không nói cái gì. Điểm cộng: kể một lần bạn refactor có test bảo vệ. Bị trừ điểm: đọc danh sách quy tắc mà không nêu lý do.
+Code sạch là code mà người khác (không phải tác giả) đọc hiểu đúng ý định và sửa được với rủi ro thấp, vì chi phí đọc hiểu thường chiếm phần lớn nhất của mỗi lần bảo trì.
+
+- **Đặt tên:** nói ý định và dùng đúng ngôn ngữ nghiệp vụ (một khái niệm một từ), class là danh từ, method là động từ, boolean đọc như câu hỏi, độ dài tỷ lệ với phạm vi sống, tránh viết tắt và tránh tên chung chung (`Helper`, `Manager`).
+- **Viết hàm:** làm một việc (mô tả không cần chữ *"và"*), một mức trừu tượng xếp từ trên xuống, ít tham số (≥ 3 thì gom thành `record`, tránh cờ `boolean`), áp dụng **Command-Query Separation** để không có side effect ẩn, và dùng guard clause giảm lồng `if`.
+- **Comment:** chỉ giải thích *vì sao* (quyết định nghiệp vụ, cảnh báo kỹ thuật), không lặp lại *cái gì*; comment sai còn hại hơn không có.
+
+**Follow-up hay gặp:**
+- *"Hàm bao nhiêu dòng thì bị coi là quá dài?"* → Không có con số cứng như 10 hay 20 dòng; dấu hiệu thực tế là hàm vượt quá một màn hình, trộn lẫn nhiều mức trừu tượng, hoặc bên trong có nhiều khối phải gắn comment tiêu đề mới hiểu.
+- *"Bạn giữ quy tắc đặt tên và chất lượng code thống nhất trong cả team bằng cách nào?"* → Tự động hoá phần cơ học bằng Spotless/Checkstyle + SonarQube Quality Gate cho code mới; thống nhất bảng từ vựng nghiệp vụ (glossary) và tập trung PR review vào tên, ranh giới hàm và xử lý lỗi thay vì tranh cãi dấu cách.
+
+**Bị trừ điểm:** đọc thuộc danh sách quy tắc như sách giáo khoa mà không giải thích lý do hay ví dụ code trước/sau; hoặc đồng nhất "code sạch" với "code ngắn nhất".
 :::
 
-:::interview "Xử lý lỗi theo Clean Code: vì sao không trả null, không nuốt exception?"
-`null` không mang thông tin và dễ bị quên kiểm tra; lỗi bị nuốt lộ ra ở nơi khác dưới dạng khác (NPE, con số sai). Dùng `Optional` cho "có thể không có" ở giá trị trả về; exception có ngữ cảnh cho lỗi; phân biệt lỗi nghiệp vụ với lỗi kỹ thuật; xử lý tập trung ở biên (`@RestControllerAdvice`). Bị trừ điểm: `catch (Exception e) { e.printStackTrace(); }` rồi đi tiếp.
+:::interview "Code smell là gì? Kể các smell bạn hay gặp trong dự án Java và cách refactor an toàn một hàm 300 dòng chưa có test."
+**Code smell** là dấu hiệu bề mặt cho thấy thiết kế có nguy cơ gây bug hoặc khó bảo trì — nó là câu hỏi để kiểm tra chứ không phải lỗi biên dịch. Các smell phổ biến nhất trong codebase Java/Spring: **Long method**, **God class**, **Primitive obsession** (`long` cho tiền, `String` cho email thay vì `Money`/`Email`), **Data clumps** (`Address`), **Feature envy**, **Magic number**, **Duplicated code** và **Dead code**.
+
+- **Cách refactor an toàn một hàm 300 dòng chưa có test:**
+  1. Viết **characterization test** (`@ParameterizedTest` phủ các tổ hợp đầu vào/đầu ra đang chạy, kể cả hành vi lỗi hiện tại) để khóa chặt hành vi.
+  2. Refactor từng bước cực nhỏ bằng công cụ tự động của IDE (`Rename`, `Extract Method`, `Introduce Constant`), chạy test sau mỗi bước và commit nhỏ.
+  3. Tách hoàn toàn commit refactor khỏi commit sửa bug hoặc thêm tính năng mới.
+
+**Follow-up hay gặp:**
+- *"Nếu một hàm legacy quá dính vào static call hoặc DB khiến khó viết unit test thì làm sao?"* → Chấp nhận viết characterization test ở mức cao hơn một chút (ví dụ integration test với Testcontainers hoặc mock ở biên HTTP/repository) để khoá hành vi trước, rồi mới rút dần phần logic thuần ra class riêng để viết unit test nhanh.
+
+**Bị trừ điểm:** lao vào viết lại toàn bộ hàm 300 dòng mà không khoá hành vi bằng test trước, hoặc gộp mọi đoạn code trông giống nhau vào chung một hàm `Utils`.
+:::
+
+:::interview "Xử lý lỗi theo Clean Code: vì sao không trả `null`, không nuốt exception? Bạn dùng `Optional` và exception nghiệp vụ trong Spring thế nào?"
+Trả `null` buộc mọi nơi gọi nhớ kiểm tra, quên một chỗ là `NullPointerException` nổ cách xa nguồn lỗi; còn nuốt exception (`catch (Exception e) {}`) giấu mất sự cố và làm dữ liệu sai âm thầm.
+
+- **`Optional` đúng chỗ:** chỉ dùng làm kiểu trả về cho hàm tìm kiếm có thể rỗng (`findByEmail`), trả collection rỗng thay `null` cho danh sách; không dùng cho field hay tham số, không gọi `.get()` trần mà dùng `orElseThrow`/`map`/`orElse`.
+- **Exception nghiệp vụ vs kỹ thuật:** dùng unchecked exception có tên rõ ràng và mang ngữ cảnh (`InsufficientStockException`, `UnsupportedDistrictException`) — mặc định tự rollback trong Spring `@Transactional`; luôn giữ cause gốc khi bọc exception kỹ thuật, log một lần duy nhất ở biên và dịch sang RFC 9457 `ProblemDetail` qua `@RestControllerAdvice`.
+
+**Follow-up hay gặp:**
+- *"Vì sao lỗi nghiệp vụ trong Spring thường dùng unchecked exception thay vì checked exception?"* → Checked exception buộc mọi tầng trung gian phải khai báo `throws` (phá đóng gói, vướng lambda/Stream API) và mặc định không kích hoạt rollback của `@Transactional` trong Spring nếu không cấu hình `rollbackFor`.
+- *"Khi nào nên dùng Result type (`sealed interface`) thay cho exception?"* → Khi nhánh thất bại xảy ra thường xuyên như một kết quả nghiệp vụ dự kiến (ví dụ `PaymentResult`: `Success | Declined | Pending`) và bạn muốn compiler ép bên gọi xử lý đủ mọi nhánh bằng `switch` pattern matching.
+
+**Bị trừ điểm:** dùng `Optional` làm field của JPA entity hoặc tham số method; hoặc `catch (Exception e)` rồi log xong vẫn cho luồng chạy tiếp với dữ liệu sai.
 :::
 
 ## Key takeaways
 
-- Code được đọc nhiều hơn được viết; Clean Code giảm thời gian đọc hiểu, phần lớn nhất của chi phí sửa đổi.
-- Tên nói ý định và dùng từ nghiệp vụ; hàm làm một việc, ít tham số, không tác dụng phụ ẩn.
-- Comment nói vì sao; nếu cần comment để giải thích cái gì, hãy đổi tên hoặc tách hàm.
-- Không nuốt exception, không trả null để báo lỗi; dùng Optional và exception có ngữ cảnh.
-- Refactor từng bước nhỏ có test bảo vệ, tách riêng khỏi thay đổi hành vi.
+- Clean Code nhằm giảm thời gian đọc hiểu và rủi ro khi sửa — phần tốn kém nhất trong vòng đời một codebase sống lâu.
+- Đặt tên theo ý định và từ vựng nghiệp vụ; giữ hàm một việc, một mức trừu tượng, ít tham số, không cờ boolean và không side effect ẩn.
+- Comment chỉ giải thích vì sao hoặc cảnh báo kỹ thuật; nếu cần comment để giải thích cái gì, hãy đổi tên hoặc tách hàm.
+- Không trả null báo lỗi, không nuốt exception; dùng Optional cho kết quả có thể rỗng, exception mang ngữ cảnh và `@RestControllerAdvice` trả `ProblemDetail`.
+- Refactor legacy luôn bắt đầu bằng characterization test, đi từng bước nhỏ bằng IDE và tách riêng commit refactor với commit đổi hành vi.

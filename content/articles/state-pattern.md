@@ -2,143 +2,93 @@
 id: art-state-pattern
 slug: state-pattern
 title: "State pattern: vòng đời đơn hàng không còn nằm rải rác trong switch"
-summary: "State để mỗi trạng thái tự biết thao tác hợp lệ và trạng thái kế tiếp: enum có method, sealed + record khi trạng thái mang dữ liệu, lưu trạng thái, chống chuyển đồng thời bằng @Version, khác Strategy."
+summary: "Gom luật chuyển trạng thái về một nơi bằng enum có method và Java 21 sealed interface + record: chống chuyển đồng thời bằng @Version / SQL điều kiện, test đồ thị trạng thái và phân biệt rõ với Strategy."
 topic: design-pattern
 subtopic: "Behavioral"
 level: intermediate
-readTimeMin: 17
+readTimeMin: 23
 tags: [state, behavioral, state-machine, enum, sealed, optimistic-locking, jpa]
-updatedAt: 2026-11-13
+updatedAt: 2026-12-12
 relatedQuestions: [q-design-pattern-02, q-design-pattern-46]
 relatedArticles: [strategy-pattern, command-pattern, memento-pattern, design-patterns-modern-java, refactoring-to-patterns]
 ---
 
-Một đơn hàng đi qua bảy trạng thái, mỗi thao tác (thanh toán, huỷ, giao hàng, hoàn tiền) chỉ hợp lệ ở vài trạng thái. Viết bằng `switch (status)` trong từng method, luật chuyển trạng thái nằm rải rác ở chín chỗ, và một lần sửa quên một nhánh là đủ để đơn đã giao vẫn huỷ được. State là pattern gom luật đó về chính các trạng thái. Câu "Strategy khác State thế nào" là một trong những câu so sánh hay gặp nhất ở phỏng vấn Middle.
+Một đơn hàng thương mại điện tử đi qua 7 trạng thái, và mỗi thao tác (thanh toán, đóng gói, giao hàng, huỷ, hoàn tiền) chỉ hợp lệ ở một vài trạng thái nhất định. Nếu để luật chuyển nằm rải rác trong 9 khối `switch (order.getStatus())` ở khắp các service, chỉ cần một lần thêm trạng thái mới rồi quên cập nhật đúng một nhánh là khách vừa nhận được hàng vừa bấm huỷ lấy lại tiền. **State** gom toàn bộ luật chuyển đó về chính các trạng thái — nhưng trong hệ thống Java/Spring chạy thật, bạn còn phải biết chọn giữa `enum`, Java 21 `sealed interface + record`, hay workflow engine, và cách chống hai request đồng thời phá vỡ máy trạng thái.
 
-## 1. Tổng quan: State là gì và tại sao cần
+*(Đã phân biệt được State với Strategy? Bạn có thể lướt nhanh Mục 1 rồi đi thẳng xuống Mục 2–4 để xem cài đặt `enum` + test đồ thị trạng thái, `sealed interface` Java 21 và cách chặn race condition dưới database.)*
 
-Mục này trả lời: hành vi phụ thuộc trạng thái gây khó gì cho code, và State gom nó lại ra sao.
+## 1. Bài toán thực tế và bản chất của State
 
-### 1.1 Vấn đề cần giải quyết
+### 1.1 Nỗi đau trong codebase thực tế
 
-Đơn hàng của **ShopNow** đi qua `NEW → PAID → PACKED → SHIPPED → DELIVERED`, có thể `CANCELLED` hoặc `REFUNDED`. Chín method (`pay`, `cancel`, `ship`...) mỗi cái có khối `switch (status)` riêng. Một lần thêm trạng thái `PACKED`, đội cập nhật bảy trong chín khối; method `cancel()` vẫn cho huỷ đơn `SHIPPED`. Khách vừa nhận hàng vừa được hoàn tiền. Không ai đọc được luật chuyển trạng thái ở một chỗ; tài liệu và code lệch nhau.
+Tại **ShopNow**, đơn hàng đi qua vòng đời `NEW -> PAID -> PACKED -> SHIPPED -> DELIVERED`, cùng hai trạng thái kết thúc là `CANCELLED` và `REFUNDED`. Trước khi refactor, 9 method trong `OrderService` tự kiểm tra `if/switch` theo kiểu rời rạc:
 
-### 1.2 State là gì
+```java
+// TRƯỚC KHI GOM LUẬT: 9 hàm rải rác 9 khối switch/if khác nhau
+@Service
+public class OrderService {
+    public void cancel(long orderId) {
+        Order order = orders.getById(orderId);
+        // Tuần trước thêm trạng thái PACKED, sửa ở 7 chỗ nhưng quên rà lại điều kiện cancel()!
+        if (order.getStatus() == OrderStatus.DELIVERED || order.getStatus() == OrderStatus.REFUNDED) {
+            throw new IllegalStateException("Không thể huỷ đơn");
+        }
+        order.setStatus(OrderStatus.CANCELLED); // LỖI NGHIÊM TRỌNG: đơn SHIPPED vẫn bị huỷ!
+        refunds.requestRefund(order);
+    }
 
-**State** là pattern cho một object (**context**) thay đổi hành vi khi **trạng thái bên trong** thay đổi. Mỗi trạng thái là một object (hoặc hằng `enum`) cài đặt cùng interface; nó biết thao tác nào hợp lệ và **tự quyết định trạng thái kế tiếp**. Context uỷ thác mọi thao tác cho trạng thái hiện tại.
+    public void ship(long orderId) {
+        Order order = orders.getById(orderId);
+        if (order.getStatus() != OrderStatus.PACKED) {
+            throw new IllegalStateException("Chưa đóng gói");
+        }
+        order.setStatus(OrderStatus.SHIPPED);
+    }
+}
+```
 
-Hình dung máy bán nước tự động: cùng nút "trả hàng", khi chưa bỏ tiền thì máy báo lỗi, khi đã bỏ đủ tiền thì máy nhả lon và chuyển về chờ. Hành vi phụ thuộc trạng thái của máy, không phụ thuộc người bấm. Phép so sánh dừng ở chỗ: trong code, hai người có thể bấm nút **cùng lúc**, và State một mình không chặn được điều đó (mục 5.1).
+Khi đội Vận hành thêm trạng thái `PACKED` vào giữa `PAID` và `SHIPPED`, PR sửa 7 trên 9 khối kiểm tra nhưng bỏ sót điều kiện loại trừ `SHIPPED` ở `cancel()`. Kết quả là tài xế đang giao hàng thì khách huỷ đơn thành công và được hoàn tiền tự động. Hơn nữa, vì `Order` lộ `setStatus()`, một batch job đối soát còn vô tình cập nhật thẳng đơn từ `NEW` sang `SHIPPED`.
+
+### 1.2 Bản chất và mô hình tư duy
+
+**State** là pattern cho phép một đối tượng (**context**, ở đây là `Order`) thay đổi hành vi khi **trạng thái nội tại** của nó thay đổi. Mỗi trạng thái là một đối tượng (hoặc hằng `enum`) biết rõ những thao tác nào hợp lệ ở vị trí của mình, kiểm tra điều kiện đi kèm (**guard**), và **tự trả về trạng thái kế tiếp** (**transition**). Context không còn giữ `switch` mà chỉ uỷ thác mọi thao tác cho trạng thái hiện tại.
+
+Trước khi gõ bất kỳ dòng code nào, hãy vẽ sơ đồ chuyển trạng thái (xác định rõ cả **terminal state** — trạng thái kết thúc không còn đường ra):
 
 ```text
-         pay           pack           ship          deliver
- NEW --------> PAID --------> PACKED -------> SHIPPED -------> DELIVERED
-  | cancel      | cancel        | cancel                          | refund
-  v             v               v                                 v
- CANCELLED    CANCELLED       CANCELLED                        REFUNDED
+        pay          pack          ship         deliver
+ NEW -------> PAID -------> PACKED ------> SHIPPED ------> DELIVERED
+  | cancel     | cancel      | cancel                       | refund
+  v            v             v                              v
+ CANCELLED    CANCELLED     CANCELLED                      REFUNDED
 ```
 
-### 1.3 Dùng để làm gì
+Mô hình tư duy cốt lõi để phân biệt ngay với [Strategy](strategy-pattern): cả hai đều có context giữ tham chiếu tới một interface hành vi, nhưng **ý định hoàn toàn khác nhau**. Với Strategy, **bên ngoài chọn** một thuật toán và các strategy độc lập không hề biết nhau; với State, **chính trạng thái bên trong** biết các trạng thái kề nó và tự chuyển tiếp theo vòng đời.
 
-- Vòng đời đơn hàng, thanh toán (`PENDING → AUTHORIZED → CAPTURED`), phiếu đổi trả, tài khoản (`ACTIVE`, `LOCKED`, `CLOSED`).
-- Quy trình duyệt (nháp → chờ duyệt → đã duyệt → đã đăng).
-- Kết nối mạng, phiên làm việc: hành vi khác nhau khi đang mở, đang đóng, đang kết nối lại.
+## 2. State bằng `enum` có method: gọn, an toàn và test được cả đồ thị
 
-### 1.4 Vì sao chọn State (và khi nào không)
+Trong 80% bài toán máy trạng thái nghiệp vụ ở Java/Spring (đơn hàng, phiếu đổi trả, trạng thái tài khoản, quy trình duyệt), bạn **không cần tạo 7 file class State kiểu GoF cổ điển**. Một `enum` duy nhất có method override đặt toàn bộ bảng luật trong một file, dễ đọc như tài liệu sống.
 
-| Cách làm | Ưu điểm | Nhược điểm | Hợp khi |
-|---|---|---|---|
-| `switch` trong mỗi method | Quen thuộc | Luật rải rác, dễ sót khi thêm trạng thái | 2–3 trạng thái, 1–2 thao tác |
-| **State bằng `enum` có method** | Luật ở một file, compiler hỗ trợ | Hằng `enum` không mang dữ liệu riêng | Phần lớn máy trạng thái nghiệp vụ |
-| **State bằng sealed + record** | Mỗi trạng thái có dữ liệu riêng | Ánh xạ database phức tạp hơn | Trạng thái mang dữ liệu khác nhau |
-| Thư viện (Spring Statemachine) / workflow engine | Hẹn giờ, lưu bền, sự kiện phức tạp | Nặng, học thêm | Quy trình dài, nhiều bên |
+### 2.1 Luồng uỷ thác từ Entity sang trạng thái hiện tại
 
-**Khi nào không nên dùng:** chỉ hai trạng thái và một thao tác (một `boolean` và một `if` là đủ).
-
-### 1.5 Bài viết này đi qua những gì
-
-**Nên đọc trước:** [Strategy pattern](strategy-pattern).
-
-- **Mục 2**: thuật ngữ (transition, guard, context...).
-- **Mục 3**: thao tác hợp lệ và không hợp lệ đi qua State (có sơ đồ động); trạng thái mang dữ liệu.
-- **Mục 4**: `enum OrderStatus`, entity uỷ thác, sealed + record cho thanh toán.
-- **Mục 5**: bẫy khi chạy thật: chuyển trạng thái đồng thời (có sơ đồ động), đổi trạng thái đi đường vòng, lưu `enum` bằng số thứ tự.
-- **Mục 6–7**: so sánh với Strategy và trả lời phỏng vấn.
-
-## 2. Khái niệm nền và thuật ngữ
-
-| Thuật ngữ | Giải thích | Ví dụ trong ShopNow |
-|---|---|---|
-| **Context** | Object có trạng thái, uỷ thác thao tác cho trạng thái hiện tại | `Order` |
-| **State** | Một trạng thái cùng các thao tác hợp lệ của nó | `PAID` |
-| **Transition** | Chuyển từ trạng thái này sang trạng thái khác | `PAID --pack--> PACKED` |
-| **Guard** | Điều kiện phải đúng mới được chuyển | Chỉ huỷ khi chưa giao cho hãng vận chuyển |
-| **Terminal state** | Trạng thái không còn chuyển đi đâu | `CANCELLED`, `REFUNDED` |
-| **Optimistic locking** | Kiểm tra phiên bản khi ghi, phát hiện ghi đồng thời | `@Version` trong JPA |
-
-**Mô hình tư duy:** viết luật dưới dạng **bảng** trước (trạng thái × thao tác → trạng thái đích hoặc lỗi), rồi mới viết code. Code State tốt là bảng đó, viết sao cho compiler kiểm tra được.
-
-## 3. Cơ chế hoạt động
-
-### 3.1 Thao tác hợp lệ và không hợp lệ
+Khi `OrderService` gọi `order.pay()` hay `order.ship()`, entity `Order` không hề có nhánh `if` nào — nó chuyển thẳng lời gọi cho `OrderStatus` hiện tại:
 
 ```flow
-title: Order uỷ thác cho trạng thái hiện tại; trạng thái tự chọn trạng thái kế tiếp
-actors: OrderService, Order (context), Trạng thái hiện tại
-OrderService -> Order (context): pay() | Đơn đang ở NEW.
-Order (context) -> Trạng thái hiện tại: NEW.pay()
-Trạng thái hiện tại --> Order (context): PAID | NEW tự quyết định trạng thái kế tiếp.
-Order (context) -> Order (context): status = PAID
-OrderService -> Order (context): ship() | Bỏ qua bước đóng gói.
-Order (context) -> Trạng thái hiện tại: PAID.ship()
-Trạng thái hiện tại -x Order (context): IllegalOrderTransitionException(PAID, ship) | PAID không cho phép ship: luật nằm trong chính trạng thái PAID.
-Order (context) -x OrderService: lỗi 409, trạng thái giữ nguyên PAID
+title: Order uỷ thác cho trạng thái hiện tại; trạng thái tự kiểm soát luật chuyển
+actors: OrderService, Order (entity), OrderStatus (hiện tại)
+OrderService -> Order (entity): pay() | Đơn hàng đang ở trạng thái NEW.
+Order (entity) -> OrderStatus (hiện tại): NEW.pay()
+OrderStatus (hiện tại) --> Order (entity): PAID | NEW tự quyết định trạng thái kế tiếp.
+Order (entity) -> Order (entity): status = PAID
+OrderService -> Order (entity): ship() | Thử nhảy cóc bỏ qua bước đóng gói.
+Order (entity) -> OrderStatus (hiện tại): PAID.ship()
+OrderStatus (hiện tại) -x Order (entity): IllegalOrderTransitionException | PAID không override ship() nên mặc định từ chối.
+Order (entity) -x OrderService: HTTP 409 Conflict, status giữ nguyên PAID
 ```
 
-Lỗi "đơn đã giao vẫn huỷ được" không viết ra được nữa: `SHIPPED` không override `cancel()`, nên mặc định ném lỗi.
+### 2.2 Cài đặt `OrderStatus`, Entity không setter và tách tác dụng phụ ra Service
 
-### 3.2 Trạng thái mang dữ liệu riêng
-
-Thanh toán có trạng thái `Authorized` cần mã uỷ quyền và thời hạn, `Failed` cần lý do. Với `sealed interface` và `record`, dữ liệu chỉ tồn tại ở trạng thái có nghĩa:
-
-```flow
-title: Capture một thanh toán: dữ liệu đi theo trạng thái
-actors: PaymentService, Authorized, Cổng thanh toán, Captured
-PaymentService -> Authorized: capture(now) | Chỉ trạng thái Authorized mới có authCode.
-Authorized -> Authorized: expiresAt sau now? | Guard: uỷ quyền còn hạn.
-Authorized -> Cổng thanh toán: capture(authCode)
-Cổng thanh toán --> Authorized: transactionId = TX-881
-Authorized -> Captured: new Captured(TX-881) | Trạng thái mới mang dữ liệu mới; authCode không còn.
-Captured --> PaymentService: trạng thái mới
-```
-
-Không thể đọc `authCode` của một thanh toán `Pending`: field đó không tồn tại ở kiểu ấy.
-
-### 3.3 Ba cách biểu diễn một máy trạng thái
-
-State pattern là một trong ba cách viết máy trạng thái, mỗi cách hợp một hoàn cảnh:
-
-| Cách | Luật chuyển nằm ở | Hợp khi | Điểm yếu |
-|---|---|---|---|
-| `if`/`switch` rải trong service | Khắp nơi | Hai, ba trạng thái, ít thao tác | Luật bị lặp và lệch nhau (sự cố ở mục 1.1) |
-| **State pattern** (enum có method, sealed + record) | Trong từng trạng thái | Mỗi trạng thái có **hành vi riêng** hoặc **dữ liệu riêng** | Khó nhìn toàn cảnh: luật rải qua nhiều nhánh |
-| **Bảng chuyển** (`Map<(trạng thái, sự kiện), trạng thái kế>`) | Một bảng dữ liệu | Nhiều trạng thái, chuyển đơn giản, cần **xem/vẽ/cấu hình** luật | Hành vi riêng của từng trạng thái phải đặt ở nơi khác |
-
-Một khác biệt tinh tế nằm ở **ai quyết định trạng thái kế tiếp**. Trong State pattern, chính trạng thái hiện tại quyết định (`NEW.pay()` trả `PAID`): luật phân tán, mỗi trạng thái chỉ biết các trạng thái ngay sau nó. Trong bảng chuyển, một nơi trung tâm quyết định: dễ kiểm tra toàn bộ đồ thị (có trạng thái nào không tới được không, có trạng thái "kẹt" không) nhưng xa với hành vi. Hai cách kết hợp được: enum có method cho hành vi, kèm test duyệt toàn bộ đồ thị (mục 4.4). Thư viện như Spring Statemachine cung cấp máy trạng thái đầy đủ (trạng thái lồng nhau, guard, action, lưu bền), đáng cân nhắc khi quy trình phức tạp hơn nhiều so với vòng đời đơn hàng.
-
-### 3.4 Máy trạng thái gặp database và đồng thời
-
-Máy trạng thái trong bộ nhớ đúng với một luồng; trong hệ thống thật, trạng thái nằm trong database và nhiều request chạm vào cùng một đơn:
-
-1. **Hai chuyển trạng thái đồng thời**: khách bấm "Huỷ" đúng lúc callback "thanh toán thành công" tới. Cả hai đọc `NEW`, cả hai thấy thao tác hợp lệ, cả hai ghi. Không có kiểm soát, đơn có thể bị huỷ **sau khi** tiền đã được ghi nhận, hoặc ngược lại. `@Version` ở mục 4.2 làm bên ghi sau thất bại (optimistic locking); một câu `UPDATE` có điều kiện trên trạng thái nguồn làm điều tương tự ở mức SQL (mục 4.5).
-2. **Thao tác lặp lại**: cổng thanh toán gửi lại callback khi không nhận được phản hồi. `PAID.pay()` ném lỗi là đúng về máy trạng thái, nhưng với callback lặp lại cùng mã giao dịch, phản hồi đúng là "đã xử lý rồi", không phải lỗi. Xử lý tính idempotent ở service (so mã giao dịch), không làm yếu luật của máy trạng thái.
-3. **Lưu tên, không lưu số thứ tự**: `EnumType.STRING` (mục 4.2) để thêm trạng thái mới vào giữa enum không làm sai nghĩa mọi dòng cũ, điều sẽ xảy ra với `EnumType.ORDINAL`.
-4. **Lịch sử chuyển**: bảng `order_status_history(order_id, from_status, to_status, at, by)` ghi mỗi lần chuyển, giúp trả lời khiếu nại "đơn bị huỷ lúc nào, bởi ai".
-
-## 4. Sử dụng trong thực tế
-
-### 4.1 `enum` có method
-
-Mỗi hằng chỉ override thao tác hợp lệ; mặc định là ném lỗi.
+Mỗi hằng `enum` chỉ override đúng các thao tác hợp lệ; mọi thao tác không được override tự động rơi về method mặc định ném `IllegalOrderTransitionException`:
 
 ```java
 public enum OrderStatus {
@@ -148,7 +98,7 @@ public enum OrderStatus {
     },
     PAID {
         @Override OrderStatus pack()   { return PACKED; }
-        @Override OrderStatus cancel() { return CANCELLED; }      // service sẽ hoàn tiền
+        @Override OrderStatus cancel() { return CANCELLED; }
     },
     PACKED {
         @Override OrderStatus ship()   { return SHIPPED; }
@@ -156,7 +106,8 @@ public enum OrderStatus {
     },
     SHIPPED   { @Override OrderStatus deliver() { return DELIVERED; } },
     DELIVERED { @Override OrderStatus refund()  { return REFUNDED; } },
-    CANCELLED, REFUNDED;
+    CANCELLED,
+    REFUNDED;
 
     OrderStatus pay()     { throw invalid("pay"); }
     OrderStatus pack()    { throw invalid("pack"); }
@@ -165,52 +116,117 @@ public enum OrderStatus {
     OrderStatus cancel()  { throw invalid("cancel"); }
     OrderStatus refund()  { throw invalid("refund"); }
 
-    IllegalOrderTransitionException invalid(String action) {
+    private IllegalOrderTransitionException invalid(String action) {
         return new IllegalOrderTransitionException(this, action);
     }
 }
 ```
 
-### 4.2 Entity uỷ thác, không có setter
+Entity `Order` giữ `status` dạng `@Enumerated(EnumType.STRING)` (tuyệt đối không dùng `ORDINAL`), gắn `@Version` cho optimistic locking và **bỏ hoàn toàn `setStatus()`** để mọi đường đi đều phải qua luật chuyển:
 
 ```java
 @Entity
 public class Order {
-    @Enumerated(EnumType.STRING)                  // lưu tên, không lưu số thứ tự
+    @Enumerated(EnumType.STRING)
     private OrderStatus status = OrderStatus.NEW;
-    @Version private long version;                // chống chuyển trạng thái đồng thời
 
-    public void pay()    { this.status = status.pay(); }
-    public void cancel() { this.status = status.cancel(); }
-    public void ship()   { this.status = status.ship(); }
+    @Version
+    private long version; // chống hai request ghi đè trạng thái cùng lúc
+
+    public void pay()     { this.status = status.pay(); }
+    public void pack()    { this.status = status.pack(); }
+    public void ship()    { this.status = status.ship(); }
+    public void deliver() { this.status = status.deliver(); }
+    public void cancel()  { this.status = status.cancel(); }
+    public void refund()  { this.status = status.refund(); }
     public OrderStatus status() { return status; }
 }
 ```
 
-Tác dụng phụ (hoàn tiền, trả kho) nằm ở service, dựa trên trạng thái trước và sau; đừng nhét bean Spring vào `enum`.
+Nguyên tắc vàng trong Spring: **tuyệt đối không nhét Spring bean (`RefundService`, `InventoryClient`) vào `enum`**. Mọi tác dụng phụ (hoàn tiền, nhả tồn kho) nằm ở tầng service dựa trên trạng thái trước và sau khi chuyển:
 
 ```java
 @Transactional
 public void cancel(long orderId) {
     Order order = orders.getById(orderId);
-    boolean wasPaid = order.status() == OrderStatus.PAID || order.status() == OrderStatus.PACKED;
-    order.cancel();                               // luật chuyển nằm trong OrderStatus
-    if (wasPaid) refunds.requestRefund(order);    // tác dụng phụ nằm ở service
+    OrderStatus before = order.status();
+    order.cancel(); // ném lỗi ngay tại đây nếu đơn đã SHIPPED hoặc DELIVERED
+
+    if (before == OrderStatus.PAID || before == OrderStatus.PACKED) {
+        refunds.requestRefund(order);
+    }
     inventory.release(order.items());
 }
 ```
 
-Test luật chuyển bằng bảng, không cần database:
+### 2.3 Kiểm thử cả bảng chuyển lẫn tính toàn vẹn đồ thị
+
+Ngoài `@ParameterizedTest` kiểm tra các cặp `(from, action -> expected)`, một ưu điểm lớn của `enum` là bạn có thể viết một unit test duyệt **toàn bộ đồ thị trạng thái** để bảo đảm không có trạng thái nào bị "kẹt chết" (không có đường tới trạng thái kết thúc) và terminal state không cho phép thao tác nào:
 
 ```java
-@ParameterizedTest
-@CsvSource({ "NEW,cancel,CANCELLED", "PAID,cancel,CANCELLED", "SHIPPED,cancel,ERROR", "DELIVERED,refund,REFUNDED" })
-void transitions(OrderStatus from, String action, String expected) {
-    assertThat(apply(from, action)).isEqualTo(expected);
+class OrderStatusGraphTest {
+    private static final List<UnaryOperator<OrderStatus>> ACTIONS = List.of(
+        OrderStatus::pay, OrderStatus::pack, OrderStatus::ship,
+        OrderStatus::deliver, OrderStatus::cancel, OrderStatus::refund
+    );
+    private static final Set<OrderStatus> TERMINALS = EnumSet.of(
+        OrderStatus.CANCELLED, OrderStatus.REFUNDED
+    );
+
+    private static Set<OrderStatus> reachableNext(OrderStatus s) {
+        Set<OrderStatus> next = EnumSet.noneOf(OrderStatus.class);
+        for (UnaryOperator<OrderStatus> action : ACTIONS) {
+            try { next.add(action.apply(s)); } catch (IllegalOrderTransitionException ignored) {}
+        }
+        return next;
+    }
+
+    @ParameterizedTest
+    @EnumSource(OrderStatus.class)
+    void everyStateCanReachATerminalState(OrderStatus start) {
+        Deque<OrderStatus> stack = new ArrayDeque<>(List.of(start));
+        Set<OrderStatus> visited = EnumSet.noneOf(OrderStatus.class);
+        while (!stack.isEmpty()) {
+            OrderStatus current = stack.pop();
+            if (visited.add(current)) {
+                stack.addAll(reachableNext(current));
+            }
+        }
+        assertThat(visited).containsAnyElementsOf(TERMINALS);
+    }
+
+    @Test
+    void terminalStatesAllowNoTransitions() {
+        TERMINALS.forEach(s -> assertThat(reachableNext(s)).isEmpty());
+    }
 }
 ```
 
-### 4.3 Sealed + record khi trạng thái mang dữ liệu
+Mai mốt ai thêm trạng thái `RETURNING` mà quên khai báo đường sang `REFUNDED`, build CI sẽ gãy ngay ở bài test này trước khi code kịp lên staging.
+
+## 3. Khi trạng thái mang dữ liệu riêng: Java 21 `sealed interface` + `record`
+
+Hằng `enum` là singleton cố định nên không mang được dữ liệu riêng cho từng trạng thái. Hãy xét vòng đời giao dịch thanh toán ở ShopNow:
+
+- `Pending` chỉ có thời điểm tạo (`createdAt`).
+- `Authorized` mới có mã uỷ quyền (`authCode`) và hạn giữ tiền (`expiresAt`).
+- `Captured` có mã giao dịch chốt tiền (`transactionId`) và không còn `authCode`.
+- `Failed` có lý do thất bại (`reason`) và cờ có thử lại được không (`retryable`).
+
+Nếu nhét tất cả vào một class `Payment` đầy field nullable, code phải kiểm tra `if (authCode != null)` khắp nơi. Với **Java 21 `sealed interface` + `record` + pattern matching `switch`**, bạn biến trạng thái bất hợp lệ thành lỗi biên dịch:
+
+```flow
+title: Capture thanh toán bằng sealed interface + record
+actors: PaymentService, Authorized, Cổng thanh toán, Captured
+PaymentService -> Authorized: capture(now) | Chỉ kiểu Authorized mới có trường authCode và expiresAt.
+Authorized -> Authorized: expiresAt.isAfter(now)? | Guard: kiểm tra uỷ quyền còn hiệu lực.
+Authorized -> Cổng thanh toán: capture(authCode)
+Cổng thanh toán --> Authorized: transactionId = TX-881
+Authorized -> Captured: new Captured("TX-881") | Trả về trạng thái mới bất biến, authCode biến mất.
+Captured --> PaymentService: PaymentState.Captured
+```
+
+Cài đặt bằng Java 21 cực kỳ sắc gọn và an toàn kiểu (type-safe):
 
 ```java
 public sealed interface PaymentState {
@@ -220,155 +236,186 @@ public sealed interface PaymentState {
     record Failed(String reason, boolean retryable) implements PaymentState {}
 }
 
-static PaymentState capture(PaymentState state, PaymentClient client, Instant now) {
+public static PaymentState capture(PaymentState state, PaymentClient client, Instant now) {
     return switch (state) {
         case PaymentState.Authorized a when a.expiresAt().isAfter(now) ->
             new PaymentState.Captured(client.capture(a.authCode()));
-        case PaymentState.Authorized a -> new PaymentState.Failed("Hết hạn uỷ quyền", false);
-        case PaymentState.Pending p  -> throw new IllegalPaymentTransitionException(state, "capture");
-        case PaymentState.Captured c -> throw new IllegalPaymentTransitionException(state, "capture");
-        case PaymentState.Failed f   -> throw new IllegalPaymentTransitionException(state, "capture");
+        case PaymentState.Authorized a ->
+            new PaymentState.Failed("Hết hạn uỷ quyền thanh toán", false);
+        case PaymentState.Pending p ->
+            throw new IllegalPaymentTransitionException(state, "capture");
+        case PaymentState.Captured c ->
+            throw new IllegalPaymentTransitionException(state, "capture");
+        case PaymentState.Failed f ->
+            throw new IllegalPaymentTransitionException(state, "capture");
     };
 }
 ```
 
-Không có `default`: thêm trạng thái mới vào `PaymentState` làm `switch` này lỗi biên dịch cho tới khi được xử lý (Java 21).
+Điểm ăn tiền của `switch` không có nhánh `default`: nếu tháng sau đội Thanh toán thêm `record Refunded(String refundId)` vào `PaymentState`, compiler Java 21 sẽ lập tức báo lỗi biên dịch ở mọi điểm xử lý cho tới khi bạn chủ động xử lý trạng thái mới. Đổi lại, khi lưu xuống DB quan hệ, bạn sẽ cần một mapper chuyển giữa các `record` và các cột/JSONB trong bảng thanh toán (xem thêm [Design pattern trong Java hiện đại](design-patterns-modern-java)).
 
-### 4.4 Kiểm tra toàn bộ đồ thị trạng thái bằng test
+**Khi nào cần nâng cấp lên Spring Statemachine hoặc Workflow Engine (Temporal, Camunda)?** Khi quy trình không còn là vài bước đồng bộ trên một entity mà kéo dài nhiều ngày, có hẹn giờ bền vững (*"tự huỷ nếu sau 24 giờ chưa thanh toán"*), có trạng thái lồng nhau (sub-state), cần chờ tín hiệu từ nhiều microservice và cần giao diện quan sát trực tiếp lịch sử chạy.
 
-Bảng test ở mục 4.2 kiểm tra từng cặp; một test duyệt **mọi** cặp (trạng thái, thao tác) có thể kiểm tra tính chất của cả đồ thị: mọi trạng thái không phải điểm cuối đều có đường tới một điểm cuối, và không trạng thái nào bị bỏ quên.
+## 4. State gặp Database và đồng thời trên Production
 
-```java
-class OrderStatusGraphTest {
+State pattern chỉ kiểm tra luật **trong bộ nhớ RAM của một request**. Khi triển khai thật với PostgreSQL/MySQL và nhiều pod chạy song song, có ba vấn đề bạn bắt buộc phải giải quyết đi kèm.
 
-    static final Map<String, UnaryOperator<OrderStatus>> ACTIONS = Map.of(
-            "pay", OrderStatus::pay, "pack", OrderStatus::pack, "ship", OrderStatus::ship,
-            "deliver", OrderStatus::deliver, "cancel", OrderStatus::cancel, "refund", OrderStatus::refund);
-    static final Set<OrderStatus> TERMINAL = EnumSet.of(OrderStatus.CANCELLED, OrderStatus.REFUNDED);
+### 4.1 Chống hai request chuyển trạng thái cùng lúc
 
-    static Set<OrderStatus> next(OrderStatus s) {
-        Set<OrderStatus> result = EnumSet.noneOf(OrderStatus.class);
-        ACTIONS.values().forEach(a -> {
-            try { result.add(a.apply(s)); } catch (IllegalOrderTransitionException ignored) { }
-        });
-        return result;
-    }
+Khách hàng bấm "Huỷ đơn" đúng tích tắc webhook "Thanh toán thành công" từ VNPay gọi về. Cả hai request cùng đọc từ DB thấy `status = NEW`, cả hai gọi máy trạng thái đều thấy hợp lệ, và cả hai cùng `UPDATE` — nếu không có khoá, đơn có thể thành `CANCELLED` dù tiền đã trừ (hoặc ngược lại).
 
-    @ParameterizedTest
-    @EnumSource(OrderStatus.class)
-    void everyStateCanReachATerminalState(OrderStatus start) {
-        Deque<OrderStatus> todo = new ArrayDeque<>(List.of(start));
-        Set<OrderStatus> seen = EnumSet.noneOf(OrderStatus.class);
-        while (!todo.isEmpty()) {
-            OrderStatus s = todo.pop();
-            if (seen.add(s)) todo.addAll(next(s));
-        }
-        assertThat(seen).as("từ %s phải tới được trạng thái kết thúc", start).containsAnyElementsOf(TERMINAL);
-    }
+Sơ đồ dưới đây cho thấy cơ chế **optimistic locking** (`@Version` trong JPA) chặn cuộc đua này như thế nào:
 
-    @Test
-    void terminalStatesAllowNothing() {
-        TERMINAL.forEach(s -> assertThat(next(s)).as(s.name()).isEmpty());
-    }
-}
+```flow
+title: Chống chuyển trạng thái đồng thời bằng @Version
+actors: Request thanh toán, Database, Request huỷ
+Request thanh toán -> Database: SELECT order (status=NEW, version=3)
+Request huỷ -> Database: SELECT order (status=NEW, version=3) | Cả hai đều thấy NEW là hợp lệ trong bộ nhớ.
+Request thanh toán -> Database: UPDATE status=PAID, version=4 WHERE version=3
+Database --> Request thanh toán: 1 row updated | Request ghi trước thắng.
+Request huỷ -> Database: UPDATE status=CANCELLED, version=4 WHERE version=3
+Database -x Request huỷ: 0 rows -> OptimisticLockException | Bị chặn ngay; đọc lại sẽ thấy PAID và xử lý hoàn tiền đúng luật.
 ```
 
-Thêm trạng thái `RETURNING` (khách đang gửi trả hàng) mà quên cho nó chuyển tiếp sang `REFUNDED` thì test thứ nhất hỏng: đơn sẽ kẹt mãi ở trạng thái đó. Cùng hàm `next()` có thể in ra bảng chuyển làm tài liệu, luôn khớp với code.
-
-### 4.5 Chuyển trạng thái an toàn khi có đồng thời
-
-Ngoài `@Version`, chuyển trạng thái có thể được bảo vệ bằng một câu `UPDATE` chỉ thành công khi trạng thái nguồn còn đúng (áp dụng mục 3.4, tình huống 1):
+Ngoài `@Version`, ở những thao tác cần tốc độ cao hoặc chạy batch, bạn có thể dùng câu `UPDATE` có điều kiện ngay trên trạng thái nguồn (`WHERE id = :id AND status IN :allowedFrom`). Để không lặp lại tập trạng thái nguồn bên ngoài `OrderStatus`, hãy suy ra `allowedFrom` trực tiếp từ chính `enum`:
 
 ```java
 public interface OrderStatusRepository extends Repository<Order, Long> {
     @Modifying
     @Query("update Order o set o.status = :to where o.id = :id and o.status in :allowedFrom")
-    int transition(@Param("id") long id, @Param("allowedFrom") Set<OrderStatus> allowedFrom,
+    int transition(@Param("id") long id,
+                   @Param("allowedFrom") Set<OrderStatus> allowedFrom,
                    @Param("to") OrderStatus to);
 }
 
+// Tập trạng thái cho phép huỷ được sinh 1 lần từ chính OrderStatus -> 1 nguồn sự thật
+private static final Set<OrderStatus> CANCELLABLE = Arrays.stream(OrderStatus.values())
+    .filter(OrderStatus::canCancel)
+    .collect(Collectors.toUnmodifiableSet());
+
 @Transactional
-public void cancel(long orderId) {
-    int changed = statusRepo.transition(orderId,
-            EnumSet.of(OrderStatus.NEW, OrderStatus.PAID, OrderStatus.PACKED), OrderStatus.CANCELLED);
-    if (changed == 0) {
-        throw new IllegalOrderTransitionException(orders.currentStatus(orderId), "cancel");   // đã đổi trước đó
+public void cancelAtomic(long orderId) {
+    int updated = statusRepo.transition(orderId, CANCELLABLE, OrderStatus.CANCELLED);
+    if (updated == 0) {
+        throw new IllegalOrderTransitionException(orders.currentStatus(orderId), "cancel");
     }
-    // ... hoàn tiền, trả kho như mục 4.2
 }
 ```
 
-So với cách nạp entity rồi gọi `order.cancel()`: câu `UPDATE` có điều kiện không cần đọc trước và không bao giờ ghi đè (bài Khoá trong database), nhưng tập trạng thái nguồn hợp lệ bị lặp lại ở đây, ngoài `OrderStatus`. Muốn giữ một nguồn sự thật, sinh tập `allowedFrom` từ chính enum (lọc các trạng thái mà `cancel()` không ném lỗi), và có test khẳng định hai bên khớp nhau.
+### 4.2 Thao tác lặp lại (Idempotency) và lịch sử chuyển trạng thái
 
-## 5. Bẫy thường gặp và sự cố
+Cổng thanh toán thường gửi lại webhook thành công 2–3 lần khi mạng chập chờn. Khi đó đơn đã ở `PAID`, gọi `PAID.pay()` ném lỗi là **đúng luật của máy trạng thái** — tuyệt đối không sửa `PAID.pay()` thành cho phép chạy lại không kiểm tra. Thay vào đó, tầng service kiểm tra **idempotency key** (mã giao dịch từ cổng thanh toán): nếu cùng mã giao dịch đã được ghi nhận thì trả về `200 OK` ("đã xử lý rồi"), giữ nguyên luật nghiêm ngặt của `OrderStatus`.
 
-### 5.1 Hai request chuyển trạng thái cùng lúc
-
-- **Triệu chứng:** đơn vừa `CANCELLED` vừa có giao dịch thanh toán thành công.
-- **Nguyên nhân:** State kiểm tra luật **trong bộ nhớ**. Hai request cùng đọc `NEW`, cả hai đều thấy hợp lệ, request ghi sau đè lên request ghi trước.
-
-```flow
-title: Hai request chuyển trạng thái cùng lúc, có @Version bảo vệ
-actors: Request thanh toán, Database, Request huỷ
-Request thanh toán -> Database: SELECT order: status=NEW, version=3
-Request huỷ -> Database: SELECT order: status=NEW, version=3 | Cả hai cùng đọc thấy NEW nên đều coi chuyển trạng thái là hợp lệ.
-Request thanh toán -> Database: UPDATE status=PAID, version=4 WHERE version=3
-Database --> Request thanh toán: 1 dòng được cập nhật | Request ghi trước thành công.
-Request huỷ -> Database: UPDATE status=CANCELLED, version=4 WHERE version=3
-Database -x Request huỷ: 0 dòng: OptimisticLockException | version đã là 4 nên request ghi sau bị từ chối; nó phải đọc lại và sẽ thấy PAID.
-```
-
-- **Cách phát hiện:** đối soát định kỳ giữa trạng thái đơn và giao dịch thanh toán.
-- **Cách sửa:** `@Version` (optimistic locking), hoặc câu lệnh có điều kiện `UPDATE orders SET status = 'CANCELLED' WHERE id = ? AND status = 'NEW'`.
-
-### 5.2 Trạng thái đổi đi đường vòng
-
-- **Triệu chứng:** đơn nhảy từ `NEW` sang `SHIPPED`.
-- **Nguyên nhân:** entity vẫn có `setStatus()`, hoặc job batch cập nhật cột bằng SQL trực tiếp.
-- **Cách sửa:** bỏ setter; job batch dùng cùng luật hoặc câu lệnh có điều kiện trạng thái nguồn.
-
-### 5.3 Lưu `enum` bằng số thứ tự
-
-- **Triệu chứng:** sau khi chèn `PACKED` vào giữa danh sách, hàng nghìn đơn cũ hiển thị sai trạng thái.
-- **Nguyên nhân:** JPA mặc định lưu `enum` bằng `ORDINAL`.
-- **Cách sửa:** luôn `@Enumerated(EnumType.STRING)`; đổi tên hằng đã lưu phải có migration.
-
-:::tip Lưu lịch sử chuyển trạng thái
-Bảng `order_status_history(order_id, from, to, action, actor, at)` ghi mỗi lần chuyển giúp trả lời "ai huỷ đơn này, lúc nào" và phát hiện bước nhảy bất thường. Ghi trong cùng transaction với lần chuyển.
+:::tip Luôn ghi bảng lịch sử chuyển trạng thái
+Tạo thêm bảng `order_status_history(order_id, from_status, to_status, action, actor, created_at)` và insert trong cùng transaction với mỗi lần đổi trạng thái. Khi CSKH hỏi *"ai đã huỷ đơn này lúc 2 giờ sáng?"*, bạn có câu trả lời chính xác trong vài giây.
 :::
 
-## 6. Trade-off, so sánh và khi nào không dùng
+## 5. Bẫy thường gặp và over-engineering
 
-| | Strategy | State |
+### 5.1 Tin rằng State pattern tự chống được race condition
+
+- **Triệu chứng:** Đối soát cuối ngày phát hiện các đơn mang trạng thái `CANCELLED` nhưng vẫn có giao dịch thanh toán thành công, hoặc hàng đã xuất kho dù đơn bị huỷ.
+- **Nguyên nhân:** State pattern chỉ kiểm tra tính hợp lệ trên bản sao entity trong RAM; hai transaction chạy đồng thời đều đọc cùng một trạng thái cũ hợp lệ trước khi một bên kịp commit.
+- **Cách phát hiện:** Chạy integration test với hai thread gọi `pay()` và `cancel()` đồng thời (dùng `CountDownLatch`) trên cùng một `orderId`; hoặc kiểm tra entity có thiếu `@Version` không.
+- **Cách sửa:** Bắt buộc gắn `@Version` (optimistic locking) hoặc dùng `UPDATE ... WHERE status IN :allowedFrom` (hoặc `SELECT ... FOR UPDATE` khi xung đột rất dày). Ở tầng API, bắt `OptimisticLockingFailureException` trả về HTTP `409 Conflict` để client tải lại trạng thái mới nhất.
+
+### 5.2 Giữ `setStatus()` trên Entity hoặc batch job cập nhật SQL đi đường vòng
+
+- **Triệu chứng:** Báo cáo xuất hiện đơn hàng nhảy cóc phi lý từ `NEW` thẳng sang `SHIPPED` dù code `OrderStatus` không hề có chuyển tiếp đó.
+- **Nguyên nhân:** Entity vẫn để `public void setStatus(OrderStatus)` (hay dùng `@Data`/`@Setter` của Lombok sinh ra cho mọi field), hoặc job batch viết SQL `UPDATE orders SET status = ...` bỏ qua điều kiện trạng thái nguồn.
+- **Cách phát hiện:** Tìm mọi lời gọi `setStatus(` trong dự án và rà các câu SQL cập nhật cột `status` không có `AND status IN (...)`.
+- **Cách sửa:** Xoá bỏ `setStatus()` (không dùng `@Setter` cấp class trên JPA Entity), chỉ cho phép đổi trạng thái qua method nghiệp vụ; mọi job batch đều phải áp cùng tập trạng thái nguồn hợp lệ.
+
+### 5.3 Lưu `enum` bằng số thứ tự (`EnumType.ORDINAL`)
+
+- **Triệu chứng:** Sau một đợt deploy chèn `PACKED` vào giữa `PAID` và `SHIPPED`, hàng chục nghìn đơn cũ đang `SHIPPED` bỗng hiển thị thành `PACKED` và `DELIVERED` biến thành `SHIPPED`.
+- **Nguyên nhân:** JPA mặc định ánh xạ `enum` theo `EnumType.ORDINAL` (lưu `0, 1, 2...` theo thứ tự khai báo). Chèn hằng mới vào giữa làm dịch toàn bộ chỉ số cũ.
+- **Cách phát hiện:** Rà toàn bộ field `enum` trong các `@Entity` xem có thiếu `@Enumerated(EnumType.STRING)` hay không.
+- **Cách sửa:** Luôn khai báo `@Enumerated(EnumType.STRING)` (kèm CHECK constraint ở DB nếu cần); khi bắt buộc đổi tên hằng đã có dữ liệu phải viết script Flyway/Liquibase migration tường minh.
+
+### 5.4 Nhồi Spring bean vào `enum` hoặc over-engineer cho trạng thái 2 chiều
+
+- **Triệu chứng:** Code viết các thủ thuật gán static bean vào `enum` (`@PostConstruct` truyền `RefundService` vào `OrderStatus`), làm unit test dính chặt Spring context; hoặc dựng cả bộ interface State + 2 class cho một cờ bật/tắt `ACTIVE`/`INACTIVE`.
+- **Nguyên nhân:** Cố áp dụng sơ đồ lớp GoF máy móc vào mọi chỗ có chữ "trạng thái".
+- **Cách phát hiện:** Thấy dependency hạ tầng nằm trong `enum`, hoặc thấy bảng trạng thái chỉ có đúng 2 trạng thái và 1 thao tác đảo chiều.
+- **Cách sửa:** Giữ `enum` thuần logic chuyển trạng thái không có side-effect (tác dụng phụ để ở service); chỉ dùng `boolean` hoặc `enum` đơn giản cho bài toán 2 trạng thái.
+
+## 6. Trade-off và khi nào không dùng
+
+Đầu tiên, chốt gọn khác biệt giữa hai pattern dễ nhầm nhất khi thiết kế lẫn phỏng vấn:
+
+| Tiêu chí | Strategy | State |
 |---|---|---|
-| Ý định | Chọn một cách làm | Hành vi đổi theo vòng đời |
-| Ai chọn object | Client / cấu hình, từ ngoài | Chính các state, từ trong |
-| Các biến thể biết nhau? | Không | Có (trả về state kế tiếp) |
-| Đổi trong vòng đời object | Hiếm | Thường xuyên, đó là mục đích |
-| Ví dụ | Cách tính phí vận chuyển | `NEW → PAID → SHIPPED` |
+| Ý định | Chọn một thuật toán thay thế được | Thay đổi hành vi theo vòng đời nội tại |
+| Ai quyết định object đang dùng | Client / cấu hình / Spring từ bên ngoài | Chính các trạng thái tự chuyển từ bên trong |
+| Các cài đặt có biết nhau không? | Không, hoàn toàn độc lập | Có, biết trạng thái kề để chuyển tiếp |
+| Tần suất đổi trong vòng đời object | Hiếm hoặc cố định suốt yêu cầu | Thường xuyên — đó là mục đích chính |
+| Ví dụ thực tế | Phí vận chuyển (`Standard`, `Express`) | Vòng đời đơn (`NEW -> PAID -> SHIPPED`) |
+
+Ngoài State pattern, một máy trạng thái có thể được biểu diễn bằng **bảng chuyển (`Map<Pair<State, Event>, State>`)** nếu có rất nhiều trạng thái chuyển đơn giản và bạn muốn lưu/đọc cấu hình luật từ ngoài DB; còn khi mỗi trạng thái có **hành vi riêng** hoặc **dữ liệu riêng**, State bằng `enum` hoặc `sealed + record` sạch hơn nhiều.
+
+**Khi nào KHÔNG dùng State pattern:**
+
+- Chỉ có 2–3 trạng thái và 1–2 thao tác đơn giản (ví dụ `DRAFT` / `PUBLISHED`): một câu `if` gọn và dễ đọc hơn nhiều.
+- Quy trình chạy dài nhiều ngày, có hẹn giờ tự huỷ, chờ phản hồi bất đồng bộ từ nhiều service bên ngoài: hãy dùng **Workflow Engine** (Temporal, Camunda) hoặc Spring Statemachine thay vì tự gồng bằng `enum` + cron job rải rác.
+
+Cây quyết định nhanh:
 
 ```text
-Ít trạng thái, ít thao tác                       -> enum + if
-Nhiều trạng thái, nhiều thao tác                 -> State bằng enum có method
-Mỗi trạng thái mang dữ liệu riêng                -> sealed interface + record
-Hẹn giờ, lưu bền, nhiều bên, quy trình dài        -> thư viện state machine / workflow engine
-Luôn kèm theo                                     -> @Version hoặc UPDATE có điều kiện
+Số trạng thái <= 2, 1-2 thao tác đơn giản? -> boolean / enum + if
+Nhiều trạng thái, nhiều thao tác?
+  |-- Không mang dữ liệu riêng          -> enum có method
+  |-- Trạng thái mang dữ liệu riêng     -> sealed interface + record
+  |-- Cần cấu hình luật chuyển từ DB    -> Transition Table (Map)
+  +-- Chạy dài ngày, hẹn giờ, nhiều bên -> Workflow / Statemachine
+Bắt buộc đi kèm trên mọi hệ thống có DB -> @Version / UPDATE WHERE
 ```
 
-## 7. Góc phỏng vấn
+## 7. Checklist khi Review PR
+
+- **Entity có lộ `setStatus()` (hoặc `@Data` / `@Setter` cấp class) không?** Yêu cầu gỡ ngay; mọi thay đổi trạng thái phải đi qua method nghiệp vụ có kiểm tra luật chuyển.
+- **Field `enum` trên `@Entity` đã gắn `@Enumerated(EnumType.STRING)` chưa?** Thiếu annotation này là bom nổ chậm mỗi lần sửa thứ tự enum.
+- **Thao tác chuyển trạng thái đã được bảo vệ trước race condition chưa?** Kiểm tra entity có `@Version` hoặc repository dùng `UPDATE ... WHERE status IN :allowedFrom` chưa, và tầng API có map `OptimisticLockingFailureException` thành `409 Conflict` hợp lý không.
+- **`enum` trạng thái có đang giữ hoặc gọi tới Spring bean / IO không?** Tác dụng phụ (hoàn tiền, gửi mail, gọi kho) phải tách về tầng service.
+- **PR thêm trạng thái mới có đi kèm test bảng chuyển và test đồ thị (không kẹt trạng thái) chưa?** Đặc biệt với `sealed interface`, kiểm tra `switch` không dùng nhánh `default` che mất cảnh báo biên dịch.
+
+## 8. Góc phỏng vấn
 
 :::interview "Strategy khác State ở điểm nào khi cấu trúc gần giống nhau?"
-Cả hai: context giữ tham chiếu tới một interface hành vi. Strategy: client chọn từ ngoài, các strategy độc lập, không biết nhau (cách tính phí). State: hành vi đổi theo trạng thái nội tại, các state biết nhau và tự trả về state kế tiếp (đơn hàng). Điểm cộng: nêu cài bằng `enum` có method, lưu `EnumType.STRING`, chống chuyển đồng thời bằng `@Version`. Bị trừ điểm: "giống nhau về UML".
+**Trả lời mẫu:** Về mặt cấu trúc (UML), cả hai đều có một context giữ tham chiếu tới interface hành vi và uỷ thác lời gọi. Khác biệt quyết định nằm ở **ý định, ai chọn và có tự chuyển hay không**:
+
+- **Strategy** giải bài toán *"nhiều cách làm cùng một việc"* (tính phí vận chuyển, chọn cổng thanh toán). **Client hoặc cấu hình từ bên ngoài chọn** strategy; các strategy hoàn toàn độc lập và không hề biết tới nhau.
+- **State** giải bài toán *"hành vi thay đổi theo vòng đời nội tại"* (`NEW -> PAID -> PACKED -> SHIPPED`). Mỗi trạng thái biết thao tác nào hợp lệ và **tự quyết định chuyển sang trạng thái kế tiếp**, thay thế chuỗi `switch (status)` rải rác khắp các method.
+
+Trong Java/Spring, Strategy hay cài bằng `List<T>` inject vào `Map` theo key; còn State hay cài gọn bằng `enum` có method (hoặc Java 21 `sealed interface + record`), lưu `@Enumerated(EnumType.STRING)` và kèm `@Version`.
+
+**Follow-up hay gặp:**
+- *"Khi nào bạn chọn `enum` có method thay vì tách từng class State riêng như sách GoF?"* → Dùng `enum` khi trạng thái không mang dữ liệu riêng (đơn hàng, tài khoản) — toàn bộ luật nằm gọn trong một file, không cấp phát object mới và viết được test duyệt toàn bộ đồ thị. Chỉ tách class hoặc dùng Java 21 `sealed interface + record` khi mỗi trạng thái giữ bộ dữ liệu riêng biệt (như `Authorized(authCode, expiresAt)`).
+- *"Hai request thanh toán và huỷ đơn gửi cùng lúc trên một đơn `NEW`: State pattern có chống được không?"* → **Không.** State chỉ kiểm tra luật trong RAM của từng request nên cả hai đều thấy `NEW` hợp lệ. Phải chống ở tầng database bằng `@Version` (optimistic locking) hoặc `UPDATE orders SET status = :to WHERE id = ? AND status IN (...)` và kiểm tra số dòng bị ảnh hưởng.
+
+**Bị trừ điểm:** Chỉ mô tả cấu trúc UML mà không phân biệt được ý định *"ai chọn và có tự chuyển không"*; hoặc nói State pattern tự động đảm bảo an toàn khi nhiều request chuyển trạng thái đồng thời.
 :::
 
-:::interview "Máy trạng thái đơn hàng: enum, sealed + record hay Spring Statemachine? Lưu và chống chuyển đồng thời thế nào?"
-`enum` có method cho phần lớn máy trạng thái nghiệp vụ: luật ở một file, test bằng bảng. Sealed + record khi trạng thái mang dữ liệu khác nhau. Thư viện hoặc workflow engine khi có hẹn giờ, nhiều bên, quy trình dài cần lưu bền. Lưu trạng thái dạng chuỗi, không có setter, tác dụng phụ ở service. State không chống ghi đồng thời: cần `@Version` hoặc `UPDATE ... WHERE status = :expected`; ghi lịch sử chuyển trạng thái để kiểm toán.
+:::interview "Máy trạng thái đơn hàng: chọn enum, sealed + record hay Spring Statemachine? Lưu DB và chống chuyển đồng thời thế nào?"
+**Trả lời mẫu:** Chọn công cụ theo độ phức tạp của trạng thái và vòng đời:
+
+- **`enum` có method**: lựa chọn mặc định cho đa số nghiệp vụ (đơn hàng, đổi trả) khi trạng thái chỉ là nhãn và quy tắc chuyển đồng bộ — luật nằm ở một file, test bằng bảng và test đồ thị cực dễ.
+- **Java 21 `sealed interface` + `record`**: khi mỗi trạng thái mang dữ liệu đặc thù (`Authorized` có `authCode`, `Failed` có `reason`), tận dụng `switch` không `default` để compiler bắt thiếu nhánh.
+- **Spring Statemachine / Workflow Engine (Temporal, Camunda)**: khi quy trình kéo dài nhiều ngày, có hẹn giờ (*"huỷ sau 24 giờ chưa trả tiền"*), trạng thái lồng nhau, cần lưu bền và phối hợp nhiều microservice.
+
+Về lưu trữ và đồng thời: luôn lưu `@Enumerated(EnumType.STRING)`, bỏ `setStatus()`, giữ tác dụng phụ ở service, ghi thêm bảng `order_status_history` để audit, và chặn ghi đồng thời bằng `@Version` hoặc câu `UPDATE` có điều kiện trạng thái nguồn.
+
+**Follow-up hay gặp:**
+- *"Khi `@Version` ném `OptimisticLockException`, tầng API nên xử lý thế nào?"* → Không tự retry mù quáng lệnh huỷ/thanh toán cũ vì trạng thái đã đổi ý nghĩa; hãy map thành HTTP `409 Conflict` kèm trạng thái hiện tại để client tải lại, hoặc trong webhook thanh toán thì đọc lại đơn kiểm tra idempotency key (nếu đơn đã `CANCELLED` mà tiền đã trừ thì kích hoạt quy trình hoàn tiền bù trừ).
+- *"Cổng thanh toán bắn lại webhook `PAID` lần thứ hai khi đơn đã ở `PAID`, có nên sửa `PAID.pay()` trả về `PAID` để khỏi lỗi không?"* → Không nên làm lỏng luật máy trạng thái; giữ nguyên `PAID.pay()` ném lỗi, còn việc chống trùng webhook xử lý ở tầng service bằng kiểm tra `transactionId` / idempotency key.
+
+**Bị trừ điểm:** Lưu enum bằng `ORDINAL` mặc định của JPA; nhét Spring bean vào bên trong `enum`; hoặc tin rằng chỉ viết State pattern trong Java là đủ chặn race condition.
 :::
 
 ## Key takeaways
 
-- State: mỗi trạng thái biết thao tác hợp lệ và tự trả về trạng thái kế tiếp; context chỉ uỷ thác.
-- enum có method là cách cài gọn nhất; sealed + record khi trạng thái mang dữ liệu riêng.
-- State kiểm tra luật trong bộ nhớ, không chống ghi đồng thời: cần @Version hoặc UPDATE có điều kiện trạng thái nguồn.
-- Lưu enum bằng STRING, bỏ setter trạng thái, tác dụng phụ đặt ở service.
-- Strategy được chọn từ ngoài; State tự chuyển từ trong.
+- State gom toàn bộ luật chuyển trạng thái về chính các trạng thái thay vì rải `switch (status)` khắp service; entity chỉ uỷ thác và không lộ `setStatus()`.
+- `enum` có method là cách cài gọn và kiểm được cả đồ thị trạng thái; dùng Java 21 `sealed interface + record` khi mỗi trạng thái mang dữ liệu riêng.
+- Chỉ nâng cấp lên Spring Statemachine hoặc workflow engine khi quy trình dài ngày, có hẹn giờ bền vững hoặc phối hợp nhiều service.
+- State chỉ kiểm tra trong RAM, không chống race condition: luôn đi kèm `@Version` hoặc `UPDATE ... WHERE status IN (...)`, lưu `STRING` và ghi lịch sử.
+- Phân biệt rõ với Strategy: Strategy được chọn từ ngoài và các biến thể không biết nhau; State tự quyết định trạng thái kế tiếp từ bên trong.

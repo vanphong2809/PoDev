@@ -2,326 +2,320 @@
 id: art-flyweight-pattern
 slug: flyweight-pattern
 title: "Flyweight pattern: dùng chung object nhỏ để tiết kiệm bộ nhớ"
-summary: "Flyweight dùng chung object bất biến giống nhau thay vì tạo mới: intrinsic và extrinsic state, Integer cache và String interning, khi nào đáng làm, cách đo bằng heap dump, và bẫy khoá trên object dùng chung."
+summary: "Cách dùng Flyweight giảm hàng GB heap cho triệu object lặp lại: tách intrinsic/extrinsic state, Integer cache và String interning trong JVM, đo trước bằng heap dump/JOL, G1 String Deduplication và bẫy synchronized."
 topic: design-pattern
 subtopic: "Structural"
 level: intermediate
-readTimeMin: 17
+readTimeMin: 18
 tags: [flyweight, structural, memory, interning, integer-cache, immutable]
-updatedAt: 2026-11-13
+updatedAt: 2026-12-12
 relatedQuestions: [q-design-pattern-56, q-design-pattern-57]
 relatedArticles: [singleton-pattern, factory-method-pattern, proxy-pattern]
 ---
 
-Một catalog 5 triệu biến thể sản phẩm, mỗi biến thể có 6 thuộc tính như "Màu: Đen", "Size: M". Nếu mỗi thuộc tính là một object riêng, bộ nhớ chứa 30 triệu object, trong khi số giá trị **khác nhau** chỉ vài nghìn. Flyweight là pattern dùng chung những object bất biến giống hệt nhau thay vì tạo bản mới mỗi lần. Ít người viết Flyweight tường minh, nhưng ai cũng dùng nó mỗi ngày qua `Integer.valueOf()` và chuỗi hằng; phỏng vấn hay hỏi nó qua đúng những ví dụ đó.
+Dịch vụ tìm kiếm nạp 5 triệu biến thể sản phẩm vào RAM, mỗi biến thể có 6 thuộc tính như `"Màu: Đen"`, `"Size: M"`. Tạo object mới cho từng dòng khiến heap phình hơn 3,5 GB và pod liên tục `OOMKilled`, dù thực tế toàn bộ sàn chỉ có khoảng 4.000 cặp thuộc tính khác nhau. **Flyweight** giải quyết bài toán này bằng cách chia sẻ các object nhỏ, bất biến — và ngay cả khi bạn hiếm khi tự viết Flyweight, bạn vẫn đang dùng nó mỗi ngày qua `Integer.valueOf()` và String Pool kèm những cái bẫy cực hiểm về `==` và `synchronized`.
 
-## 1. Tổng quan: Flyweight là gì và tại sao cần
+*(Đã nắm khái niệm Intrinsic/Extrinsic và `IntegerCache`? Bạn có thể đi thẳng xuống Mục 2–4 để xem cách tính toán heap, so sánh bounded pool với Guava `WeakInterner`, đo bằng Eclipse MAT/JOL và sự cố deadlock do khoá nhầm flyweight.)*
 
-Mục này trả lời: khi nào số lượng object trở thành vấn đề, và Flyweight giảm nó ra sao.
+## 1. Bài toán thực tế và bản chất của Flyweight
 
-### 1.1 Vấn đề cần giải quyết
+### 1.1 Nỗi đau `OOMKilled` vì 30 triệu object trùng giá trị
 
-Dịch vụ tìm kiếm của **ShopNow** nạp toàn bộ catalog vào bộ nhớ để lọc nhanh: 5 triệu biến thể, mỗi biến thể 6 thuộc tính. Mỗi thuộc tính là một object `Attribute(name, value)` với hai `String`, tạo mới khi đọc từ database. Heap dump cho thấy 30 triệu object `Attribute` và 60 triệu `String` chiếm khoảng 3,5 GB (số liệu minh hoạ), trong khi chỉ có khoảng 4.000 cặp tên–giá trị khác nhau. Pod bị `OOMKilled` mỗi lần catalog lớn thêm.
-
-### 1.2 Flyweight là gì
-
-**Flyweight** là pattern **chia sẻ** các object nhỏ, bất biến, giống nhau thay vì tạo mới. Trạng thái của object được chia làm hai phần:
-
-- **Intrinsic state**: phần giống nhau, có thể chia sẻ, nằm **trong** flyweight ("Màu: Đen").
-- **Extrinsic state**: phần riêng của từng ngữ cảnh, **không** nằm trong flyweight mà được truyền vào khi cần (biến thể nào đang dùng thuộc tính này).
-
-Một **flyweight factory** giữ kho các flyweight và trả về object có sẵn thay vì tạo mới.
-
-Hình dung con dấu chữ trong nhà in cổ: không ai khắc riêng một con chữ "a" cho mỗi lần chữ "a" xuất hiện; cả trang dùng chung vài con chữ "a", còn **vị trí** trên trang là thông tin riêng của từng lần dùng. Phép so sánh dừng ở chỗ: con chữ thật bị mòn khi dùng chung; flyweight bất biến thì không.
-
-```text
- Không có Flyweight                     Có Flyweight
- variant1 -> Attribute("Màu","Đen")     variant1 --+
- variant2 -> Attribute("Màu","Đen")     variant2 --+--> Attribute("Màu","Đen") (một object)
- variant3 -> Attribute("Màu","Đen")     variant3 --+
- 30 triệu object                        ~4.000 object + 30 triệu tham chiếu
-```
-
-### 1.3 Dùng để làm gì
-
-- Giá trị lặp lại rất nhiều lần trong bộ nhớ: thuộc tính sản phẩm, mã tiền tệ, mã vùng, đơn vị.
-- Trong JDK: `Integer.valueOf()` dùng lại object cho -128 tới 127 (tương tự `Long`, `Short`, `Byte`, `Character`); `Boolean.valueOf()`; chuỗi hằng trong mã nguồn được intern; `String.intern()`.
-- Kết hợp với static factory: `Money.of(0, "VND")` trả về một instance dùng chung.
-
-### 1.4 Vì sao chọn Flyweight (và khi nào không)
-
-| Cách làm | Ưu điểm | Nhược điểm | Hợp khi |
-|---|---|---|---|
-| Tạo mới mỗi lần | Đơn giản | Hàng triệu bản trùng nhau | Số lượng nhỏ |
-| **Flyweight factory** | Bộ nhớ theo số giá trị **khác nhau** | Một bước tra cứu; object phải bất biến | Rất nhiều object, ít giá trị khác nhau |
-| Thay object bằng mã số (`int`) | Nhỏ nhất | Mất kiểu, khó đọc | Cấu trúc dữ liệu chuyên dụng, hiệu năng cực cao |
-
-**Khi nào không nên dùng:**
-
-- Chưa đo thấy vấn đề bộ nhớ: Flyweight thêm độ phức tạp cho một tối ưu có thể không cần.
-- Object mutable: chia sẻ object mutable là lỗi, không phải tối ưu.
-- Số giá trị khác nhau gần bằng số object: không có gì để chia sẻ.
-
-### 1.5 Bài viết này đi qua những gì
-
-**Nên đọc trước:** [Singleton pattern](singleton-pattern), [Factory Method](factory-method-pattern) (static factory).
-
-- **Mục 2**: thuật ngữ (intrinsic, extrinsic, interning).
-- **Mục 3**: Integer cache, flyweight factory cho thuộc tính sản phẩm (có sơ đồ động).
-- **Mục 4**: cài đặt, đo trước và sau.
-- **Mục 5**: bẫy: so sánh bằng `==`, khoá đồng bộ trên object dùng chung, kho không giới hạn.
-- **Mục 6–7**: so sánh và trả lời phỏng vấn.
-
-## 2. Khái niệm nền và thuật ngữ
-
-| Thuật ngữ | Giải thích | Ví dụ |
-|---|---|---|
-| **Flyweight** | Object bất biến được chia sẻ | `Attribute("Màu", "Đen")` |
-| **Intrinsic state** | Trạng thái chung, nằm trong flyweight | Tên và giá trị thuộc tính |
-| **Extrinsic state** | Trạng thái riêng từng ngữ cảnh, truyền vào khi cần | Biến thể đang dùng thuộc tính |
-| **Flyweight factory** | Kho trả về flyweight có sẵn hoặc tạo mới một lần | `Attributes.of(name, value)` |
-| **Interning** | Thay các bản trùng bằng một bản chuẩn duy nhất | `String.intern()` |
-| **Retained size** | Bộ nhớ được giải phóng nếu object bị thu hồi; đo trong heap dump | Công cụ Eclipse MAT |
-
-**Mô hình tư duy:** bộ nhớ của Flyweight tỉ lệ với **số giá trị khác nhau**, không với **số lần dùng**. Tối ưu chỉ đáng khi hai con số này chênh nhau hàng trăm, hàng nghìn lần.
-
-## 3. Cơ chế hoạt động
-
-### 3.1 Integer cache: Flyweight trong JDK
-
-```flow
-title: Integer.valueOf: dùng lại object trong khoảng -128..127
-actors: Code, Integer.valueOf, IntegerCache
-Code -> Integer.valueOf: valueOf(100) | Autoboxing (Integer x = 100) cũng gọi valueOf.
-Integer.valueOf -> IntegerCache: 100 nằm trong -128..127?
-IntegerCache --> Integer.valueOf: có: trả object dựng sẵn lúc khởi động | Không tạo object mới.
-Integer.valueOf --> Code: Integer@A (dùng chung)
-Code -> Integer.valueOf: valueOf(1000)
-Integer.valueOf -> Integer.valueOf: ngoài khoảng cache: new Integer(1000) | Mỗi lần gọi một object mới.
-Integer.valueOf --> Code: Integer@B (mới)
-note: Vì thế Integer 100 == 100 là true, còn 1000 == 1000 là false
-```
-
-Giới hạn trên của cache chỉnh được bằng tuỳ chọn JVM `-XX:AutoBoxCacheMax`, giới hạn dưới cố định là -128.
-
-### 3.2 Flyweight factory cho thuộc tính sản phẩm
-
-```flow
-title: Nạp catalog: thuộc tính trùng dùng chung một object
-actors: CatalogLoader, Attributes (factory), Kho flyweight
-CatalogLoader -> Attributes (factory): of("Màu", "Đen") cho biến thể 1
-Attributes (factory) -> Kho flyweight: tìm key Màu=Đen
-Kho flyweight --> Attributes (factory): chưa có
-Attributes (factory) -> Kho flyweight: lưu Attribute(Màu, Đen) | Tạo đúng một lần.
-Attributes (factory) --> CatalogLoader: Attribute@1
-CatalogLoader -> Attributes (factory): of("Màu", "Đen") cho biến thể 2..1.200.000
-Attributes (factory) -> Kho flyweight: tìm key Màu=Đen
-Kho flyweight --> Attributes (factory): Attribute@1 | Mọi biến thể màu đen trỏ tới cùng object.
-note: Biến thể nào dùng thuộc tính là extrinsic state: nằm ở biến thể, không ở Attribute
-```
-
-### 3.3 Khi nào chia sẻ được, và tiết kiệm bao nhiêu
-
-Flyweight chia trạng thái của object thành hai phần: **intrinsic** (dùng chung được, không phụ thuộc ngữ cảnh: tên và giá trị thuộc tính) và **extrinsic** (riêng của từng nơi dùng: biến thể nào, giá bao nhiêu). Chỉ phần intrinsic nằm trong flyweight. Pattern chỉ đáng dùng khi đủ bốn điều kiện:
-
-1. **Rất nhiều object** cùng loại (hàng triệu).
-2. **Phần lớn trạng thái lặp lại** giữa chúng (1,2 triệu biến thể nhưng chỉ vài nghìn tổ hợp thuộc tính khác nhau).
-3. **Flyweight bất biến**: một nơi sửa "Màu = Đen" thành "Màu = Đỏ" thì mọi biến thể đều đổi theo.
-4. **Không ai dựa vào danh tính** của từng object (không dùng object làm khoá khoá đồng bộ, không phân biệt bằng `==`).
-
-Ước lượng tiết kiệm (HotSpot 64-bit, nén con trỏ, rút gọn): một `Attribute` (record hai tham chiếu) tốn 24 byte; hai `String` ngắn như "Màu", "Đen" mỗi chuỗi khoảng 24 byte cho object cộng 16–24 byte cho mảng byte bên trong. Mỗi thuộc tính không chia sẻ vì vậy tốn khoảng **100–120 byte**. 30 triệu thuộc tính là khoảng 3 GB; chia sẻ còn khoảng 4.000 object, cộng 30 triệu tham chiếu 4 byte trong danh sách của các biến thể (khoảng 120 MB). Phần lớn tiết kiệm đến từ việc bỏ các chuỗi trùng lặp.
-
-Cái giá của việc chia sẻ:
-
-- **Mỗi lần tạo phải tra kho**: tính hash và so sánh `equals`, đắt hơn một lần `new` đơn thuần. Đáng khi object sống lâu (catalog nạp một lần, dùng cả ngày), không đáng cho object tạm thời trong mỗi request.
-- **Kho dùng tham chiếu mạnh giữ object sống mãi**: không giới hạn kích thước thì kho là một rò rỉ bộ nhớ khi dữ liệu đầu vào đa dạng (người bán tự nhập giá trị thuộc tính tuỳ ý). Mục 4.1 giới hạn số phần tử; mục 4.4 dùng tham chiếu yếu.
-- **`String.intern()`** là flyweight có sẵn của JVM cho chuỗi: bảng chuỗi nằm trong heap từ Java 7, được GC dọn khi không còn ai dùng; kích thước bảng băm chỉnh bằng `-XX:StringTableSize`. Gọi `intern()` cho mọi chuỗi đầu vào làm bảng phình to và chậm; chỉ dùng cho tập giá trị có giới hạn.
-
-### 3.4 Flyweight, cache và object pool
-
-Ba kỹ thuật "dùng lại object" hay bị lẫn:
-
-| | Flyweight | Cache | Object pool |
-|---|---|---|---|
-| Thứ được dùng lại | Object **bất biến** | **Kết quả** của một phép tính đắt | Object **có thể thay đổi**, đắt khi tạo |
-| Dùng chung đồng thời | Có, bởi mọi nơi cùng lúc | Có | **Không**: mượn độc quyền rồi trả |
-| Ví dụ | `Integer.valueOf`, `Attribute` | Báo giá vận chuyển 5 phút (bài Decorator) | Connection pool (HikariCP), pool thread |
-| Mục tiêu | Giảm bộ nhớ | Giảm thời gian tính | Giảm chi phí tạo, giới hạn tài nguyên |
-
-Pool cho object rẻ khi tạo (DTO, buffer nhỏ) thường làm chậm hơn: GC hiện đại thu hồi object sống ngắn gần như miễn phí, còn pool thêm đồng bộ và rủi ro trả object bẩn.
-
-## 4. Sử dụng trong thực tế
-
-### 4.1 Flyweight bất biến và factory
-
-Để ý `Attribute` là `record` (bất biến) và constructor không được gọi trực tiếp từ ngoài factory theo quy ước.
+Dịch vụ catalog in-memory của **ShopNow** đọc 5 triệu biến thể từ database lúc khởi động để lọc tìm kiếm dưới 10 ms. Code nạp dữ liệu ban đầu viết hoàn toàn bình thường nhưng lại là sát thủ bộ nhớ:
 
 ```java
+// TRƯỚC KHI DÙNG FLYWEIGHT: 5 triệu biến thể × 6 thuộc tính = 30 triệu object trùng nhau
+List<Variant> variants = new ArrayList<>(5_000_000);
+for (VariantRow row : dbRows) {
+    List<Attribute> attrs = row.rawAttributes().stream()
+        .map(a -> new Attribute(a.name(), a.value())) // tạo mới liên tục dù giá trị y hệt!
+        .toList();
+    variants.add(new Variant(row.sku(), row.price(), row.stock(), attrs));
+}
+```
+
+Khi chụp heap dump trên môi trường staging, 30 triệu instance `Attribute` và 60 triệu `String` nội bộ chiếm khoảng **3,5 GB** RAM (số liệu minh hoạ). Phép tính trên HotSpot 64-bit (bật Compressed Oops) giải thích ngay lý do: một `Attribute` (record hai tham chiếu) tốn 24 byte, cộng hai `String` ngắn (~40–48 byte mỗi chuỗi gồm header + `byte[]`) thành **~100–120 byte/thuộc tính** × 30 triệu ≈ 3–3,6 GB — trong khi số cặp tên–giá trị **khác nhau** chỉ vỏn vẹn 4.000!
+
+### 1.2 Bản chất và mô hình tư duy
+
+**Flyweight** chia sẻ các object nhỏ, **bất biến** có nội dung giống nhau thay vì cấp phát bản mới mỗi lần. Để chia sẻ được, trạng thái của đối tượng được tách thành hai phần rõ ràng:
+
+- **Intrinsic state (trạng thái nội tại):** phần giống nhau, bất biến, dùng chung được và nằm **bên trong** flyweight (ví dụ `Attribute("Màu", "Đen")`).
+- **Extrinsic state (trạng thái ngoại tại):** phần riêng của từng ngữ cảnh, **không** lưu trong flyweight mà nằm ở đối tượng gọi hoặc truyền vào lúc chạy (ví dụ `sku`, `price`, `stock` của từng `Variant`).
+
+Một **Flyweight Factory** đóng vai trò kho chuẩn hoá (**interning**): tra cứu xem giá trị đã tồn tại chưa — có thì trả lại đúng tham chiếu cũ, chưa có thì tạo một lần rồi giữ lại.
+
+```text
+  Không có Flyweight                Có Flyweight (dùng chung)
+  v1 -> Attribute("Màu", "Đen")     v1 --+
+  v2 -> Attribute("Màu", "Đen")     v2 --+--> Attribute("Màu", "Đen")
+  v3 -> Attribute("Màu", "Đen")     v3 --+    (1 object duy nhất)
+
+  30 triệu object (~3,5 GB)         ~4.000 object + 30M ref (~120 MB)
+```
+
+Mô hình tư duy rất rõ: **bộ nhớ khi dùng Flyweight tỉ lệ với số giá trị khác nhau (cardinality), không tỉ lệ với số lần sử dụng.** Flyweight chỉ đáng làm khi hai con số này chênh nhau hàng trăm đến hàng nghìn lần và object sống lâu trong bộ nhớ.
+
+## 2. Flyweight trong JVM (`Integer.valueOf`, String Pool) và Flyweight Factory thực chiến
+
+### 2.1 Cách JVM dùng Flyweight mỗi ngày qua `IntegerCache`
+
+Mỗi khi bạn autoboxing (`Integer x = 100`), trình biên dịch gọi `Integer.valueOf(100)`. JDK cài sẵn một Flyweight Factory gọi là `IntegerCache` cho khoảng **-128 đến 127** (cận dưới cố định -128, cận trên chỉnh được qua cờ JVM `-XX:AutoBoxCacheMax`). Tương tự áp dụng cho `Long`, `Short`, `Byte`, `Character` (0..127), `Boolean.valueOf` và các chuỗi hằng (String literals) trong String Pool:
+
+```flow
+title: Integer.valueOf: chia sẻ instance trong -128..127, tạo mới ở ngoài
+actors: Code, Integer.valueOf, IntegerCache
+Code -> Integer.valueOf: valueOf(100) | Autoboxing Integer x = 100.
+Integer.valueOf -> IntegerCache: kiểm tra 100 trong [-128..127]
+IntegerCache --> Integer.valueOf: trả Integer@A dựng sẵn lúc nạp class
+Integer.valueOf --> Code: Integer@A (dùng chung toàn JVM)
+Code -> Integer.valueOf: valueOf(1000)
+Integer.valueOf -> Integer.valueOf: ngoài cache -> new Integer(1000)
+Integer.valueOf --> Code: Integer@B (object mới mỗi lần gọi)
+note: Hệ quả kinh điển: Integer 100 == 100 là true, còn 1000 == 1000 là false
+```
+
+### 2.2 Xây Flyweight Factory an toàn (chống memory leak) trong Java 21
+
+Quay lại bài toán catalog 5 triệu biến thể của ShopNow. Luồng nạp dữ liệu đi qua factory `Attributes.of(name, value)` để 1,2 triệu biến thể màu đen trỏ về cùng một instance:
+
+```flow
+title: Nạp catalog qua Flyweight Factory: 1,2 triệu biến thể dùng chung 1 object
+actors: CatalogLoader, Attributes (Factory), Flyweight Pool
+CatalogLoader -> Attributes (Factory): of("Màu", "Đen") cho biến thể 1
+Attributes (Factory) -> Flyweight Pool: tìm key ("Màu", "Đen")
+Flyweight Pool --> Attributes (Factory): chưa có
+Attributes (Factory) -> Flyweight Pool: putIfAbsent -> lưu Attribute@1
+Attributes (Factory) --> CatalogLoader: Attribute@1
+CatalogLoader -> Attributes (Factory): of("Màu", "Đen") cho biến thể 2..1.200.000
+Attributes (Factory) -> Flyweight Pool: tìm key ("Màu", "Đen")
+Flyweight Pool --> CatalogLoader: Attribute@1 | Không giữ thêm bản sao mới trên heap.
+```
+
+Khi tự cài Flyweight Factory bằng `ConcurrentHashMap`, **bắt buộc phải chặn rò rỉ bộ nhớ** (phòng trường hợp dữ liệu đầu vào bất thường có trường mô tả tự do đẩy hàng triệu giá trị độc nhất vào kho):
+
+```java
+// Intrinsic state: bắt buộc bất biến (Java record)
 public record Attribute(String name, String value) {}
 
 public final class Attributes {
-    private static final ConcurrentHashMap<Attribute, Attribute> POOL = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<Attribute, Attribute> POOL =
+        new ConcurrentHashMap<>();
     private static final int MAX_DISTINCT = 100_000;
 
     private Attributes() {}
 
     public static Attribute of(String name, String value) {
-        Attribute candidate = new Attribute(name, value);
+        // Chuẩn hoá khoảng trắng để "Đen" và "Đen " không tạo thành 2 khoá khác nhau
+        Attribute candidate = new Attribute(name.strip(), value.strip());
         Attribute existing = POOL.get(candidate);
-        if (existing != null) return existing;
-        if (POOL.size() >= MAX_DISTINCT) return candidate;     // kho đầy: không chia sẻ, không rò rỉ
+        if (existing != null) {
+            return existing;
+        }
+        // Kho đầy: trả về object mới không lưu vào kho để chặn memory leak
+        if (POOL.size() >= MAX_DISTINCT) {
+            return candidate;
+        }
         Attribute prev = POOL.putIfAbsent(candidate, candidate);
         return prev != null ? prev : candidate;
     }
 }
 ```
 
-Object `candidate` tạm thời chết ngay sau lời gọi nếu đã có bản chuẩn; GC thu hồi rất rẻ các object sống ngắn như vậy. Giới hạn `MAX_DISTINCT` chặn trường hợp dữ liệu bất thường (ví dụ trường "ghi chú" tự do bị đưa nhầm vào thuộc tính) làm kho phình vô hạn.
-
-### 4.2 Extrinsic state ở object dùng flyweight
-
-Biến thể sản phẩm giữ tham chiếu tới flyweight; thông tin riêng (mã SKU, giá, tồn kho) nằm ở biến thể:
+Còn `Variant` giữ **extrinsic state** (`sku`, `price`, `stock`) cùng danh sách tham chiếu bất biến trỏ tới các flyweight:
 
 ```java
-public record Variant(String sku, long price, int stock, List<Attribute> attributes) {
+public record Variant(
+    String sku,
+    long price,
+    int stock,
+    List<Attribute> attributes
+) {
     public Variant {
         attributes = List.copyOf(attributes);
     }
-    public boolean matches(Attribute filter) { return attributes.contains(filter); }
 }
-
-// Khi nạp:
-List<Attribute> attrs = row.attributes().stream()
-    .map(a -> Attributes.of(a.name(), a.value()))
-    .toList();
-variants.add(new Variant(row.sku(), row.price(), row.stock(), attrs));
 ```
 
-### 4.3 Đo trước khi tối ưu
+Object `candidate` tạo tạm trong `Attributes.of(...)` sẽ chết ngay trong Eden space nếu đã có bản trong `POOL`; các GC hiện đại (G1, ZGC) thu hồi object sống cực ngắn rất rẻ.
 
-Flyweight là tối ưu hiệu năng, nên phải có số đo:
+### 2.3 Lựa chọn nhẹ hơn và hiện đại hơn trong hệ sinh thái Java
 
-1. Lấy heap dump trên môi trường có dữ liệu thật (`jcmd <pid> GC.heap_dump`), mở bằng Eclipse MAT hoặc VisualVM.
-2. Xem histogram: class nào có nhiều instance nhất, retained size bao nhiêu; dùng tính năng tìm chuỗi/object trùng lặp.
-3. Áp Flyweight, đo lại cùng dữ liệu. Với ví dụ ShopNow (số liệu minh hoạ), 30 triệu `Attribute` còn khoảng 4.000, heap giảm từ 3,5 GB xuống dưới 1 GB; phần còn lại là 30 triệu **tham chiếu** trong các danh sách.
+Trước khi tự viết Flyweight Factory bằng `ConcurrentHashMap`, luôn cân nhắc ba phương án có sẵn gọn hơn nhiều:
 
-Riêng chuỗi trùng lặp, bộ thu gom G1 có tuỳ chọn `-XX:+UseStringDeduplication` tự gộp mảng ký tự của các `String` giống nhau, không cần sửa code; đáng thử trước khi tự viết interning cho chuỗi.
-
-### 4.4 Kho flyweight không giữ object sống mãi
-
-Kho ở mục 4.1 dùng giới hạn cứng: quá 100.000 giá trị thì ngừng chia sẻ. Một cách khác là kho giữ **tham chiếu yếu**: object chỉ ở trong kho khi còn ai đó ngoài kho dùng nó, và tự biến mất khi không còn ai dùng (bài GC cơ bản, mục loại tham chiếu). Thư viện Guava có sẵn:
+1. **Tập giá trị nhỏ, cố định biết trước** (ví dụ kích cỡ `S, M, L, XL`, đơn vị tiền tệ chính): dùng **`enum`** của Java. Mỗi hằng `enum` chính là một Flyweight do JVM quản lý sẵn, không cần viết một dòng factory nào.
+2. **Dữ liệu có vòng đời động (sản phẩm ngừng bán cần được giải phóng):** dùng **Weak Interner** của Guava (`Interners.newWeakInterner()`). Kho dùng tham chiếu yếu (*weak reference*), nên khi biến thể cuối cùng dùng một thuộc tính bị xoá khỏi RAM, GC tự động dọn thuộc tính đó khỏi kho:
 
 ```java
-public final class Attributes {
+public final class WeakAttributes {
     private static final Interner<Attribute> INTERNER = Interners.newWeakInterner();
-    private Attributes() {}
+
+    private WeakAttributes() {}
 
     public static Attribute of(String name, String value) {
-        return INTERNER.intern(new Attribute(name.strip(), value.strip()));   // chuẩn hoá trước khi tra
+        return INTERNER.intern(new Attribute(name.strip(), value.strip()));
     }
 }
 ```
 
-Các điểm quyết định:
+3. **Chỉ bị trùng lặp `String` (không có class bọc phức tạp):** trước khi viết code interning, hãy bật cờ JVM **`-XX:+UseStringDeduplication`** (hỗ trợ trên G1GC từ Java 8u20, ZGC từ Java 18+). GC sẽ tự động trỏ các mảng `byte[]` giống nhau của nhiều `String` sống lâu về cùng một mảng mà không phải sửa dòng code ứng dụng nào.
 
-1. **Kho yếu không rò rỉ**: thuộc tính của sản phẩm đã ngừng bán được GC thu hồi khỏi kho khi biến thể cuối cùng dùng nó bị bỏ.
-2. **Chuẩn hoá trước khi tra** (`strip`, có thể cả chữ hoa chữ thường): "Đen" và "Đen " là hai khoá khác nhau, làm giảm tỉ lệ chia sẻ.
-3. **Tập giá trị nhỏ, cố định, biết trước** (kích cỡ S, M, L, XL) thì không cần kho nào: một `enum` chính là flyweight được JVM tạo sẵn, mỗi giá trị một object duy nhất.
-4. Kho yếu tốn thêm chút chi phí cho GC (phải xử lý tham chiếu yếu); với vài nghìn phần tử, chi phí này không đáng kể.
+## 3. Đo đạc thực chiến: Heap Dump, Eclipse MAT và test bằng JOL
 
-### 4.5 Đo hiệu quả bằng test
+Flyweight là tối ưu bộ nhớ — nguyên tắc vàng là **đo trước khi làm, đo lại sau khi làm**, không bao giờ tối ưu theo cảm giác.
 
-Tối ưu bộ nhớ dễ bị vô hiệu bởi một thay đổi nhỏ (ai đó tạo `new Attribute(...)` trực tiếp thay vì qua `Attributes.of`). Một test đo bằng thư viện JOL giữ lại con số:
+### 3.1 Quy trình đo trên dữ liệu thật
+
+1. Chụp heap dump trên môi trường staging có dữ liệu thật: `jcmd <pid> GC.heap_dump /tmp/catalog.hprof`.
+2. Mở bằng **Eclipse MAT** (hoặc VisualVM), mở mục Histogram và *Duplicate Strings* để phân biệt rõ hai chỉ số:
+   - **Shallow size:** dung lượng bản thân một object (ví dụ `Attribute` chỉ 24 byte).
+   - **Retained size:** tổng bộ nhớ sẽ được giải phóng nếu object đó bị thu hồi (gồm cả các `String` và `byte[]` mà chỉ riêng nó giữ). Một class có shallow size nhỏ nhưng retained size hàng GB là ứng viên số một cho Flyweight.
+3. Sau khi áp Flyweight, chụp lại heap dump với đúng tập dữ liệu đó để xác nhận mức giảm (ở ví dụ ShopNow minh hoạ: từ 3,5 GB xuống dưới 1 GB).
+
+### 3.2 Unit test giữ vững tối ưu bằng JOL và `IdentityHashMap`
+
+Tối ưu bộ nhớ rất dễ bị phá hỏng ngầm vài tháng sau khi có đồng nghiệp viết `new Attribute(...)` thay vì gọi `Attributes.of(...)`. Viết một unit test kiểm tra **danh tính object** (bằng `IdentityHashMap`) kết hợp đo tổng kích thước đồ thị object bằng **JOL (`GraphLayout`)**:
 
 ```java
-class AttributeSharingTest {
-
+class AttributeFlyweightTest {
     @Test
-    void variantsShareAttributeInstances() {
+    void variantsShareExactSameAttributeInstances() {
         List<Variant> variants = IntStream.range(0, 100_000)
-                .mapToObj(i -> new Variant("SKU-" + i, 199_000, 5,
-                        List.of(Attributes.of("Màu", i % 2 == 0 ? "Đen" : "Trắng"),
-                                Attributes.of("Kích cỡ", "M"))))
-                .toList();
+            .mapToObj(i -> new Variant(
+                "SKU-" + i,
+                199_000,
+                5,
+                List.of(
+                    Attributes.of("Màu", i % 2 == 0 ? "Đen" : "Trắng"),
+                    Attributes.of("Kích cỡ", "M")
+                )
+            ))
+            .toList();
 
-        long distinct = variants.stream()
-                .flatMap(v -> v.attributes().stream())
-                .map(System::identityHashCode)                      // đếm theo danh tính object, không theo equals
-                .distinct().count();
-        assertThat(distinct).isEqualTo(3);                          // Đen, Trắng, M: ba object duy nhất
+        // IdentityHashMap so sánh bằng == để khẳng định thực sự dùng chung instance
+        Set<Attribute> distinctRefs = Collections.newSetFromMap(new IdentityHashMap<>());
+        variants.forEach(v -> distinctRefs.addAll(v.attributes()));
+        assertThat(distinctRefs).hasSize(3);
 
-        long bytes = GraphLayout.parseInstance(variants).totalSize();
-        assertThat(bytes).isLessThan(30_000_000);                   // ngưỡng rút ra từ lần đo đầu, có biên an toàn
+        long totalBytes = GraphLayout.parseInstance(variants).totalSize();
+        assertThat(totalBytes).isLessThan(30_000_000L);
     }
 }
 ```
 
-Dòng đếm `identityHashCode` kiểm tra đúng điều Flyweight hứa: các biến thể **dùng chung object**, không chỉ có giá trị bằng nhau. (`identityHashCode` có thể trùng giữa hai object khác nhau trong trường hợp hiếm; với test nhỏ như trên, có thể dùng `Collections.newSetFromMap(new IdentityHashMap<>())` để đếm chính xác tuyệt đối.) Ngưỡng bộ nhớ lấy từ lần đo đầu tiên kèm biên an toàn, để test không hỏng vì thay đổi nhỏ của JVM nhưng vẫn bắt được việc mất chia sẻ (bộ nhớ tăng nhiều lần).
+## 4. Bẫy thường gặp và over-engineering
 
-## 5. Bẫy thường gặp và sự cố
+### 4.1 `synchronized` trên object dùng chung (Integer nhỏ, chuỗi hằng)
 
-### 5.1 So sánh wrapper bằng `==`
-
-- **Triệu chứng:** `order.quantity() == limit` đúng trong test (giá trị nhỏ) và sai trên production (số lượng 500).
-- **Nguyên nhân:** hai `Integer` ngoài khoảng cache là hai object khác nhau; `==` so tham chiếu.
-- **Cách sửa:** so sánh wrapper bằng `equals()` hoặc unbox về kiểu nguyên thuỷ.
-
-### 5.2 Khoá đồng bộ trên object dùng chung
-
-- **Triệu chứng:** hai luồng xử lý không liên quan chặn lẫn nhau; deadlock khó giải thích.
-- **Nguyên nhân:** `synchronized` trên một flyweight (một `Integer` nhỏ, một chuỗi hằng). Vì object được chia sẻ toàn JVM, mọi đoạn code khác khoá trên cùng giá trị đều dùng **cùng một khoá**.
+- **Triệu chứng:** Hai luồng nghiệp vụ hoàn toàn không liên quan (ví dụ Tồn kho và Điểm thưởng) bỗng nhiên chờ khoá lẫn nhau, tăng độ trễ đột biến hoặc deadlock khó tái hiện.
+- **Nguyên nhân:** Dùng `synchronized(warehouseId)` (với `Integer` = 7) hoặc `synchronized("LOCK")`. Vì `Integer` 7 nằm trong `IntegerCache` và `"LOCK"` nằm trong String Pool **dùng chung toàn JVM**, hai module vô tình tranh chấp đúng cùng một monitor lock!
 
 ```flow
-title: Hai module vô tình dùng chung một khoá vì Integer cache
-actors: Module tồn kho, Integer 7 (dùng chung), Module điểm thưởng
-Module tồn kho -> Integer 7 (dùng chung): synchronized(warehouseId = 7) | Tưởng là khoá riêng cho kho số 7.
-Module điểm thưởng -> Integer 7 (dùng chung): synchronized(tierId = 7) | Cũng nhận đúng object Integer@7 từ cache.
-note Module điểm thưởng: chờ, dù không liên quan gì tới kho
-Integer 7 (dùng chung) --> Module tồn kho: giữ khoá trong 2 giây gọi API
-Integer 7 (dùng chung) --> Module điểm thưởng: mới được chạy | Độ trễ lan từ module này sang module kia.
+title: Hai module vô tình dùng chung một lock vì IntegerCache
+actors: Module tồn kho, Integer@7 (dùng chung), Module điểm thưởng
+Module tồn kho -> Integer@7 (dùng chung): synchronized(warehouseId = 7) | Tưởng là lock riêng cho kho 7.
+Module điểm thưởng -> Integer@7 (dùng chung): synchronized(tierId = 7) | Nhận đúng Integer@7 từ cache!
+note Module điểm thưởng: Bị block hoàn toàn dù không liên quan gì đến kho
+Integer@7 (dùng chung) --> Module tồn kho: giữ lock 2 giây gọi API ngoài
+Integer@7 (dùng chung) --> Module điểm thưởng: mới được chạy tiếp | Độ trễ lan chéo giữa 2 module.
 ```
 
-- **Cách sửa:** khoá trên object riêng, `private final Object lock = new Object()`; khoá theo key thì dùng một map khoá riêng (hoặc khoá phân tán), không khoá trên chính giá trị.
+- **Cách phát hiện:** Rà code (hoặc bật rule SonarQube/ErrorProne) tìm `synchronized` trên kiểu wrapper (`Integer`, `Long`, `Boolean`), `String`, hoặc class flyweight bất biến.
+- **Cách sửa:** Luôn khoá trên object riêng `private final Object lock = new Object()`. Nếu cần khoá theo key động, dùng cấu trúc chuyên dụng (như `Striped.lock(...)` của Guava) hoặc khoá phân tán (Redis/DB lock).
 
-### 5.3 Kho flyweight không giới hạn
+### 4.2 So sánh wrapper bằng `==`
 
-- **Triệu chứng:** bộ nhớ tăng dần, không bao giờ giảm.
-- **Nguyên nhân:** kho giữ mọi giá trị từng gặp, kể cả giá trị chỉ xuất hiện một lần.
-- **Cách sửa:** giới hạn số phần tử như mục 4.1; chỉ intern trường có ít giá trị khác nhau; với `String.intern()`, nhớ rằng bảng chuỗi của JVM có kích thước riêng (`-XX:StringTableSize`) và intern hàng triệu chuỗi khác nhau làm chậm.
+- **Triệu chứng:** `order.quantity() == maxLimit` (hai biến `Integer`) pass hết unit test (vì test dùng số 5, 10) nhưng chạy sai logic trên production khi đơn có số lượng 500.
+- **Nguyên nhân:** `Integer` trong `[-128..127]` trả về cùng tham chiếu nên `==` vô tình là `true`; ngoài khoảng đó tạo hai object khác nhau nên `==` là `false`.
+- **Cách phát hiện:** Bật cảnh báo IDE / SonarQube cho toán tử `==` / `!=` giữa hai kiểu boxed wrapper.
+- **Cách sửa:** Luôn dùng `Objects.equals(a, b)` hoặc unbox sang `int`/`long` trước khi so sánh.
 
-:::pitfall Flyweight mutable
-Chia sẻ một object rồi có người gọi setter trên nó thì mọi nơi đang dùng đều đổi theo. Flyweight bắt buộc bất biến; dùng `record` với thành phần bất biến.
-:::
+### 4.3 Kho Flyweight không giới hạn hoặc lạm dụng `String.intern()`
 
-## 6. Trade-off, so sánh và khi nào không dùng
+- **Triệu chứng:** RAM tăng dần đều theo thời gian rồi `OutOfMemoryError`, hoặc CPU chậm dần ở bước tra bảng chuỗi.
+- **Nguyên nhân:** Cho phép đưa dữ liệu đầu vào có độ đa dạng cao (như mã đơn, ghi chú tự do của người dùng) vào `ConcurrentHashMap` không giới hạn hoặc gọi `.intern()` bừa bãi. Bảng String Pool của JVM (nằm trong heap từ Java 7, chỉnh cỡ bằng `-XX:StringTableSize`) sẽ bị xung đột hash nặng nếu nhồi hàng triệu chuỗi độc nhất.
+- **Cách phát hiện:** Theo dõi kích thước `POOL.size()` qua Micrometer metric hoặc kiểm tra bảng StringTable bằng `jcmd <pid> VM.stringtable`.
+- **Cách sửa:** Chỉ intern các trường có cardinality thấp; luôn đặt giới hạn `MAX_DISTINCT` hoặc dùng `WeakInterner` (Guava).
 
-| | Flyweight | Singleton | Cache (caching proxy) |
-|---|---|---|---|
-| Số instance | Một cho **mỗi giá trị** khác nhau | Một cho cả class | Một kết quả cho mỗi khoá |
-| Mục đích | Tiết kiệm bộ nhớ | Một điểm truy cập dùng chung | Tránh tính lại / gọi lại |
-| Object | Bất biến, nhỏ | Bất kỳ | Kết quả tính toán |
+### 4.4 Chia sẻ object có thể sửa đổi (mutable Flyweight)
+
+- **Triệu chứng:** Sửa nhãn hiển thị cho một sản phẩm thì hàng trăm nghìn sản phẩm khác đổi theo, gây lỗi dữ liệu nghiêm trọng.
+- **Nguyên nhân:** Đặt setter hoặc giữ `List`/`Map` mutable bên trong class flyweight.
+- **Cách phát hiện:** Review class nằm trong pool xem mọi field có `final` và kiểu bên trong có bất biến không.
+- **Cách sửa:** Bắt buộc dùng Java `record` với các field hoàn toàn bất biến (`String`, primitive, `List.copyOf`).
+
+## 5. Trade-off và khi nào không dùng
+
+Flyweight đánh đổi **thêm chi phí CPU cho bước tra hash (`get`/`equals`)** và độ phức tạp quản lý vòng đời kho để đổi lấy **tiết kiệm hàng GB RAM**. Ba kỹ thuật "dùng lại object" hay bị nhầm với nhau khi đi làm và phỏng vấn:
+
+| Tiêu chí | Flyweight | Cache | Object Pool | Singleton |
+|---|---|---|---|---|
+| **Thứ dùng lại** | Object nhỏ, **bất biến** | Kết quả phép tính / gọi mạng đắt | Object **mutable**, tốn công tạo | Duy nhất 1 instance cả class |
+| **Chia sẻ đồng thời?** | Có, mọi thread dùng cùng lúc | Có | **Không** (mượn độc quyền rồi trả) | Có |
+| **Mục tiêu chính** | Giảm **bộ nhớ (RAM)** | Giảm **độ trễ / CPU** | Giới hạn tài nguyên, giảm chi phí tạo | Điểm truy cập chung |
+| **Ví dụ thực tế** | `Integer.valueOf`, `Attribute` | Caffeine cache báo giá 5 phút | HikariCP connection pool | `AppClock.INSTANCE` |
+
+**Khi nào KHÔNG nên dùng Flyweight:**
+- Chưa đo heap dump thấy vấn đề bộ nhớ (tối ưu sớm làm code phức tạp mà không rõ lợi ích).
+- Object sống rất ngắn trong từng request (DTO tạm thời): chi phí tra `ConcurrentHashMap` còn đắt hơn việc để GC dọn Eden space.
+- Số giá trị khác nhau gần bằng số object (không có gì để chia sẻ), hoặc object cần trạng thái mutable.
+
+Cây quyết định nhanh:
 
 ```text
-Hàng triệu object, vài nghìn giá trị khác nhau, đã đo thấy tốn bộ nhớ?  -> Flyweight factory
-Chuỗi trùng lặp nhiều, dùng G1?                                          -> thử UseStringDeduplication trước
-Object mutable?                                                          -> không dùng Flyweight
-Chưa đo?                                                                 -> đo trước
+Heap dump báo triệu object ít giá trị khác? -> Flyweight factory
+Chỉ trùng nhiều String sống lâu (G1/ZGC)?   -> UseStringDeduplication
+Tập giá trị nhỏ, cố định biết trước?        -> Java enum
+Tránh tính lại / gọi lại API tốn thời gian? -> Cache (Caffeine/Redis)
+Tái sử dụng kết nối DB / buffer mutable?    -> Object Pool (HikariCP)
+Chưa có số đo heap dump?                    -> Đo trước, giữ đơn giản
 ```
+
+## 6. Checklist khi Review PR
+
+Kiểm tra nhanh 5 dấu hiệu này khi review PR có interning, pool hoặc tối ưu bộ nhớ:
+
+- **Đã có bằng chứng heap dump hoặc benchmark JOL chứng minh cần tối ưu chưa?** Tránh thêm độ phức tạp nếu chưa có số đo thực tế.
+- **Object nằm trong kho Flyweight có bất biến hoàn toàn (`record`, không setter, không collection mutable) không?**
+- **Kho Flyweight đã có cơ chế chặn memory leak (`MAX_DISTINCT` hoặc `WeakInterner`) chưa?** Đặc biệt cảnh giác khi dữ liệu đến từ người dùng nhập tự do.
+- **Có chỗ nào trong PR dùng `synchronized` trên `Integer`, `Long`, `String` hoặc object lấy từ pool không?** Nếu có, yêu cầu đổi sang `private final Object lock` ngay lập tức.
+- **Có phép so sánh `==` giữa hai wrapper (`Integer`, `Long`) không?** Yêu cầu đổi sang `Objects.equals()` hoặc primitive.
 
 ## 7. Góc phỏng vấn
 
-:::interview "Flyweight là gì? Intrinsic và extrinsic state khác nhau thế nào? Ví dụ trong JDK."
-Flyweight chia sẻ các object nhỏ, bất biến, giống nhau thay vì tạo mới; một factory trả về bản có sẵn. Intrinsic: phần chung nằm trong flyweight (tên và giá trị thuộc tính); extrinsic: phần riêng từng ngữ cảnh, truyền vào hoặc giữ ở object dùng flyweight (biến thể nào). JDK: `Integer.valueOf` cache -128..127, `Boolean.valueOf`, chuỗi hằng được intern. Điểm cộng: nêu hệ quả `==` với `Integer` và yêu cầu bất biến. Bị trừ điểm: nhầm Flyweight với Singleton.
+:::interview "Flyweight là gì? Intrinsic và extrinsic state khác nhau thế nào? Cho ví dụ trong JDK."
+Trả lời súc tích theo cấu trúc **bản chất → tách trạng thái → ví dụ JDK → bẫy thực tế**:
+
+- **Bản chất:** Flyweight chia sẻ các object nhỏ, **bất biến**, giống nhau thay vì cấp phát mới, quản lý thông qua một Flyweight Factory. Nhờ đó bộ nhớ tỉ lệ với **số giá trị khác nhau**, không tỉ lệ với tổng số lần dùng.
+- **Intrinsic vs Extrinsic state:** **Intrinsic** là phần trạng thái chung, bất biến, nằm bên trong flyweight (ví dụ `"Màu: Đen"` của `Attribute`). **Extrinsic** là phần trạng thái riêng của từng ngữ cảnh, nằm ở nơi dùng hoặc truyền vào lúc gọi (ví dụ mã SKU, giá, tồn kho của từng `Variant`).
+- **Ví dụ trong JDK:** `Integer.valueOf()` cache sẵn khoảng `-128..127` (chỉnh cận trên bằng `-XX:AutoBoxCacheMax`), `Boolean.valueOf()`, và String Pool cho chuỗi hằng.
+
+**Follow-up hay gặp:**
+- *"Vì sao không nên `synchronized` trên một `Integer` nhỏ hay chuỗi hằng (`synchronized(\"LOCK\")`)?"* → Vì chúng là flyweight dùng chung trên toàn JVM. Hai module hoàn toàn độc lập cùng khoá trên `Integer.valueOf(7)` hoặc cùng chuỗi `"LOCK"` sẽ vô tình dùng chung một monitor, gây nghẽn chéo hoặc deadlock cực khó điều tra.
+- *"Flyweight khác Cache và Object Pool thế nào?"* → Flyweight chia sẻ đồng thời **object bất biến** để giảm **RAM**; Cache lưu **kết quả tính toán/I/O** để giảm **độ trễ**; Object Pool (như HikariCP) cho mượn độc quyền rồi trả lại **object mutable đắt khi khởi tạo**.
+
+**Bị trừ điểm:** nhầm Flyweight với Singleton (Singleton chỉ có 1 instance cho cả class, Flyweight có 1 instance cho mỗi giá trị khác nhau); quên điều kiện bất biến; hoặc so sánh `Integer` bằng `==`.
 :::
 
-:::interview "Khi nào Flyweight hay interning đáng làm? Đo thế nào, có bẫy gì?"
-Khi heap dump cho thấy rất nhiều instance của một class nhỏ mà số giá trị khác nhau ít hơn hàng trăm lần. Đo bằng heap dump (Eclipse MAT: histogram, chuỗi trùng lặp), áp dụng, đo lại trên cùng dữ liệu. Với chuỗi, thử `-XX:+UseStringDeduplication` của G1 trước. Bẫy: kho không giới hạn thành rò rỉ, `String.intern()` hàng loạt làm chậm, `synchronized` trên flyweight dùng chung khoá với code không liên quan, so wrapper bằng `==`.
+:::interview "Tối ưu bộ nhớ cho hàng triệu object nhỏ: khi nào Flyweight hay interning đáng làm, đo thế nào, và có bẫy gì?"
+Trình bày đúng quy trình kỹ sư production **đo → chọn phương án nhẹ nhất → phòng bẫy**:
+
+1. **Điều kiện áp dụng:** Chỉ làm khi **heap dump** chỉ ra hàng triệu instance của một class nhỏ sống lâu trong RAM, và số giá trị khác nhau nhỏ hơn tổng số instance hàng trăm đến hàng nghìn lần.
+2. **Cách đo trước và sau:** Chụp heap dump bằng `jcmd <pid> GC.heap_dump`, phân tích bằng **Eclipse MAT** (xem Histogram, Retained size, Duplicate Strings), áp dụng rồi đo lại trên cùng tập dữ liệu; kèm test JOL + `IdentityHashMap` trong CI để chống hồi quy.
+3. **Thứ tự ưu tiên công cụ:** Với tập cố định nhỏ dùng `enum`; với trùng lặp `String` thử cờ JVM **`-XX:+UseStringDeduplication`** (G1/ZGC) trước khi tự code; nếu tự viết factory thì dùng `ConcurrentHashMap` có giới hạn hoặc Guava `WeakInterner`.
+4. **Các bẫy lớn:** Kho không giới hạn gây memory leak, gọi `String.intern()` tràn lan làm chậm StringTable, chia sẻ object mutable, `synchronized` trên flyweight và so wrapper bằng `==`.
+
+**Follow-up hay gặp:**
+- *"Retained size khác Shallow size thế nào trong Eclipse MAT?"* → **Shallow size** là kích thước bản thân object đó (ví dụ 24 byte của `Attribute`); **Retained size** là tổng bộ nhớ sẽ được GC giải phóng nếu object đó bị thu hồi (bao gồm cả các `String` và `byte[]` mà chỉ mình nó giữ). Phải nhìn Retained size mới biết ai đang thực sự ngốn RAM.
+- *"Vì sao không nên dùng Flyweight hoặc Object Pool cho DTO tạm thời trong mỗi HTTP request?"* → Vì object sống ngắn bị GC thu hồi ở Eden space cực rẻ; thêm bước tra bảng băm đồng bộ hoặc mượn/trả pool còn làm chậm CPU và tăng tranh chấp thread hơn.
+
+**Bị trừ điểm:** tối ưu trước khi đo, hoặc viết `ConcurrentHashMap` intern không giới hạn kích thước dẫn tới rò rỉ bộ nhớ trên production.
 :::
 
 ## Key takeaways
 
-- Flyweight chia sẻ object nhỏ, bất biến; bộ nhớ tỉ lệ với số giá trị khác nhau, không với số lần dùng.
-- Intrinsic state nằm trong flyweight; extrinsic state nằm ở nơi dùng hoặc được truyền vào.
-- Integer.valueOf, Boolean.valueOf và chuỗi hằng là Flyweight trong JDK; vì thế không so wrapper bằng ==.
-- Không synchronized trên object dùng chung như Integer nhỏ hay chuỗi hằng.
-- Đo bằng heap dump trước và sau; kho flyweight phải có giới hạn.
+- Flyweight chia sẻ các object nhỏ, bất biến thông qua factory; dung lượng RAM tỉ lệ với số giá trị khác nhau thay vì số lần sử dụng.
+- Tách rõ intrinsic state (chung, bất biến, nằm trong flyweight) và extrinsic state (riêng theo ngữ cảnh, nằm ở nơi gọi).
+- Luôn đo trước bằng heap dump (Eclipse MAT: Retained size) và thử `-XX:+UseStringDeduplication` hoặc `enum` trước khi tự viết factory.
+- Kho Flyweight bắt buộc có cơ chế chống memory leak (giới hạn `MAX_DISTINCT` hoặc dùng Guava `WeakInterner`).
+- Tuyệt đối không so sánh wrapper (`Integer`, `Long`) bằng `==` và không `synchronized` trên flyweight như `Integer` nhỏ hay chuỗi hằng.

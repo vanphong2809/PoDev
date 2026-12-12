@@ -2,242 +2,131 @@
 id: art-refactoring-to-patterns
 slug: refactoring-to-patterns
 title: "Refactor bằng pattern: từ if-else tới Strategy/State và khi nào là thừa"
-summary: "Quy trình refactor an toàn có test bảo vệ, đổi switch thành Strategy và State từng bước, Null Object, tách God service, nhận diện over-engineering và anti-pattern trong code Spring, triển khai bằng parallel run."
+summary: "Quy trình refactor an toàn từng bước có characterization test: đổi switch sang Strategy/State và Null Object, tách God Service, dọn anti-pattern Spring, gỡ over-engineering, và triển khai bằng Parallel Run + ArchUnit."
 topic: design-pattern
 subtopic: "Thiết kế & refactoring"
 level: advanced
-readTimeMin: 29
+readTimeMin: 27
 tags: [refactoring, strategy, state, null-object, over-engineering, anti-pattern, god-object, characterization-test]
-updatedAt: 2026-11-13
+updatedAt: 2026-12-12
 relatedQuestions: [q-design-pattern-22, q-design-pattern-23, q-design-pattern-24]
 relatedArticles: [strategy-pattern, state-pattern, design-patterns-modern-java, extensible-design-patterns]
 ---
 
-Hiếm ai được thiết kế hệ thống từ trang giấy trắng. Công việc thật của một Senior là nhận một method 400 dòng đang chạy production và làm nó dễ thay đổi hơn mà **không làm gãy hành vi**, đồng thời đủ tỉnh táo để không biến nó thành 40 class không ai cần. Bài này bàn cả hai chiều: refactor **tới** pattern khi code đau thật, và refactor **khỏi** pattern khi abstraction là thừa. Phỏng vấn Senior hay hỏi "bạn refactor khối `switch` này thế nào" và "khi nào pattern thành over-engineering"; người phỏng vấn muốn nghe quy trình và tiêu chí, không phải tên pattern.
+Đi làm ở mức Senior, hiếm khi bạn được ngồi thiết kế một hệ thống sạch tinh từ trang giấy trắng. Việc diễn ra hằng tuần là mở một `OrderService` 2.800 dòng đang chạy production, làm nó dễ thay đổi hơn mà **không làm gãy bất kỳ hành vi ngầm nào**, đồng thời đủ tỉnh táo để xoá bớt 30 class thừa ở module bên cạnh do người đi trước over-engineer. Bài này trình bày cả hai chiều — refactor **tới** pattern khi code đau thật (Strategy, State, Null Object) và refactor **khỏi** pattern khi abstraction thành gánh nặng — kèm lưới an toàn bằng Characterization Test, Parallel Run và ArchUnit.
 
-## 1. Tổng quan: refactor bằng pattern là gì và tại sao cần
+*(Đã quen quy trình hai chiếc mũ và Characterization Test? Bạn có thể nhảy thẳng xuống Mục 3 để xem dọn Anti-pattern Spring & gỡ Over-engineering, hoặc Mục 6 để xem triển khai Parallel Run trên production.)*
 
-Mục này trả lời: khi nào code hiện có cần pattern, khi nào pattern là vấn đề, và vì sao phải làm từng bước.
+## 1. Bài toán thực tế và bản chất của Refactor bằng Pattern
 
-### 1.1 Vấn đề cần giải quyết
+### 1.1 Nỗi đau trong codebase: hai thái cực cùng làm chậm team
 
-Hai module của **ShopNow** đau theo hai kiểu ngược nhau:
+Ở **ShopNow**, hai module nằm cạnh nhau trong cùng một repo lại kéo tốc độ giao hàng xuống theo hai hướng hoàn toàn ngược nhau:
 
-- **Thiếu cấu trúc.** `OrderService` dài 2.800 dòng, constructor nhận 17 phụ thuộc. Method `calculateTotal()` có `switch` theo loại voucher lồng trong `switch` theo loại khách. Quý vừa rồi 9 trong 14 lỗi production của nhóm đặt hàng nằm ở file này; mỗi pull request chạm vào nó đều xung đột với pull request khác.
-- **Thừa cấu trúc.** Module thông báo có `NotificationStrategyFactoryProvider`, `AbstractNotificationHandlerBase<T, C>`, 12 interface mỗi cái một cài đặt, tổng cộng 43 class để gửi email và SMS. Thêm một trường vào email mất hai ngày vì phải sửa 9 file; người mới mất một tuần mới lần ra luồng gửi.
+```java
+// THÁI CỰC 1 (Thiếu cấu trúc): OrderService 2.800 dòng, 17 bean, switch và null check rải khắp nơi
+long calculateTotal(Cart cart, Customer customer, Voucher voucher) {
+    long total = cart.total();
+    long discount = 0;
+    if (voucher != null) { // lặp lại 23 lần trong cả file!
+        switch (voucher.type()) {
+            case PERCENT  -> discount = total * voucher.percent() / 100;
+            case FIXED    -> discount = voucher.amount();
+            case FREESHIP -> discount = 0;
+        }
+    }
+    long shipping = (customer.isVip() || (voucher != null && voucher.type() == FREESHIP))
+        ? 0 : 30_000;
+    return total - discount + shipping;
+}
 
-Lần thử trước, đội viết lại `OrderService` "cho sạch" trong một nhánh riêng suốt sáu tuần. Nhánh đó không bao giờ merge được: hành vi cũ có hàng chục trường hợp đặc biệt không ai nhớ, và code chính đã đổi quá nhiều.
-
-### 1.2 Refactor bằng pattern là gì
-
-**Refactoring** là thay đổi **cấu trúc** bên trong của code mà **không đổi hành vi** quan sát được từ bên ngoài. **Refactor bằng pattern** là dùng pattern làm đích đến của chuỗi refactoring: đi từng bước nhỏ, mỗi bước giữ test xanh, cho tới khi cấu trúc mới hiện ra. Ý tưởng này được hệ thống hoá trong sách *Refactoring to Patterns* của Joshua Kerievsky (2004): pattern là nơi bạn **tiến tới** khi code đòi hỏi, không phải thứ đặt vào từ đầu; và khi pattern không còn cần, bạn refactor **ra khỏi** nó.
-
-Giống sửa nhà khi cả gia đình vẫn đang ở: không đập hết xây lại, mà chống đỡ trước (test), sửa từng phòng, mỗi tối nhà vẫn ở được. Phép so sánh dừng ở chỗ: code có thể chạy song song bản cũ và bản mới để so kết quả, nhà thì không.
-
-```text
- Code đau (smell)  --test bảo vệ-->  bước nhỏ 1 -> bước nhỏ 2 -> ... -> pattern
-        ^                                                              |
-        +------- pattern thừa: inline, xoá tầng, quay về đơn giản <----+
+// THÁI CỰC 2 (Thừa cấu trúc): 43 class, 12 interface 1 cài đặt chỉ để gửi Email & SMS
+public interface EmailSenderStrategy { void send(Email e); }
+class DefaultEmailSenderStrategy implements EmailSenderStrategy { /* cài đặt duy nhất */ }
+class EmailSenderStrategyFactory {
+    EmailSenderStrategy create() { return new DefaultEmailSenderStrategy(); }
+}
 ```
 
-### 1.3 Dùng để làm gì
+Quý trước, 9 trong 14 lỗi production của đội đặt hàng rơi đúng vào `OrderService`, còn mỗi PR chạm file này đều dính merge conflict. Đội từng thử đập đi viết lại `OrderService` trên một nhánh riêng suốt 6 tuần — kết quả là nhánh đó không bao giờ merge được vì bỏ sót hàng chục edge case lịch sử trong khi nhánh `main` vẫn thay đổi mỗi ngày. Ở chiều ngược lại, module thông báo chỉ gửi Email và SMS nhưng thêm 1 trường dữ liệu phải sửa 9 file và dev mới mất 1 tuần mới lần ra luồng chạy.
 
-- Thay `switch`/`if-else` theo **loại** bằng Strategy, theo **trạng thái** bằng State.
-- Thay chuỗi kiểm tra `null` rải rác bằng Null Object.
-- Tách God service theo use case, đẩy luật về đúng chỗ.
-- Gỡ abstraction thừa: interface một cài đặt, factory bọc một `new`, tầng chuyển tiếp.
-- Chuẩn bị chỗ cho một thay đổi lớn sắp tới ("làm cho thay đổi dễ, rồi làm thay đổi dễ đó").
+### 1.2 Bản chất và mô hình tư duy: Hai chiếc mũ và tìm điểm nóng bằng Git
 
-### 1.4 Vì sao chọn cách này (và khi nào không)
-
-| Cách | Ưu điểm | Nhược điểm | Hợp khi |
-|---|---|---|---|
-| Để nguyên, vá thêm | Không tốn công trước mắt | Chi phí mỗi thay đổi tăng dần, lỗi hồi quy | Code sắp bỏ, hiếm khi chạm vào |
-| Viết lại toàn bộ | Thiết kế sạch từ đầu | Mất hành vi ẩn, nhánh sống lâu không merge được, rủi ro cao | Module nhỏ, có đặc tả và test đầy đủ |
-| **Refactor từng bước tới pattern** | Luôn deploy được, rủi ro chia nhỏ, giữ hành vi | Cần kỷ luật và test; chậm hơn cảm giác | Code đang sống, thay đổi thường xuyên |
-
-**Khi nào không nên refactor:**
-
-- Code xấu nhưng **ổn định và không ai sửa**: chi phí refactor không được hoàn lại.
-- Không có cách nào kiểm chứng hành vi (không test, không thể viết test, không so được với production): dựng lưới an toàn trước.
-- Ngay trước một đợt cao điểm (sale lớn): hoãn thay đổi cấu trúc.
-
-### 1.5 Bài viết này đi qua những gì
-
-**Nên đọc trước:** [Strategy](strategy-pattern), [State](state-pattern), [Decorator](decorator-pattern). Bài dùng các nguyên lý SOLID (đặc biệt Single Responsibility và Open/Closed) ở mức nhắc tên.
-
-- **Mục 2**: thuật ngữ (characterization test, code smell, YAGNI, Rule of Three...).
-- **Mục 3**: quy trình refactor an toàn; bảng smell → pattern; dấu hiệu over-engineering và anti-pattern.
-- **Mục 4**: refactor `calculateTotal()`, Null Object, tách God service, gỡ pattern thừa.
-- **Mục 5–6**: bẫy và tiêu chí quyết định.
-- **Mục 7**: triển khai lên production bằng parallel run và feature flag; giữ kiến trúc bằng test.
-- **Mục 8**: trả lời phỏng vấn.
-
-Đọc xong, bạn có một quy trình cụ thể để đổi cấu trúc code đang chạy, và tiêu chí để nói "chỗ này chưa cần pattern".
-
-## 2. Khái niệm nền và thuật ngữ
-
-Bảng dưới gom thuật ngữ của bài.
-
-| Thuật ngữ | Giải thích | Ví dụ trong ShopNow |
-|---|---|---|
-| **Refactoring** | Đổi cấu trúc, giữ nguyên hành vi | Tách `calculateTotal()` thành các strategy |
-| **Code smell** | Dấu hiệu bề mặt gợi ý vấn đề thiết kế | Method dài, `switch` lặp lại ở nhiều nơi |
-| **Characterization test** | Test ghi lại hành vi **hiện tại** của code (kể cả hành vi lạ), dùng làm lưới an toàn | Bảng 60 trường hợp tính tổng đơn |
-| **God object / God service** | Class biết và làm quá nhiều việc | `OrderService` 2.800 dòng |
-| **YAGNI** | "You Aren't Gonna Need It": không xây cho nhu cầu chưa có | Không tạo plugin system cho 2 kênh thông báo |
-| **Rule of Three** | Lần thứ ba gặp cùng dạng lặp mới trích abstraction | Voucher loại thứ ba xuất hiện mới tách Strategy |
-| **Over-engineering** | Cấu trúc phức tạp hơn mức bài toán cần | 43 class để gửi email và SMS |
-| **Anti-pattern** | Cách làm phổ biến nhưng gây hại | Service Locator, singleton giữ state |
-| **Null Object** | Object "không làm gì" thay cho `null`, cùng interface | `NoVoucher` giảm 0 đồng |
-| **Parallel run** | Chạy bản cũ và bản mới cùng lúc, dùng kết quả cũ, so sánh và ghi nhận khác biệt | So tổng đơn cũ và mới trên production |
-| **Feature flag** | Công tắc bật/tắt đường code mới lúc chạy | `pricing.new-engine.enabled` |
-
-**Mô hình tư duy:** thước đo của thiết kế là **chi phí của thay đổi tiếp theo**: số file phải đọc để hiểu, số file phải sửa, xác suất làm hỏng thứ khác. Thiếu cấu trúc và thừa cấu trúc đều làm con số đó tăng.
-
-## 3. Cơ chế hoạt động
-
-Mục này mô tả quy trình refactor an toàn, cách ánh xạ smell sang pattern, và cách nhận ra chiều ngược lại.
-
-### 3.1 Quy trình refactor an toàn
+**Refactoring** là thay đổi **cấu trúc bên trong** mà **giữ nguyên 100% hành vi** quan sát được từ bên ngoài. Theo tư duy *Refactoring to Patterns* (Joshua Kerievsky, 2004), pattern là đích đến bạn **tiến tới** từng bước khi code có bằng chứng đau lặp lại — và khi abstraction không còn cần, bạn cũng refactor **rút khỏi** nó:
 
 ```text
- 1. Khoanh vùng   : chọn MỘT smell, một method; không "dọn cả file"
- 2. Dựng lưới     : characterization test cho hành vi hiện tại
- 3. Bước nhỏ      : mỗi bước là một phép biến đổi cơ học (extract, move, rename)
- 4. Chạy test     : xanh -> commit; đỏ -> hoàn tác bước vừa rồi, không vá
- 5. Lặp lại       : cho tới khi cấu trúc đích hiện ra
- 6. Triển khai    : pull request nhỏ; đường code rủi ro thì parallel run
- 7. Sau đó mới    : đổi hành vi / thêm tính năng trong commit riêng
+  Code smell đau thật --[characterization test]--> bước nhỏ -> Pattern
+         ^                                                       |
+         +----- Pattern thừa (over-engineering): inline, xoá <---+
 ```
 
-Hai quy tắc giữ quy trình này an toàn:
+Thước đo duy nhất của thiết kế tốt là **chi phí của lần thay đổi tiếp theo** (số file phải đọc, số file phải sửa, nguy cơ regression). Hai nguyên tắc sống còn giữ refactor không vỡ production:
 
-1. **Hai chiếc mũ**: tại một thời điểm hoặc đang refactor (không đổi hành vi), hoặc đang đổi hành vi (không đổi cấu trúc). Không bao giờ cả hai trong một commit; khi test đỏ bạn sẽ không biết lỗi do đâu.
-2. **Luôn deploy được**: mọi commit trên nhánh chính đều chạy được. Không có nhánh refactor sống sáu tuần.
+1. **Quy tắc hai chiếc mũ:** tại một thời điểm, bạn *hoặc* đội mũ Refactor (chỉ đổi cấu trúc, **cấm sửa assertion trong test**), *hoặc* đội mũ Sửa bug / Thêm tính năng (không trộn refactor lớn). Trộn cả hai trong một PR sẽ làm không ai biết lỗi đến từ đâu.
+2. **Chọn điểm nóng (hotspot) bằng dữ liệu Git:** thời gian refactor có hạn — chỉ sửa những file **vừa phức tạp vừa thay đổi thường xuyên**. Một file 2.000 dòng xấu nhưng 2 năm không ai đụng tới thì cứ để yên. Chạy lệnh Git tìm điểm nóng trước khi xin thời gian từ team:
 
-IDE làm phần lớn các bước cơ học (Extract Method, Move Method, Replace Conditional with Polymorphism) chính xác hơn tay người.
+```bash
+# Top file bị sửa nhiều nhất trong 12 tháng gần đây (tần suất thay đổi)
+git log --since="12 months ago" --format=format: --name-only -- 'src/main/**/*.java' \
+  | grep -v '^$' | sort | uniq -c | sort -rn | head -10
+```
 
-### 3.2 Từ smell tới pattern
+Nếu kết quả cho thấy `OrderService.java` bị sửa 142 lần (số liệu minh hoạ) và thường xuyên đổi chung commit (**co-change**) với `InvoiceService.java` mỗi khi thêm loại voucher hay phí ship, bạn đã có bằng chứng thuyết phục để bắt đầu.
 
-| Smell | Câu hỏi kiểm tra | Đích refactor |
-|---|---|---|
-| `switch`/`if-else` theo **loại**, lặp ở nhiều method | Thêm loại mới phải sửa mấy chỗ? | Strategy (key nghiệp vụ) |
-| `switch` theo **trạng thái** trong nhiều method | Luật chuyển trạng thái đọc được ở một chỗ không? | State (`enum` có method) |
-| Kiểm tra `null` cho cùng một thứ ở khắp nơi | "Không có" có phải một trường hợp hợp lệ? | Null Object hoặc `Optional` |
-| Constructor nhiều tham số, tạo object rải rác | Có truyền nhầm tham số được không? | Builder, static factory |
-| Code nghiệp vụ `import` SDK ngoài | Đổi nhà cung cấp sửa mấy file? | Adapter |
-| Hai class chép nhau 80% | Phần khác nhau là vài bước hay cả thuật toán? | Template callback hoặc Strategy |
-| Class vài nghìn dòng, hơn 8 phụ thuộc | Class này có mấy lý do để thay đổi? | Tách theo use case, Facade mỏng |
-| Log, metric, retry viết tay ở từng client | Có thể bọc ngoài không? | Decorator hoặc AOP |
+## 2. Quy trình refactor `switch` sang Strategy/State và Null Object không gãy hành vi
 
-Smell là gợi ý, không phải lệnh. Một `switch` duy nhất, ở một chỗ, ba nhánh ổn định không cần Strategy.
+### 2.1 Chuỗi bước nhỏ luôn deploy được và lưới an toàn Characterization Test
 
-### 3.3 Nhận diện over-engineering
+Thay vì ôm nhánh refactor nhiều tuần, mọi thay đổi đi qua chuỗi bước cơ học ngắn — mỗi bước xong test xanh là commit và merge được ngay:
 
-Chiều ngược lại cũng có smell riêng:
+```flow
+title: Quy trình refactor an toàn từng bước nhỏ (quy tắc hai chiếc mũ)
+actors: Dev, CharTest, OrderService, GitMain
+Dev -> OrderService: Bước 0: rà mọi nơi ghi dữ liệu (code, batch, SQL)
+Dev -> CharTest: Bước 1: viết Characterization Test khoá hành vi hiện tại | Ghi nhận cả edge case "lạ", CHƯA sửa bug.
+CharTest --> Dev: xanh 100%
+Dev -> OrderService: Bước 2–3: trích method -> chuyển từng nhánh -> thay switch bằng Map
+Dev -> CharTest: chạy lại sau MỖI bước nhỏ | Test đỏ thì hoàn tác ngay, không vá chắp.
+CharTest --> Dev: xanh nguyên vẹn (không đổi assertion)
+Dev -> GitMain: merge PR refactor nhỏ | Bước 4: mở commit RIÊNG để sửa bug nghiệp vụ.
+```
 
-- Interface có **đúng một** cài đặt, không ở ranh giới module, không có kế hoạch cho cài đặt thứ hai.
-- Factory, Provider, Manager chỉ chuyển tiếp một lời gọi.
-- Tham số generic mà mọi nơi dùng đều điền cùng một kiểu.
-- Strategy được chọn bằng một hằng số cấu hình chưa từng đổi.
-- Event cho việc luôn có đúng một listener và phải chạy đồng bộ.
-- Để hiểu một luồng đơn giản phải mở hơn năm file.
+**Bước 0 — Hiểu hành vi thật:** trước khi động vào `switch` theo trạng thái hay loại, liệt kê toàn bộ nơi đọc/ghi cột dữ liệu đó (kể cả job batch hay câu SQL chạy tay). Tài liệu thường cũ hơn code thật.
 
-Phép thử nhanh: **"nếu xoá tầng này và gọi thẳng, cái gì khó hơn?"** Nếu câu trả lời là "không gì cả", tầng đó là chi phí thuần.
-
-**Ngoại lệ đáng đầu tư sớm:** ranh giới với hệ thống bên ngoài (SDK thanh toán, API đối tác). Chi phí thêm Adapter lúc đầu nhỏ, chi phí gỡ SDK khỏi 14 file về sau lớn; đây là chỗ YAGNI nhường cho quản trị rủi ro.
-
-### 3.4 Anti-pattern hay gặp trong code Spring
-
-| Anti-pattern | Triệu chứng | Hướng sửa |
-|---|---|---|
-| God service | Vài nghìn dòng, hơn 10 phụ thuộc, mọi thay đổi đều chạm vào | Tách theo use case; luật vào domain object |
-| Bean singleton giữ trạng thái | Field không `final` thay đổi theo request; lỗi chỉ dưới tải | Truyền qua tham số; field chỉ là phụ thuộc bất biến |
-| Service Locator | `applicationContext.getBean()` trong code nghiệp vụ | Constructor injection, `ObjectProvider`, `List<T>` |
-| Interface cho mọi class | `XxxService` + `XxxServiceImpl` hàng loạt | Interface chỉ ở ranh giới hoặc khi có nhiều cài đặt |
-| Field injection | `@Autowired` trên field, không tạo được object trong test | Constructor injection, field `final` |
-| Anemic domain model | Entity chỉ có getter/setter, mọi luật nằm ở service | Đưa luật bảo vệ bất biến vào entity (`order.cancel()`) |
-
-### 3.5 Chọn chỗ để refactor: điểm nóng
-
-Codebase nào cũng có nhiều chỗ xấu; thời gian refactor có hạn. Chỗ đáng sửa trước là nơi **vừa phức tạp vừa thay đổi thường xuyên**: code xấu mà không ai đụng tới thì không gây chi phí. Ba tín hiệu đo được:
-
-1. **Tần suất thay đổi**: file nào được sửa trong nhiều commit nhất trong 6–12 tháng gần đây (mục 4.7).
-2. **Độ phức tạp**: số dòng, độ sâu lồng nhau, số nhánh (cyclomatic complexity). Một file 2.000 dòng sửa mỗi tuần là ứng viên số một; một file 2.000 dòng không ai sửa trong hai năm có thể để yên.
-3. **Thay đổi kéo theo**: các file thường được sửa **cùng một commit** dù không có quan hệ rõ ràng trong code (thêm loại phí ship luôn phải sửa `OrderService`, `InvoiceService` và `ShippingLabelPrinter`). Đó là dấu hiệu một khái niệm bị rải ở nhiều nơi, đúng loại vấn đề mà Strategy hay Facade giải quyết.
-
-Kết hợp với **độ phủ test** của vùng đó: điểm nóng chưa có test cần characterization test (mục 4.1) trước khi đụng vào.
-
-### 3.6 Refactor lớn mà không dừng phát triển
-
-Kỹ thuật ở mục 3.1 hợp với thay đổi nhỏ trong vài giờ. Thay thế cả một thành phần (động cơ tính giá cũ viết từ 2019) mất nhiều tuần, trong khi đội vẫn phải giao tính năng. Ba kỹ thuật giữ hệ thống luôn deploy được:
-
-| Kỹ thuật | Cách làm | Hợp với |
-|---|---|---|
-| **Branch by abstraction** | Đặt một interface trước thành phần cũ, mọi nơi gọi qua interface; viết cài đặt mới sau cùng interface; chuyển dần; xoá cái cũ | Thay một thành phần bên trong một ứng dụng (mục 4.6) |
-| **Strangler fig** | Đặt một lớp định tuyến trước hệ thống cũ, chuyển từng chức năng sang hệ thống mới, cho tới khi hệ thống cũ không còn nhận gì | Tách dần một hệ thống lớn thành dịch vụ mới |
-| **Parallel change** (expand/contract) | Thêm API mới bên cạnh API cũ, chuyển các nơi gọi, rồi xoá API cũ | Đổi chữ ký method, đổi schema (bài Migration không downtime) |
-
-Ba kỹ thuật có chung nguyên tắc: **mỗi bước nhỏ, deploy được, quay lui được**, và hai phiên bản cùng tồn tại một thời gian có chủ đích. Refactor trên một nhánh git sống ba tuần rồi gộp một lần là cách ngược lại, và thường kết thúc bằng xung đột gộp lớn hoặc bị bỏ dở.
-
-## 4. Sử dụng trong thực tế
-
-Mục này refactor `calculateTotal()` của ShopNow từng bước, rồi xử lý các trường hợp còn lại.
-
-### 4.1 Bước 0: characterization test
-
-Trước khi sửa, khoá hành vi hiện tại. Test dạng bảng dưới đây ghi lại kết quả mà code **đang** trả về, kể cả kết quả trông sai. Để ý dòng cuối: voucher giảm 150% cho ra tổng âm; đó là lỗi, nhưng chưa sửa ở bước này.
+**Bước 1 — Dựng Characterization Test:** khác với unit test thông thường (kiểm chứng đặc tả lý tưởng), **characterization test** ghi lại chính xác hành vi **đang tồn tại** của hệ thống — tốt nhất lấy mẫu vài trăm đơn production ẩn danh chạy qua code cũ làm bảng kỳ vọng. Hãy nhìn dòng cuối của bảng dưới đây: voucher giảm 150% đang cho ra tổng âm `-20000` — rõ ràng là bug, nhưng ở bước refactor bạn **khoá nguyên hành vi đó lại và chưa sửa**:
 
 ```java
 class CalculateTotalCharacterizationTest {
     private final OrderService service = TestFixtures.orderServiceWithFakes();
 
-    @ParameterizedTest(name = "{0} {1} voucher={2} -> {3}")
+    @ParameterizedTest(name = "{0} total={1} voucher={2} -> {3}")
     @CsvSource({
-        // loại khách, tổng giỏ, voucher, tổng mong đợi (ghi từ hành vi hiện tại)
-        "REGULAR, 400000, NONE,        430000",   // + phí ship 30.000
+        "REGULAR, 400000, NONE,        430000", // + 30.000 phí ship
         "REGULAR, 400000, PERCENT_10,  390000",
-        "VIP,     400000, PERCENT_10,  360000",   // VIP miễn phí ship
-        "VIP,     400000, FIXED_50K,   350000",
+        "VIP,     400000, PERCENT_10,  360000", // VIP miễn phí ship
         "REGULAR, 100000, FREESHIP,    100000",
-        "REGULAR, 100000, PERCENT_150, -20000"    // hành vi lạ: ghi nhận, CHƯA sửa
+        "REGULAR, 100000, PERCENT_150, -20000"  // hành vi cũ đang lỗi: KHOÁ LẠI, chưa sửa!
     })
-    void keepsCurrentBehaviour(String tier, long cartTotal, String voucher, long expected) {
-        long actual = service.calculateTotal(TestFixtures.cart(cartTotal),
-                                             TestFixtures.customer(tier), TestFixtures.voucher(voucher));
+    void preservesExistingBehaviourDuringRefactor(
+            String tier, long cartTotal, String voucher, long expected) {
+        long actual = service.calculateTotal(
+            TestFixtures.cart(cartTotal), TestFixtures.customer(tier), TestFixtures.voucher(voucher));
         assertThat(actual).isEqualTo(expected);
     }
 }
 ```
 
-Nguồn trường hợp test tốt nhất là dữ liệu thật: lấy vài trăm đơn production (đã ẩn danh), chạy qua code hiện tại, lưu kết quả làm bảng mong đợi. Cách này bắt được những trường hợp đặc biệt không ai còn nhớ.
+### 2.2 Chuyển từng nhánh sang Strategy + Null Object, rồi sửa bug ở commit riêng
 
-### 4.2 Thay `switch` theo loại bằng Strategy, từng bước
-
-Điểm xuất phát (rút gọn): `switch` theo loại voucher nằm giữa method.
+**Bước 2 — Tách interface + chuyển từng nhánh + Null Object:** tạo `DiscountRule`, chuyển dần từng nhánh `case` thành `@Component`, đồng thời xử lý triệt để 23 chỗ kiểm tra `voucher != null` bằng **Null Object** (`Voucher.none()` + `NoDiscountRule`). Chỉ đổi `null` thành `Voucher.none()` một lần duy nhất ở ranh giới (controller/mapper):
 
 ```java
-long calculateTotal(Cart cart, Customer customer, Voucher voucher) {
-    long total = cart.total();
-    long discount = 0;
-    if (voucher != null) {
-        switch (voucher.type()) {
-            case PERCENT -> discount = total * voucher.percent() / 100;
-            case FIXED -> discount = voucher.amount();
-            case FREESHIP -> discount = 0;       // xử lý ở phần phí ship bên dưới
-        }
-    }
-    long shipping = (customer.isVip() || (voucher != null && voucher.type() == FREESHIP)) ? 0 : 30_000;
-    return total - discount + shipping;
+// SAU KHI REFACTOR: mỗi nhánh là 1 Strategy, "không có voucher" là Null Object
+public record Voucher(VoucherType type, int percent, long amount) {
+    private static final Voucher NONE = new Voucher(VoucherType.NONE, 0, 0);
+    public static Voucher none() { return NONE; }
 }
-```
 
-**Bước 1, Extract Method.** Tách thân từng `case` thành method private (`percentDiscount`, `fixedDiscount`). Chạy test, commit.
-
-**Bước 2, tạo interface và chuyển từng nhánh.** Tạo `DiscountRule`; chuyển **một** nhánh thành class, cho `switch` gọi sang nó. Test xanh thì chuyển nhánh tiếp theo. Trong lúc chuyển, `switch` và các class cùng tồn tại; đó là trạng thái trung gian bình thường.
-
-```java
 public interface DiscountRule {
     VoucherType type();
     long discount(long cartTotal, Voucher voucher);
@@ -246,74 +135,96 @@ public interface DiscountRule {
 
 @Component
 class PercentDiscountRule implements DiscountRule {
-    public VoucherType type() { return VoucherType.PERCENT; }
-    public long discount(long cartTotal, Voucher v) { return cartTotal * v.percent() / 100; }
+    @Override public VoucherType type() { return VoucherType.PERCENT; }
+    @Override public long discount(long cartTotal, Voucher v) {
+        return cartTotal * v.percent() / 100; // vẫn giữ đúng hành vi cũ ở PR refactor!
+    }
 }
 
 @Component
 class FreeShipRule implements DiscountRule {
-    public VoucherType type() { return VoucherType.FREESHIP; }
-    public long discount(long cartTotal, Voucher v) { return 0; }
+    @Override public VoucherType type() { return VoucherType.FREESHIP; }
+    @Override public long discount(long cartTotal, Voucher v) { return 0; }
     @Override public boolean waivesShipping() { return true; }
+}
+
+@Component
+class NoDiscountRule implements DiscountRule {
+    @Override public VoucherType type() { return VoucherType.NONE; }
+    @Override public long discount(long cartTotal, Voucher v) { return 0; }
 }
 ```
 
-**Bước 3, thay `switch` bằng tra cứu.** Khi mọi nhánh đã có class, dựng `Map<VoucherType, DiscountRule>` từ `List<DiscountRule>` (kiểm tra đủ key lúc khởi động) và xoá `switch`.
+**Bước 3 — Thay `switch` bằng `Map<VoucherType, DiscountRule>`** (inject `List<DiscountRule>`, kiểm tra đủ và không trùng key lúc khởi động):
 
 ```java
 long calculateTotal(Cart cart, Customer customer, Voucher voucher) {
     long total = cart.total();
-    DiscountRule rule = rules.get(voucher.type());       // voucher không còn null: xem 4.3
+    DiscountRule rule = rules.get(voucher.type()); // không còn kiểm tra voucher != null
     long shipping = (customer.isVip() || rule.waivesShipping()) ? 0 : 30_000;
     return total - rule.discount(total, voucher) + shipping;
 }
 ```
 
-Bảng characterization test vẫn xanh nguyên vẹn sau mỗi bước, kể cả dòng tổng âm. Điều kiện `voucher.type() == FREESHIP` rải ở phần phí ship đã biến thành `waivesShipping()`: kiến thức về voucher giờ nằm trọn trong rule của nó.
+**Bước 4 — Mở commit riêng để sửa lỗi nghiệp vụ:** sau khi PR refactor đã xanh và merge sạch sẽ, bạn mới mở PR riêng thêm `Math.min(..., cartTotal)` trong `PercentDiscountRule` và đổi dòng test `-20000` thành `0`. Reviewer thấy ngay thay đổi hành vi có chủ đích.
 
-**Bước 4, commit riêng để sửa hành vi.** Giờ mới sửa lỗi giảm quá 100%: thêm `Math.min(..., cartTotal)` trong `PercentDiscountRule`, cập nhật dòng test tương ứng. Reviewer thấy rõ đây là thay đổi hành vi có chủ đích.
+**Lưu ý khi `switch` là theo trạng thái vòng đời (State):** quy trình 5 bước giống hệt, nhưng đích đến là `enum OrderState` có method chuyển trạng thái (xem [State pattern](state-pattern)):
+- Giữ tác dụng phụ (hoàn tiền, trả tồn kho) nằm ở `@Service` dựa trên kết quả chuyển trạng thái, **tuyệt đối không nhét Spring bean vào `enum`**.
+- Đóng mọi "cửa sau": bỏ `setStatus()`, lưu cột DB dạng `@Enumerated(EnumType.STRING)`, gắn `@Version` chống hai request chuyển trạng thái đồng thời, và với job batch SQL dùng `UPDATE orders SET status = :next WHERE id = :id AND status = :expected`.
 
-`switch` theo **trạng thái** đơn hàng đi theo cùng quy trình, với đích là `enum` có method; cách cài đã có ở bài [State pattern](state-pattern).
+## 3. Tách God Service, dọn Anti-pattern Spring và gỡ Over-engineering
 
-### 4.3 Null Object thay cho kiểm tra `null`
+### 3.1 Ánh xạ Smell → Pattern và 6 Anti-pattern hay gặp nhất trong Spring
 
-`voucher != null` xuất hiện 23 lần trong `OrderService`. "Không có voucher" là trường hợp hợp lệ, nên cho nó một object riêng. Để ý nơi tạo: chỉ một chỗ đổi `null` thành `Voucher.none()`.
+Bảng ánh xạ nhanh giúp bạn chọn đúng đích refactor thay vì áp pattern theo cảm tính:
 
-```java
-public record Voucher(VoucherType type, int percent, long amount) {
-    private static final Voucher NONE = new Voucher(VoucherType.NONE, 0, 0);
-    public static Voucher none() { return NONE; }
-}
+| Code smell | Câu hỏi kiểm chứng | Đích refactor |
+|---|---|---|
+| `switch`/`if-else` theo **loại**, lặp nhiều nơi | Thêm loại mới phải mở mấy file? | **Strategy** (enum key + Spring DI) |
+| `switch` theo **trạng thái** rải rác | Có đọc được bảng chuyển trạng thái ở 1 chỗ? | **State** (`enum` có method) |
+| Kiểm tra `null` lặp lại cho trường hợp hợp lệ | "Không có" có hành vi mặc định tự nhiên? | **Null Object** (hoặc `Optional` nếu là thiếu dữ liệu) |
+| Code nghiệp vụ `import` trực tiếp SDK đối tác | Đổi nhà cung cấp phải sửa mấy file? | **Adapter** (nên có sớm ở ranh giới ngoài) |
+| Class vài nghìn dòng, > 7–8 dependency | File có mấy actor mở ticket sửa chung? | Tách theo use case + Facade mỏng |
 
-@Component
-class NoDiscountRule implements DiscountRule {
-    public VoucherType type() { return VoucherType.NONE; }
-    public long discount(long cartTotal, Voucher v) { return 0; }
-}
+Sáu **anti-pattern kinh điển trong codebase Spring** cùng dấu hiệu phát hiện và cách xử lý dứt điểm:
 
-// Ở biên (controller / mapper), một lần duy nhất:
-Voucher voucher = request.voucherCode() == null ? Voucher.none() : voucherRepo.getByCode(request.voucherCode());
-```
+| Anti-pattern | Tác hại & Cách phát hiện | Cách sửa chuẩn Spring Boot 3 |
+|---|---|---|
+| **God Service** | > 8 dependency ở constructor, merge conflict liên tục, test mock 15 bean | Tách dần theo use case (như `CancelOrderService`), đẩy luật vào entity |
+| **Bean singleton giữ state** | Field không `final` thay đổi theo request; race condition chỉ nổ dưới tải | Mọi field service là dependency `final`; truyền dữ liệu qua tham số |
+| **Service Locator** | Gọi `applicationContext.getBean()` trong logic; giấu phụ thuộc, lỗi lúc chạy | Constructor injection; cần lazy/nhiều bean thì inject `ObjectProvider<T>` hoặc `List<T>` |
+| **Interface cho mọi class** | Hàng loạt `XxxService` + `XxxServiceImpl` chỉ có 1 cài đặt | Bỏ interface thừa; chỉ giữ ở port/ranh giới hoặc khi có >= 2 cài đặt |
+| **Field injection** | `@Autowired` trên field, không thể tạo object với `final` trong unit test | Chuyển sang constructor injection |
+| **Anemic domain model** | Entity chỉ có getter/setter, mọi luật bảo vệ bất biến nằm ngoài service | Đưa hành vi bảo vệ bất biến vào entity (`order.cancel(reason)`) |
 
-Bên trong, không method nào còn phải hỏi `null`. Null Object hợp khi "không có" có hành vi mặc định tự nhiên (giảm 0 đồng). Khi "không có" là lỗi cần xử lý (không tìm thấy khách hàng), đừng dùng Null Object: nó sẽ che lỗi; dùng exception hoặc `Optional`.
+### 3.2 Tách God Service không Big Bang và gỡ tầng Over-engineering
 
-### 4.4 Tách God service theo use case
-
-Không tách 2.800 dòng trong một lần. Chọn use case có ranh giới rõ nhất, chuyển nó ra, giữ `OrderService` cũ làm lớp chuyển tiếp mỏng cho tới khi các nơi gọi được cập nhật.
+Đừng viết lại `OrderService` 2.800 dòng trong một lần. Chọn use case hay đổi nhất (từ `git log`), rút riêng ra `CancelOrderService`, giữ `OrderService` cũ làm lớp chuyển tiếp `@Deprecated` mỏng để các nơi gọi cũ vẫn biên dịch và chạy bình thường trong lúc di chuyển dần:
 
 ```java
 @Service
-public class CancelOrderService {                      // một use case, 4 phụ thuộc thay vì 17
-    private final OrderRepository orders; private final PaymentGateway payment;
-    private final InventoryService inventory; private final ApplicationEventPublisher events;
-    // constructor lược bớt
+public class CancelOrderService { // 1 use case gọn, chỉ 4 dependency thay vì 17
+    private final OrderRepository orders;
+    private final PaymentGateway payment;
+    private final InventoryService inventory;
+    private final ApplicationEventPublisher events;
+
+    public CancelOrderService(OrderRepository orders, PaymentGateway payment,
+                              InventoryService inventory, ApplicationEventPublisher events) {
+        this.orders = orders;
+        this.payment = payment;
+        this.inventory = inventory;
+        this.events = events;
+    }
 
     @Transactional
     public void cancel(long orderId, String reason) {
         Order order = orders.getById(orderId);
         boolean wasPaid = order.isPaid();
-        order.cancel(reason);                          // luật chuyển trạng thái nằm trong Order
-        if (wasPaid) payment.refund(order.paymentId());
+        order.cancel(reason); // luật chuyển trạng thái nằm trong domain entity
+        if (wasPaid) {
+            payment.refund(order.paymentId());
+        }
         inventory.release(order.items());
         events.publishEvent(new OrderCancelled(orderId, reason));
     }
@@ -322,252 +233,236 @@ public class CancelOrderService {                      // một use case, 4 ph�
 @Service
 public class OrderService {
     private final CancelOrderService cancelOrder;
-    /** @deprecated gọi CancelOrderService trực tiếp */
-    @Deprecated
-    public void cancelOrder(long orderId, String reason) { cancelOrder.cancel(orderId, reason); }
+
+    @Deprecated(forRemoval = true)
+    public void cancelOrder(long orderId, String reason) {
+        cancelOrder.cancel(orderId, reason); // giữ tương thích tạm thời
+    }
 }
 ```
 
-Mỗi use case tách ra làm `OrderService` nhỏ đi và giảm xung đột merge ngay lập tức. Thứ tự ưu tiên: tách phần **hay thay đổi nhất** trước (xem lịch sử commit), vì đó là nơi lợi ích hoàn lại nhanh nhất.
-
-### 4.5 Refactor khỏi pattern: gỡ tầng thừa
-
-Module thông báo có interface một cài đặt và factory chỉ chuyển tiếp. Trước:
+Ở chiều ngược lại — **refactor khỏi over-engineering**: với module thông báo có `EmailSenderStrategy`, `DefaultEmailSenderStrategy` và `EmailSenderStrategyFactory`, hãy áp dụng phép thử: *"Nếu xoá interface và factory này rồi gọi thẳng, có gì khó hơn không?"* Câu trả lời là không gì cả — Spring AOP vẫn tạo CGLIB proxy bình thường cho class cụ thể, Mockito vẫn mock trực tiếp được class. Inline factory và gộp thành một bean duy nhất:
 
 ```java
-public interface EmailSenderStrategy { void send(Email e); }
-class DefaultEmailSenderStrategy implements EmailSenderStrategy { /* cài đặt duy nhất */ }
-class EmailSenderStrategyFactory {
-    EmailSenderStrategy create() { return new DefaultEmailSenderStrategy(); }
-}
-```
-
-Sau: một bean, gọi trực tiếp.
-
-```java
+// SAU KHI GỠ OVER-ENGINEERING: 3 class vô nghĩa -> 1 bean thẳng thắn
 @Component
 public class EmailSender {
-    public void send(Email e) { /* nội dung của DefaultEmailSenderStrategy */ }
-}
-```
-
-Các bước cũng nhỏ và cơ học: inline factory vào nơi gọi, đổi kiểu khai báo từ interface sang class, xoá interface. Spring vẫn tạo proxy được cho class (CGLIB), Mockito vẫn mock được class. Nếu một ngày có cách gửi thứ hai, trích lại interface mất mười phút với IDE; giữ nó "phòng khi cần" thì trả phí mỗi ngày.
-
-### 4.6 Branch by abstraction: thay động cơ tính giá với chế độ so sánh
-
-Động cơ tính giá cũ (`LegacyPricingEngine`) có hàng trăm quy tắc ngầm; viết lại theo Strategy là đúng hướng, nhưng không thể biết bản mới cho cùng kết quả trên mọi giỏ hàng thật. Áp dụng mục 3.6 kèm một bước **chạy song song để so sánh** trước khi chuyển hẳn:
-
-```java
-public interface PricingEngine {                                   // bước 1: abstraction
-    Money price(Cart cart);
-}
-
-@Component("legacyPricing")
-class LegacyPricingAdapter implements PricingEngine {              // bước 2: bọc cái cũ
-    private final LegacyPricingEngine legacy;
-    LegacyPricingAdapter(LegacyPricingEngine legacy) { this.legacy = legacy; }
-    public Money price(Cart cart) { return legacy.calculate(cart.toLegacyFormat()); }
-}
-
-@Component("newPricing")
-class StrategyPricingEngine implements PricingEngine { ... }       // bước 3: cài đặt mới
-
-@Primary
-@Component
-class ComparingPricingEngine implements PricingEngine {            // bước 4: chạy cả hai, dùng kết quả cũ
-    private final PricingEngine legacy, candidate;
-    private final MeterRegistry registry;
-    private final boolean useCandidate;                             // feature flag: pricing.use-new=false
-
-    public Money price(Cart cart) {
-        Money old = legacy.price(cart);
-        try {
-            Money fresh = candidate.price(cart);
-            if (!fresh.equals(old)) {
-                registry.counter("pricing.mismatch").increment();
-                log.warn("Lệch giá giỏ {}: cũ={} mới={}", cart.id(), old, fresh);
-            }
-            return useCandidate ? fresh : old;
-        } catch (RuntimeException e) {
-            registry.counter("pricing.candidate.error").increment();
-            return old;                                             // bản mới lỗi không được làm hỏng đơn
-        }
+    public void send(Email email) {
+        // logic gửi mail trực tiếp
     }
 }
 ```
 
-Trình tự triển khai:
+Với những đợt thay thế quy mô lớn kéo dài nhiều tuần (ví dụ thay cả `LegacyPricingEngine`), kết hợp ba kỹ thuật giúp team vẫn deploy mỗi ngày mà không đóng băng tính năng:
 
-1. Deploy với `pricing.use-new=false`: khách vẫn nhận giá cũ, bản mới chạy "trong bóng tối" trên mọi giỏ hàng thật.
-2. Theo dõi `pricing.mismatch`; mỗi lệch giá là một quy tắc ngầm của bản cũ chưa được viết lại (hoặc một lỗi của bản cũ, cần nghiệp vụ quyết định giữ hay sửa).
-3. Khi tỉ lệ lệch bằng 0 trong đủ lâu (ví dụ hai tuần, qua một đợt khuyến mãi lớn), bật `pricing.use-new=true`.
-4. Sau một thời gian ổn định, xoá `ComparingPricingEngine` và `LegacyPricingAdapter`.
+- **Branch by Abstraction:** đặt interface trước thành phần cũ, viết bản mới sau cùng interface, chạy song song so kết quả (Mục 6), chuyển hẳn rồi xoá cái cũ.
+- **Strangler Fig:** đặt lớp định tuyến trước hệ thống cũ, di chuyển dần từng chức năng sang hệ thống mới.
+- **Parallel Change (Expand/Contract):** thêm API/cột mới song song API/cột cũ, chuyển toàn bộ nơi gọi, sau đó mới xoá bản cũ.
 
-Cái giá: mỗi giỏ hàng được tính giá hai lần trong giai đoạn so sánh; nếu bản mới gọi dịch vụ ngoài, cân nhắc chỉ so sánh trên một tỉ lệ mẫu request.
+## 4. Bẫy thường gặp và over-engineering
 
-### 4.7 Tìm điểm nóng từ lịch sử git
+### 4.1 Vừa refactor cấu trúc vừa tiện tay sửa bug trong cùng một PR
 
-Áp dụng mục 3.5 trên repo ShopNow bằng vài lệnh git:
+- **Triệu chứng:** Sau PR "dọn code cho sạch", tổng tiền một nhóm đơn VIP bị lệch vài nghìn đồng; diff 1.200 dòng trộn lẫn move file và đổi công thức khiến không ai tìm ra nguyên nhân.
+- **Nguyên nhân:** Đội hai chiếc mũ cùng lúc; đổi luôn giá trị kỳ vọng trong test khi thấy hành vi cũ trông kỳ cục.
+- **Cách phát hiện:** PR gắn nhãn `refactor:` nhưng có sửa giá trị assertion của test cũ.
+- **Cách sửa:** Tách tuyệt đối thành hai PR: PR refactor giữ nguyên 100% assertion xanh; PR sửa bug mở riêng sau đó với diff 5–10 dòng rõ ràng.
 
-```bash
-# File được sửa nhiều nhất trong 12 tháng (tần suất thay đổi)
-git log --since="12 months ago" --format=format: --name-only -- 'src/main/**/*.java' \
-  | grep -v '^$' | sort | uniq -c | sort -rn | head -10
-```
+### 4.2 Viết lại toàn bộ trên nhánh Git sống nhiều tuần
 
-```text
-    142 src/main/java/vn/shopnow/order/OrderService.java
-     97 src/main/java/vn/shopnow/pricing/LegacyPricingEngine.java
-     61 src/main/java/vn/shopnow/order/OrderController.java
-     58 src/main/java/vn/shopnow/invoice/InvoiceService.java
-```
+- **Triệu chứng:** Nhánh `refactor/order-v2` chạy 5 tuần, mỗi sáng phải giải quyết hàng chục conflict với `main`, cuối cùng phải bỏ luôn vì rủi ro merge quá lớn.
+- **Nguyên nhân:** Coi refactor như một dự án biệt lập thay vì chuỗi bước nhỏ luôn deploy được.
+- **Cách phát hiện:** Pull Request refactor mở quá 3–5 ngày hoặc vượt 1.000 dòng diff.
+- **Cách sửa:** Chia thành từng PR nhỏ merge trong ngày (Extract Method, tách 1 use case, chuyển 1 nhánh Strategy); dùng Branch by Abstraction và feature flag nếu cần nhiều tuần.
 
-```bash
-# Cặp file hay thay đổi cùng nhau với OrderService (thay đổi kéo theo)
-git log --since="12 months ago" --format='--%h' --name-only \
-  | awk '/^--/{c=$0; next} NF{print c, $0}' \
-  | awk '{files[$1]=files[$1]" "$2} END{for(c in files) print files[c]}' \
-  | grep 'OrderService.java' | tr ' ' '\n' | grep -v '^$' | grep -v 'OrderService.java' \
-  | sort | uniq -c | sort -rn | head -5
-```
+### 4.3 Test mock quá sâu vào chi tiết nội bộ nên gãy hàng loạt khi refactor
 
-Cách đọc kết quả: `OrderService` sửa 142 lần trong năm và thường đi cùng `InvoiceService` (58 lần), `ShippingLabelPrinter`; mở các commit đó thấy hầu hết là "thêm loại phí ship" hoặc "thêm loại khuyến mãi". Đó là bằng chứng cho việc tách Strategy cho phí ship (mục 4.2) và tách `OrderService` theo use case (mục 4.4), mạnh hơn nhiều so với cảm giác "file này dài quá". Ghép thêm số dòng của từng file (`wc -l`) hoặc độ phức tạp từ công cụ phân tích tĩnh để xếp hạng cuối cùng.
+- **Triệu chứng:** Đổi tên một method helper hoặc tách class nhỏ là 40 unit test đỏ rực dù đầu vào/đầu ra API không hề đổi; ngược lại, lên production vẫn bug vì mock hết mọi thứ.
+- **Nguyên nhân:** Test dùng `verify(helper).computeInternal(...)` khoá chặt vào cấu trúc nội bộ thay vì kiểm chứng hành vi bên ngoài.
+- **Cách phát hiện:** Chỉ đổi cấu trúc bên trong method mà test bị vỡ liên tục.
+- **Cách sửa:** Viết characterization test ở ranh giới đầu vào/đầu ra của use case; chỉ mock/fake các biên hạ tầng (DB, HTTP đối tác, clock).
 
-## 5. Bẫy thường gặp và sự cố
+### 4.4 Trích abstraction quá sớm trước Rule of Three (sai trục thay đổi)
 
-Refactoring thất bại thường do quy trình, hiếm khi do chọn sai pattern.
+- **Triệu chứng:** Interface `DiscountRule` thiết kế khi mới có 1 loại voucher; sang loại thứ hai không vừa chữ ký nên phải nhồi thêm 3 tham số nullable và cờ boolean.
+- **Nguyên nhân:** Đoán mò trục mở rộng lúc thiết kế ban đầu thay vì dựa trên bằng chứng từ các biến thể thật.
+- **Cách phát hiện:** Interface mới tạo đã phải đổi chữ ký liên tục ở 2–3 PR kế tiếp hoặc có nhiều tham số chỉ một implementation dùng tới.
+- **Cách sửa:** Áp dụng **YAGNI** và **Rule of Three**: chấp nhận lặp khi mới có 1–2 biến thể, chỉ trích pattern khi xuất hiện ví dụ thật thứ 3 để nhìn rõ phần chung và phần biến đổi. (Ngoại lệ duy nhất đáng đầu tư sớm: **Adapter** bọc SDK/API đối tác ngoài vì chi phí gỡ SDK khỏi 15 file về sau rất đắt).
 
-### 5.1 Refactor và đổi hành vi cùng lúc
-
-- **Triệu chứng:** sau khi "dọn code", tổng tiền của một số đơn VIP lệch vài nghìn đồng; không ai biết do bước nào.
-- **Nguyên nhân:** vừa tách class vừa "tiện tay" sửa công thức; diff lớn, test đổi cùng code.
-- **Cách phát hiện:** pull request refactor mà có sửa giá trị mong đợi trong test.
-- **Cách sửa:** hai chiếc mũ, hai loại commit. Pull request refactor không được đổi assertion của test.
-
-### 5.2 Viết lại lớn trên nhánh sống lâu
-
-- **Triệu chứng:** nhánh refactor nhiều tuần, xung đột merge mỗi ngày, cuối cùng bị bỏ.
-- **Nguyên nhân:** coi refactor là một dự án thay vì một chuỗi bước deploy được.
-- **Cách sửa:** mỗi bước một pull request nhỏ merge trong ngày; cấu trúc cũ và mới cùng tồn tại trong thời gian chuyển tiếp; đường mới chưa sẵn sàng thì ẩn sau feature flag.
-
-### 5.3 Test mock mọi thứ nên không bảo vệ gì
-
-- **Triệu chứng:** test xanh suốt quá trình refactor, lên production vẫn lỗi; hoặc ngược lại, mỗi lần tách class là 50 test đỏ dù hành vi không đổi.
-- **Nguyên nhân:** test khẳng định **cách gọi nội bộ** (`verify(helper).computeDiscount(...)`) thay vì **kết quả**; chúng gắn chặt vào cấu trúc mà bạn đang muốn đổi.
-- **Cách phát hiện:** đổi tên một method private mà test đỏ.
-- **Cách sửa:** characterization test ở mức đầu vào và đầu ra của use case; chỉ thay bằng bản giả những gì ở biên (database, API ngoài).
-
-### 5.4 Trích abstraction quá sớm, sai trục
-
-- **Triệu chứng:** interface `DiscountRule` được thiết kế khi mới có một loại voucher; loại thứ hai xuất hiện lại không vừa interface, phải thêm tham số và cờ boolean.
-- **Nguyên nhân:** đoán trục thay đổi khi chưa có ví dụ thứ hai, thứ ba.
-- **Cách sửa:** chấp nhận lặp một lần; trích abstraction từ **ba ví dụ thật** (Rule of Three). Abstraction sai tốn kém hơn code lặp.
-
-:::pitfall Dọn code không ai yêu cầu, ngay trước ngày sale
-Refactor có rủi ro dù nhỏ. Gắn nó với một thay đổi nghiệp vụ sắp tới ở đúng vùng code đó, để chi phí và lợi ích cùng nằm trong một câu chuyện; và tôn trọng thời gian đóng băng thay đổi của hệ thống.
+:::pitfall Tự ý dọn code lớn ngay trước đợt cao điểm (Flash Sale / Tết)
+Mọi refactor đều mang rủi ro hồi quy dù có test. Luôn gắn công việc refactor với một ticket nghiệp vụ sắp chạm vào đúng vùng code đó (nguyên tắc *"làm cho thay đổi dễ, rồi thực hiện thay đổi dễ đó"*), và tôn trọng tuyệt đối lịch đóng băng thay đổi (code freeze) trước cao điểm.
 :::
 
-## 6. Trade-off, so sánh và khi nào không dùng
+## 5. Trade-off và khi nào không dùng
 
-Hai thái cực đều có giá; mục tiêu là điểm cân bằng theo tốc độ thay đổi của từng vùng code.
-
-| | Thiếu cấu trúc | Thừa cấu trúc |
+| Khía cạnh | Thiếu cấu trúc (Under-engineering) | Thừa cấu trúc (Over-engineering) |
 |---|---|---|
-| Triệu chứng | Method dài, `switch` lặp, God service | Nhiều tầng chuyển tiếp, interface một cài đặt |
-| Chi phí | Sửa một chỗ hỏng chỗ khác; xung đột merge | Thêm một trường sửa nhiều file; khó lần luồng |
-| Rủi ro chính | Lỗi hồi quy | Chậm, khó onboard, abstraction sai trục |
-| Hướng sửa | Refactor tới pattern | Inline, xoá tầng |
+| **Dấu hiệu** | Method 400 dòng, `switch` lặp, God Service > 10 bean | Interface 1 cài đặt, Factory bọc 1 `new`, generic thừa |
+| **Chi phí thực tế** | Sửa 1 chỗ vỡ chỗ khác, merge conflict liên tục | Thêm 1 field phải sửa 8 file, onboard dev mới chậm |
+| **Rủi ro chính** | Lỗi hồi quy trên production | Trì trệ giao hàng, abstraction sai trục phải đập bỏ |
+| **Cách xử lý** | Refactor từng bước tới pattern | Inline, gộp class, xoá tầng thừa |
+
+**Khi nào KHÔNG nên refactor:**
+
+- **Code xấu nhưng ổn định và không ai sửa:** lợi ích hoàn vốn bằng 0, chỉ thêm rủi ro.
+- **Chưa có cách kiểm chứng hành vi:** chưa có test và cũng chưa dựng được dữ liệu so sánh production — phải dựng lưới an toàn trước khi đụng vào.
+- **Code sắp bị thay thế hoàn toàn trong vài tuần tới** hoặc đang ở giai đoạn code freeze trước sự kiện lớn.
+
+Cây quyết định nhanh trước khi refactor tới hoặc khỏi một pattern:
 
 ```text
-Vùng code này có hay thay đổi không? (xem lịch sử commit)
-  - Hiếm                         -> để nguyên, dù xấu
-  - Thường xuyên:
-      Đã có >= 3 biến thể thật?  -> refactor tới pattern (Strategy/State/...)
-      Mới 1-2 biến thể?          -> giữ đơn giản, chấp nhận lặp, chờ ví dụ thứ ba
-      Là ranh giới với bên ngoài?-> Adapter sớm, kể cả khi mới có một nhà cung cấp
-Tầng này xoá đi thì cái gì khó hơn?
-  - Không gì cả                  -> xoá (inline)
+Vùng code này có hay bị sửa không? (kiểm tra git log 6–12 tháng)
+  - Hiếm khi sửa -> ĐỂ YÊN, dù code nhìn xấu
+  - Sửa thường xuyên:
+      Ranh giới với SDK/API ngoài? -> Bọc Adapter sớm
+      Đã có >= 3 biến thể thật?    -> Refactor từng bước tới pattern
+      Mới 1–2 biến thể?            -> Giữ đơn giản (YAGNI, Rule of 3)
+
+Nghi ngờ một tầng abstraction đang thừa?
+  Hỏi: "Nếu xoá tầng này và gọi thẳng, việc gì trở nên khó hơn?"
+  - "Không gì cả" -> Xoá / inline ngay
 ```
 
-## 7. Vận hành production
+## 6. Vận hành production: Parallel Run, Feature Flag và ArchUnit
 
-Refactor đúng trên máy bạn chưa đủ; đường code tính tiền phải được chứng minh trên dữ liệu thật trước khi thay thế hẳn.
+Với đường code nhạy cảm như tính tiền, unit test trên máy chưa đủ để bảo đảm không có quy tắc ngầm nào từ năm 2019 bị sót. Hãy kết hợp **Branch by Abstraction** với **Parallel Run (shadow comparison)** ngay trên traffic production thật:
 
-**Parallel run cho đường code rủi ro.** Chạy cả cài đặt cũ và mới cho mỗi request, **trả về kết quả cũ**, so sánh và ghi nhận khác biệt. Để ý lỗi của đường mới không được ảnh hưởng request.
+```flow
+title: Parallel Run: chạy cả bản cũ và mới, luôn trả kết quả cũ, đo sai lệch
+actors: Checkout, LegacyPricing, NewPricing, Metrics
+Checkout -> LegacyPricing: price(cart)
+LegacyPricing --> Checkout: 390.000
+Checkout -> NewPricing: price(cart) | Chạy khi feature flag compare đang bật.
+NewPricing --> Checkout: 389.000
+Checkout -> Metrics: pricing.mismatch +1 | Lệch 1.000: ghi log/metric điều tra, KHÔNG làm hỏng đơn.
+note Checkout: vẫn trả 390.000 (kết quả cũ) cho khách
+```
 
 ```java
-long calculateTotal(Cart cart, Customer customer, Voucher voucher) {
-    long legacy = legacyCalculator.calculate(cart, customer, voucher);
-    if (flags.isEnabled("pricing.compare-new-engine")) {
+@Primary
+@Component
+class ComparingPricingEngine implements PricingEngine {
+    private final PricingEngine legacy;
+    private final PricingEngine candidate;
+    private final MeterRegistry registry;
+    private final FeatureFlags flags;
+
+    ComparingPricingEngine(@Qualifier("legacyPricing") PricingEngine legacy,
+                           @Qualifier("newPricing") PricingEngine candidate,
+                           MeterRegistry registry, FeatureFlags flags) {
+        this.legacy = legacy;
+        this.candidate = candidate;
+        this.registry = registry;
+        this.flags = flags;
+    }
+
+    @Override
+    public Money price(Cart cart) {
+        Money oldPrice = legacy.price(cart);
+        if (!flags.isEnabled("pricing.compare-new")) {
+            return oldPrice;
+        }
         try {
-            long candidate = newCalculator.calculate(cart, customer, voucher);
-            String result = candidate == legacy ? "match" : "mismatch";
-            meterRegistry.counter("pricing.compare", "result", result).increment();
-            if (candidate != legacy) {
-                log.warn("Lệch tổng tiền cart={} legacy={} new={}", cart.id(), legacy, candidate);
+            Money newPrice = candidate.price(cart);
+            if (!newPrice.equals(oldPrice)) {
+                registry.counter("pricing.compare", "result", "mismatch").increment();
+                log.warn("Lệch giá cart={} legacy={} new={}", cart.id(), oldPrice, newPrice);
             }
+            return flags.isEnabled("pricing.use-new") ? newPrice : oldPrice;
         } catch (RuntimeException e) {
-            meterRegistry.counter("pricing.compare", "result", "error").increment();
+            registry.counter("pricing.compare", "result", "error").increment();
+            return oldPrice; // lỗi bản mới tuyệt đối không được ảnh hưởng đơn thật
         }
     }
-    return legacy;                                   // vẫn dùng kết quả cũ
 }
 ```
 
-Luồng của một request khi đang so sánh:
+Ba nguyên tắc vận hành bắt buộc sau khi deploy refactor:
 
-```flow
-title: Parallel run: chạy cả hai, trả kết quả cũ, ghi nhận khác biệt
-actors: Checkout, Bộ tính cũ, Bộ tính mới, Metric
-Checkout -> Bộ tính cũ: calculate(cart)
-Bộ tính cũ --> Checkout: 390.000
-Checkout -> Bộ tính mới: calculate(cart) | Chỉ chạy khi feature flag so sánh đang bật.
-Bộ tính mới --> Checkout: 389.000
-Checkout -> Metric: pricing.compare result=mismatch | Lệch 1.000 đồng: ghi metric và log để điều tra, không báo lỗi cho khách.
-note Checkout: trả về 390.000 (kết quả cũ)
-```
-
-Chỉ so sánh song song với code **không có tác dụng phụ** (tính toán thuần). Khi `mismatch` và `error` bằng 0 qua đủ chu kỳ nghiệp vụ (có cuối tuần, có đợt khuyến mãi), chuyển sang trả kết quả mới sau một feature flag bật dần theo phần trăm, rồi xoá code cũ **và** flag.
-
-**Checklist triển khai:**
-
-- Metric theo dõi sau mỗi lần deploy refactor: tỉ lệ lỗi và độ trễ của endpoint liên quan, cộng một chỉ số nghiệp vụ (tổng tiền trung bình đơn, tỉ lệ đặt hàng thành công). Lỗi tính tiền thường không ném exception.
-- Pull request nhỏ, mỗi cái hoàn tác được độc lập; không gộp refactor với nâng cấp thư viện.
-- Dọn feature flag và code chết ngay khi xong; flag sống lâu là một dạng nợ mới.
-
-**Chọn chỗ refactor bằng dữ liệu.** Kết hợp **tần suất thay đổi** (số commit chạm vào file trong 6–12 tháng, lấy từ `git log`) với **độ phức tạp** (số dòng, cognitive complexity từ SonarQube). File vừa phức tạp vừa hay bị sửa là nơi refactor hoàn vốn nhanh nhất; file phức tạp nhưng không ai chạm thì để yên.
-
-**Giữ cấu trúc bằng test kiến trúc.** Sau khi tách, dùng ArchUnit để cấu trúc không trượt lại. Luật dưới đây chặn code nghiệp vụ phụ thuộc trực tiếp vào SDK thanh toán.
+1. **Chỉ Parallel Run cho code không có tác dụng phụ** (tính toán thuần). Chỉ bật `pricing.use-new` theo phần trăm (canary) sau khi `mismatch == 0` và `error == 0` liên tục qua ít nhất một chu kỳ sale/cuối tuần.
+2. **Theo dõi chỉ số nghiệp vụ, không chỉ HTTP 500:** lỗi tính tiền hiếm khi ném exception; phải theo dõi **giá trị đơn trung bình (AOV)** và **tỉ lệ đặt hàng thành công**. Xoá ngay code cũ và feature flag sau khi ổn định để flag không thành nợ mới.
+3. **Khoá kiến trúc chống trượt ngược bằng ArchUnit:** biến các quyết định dọn anti-pattern thành test chạy tự động trong CI:
 
 ```java
 @AnalyzeClasses(packages = "vn.shopnow")
 class ArchitectureTest {
     @ArchTest
-    static final ArchRule sdkOnlyInAdapters = noClasses()
+    static final ArchRule sdkOnlyInsideAdapters = noClasses()
         .that().resideOutsideOfPackage("..payment.adapter..")
         .should().dependOnClassesThat().resideInAPackage("com.momo.sdk..");
+
+    @ArchTest
+    static final ArchRule noFieldInjection = GeneralCodingRules.NO_CLASSES_SHOULD_USE_FIELD_INJECTION;
 }
 ```
 
-Luật tương tự hữu ích: cấm gọi `ApplicationContext.getBean` ngoài package cấu hình (chặn Service Locator), cấm field injection, giới hạn phụ thuộc giữa các module.
+## 7. Checklist khi Review PR
+
+Khi review PR refactor hoặc thiết kế mới trong team Java/Spring, đối chiếu nhanh 6 điểm sau:
+
+- **PR refactor có trộn chung với sửa bug hoặc đổi hành vi không?** Kiểm tra ngay xem assertion của các test cũ có bị thay đổi giá trị kỳ vọng không.
+- **Trước khi đụng legacy code đã có characterization test bao đầu vào/đầu ra chưa?** Từ chối các PR sửa lớn trên code tính tiền/trạng thái mà không có lưới test bảo vệ.
+- **Constructor của `@Service` có phình quá 7–8 dependency hoặc có field mutable không?** Cảnh báo sớm God Service và bẫy bean singleton giữ trạng thái.
+- **Có lời gọi `applicationContext.getBean()` (Service Locator) hoặc `@Autowired` trên field không?** Yêu cầu chuyển sang constructor injection, `ObjectProvider<T>` hoặc `List<T>`.
+- **PR có sinh thêm cặp `XxxService` + `XxxServiceImpl` với đúng 1 cài đặt mà không phải port biên không?** Áp phép thử *"xoá tầng này thì cái gì khó hơn?"* để chặn over-engineering ngay từ lúc review.
+- **Sau khi rollout Parallel Run xong đã có ticket dọn code cũ và feature flag chưa?**
 
 ## 8. Góc phỏng vấn
 
-Câu hỏi refactoring ở mức Senior chấm quy trình và tiêu chí ra quyết định.
+Phỏng vấn Senior không chấm xem bạn kể được bao nhiêu tên pattern, mà chấm **quy trình giữ an toàn cho production khi refactor** và **tiêu chí nhận diện over-engineering / anti-pattern**.
 
-:::interview "Bạn refactor một khối switch lớn theo loại/trạng thái thế nào để không gãy hành vi?"
-Trình tự: (1) tìm mọi nơi liên quan và viết characterization test dạng bảng, tốt nhất từ dữ liệu production; (2) từng bước cơ học nhỏ: extract method, chuyển từng nhánh thành class, thay switch bằng Map theo key nghiệp vụ (Strategy) hoặc enum có method (State); (3) test xanh sau mỗi bước, không sửa assertion; (4) sửa hành vi sai trong commit riêng; (5) đường tính tiền thì parallel run so kết quả cũ và mới, rồi bật dần bằng feature flag. Bị trừ điểm: "viết lại cho sạch", hoặc không nhắc tới test và cách triển khai.
+:::interview "Bạn refactor một khối `switch` lớn theo trạng thái đơn hàng sang State/Strategy thế nào để không gãy hành vi đang chạy?"
+**Trả lời mẫu:**
+Áp dụng quy trình từng bước nhỏ luôn deploy được và tuân thủ quy tắc **hai chiếc mũ** (không trộn refactor với đổi hành vi):
+1. **Bước 0 — Rà toàn bộ nguồn ghi trạng thái:** tìm mọi chỗ đọc/ghi cột `status` trong code chính, job batch và SQL tay.
+2. **Bước 1 — Dựng Characterization Test dạng bảng:** khoá lại kết quả hiện tại của mọi cặp `(trạng thái nguồn, thao tác)` (ưu tiên lấy mẫu dữ liệu production), ghi nhận cả hành vi cũ đang sai mà chưa sửa.
+3. **Bước 2 — Gom luật & chuyển sang State/Strategy:** nếu `switch` theo vòng đời, đưa luật chuyển hợp lệ vào `enum OrderState` có method (giữ side-effect như hoàn tiền/trả kho trong service, không nhét bean vào enum); nếu theo loại biến thể, chuyển từng nhánh sang Strategy + `Map` theo enum key. Chạy test xanh sau từng bước nhỏ.
+4. **Bước 3 — Đóng cửa sau & chống race condition:** bỏ `setStatus()`, lưu `@Enumerated(EnumType.STRING)`, thêm `@Version` (optimistic locking) hoặc `UPDATE ... WHERE status = :expected` cho batch job.
+5. **Bước 4 — Sửa lỗi nghiệp vụ trong commit riêng** và cập nhật test tương ứng. Với đường tính tiền rủi ro cao, dùng **Parallel Run** so sánh bản cũ/mới trên traffic thật trước khi chuyển hẳn.
+
+**Follow-up hay gặp:**
+- *"Characterization test khác unit test thông thường ở điểm nào?"* → Unit test kiểm chứng code có đúng **đặc tả mong muốn** hay không; characterization test ghi lại **hành vi thực tế đang chạy** của legacy code (kể cả bug ẩn) để làm lưới an toàn chắc chắn bạn không vô tình làm thay đổi thứ gì khi tái cấu trúc.
+- *"Job batch cập nhật trạng thái trực tiếp bằng SQL thì đưa vào luật State chung ra sao?"* → Chuyển job gọi qua service/use case dùng chung; nếu khối lượng quá lớn buộc chạy bulk SQL thì bắt buộc kiểm tra trạng thái nguồn ngay trong mệnh đề `WHERE status = :expected` và đồng bộ bảng chuyển trạng thái trong tài liệu/integration test.
+
+**Bị trừ điểm:** tuyên bố sẽ "viết lại sạch từ đầu"; trộn sửa bug vào PR refactor; quên kiểm tra job batch và chuyển trạng thái đồng thời (`@Version`).
 :::
 
-:::interview "Khi nào design pattern thành over-engineering?"
-Khi chi phí gián tiếp vượt lợi ích: interface một cài đặt, factory bọc một `new`, generic không ai cần, năm file cho một luồng đơn giản. Tiêu chí: YAGNI (không xây cho nhu cầu đoán), Rule of Three (trích abstraction từ ba ví dụ thật), phép thử "xoá tầng này thì gì khó hơn". Ngoại lệ: ranh giới với hệ thống ngoài đáng có Adapter sớm. Nêu được cả chiều ngược: thiếu cấu trúc cũng có giá, và bạn từng gỡ một abstraction thừa. Bị trừ điểm: "luôn dùng pattern cho dễ mở rộng".
+:::interview "Khi nào design pattern trở thành over-engineering? Bạn dùng tiêu chí nào để quyết định?"
+**Trả lời mẫu:**
+Pattern thành over-engineering khi **chi phí gián tiếp (số file phải đọc, số file phải sửa khi thêm 1 field) vượt quá lợi ích linh hoạt thật sự**. Dấu hiệu phổ biến trong Java/Spring: tạo cặp `XxxService` + `XxxServiceImpl` cho mọi class chỉ có 1 cài đặt; Factory chỉ bọc 1 lệnh `new`; `AbstractBaseProcessor<T, R, C>` generic cho hai bài toán chẳng giống nhau; hoặc đẩy sự kiện qua event bus cho tác vụ đồng bộ chỉ có 1 listener.
+
+Ba tiêu chí ra quyết định thực dụng:
+- **Bằng chứng thay đổi (Git log / backlog):** chỉ đầu tư abstraction ở nơi thực sự hay đổi (YAGNI).
+- **Rule of Three:** lần 1 viết đơn giản, lần 2 chấp nhận lặp nhẹ, tới biến thể thật thứ 3 mới trích pattern để nhìn đúng trục thay đổi.
+- **Phép thử xoá tầng:** hỏi *"nếu xoá tầng này và gọi thẳng, cái gì khó hơn?"* — không trả lời được thì xoá (Spring vẫn CGLIB proxy và Mockito vẫn mock class bình thường).
+- **Ngoại lệ hợp lý:** ranh giới với hệ thống ngoài (SDK thanh toán, API đối tác) đáng bọc **Adapter** ngay từ đầu vì chi phí gỡ SDK khỏi hàng chục file về sau quá cao.
+
+**Follow-up hay gặp:**
+- *"Có nên tạo interface cho mọi `@Service` trong Spring Boot không?"* → Không. Chỉ tạo interface cho port ranh giới (repository, client ngoài) hoặc điểm mở rộng có >= 2 cài đặt. Service nghiệp vụ nội bộ dùng class trực tiếp giúp giảm một nửa số file và điều hướng IDE nhanh hơn.
+- *"Under-engineering có dấu hiệu gì và bạn cân bằng hai thái cực thế nào?"* → Dấu hiệu là method hàng trăm dòng, `if-else` lặp ở nhiều file, God Service liên tục xung đột merge. Cân bằng bằng cách nhìn vào **tần suất thay đổi**: code ít sửa thì chấp nhận đơn giản, code hay sửa mới trích cấu trúc vừa đủ.
+
+**Bị trừ điểm:** trả lời "càng áp dụng nhiều pattern code càng chuẩn"; không đưa ra tiêu chí đo đạc cụ thể.
+:::
+
+:::interview "Kể các anti-pattern hay gặp trong codebase Spring Boot (God Service, Singleton giữ state, Service Locator, Interface thừa): tác hại và cách xử lý?"
+**Trả lời mẫu:**
+- **God Service:** class vài nghìn dòng, > 8–10 dependency, gây merge conflict liên tục và test phải mock nặng. Sửa bằng cách **tách dần từng use case** theo điểm nóng `git log`, giữ service cũ làm lớp chuyển tiếp `@Deprecated` trong lúc di chuyển, đẩy luật bất biến về entity.
+- **Bean singleton giữ state theo request:** field mutable trong `@Service` gây race condition lẫn dữ liệu giữa các khách dưới tải. Sửa bằng cách mọi field của bean phải là dependency `final`, trạng thái đi qua tham số method.
+- **Service Locator (`applicationContext.getBean()`):** giấu phụ thuộc khỏi constructor, test khó, thiếu bean chỉ nổ lúc runtime khi chạy tới dòng đó. Sửa bằng constructor injection; nếu cần nạp lazy hoặc nhiều cài đặt thì inject `ObjectProvider<T>` hoặc `List<T>`.
+- **Interface cho mọi class & Field injection:** tạo file thừa, giấu phụ thuộc và cản trở tính bất biến. Bỏ interface 1 cài đặt nội bộ, chuyển hết sang constructor injection và khoá lại bằng ArchUnit.
+
+**Follow-up hay gặp:**
+- *"`ObjectProvider<T>` khác gọi `applicationContext.getBean()` trực tiếp thế nào?"* → `ObjectProvider<T>` khai báo tường minh kiểu phụ thuộc `T` ngay trong constructor nên vẫn đọc rõ đồ thị phụ thuộc và dễ mock/fake trong unit test, trong khi vẫn hỗ trợ lấy bean lazy, tuỳ chọn (`getIfAvailable`) hoặc tạo mới bean scope `prototype`.
+- *"Anemic domain model có phải lúc nào cũng xấu không?"* → Không hẳn: với dịch vụ CRUD mỏng gần như không có luật bất biến phức tạp, tách data và service đơn giản lại dễ hiểu. Nó chỉ trở thành vấn đề khi nghiệp vụ giàu quy tắc (đơn hàng, ví tiền, tồn kho) nhưng entity mở toang setter để mọi service tự ý sửa phá vỡ tính nhất quán.
+
+**Bị trừ điểm:** chỉ kể tên anti-pattern mà không nêu cách phát hiện thực tế; đề xuất tách God Service bằng một đợt viết lại lớn đóng băng tính năng.
 :::
 
 ## Key takeaways
 
-- Refactoring đổi cấu trúc, giữ hành vi; không bao giờ trộn với thay đổi hành vi trong cùng một commit.
-- Dựng characterization test trước, đi từng bước cơ học nhỏ, mọi commit đều deploy được.
-- Smell gợi ý đích đến: switch theo loại → Strategy, theo trạng thái → State, null rải rác → Null Object.
-- Over-engineering cũng là nợ: phép thử là "xoá tầng này thì cái gì khó hơn"; trích abstraction từ ba ví dụ thật.
-- Đường code tính tiền: parallel run so cũ và mới, bật dần bằng feature flag, rồi xoá code cũ và flag.
-- Ưu tiên refactor nơi vừa phức tạp vừa hay bị sửa; giữ cấu trúc mới bằng test kiến trúc.
+- Refactoring chỉ đổi cấu trúc, giữ nguyên 100% hành vi; tuyệt đối không trộn refactor với sửa bug trong cùng một commit (quy tắc hai chiếc mũ).
+- Luôn dựng characterization test ở ranh giới đầu vào/đầu ra trước khi sửa legacy code, đi từng bước nhỏ để mọi PR đều deploy được trong ngày.
+- Dùng dữ liệu `git log` (tần suất sửa × độ phức tạp × co-change) để chỉ refactor ở điểm nóng thật sự; code xấu nhưng không ai đụng thì để yên.
+- Chặn over-engineering bằng YAGNI, Rule of Three và phép thử "xoá tầng này thì gì khó hơn"; ngoại lệ duy nhất đáng đầu tư sớm là Adapter ở ranh giới ngoài.
+- Dọn các anti-pattern Spring (God Service, singleton giữ state, Service Locator, `*ServiceImpl` thừa) và khoá kiến trúc bằng ArchUnit trong CI.
+- Với đường code tính tiền rủi ro cao, dùng Branch by Abstraction + Parallel Run đo sai lệch trên traffic thật trước khi chuyển hẳn và dọn flag.

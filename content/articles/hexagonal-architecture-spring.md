@@ -2,244 +2,137 @@
 id: art-hexagonal-architecture-spring
 slug: hexagonal-architecture-spring
 title: "Hexagonal Architecture với Spring Boot: port, adapter và dependency rule"
-summary: "Hexagonal và Clean Architecture giữ nghiệp vụ độc lập với web, database, broker: dependency rule, port inbound và outbound, adapter, chỗ đặt @Transactional và entity JPA, test không cần Spring, ArchUnit."
+summary: "Áp dụng Hexagonal và Clean Architecture thực dụng trong Spring Boot 3: dependency rule, port inbound/outbound, chỗ đặt @Transactional và JPA entity, unit test không cần Spring và ArchUnit chặn import sai."
 topic: solid-clean
 subtopic: "Clean/Hexagonal"
 level: advanced
 readTimeMin: 27
 tags: [hexagonal, clean-architecture, ports-adapters, dip, spring-boot, archunit, testing]
-updatedAt: 2026-11-13
+updatedAt: 2026-12-12
 relatedQuestions: [q-solid-clean-04, q-solid-clean-05, q-solid-clean-22, q-solid-clean-27]
 relatedArticles: [layered-architecture-spring, solid-dip-di-ioc, modular-monolith-spring-modulith, ddd-building-blocks, design-patterns-in-spring]
 ---
 
-Phần lớn dự án Spring Boot bắt đầu với ba tầng controller, service, repository; vài năm sau, luật nghiệp vụ nằm lẫn trong annotation JPA, DTO của web và lời gọi SDK, và mỗi lần đổi hạ tầng là một lần sửa nghiệp vụ. **Hexagonal Architecture** (Ports and Adapters) và **Clean Architecture** giải cùng một vấn đề: đặt nghiệp vụ ở trung tâm, và để mọi công nghệ (web, database, message broker, API đối tác) cắm vào từ bên ngoài qua giao diện do nghiệp vụ định nghĩa. Phỏng vấn Senior hay hỏi "khác layered thế nào", "`@Transactional` và entity JPA đặt ở đâu"; câu trả lời được đánh giá cao nói được cả **cái giá** và **khi nào không nên dùng**.
+Phần lớn dự án Spring Boot khởi đầu gọn gàng với ba tầng controller, service, repository; nhưng sau hai ba năm, luật nghiệp vụ nằm lẫn trong annotation JPA, DTO của web và SDK đối tác. Mỗi lần thêm kênh nhận đơn mới (Kafka, job CSV) hay đổi cổng thanh toán, bạn lại phải mở service cốt lõi ra vá và chạy bộ test mất cả chục phút vì phải dựng DB. Bài này đi thẳng vào cách triển khai **Hexagonal Architecture** (Ports and Adapters) thực dụng trong Spring Boot 3 — biết đặt `@Transactional` và entity JPA ở đâu, viết test chạy trong mili-giây, khoá ranh giới bằng ArchUnit và dừng đúng lúc với phần CRUD.
 
-## 1. Tổng quan: Hexagonal Architecture là gì và tại sao cần
+*(Đã nắm rõ định nghĩa Ports & Adapters? Bạn có thể lướt nhanh Mục 1 rồi đi thẳng xuống Mục 3–4 để xem xử lý JPA `@Version`, `@EntityGraph`, test không cần Spring và ArchUnit.)*
 
-Mục này trả lời: layered dừng ở đâu, và Hexagonal thay đổi điều gì.
+## 1. Bài toán thực tế và bản chất của Hexagonal Architecture
 
-### 1.1 Vấn đề cần giải quyết
+### 1.1 Nỗi đau trong codebase layered sau 3 năm
 
-Module đặt hàng của **ShopNow** theo layered, viết đúng bài bản. Ba năm sau:
+Nhìn lại `OrderService` của **ShopNow** sau ba năm phát triển theo [kiến trúc nhiều tầng](layered-architecture-spring). Ban đầu chỉ có API REST, nhưng giờ đơn hàng còn đổ về từ Kafka (sàn đối tác) và job nhập CSV:
 
-- **Nhiều đầu vào**: ngoài API REST, đơn hàng giờ đến từ consumer Kafka (đơn của sàn đối tác) và một job nhập file CSV. Mỗi đầu vào gọi service hơi khác nhau, và luật kiểm tra bị chép vào consumer và job.
-- **Nghiệp vụ dính hạ tầng**: `OrderService` import `JpaRepository`, `KafkaTemplate`, SDK Momo. Unit test của luật giảm giá phải khởi động Spring và PostgreSQL; bộ test mất 11 phút.
-- **Đổi hạ tầng là sửa nghiệp vụ**: chuyển từ gửi email trực tiếp sang gửi qua dịch vụ thông báo nội bộ buộc sửa sáu method trong `OrderService`.
-- **Entity bị méo**: `Order` (entity JPA) phải có constructor rỗng, setter công khai, collection mutable cho Hibernate; bất biến "đơn đã thanh toán không được thêm dòng" chỉ được kiểm tra ở service, và một job batch đã bỏ qua nó.
+```java
+// TRƯỚC KHI TÁCH: nghiệp vụ dính chặt JPA, Kafka, Momo SDK và entity bị ORM ép có setter
+@Service
+public class OrderService {
+    private final SpringDataOrderJpaRepo orders; // phụ thuộc thẳng JPA
+    private final MomoSdkClient momo;            // lộ kiểu của SDK bên ngoài
+    private final KafkaTemplate<String, String> kafka;
 
-### 1.2 Hexagonal Architecture là gì
+    @Transactional
+    public OrderEntity placeOrder(PlaceOrderRequest httpReq) { // dính DTO của tầng web!
+        OrderEntity entity = new OrderEntity();                // constructor rỗng cho Hibernate
+        entity.setStatus("PAID");                              // setter công khai, không bảo vệ bất biến
+        MomoChargeResponse res = momo.charge(httpReq.total()); // giữ DB connection khi chờ HTTP ngoài!
+        if (!"00".equals(res.getResultCode())) {
+            throw new RuntimeException("Momo error");
+        }
+        orders.save(entity);
+        kafka.send("orders.placed", entity.getId().toString());
+        return entity; // trả thẳng JPA entity ra controller -> dễ nổ LazyInitializationException
+    }
+}
+```
 
-**Hexagonal Architecture** (Alistair Cockburn, khoảng năm 2005) chia ứng dụng thành **bên trong** (nghiệp vụ: domain và use case) và **bên ngoài** (mọi công nghệ). Bên trong giao tiếp với bên ngoài chỉ qua **port**: interface do bên trong định nghĩa. Bên ngoài cắm vào port qua **adapter**: cài đặt cụ thể cho một công nghệ. Hình lục giác chỉ để vẽ cho dễ, không có ý nghĩa "sáu cạnh".
+Đoạn code trên dẫn tới bốn vấn đề lặp đi lặp lại trên production và trong mỗi PR:
 
-**Clean Architecture** (Robert C. Martin, 2012) và **Onion Architecture** (Jeffrey Palermo, 2008) là các biến thể cùng tư tưởng, vẽ thành các vòng tròn đồng tâm, với một quy tắc chung: **dependency rule** (phụ thuộc mã nguồn chỉ hướng vào trong).
+- **Luật nghiệp vụ rò ra mọi kênh vào**: Kafka consumer và job CSV không tạo được `PlaceOrderRequest`, nên dev tiện tay chép lại vài dòng `if` kiểm tra đơn hàng ngay trong consumer và job — sau nửa năm ba kênh áp dụng ba bộ luật lệch nhau.
+- **Test nghiệp vụ quá chậm**: muốn kiểm tra một luật tính giảm giá đơn giản cũng phải kéo theo `@SpringBootTest` và PostgreSQL; cả bộ test kéo dài **11 phút** (số liệu minh hoạ).
+- **Đổi hạ tầng kéo theo sửa nghiệp vụ**: chuyển từ gửi mail trực tiếp sang dịch vụ thông báo nội bộ buộc phải sửa 6 method trong `OrderService` và sửa theo hàng loạt mock trong test.
+- **Entity bị ORM làm méo**: vì Hibernate cần constructor không tham số, field không `final` và setter, một job batch gọi thẳng `entity.setLines(...)` trên đơn đã thanh toán mà không qua bất kỳ kiểm tra nào.
+
+### 1.2 Bản chất, dependency rule và mô hình tư duy
+
+**Hexagonal Architecture** (Alistair Cockburn, khoảng năm 2005) chia ứng dụng thành hai vùng: **bên trong** (core gồm domain và use case) và **bên ngoài** (mọi công nghệ: web, DB, Kafka, HTTP client). Bên trong nói chuyện với bên ngoài chỉ qua **port** (interface viết bằng ngôn ngữ nghiệp vụ do core sở hữu); bên ngoài cắm vào port qua **adapter** (bản cài đặt cho một công nghệ cụ thể). Hình lục giác chỉ là cách vẽ cho dễ nhìn, không mang nghĩa "sáu cạnh".
+
+**Clean Architecture** (Robert C. Martin, 2012) và **Onion Architecture** (Jeffrey Palermo, 2008) dùng hình vòng tròn đồng tâm với cách chia tên gọi hơi khác (Entities / Use Cases / Interface Adapters / Frameworks), nhưng cùng chia sẻ đúng một quy tắc cốt lõi là **dependency rule**: *mọi mũi tên phụ thuộc mã nguồn chỉ được trỏ vào trong*. Khi vòng trong cần lưu DB hay gọi cổng thanh toán, nó định nghĩa interface (port ra) và vòng ngoài cài đặt — chính là [Dependency Inversion Principle (DIP)](solid-dip-di-ioc) ở cấp kiến trúc.
 
 ```text
-          Adapter vào (driving)                        Adapter ra (driven)
-   REST controller  Kafka consumer  CSV job        JPA repo  Momo client  Mail client
-          |              |             |                ^          ^           ^
-          v              v             v                |          |           |
-     [ Port vào: PlaceOrderUseCase ] -> [ DOMAIN ] -> [ Port ra: OrderRepository, PaymentGateway, Notifier ]
-                         bên trong: không import Spring, JPA, Kafka, SDK
+   Adapter vào (driving)                   Adapter ra (driven)
+ REST   Kafka   CSV job                 JPA repo   Momo   Outbox
+  |       |        |                       ^        ^       ^
+  v       v        v                       |        |       |
+ [Port vào: PlaceOrderUseCase] -> [CORE] -> [Port ra: Repository,
+                                 (Domain     PaymentGateway, Events]
+                                 + UseCase)
+       <-- Core không import Spring Web, JPA, Kafka, SDK -->
 ```
 
-Hình dung một chiếc máy tính xách tay với các cổng USB-C: bo mạch chủ (nghiệp vụ) định nghĩa chuẩn cổng; chuột, màn hình, ổ cứng (công nghệ) cắm vào qua bộ chuyển phù hợp. Đổi màn hình không cần hàn lại bo mạch. Phép so sánh dừng ở chỗ: trong code, "chuẩn cổng" phải được thiết kế theo nhu cầu của nghiệp vụ, không theo hình dạng của thiết bị đầu tiên cắm vào.
+**Mô hình tư duy nhanh khi review code:** với mỗi class trong `domain` hoặc `application`, tự hỏi *"Nếu ngày mai đổi PostgreSQL sang MongoDB, đổi Momo sang VNPay, hay gọi use case này từ gRPC thay vì REST, file này có phải sửa không?"*. Nếu nằm trong core, câu trả lời phải là **không**.
 
-### 1.3 Dùng để làm gì
+Trong thực tế Spring Boot, thay vì tranh luận tên gọi giữa Hexagonal, Onion và Clean, đa số đội chốt một bộ từ vựng ba tầng nhất quán trong tên package: **`domain`**, **`application`** (use case + port) và **`adapter`** (`in` và `out`).
 
-- Một use case phục vụ nhiều kênh vào (REST, Kafka, job, CLI, test) mà không chép logic.
-- Đổi hoặc thêm hạ tầng (cổng thanh toán, database, broker) mà không sửa nghiệp vụ.
-- Test nghiệp vụ trong mili-giây với adapter giả, không cần Spring hay container.
-- Giữ domain model sạch, không bị ORM ép thành túi dữ liệu.
+## 2. Port, Adapter và cấu trúc package trong Spring Boot 3
 
-### 1.4 Vì sao chọn Hexagonal (và khi nào không)
+Mục này giải quyết hai câu hỏi hay gặp khi bắt tay vào code: thiết kế **inbound port** (port vào) và **outbound port** (port ra) thế nào để nhiều kênh dùng chung một use case, và tổ chức package ra sao để kiểm soát được phụ thuộc.
 
-| | Layered | **Hexagonal / Clean** |
+### 2.1 Phân biệt inbound port và outbound port
+
+Hai loại port cùng do core định nghĩa nhưng ngược chiều gọi và chiều cài đặt:
+
+| Tiêu chí | Inbound port (driving) | Outbound port (driven) |
 |---|---|---|
-| Hướng phụ thuộc | Nghiệp vụ → persistence | Hạ tầng → nghiệp vụ (DIP) |
-| Đầu vào mới (Kafka, job) | Gọi service, dễ chép logic | Adapter mới gọi cùng port vào |
-| Đổi hạ tầng | Sửa service | Thay adapter |
-| Test nghiệp vụ | Thường cần database | Adapter giả, mili-giây |
-| Chi phí | Thấp | Interface, adapter, mapping |
+| Ai định nghĩa | Core (`application.port.in`) | Core (`application.port.out`) |
+| Ai cài đặt | Core (`PlaceOrderService`) | Hạ tầng (`adapter.out.*`) |
+| Ai gọi | Adapter vào (Controller, Kafka, Job) | Use case (`PlaceOrderService`) |
+| Bắt buộc là interface? | Tuỳ chọn (nhiều đội gọi thẳng class use case) | **Bắt buộc** (để đảo chiều phụ thuộc) |
+| Ví dụ | `PlaceOrderUseCase.place(command)` | `OrderRepository`, `PaymentGateway` |
 
-**Khi nào không nên dùng:**
+Để ý điểm tinh tế về inbound port: dù controller gọi thẳng class `PlaceOrderService` không qua interface, dependency rule vẫn đúng vì adapter vào (ngoài) phụ thuộc vào use case (trong). Interface cho inbound port hữu ích khi bạn muốn tách rõ hợp đồng công khai cho nhiều adapter hoặc mock gọn trong `@WebMvcTest`, nhưng không phải luật cứng bắt buộc mọi use case phải nhân đôi file.
 
-- CRUD thuần, ít quy tắc: layered gọn hơn và đủ tốt.
-- Prototype, đội nhỏ, thời hạn gấp: chấp nhận nợ kỹ thuật có chủ đích.
-- Use case chỉ là "đọc database trả JSON": dùng projection trực tiếp, không cần domain.
+Ngược lại, **outbound port bắt buộc là interface** và phải thiết kế gọn theo nhu cầu của nghiệp vụ (ISP): `OrderRepository` chỉ có `save(Order)` và `findById(OrderId)`, tuyệt đối không kế thừa `JpaRepository` hay trả về kiểu của SDK thanh toán.
 
-### 1.5 Bài viết này đi qua những gì
-
-**Nên đọc trước:** [DIP, DI và IoC](solid-dip-di-ioc), [Kiến trúc nhiều tầng](layered-architecture-spring).
-
-- **Mục 2**: thuật ngữ.
-- **Mục 3**: dependency rule và các vòng; port vào, port ra, adapter; một request đi qua hexagon (có sơ đồ động); transaction và entity JPA; nhiều đầu vào; so sánh Hexagonal, Onion, Clean.
-- **Mục 4**: cấu trúc module, domain, use case, adapter web, JPA, thanh toán, consumer Kafka, test với adapter trong bộ nhớ, ArchUnit.
-- **Mục 5–6**: bẫy và cách chọn.
-- **Mục 7**: vận hành production.
-- **Mục 8**: trả lời phỏng vấn.
-
-## 2. Khái niệm nền và thuật ngữ
-
-| Thuật ngữ | Giải thích | Ví dụ trong ShopNow |
-|---|---|---|
-| **Dependency rule** | Phụ thuộc mã nguồn chỉ hướng vào trong | Domain không import Spring |
-| **Port vào (inbound, driving)** | Interface bên ngoài dùng để gọi vào nghiệp vụ | `PlaceOrderUseCase` |
-| **Port ra (outbound, driven)** | Interface nghiệp vụ dùng để gọi ra ngoài | `OrderRepository`, `PaymentGateway` |
-| **Adapter vào** | Cài đặt phía gọi: nhận đầu vào từ công nghệ, gọi port vào | REST controller, Kafka consumer |
-| **Adapter ra** | Cài đặt port ra bằng công nghệ cụ thể | `JpaOrderRepositoryAdapter` |
-| **Use case (application service)** | Điều phối một ca sử dụng: tải dữ liệu, gọi domain, lưu, phát sự kiện | `PlaceOrderService` |
-| **Domain model** | Entity, value object, luật nghiệp vụ thuần | `Order`, `Money` |
-| **Composition root** | Nơi nối adapter vào port lúc khởi động | Các `@Configuration` |
-
-**Mô hình tư duy:** hỏi về mỗi class: "nếu ngày mai bỏ Spring, đổi PostgreSQL sang MongoDB, thay Kafka bằng RabbitMQ, class này có phải sửa không?". Bên trong: không. Bên ngoài: có, và chỉ những class đó.
-
-## 3. Cơ chế hoạt động
-
-Mục này giải thích quy tắc phụ thuộc, các loại port và adapter, theo một request đi qua hexagon, rồi đi vào hai câu hỏi thực tế nhất: transaction và entity JPA đặt ở đâu, và nhiều đầu vào chia sẻ use case thế nào.
-
-### 3.1 Dependency rule và các vòng
-
-Clean Architecture vẽ bốn vòng, từ trong ra ngoài:
-
-1. **Entities** (domain): luật nghiệp vụ cốt lõi, ít thay đổi nhất. `Order`, `Money`, `DiscountPolicy`.
-2. **Use cases** (application): luật của ứng dụng, điều phối entity cho một ca sử dụng. `PlaceOrderService`.
-3. **Interface adapters**: chuyển đổi dữ liệu giữa định dạng của use case và định dạng của công nghệ. Controller, presenter, repository adapter.
-4. **Frameworks and drivers**: Spring, JPA, Kafka client, database, web server.
-
-Quy tắc duy nhất: **mã nguồn ở vòng trong không được biết tên bất cứ thứ gì ở vòng ngoài** (class, function, biến, kiểu dữ liệu). Khi vòng trong cần gọi ra ngoài (lưu đơn hàng), nó định nghĩa interface (port ra) và vòng ngoài cài đặt, đúng như [DIP](solid-dip-di-ioc).
-
-Dữ liệu đi qua ranh giới cũng tuân theo quy tắc: vòng trong không nhận `HttpServletRequest`, `ConsumerRecord`, hay entity JPA; adapter dịch chúng sang command, domain object, hoặc record đơn giản trước khi gọi vào.
-
-Hexagonal chỉ phân biệt hai vùng (bên trong, bên ngoài) và hai loại port; Clean Architecture tách bên trong thành domain và use case. Trong thực tế với Spring Boot, đa số đội dùng ba lớp: **domain**, **application** (use case và port), **adapter**.
-
-**Hệ quả thực tế:** quy tắc kiểm tra được hoàn toàn bằng công cụ: chỉ cần nhìn `import` của package domain và application (mục 4.7).
-
-### 3.2 Port vào, port ra và adapter
-
-Hai loại port phục vụ hai hướng:
-
-| | Port vào (driving) | Port ra (driven) |
-|---|---|---|
-| Ai định nghĩa | Bên trong | Bên trong |
-| Ai cài đặt | Bên trong (use case) | Bên ngoài (adapter ra) |
-| Ai gọi | Bên ngoài (adapter vào) | Bên trong (use case) |
-| Ví dụ | `PlaceOrderUseCase.place(command)` | `PaymentGateway.charge(request)` |
-| Đặt tên theo | Ca sử dụng (động từ nghiệp vụ) | Nhu cầu của nghiệp vụ, không theo công nghệ |
-
-Port vào có cần là interface không? Lợi ích: adapter vào phụ thuộc vào interface, nên test controller có thể thay use case; và tài liệu hoá rõ các ca sử dụng. Chi phí: một interface cho mỗi use case. Nhiều đội để controller gọi thẳng class use case (không interface) và chỉ dùng interface cho port ra; dependency rule vẫn được giữ vì controller (bên ngoài) phụ thuộc vào trong là hướng hợp lệ.
-
-Port ra **bắt buộc** là interface, vì đó là chỗ duy nhất đảo hướng phụ thuộc. Thiết kế port ra theo **nhu cầu** của nghiệp vụ: `OrderRepository.save(Order)`, `findById(OrderId)`, không phải 30 method kế thừa từ `JpaRepository`; `PaymentGateway.charge(PaymentRequest)`, không phải sao chép SDK.
-
-**Hệ quả thực tế:** port ra nhỏ và theo nhu cầu (ISP) làm adapter giả trong test chỉ vài dòng, và adapter thật dễ thay.
-
-### 3.3 Một request đi qua hexagon
-
-Sơ đồ dưới đây theo request đặt hàng từ REST, qua use case và domain, ra hai port ra. Để ý adapter ở hai đầu, nghiệp vụ ở giữa:
+Sơ đồ dưới đây minh hoạ một request đặt hàng đi từ REST qua hexagon, cho thấy mọi chuyển đổi dữ liệu đều dừng ở hai lớp adapter:
 
 ```flow
-title: Request đặt hàng đi qua hexagon
-actors: OrderController (adapter vào), PlaceOrderService (use case), Order (domain), JpaOrderAdapter (adapter ra)
-OrderController (adapter vào) -> PlaceOrderService (use case): place(PlaceOrderCommand) | Adapter dịch JSON sang command của use case; use case không biết HTTP.
-PlaceOrderService (use case) -> PlaceOrderService (use case): mở transaction (@Transactional ở tầng application) | Ranh giới transaction do use case quyết định.
-PlaceOrderService (use case) -> Order (domain): Order.place(customer, lines, address) | Luật nghiệp vụ: số lượng dương, tổng tiền, trạng thái ban đầu.
-Order (domain) --> PlaceOrderService (use case): Order hợp lệ (hoặc exception nghiệp vụ)
-PlaceOrderService (use case) -> PlaceOrderService (use case): paymentGateway.charge(...) qua port ra | Port ra là interface của bên trong; adapter Momo nằm ngoài.
-PlaceOrderService (use case) -> JpaOrderAdapter (adapter ra): orderRepository.save(order) | Gọi port ra; cài đặt thật là adapter JPA.
-JpaOrderAdapter (adapter ra) -> JpaOrderAdapter (adapter ra): Order -> OrderJpaEntity, persist | Chỉ adapter biết JPA.
-PlaceOrderService (use case) --> OrderController (adapter vào): OrderId; commit | Adapter dịch kết quả sang 201 Created.
+title: Luồng đặt hàng đi qua Hexagonal Architecture
+actors: OrderController (in), PlaceOrderService, Order (domain), JpaOrderAdapter (out)
+OrderController (in) -> PlaceOrderService: place(PlaceOrderCommand) | Adapter dịch JSON sang command; use case không biết HTTP.
+PlaceOrderService -> PlaceOrderService: mở transaction (@Transactional) | Ranh giới giao dịch thuộc tầng application.
+PlaceOrderService -> Order (domain): Order.place(customerId, lines) | Luật nghiệp vụ thuần Java: kiểm tra rỗng, tính tổng.
+Order (domain) --> PlaceOrderService: Order hợp lệ (hoặc exception nghiệp vụ)
+PlaceOrderService -> JpaOrderAdapter (out): orderRepository.save(order) | Gọi qua outbound port OrderRepository.
+JpaOrderAdapter (out) -> JpaOrderAdapter (out): map Order -> OrderJpaEntity, persist | Chỉ adapter persistence biết JPA.
+PlaceOrderService --> OrderController (in): OrderId; commit | Controller dịch kết quả sang 201 Created.
+note: Domain không gọi ra ngoài; mọi chạm tới công nghệ đều ở hai đầu adapter
 ```
 
-Ba điểm cần để ý: (1) không mũi tên nào từ domain đi thẳng ra adapter; domain không gọi gì ra ngoài, use case làm việc đó qua port; (2) chuyển đổi dữ liệu xảy ra ở **hai đầu**, trong adapter; (3) transaction thuộc về use case.
+### 2.2 Cấu trúc package và cài đặt Domain, Use Case, Adapter
 
-**Hệ quả thực tế:** khi đọc code, mọi chỗ "chạm công nghệ" chỉ nằm ở adapter; review một thay đổi nghiệp vụ không cần hiểu JPA hay Kafka.
-
-### 3.4 `@Transactional` và entity JPA đặt ở đâu
-
-Hai câu hỏi thực tế nhất, có câu trả lời thực dụng:
-
-**Transaction**: đặt ở **use case** (tầng application). Ranh giới transaction là một quyết định của ca sử dụng ("đặt hàng là nguyên tử: đơn và dòng hàng cùng lưu hoặc cùng không"), không của domain và không của adapter. Dùng `@Transactional` của Spring trên class use case là chấp nhận được với đa số đội: nó nằm ở tầng điều phối, không ở domain. Nếu muốn application hoàn toàn không phụ thuộc Spring, có hai cách: khai báo use case làm bean trong `@Configuration` ở tầng ngoài và bọc bằng `TransactionTemplate`; hoặc định nghĩa port `UnitOfWork` do adapter cài bằng Spring. Cái giá là thêm code; lợi ích chỉ đáng khi application được dùng ngoài Spring.
-
-**Entity JPA**: có hai trường phái.
-
-| | Dùng chung (domain object là `@Entity`) | Tách (domain thuần + entity JPA + mapper) |
-|---|---|---|
-| Code | Ít | Thêm entity JPA và mapper cho mỗi aggregate |
-| Domain bị ảnh hưởng | Constructor rỗng, field không `final`, collection mutable, proxy lazy | Không |
-| Dependency rule | Domain import `jakarta.persistence` (vi phạm nhẹ) | Giữ trọn |
-| Hiệu năng | Dirty checking của Hibernate hoạt động tự nhiên | Mapping mỗi lần lưu; phải xử lý cập nhật cẩn thận |
-| Hợp khi | Domain đơn giản, mô hình gần với bảng | Domain phức tạp, bất biến quan trọng, sống lâu |
-
-Đừng tách vì sách bảo thế. Tách khi domain **bị méo** để chiều Hibernate: setter công khai cho mọi field, collection lộ ra ngoài, constructor rỗng làm object có thể ở trạng thái không hợp lệ. ShopNow tách cho `Order` (bất biến phức tạp, sự cố job batch ở mục 1.1) và giữ dùng chung cho các bảng danh mục đơn giản.
-
-**Hệ quả thực tế:** quyết định tách hay không là theo từng aggregate, không phải cho cả hệ thống.
-
-### 3.5 Nhiều đầu vào chia sẻ một use case
-
-Giá trị lớn nhất của port vào lộ ra khi có nhiều kênh. REST, consumer Kafka và job CSV là ba adapter vào khác nhau, cùng gọi `PlaceOrderUseCase`:
-
-1. **REST adapter** dịch JSON và người dùng đã xác thực sang `PlaceOrderCommand`; dịch exception sang mã HTTP.
-2. **Kafka adapter** dịch message đơn hàng của sàn đối tác sang cùng command; exception nghiệp vụ thì chuyển message sang hàng đợi lỗi (dead letter topic), exception kỹ thuật thì để thư viện thử lại.
-3. **Job adapter** đọc từng dòng CSV, dịch sang command, ghi kết quả từng dòng ra báo cáo.
-
-Luật kiểm tra nằm ở **một** chỗ (domain và use case); mỗi adapter chỉ lo định dạng và cách báo lỗi của kênh mình. Thêm kênh thứ tư (gRPC cho ứng dụng nội bộ) là thêm một adapter.
-
-**Hệ quả thực tế:** khi thấy cùng một kiểm tra nghiệp vụ trong controller và trong consumer, đó là dấu hiệu logic đang rò ra adapter.
-
-### 3.6 Hexagonal, Onion, Clean: giống và khác
-
-| | Hexagonal (Cockburn) | Onion (Palermo) | Clean (Martin) |
-|---|---|---|---|
-| Hình vẽ | Lục giác, trong và ngoài | Vòng đồng tâm | Vòng đồng tâm |
-| Phân lớp bên trong | Không quy định | Domain model, domain services, application services | Entities, use cases |
-| Khái niệm nhấn mạnh | Port và adapter, driving và driven | Domain ở tâm | Dependency rule, ranh giới |
-| Quy tắc chung | Phụ thuộc hướng vào trong | Như bên trái | Như bên trái |
-
-Ba tên gọi khác nhau về cách vẽ và từ vựng, giống nhau về quy tắc cốt lõi. Trong phỏng vấn, nói rõ quy tắc và cách áp dụng quan trọng hơn phân biệt chi tiết giữa ba tên gọi.
-
-**Hệ quả thực tế:** chọn một bộ từ vựng cho cả đội (ShopNow dùng "domain, application, adapter in/out") và giữ nhất quán trong tên package.
-
-### 3.7 Truy vấn đọc trong Hexagonal: không phải mọi thứ đi qua domain
-
-Use case **ghi** (đặt hàng, huỷ đơn) cần domain để bảo vệ bất biến. Use case **đọc** (danh sách đơn của tôi, báo cáo doanh thu) không thay đổi gì, nên đi qua domain chỉ tốn công: nạp aggregate đầy đủ, ánh xạ sang domain object, rồi lại ánh xạ sang DTO.
-
-Cách làm phổ biến:
-
-1. Định nghĩa **port ra cho truy vấn** ở tầng application, trả về read model (record) thay vì domain object: `OrderQueries.summariesOf(CustomerId, Page)`.
-2. Adapter persistence cài port đó bằng projection hoặc SQL tối ưu, không qua entity.
-3. Use case đọc (hoặc controller gọi thẳng port truy vấn, nếu đội chấp nhận) không có `@Transactional` ghi, chỉ `readOnly = true`.
-
-Dependency rule vẫn được giữ: application định nghĩa read model và port, adapter cài đặt. Điều được nới là "mọi thứ phải đi qua domain".
-
-**Hệ quả thực tế:** tách đường ghi (qua domain) và đường đọc (qua read model) tránh được phần lớn chi phí mapping của Hexagonal, vốn chủ yếu nằm ở các màn hình đọc.
-
-## 4. Sử dụng trong thực tế
-
-Mục này dựng lại module đặt hàng của ShopNow theo Hexagonal, từ cấu trúc package tới test và luật kiến trúc.
-
-### 4.1 Cấu trúc package
+Đặt ranh giới rõ trong tên package giúp cả dev mới lẫn ArchUnit đọc ra kiến trúc ngay lập tức:
 
 ```text
 vn.shopnow.order
-├── domain/                       thuần Java: không import Spring, JPA, Kafka
-│   ├── Order.java                aggregate root, bất biến
-│   ├── OrderLine.java, Money.java, OrderId.java, OrderStatus.java
-│   └── OrderPlaced.java          domain event (record)
+├── domain/                    thuần Java (không Spring, JPA, Kafka)
+│   ├── Order.java             aggregate root, bảo vệ bất biến
+│   ├── OrderLine.java, Money.java, OrderId.java
+│   └── OrderPlaced.java       domain event (Java record)
 ├── application/
-│   ├── port/in/PlaceOrderUseCase.java, PlaceOrderCommand.java
-│   ├── port/out/OrderRepository.java, PaymentGateway.java, OrderEventsPublisher.java
-│   └── PlaceOrderService.java    cài PlaceOrderUseCase, @Transactional
+│   ├── port/in/               PlaceOrderUseCase, PlaceOrderCommand
+│   ├── port/out/              OrderRepository, PaymentGateway,
+│   │                          OrderEventsPublisher, OrderQueries
+│   └── PlaceOrderService.java điều phối use case
 └── adapter/
-    ├── in/web/OrderController.java, PlaceOrderRequest.java
-    ├── in/kafka/PartnerOrderConsumer.java
-    ├── out/persistence/OrderJpaEntity.java, OrderJpaMapper.java, JpaOrderRepositoryAdapter.java
-    ├── out/payment/MomoPaymentAdapter.java
-    └── out/events/KafkaOrderEventsPublisher.java
+    ├── in/web/                OrderController, PlaceOrderRequest
+    ├── in/kafka/              PartnerOrderConsumer
+    ├── out/persistence/       OrderJpaEntity, OrderJpaMapper,
+    │                          JpaOrderRepositoryAdapter
+    └── out/payment/           MomoPaymentAdapter, OrderAdaptersConfig
 ```
 
-Ranh giới nằm trong tên package, nên luật ArchUnit (mục 4.7) viết được bằng pattern.
-
-### 4.2 Domain: luật nghiệp vụ không phụ thuộc gì
+**Tầng Domain** hoàn toàn thuần Java, không annotation ORM, không setter công khai. Để ý tách riêng `place()` (tạo mới theo luật nghiệp vụ) và `restore()` (khôi phục bản ghi đã hợp lệ từ DB cho adapter):
 
 ```java
 public final class Order {
@@ -249,63 +142,71 @@ public final class Order {
     private OrderStatus status;
 
     private Order(OrderId id, CustomerId customerId, List<OrderLine> lines, OrderStatus status) {
-        this.id = id; this.customerId = customerId; this.lines = new ArrayList<>(lines); this.status = status;
+        this.id = id;
+        this.customerId = customerId;
+        this.lines = new ArrayList<>(lines);
+        this.status = status;
     }
 
     public static Order place(CustomerId customerId, List<OrderLine> lines) {
-        if (lines.isEmpty()) throw new EmptyOrderException();
+        if (lines == null || lines.isEmpty()) {
+            throw new EmptyOrderException();
+        }
         return new Order(OrderId.newId(), customerId, lines, OrderStatus.PLACED);
     }
 
     public static Order restore(OrderId id, CustomerId c, List<OrderLine> lines, OrderStatus s) {
-        return new Order(id, c, lines, s);            // dùng bởi adapter khi nạp từ database
+        return new Order(id, c, lines, s); // chỉ dùng cho persistence adapter
     }
 
     public void markPaid() {
-        if (status != OrderStatus.PLACED) throw new IllegalOrderStateException(id, status, "markPaid");
+        if (status != OrderStatus.PLACED) {
+            throw new IllegalOrderStateException(id, status, "markPaid");
+        }
         status = OrderStatus.PAID;
     }
 
-    public Money total() { return lines.stream().map(OrderLine::subtotal).reduce(Money.ZERO, Money::plus); }
-    public List<OrderLine> lines() { return List.copyOf(lines); }   // không lộ danh sách mutable
+    public Money total() {
+        return lines.stream().map(OrderLine::subtotal).reduce(Money.ZERO, Money::plus);
+    }
+
+    public List<OrderLine> lines() { return List.copyOf(lines); }
     public OrderId id() { return id; }
     public OrderStatus status() { return status; }
     public CustomerId customerId() { return customerId; }
 }
 ```
 
-Hai factory method có ý nghĩa khác nhau: `place()` là **tạo mới theo luật** (kiểm tra, trạng thái ban đầu); `restore()` là **khôi phục từ lưu trữ** (dữ liệu đã hợp lệ khi được lưu), dùng riêng cho adapter. Không có setter; mọi thay đổi trạng thái qua method có kiểm tra.
-
-### 4.3 Use case và port
+**Tầng Application** khai báo port bằng ngôn ngữ nghiệp vụ và điều phối trong `PlaceOrderService`. Lưu ý quan trọng: trong hệ thống production, ta **không** gọi API thanh toán HTTP ở giữa transaction database (sẽ phân tích kỹ ở Mục 3.1). Dưới đây là use case chỉ giữ transaction cho phần ghi DB + ghi outbox:
 
 ```java
-public interface PlaceOrderUseCase { OrderId place(PlaceOrderCommand command); }
+public interface PlaceOrderUseCase {
+    OrderId place(PlaceOrderCommand command);
+}
 
-public interface OrderRepository {                    // port ra: theo nhu cầu, không kế thừa JpaRepository
+public interface OrderRepository {
     void save(Order order);
     Optional<Order> findById(OrderId id);
 }
 
-public interface PaymentGateway { PaymentResult charge(OrderId orderId, Money amount, String idempotencyKey); }
-public interface OrderEventsPublisher { void publish(OrderPlaced event); }
+public interface OrderEventsPublisher {
+    void publish(OrderPlaced event);
+}
 
 @Service
 class PlaceOrderService implements PlaceOrderUseCase {
     private final OrderRepository orders;
-    private final PaymentGateway payments;
     private final OrderEventsPublisher events;
 
-    PlaceOrderService(OrderRepository orders, PaymentGateway payments, OrderEventsPublisher events) {
-        this.orders = orders; this.payments = payments; this.events = events;
+    PlaceOrderService(OrderRepository orders, OrderEventsPublisher events) {
+        this.orders = orders;
+        this.events = events;
     }
 
     @Override
     @Transactional
     public OrderId place(PlaceOrderCommand command) {
         Order order = Order.place(command.customerId(), command.lines());
-        PaymentResult paid = payments.charge(order.id(), order.total(), "order-" + order.id());
-        if (!(paid instanceof PaymentResult.Success)) throw new PaymentDeclinedException(order.id());
-        order.markPaid();
         orders.save(order);
         events.publish(new OrderPlaced(order.id(), order.customerId(), order.total()));
         return order.id();
@@ -313,150 +214,48 @@ class PlaceOrderService implements PlaceOrderUseCase {
 }
 ```
 
-Điểm quyết định: gọi cổng thanh toán **trong** transaction database là đơn giản hoá cho ví dụ (rút gọn); trong ShopNow thật, thanh toán được tách thành bước riêng để không giữ connection database trong lúc chờ API ngoài (xem bài [`@Transactional`](spring-transactional)). Port `OrderEventsPublisher` được adapter cài bằng outbox để sự kiện không bị mất khi commit thành công mà gửi Kafka thất bại.
-
-### 4.4 Adapter ra: JPA với mapper
-
-Entity JPA chỉ là hình dạng lưu trữ, nằm trong package adapter:
+**Nhiều adapter vào cùng gọi một use case**: REST controller dịch JSON sang `PlaceOrderCommand` và dịch exception sang mã HTTP; Kafka consumer dịch message đối tác và phân biệt lỗi nghiệp vụ (đẩy thẳng sang Dead Letter Topic) với lỗi kỹ thuật (để Spring Kafka retry). Logic đặt hàng nằm ở đúng một chỗ:
 
 ```java
-@Entity @Table(name = "orders")
-class OrderJpaEntity {
-    @Id UUID id;
-    UUID customerId;
-    @Enumerated(EnumType.STRING) OrderStatus status;
-    @Version long version;
-    @OneToMany(mappedBy = "order", cascade = CascadeType.ALL, orphanRemoval = true)
-    List<OrderLineJpaEntity> lines = new ArrayList<>();
-    protected OrderJpaEntity() {}                     // Hibernate cần; không ảnh hưởng domain
-}
-
-@Component
-class JpaOrderRepositoryAdapter implements OrderRepository {
-    private final SpringDataOrderJpaRepository jpa;   // interface Spring Data, nội bộ của adapter
-    private final OrderJpaMapper mapper;
-
-    JpaOrderRepositoryAdapter(SpringDataOrderJpaRepository jpa, OrderJpaMapper mapper) {
-        this.jpa = jpa; this.mapper = mapper;
-    }
-
-    @Override public void save(Order order) {
-        OrderJpaEntity entity = jpa.findById(order.id().value())
-            .orElseGet(() -> mapper.newEntity(order));
-        mapper.copyState(order, entity);              // cập nhật entity đang được quản lý: dirty checking vẫn chạy
-        jpa.save(entity);
-    }
-
-    @Override public Optional<Order> findById(OrderId id) {
-        return jpa.findWithLinesById(id.value()).map(mapper::toDomain);   // @EntityGraph nạp sẵn lines
-    }
-}
-```
-
-Hai điểm quyết định:
-
-- **`copyState` lên entity đang được quản lý** thay vì tạo entity mới mỗi lần: giữ `@Version` cho optimistic locking và để Hibernate chỉ sinh câu `UPDATE` cho cột thay đổi. Tạo entity mới rồi `save()` sẽ thành `merge` với chi phí và rủi ro mất `version`.
-- **`findWithLinesById` dùng `@EntityGraph`** để nạp dòng hàng trong một truy vấn: mapper chạm vào mọi quan hệ, nên quan hệ lazy chưa nạp sẽ thành N+1 hoặc `LazyInitializationException`.
-
-### 4.5 Adapter vào: REST và Kafka gọi cùng use case
-
-```java
-@RestController @RequestMapping("/api/orders")
+@RestController
+@RequestMapping("/api/orders")
 class OrderController {
     private final PlaceOrderUseCase placeOrder;
-    OrderController(PlaceOrderUseCase placeOrder) { this.placeOrder = placeOrder; }
+
+    OrderController(PlaceOrderUseCase placeOrder) {
+        this.placeOrder = placeOrder;
+    }
 
     @PostMapping
-    ResponseEntity<Map<String, String>> place(@Valid @RequestBody PlaceOrderRequest req, @AuthenticationPrincipal ShopUser user) {
+    ResponseEntity<Map<String, String>> place(
+            @Valid @RequestBody PlaceOrderRequest req,
+            @AuthenticationPrincipal ShopUser user) {
         OrderId id = placeOrder.place(req.toCommand(user.customerId()));
-        return ResponseEntity.created(URI.create("/api/orders/" + id.value())).body(Map.of("id", id.value().toString()));
+        URI location = URI.create("/api/orders/" + id.value());
+        return ResponseEntity.created(location).body(Map.of("id", id.value().toString()));
     }
 }
 
 @Component
 class PartnerOrderConsumer {
     private final PlaceOrderUseCase placeOrder;
-    PartnerOrderConsumer(PlaceOrderUseCase placeOrder) { this.placeOrder = placeOrder; }
+
+    PartnerOrderConsumer(PlaceOrderUseCase placeOrder) {
+        this.placeOrder = placeOrder;
+    }
 
     @KafkaListener(topics = "partner.orders", groupId = "order-service")
     void on(PartnerOrderMessage message) {
         try {
             placeOrder.place(message.toCommand());
-        } catch (EmptyOrderException | PaymentDeclinedException e) {
-            throw new NonRetryableBusinessException(e);   // cấu hình error handler: không thử lại, đưa vào DLT
+        } catch (EmptyOrderException | IllegalOrderStateException e) {
+            throw new NonRetryableBusinessException(e); // đưa sang DLT, không retry vô ích
         }
     }
 }
 ```
 
-Điểm quyết định: consumer phân biệt lỗi nghiệp vụ (không thử lại vì thử lại cũng sai) với lỗi kỹ thuật (để `DefaultErrorHandler` của Spring Kafka thử lại theo backoff). Phân biệt này là việc của adapter, vì chỉ adapter biết ngữ nghĩa thử lại của kênh.
-
-### 4.6 Test use case với adapter trong bộ nhớ
-
-Phần thưởng lớn nhất: test luật đặt hàng không cần Spring, không cần database.
-
-```flow
-title: Test use case: adapter giả cắm vào port ra
-actors: PlaceOrderServiceTest, PlaceOrderService, FakePaymentGateway, InMemoryOrderRepository
-PlaceOrderServiceTest -> FakePaymentGateway: declineNext() | Chuẩn bị tình huống: thẻ bị từ chối.
-PlaceOrderServiceTest -> PlaceOrderService: place(command) | Use case thật, không Spring, không proxy.
-PlaceOrderService -> FakePaymentGateway: charge(...)
-FakePaymentGateway --> PlaceOrderService: Declined
-PlaceOrderService -x PlaceOrderServiceTest: PaymentDeclinedException
-PlaceOrderServiceTest -> InMemoryOrderRepository: all() | Khẳng định không có đơn nào được lưu.
-InMemoryOrderRepository --> PlaceOrderServiceTest: rỗng | Cả bài test chạy trong vài mili-giây.
-```
-
-```java
-class PlaceOrderServiceTest {
-    InMemoryOrderRepository orders = new InMemoryOrderRepository();
-    FakePaymentGateway payments = new FakePaymentGateway();
-    RecordingEventsPublisher events = new RecordingEventsPublisher();
-    PlaceOrderService service = new PlaceOrderService(orders, payments, events);
-
-    @Test
-    void declinedPaymentSavesNothingAndPublishesNothing() {
-        payments.declineNext();
-        assertThatThrownBy(() -> service.place(aCommandWithTwoLines())).isInstanceOf(PaymentDeclinedException.class);
-        assertThat(orders.all()).isEmpty();
-        assertThat(events.published()).isEmpty();
-    }
-}
-```
-
-`@Transactional` không có tác dụng ở đây (không có proxy Spring), và đó là điều đúng: test này kiểm tra **luật nghiệp vụ**, còn transaction được kiểm tra ở test tích hợp của adapter JPA. Adapter giả phải qua cùng contract test với adapter thật (xem [LSP và ISP](solid-lsp-isp)), để bản giả không "dễ dãi" hơn bản thật.
-
-Một quy ước giúp adapter giả không lệch khỏi bản thật: đặt chúng trong source set test dùng chung (`src/testFixtures` với plugin `java-test-fixtures` của Gradle, hoặc một module `test-support`), để mọi module dùng cùng một bản giả và cùng một contract test, thay vì mỗi nơi tự viết một bản giả "đủ dùng".
-
-Phân tầng test của ShopNow sau khi chuyển: test domain và use case (khoảng 600 test, 4 giây), test adapter JPA với Testcontainers và adapter thanh toán với WireMock (khoảng 80 test, 90 giây), vài `@SpringBootTest` đầu cuối. Bộ test 11 phút còn khoảng 2 phút (số liệu minh hoạ).
-
-### 4.7 Giữ kiến trúc bằng ArchUnit
-
-ArchUnit có sẵn mô tả kiến trúc dạng vòng:
-
-```java
-@AnalyzeClasses(packages = "vn.shopnow.order")
-class HexagonalArchitectureTest {
-    @ArchTest
-    static final ArchRule onion = Architectures.onionArchitecture()
-        .domainModels("..domain..")
-        .applicationServices("..application..")
-        .adapter("web", "..adapter.in.web..")
-        .adapter("kafka", "..adapter.in.kafka..")
-        .adapter("persistence", "..adapter.out.persistence..")
-        .adapter("payment", "..adapter.out.payment..");
-
-    @ArchTest
-    static final ArchRule domainIsFrameworkFree = noClasses().that().resideInAPackage("..domain..")
-        .should().dependOnClassesThat().resideInAnyPackage("org.springframework..", "jakarta.persistence..", "org.apache.kafka..");
-}
-```
-
-`onionArchitecture()` kiểm tra domain không phụ thuộc application và adapter, application không phụ thuộc adapter, và **các adapter không phụ thuộc nhau** (adapter web không gọi thẳng adapter persistence). Cách kiểm chứng: thêm tạm một `import` từ controller sang `JpaOrderRepositoryAdapter` và chạy test; build đỏ với đường phụ thuộc vi phạm.
-
-### 4.8 Composition root: nối và chọn adapter
-
-Vì port ra là interface, việc chọn adapter nào được nối vào là quyết định của composition root, không của nghiệp vụ. ShopNow dùng một lớp cấu hình ở tầng ngoài cùng cho các lựa chọn phụ thuộc môi trường:
+Cuối cùng, **composition root** (lớp `@Configuration` ở tầng ngoài) chịu trách nhiệm chọn adapter theo cấu hình môi trường và bọc decorator đo metric mà core không hề hay biết:
 
 ```java
 @Configuration
@@ -471,93 +270,293 @@ class OrderAdaptersConfig {
     @Bean
     @ConditionalOnProperty(name = "shopnow.payment.provider", havingValue = "sandbox")
     PaymentGateway sandboxPaymentGateway() {
-        return new AlwaysApprovePaymentGateway();          // môi trường demo cho đội bán hàng
+        return new AlwaysApprovePaymentGateway(); // môi trường demo, không nhét if(env) vào core
     }
 
     @Bean
     OrderEventsPublisher orderEventsPublisher(OutboxRepository outbox, ObjectMapper json) {
-        return new OutboxOrderEventsPublisher(outbox, json); // ghi outbox cùng transaction, relay gửi Kafka sau
+        return new OutboxOrderEventsPublisher(outbox, json); // ghi outbox cùng transaction
     }
 }
 ```
 
-Ba điểm quyết định:
+## 3. `@Transactional`, JPA Entity và đường đọc (Read Model)
 
-- **Decorator đo metric bọc adapter ở composition root** (`MeteredPaymentGateway`): adapter Momo không phải tự viết code đo, và nghiệp vụ không biết có lớp bọc.
-- **Adapter "sandbox" cho môi trường demo** chỉ là một cài đặt khác của cùng port; không có `if (env == demo)` nào trong use case.
-- **Publisher sự kiện dùng outbox**: port `OrderEventsPublisher` hứa "sự kiện được gửi nếu transaction commit"; adapter thực hiện lời hứa đó bằng cách ghi bảng outbox trong cùng transaction thay vì gửi Kafka trực tiếp.
+Đây là ba câu hỏi khiến nhiều đội áp dụng Hexagonal bị kẹt hoặc tự tạo ra gánh nặng boilerplate không cần thiết.
 
-Cách kiểm chứng: test khởi động context với `shopnow.payment.provider=sandbox` khẳng định bean `PaymentGateway` là `AlwaysApprovePaymentGateway`; test mặc định khẳng định là `MeteredPaymentGateway`. Thiếu hoặc trùng bean cho một port làm ứng dụng không khởi động được, nên lỗi cấu hình lộ ra ngay khi deploy thay vì khi có đơn đầu tiên.
+### 3.1 Đặt `@Transactional` ở đâu và bẫy gọi HTTP bên trong
 
-**Biến thể khi điều kiện khác đi:** codebase nhiều module build thì đặt domain và application trong module không phụ thuộc Spring Boot, adapter và composition root trong module ứng dụng; build tool chặn phụ thuộc ngược ở mức module, chắc chắn hơn luật ArchUnit, và module nghiệp vụ biên dịch nhanh vì không kéo theo framework.
+Ranh giới transaction thuộc về **tầng application (use case)**, vì chính use case quyết định đơn vị công việc nguyên tử (lưu đơn + ghi outbox phải cùng thành công hoặc cùng rollback). Không đặt ở controller (quá rộng, giữ DB connection cả lúc serialize JSON) và không đặt ở từng method repository (quá hẹp, tách rời các thao tác lẽ ra phải nguyên tử).
 
-## 5. Bẫy thường gặp và sự cố
+Đặt `@Transactional` của Spring ngay trên class use case là lựa chọn **thực dụng** được đa số dự án Spring Boot chấp nhận — nó chỉ là một annotation khai báo ở tầng điều phối, không dính tới `domain`. Nếu muốn tầng `application` thuần Java 100%, bạn có thể bọc use case bằng `TransactionTemplate` ở `@Configuration` (composition root) hoặc định nghĩa port `TransactionRunner`, nhưng chi phí code thêm chỉ đáng khi core thực sự cần chạy ngoài Spring.
 
-### 5.1 Port ra sao chép công nghệ
-
-- **Triệu chứng:** `OrderRepository extends JpaRepository<OrderJpaEntity, UUID>` nằm trong `application.port.out`.
-- **Nguyên nhân:** gọi interface Spring Data là "port".
-- **Cách phát hiện:** package application import `org.springframework.data`.
-- **Cách sửa:** port ra là interface riêng với method theo nhu cầu; Spring Data là chi tiết bên trong adapter.
-
-### 5.2 Mapping phá optimistic locking hoặc sinh N+1
-
-- **Triệu chứng:** cập nhật đồng thời ghi đè nhau dù có `@Version`; hoặc lưu một đơn sinh hàng chục câu SQL.
-- **Nguyên nhân:** mapper tạo entity mới mỗi lần lưu (mất `version`), hoặc chạm quan hệ lazy chưa nạp.
-- **Cách sửa:** cập nhật entity đang được quản lý; nạp đủ quan hệ bằng `@EntityGraph`; test adapter đếm số câu SQL.
-
-### 5.3 Logic rò ra adapter
-
-- **Triệu chứng:** controller kiểm tra "đơn trên 50 triệu cần duyệt", consumer Kafka không kiểm tra.
-- **Nguyên nhân:** viết luật ở chỗ tiện nhất lúc đó.
-- **Cách sửa:** luật về domain hoặc use case; adapter chỉ dịch định dạng và báo lỗi.
-
-:::pitfall Hexagonal cho ứng dụng CRUD
-Bảng danh mục chỉ có thêm, sửa, xoá, đọc mà đi qua port vào, use case, domain object, port ra, adapter, entity, mapper là năm lớp gián tiếp cho không chút nghiệp vụ nào. Áp Hexagonal cho phần có nghiệp vụ; phần CRUD có thể là layered đơn giản trong cùng ứng dụng.
+:::pitfall Giữ transaction mở khi gọi HTTP cổng thanh toán
+Nếu `PlaceOrderService.place()` gắn `@Transactional` rồi gọi `paymentGateway.charge(...)` trực tiếp sang Momo/VNPay bên trong, connection của HikariCP bị giữ suốt 2–5 giây chờ mạng. Khi cổng thanh toán chậm, toàn bộ connection pool cạn sạch và kéo sập cả các API đọc. Hãy tách thành hai bước: (1) lưu đơn `PENDING_PAYMENT` trong transaction ngắn, (2) gọi HTTP thanh toán **ngoài** transaction với `idempotencyKey`, (3) mở transaction ngắn thứ hai để `markPaid()` (hoặc xử lý qua webhook/outbox).
 :::
 
-## 6. Trade-off, so sánh và khi nào không dùng
+### 3.2 Tách JPA Entity hay dùng chung: quyết định theo từng aggregate
 
-| Chi phí | Lợi ích |
-|---|---|
-| Interface cho mỗi port ra, có thể cho port vào | Đổi hạ tầng không sửa nghiệp vụ |
-| Mapper domain ↔ entity (nếu tách) | Domain giữ bất biến, không bị ORM ép |
-| Nhiều package, nhiều class | Test nghiệp vụ trong mili-giây |
-| Đội cần hiểu và giữ quy tắc | Nhiều kênh vào dùng chung một use case |
+Có hai trường phái khi làm việc với Hibernate/JPA:
+
+| Tiêu chí | Dùng chung (`@Entity` trên domain) | Tách riêng (Domain thuần + `OrderJpaEntity`) |
+|---|---|---|
+| Lượng code | Ít, không cần mapper | Thêm class entity JPA và mapper cho mỗi aggregate |
+| Độ sạch của domain | Dính `jakarta.persistence`, constructor rỗng, proxy lazy | Hoàn toàn thuần Java, bảo vệ bất biến tuyệt đối |
+| Dirty checking | Hibernate theo dõi tự nhiên | Phải cập nhật đúng entity managed khi lưu |
+| Phù hợp khi | Module đơn giản, cấu trúc gần sát bảng DB | Aggregate lõi phức tạp, nhiều bất biến, sống lâu |
+
+**Đừng tách một cách giáo điều cho toàn bộ dự án.** Hãy quyết định theo từng aggregate: ShopNow tách riêng `Order` và `OrderJpaEntity` (vì bất biến đơn hàng rất chặt), nhưng giữ `@Entity` trực tiếp cho các bảng danh mục đơn giản.
+
+Khi đã tách, viết `JpaOrderRepositoryAdapter` cẩn thận ở hai điểm để tránh phá optimistic locking và tránh N+1:
+
+```java
+@Entity
+@Table(name = "orders")
+class OrderJpaEntity {
+    @Id
+    UUID id;
+    UUID customerId;
+    @Enumerated(EnumType.STRING)
+    OrderStatus status;
+    @Version
+    long version;
+    @OneToMany(mappedBy = "order", cascade = CascadeType.ALL, orphanRemoval = true)
+    List<OrderLineJpaEntity> lines = new ArrayList<>();
+
+    protected OrderJpaEntity() {} // Hibernate cần; domain không bị ảnh hưởng
+}
+
+@Component
+class JpaOrderRepositoryAdapter implements OrderRepository {
+    private final SpringDataOrderJpaRepository jpa;
+    private final OrderJpaMapper mapper;
+
+    JpaOrderRepositoryAdapter(SpringDataOrderJpaRepository jpa, OrderJpaMapper mapper) {
+        this.jpa = jpa;
+        this.mapper = mapper;
+    }
+
+    @Override
+    public void save(Order order) {
+        OrderJpaEntity entity = jpa.findById(order.id().value())
+            .orElseGet(() -> mapper.newEntity(order));
+        mapper.copyState(order, entity); // giữ entity managed để bảo toàn @Version và dirty checking
+        jpa.save(entity);
+    }
+
+    @Override
+    public Optional<Order> findById(OrderId id) {
+        return jpa.findWithLinesById(id.value()).map(mapper::toDomain); // @EntityGraph nạp sẵn lines
+    }
+}
+```
+
+- **Cập nhật lên entity đang managed (`copyState`)** thay vì `new OrderJpaEntity()` mỗi lần lưu: nếu tạo mới entity rồi gọi `save()`, Hibernate chuyển sang `merge` và rất dễ mất giá trị `@Version` cũ, làm hỏng optimistic locking.
+- **Nạp đủ dữ liệu bằng `@EntityGraph`** (hoặc `JOIN FETCH`): vì mapper sẽ duyệt qua `entity.lines` ngay trong adapter, nếu để lazy loading mặc định sẽ gây truy vấn N+1 hoặc `LazyInitializationException` khi thoát transaction. Ngoài ra, đừng bao giờ trả `OrderJpaEntity` trực tiếp ra REST controller vì sẽ làm API dính chặt vào schema DB và lộ trường nhạy cảm.
+
+### 3.3 Đường đọc (Query): không ép đi qua domain
+
+Use case **ghi** (đặt đơn, huỷ đơn) cần đi qua domain để bảo vệ bất biến. Nhưng màn hình **đọc** (danh sách đơn của khách, trang tìm kiếm admin) không sửa trạng thái nào — nếu ép nạp cả `Order` aggregate rồi map sang domain rồi map tiếp sang DTO thì vừa chậm vừa tốn công viết mapper.
+
+Cách làm thực dụng (theo hướng CQRS nhẹ) vẫn giữ nguyên dependency rule:
+
+- Khai báo outbound port đọc ngay trong `application.port.out`, trả thẳng **read model** (`record`): `OrderQueries.summariesOf(CustomerId, Pageable)`.
+- Adapter persistence cài port này bằng JPQL constructor projection (`select new ...`) hoặc SQL/jOOQ lấy đúng các cột cần hiển thị, chạy trong `@Transactional(readOnly = true)`.
+- Không đi qua `Order` domain object, bỏ hẳn gánh nặng mapping cho 70–80% API đọc trong hệ thống.
+
+## 4. Kiểm thử không cần Spring và bảo vệ ranh giới bằng ArchUnit
+
+Lợi ích rõ ràng nhất của Hexagonal không nằm trên slide kiến trúc, mà nằm ở tốc độ chạy test hằng ngày và khả năng chặn lỗi phụ thuộc tự động trong CI.
+
+### 4.1 Test use case trong mili-giây bằng Fake Adapter
+
+Vì mọi dependency ngoài của `PlaceOrderService` đều là outbound port nhỏ gọn, bạn khởi tạo trực tiếp bằng `new` với các fake in-memory — không Spring context, không DB, không Docker:
+
+```flow
+title: Test use case bằng fake adapter không cần Spring
+actors: PlaceOrderServiceTest, PlaceOrderService, InMemoryOrderRepo, RecordingEvents
+PlaceOrderServiceTest -> PlaceOrderService: place(command) | Khởi tạo bằng new, không Spring proxy.
+PlaceOrderService -> PlaceOrderService: Order.place(...) | Chạy luật domain thật.
+PlaceOrderService -> InMemoryOrderRepo: save(order) | Lưu vào Map trong RAM.
+PlaceOrderService -> RecordingEvents: publish(OrderPlaced) | Ghi sự kiện vào List trong RAM.
+PlaceOrderService --> PlaceOrderServiceTest: OrderId
+PlaceOrderServiceTest -> InMemoryOrderRepo: findById(id) | Kiểm tra trạng thái sau khi lưu.
+InMemoryOrderRepo --> PlaceOrderServiceTest: Order(PLACED) | Toàn bộ test chạy vài mili-giây.
+```
+
+```java
+class PlaceOrderServiceTest {
+    private final InMemoryOrderRepository orders = new InMemoryOrderRepository();
+    private final RecordingEventsPublisher events = new RecordingEventsPublisher();
+    private final PlaceOrderService service = new PlaceOrderService(orders, events);
+
+    @Test
+    void placingValidOrderSavesAggregateAndPublishesEvent() {
+        OrderId id = service.place(aCommandWithTwoLines());
+
+        assertThat(orders.findById(id))
+            .isPresent()
+            .get()
+            .extracting(Order::status)
+            .isEqualTo(OrderStatus.PLACED);
+        assertThat(events.published()).hasSize(1);
+    }
+
+    @Test
+    void emptyOrderIsRejectedWithoutSaving() {
+        assertThatThrownBy(() -> service.place(anEmptyOrderCommand()))
+            .isInstanceOf(EmptyOrderException.class);
+        assertThat(orders.all()).isEmpty();
+        assertThat(events.published()).isEmpty();
+    }
+}
+```
+
+Một vài kinh nghiệm test thực tế:
+- **Fake hay Mock?** Dùng **fake in-memory** cho repository (để assert trên trạng thái thực tế thay vì verify từng lời gọi dễ gãy khi refactor); dùng **mock** hoặc spy cho port gây tác dụng phụ (gửi email, bắn event) khi cần xác nhận tương tác.
+- **Giữ fake không lệch bản thật:** viết một bộ **contract test** trừu tượng cho `OrderRepository` (xem [LSP và ISP](solid-lsp-isp)) và chạy nó trên cả `InMemoryOrderRepository` lẫn `JpaOrderRepositoryAdapter` (với Testcontainers). Đặt các bản fake dùng chung vào `src/testFixtures` (plugin `java-test-fixtures` của Gradle) để các module dùng chung.
+- **Tháp test gọn nhẹ:** hàng trăm unit test domain + use case chạy trong vài giây; `@DataJpaTest` + Testcontainers cho adapter persistence; WireMock cho adapter HTTP; `@WebMvcTest` cho controller; và chỉ cần vài `@SpringBootTest` end-to-end cho các luồng sống còn. Nhờ vậy bộ test 11 phút ở Mục 1.1 rút xuống còn khoảng 2 phút (số liệu minh hoạ).
+
+### 4.2 Khoá ranh giới kiến trúc bằng ArchUnit trong CI
+
+Quy tắc kiến trúc nằm trên Confluence sẽ bị phá vỡ ngay trong tuần bận rộn đầu tiên. **ArchUnit** đọc bytecode đã biên dịch và chạy các luật phụ thuộc như unit test JUnit bình thường — ai đó vô tình import `OrderJpaEntity` vào `domain` hay gọi thẳng repository từ controller là CI báo đỏ ngay:
+
+```java
+@AnalyzeClasses(
+    packages = "vn.shopnow.order",
+    importOptions = ImportOption.DoNotIncludeTests.class
+)
+class HexagonalArchitectureTest {
+
+    @ArchTest
+    static final ArchRule onionStructure = Architectures.onionArchitecture()
+        .domainModels("..domain..")
+        .applicationServices("..application..")
+        .adapter("web", "..adapter.in.web..")
+        .adapter("kafka", "..adapter.in.kafka..")
+        .adapter("persistence", "..adapter.out.persistence..")
+        .adapter("payment", "..adapter.out.payment..");
+
+    @ArchTest
+    static final ArchRule domainHasNoFrameworkDependencies = noClasses()
+        .that().resideInAPackage("..domain..")
+        .should().dependOnClassesThat()
+        .resideInAnyPackage(
+            "org.springframework..",
+            "jakarta.persistence..",
+            "org.apache.kafka..");
+
+    @ArchTest
+    static final ArchRule noPackageCycles = SlicesRuleDefinition.slices()
+        .matching("vn.shopnow.order.(*)..")
+        .should().beFreeOfCycles();
+}
+```
+
+Khi áp dụng ArchUnit vào **codebase cũ đang có hàng trăm vi phạm**, đừng tắt test hay cố sửa hết một lúc. Hãy bọc luật bằng `FreezingArchRule.freeze(rule)`: ArchUnit sẽ ghi danh sách vi phạm hiện tại vào một file store, **chỉ làm build đỏ khi xuất hiện vi phạm mới**, và tự động thu hẹp danh sách khi bạn dọn dần nợ kỹ thuật qua từng sprint.
+
+**Giới hạn cần biết của ArchUnit:** nó chỉ phân tích phụ thuộc ở mức bytecode biên dịch, nên không phát hiện được gọi chéo qua reflection, qua chuỗi tên bean hay truy vấn chung bảng trong database. Nếu dự án đủ lớn và tách thành **Maven/Gradle multi-module** (`order-domain`, `order-application`, `order-adapters`), chính compiler sẽ chặn phụ thuộc ngược giữa các module ngay lúc gõ code; ArchUnit lúc đó vẫn có giá trị để giữ kỷ luật đặt tên, annotation và kiểm tra bên trong từng module. Với bài toán ranh giới giữa nhiều module nghiệp vụ, Spring Modulith (`ApplicationModules.verify()`) xây ngay trên nền ArchUnit (xem [Modular monolith với Spring Modulith](modular-monolith-spring-modulith)).
+
+## 5. Bẫy thường gặp và over-engineering
+
+### 5.1 Outbound port "giả danh" kế thừa Spring Data hoặc lộ SDK
+
+- **Triệu chứng:** `OrderRepository extends JpaRepository<OrderJpaEntity, UUID>` nằm trong `application.port.out`, hoặc `PaymentGateway` trả về `com.momo.sdk.ChargeResponse`.
+- **Nguyên nhân:** Đặt lại tên package cho giống sách Hexagonal nhưng vẫn giữ nguyên interface của thư viện hạ tầng để tiết kiệm vài chục dòng code.
+- **Cách phát hiện:** Kiểm tra câu lệnh `import` ở `application.port.out` thấy `org.springframework.data` hoặc package của SDK đối tác; hoặc luật ArchUnit báo vi phạm.
+- **Cách sửa:** Tách interface port ra thuần Java chỉ gồm các method use case thực sự gọi; giấu `JpaRepository` và SDK client vào bên trong lớp adapter ở `adapter.out.*`.
+
+### 5.2 Mapper phá `@Version` hoặc gây truy vấn N+1
+
+- **Triệu chứng:** Hai request cập nhật cùng một đơn ghi đè nhau âm thầm dù entity có `@Version`; hoặc tải 1 đơn hàng có 20 dòng sinh ra 21 câu `SELECT`.
+- **Nguyên nhân:** Mapper tạo mới `new OrderJpaEntity()` rồi gọi `save()` làm mất version đang managed, hoặc đọc collection `@OneToMany` lazy chưa được nạp sẵn.
+- **Cách sửa:** Nạp entity managed trước rồi copy trạng thái lên nó; dùng `@EntityGraph` hoặc `JOIN FETCH` trong adapter persistence; viết `@DataJpaTest` đếm số câu SQL thực thi (qua datasource-proxy).
+
+### 5.3 Logic nghiệp vụ rò rỉ ra adapter vào
+
+- **Triệu chứng:** `OrderController` kiểm tra *"đơn trên 50 triệu cần duyệt thủ công"*, nhưng `PartnerOrderConsumer` không có dòng `if` đó nên đơn đối tác lọt qua không duyệt.
+- **Nguyên nhân:** Dev tiện tay viết rule ngay chỗ nhận ticket (controller) thay vì đưa vào `Order` hoặc `PlaceOrderService`.
+- **Cách sửa:** Chuyển toàn bộ quy tắc nghiệp vụ vào domain/use case; adapter chỉ làm đúng hai việc: ánh xạ dữ liệu vào/ra và ánh xạ exception sang ngữ nghĩa của kênh (HTTP status, Kafka DLT).
+
+:::pitfall Dùng Hexagonal cho mọi module CRUD
+Một màn hình CRUD bảng danh mục (tạo, sửa, xoá, liệt kê) mà đi qua đủ `InboundPort → UseCase → Domain → OutboundPort → JpaAdapter → JpaEntity → Mapper` sẽ sinh ra 6–7 file chỉ để chuyển tiếp dữ liệu không có luật nào. Trong cùng một ứng dụng, hãy áp Hexagonal cho module nghiệp vụ lõi và giữ layered gọn nhẹ cho các module CRUD.
+:::
+
+## 6. Trade-off và khi nào không dùng
+
+Hexagonal không làm code ngắn hơn — nó đổi thêm lớp gián tiếp và mapper để lấy **tốc độ kiểm thử**, **khả năng thay hạ tầng** và **bảo vệ nghiệp vụ khỏi mục ruỗng theo thời gian**.
+
+| Khía cạnh | Không áp dụng (Layered thuần) | Áp dụng vừa đủ (Mục tiêu) | Áp dụng quá đà (Over-engineering) |
+|---|---|---|---|
+| **Cấu trúc** | Controller → Service → JpaRepository | Hexagonal cho lõi nghiệp vụ, layered/projection cho CRUD và màn hình đọc | Bắt mọi bảng cấu hình đều phải tách đủ 7 lớp và mapper |
+| **Entity & JPA** | `@Entity` đi thẳng từ DB lên Controller | Tách domain thuần cho aggregate quan trọng; tách DTO ở web | Tách sạch mọi entity kèm 4 tầng DTO dù nghiệp vụ chỉ là CRUD |
+| **Inbound port** | Không tách kênh vào | Interface hoặc class use case nhận command thuần | Tạo interface 1–1 cho cả 50 hàm query đơn giản |
+| **Chi phí bảo trì** | Thấp ban đầu, tăng vọt khi nhiều kênh vào | Cao hơn chút ở đầu dự án, phẳng dần về sau | Dev tốn phần lớn thời gian viết mapper chuyển field qua lại |
+
+Cây quyết định nhanh trước khi chọn Hexagonal cho một module:
 
 ```text
-Nghiệp vụ phức tạp, sống lâu, nhiều kênh vào/ra?            -> Hexagonal
-Domain bị ORM ép (setter, constructor rỗng, bất biến yếu)?   -> tách entity JPA cho aggregate đó
-CRUD thuần?                                                  -> layered
-Ứng dụng có cả hai loại phần?                                -> Hexagonal cho phần nghiệp vụ, layered cho CRUD
-Nhiều miền nghiệp vụ, nhiều đội?                             -> modular monolith, Hexagonal bên trong module
+Nghiệp vụ phức tạp, sống lâu, nhiều kênh?  -> Hexagonal
+Aggregate bị Hibernate ép mất bất biến?    -> Tách JPA entity riêng
+Màn hình chỉ đọc / báo cáo / tìm kiếm?     -> Port query + projection
+CRUD đơn giản hoặc prototype ngắn hạn?     -> Layered đơn giản
+Nhiều miền nghiệp vụ, nhiều team làm?      -> Modular monolith +
+                                              Hexagonal ở phần lõi
 ```
 
 ## 7. Vận hành production
 
-Kiến trúc tốt làm vận hành dễ hơn chỉ khi ranh giới của nó thấy được lúc chạy.
+Ranh giới kiến trúc chỉ thực sự hữu ích cho đội vận hành khi chúng hiển thị rõ trong log, metric và trace lúc chạy:
 
-- **Metric theo port và adapter**: mỗi adapter ra ghi thời gian và kết quả gọi (`adapter.call{adapter="momo", outcome="success|declined|error"}`); mỗi adapter vào ghi thời gian xử lý theo kênh (`usecase.invocation{usecase="place_order", channel="rest|kafka|csv"}`). Khi luồng đặt hàng chậm, biết ngay chậm ở hạ tầng nào.
-- **Tracing**: với Micrometer Tracing (Spring Boot 3), mỗi lời gọi HTTP và JDBC đã có span; thêm span cho use case (`@Observed` trên method use case) để trace đọc được theo ngôn ngữ nghiệp vụ, không chỉ theo SQL.
-- **Chi phí mapping**: theo dõi số câu SQL trên mỗi use case (datasource-proxy trong test, `pg_stat_statements` trên database). Mapper chạm quan hệ lazy là nguồn N+1 hay gặp nhất của kiến trúc này.
-- **Thay adapter an toàn**: khi chuyển cổng thanh toán hay hệ thống gửi thông báo, chạy adapter mới song song sau một feature flag ở composition root (ví dụ `@ConditionalOnProperty` hoặc một adapter định tuyến), so kết quả, rồi chuyển dần. Nghiệp vụ không biết có hai adapter.
-- **Kiểm tra kiến trúc liên tục**: luật ArchUnit chạy trong mỗi build; số vi phạm bị "freeze" (nếu có) được theo dõi và giảm dần.
-- **Checklist khi thêm kênh vào**: adapter mới gọi port vào có sẵn; ánh xạ lỗi nghiệp vụ và kỹ thuật theo ngữ nghĩa của kênh; metric `channel` mới; không thêm luật nghiệp vụ vào adapter.
+- **Metric tách theo port và kênh vào:** gắn tag `adapter` và `outcome` cho mỗi outbound adapter (`adapter.call{adapter="momo", outcome="success|declined|error"}`), và tag `channel` cho inbound adapter (`usecase.invocation{usecase="place_order", channel="rest|kafka|csv"}`). Khi p99 đặt hàng vọt lên, nhìn dashboard là biết ngay chậm do Momo, do DB hay chỉ xảy ra ở luồng Kafka.
+- **Tracing theo ngôn ngữ nghiệp vụ:** Spring Boot 3 với Micrometer Tracing đã tự tạo span cho HTTP và JDBC; gắn thêm `@Observed(name = "order.place")` trên method use case để đọc trace thấy ngay nghiệp vụ nào đang chạy thay vì chỉ nhìn một rừng câu SQL.
+- **Kiểm soát chi phí mapping và SQL:** theo dõi `pg_stat_statements` trên PostgreSQL và đếm số câu query trên mỗi use case trong test adapter để chặn sớm lỗi N+1 do mapper gây ra.
+- **Thay thế hạ tầng không rủi ro:** khi đổi cổng thanh toán hoặc nhà cung cấp gửi mail, đặt adapter định tuyến hoặc `@ConditionalOnProperty` ngay tại composition root để chạy song song (canary / feature flag) và rollback tức thời mà không chạm một dòng nào trong core.
+- **Chạy ArchUnit trên mọi PR:** không tắt test kiến trúc trong pipeline; nếu đang dùng `FreezingArchRule`, theo dõi số vi phạm bị đóng băng giảm dần theo từng quý.
 
-## 8. Góc phỏng vấn
+## 8. Checklist khi Review PR
 
-:::interview "Hexagonal / Clean Architecture khác layered architecture thế nào? Khi nào đáng áp dụng?"
-Layered: service phụ thuộc repository và thường cả kiểu của persistence, nên nghiệp vụ phụ thuộc hạ tầng. Hexagonal: bên trong định nghĩa port (interface), bên ngoài cài adapter; phụ thuộc mã nguồn hướng vào trong (DIP). Kết quả: nhiều kênh vào dùng chung use case, đổi hạ tầng không sửa nghiệp vụ, test nghiệp vụ không cần database. Đáng áp dụng khi nghiệp vụ phức tạp, sống lâu, nhiều kênh vào ra; không đáng cho CRUD hay prototype. Bị trừ điểm: chỉ vẽ lục giác mà không nói dependency rule và cái giá.
+Trước khi approve một PR trong codebase dùng Hexagonal, rà nhanh 6 điểm sau:
+
+- **Package `domain` có dính import framework không?** Tuyệt đối không thấy `org.springframework.*`, `jakarta.persistence.*`, `com.fasterxml.jackson.*` hay SDK bên ngoài.
+- **Outbound port có bị lộ kiểu hạ tầng không?** Tham số và giá trị trả về phải là kiểu domain/value object, không phải `*JpaEntity` hay `*SdkResponse`.
+- **Có lời gọi HTTP/RPC bên ngoài nào nằm trong `@Transactional` không?** Nếu có, yêu cầu tách bước gọi mạng ra ngoài transaction để bảo vệ HikariCP pool.
+- **Adapter persistence có làm mất `@Version` hoặc gây N+1 không?** Kiểm tra `save()` có cập nhật entity managed hay `new` lại, và `findById()` đã dùng `@EntityGraph`/`JOIN FETCH` chưa.
+- **Có luật `if` nghiệp vụ nào bị viết trong Controller hoặc Kafka Consumer không?** Đẩy về domain/use case; adapter chỉ làm nhiệm vụ dịch dữ liệu và phân loại lỗi.
+- **API đọc có đang nạp thừa cả aggregate không?** Đề xuất chuyển sang port truy vấn trả về record projection.
+
+## 9. Góc phỏng vấn
+
+:::interview "Hexagonal / Clean Architecture khác layered architecture thế nào? Port inbound và outbound khác nhau ra sao?"
+**Trả lời mẫu:**
+- **Khác biệt cốt lõi ở chiều phụ thuộc:** Layered truyền thống đi theo chiều dọc `Controller → Service → Repository → DB`, nên nghiệp vụ bị kéo chặt vào JPA và cấu trúc bảng. Hexagonal/Clean đảo ngược theo **dependency rule**: `domain` và `application` (use case) nằm ở trung tâm, không import Spring, JPA hay SDK; mọi công nghệ ở ngoài cắm vào qua **port** và **adapter**.
+- **Inbound port (driving)** là giao diện use case để bên ngoài gọi vào (`PlaceOrderUseCase`), do core cài đặt; adapter là REST controller, Kafka consumer, batch job. **Outbound port (driven)** là thứ core cần (`OrderRepository`, `PaymentGateway`), do adapter hạ tầng cài đặt.
+- **Giá trị thực tế:** nhiều kênh dùng chung một use case không chép logic; đổi cổng thanh toán chỉ thay adapter; unit test use case khởi tạo bằng `new` với fake in-memory chạy trong mili-giây không cần Spring context.
+
+**Follow-up hay gặp:**
+- *"Xử lý mapping Domain ↔ JPA Entity ↔ DTO thế nào để không quá rườm rà?"* → Chỉ tách Domain khỏi JPA Entity cho những aggregate có bất biến phức tạp; toàn bộ màn hình đọc đi qua port query trả thẳng record projection (bỏ qua domain); dùng MapStruct cho các DTO nhiều field ở tầng web.
+- *"Có nhất thiết phải tạo interface cho mọi inbound port không?"* → Không bắt buộc. Controller (bên ngoài) gọi thẳng class `PlaceOrderService` (bên trong) vẫn giữ đúng dependency rule; chỉ tạo interface khi muốn hợp đồng rõ cho nhiều kênh hoặc dễ stub ở `@WebMvcTest`.
+
+**Bị trừ điểm:** chỉ vẽ hình lục giác mà không nói được dependency rule; nhầm port với adapter; hoặc khuyên áp dụng Hexagonal cho cả các service CRUD mỏng.
 :::
 
-:::interview "Trong Clean Architecture, @Transactional và JPA entity nên đặt ở đâu?"
-`@Transactional` ở use case (tầng application): ranh giới transaction là quyết định của ca sử dụng; dùng annotation Spring ở đây là thực dụng, muốn thuần thì dùng `TransactionTemplate` hoặc port `UnitOfWork`. Entity JPA: ở adapter persistence nếu tách domain khỏi ORM (domain thuần, mapper cập nhật entity đang được quản lý để giữ `@Version`, nạp đủ quan hệ); dùng chung domain và entity khi domain đơn giản. Quyết định theo từng aggregate. Bị trừ điểm: đặt transaction ở controller hoặc trả entity ra adapter vào.
+:::interview "Trong Clean Architecture, `@Transactional` và JPA entity nên đặt ở đâu? Làm sao bảo vệ ranh giới kiến trúc trong team?"
+**Trả lời mẫu:**
+- **`@Transactional` đặt ở tầng application (use case)**, vì use case là đơn vị công việc nguyên tử — không đặt ở controller (giữ connection cả lúc serialize JSON) và không đặt ở repository (quá hẹp). Dùng annotation Spring ở tầng application là đánh đổi thực dụng; tuyệt đối không giữ transaction mở trong lúc gọi HTTP đối tác.
+- **JPA Entity thuộc adapter persistence** nếu chọn tách thuần (domain thuần Java, adapter copy trạng thái lên entity managed để giữ `@Version` và nạp sẵn quan hệ bằng `@EntityGraph`). Với phần CRUD đơn giản, chấp nhận dùng chung `@Entity` có chủ đích, nhưng vẫn không bao giờ trả entity ra REST controller.
+- **Bảo vệ ranh giới bằng ArchUnit** chạy như JUnit test trong CI (`onionArchitecture()`, chặn `..domain..` phụ thuộc Spring/JPA, chặn vòng phụ thuộc `slices().beFreeOfCycles()`).
+
+**Follow-up hay gặp:**
+- *"Codebase cũ đang vi phạm tùm lum, đưa ArchUnit vào thì build đỏ hết, bạn xử lý sao?"* → Bọc các luật bằng `FreezingArchRule.freeze(rule)` để đóng băng các vi phạm hiện hữu; CI sẽ chỉ chặn **vi phạm mới**, rồi team dọn dần danh sách cũ theo từng sprint.
+- *"Multi-module Maven/Gradle có thay được ArchUnit không?"* → Multi-module mạnh hơn ở cấp ranh giới giữa các module vì compiler chặn ngay lúc compile, nhưng ArchUnit vẫn cần để kiểm tra kỷ luật bên trong module (đặt tên, vị trí annotation, không có vòng giữa các package con).
+
+**Bị trừ điểm:** đặt `@Transactional` ở controller; để entity JPA rò ra REST API; hoặc nói giữ kiến trúc chỉ bằng "code review bằng mắt".
 :::
 
 ## Key takeaways
 
-- Dependency rule: phụ thuộc mã nguồn chỉ hướng vào trong; domain và use case không biết Spring, JPA, Kafka hay SDK.
-- Port vào là ca sử dụng, port ra là nhu cầu của nghiệp vụ; adapter ở hai đầu dịch dữ liệu và lỗi theo công nghệ của mình.
-- @Transactional đặt ở use case; tách entity JPA khỏi domain khi domain bị ORM ép, mapper giữ @Version và tránh N+1.
-- Nhiều kênh vào dùng chung một use case; luật nghiệp vụ không được rò ra adapter.
-- Giữ kiến trúc bằng ArchUnit; không áp Hexagonal cho phần CRUD thuần.
+- Dependency rule: mọi phụ thuộc mã nguồn chỉ hướng vào trong; `domain` và `application` không import Spring Web, JPA, Kafka hay SDK đối tác.
+- Inbound port là use case để nhiều kênh (REST, Kafka, job) gọi chung; outbound port là interface nghiệp vụ do core sở hữu để adapter hạ tầng cài đặt.
+- Đặt `@Transactional` ở use case và không gọi HTTP bên ngoài trong transaction; chỉ tách JPA entity khỏi domain cho aggregate có bất biến phức tạp.
+- Màn hình đọc nên đi qua port query trả về record projection thay vì nạp cả aggregate; test use case bằng fake in-memory chạy trong vài mili-giây.
+- Khoá ranh giới tự động trong CI bằng ArchUnit (dùng `FreezingArchRule` cho legacy code) và tránh over-engineer Hexagonal cho phần CRUD thuần.

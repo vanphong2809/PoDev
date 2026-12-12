@@ -2,157 +2,114 @@
 id: art-abstract-factory-pattern
 slug: abstract-factory-pattern
 title: "Abstract Factory: tạo cả một họ object luôn khớp nhau"
-summary: "Abstract Factory bảo đảm các object đi cùng nhau được tạo từ cùng một họ: khác Factory Method thế nào, ví dụ bộ thành phần cổng thanh toán, factory theo môi trường, cái giá khi thêm loại sản phẩm và cách giảm đau."
+summary: "Cách Abstract Factory gom một họ object phải đi cùng nhau (như client, verifier và parser của cổng thanh toán), phân biệt với Factory Method, cách giảm đau khi thêm loại sản phẩm và contract test trong Spring Boot 3."
 topic: design-pattern
 subtopic: "Creational"
 level: intermediate
-readTimeMin: 15
+readTimeMin: 18
 tags: [abstract-factory, creational, product-family, factory-method, spring]
-updatedAt: 2026-11-13
+updatedAt: 2026-12-12
 relatedQuestions: [q-design-pattern-14, q-design-pattern-39]
 relatedArticles: [factory-method-pattern, builder-pattern, prototype-pattern, adapter-pattern, bridge-pattern]
 ---
 
-Một số object chỉ có nghĩa khi đi **cùng bộ**: client gọi API của Momo phải đi với bộ kiểm tra chữ ký của Momo và bộ đọc webhook của Momo. Tạo từng cái riêng lẻ theo cấu hình thì sớm muộn sẽ có người ghép nhầm, và lỗi chỉ lộ ra khi tiền đã không về. Abstract Factory là pattern biến "bộ" đó thành một đơn vị: chọn một factory là nhận trọn một họ object nhất quán. Phỏng vấn Middle hay hỏi nó trong cặp so sánh với Factory Method.
+Một số object chỉ có ý nghĩa khi đi **cùng một bộ**: client gọi API của Momo bắt buộc phải đi cùng bộ kiểm tra chữ ký HMAC của Momo và bộ đọc payload webhook của Momo. Nếu bạn tách từng món ra chọn riêng theo cấu hình, sớm muộn cũng sẽ có một đợt deploy ghép nhầm — và lỗi chỉ lộ ra khi đơn hàng kẹt hàng loạt trên production. **Abstract Factory** biến cả "bộ" đó thành một đơn vị nguyên khối: chọn họ một lần, nhận trọn bộ object luôn tương thích nhau.
 
-## 1. Tổng quan: Abstract Factory là gì và tại sao cần
+*(Đã hiểu khái niệm product family? Bạn có thể lướt nhanh Mục 1 rồi xuống thẳng Mục 2–3 để xem cách phối hợp Abstract Factory với Spring Boot 3, `@Profile`, contract test và cách mở rộng trục loại sản phẩm mà không trả `null`.)*
 
-Mục này trả lời: tạo rời từng object của một bộ gây ra vấn đề gì, và Abstract Factory giải quyết ra sao.
+## 1. Bài toán thực tế và bản chất của Abstract Factory
 
-### 1.1 Vấn đề cần giải quyết
+### 1.1 Nỗi đau trong codebase thực tế
 
-Mỗi cổng thanh toán của **ShopNow** cần ba thành phần: client gọi API, bộ kiểm tra chữ ký webhook, bộ đọc nội dung webhook. Chúng được khai báo thành ba nhóm bean riêng, chọn theo ba khoá cấu hình. Một lần cấu hình sai khiến webhook của Momo được kiểm tra bằng thuật toán chữ ký của VNPay: mọi webhook hợp lệ bị từ chối, 2.000 đơn kẹt ở trạng thái "chờ thanh toán" dù khách đã trả tiền. Không test nào bắt được, vì mỗi thành phần riêng lẻ đều đúng; chỉ **tổ hợp** là sai.
+Tại **ShopNow**, mỗi cổng thanh toán (Momo, VNPay, ZaloPay) cần đủ ba thành phần: `PaymentClient` gọi API tạo giao dịch, `SignatureVerifier` kiểm tra chữ ký webhook, và `WebhookParser` đọc nội dung sự kiện. Ban đầu, cả ba được cấu hình qua ba key YAML độc lập và inject rời rạc vào tầng xử lý:
 
-### 1.2 Abstract Factory là gì
+```java
+// TRƯỚC KHI DÙNG ABSTRACT FACTORY: chọn rời từng thành phần theo cấu hình
+@Service
+public class WebhookHandler {
+    private final Map<String, SignatureVerifier> verifiers;
+    private final Map<String, WebhookParser> parsers;
+    private final PaymentRoutingConfig config;
 
-**Abstract Factory** là pattern cung cấp một interface gồm **nhiều method tạo**, mỗi method một loại sản phẩm, sao cho mỗi cài đặt của interface (**concrete factory**) tạo ra một **họ sản phẩm** dùng được cùng nhau. Client chỉ giữ một factory và lấy mọi thành phần từ đó.
+    public PaymentEvent handle(String providerId, String body, String signature) {
+        // Hai key cấu hình độc lập: một lần gõ nhầm YAML là ghép lệch hai nhà cung cấp!
+        SignatureVerifier verifier = verifiers.get(config.verifierKeyFor(providerId));
+        WebhookParser parser = parsers.get(config.parserKeyFor(providerId));
 
-Hình dung cửa hàng nội thất bán theo bộ: chọn "bộ Bắc Âu" thì bàn, ghế, tủ đều cùng phong cách; không có cách nào mua ghế cổ điển trong bộ Bắc Âu. Phép so sánh dừng ở chỗ: trong code, "bộ" là một interface, và compiler bảo đảm mỗi bộ có đủ các món.
+        if (!verifier.verify(body, signature)) {
+            throw new InvalidSignatureException(providerId);
+        }
+        return parser.parse(body);
+    }
+}
+```
+
+Trong một lần cập nhật cấu hình staging lên production, khoá `verifier` của Momo bị trỏ nhầm sang `"vnpay"`. Hậu quả: toàn bộ webhook báo thanh toán thành công từ Momo bị từ chối với HTTP 401; **2.000 đơn hàng** (số liệu minh hoạ) kẹt cứng ở trạng thái *"chờ thanh toán"* dù tiền đã trừ khỏi ví khách. Mọi unit test riêng lẻ đều xanh vì bản thân từng class không sai — chỉ có **tổ hợp ghép chúng lại** là sai.
+
+### 1.2 Bản chất và mô hình tư duy
+
+**Abstract Factory** (nhóm Creational của GoF) định nghĩa một interface (**Abstract Factory**) chứa **nhiều method tạo object** — mỗi method tương ứng một **Abstract Product** (interface sản phẩm). Mỗi bản cài đặt (**Concrete Factory**) chịu trách nhiệm tạo ra trọn vẹn một **họ sản phẩm (Product Family)** các **Concrete Product** được thiết kế để khớp với nhau.
+
+Client chỉ phụ thuộc vào interface Abstract Factory và các interface Abstract Product — tuyệt đối không phụ thuộc class cụ thể của bất kỳ nhà cung cấp nào:
 
 ```text
  <<interface>> PaymentProviderFactory
-   createClient()   createSignatureVerifier()   createWebhookParser()
+ + createClient(): PaymentClient
+ + createSignatureVerifier(): SignatureVerifier
+ + createWebhookParser(): WebhookParser
         ^                         ^
+        |                         |
  MomoProviderFactory        VnpayProviderFactory
- (MomoClient, MomoHmac...,   (VnpayClient, VnpayChecksum...,
-  MomoWebhookParser)          VnpayWebhookParser)
+  -> MomoClient              -> VnpayClient
+  -> MomoHmacVerifier        -> VnpaySha512Verifier
+  -> MomoWebhookParser       -> VnpayWebhookParser
 ```
 
-### 1.3 Dùng để làm gì
+Ngoài bài toán cổng thanh toán, ví dụ kinh điển của Abstract Factory là bộ widget giao diện theo hệ điều hành/theme (Button, Input, Dialog cùng phong cách) và `DocumentBuilderFactory` / `XPathFactory` / `TransformerFactory` trong JAXP của JDK (chọn trọn một họ cài đặt XML parser).
 
-- Bộ thành phần theo nhà cung cấp: thanh toán, vận chuyển, hoá đơn điện tử.
-- Bộ thành phần theo môi trường: thật và giả lập (sandbox) phải đổi **cùng lúc**.
-- Bộ thành phần theo thị trường: thuế, định dạng địa chỉ, mẫu hoá đơn của từng nước.
-- Trong JDK: `DocumentBuilderFactory` và `XPathFactory` của JAXP chọn một bộ cài đặt XML.
+**Mô hình tư duy hai trục bất đối xứng:** Abstract Factory tồn tại trên hai trục — **trục họ** (Momo, VNPay, ZaloPay) và **trục loại sản phẩm** (client, verifier, parser). Thêm một *họ* mới cực rẻ (chỉ thêm class mới, tuân thủ Open/Closed), nhưng thêm một *loại sản phẩm* mới lại đắt (phải sửa interface factory và mọi concrete factory). Vì vậy, chỉ chọn pattern này khi tập loại sản phẩm tương đối ổn định còn số lượng họ tăng dần.
 
-### 1.4 Vì sao chọn Abstract Factory (và khi nào không)
+## 2. Cô lập họ sản phẩm trong Spring Boot 3 và kiểm chứng bằng Contract Test
 
-| Cách làm | Ưu điểm | Nhược điểm | Hợp khi |
-|---|---|---|---|
-| Tạo rời từng thành phần theo cấu hình | Linh hoạt từng món | Ghép nhầm, lỗi chỉ lộ lúc chạy | Thành phần độc lập thật sự |
-| Factory Method cho từng thành phần | Mỗi món có điểm mở rộng | Không bảo đảm các món cùng họ | Một loại sản phẩm |
-| **Abstract Factory** | Cả họ luôn khớp; thêm nhà cung cấp là thêm một factory | Thêm **loại** sản phẩm phải sửa mọi factory | Các object phải đi cùng bộ |
+### 2.1 Từ lỗi ghép nhầm tới luồng nhất quán theo họ
 
-**Khi nào không nên dùng:**
-
-- Họ chỉ có một loại sản phẩm: đó là Factory Method hoặc Strategy.
-- Các thành phần không thật sự phụ thuộc nhau: ép vào một factory chỉ làm interface phình to.
-
-### 1.5 Bài viết này đi qua những gì
-
-**Nên đọc trước:** [Factory Method](factory-method-pattern).
-
-- **Mục 2**: thuật ngữ (product family, concrete factory...).
-- **Mục 3**: lỗi ghép nhầm khi không có Abstract Factory, và luồng xử lý webhook khi có (sơ đồ động).
-- **Mục 4**: cài factory cho cổng thanh toán; factory theo môi trường trong Spring.
-- **Mục 5–6**: cái giá khi thêm loại sản phẩm, cách giảm đau, so sánh các loại factory.
-- **Mục 7**: trả lời phỏng vấn.
-
-## 2. Khái niệm nền và thuật ngữ
-
-| Thuật ngữ | Giải thích | Ví dụ trong ShopNow |
-|---|---|---|
-| **Product family** | Nhóm object được thiết kế để dùng cùng nhau | Client, verifier, parser của Momo |
-| **Abstract product** | Interface của một loại sản phẩm | `SignatureVerifier` |
-| **Concrete product** | Cài đặt của một loại trong một họ | `MomoHmacVerifier` |
-| **Abstract factory** | Interface nhiều method tạo, mỗi method một loại | `PaymentProviderFactory` |
-| **Concrete factory** | Cài đặt tạo trọn một họ | `MomoProviderFactory` |
-
-**Mô hình tư duy:** Abstract Factory có **hai trục**: trục họ (Momo, VNPay, Stripe...) và trục loại sản phẩm (client, verifier, parser). Thêm trên trục họ thì dễ (một class mới); thêm trên trục loại thì đắt (sửa mọi class). Chọn pattern này khi trục họ thay đổi nhiều hơn trục loại.
-
-## 3. Cơ chế hoạt động
-
-### 3.1 Khi không có Abstract Factory: ghép nhầm
-
-Mỗi thành phần được chọn độc lập, nên tổ hợp sai không bị chặn ở đâu cả:
+Khi chọn rời từng thành phần, không có rào chắn nào ở compiler hay cấu trúc code ngăn tổ hợp sai:
 
 ```flow
 title: Chọn rời từng thành phần: webhook Momo bị kiểm tra bằng thuật toán VNPay
-actors: API Momo, WebhookController, Verifier (chọn theo cấu hình), Parser (chọn theo cấu hình)
-API Momo -> WebhookController: POST /webhook/momo + chữ ký HMAC-SHA256 | Momo báo khách đã thanh toán.
-WebhookController -> Verifier (chọn theo cấu hình): verify(body, sig) | Khoá cấu hình verifier bị đặt nhầm thành "vnpay".
-Verifier (chọn theo cấu hình) --> WebhookController: sai chữ ký | Thuật toán của VNPay không khớp chữ ký của Momo.
-WebhookController -x API Momo: 401 | Webhook hợp lệ bị từ chối.
-note Parser (chọn theo cấu hình): không bao giờ được gọi
-note: Đơn kẹt ở "chờ thanh toán" dù khách đã trả tiền
+actors: API Momo, WebhookHandler, Verifier (chọn rời), Parser (chọn rời)
+API Momo -> WebhookHandler: POST /webhook/momo + chữ ký HMAC-SHA256 | Momo báo khách đã trả tiền.
+WebhookHandler -> Verifier (chọn rời): verify(body, sig) | Cấu hình verifier bị trỏ nhầm sang VNPay.
+Verifier (chọn rời) --> WebhookHandler: false (sai chữ ký) | Thuật toán VNPay không khớp HMAC của Momo.
+WebhookHandler -x API Momo: HTTP 401 Unauthorized | Từ chối webhook hợp lệ.
+note Parser (chọn rời): không bao giờ được gọi
+note: Đơn kẹt ở "chờ thanh toán" dù khách đã bị trừ tiền
 ```
 
-### 3.2 Khi có Abstract Factory: mọi thành phần từ cùng một họ
+Khi gom cả ba thành phần vào `PaymentProviderFactory`, `WebhookHandler` chỉ chọn **họ** đúng một lần duy nhất theo `providerId`, rồi lấy mọi công cụ xử lý từ chính factory đó:
 
 ```flow
-title: Xử lý webhook: mọi thành phần lấy từ cùng một factory
+title: Abstract Factory: mọi thành phần lấy ra từ cùng một họ
 actors: WebhookHandler, MomoProviderFactory, MomoHmacVerifier, MomoWebhookParser
-WebhookHandler -> WebhookHandler: chọn factory theo providerId = "momo" | Chỉ một lựa chọn duy nhất: họ nào.
+WebhookHandler -> WebhookHandler: chọn factory theo providerId = "momo" | Chỉ một quyết định duy nhất.
 WebhookHandler -> MomoProviderFactory: createSignatureVerifier()
 MomoProviderFactory --> WebhookHandler: MomoHmacVerifier
-WebhookHandler -> MomoHmacVerifier: verify(body, signature) | Chữ ký được kiểm tra bằng đúng thuật toán của Momo.
-MomoHmacVerifier --> WebhookHandler: hợp lệ
+WebhookHandler -> MomoHmacVerifier: verify(body, signature) | Đúng thuật toán HMAC của Momo.
+MomoHmacVerifier --> WebhookHandler: true (hợp lệ)
 WebhookHandler -> MomoProviderFactory: createWebhookParser()
-MomoProviderFactory --> WebhookHandler: MomoWebhookParser | Parser cùng họ với verifier: không có chỗ nào để ghép nhầm.
+MomoProviderFactory --> WebhookHandler: MomoWebhookParser | Cùng họ, không thể ghép lệch.
 WebhookHandler -> MomoWebhookParser: parse(body)
 MomoWebhookParser --> WebhookHandler: PaymentEvent
 ```
 
-Quan hệ với Factory Method: mỗi method của Abstract Factory thường chính là một Factory Method. Khác biệt là phạm vi (một họ thay vì một sản phẩm) và cách dùng (client **giữ** factory qua composition, thay vì kế thừa lớp cha).
+**Quan hệ với Factory Method:** bên trong một Abstract Factory, từng method như `createClient()` hay `createWebhookParser()` thực chất thường đóng vai một Factory Method. Điểm khác nằm ở **phạm vi** (tạo *cả một họ* liên quan thay vì *một* sản phẩm) và **cơ chế** (Abstract Factory dùng **composition** — client nhận và giữ một đối tượng factory — thay vì kế thừa lớp cha).
 
-### 3.3 Cấu trúc và cái giá khi thêm sản phẩm mới
+### 2.2 Cài đặt thực chiến với Java 21, Spring Boot 3 và vòng đời sản phẩm
 
-```text
- <<interface>> PaymentProviderFactory          <<interface>>   <<interface>>      <<interface>>
- + createClient()                              PaymentClient   SignatureVerifier  WebhookParser
- + createSignatureVerifier()                        ^                ^                 ^
- + createWebhookParser()                            |                |                 |
-        ^                ^                   MomoClient       MomoHmacVerifier   MomoWebhookParser
-        |                |                   VnpayClient      VnpaySha512Verif.  VnpayWebhookParser
- MomoProviderFactory  VnpayProviderFactory
-```
-
-Pattern có hai trục mở rộng, và chúng **không đối xứng**:
-
-| Thay đổi | Phải sửa gì | Dễ hay khó |
-|---|---|---|
-| Thêm **họ** mới (cổng ZaloPay) | Thêm một factory và ba class sản phẩm | Dễ: không sửa code cũ |
-| Thêm **loại sản phẩm** mới (`RefundClient`) | Thêm method vào interface factory, sửa **mọi** factory hiện có | Khó: chạm mọi họ |
-
-Đây là trade-off cốt lõi: Abstract Factory tối ưu cho trường hợp tập loại sản phẩm **ổn định** và tập họ **tăng dần**. Nếu loại sản phẩm thay đổi thường xuyên, một method `default` trong interface (ví dụ `default RefundClient createRefundClient() { throw new UnsupportedOperationException(); }`) giảm bớt việc sửa, đổi lại lỗi "họ này chưa hỗ trợ hoàn tiền" chuyển từ lúc biên dịch sang lúc chạy.
-
-### 3.4 Factory giữ instance hay tạo mới
-
-Tên `create...` gợi ý tạo object mới mỗi lần, nhưng không bắt buộc. Lựa chọn phụ thuộc bản chất sản phẩm:
-
-1. **Sản phẩm không trạng thái, tạo rẻ** (parser): tạo mới mỗi lần hay dùng chung đều được.
-2. **Sản phẩm đắt khi tạo, an toàn khi dùng chung** (client HTTP giữ connection pool, verifier đã nạp khoá): factory tạo **một lần** và trả lại cùng instance. Tạo một client HTTP mới cho mỗi webhook làm mỗi request mở kết nối mới và rò tài nguyên.
-3. **Sản phẩm có trạng thái theo từng lần dùng**: phải tạo mới.
-
-Với Spring, cách gọn nhất cho trường hợp 2 là để các sản phẩm cũng là bean và factory chỉ trả lại chúng. Khi đó Abstract Factory đóng vai **nhóm** các bean cùng họ lại sau một khoá (`providerId`), thay vì thật sự "tạo" chúng.
-
-Trong JDK, `javax.xml.parsers.DocumentBuilderFactory` và `TransformerFactory` là các Abstract Factory: `newInstance()` chọn một họ cài đặt XML (theo cấu hình hệ thống), rồi factory đó tạo các object cùng họ.
-
-## 4. Sử dụng trong thực tế
-
-### 4.1 Factory cho bộ thành phần cổng thanh toán
-
-Để ý cả ba thành phần lấy cấu hình từ cùng một nguồn `MomoProperties`.
+Một điểm rất dễ dính lỗi trên production là tên method `create...` khiến lập trình viên vô thức `new` lại mọi thứ ở mỗi request. Trong Spring Boot 3, hãy phân biệt rõ theo bản chất từng sản phẩm:
+- **Đắt khi khởi tạo và thread-safe** (như `PaymentClient` giữ HTTP connection pool, `SignatureVerifier` nạp sẵn secret key): tạo **đúng một lần** trong constructor (hoặc inject sẵn dưới dạng bean) rồi factory chỉ trả lại tham chiếu đó. Tạo mới HTTP client cho mỗi webhook sẽ làm rò socket/connection rất nhanh.
+- **Nhẹ và stateless** (`WebhookParser`): tạo một lần hay tạo mới đều được.
+- **Có trạng thái theo từng lần gọi** (bộ đệm, ngữ cảnh tạm): bắt buộc tạo mới mỗi lần gọi.
 
 ```java
 public interface PaymentProviderFactory {
@@ -164,17 +121,32 @@ public interface PaymentProviderFactory {
 
 @Component
 class MomoProviderFactory implements PaymentProviderFactory {
-    private final MomoProperties props;
-    MomoProviderFactory(MomoProperties props) { this.props = props; }
+    private final PaymentClient client;
+    private final SignatureVerifier verifier;
+    private final WebhookParser parser;
 
+    MomoProviderFactory(MomoProperties props, RestClient.Builder restBuilder) {
+        // Khởi tạo một lần để tái sử dụng HTTP connection pool và khoá đã nạp
+        this.client = new MomoClient(restBuilder, props.endpoint(), props.accessKey());
+        this.verifier = new MomoHmacVerifier(props.secretKey());
+        this.parser = new MomoWebhookParser();
+    }
+
+    @Override
     public String providerId() { return "momo"; }
-    public PaymentClient createClient() { return new MomoClient(props.endpoint(), props.accessKey()); }
-    public SignatureVerifier createSignatureVerifier() { return new MomoHmacVerifier(props.secretKey()); }
-    public WebhookParser createWebhookParser() { return new MomoWebhookParser(); }
+
+    @Override
+    public PaymentClient createClient() { return client; }
+
+    @Override
+    public SignatureVerifier createSignatureVerifier() { return verifier; }
+
+    @Override
+    public WebhookParser createWebhookParser() { return parser; }
 }
 ```
 
-Nơi xử lý webhook chọn **họ** một lần, rồi lấy mọi thứ từ họ đó:
+`WebhookHandler` chỉ phụ thuộc interface `PaymentProviderFactory` và gom toàn bộ concrete factory do Spring inject thành `Map` bất biến lúc khởi động:
 
 ```java
 @Service
@@ -183,12 +155,17 @@ public class WebhookHandler {
 
     public WebhookHandler(List<PaymentProviderFactory> all) {
         this.factories = all.stream()
-            .collect(Collectors.toUnmodifiableMap(PaymentProviderFactory::providerId, f -> f));
+            .collect(Collectors.toUnmodifiableMap(
+                PaymentProviderFactory::providerId,
+                Function.identity()
+            ));
     }
 
     public PaymentEvent handle(String providerId, String body, String signature) {
         PaymentProviderFactory factory = factories.get(providerId);
-        if (factory == null) throw new UnknownProviderException(providerId);
+        if (factory == null) {
+            throw new UnknownProviderException(providerId);
+        }
         if (!factory.createSignatureVerifier().verify(body, signature)) {
             throw new InvalidSignatureException(providerId);
         }
@@ -197,137 +174,176 @@ public class WebhookHandler {
 }
 ```
 
-Nếu tạo thành phần tốn kém, factory có thể tạo một lần trong constructor và trả lại cùng instance; client không cần biết.
+**Đổi trọn bộ theo môi trường trong Spring Boot 3:** môi trường `staging` cần dùng đồng thời URL sandbox, secret key sandbox và parser sandbox. Chỉ cần đặt `@Profile("!staging")` cho factory thật và `@Profile("staging")` cho `MomoSandboxProviderFactory` (cùng trả về `providerId() = "momo"`). Ở góc độ khác, nếu ứng dụng chỉ kích hoạt duy nhất một nhà cung cấp tại một thời điểm, bạn có thể bỏ hẳn interface factory và dùng từng `@Configuration` (kèm `@Profile` hoặc `@ConditionalOnProperty`) để tạo trọn bộ bean đồng bộ — bản chất vẫn là tư duy Abstract Factory nhưng tận dụng Spring container làm bộ lắp ráp.
 
-### 4.2 Factory theo môi trường
+### 2.3 Contract Test bảo vệ sự nhất quán của mọi họ
 
-Môi trường staging cần **cả bộ** giả lập: client gọi sandbox, verifier dùng khoá sandbox, parser đọc định dạng sandbox. Với Spring, mỗi bộ là một concrete factory bật theo profile:
-
-```java
-@Component
-@Profile("!staging")
-class MomoProviderFactory implements PaymentProviderFactory { /* như trên */ }
-
-@Component
-@Profile("staging")
-class MomoSandboxProviderFactory implements PaymentProviderFactory {
-    public String providerId() { return "momo"; }
-    public PaymentClient createClient() { return new MomoClient(SANDBOX_URL, sandboxKey); }
-    public SignatureVerifier createSignatureVerifier() { return new MomoHmacVerifier(sandboxSecret); }
-    public WebhookParser createWebhookParser() { return new MomoWebhookParser(); }
-}
-```
-
-Không có cấu hình nào cho phép "client thật + verifier sandbox": một profile chọn trọn một họ.
-
-### 4.3 Kiểm tra mỗi họ đầy đủ và nhất quán
-
-Lợi ích của Abstract Factory chỉ có khi mọi factory đều đúng. Một test tham số hoá chạy cùng bộ kiểm tra cho **mọi** họ đã đăng ký, bằng dữ liệu mẫu do chính từng họ cung cấp:
+Cấu trúc Abstract Factory chỉ thật sự phát huy sức mạnh khi kết hợp một **contract test** chạy qua toàn bộ factory đã đăng ký trong Spring context. Khi đồng nghiệp thêm `ZaloPayProviderFactory`, test tự động chạy cho họ mới và bắt lỗi ngay ở CI nếu thiếu dữ liệu mẫu hoặc verifier không khớp parser:
 
 ```java
 @SpringBootTest
 class PaymentProviderFactoryContractTest {
 
-    @Autowired List<PaymentProviderFactory> factories;
-    @Autowired Map<String, WebhookSample> samples;         // mỗi họ một webhook mẫu đã ký bằng khoá test
+    @Autowired
+    List<PaymentProviderFactory> factories;
+
+    @Autowired
+    Map<String, WebhookSample> samples; // mỗi họ cung cấp 1 webhook mẫu đã ký bằng khoá test
 
     @TestFactory
     Stream<DynamicTest> everyProviderVerifiesAndParsesItsOwnWebhook() {
-        return factories.stream().map(f -> DynamicTest.dynamicTest(f.providerId(), () -> {
-            WebhookSample s = samples.get(f.providerId());
-            assertThat(s).as("thiếu webhook mẫu cho %s", f.providerId()).isNotNull();
-            assertThat(f.createSignatureVerifier().verify(s.body(), s.signature())).isTrue();
-            assertThat(f.createWebhookParser().parse(s.body()).orderId()).isEqualTo(s.expectedOrderId());
-        }));
-    }
-
-    @Test
-    void providerIdsAreUnique() {
-        assertThat(factories).extracting(PaymentProviderFactory::providerId).doesNotHaveDuplicates();
+        return factories.stream().map(factory -> DynamicTest.dynamicTest(
+            factory.providerId(),
+            () -> {
+                WebhookSample sample = samples.get(factory.providerId());
+                assertThat(sample).as("Thiếu mẫu webhook cho %s", factory.providerId()).isNotNull();
+                assertThat(factory.createSignatureVerifier().verify(sample.body(), sample.signature()))
+                    .isTrue();
+                assertThat(factory.createWebhookParser().parse(sample.body()).orderId())
+                    .isEqualTo(sample.expectedOrderId());
+            }
+        ));
     }
 }
 ```
 
-Khi thêm ZaloPay, test tự chạy cho họ mới và hỏng ngay nếu quên cung cấp webhook mẫu hay nếu parser và verifier không khớp nhau. Đây là kiểu **contract test**: một bộ kiểm tra chung mà mọi cài đặt phải qua.
+## 3. Mở rộng trục loại sản phẩm mà không làm gãy các họ cũ
 
-### 4.4 Khi Abstract Factory là thừa
+Điểm yếu cố hữu của Abstract Factory lộ rõ khi sản phẩm yêu cầu thêm một loại năng lực mới — ví dụ `RefundClient` (hoàn tiền tự động) — nhưng trong 6 cổng thanh toán hiện tại chỉ có 3 cổng hỗ trợ API hoàn tiền, 3 cổng còn lại phải hoàn thủ công.
 
-Không phải mọi "nhiều cài đặt" đều cần Abstract Factory. Hai dấu hiệu nên dùng cách đơn giản hơn:
+Nếu bạn thêm thẳng `RefundClient createRefundClient();` vào `PaymentProviderFactory`, cả 6 concrete factory đều phải sửa, và 3 factory không hỗ trợ sẽ bị ép trả về `null` hoặc ném `UnsupportedOperationException` — vi phạm Liskov Substitution và đẩy lỗi sang lúc chạy thật.
 
-1. **Chỉ có một loại sản phẩm thay đổi theo họ** (chỉ có client khác nhau, verifier và parser dùng chung): đó là Strategy hoặc Factory Method, không cần cả một họ.
-2. **Các sản phẩm không có ràng buộc "phải đi cùng nhau"**: nếu ghép client Momo với parser VNPay không gây lỗi gì về nghiệp vụ, thì không có gì để Abstract Factory bảo vệ.
+Hai cách giảm đau sạch hơn trong Java 21:
 
-Ngược lại, dấu hiệu nên dùng: đã từng có sự cố vì ghép nhầm hai thành phần khác họ (mục 3.1), hoặc thêm một nhà cung cấp mới đòi hỏi viết cùng lúc ba bốn class phải khớp nhau. Khi đó factory biến quy tắc "phải khớp nhau" từ một dòng trong tài liệu thành cấu trúc mà code không thể vi phạm.
-
-## 5. Bẫy thường gặp và sự cố
-
-### 5.1 Thêm loại sản phẩm phải sửa mọi factory
-
-- **Triệu chứng:** thêm "bộ xử lý hoàn tiền" buộc sửa interface và sáu factory; vài factory trả `null` hoặc ném `UnsupportedOperationException` vì nhà cung cấp không hỗ trợ hoàn tiền tự động.
-- **Nguyên nhân:** giới hạn cố hữu của pattern (trục loại sản phẩm đắt), cộng với việc các họ không thật sự đồng nhất.
-- **Cách phát hiện:** đếm số method của factory trả về "không hỗ trợ".
-- **Cách sửa:** giữ trong Abstract Factory những sản phẩm **mọi** họ đều có. Khả năng tuỳ chọn tách thành interface riêng, kiểm tra bằng kiểu.
+1. **Tách interface năng lực tuỳ chọn (Interface Segregation) — khuyên dùng:** chỉ giữ trong `PaymentProviderFactory` những sản phẩm *mọi* họ đều bắt buộc phải có. Năng lực chỉ một số họ có thì tách ra interface riêng và kiểm tra bằng Java 21 pattern matching `instanceof`:
 
 ```java
-public interface RefundCapable { RefundClient createRefundClient(); }
+public interface RefundCapable {
+    RefundClient createRefundClient();
+}
 
-// Nơi dùng:
-if (factory instanceof RefundCapable r) {
-    r.createRefundClient().refund(payment);
-} else {
-    refundQueue.enqueueManualRefund(payment);         // nhà cung cấp không hỗ trợ: xử lý tay
+// Chỉ concrete factory nào hỗ trợ hoàn tiền tự động mới implements thêm RefundCapable
+@Component
+class MomoProviderFactory implements PaymentProviderFactory, RefundCapable {
+    // ... 3 method bắt buộc của PaymentProviderFactory
+    @Override
+    public RefundClient createRefundClient() { return refundClient; }
+}
+
+// Bên gọi xử lý rõ ràng cả hai nhánh mà không lo NullPointerException
+public void refund(String providerId, Payment payment) {
+    PaymentProviderFactory factory = factories.get(providerId);
+    if (factory instanceof RefundCapable capable) {
+        capable.createRefundClient().refund(payment);
+    } else {
+        refundQueue.enqueueManualRefund(payment);
+    }
 }
 ```
 
-Một lựa chọn khác là `default` method trả về `Optional.empty()` trong interface factory, để factory cũ không phải sửa.
+2. **Dùng `default` method trả `Optional<RefundClient>`:** thêm `default Optional<RefundClient> createRefundClient() { return Optional.empty(); }` vào `PaymentProviderFactory`. Cách này giúp toàn bộ factory cũ biên dịch được ngay mà không cần sửa. Tuy nhiên, có một rủi ro tinh vi cần để ý: khi đồng nghiệp thêm một nhà cung cấp mới *có* hỗ trợ hoàn tiền nhưng **quên override** `default` method, compiler sẽ không hề báo lỗi và hệ thống âm thầm đẩy giao dịch vào luồng hoàn thủ công. Hãy bổ sung test cấu hình để khóa chặt rủi ro này.
 
-### 5.2 Factory giữ trạng thái theo request
+## 4. Bẫy thường gặp và over-engineering
 
-- **Triệu chứng:** parser webhook trả nhầm dữ liệu của request khác.
-- **Nguyên nhân:** factory là bean singleton trả về **cùng một** parser có trạng thái (bộ đệm) cho mọi request.
-- **Cách sửa:** sản phẩm dùng chung phải không trạng thái; sản phẩm có trạng thái thì tạo mới mỗi lần gọi.
+### 4.1 Ép sản phẩm tuỳ chọn vào interface chung rồi trả `null` hoặc ném `UnsupportedOperationException`
 
-### 5.3 Abstract Factory cho thứ không phải một họ
+- **Triệu chứng:** Interface `PaymentProviderFactory` phình ra 6–7 method, nhiều factory cài tạm `return null;` hoặc `throw new UnsupportedOperationException();`; khách bấm hoàn tiền gặp HTTP 500 trên production.
+- **Nguyên nhân:** Nhồi các năng lực chỉ có ở vài nhà cung cấp vào hợp đồng chung của mọi họ.
+- **Cách phát hiện:** Tìm chuỗi `UnsupportedOperationException` hoặc `return null` trong các class `*Factory`.
+- **Cách sửa:** Tách năng lực tuỳ chọn sang interface riêng (`RefundCapable`) hoặc `default` method trả `Optional.empty()` kèm nhánh xử lý dự phòng tường minh.
 
-- **Triệu chứng:** interface factory có tám method không liên quan nhau (`createMailer`, `createCache`, `createLogger`...).
-- **Nguyên nhân:** dùng Abstract Factory như một "nơi tạo mọi thứ".
-- **Cách sửa:** đó là việc của DI container; Abstract Factory chỉ dành cho các object phải khớp nhau.
+### 4.2 Vòng đời sản phẩm sai: dùng chung object mutable hoặc tạo mới HTTP client mỗi request
 
-:::tip Kiểm tra họ bằng một test duy nhất
-Viết một test chạy qua mọi concrete factory: tạo client, ký thử một payload bằng khoá của họ đó, kiểm tra bằng verifier của cùng họ, và parse bằng parser của cùng họ. Test này bắt được ngay một họ "lệch" khi ai đó thêm nhà cung cấp mới.
+- **Triệu chứng:** Webhook của khách A bị lẫn dữ liệu payload của khách B (khi dùng chung parser có buffer mutable); hoặc ứng dụng cạn socket/chậm bất thường dưới tải (khi `createClient()` gọi `new RestClient()` ở mỗi lần xử lý).
+- **Nguyên nhân:** Nhầm lẫn giữa "tên method bắt đầu bằng `create`" với "luôn phải `new` mới" hoặc ngược lại, caching một object không thread-safe trong factory singleton.
+- **Cách phát hiện:** Rà từng concrete product trong factory: kiểm tra nó có field mutable không, và có giữ connection pool/resource nặng không.
+- **Cách sửa:** Sản phẩm stateless & đắt (HTTP client, verifier nạp key) khởi tạo 1 lần trong factory/Spring bean; sản phẩm có trạng thái theo request thì tạo mới ở mỗi lần gọi `create...()`.
+
+### 4.3 Dùng Abstract Factory như "thùng chứa tạo mọi thứ" (God Factory)
+
+- **Triệu chứng:** Một interface `AppFactory` có tới 8–10 method hoàn toàn không liên quan nhau (`createMailer()`, `createCache()`, `createOrderRepository()`, `createLogger()`).
+- **Nguyên nhân:** Nhầm vai trò của Abstract Factory với DI container, gom mọi thứ cần tạo vào chung một factory.
+- **Cách phát hiện:** Các sản phẩm trong cùng factory không hề có ràng buộc *"phải khớp nhau cùng họ"*.
+- **Cách sửa:** Xoá God Factory và để Spring DI container trực tiếp tạo và inject từng dependency độc lập.
+
+:::tip Dấu hiệu thực tế để biết khi nào thật sự cần Abstract Factory
+Đừng tạo Abstract Factory ngay khi mới có 1 cổng thanh toán hay khi chỉ có mỗi `PaymentClient` thay đổi. Hãy áp dụng nó khi bạn có ít nhất 2–3 thành phần **bắt buộc phải khớp cùng họ** (và đã có hoặc sắp có từ 2 họ trở lên), nơi ghép lệch hai thành phần sẽ gây lỗi nghiệp vụ nghiêm trọng.
 :::
 
-## 6. Trade-off, so sánh và khi nào không dùng
+## 5. Trade-off và khi nào không dùng
 
-| | Simple factory | Factory Method | Abstract Factory |
-|---|---|---|---|
-| Tạo | Một sản phẩm, chọn theo tham số | Một sản phẩm, lớp con quyết định | Một họ sản phẩm |
-| Cơ chế | `switch` | Kế thừa | Composition: client giữ factory |
-| Thêm biến thể (họ) | Sửa factory | Thêm lớp con | Thêm concrete factory |
-| Thêm loại sản phẩm | — | — | Sửa interface và mọi factory |
-| Bảo đảm khớp nhau | Không | Không | **Có** |
+Bảng so sánh một lần duy nhất giữa các cách tổ chức khởi tạo sản phẩm:
+
+| Tiêu chí | Simple Factory | Factory Method | Abstract Factory | Strategy rời từng loại (Spring DI) |
+|---|---|---|---|---|
+| **Tạo ra gì** | 1 sản phẩm theo tham số | 1 sản phẩm, lớp con chọn | **1 họ** nhiều sản phẩm khớp nhau | Từng sản phẩm độc lập theo key |
+| **Cơ chế** | `switch` | Kế thừa | Composition (client giữ factory) | Composition (`Map<K, Strategy>`) |
+| **Thêm họ / biến thể mới** | Sửa factory | Thêm lớp con | Thêm 1 concrete factory (tuân thủ OCP) | Thêm các bean Strategy riêng lẻ |
+| **Thêm loại sản phẩm mới** | Không áp dụng | Không áp dụng | **Đắt** (sửa interface và mọi factory) | **Rẻ** (tạo interface mới độc lập) |
+| **Bảo đảm cùng họ ở compile-time** | Không | Không | **Có** | Không (phải tự đảm bảo bằng test) |
+
+**Khi nào KHÔNG nên dùng Abstract Factory:**
+- Chỉ có **một** loại sản phẩm thay đổi theo nhà cung cấp (ví dụ chỉ khác `PaymentClient`, còn verifier và parser dùng chuẩn chung): dùng Strategy qua Spring DI hoặc Factory Method gọn hơn nhiều.
+- Các sản phẩm không có ràng buộc tương thích theo họ (ghép A của bên này với B của bên kia không gây lỗi).
+- **Trục loại sản phẩm** thay đổi liên tục hơn rất nhiều so với trục họ: tách mỗi loại thành một Strategy độc lập và dùng integration test kiểm tra cấu hình ghép cặp.
+
+Cây quyết định nhanh:
 
 ```text
-Nhiều object phải đi cùng bộ, ghép sai là lỗi?   -> Abstract Factory
-Hay thêm loại sản phẩm hơn là thêm họ?           -> cân nhắc lại; mỗi loại một Strategy riêng
-Chỉ một loại sản phẩm?                           -> Factory Method / Strategy qua DI
-Đổi cả bộ theo môi trường?                       -> concrete factory theo @Profile
+Nhiều object khớp cùng họ, ghép sai là lỗi? -> Abstract Factory
+Loại sản phẩm đổi nhanh hơn số lượng họ?    -> Strategy rời + test
+Chỉ 1 loại sản phẩm đổi theo nhà cung cấp?  -> Strategy / Factory
+Đổi trọn bộ thật vs sandbox theo môi trường?-> factory + @Profile
 ```
+
+## 6. Checklist khi Review PR
+
+Khi review PR có thêm hoặc sửa Abstract Factory, kiểm tra nhanh 5 điểm sau:
+
+- **Client có chỉ phụ thuộc vào Abstract Factory và Abstract Product không?** Nếu tầng service vẫn `import` hoặc `instanceof` concrete product (như `MomoClient`), tính cô lập của pattern đã bị phá vỡ.
+- **Các sản phẩm trong factory có thật sự là một "họ" phải đi cùng nhau không?** Nếu có sản phẩm đứng rời chẳng liên quan tới các món còn lại, đề nghị tách ra khỏi factory.
+- **Có concrete factory nào trả `null` hoặc ném `UnsupportedOperationException` không?** Yêu cầu tách năng lực tuỳ chọn sang interface riêng (`RefundCapable`) hoặc `default` method trả `Optional.empty()`.
+- **Factory singleton có vô tình `new` lại HTTP client mỗi request, hoặc cache nhầm object mutable không?** Kiểm tra vòng đời của từng concrete product.
+- **Đã có contract test cho mọi concrete factory mới thêm chưa?** Đảm bảo mỗi nhà cung cấp mới đều qua bộ test kiểm chứng tính khớp nhau giữa verifier và parser.
 
 ## 7. Góc phỏng vấn
 
+Abstract Factory hầu như luôn xuất hiện trong phỏng vấn Middle/Senior qua cặp so sánh với Factory Method và câu hỏi xử lý điểm yếu mở rộng của nó.
+
 :::interview "Abstract Factory khác Factory Method thế nào? Cho ví dụ thực tế."
-Factory Method: một method tạo một sản phẩm, lớp con quyết định class, dựa trên kế thừa. Abstract Factory: một interface nhiều method tạo một họ sản phẩm liên quan, client giữ factory (composition) và nhận được bộ object luôn khớp nhau; mỗi method bên trong thường là một Factory Method. Ví dụ: mỗi cổng thanh toán một factory tạo client, bộ kiểm tra chữ ký và parser webhook, nên không thể ghép verifier của Momo với parser của VNPay. Bị trừ điểm: chỉ nói "factory của factory".
+Trả lời rõ ràng theo 3 trục **phạm vi – cơ chế – ví dụ thật**:
+
+1. **Factory Method:** tạo **một** loại sản phẩm; dựa trên **kế thừa** — lớp cha giữ luồng chung và gọi `createX()`, lớp con override để quyết định class cụ thể.
+2. **Abstract Factory:** là interface có **nhiều** method tạo ra **một họ sản phẩm liên quan** phải đi cùng nhau; dựa trên **composition** — client nhận một factory qua DI rồi lấy toàn bộ thành phần từ đó. Bên trong, mỗi method của Abstract Factory thường là một Factory Method.
+3. **Ví dụ thực tế:** Trong hệ thống thanh toán, `PaymentProviderFactory` tạo bộ ba `PaymentClient`, `SignatureVerifier` và `WebhookParser`. `MomoProviderFactory` và `VnpayProviderFactory` cài đặt trọn bộ nên tầng xử lý webhook không bao giờ ghép nhầm verifier của VNPay với webhook của Momo.
+
+**Follow-up hay gặp:**
+- *"Spring container (`BeanFactory` / `ApplicationContext`) có phải là một Abstract Factory không?"* → Về ý tưởng tạo object qua abstraction thì có nét tương đồng (và hay được ví như một factory tổng quát), nhưng **không hoàn toàn là Abstract Factory đúng nghĩa GoF**: Spring container quản lý và inject mọi loại bean độc lập theo kiểu/tên, chứ tự bản thân nó không cưỡng chế ràng buộc một *product family* trừ khi bạn chủ động nhóm chúng bằng interface Abstract Factory hoặc bộ `@Configuration` theo `@Profile`.
+- *"Khi nào một Simple Factory là đủ mà không cần tới Factory Method hay Abstract Factory?"* → Khi bạn chỉ tạo 1 loại sản phẩm, số lượng biến thể ít (2–3 loại), rất ít thay đổi và không cần phân tách quyền mở rộng ra nhiều module.
+
+**Bị trừ điểm:** chỉ định nghĩa mơ hồ là *"factory của factory"* mà không nêu được khái niệm **họ sản phẩm nhất quán**, hoặc áp dụng Abstract Factory khi chỉ có một loại sản phẩm.
 :::
 
 :::interview "Thêm một loại sản phẩm mới vào Abstract Factory phải sửa những gì? Giảm đau thế nào?"
-Phải thêm method vào interface và cài đặt ở mọi concrete factory; đây là giới hạn cố hữu (trục loại sản phẩm đắt, trục họ rẻ). Giảm đau: chỉ giữ trong factory những sản phẩm mọi họ đều có; khả năng tuỳ chọn tách thành interface riêng (`RefundCapable`) kiểm tra bằng `instanceof`, hoặc `default` method trả `Optional.empty()`. Nếu loại sản phẩm thay đổi thường xuyên hơn họ, Abstract Factory có thể là lựa chọn sai.
+Đi thẳng vào trade-off hai trục và giải pháp thực chiến:
+
+1. **Cái giá cố hữu:** Abstract Factory rẻ ở trục *thêm họ* (thêm 1 concrete factory, không chạm code cũ) nhưng đắt ở trục *thêm loại sản phẩm* — phải thêm method mới vào interface factory và cập nhật **mọi** concrete factory hiện có.
+2. **Cách giảm đau:**
+   - Chỉ đặt vào Abstract Factory những sản phẩm **mọi họ đều có**.
+   - Với năng lực tuỳ chọn (như hoàn tiền tự động), tách thành **interface riêng** (`RefundCapable`) và kiểm tra bằng `instanceof` ở bên gọi để có nhánh xử lý dự phòng.
+   - Hoặc dùng **`default` method** trả về `Optional.empty()` để các factory cũ không bị vỡ biên dịch.
+   - Nếu trục loại sản phẩm biến đổi thường xuyên hơn trục họ, thừa nhận Abstract Factory không phù hợp và tách từng loại thành Strategy độc lập kết hợp integration test.
+
+**Follow-up hay gặp:**
+- *"`default` method trong interface factory có rủi ro gì khi nhiều factory cùng dựa vào nó?"* → Rủi ro **quên cài đặt ngầm (silent fallback)**: khi thêm một concrete factory mới đáng lẽ phải hỗ trợ tính năng đó nhưng dev quên override, compiler không hề báo lỗi và code chạy âm thầm rơi vào nhánh mặc định. Cần bổ sung contract test hoặc cấu hình kiểm chứng để phát hiện sớm.
+
+**Bị trừ điểm:** trả lời sẽ cài tạm `return null` hoặc ném `UnsupportedOperationException` ở các factory không hỗ trợ.
 :::
 
 ## Key takeaways
 
-- Abstract Factory tạo cả một họ object; client chọn họ một lần và mọi thành phần luôn khớp nhau.
-- Mỗi method của Abstract Factory thường là một Factory Method; khác biệt là phạm vi và việc dùng composition.
-- Thêm họ mới rẻ (một class), thêm loại sản phẩm đắt (sửa mọi factory).
-- Khả năng chỉ một số họ có thì tách thành interface tuỳ chọn, đừng trả null hay ném UnsupportedOperationException.
-- Đổi cả bộ theo môi trường bằng một concrete factory cho mỗi profile.
+- Abstract Factory tạo trọn một họ object liên quan; client chọn họ một lần duy nhất để loại bỏ hoàn toàn lỗi ghép nhầm thành phần giữa các nhà cung cấp.
+- Mỗi method của Abstract Factory thường là một Factory Method; điểm khác là phạm vi (cả họ thay vì 1 sản phẩm) và cơ chế (composition thay vì kế thừa).
+- Abstract Factory rẻ khi thêm họ mới nhưng đắt khi thêm loại sản phẩm mới; chỉ chọn khi tập loại sản phẩm tương đối ổn định.
+- Tách năng lực tuỳ chọn thành interface riêng (hoặc default method trả Optional.empty()), không trả null hay ném UnsupportedOperationException.
+- Trong Spring Boot 3, tái sử dụng HTTP client/bean stateless bên trong factory, dùng @Profile để đổi trọn bộ theo môi trường và viết contract test bảo vệ mọi họ.

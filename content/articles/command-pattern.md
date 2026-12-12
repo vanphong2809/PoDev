@@ -2,216 +2,147 @@
 id: art-command-pattern
 slug: command-pattern
 title: "Command pattern: biến yêu cầu thành dữ liệu để xếp hàng, thử lại và hoàn tác"
-summary: "Command đóng gói một yêu cầu thành object đủ dữ liệu để thực hiện và hoàn tác: invoker, receiver, hàng đợi trong database, idempotency khi thử lại, undo theo thứ tự ngược, giới hạn của undo, và khác Strategy ra sao."
+summary: "Biến yêu cầu thành record dữ liệu bất biến với Command pattern trong Java 21 và Spring Boot 3: tách Handler/Dispatcher, hàng đợi DB dùng FOR UPDATE SKIP LOCKED, idempotency, hoàn tác có điều kiện và giới hạn của undo."
 topic: design-pattern
 subtopic: "Behavioral"
 level: intermediate
-readTimeMin: 16
+readTimeMin: 21
 tags: [command, behavioral, undo, queue, retry, idempotency, audit]
-updatedAt: 2026-11-13
+updatedAt: 2026-12-12
 relatedQuestions: [q-design-pattern-19, q-design-pattern-47]
 relatedArticles: [strategy-pattern, memento-pattern, state-pattern, chain-of-responsibility-pattern]
 ---
 
-Một nhân viên tải lên file Excel đổi giá 5.000 sản phẩm, file sai cột, và không có cách nào quay lại giá cũ ngoài khôi phục bản sao lưu đêm trước. Thao tác đó lại chạy đồng bộ trong một request; timeout giữa chừng làm một nửa sản phẩm đổi giá, nửa kia giữ nguyên. Command là pattern biến "việc cần làm" thành **một object dữ liệu**: nhờ thế nó lưu được, xếp hàng được, chạy lại được và hoàn tác được. Phỏng vấn hay hỏi Command trong câu so sánh với Strategy; câu trả lời tốt nói rõ vì sao phải biến thao tác thành object.
+Một buổi sáng đợt sale lớn, nhân viên vận hành tải lên file Excel đổi giá 5.000 sản phẩm nhưng ghép nhầm cột giá gốc với cột giá khuyến mãi. Lệnh cập nhật chạy đồng bộ thẳng trong HTTP request: giữa chừng pod timeout làm 2.300 sản phẩm đổi sang giá sai, 2.700 sản phẩm giữ nguyên, không có nhật ký đối chiếu và cách duy nhất quay lại giá cũ là khôi phục bản backup đêm qua. **Command** biến "việc cần làm" từ một lời gọi hàm thoáng qua thành **một đối tượng dữ liệu** — nhờ vậy nó lưu được xuống DB, xếp hàng chạy nền, retry an toàn, ghi kiểm toán và hoàn tác được.
 
-## 1. Tổng quan: Command là gì và tại sao cần
+*(Đã biết vai trò Invoker/Receiver? Bạn có thể lướt nhanh Mục 1 rồi nhảy thẳng xuống Mục 2–3 để xem cách tách `record` Command khỏi Spring `CmdHandler`, thiết kế hàng đợi PostgreSQL `SKIP LOCKED`, xử lý idempotency và hoàn tác có điều kiện.)*
 
-Mục này trả lời: gọi method trực tiếp thiếu điều gì, và biến yêu cầu thành object mở ra những khả năng nào.
+## 1. Bài toán thực tế và bản chất của Command
 
-### 1.1 Vấn đề cần giải quyết
+### 1.1 Nỗi đau trong codebase thực tế
 
-Công cụ quản trị của **ShopNow** gọi thẳng `catalog.setPrice(sku, newPrice)` cho từng dòng của file. Ba vấn đề:
+Công cụ quản trị giá ban đầu của **ShopNow** duyệt từng dòng file Excel rồi gọi trực tiếp `catalog.setPrice(...)` ngay trong HTTP request của controller:
 
-- **Không hoàn tác được**: giá cũ không được lưu ở đâu.
-- **Không bền**: chạy trong request; pod khởi động lại giữa chừng là mất phần còn lại, không biết đã xử lý tới đâu.
-- **Không kiểm toán được**: không có nhật ký "ai đổi giá sản phẩm nào, lúc nào, từ bao nhiêu thành bao nhiêu".
+```java
+// TRƯỚC KHI DÙNG COMMAND: lời gọi trực tiếp không bền, không kiểm toán, không hoàn tác được
+@PostMapping("/admin/prices/bulk")
+public ResponseEntity<Void> importPrices(@RequestBody List<PriceRow> rows) {
+    for (PriceRow row : rows) {
+        catalog.setPrice(row.sku(), row.newPrice()); // timeout ở dòng 2.300 -> dữ liệu dở dang!
+    }
+    return ResponseEntity.ok().build();
+}
+```
 
-Một lời gọi method là một **hành động tức thời**; nó không để lại dấu vết, không chờ được, không quay lại được.
+Một lời gọi method trực tiếp là **hành động tức thời**: thực thi xong là biến mất, không để lại giá cũ để quay lui, không biết ai đã gửi lệnh lúc nào, và nếu pod bị restart giữa chừng thì không thể biết phải chạy tiếp từ dòng nào.
 
-### 1.2 Command là gì
+### 1.2 Bản chất và mô hình tư duy
 
-**Command** là pattern đóng gói một yêu cầu thành **object** chứa đủ thông tin để thực hiện nó (và thường là để hoàn tác). Thành phần chạy command (**invoker**) chỉ biết interface `execute()`/`undo()`, không biết command làm gì; phần việc thật do **receiver** thực hiện.
-
-Hình dung phiếu gọi món ở nhà hàng: yêu cầu "một phở tái, ít hành" được viết thành tờ phiếu, xếp vào hàng chờ của bếp, có thể huỷ trước khi nấu, và lưu lại để đối chiếu cuối ngày. Người phục vụ không cần biết nấu phở. Phép so sánh dừng ở chỗ: phiếu trong code còn ghi được cả "cách hoàn tác" (giá cũ), điều bếp thật không làm được với tô phở đã nấu.
+**Command** là pattern đóng gói một yêu cầu thành một **đối tượng dữ liệu** mang đủ tham số để thực thi (và đủ trạng thái cũ nếu cần hoàn tác). Thành phần điều phối (**invoker** — như batch runner hay worker đọc hàng đợi) chỉ kích hoạt lệnh mà không cần biết chi tiết nghiệp vụ; thành phần thực sự thay đổi dữ liệu là **receiver** (`ProductCatalog`); còn nơi tạo lệnh là **client** (màn hình admin).
 
 ```text
- Admin UI --tạo--> ChangePriceCommand(sku, oldPrice, newPrice, requestedBy)
-                         |
-                   Invoker: lưu, xếp hàng, chạy, ghi lịch sử, undo
-                         |
-                   Receiver: ProductCatalog.setPrice(...)
+  Admin UI (Client) -> ChangePrice(sku, oldPrice, newPrice, actor)
+                              |
+                        Invoker (lưu DB, queue, retry, audit, undo)
+                              |
+                        Receiver (ProductCatalog.setPrice)
 ```
 
-### 1.3 Dùng để làm gì
+Mô hình tư duy giúp không bao giờ nhầm ba pattern hay đặt cạnh nhau: [Strategy](strategy-pattern) đóng gói **cách làm** (chọn và chạy ngay), **Command** đóng gói **việc cần làm** (lưu thành dữ liệu để chạy lúc khác, ở worker khác, hoặc đảo ngược), còn Event trong [Observer](observer-pattern) mô tả **điều đã xảy ra**. Ngay trong JDK, `Runnable` và `Callable` gửi vào `ExecutorService` chính là Command ở dạng tối giản nhất.
 
-- Thao tác quản trị có hoàn tác: đổi giá, đổi trạng thái hàng loạt.
-- Tác vụ nền xếp hàng trong database hoặc message broker; thử lại khi lỗi.
-- Nhật ký kiểm toán: mỗi command là một bản ghi "ai làm gì".
-- Trong Java: `Runnable` và `Callable` gửi vào `ExecutorService` là Command tối giản; message trong hàng đợi cũng là Command.
+## 2. Đóng gói Command, hoàn tác ngược thứ tự và hoàn tác có điều kiện
 
-### 1.4 Vì sao chọn Command (và khi nào không)
+Mục này bắt đầu từ bài toán undo một lô đổi giá, chỉ ra vì sao phải hoàn tác theo thứ tự ngược và cách chống lỗi "undo đè lên thay đổi mới hơn".
 
-| Cách làm | Lưu được | Thử lại | Hoàn tác | Kiểm toán |
-|---|---|---|---|---|
-| Gọi method trực tiếp | Không | Phải tự viết | Không | Phải tự viết |
-| **Command** | Có (là dữ liệu) | Invoker lo | Có (lưu trạng thái cũ) | Tự nhiên (mỗi command một bản ghi) |
-| Event (Observer) | Có thể | Tuỳ | Không | Có |
+### 2.1 Luồng lưu, thực thi và hoàn tác cả lô
 
-**Khi nào không nên dùng:** thao tác không bao giờ cần lưu, xếp hàng, thử lại hay hoàn tác; gọi method bình thường gọn hơn.
-
-### 1.5 Bài viết này đi qua những gì
-
-**Nên đọc trước:** [Strategy pattern](strategy-pattern).
-
-- **Mục 2**: thuật ngữ (invoker, receiver, idempotent...).
-- **Mục 3**: command được lưu, chạy, hoàn tác; thử lại an toàn khi worker chết giữa chừng (có sơ đồ động).
-- **Mục 4**: `ChangePriceCommand`, invoker, hàng đợi trong database.
-- **Mục 5**: bẫy: undo không thật sự hoàn tác, command không idempotent, command chứa object sống.
-- **Mục 6–7**: so sánh và trả lời phỏng vấn.
-
-## 2. Khái niệm nền và thuật ngữ
-
-| Thuật ngữ | Giải thích | Ví dụ trong ShopNow |
-|---|---|---|
-| **Command** | Object đóng gói một yêu cầu và tham số | `ChangePriceCommand` |
-| **Invoker** | Thành phần nhận và chạy command, không biết command làm gì | `PriceBatchRunner`, worker đọc hàng đợi |
-| **Receiver** | Object thật sự thực hiện việc | `ProductCatalog` |
-| **Client** | Nơi tạo command | Màn hình tải file Excel |
-| **Idempotent** | Chạy nhiều lần cho cùng kết quả như chạy một lần | "Đặt giá = 450.000" |
-| **Compensating action** | Hành động nghiệp vụ bù trừ cho việc không đảo ngược được | Gửi voucher xin lỗi khách mua giá sai |
-
-**Mô hình tư duy:** Strategy đóng gói **cách làm**, Command đóng gói **việc cần làm**. Một khi việc cần làm là dữ liệu, nó có thể đi qua thời gian (chạy sau), qua không gian (chạy ở worker khác), và quay ngược (undo).
-
-## 3. Cơ chế hoạt động
-
-### 3.1 Lưu, chạy, hoàn tác
+Khi mỗi dòng trong file Excel trở thành một command mang theo cả `oldPrice`, `newPrice` và `requestedBy`, invoker có thể lưu lịch sử theo `batchId` và đảo ngược khi phát hiện sai sót:
 
 ```flow
-title: Command: yêu cầu được lưu lại, chạy sau và hoàn tác được
-actors: Admin UI, CommandRunner, Bảng commands, ProductCatalog
-Admin UI -> CommandRunner: submit(ChangePriceCommand) | Yêu cầu là một object chứa sku, giá cũ và giá mới.
-CommandRunner -> Bảng commands: lưu command | Command là dữ liệu nên lưu được và chạy nền được.
-CommandRunner -> ProductCatalog: cmd.execute(): setPrice(newPrice) | Worker lấy command ra và thực hiện.
-CommandRunner -> Bảng commands: ghi lịch sử đã chạy | Lịch sử dùng cho kiểm toán và hoàn tác.
-Admin UI -> CommandRunner: undo(batchId) | File Excel sai: yêu cầu hoàn tác cả lô.
-CommandRunner -> Bảng commands: đọc lịch sử của lô
-CommandRunner -> ProductCatalog: cmd.undo(): setPrice(oldPrice) | Hoàn tác theo thứ tự ngược, nhờ giá cũ đã lưu trong command.
+title: Lưu command, thực thi và hoàn tác theo thứ tự ngược
+actors: Admin UI, PriceBatchRunner, CommandLog (DB), ProductCatalog
+Admin UI -> PriceBatchRunner: submit(batchId, commands) | Mỗi command mang đủ sku, oldPrice, newPrice, requestedBy.
+PriceBatchRunner -> CommandLog (DB): lưu danh sách command | Có sẵn nhật ký kiểm toán ai đổi gì lúc nào.
+PriceBatchRunner -> ProductCatalog: setPrice(sku, newPrice) | Thực thi từng command.
+Admin UI -> PriceBatchRunner: undoBatch(batchId) | Phát hiện file Excel sai cột!
+PriceBatchRunner -> CommandLog (DB): đọc lịch sử của batchId
+PriceBatchRunner -> ProductCatalog: setPriceIfCurrent(sku, newPrice, oldPrice) | Duyệt NGƯỢC thứ tự và kiểm tra xung đột.
+ProductCatalog --> PriceBatchRunner: UndoReport(undone, conflicts)
 ```
 
-### 3.2 Thử lại an toàn khi worker chết giữa chừng
+Vì sao bắt buộc phải hoàn tác theo **thứ tự ngược (LIFO)**? Giả sử trong cùng một file Excel có 2 dòng chạm cùng một `SKU-1`: dòng 10 đổi `300 -> 400`, dòng 200 đổi `400 -> 450`. Nếu hoàn tác xuôi từ đầu đến cuối, dòng 10 đặt về `300`, rồi dòng 200 lại đặt về `400` — kết quả sai bét. Duyệt ngược từ dòng 200 về dòng 10 mới trả `SKU-1` về đúng `300`.
 
-Command chạy qua hàng đợi sẽ có lúc chạy **hai lần**: worker thực hiện xong nhưng chết trước khi kịp đánh dấu "đã xong", worker khác nhận lại command. Command phải được thiết kế để chạy lại vô hại:
+### 2.2 Hoàn tác có điều kiện (chống lost update) và Unit Test
 
-```flow
-title: Worker chết sau execute: command idempotent chạy lại vô hại
-actors: Worker A, Bảng commands, ProductCatalog, Worker B
-Worker A -> Bảng commands: nhận command #77 (khoá, hết hạn sau 60 giây)
-Worker A -> ProductCatalog: setPrice(SKU-1, 450.000) | Đặt giá tuyệt đối, không phải "tăng thêm".
-note Worker A: pod bị dừng trước khi đánh dấu DONE
-Worker B -> Bảng commands: khoá của #77 hết hạn: nhận lại #77
-Worker B -> ProductCatalog: setPrice(SKU-1, 450.000) | Chạy lần hai cho cùng kết quả: giá vẫn là 450.000.
-Worker B -> Bảng commands: đánh dấu #77 DONE
-note: Nếu command là "tăng giá 50.000" thì lần chạy thứ hai làm giá sai
-```
+Một lỗi cực kỳ nguy hiểm của `undo()` ngây thơ là đặt lại `oldPrice` vô điều kiện: nếu lô A đổi `SKU-1` từ `300 -> 400`, rồi 10 phút sau một quản lý khác đổi tay `SKU-1` sang `500`, bấm hoàn tác lô A sẽ âm thầm đè `500` về `300` (**lost update** ở mức nghiệp vụ).
 
-### 3.3 Bốn vai trò và những gì command phải mang theo
-
-GoF đặt tên bốn vai trò: **Command** (object yêu cầu, `ChangePriceCommand`), **Receiver** (thứ thật sự làm việc, `ProductCatalog`), **Invoker** (thứ chạy command mà không cần biết nó làm gì, `CommandRunner`), và **Client** (tạo command, màn hình quản trị). Điều làm Command khác một lời gọi method bình thường là yêu cầu trở thành **dữ liệu**: lưu được, xếp hàng được, chạy lại được, ghi lịch sử được.
-
-Để làm được những việc đó, một command cần mang theo đủ thông tin:
-
-1. **Mọi tham số** để chạy mà không cần ngữ cảnh lúc tạo (không giữ tham chiếu tới request HTTP hay session).
-2. **Trạng thái trước** nếu cần hoàn tác (`oldPrice`).
-3. **Ai và khi nào** để kiểm toán.
-4. **Mã định danh** để chống chạy trùng và để tra cứu.
-5. **Phiên bản định dạng** khi command được lưu lâu: command lưu tháng trước phải đọc được bằng code tháng này, kể cả khi record đã thêm trường.
-
-**Hoàn tác không phải lúc nào cũng đúng.** `undo()` ở mục 4.1 đặt lại giá cũ vô điều kiện. Nếu giữa lúc chạy và lúc hoàn tác, một người khác đã đổi giá SKU-1 sang 500.000, hoàn tác sẽ **ghi đè** thay đổi đó (lost update ở mức nghiệp vụ). Hai cách xử lý: hoàn tác **có điều kiện** (chỉ đặt lại khi giá hiện tại vẫn bằng `newPrice`, nếu không thì báo xung đột, mục 4.5), hoặc thay hoàn tác bằng một command **bù trừ** mới được người dùng xác nhận.
-
-### 3.4 Tách dữ liệu của command khỏi phần thực thi
-
-Trong ứng dụng Spring, cách viết ở mục 4.1 (record vừa chứa dữ liệu vừa có `execute`) gặp một giới hạn: phần thực thi thường cần phụ thuộc (repository, client, cấu hình), mà record lưu xuống database thì không nên mang theo bean. Kiểu phổ biến hiện nay chia command làm hai:
-
-- **Command là dữ liệu thuần** (record, không có logic), dễ lưu JSON và gửi qua hàng đợi.
-- **Handler là bean**, mỗi loại command một handler, nhận dữ liệu và làm việc với các phụ thuộc đã được inject.
-
-Invoker tra handler theo kiểu của command (mục 4.4). Đây cũng là hình dạng của "command bus" trong các kiến trúc CQRS. Trong JDK, `Runnable` và `Callable` là command ở dạng tối giản nhất: một hành động đóng gói để executor (invoker) chạy sau, không cần biết nó làm gì.
-
-## 4. Sử dụng trong thực tế
-
-### 4.1 Command là một `record` dữ liệu
-
-Để ý command lưu cả giá cũ (để hoàn tác) và người yêu cầu (để kiểm toán).
+Cách làm an toàn là thực hiện câu `UPDATE` có điều kiện nguyên tử trong DB (`UPDATE products SET price = :old WHERE sku = :sku AND price = :new`) và trả về danh sách những SKU bị xung đột để người vận hành tự xử lý:
 
 ```java
-public interface AdminCommand {
-    void execute(ProductCatalog catalog);
-    void undo(ProductCatalog catalog);
-    String describe();
-}
+public record ChangePrice(
+    String sku,
+    long oldPrice,
+    long newPrice,
+    String requestedBy
+) implements AdminCmd {}
 
-public record ChangePriceCommand(String sku, long oldPrice, long newPrice, String requestedBy)
-        implements AdminCommand {
-    public void execute(ProductCatalog c) { c.setPrice(sku, newPrice); }     // idempotent: đặt giá tuyệt đối
-    public void undo(ProductCatalog c)    { c.setPrice(sku, oldPrice); }
-    public String describe() {
-        return requestedBy + " đổi giá " + sku + ": " + oldPrice + " -> " + newPrice;
-    }
-}
-```
+public record UndoReport(List<String> undone, List<String> conflicts) {}
 
-### 4.2 Invoker: chạy, ghi lịch sử, hoàn tác theo thứ tự ngược
-
-```java
 @Service
-public class PriceBatchRunner {
+public class PriceUndoService {
+    private final CommandLog commandLog;
     private final ProductCatalog catalog;
-    private final CommandLog commandLog;                 // bảng lưu command theo batchId
 
-    @Transactional
-    public void run(String batchId, List<ChangePriceCommand> commands) {
-        for (ChangePriceCommand cmd : commands) {
-            cmd.execute(catalog);
-            commandLog.append(batchId, cmd);
-        }
+    public PriceUndoService(CommandLog commandLog, ProductCatalog catalog) {
+        this.commandLog = commandLog;
+        this.catalog = catalog;
     }
 
     @Transactional
-    public void undoBatch(String batchId) {
-        List<AdminCommand> done = commandLog.findByBatch(batchId);
-        for (int i = done.size() - 1; i >= 0; i--) {     // ngược thứ tự: lệnh sau hoàn tác trước
-            done.get(i).undo(catalog);
+    public UndoReport undoBatch(String batchId) {
+        List<ChangePrice> executed = commandLog.findExecutedByBatch(batchId);
+        List<String> undone = new ArrayList<>();
+        List<String> conflicts = new ArrayList<>();
+
+        for (int i = executed.size() - 1; i >= 0; i--) { // ngược thứ tự
+            ChangePrice cmd = executed.get(i);
+            // UPDATE products SET price = :old WHERE sku = :sku AND price = :new
+            int updated = catalog.setPriceIfCurrent(cmd.sku(), cmd.newPrice(), cmd.oldPrice());
+            (updated == 1 ? undone : conflicts).add(cmd.sku());
         }
-        commandLog.markUndone(batchId);
+        return new UndoReport(List.copyOf(undone), List.copyOf(conflicts));
     }
 }
 ```
 
-Hoàn tác ngược thứ tự quan trọng khi các command chạm cùng một dữ liệu: nếu SKU-1 bị đổi hai lần trong lô (300 → 400 → 450), hoàn tác xuôi sẽ để lại 400 thay vì 300.
+Kiểm chứng ngay bằng JUnit kịch bản xung đột giữa hai lần đổi giá:
 
-### 4.3 Hàng đợi trong database
+```java
+@Test
+void undoReportsConflictWhenSkuWasModifiedLater() {
+    ProductCatalog catalog = new InMemoryProductCatalog(Map.of("SKU-1", 400L, "SKU-2", 500L));
+    CommandLog log = mock(CommandLog.class);
+    when(log.findExecutedByBatch("B-1")).thenReturn(List.of(
+        new ChangePrice("SKU-1", 300L, 400L, "an"),
+        new ChangePrice("SKU-2", 200L, 350L, "an") // sau đó đã bị ai đó đổi thành 500
+    ));
 
-Vì command là `record` thuần dữ liệu, có thể lưu dạng JSON và để worker chạy nền theo từng lô nhỏ. Câu truy vấn dưới đây (PostgreSQL) cho nhiều worker lấy việc mà không giẫm chân nhau:
+    UndoReport report = new PriceUndoService(log, catalog).undoBatch("B-1");
 
-```sql
-UPDATE admin_commands
-SET status = 'RUNNING', locked_until = now() + interval '60 seconds', attempts = attempts + 1
-WHERE id IN (
-    SELECT id FROM admin_commands
-    WHERE status = 'PENDING' OR (status = 'RUNNING' AND locked_until < now())
-    ORDER BY id
-    LIMIT 100
-    FOR UPDATE SKIP LOCKED
-)
-RETURNING id, type, payload;
+    assertThat(report.undone()).containsExactly("SKU-1");
+    assertThat(report.conflicts()).containsExactly("SKU-2");
+    assertThat(catalog.priceOf("SKU-1")).isEqualTo(300L);
+    assertThat(catalog.priceOf("SKU-2")).isEqualTo(500L); // không bị ghi đè
+}
 ```
 
-`FOR UPDATE SKIP LOCKED` cho mỗi worker bỏ qua các dòng worker khác đang giữ; `locked_until` cho phép nhận lại command của worker đã chết (đúng tình huống ở mục 3.2). Command vượt quá số lần thử thì chuyển sang trạng thái `FAILED` để người xem xét.
+## 3. Command hiện đại trong Java 21 / Spring Boot 3: Handler Bus và Hàng đợi DB
 
-### 4.4 Command dạng dữ liệu, handler dạng bean, lưu bằng JSON
+Ở sách GoF cổ điển, bản thân class `ChangePriceCommand` vừa giữ dữ liệu vừa có method `execute()`. Nhưng trong ứng dụng Spring Boot thực tế, logic thực thi cần repository, HTTP client hay cấu hình — những thứ **không thể tuần tự hoá (serialize) thành JSON** để lưu DB hay đẩy qua queue. Vì vậy, thiết kế chuẩn trong Java 21 và Spring Boot 3 tách làm hai nửa sạch sẽ: **Command là `record` dữ liệu thuần**, còn **Handler là Spring `@Component` stateless**.
 
-Hàng đợi ở mục 4.3 lưu `type` và `payload`. Để Jackson đọc lại đúng loại command, khai báo tập command đóng và tên của từng loại:
+### 3.1 Tách Command (`sealed interface` + `record`) khỏi `CmdHandler` và `CmdDispatcher`
+
+Dùng `@JsonTypeInfo` với tên logic cố định (`"change-price"`) tách rời khỏi tên class Java để khi refactor đổi tên class hay chuyển package, các command cũ đang nằm trong hàng đợi vẫn đọc lên bình thường:
 
 ```java
 @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "type")
@@ -221,122 +152,213 @@ Hàng đợi ở mục 4.3 lưu `type` và `payload`. Để Jackson đọc lại
 })
 public sealed interface AdminCmd permits ChangePrice, HideProduct {}
 
-public record ChangePrice(String sku, long oldPrice, long newPrice, String requestedBy) implements AdminCmd {}
 public record HideProduct(String sku, String reason, String requestedBy) implements AdminCmd {}
 
 public interface CmdHandler<C extends AdminCmd> {
-    Class<C> type();
-    void handle(C cmd);
+    Class<C> commandType();
+    void handle(C command);
 }
 
 @Component
 class ChangePriceHandler implements CmdHandler<ChangePrice> {
     private final ProductCatalog catalog;
-    ChangePriceHandler(ProductCatalog catalog) { this.catalog = catalog; }
-    public Class<ChangePrice> type() { return ChangePrice.class; }
-    public void handle(ChangePrice c) { catalog.setPrice(c.sku(), c.newPrice()); }
-}
 
-@Service
-class CmdDispatcher {
-    private final Map<Class<?>, CmdHandler<?>> handlers;
-    CmdDispatcher(List<CmdHandler<?>> all) {
-        this.handlers = all.stream().collect(Collectors.toUnmodifiableMap(CmdHandler::type, h -> h));
+    ChangePriceHandler(ProductCatalog catalog) {
+        this.catalog = catalog;
     }
-    @SuppressWarnings("unchecked")
-    <C extends AdminCmd> void dispatch(C cmd) {
-        CmdHandler<C> h = (CmdHandler<C>) handlers.get(cmd.getClass());
-        if (h == null) throw new IllegalStateException("Không có handler cho " + cmd.getClass().getSimpleName());
-        h.handle(cmd);
+
+    @Override
+    public Class<ChangePrice> commandType() { return ChangePrice.class; }
+
+    @Override
+    public void handle(ChangePrice cmd) {
+        catalog.setPrice(cmd.sku(), cmd.newPrice()); // đặt giá tuyệt đối -> idempotent
     }
 }
 ```
 
-Các điểm quyết định:
-
-1. **Tên loại trong JSON (`"change-price"`) tách khỏi tên class Java**: đổi tên hay chuyển package của record không làm hỏng command đã lưu.
-2. **Thêm trường mới vào record phải tương thích ngược**: JSON cũ thiếu trường thì Jackson điền `null`/`0`; trường bắt buộc mới cần giá trị mặc định trong compact constructor.
-3. **Kiểm tra đủ handler lúc khởi động**: duyệt `AdminCmd.class.getPermittedSubclasses()` và báo lỗi nếu loại nào chưa có handler, để lỗi lộ ra lúc deploy chứ không phải lúc worker gặp command đầu tiên loại đó.
-
-### 4.5 Hoàn tác có điều kiện
-
-Áp dụng mục 3.3: chỉ hoàn tác khi giá hiện tại vẫn là giá mà command đã đặt, và báo lại những SKU bị xung đột thay vì ghi đè:
+`CmdDispatcher` (đóng vai trò Invoker / Command Bus) gom toàn bộ handler qua Spring DI và kiểm tra ngay lúc startup bằng `AdminCmd.class.getPermittedSubclasses()` để bảo đảm không có loại command nào bị quên viết handler:
 
 ```java
-public record UndoReport(List<String> undone, List<String> conflicts) {}
+@Service
+public class CmdDispatcher {
+    private final Map<Class<?>, CmdHandler<?>> handlers;
 
-@Transactional
-public UndoReport undoBatch(String batchId) {
-    List<ChangePrice> done = commandLog.findByBatch(batchId);
-    List<String> undone = new ArrayList<>(), conflicts = new ArrayList<>();
-    for (int i = done.size() - 1; i >= 0; i--) {
-        ChangePrice c = done.get(i);
-        int updated = catalog.setPriceIfCurrent(c.sku(), c.newPrice(), c.oldPrice());
-        // UPDATE products SET price = :old WHERE sku = :sku AND price = :new
-        (updated == 1 ? undone : conflicts).add(c.sku());
+    public CmdDispatcher(List<CmdHandler<?>> all) {
+        this.handlers = all.stream()
+            .collect(Collectors.toUnmodifiableMap(CmdHandler::commandType, h -> h));
+        for (Class<?> permitted : AdminCmd.class.getPermittedSubclasses()) {
+            if (!handlers.containsKey(permitted)) {
+                throw new IllegalStateException("Thiếu CmdHandler cho " + permitted.getSimpleName());
+            }
+        }
     }
-    return new UndoReport(undone, conflicts);
+
+    @SuppressWarnings("unchecked")
+    public <C extends AdminCmd> void dispatch(C cmd) {
+        CmdHandler<C> handler = (CmdHandler<C>) handlers.get(cmd.getClass());
+        handler.handle(cmd);
+    }
 }
 ```
 
-Câu `UPDATE ... WHERE price = :new` vừa kiểm tra vừa ghi trong một bước nguyên tử (bài Khoá trong database), nên không có khoảng trống giữa "đọc giá hiện tại" và "đặt lại giá cũ". Test khẳng định hành vi: chạy lô đổi giá, sau đó đổi tay giá của một SKU, rồi hoàn tác lô; SKU đó phải nằm trong `conflicts` với giá giữ nguyên, các SKU còn lại trở về giá cũ.
+Khi cần thêm trường mới vào `record` về sau, hãy giữ tương thích ngược với JSON cũ đang nằm trong bảng (chấp nhận `null`/giá trị mặc định trong compact constructor, hoặc thêm trường `schemaVersion`).
 
-## 5. Bẫy thường gặp và sự cố
+### 3.2 Hàng đợi Command trong PostgreSQL, `SKIP LOCKED` và Idempotency
 
-### 5.1 Undo không thật sự hoàn tác được
+Thay vì xử lý 5.000 dòng ngay trong HTTP request, endpoint chỉ ghi 5.000 bản ghi vào bảng `admin_commands` (`id`, `batch_id`, `type`, `payload` JSONB, `status` = `PENDING`, `attempts`, `locked_until`, `resource_key`) rồi trả ngay `202 Accepted` kèm `batchId`.
 
-- **Triệu chứng:** đã hoàn tác lô đổi giá, nhưng khách đã đặt hàng với giá sai trong 20 phút đó, và email khuyến mãi đã gửi đi.
-- **Nguyên nhân:** `undo()` chỉ đảo được trạng thái mà command trực tiếp thay đổi; tác dụng phụ đã lan ra ngoài (đơn hàng, email, hệ thống khác) không quay lại được.
-- **Cách sửa:** nói rõ phạm vi của undo; với việc đã lan ra ngoài, dùng **compensating action** có nghiệp vụ riêng; với thao tác rủi ro, cho chạy thử và duyệt trước khi áp dụng.
+Nhiều pod worker cùng lấy việc song song mà không giẫm chân nhau nhờ câu truy vấn `FOR UPDATE SKIP LOCKED` (hỗ trợ tốt trên PostgreSQL 9.5+, MySQL 8.0+ và Oracle):
 
-### 5.2 Command không idempotent
+```sql
+UPDATE admin_commands
+SET status = 'RUNNING',
+    locked_until = now() + interval '60 seconds',
+    attempts = attempts + 1
+WHERE id IN (
+    SELECT id FROM admin_commands
+    WHERE status = 'PENDING'
+       OR (status = 'RUNNING' AND locked_until < now())
+    ORDER BY id
+    LIMIT 100
+    FOR UPDATE SKIP LOCKED
+)
+RETURNING id, type, payload;
+```
 
-- **Triệu chứng:** sau một lần pod khởi động lại, một số sản phẩm bị tăng giá hai lần.
-- **Nguyên nhân:** command dạng "tăng thêm 50.000"; bị chạy lại (mục 3.2).
-- **Cách sửa:** thiết kế command theo giá trị đích ("đặt giá = X"); nếu bắt buộc là thao tác tương đối, lưu id command đã áp dụng và bỏ qua nếu gặp lại.
+Chú ý kịch bản chết worker giữa chừng khiến một command **bắt buộc sẽ có lúc chạy hai lần (at-least-once delivery)**:
 
-### 5.3 Command chứa object sống
+```flow
+title: Worker A chết sau khi đổi giá: command idempotent chạy lại vô hại
+actors: Worker A, Bảng admin_commands, ProductCatalog, Worker B
+Worker A -> Bảng admin_commands: claim command #77 (locked_until = +60s)
+Worker A -> ProductCatalog: setPrice("SKU-1", 450.000) | Lệnh đặt giá tuyệt đối.
+note Worker A: pod OOM/restart trước khi kịp UPDATE status='DONE'
+Worker B -> Bảng admin_commands: khoá #77 đã hết hạn -> claim lại #77
+Worker B -> ProductCatalog: setPrice("SKU-1", 450.000) | Chạy lần 2 vẫn ra đúng 450.000.
+Worker B -> Bảng admin_commands: đánh dấu #77 = DONE
+note: Nếu command là "tăng thêm 50.000" thì lần chạy thứ 2 sẽ làm giá sai thành 500.000
+```
 
-- **Triệu chứng:** không tuần tự hoá được command; hoặc chạy lại thấy dữ liệu cũ.
-- **Nguyên nhân:** command giữ tham chiếu tới entity JPA, bean Spring, kết nối.
-- **Cách sửa:** command chỉ chứa dữ liệu (id, giá trị); receiver được truyền vào khi `execute()`.
+Bốn nguyên tắc vận hành hàng đợi command trên production:
 
-:::pitfall Undo cho lệnh đã bị lệnh khác ghi đè
-Lô A đổi giá SKU-1 thành 400, lô B sau đó đổi thành 500. Hoàn tác lô A đặt lại 300, xoá luôn thay đổi của lô B. Trước khi hoàn tác, kiểm tra giá hiện tại có còn bằng `newPrice` của command không; nếu không, dừng và báo xung đột.
+1. **Thiết kế Idempotent**: ưu tiên lệnh theo **giá trị đích tuyệt đối** (*"đặt giá = 450.000"* thay vì *"tăng thêm 50.000"*). Nếu nghiệp vụ bắt buộc mang tính tương đối (cộng/trừ số dư), hãy lưu `command_id` đã áp dụng vào bảng `applied_commands` trong cùng transaction với receiver và bỏ qua nếu gặp lại.
+2. **Retry có giới hạn và trạng thái `FAILED`**: tăng `attempts` kết hợp exponential backoff (dùng thêm cột `next_run_at`); vượt ngưỡng (ví dụ 5 lần) phải chuyển sang `FAILED` và bắn alert để kỹ sư xem xét, không bao giờ retry vô hạn.
+3. **Thứ tự theo key khi cần**: `SKIP LOCKED` không đảm bảo thứ tự toàn cục giữa nhiều worker. Nếu hai command chạm cùng `SKU-1` phải chạy đúng thứ tự, hãy giới hạn chỉ cho 1 command `RUNNING` trên mỗi `resource_key` (ví dụ partial unique index hoặc advisory lock theo key), hoặc chuyển sang Kafka partition theo `sku`.
+4. **Giới hạn của `undo()` với tác dụng phụ đã lan ra ngoài**: `undo()` chỉ đảo được dữ liệu nội bộ command trực tiếp sửa. Nếu trong 20 phút giá sai đã có 40 khách đặt đơn và email khuyến mãi đã gửi đi, bạn phải dùng **compensating action** (hành động bù trừ nghiệp vụ như thông báo xin lỗi, giữ giá đã chốt hoặc tặng voucher).
+
+## 4. Bẫy thường gặp và over-engineering
+
+### 4.1 Thiết kế Command tương đối (không idempotent) trên hàng đợi có retry
+
+- **Triệu chứng:** Sau một đợt deploy rolling restart pod, một số sản phẩm bị tăng giá gấp đôi hoặc số dư điểm thưởng bị cộng hai lần.
+- **Nguyên nhân:** Command có ngữ nghĩa tương đối (`AdjustPriceCommand(sku, +50_000)`), worker chạy xong nhưng crash trước khi đánh dấu `DONE`, worker khác nhận lại chạy lần hai.
+- **Cách phát hiện:** Rà các `record` command trong codebase tìm động từ tương đối (`Increase`, `Add`, `Increment`, `Adjust`) mà không kèm bảng kiểm tra `command_id` ở phía receiver.
+- **Cách sửa:** Đổi sang ngữ nghĩa tuyệt đối (`newPrice = 450_000`), hoặc bắt buộc receiver lưu `command_id` với unique constraint trong cùng DB transaction.
+
+### 4.2 Undo mù quáng và kỳ vọng undo xoá được tác dụng phụ ngoài hệ thống
+
+- **Triệu chứng:** Hoàn tác lô đổi giá cũ vô tình xoá mất giá mới do người khác vừa cập nhật tay; hoặc đội kinh doanh tưởng bấm nút Undo là tự huỷ luôn các đơn hàng khách đã mua với giá lỗi.
+- **Nguyên nhân:** `undo()` đặt lại `oldPrice` không kiểm tra trạng thái hiện tại, và không phân tách rõ phạm vi đảo ngược dữ liệu cục bộ với tác dụng phụ đã phát sinh ra ngoài.
+- **Cách phát hiện:** Review hàm `undo` thấy gọi `setPrice(sku, oldPrice)` thẳng mà không có điều kiện `WHERE price = :newPrice`; tài liệu vận hành không có quy trình bù trừ.
+- **Cách sửa:** Dùng câu `UPDATE` có điều kiện trả về `UndoReport(undone, conflicts)`, chạy thử (dry-run / preview) trước khi áp dụng lô lớn, và xây dựng **compensating action** riêng cho các hậu quả đã lan ra ngoài.
+
+### 4.3 Nhét đối tượng sống vào trong Command
+
+- **Triệu chứng:** Jackson nổ lỗi `StackOverflowError` / `InvalidDefinitionException` khi serialize command xuống JSON; hoặc worker chạy lại command đọc trúng dữ liệu cũ (stale entity).
+- **Nguyên nhân:** Đưa JPA `@Entity`, `HttpServletRequest`, Spring `@Service` bean hay kết nối mạng vào field của Command thay vì chỉ giữ ID và giá trị thuần.
+- **Cách phát hiện:** Kiểm tra các field trong `record` Command xem có kiểu dữ liệu phức tạp, mutable hay phụ thuộc hạ tầng nào không.
+- **Cách sửa:** Command chỉ chứa dữ liệu nguyên thuỷ / value object bất biến (`sku`, `long`, `Instant`, `String`); mọi dependency nằm ở `CmdHandler` (Spring bean) và receiver đọc trạng thái mới nhất từ DB lúc thực thi.
+
+### 4.4 Bọc Command cho mọi thao tác CRUD bình thường (Over-engineering)
+
+- **Triệu chứng:** Mọi API đơn giản như đổi tên hiển thị user hay lấy chi tiết sản phẩm đều phải tạo thêm 3 file `UpdateNameCmd`, `UpdateNameHandler`, `CmdDispatcher` dù không hề cần xếp hàng, retry, audit riêng hay undo.
+- **Nguyên nhân:** Áp dụng kiến trúc Command Bus/CQRS máy móc cho toàn bộ dự án.
+- **Cách phát hiện:** Đếm tỉ lệ command trong codebase thực sự đi qua queue/undo/retry/audit bus; nếu 80% chỉ là `dispatcher.dispatch(new FooCmd(...))` gọi đồng bộ 1-1 tới đúng 1 service thì lớp bus đó đang là chi phí thừa.
+- **Cách sửa:** Chỉ dùng Command ở đúng các miền nghiệp vụ cần chạy nền, retry, hoàn tác hoặc kiểm toán tập trung; phần CRUD thường cứ gọi thẳng `@Service`.
+
+:::pitfall Hàng đợi DB thiếu trạng thái `FAILED` (Poison Pill)
+Một command có dữ liệu hỏng luôn ném exception nhưng worker cứ trả nó về `PENDING` mà không giới hạn `attempts`: toàn bộ worker sẽ mắc kẹt chạy đi chạy lại đúng mấy dòng hỏng đó, đốt CPU và nghẽn sạch hàng đợi cho các lô hợp lệ phía sau.
 :::
 
-## 6. Trade-off, so sánh và khi nào không dùng
+## 5. Trade-off và khi nào không dùng
 
-| | Strategy | Command | Event (Observer) |
+So sánh ba pattern dễ nhầm nhất khi thiết kế hành vi trong hệ thống backend:
+
+| Tiêu chí | Strategy | Command | Event (Observer) |
 |---|---|---|---|
-| Đóng gói | Cách làm | Việc cần làm | Điều đã xảy ra |
-| Thời điểm chạy | Ngay | Ngay hoặc sau | Ngay hoặc sau |
-| Người nhận | Một, được chọn | Một receiver | Nhiều listener |
-| Undo | Không | Có thể | Không |
-| Đặt tên | Danh từ (`ExpressFeePolicy`) | Mệnh lệnh (`ChangePrice`) | Quá khứ (`PriceChanged`) |
+| Thứ được đóng gói | **Cách làm** một việc | **Việc cần làm** | **Điều đã xảy ra** |
+| Thời điểm thực thi | Ngay lập tức | Ngay hoặc xếp hàng chạy sau | Ngay hoặc sau commit / async |
+| Số bên xử lý | Đúng 1 strategy được chọn | Đúng 1 handler / receiver | 0 hoặc nhiều listener |
+| Hỗ trợ hoàn tác (Undo) | Không | Có thể (nếu lưu trạng thái cũ) | Không |
+| Quy ước đặt tên | Danh từ (`ExpressFeePolicy`) | Mệnh lệnh (`ChangePrice`) | Thì quá khứ (`PriceChanged`) |
+
+Với câu hỏi **"Khi nào nâng cấp từ bảng hàng đợi PostgreSQL (`SKIP LOCKED`) sang Message Broker (Kafka/RabbitMQ)?"**: bảng DB cực kỳ lý tưởng khi thông lượng ở mức vừa phải (vài chục tới vài trăm command/giây), muốn ghi command chung transaction với nghiệp vụ chính và không muốn gánh thêm hạ tầng broker. Khi thông lượng lên hàng nghìn msg/giây, cần nhiều consumer group độc lập, hoặc cần chia partition chặt theo key xuyên nhiều microservice, hãy chuyển sang broker.
+
+**Khi nào KHÔNG dùng Command pattern:**
+
+- Thao tác đơn giản, chạy nhanh trong 1 request, không cần xếp hàng, không cần retry tự động và không cần hoàn tác → gọi method `@Service` trực tiếp.
+- Bạn chỉ muốn báo cho nhiều module khác biết một sự kiện đã hoàn tất → dùng [Observer / Event](observer-pattern).
+
+Cây quyết định nhanh:
 
 ```text
-Thao tác cần lưu, xếp hàng, chạy nền, thử lại?   -> Command (idempotent)
-Cần hoàn tác?                                     -> Command lưu trạng thái cũ (hoặc Memento)
-Cần kiểm toán "ai làm gì"?                        -> Command là bản ghi tự nhiên
-Chỉ chọn một cách làm ngay lúc gọi?               -> Strategy
-Báo cho nhiều bên rằng việc đã xong?              -> Event
+Thao tác cần lưu bền, xếp hàng chạy nền, retry hoặc audit?
+  |-- Chỉ chọn 1 thuật toán chạy ngay?   -> Strategy
+  |-- Chỉ báo nhiều bên là việc đã xong? -> Event (Observer)
+  |-- CRUD đơn giản gọi thẳng?           -> Gọi thẳng @Service
+  +-- Có                                 -> Command (record + Handler)
+       |-- Cần hoàn tác (undo)?        -> oldValue + undo có điều kiện
+       |-- Tải vừa, chung DB tx?       -> Bảng DB (SKIP LOCKED)
+       +-- Tải cao / liên service?     -> Message Broker (Kafka)
 ```
+
+## 6. Checklist khi Review PR
+
+- **Command có phải là dữ liệu thuần bất biến (`record`) không?** Đảm bảo không chứa JPA Entity, Spring bean hay object gắn với HTTP request.
+- **Command chạy qua hàng đợi có idempotent chưa?** Kiểm tra xem chạy lại 2 lần liên tiếp (do worker crash) có gây nhân đôi số liệu không; nếu thao tác tương đối thì đã kiểm tra `command_id` ở receiver chưa.
+- **Tên kiểu tuần tự hoá JSON (`@JsonSubTypes`) đã tách khỏi tên class Java chưa?** Tránh dùng `JsonTypeInfo.Id.CLASS` vì đổi tên class hay package sẽ làm hỏng toàn bộ bản ghi cũ trong hàng đợi.
+- **Logic retry có giới hạn `attempts`, backoff và trạng thái `FAILED` chưa?** Tuyệt đối không để một bản ghi lỗi lặp vô hạn làm tắc worker.
+- **Logic `undo()` có duyệt ngược thứ tự và kiểm tra xung đột (`WHERE current = expected`) chưa?** Đồng thời xác nhận rõ với nghiệp vụ những tác dụng phụ đã lan ra ngoài được xử lý bù trừ thế nào.
 
 ## 7. Góc phỏng vấn
 
-:::interview "Command pattern là gì? Dùng cho undo, hàng đợi, retry thế nào? Khác Strategy ra sao?"
-Command đóng gói một yêu cầu thành object chứa đủ dữ liệu để thực hiện (và hoàn tác); invoker chạy nó qua interface chung. Vì là dữ liệu: lưu được, xếp hàng được, chạy nền, thử lại, ghi kiểm toán; undo bằng cách lưu trạng thái cũ và hoàn tác theo thứ tự ngược. Strategy đóng gói cách làm và dùng ngay; Command đóng gói việc cần làm và có thể chạy lúc khác, ở nơi khác. Điểm cộng: `Runnable`/message trong hàng đợi là Command; undo không xoá được tác dụng phụ đã lan ra. Bị trừ điểm: chỉ nói "tách code".
+:::interview "Command pattern là gì? Dùng cho undo, hàng đợi tác vụ, retry thế nào? Khác Strategy ra sao?"
+**Trả lời mẫu:** **Command** đóng gói một yêu cầu thành một **object dữ liệu** chứa đủ tham số để thực thi (và trạng thái cũ để hoàn tác). **Invoker** kích hoạt lệnh mà không biết chi tiết nghiệp vụ, còn **receiver** thực hiện công việc thật. Vì yêu cầu đã biến thành dữ liệu:
+
+- **Undo:** Command lưu thêm trạng thái trước đó (`oldPrice`), invoker ghi lịch sử và hoàn tác lô theo **thứ tự ngược** kèm kiểm tra xung đột.
+- **Hàng đợi & chạy nền:** Command là `record` tuần tự hoá JSON lưu bảng DB hoặc đẩy qua broker để worker lấy chạy dần thay vì làm timeout HTTP request.
+- **Retry & Kiểm toán:** Invoker tự động chạy lại command lỗi (yêu cầu command phải **idempotent**) và mỗi bản ghi command tự nhiên là nhật ký *"ai làm gì lúc nào"*.
+
+Khác với **Strategy**: Strategy đóng gói *cách làm* và được chọn dùng ngay lúc gọi; Command đóng gói *việc cần làm* để có thể chạy lúc khác, ở máy khác hoặc hoàn tác. Trong Java, `Runnable` và `Callable` gửi vào `ExecutorService` là ví dụ Command tối giản.
+
+**Follow-up hay gặp:**
+- *"Vì sao command chạy qua hàng đợi bắt buộc phải idempotent?"* → Vì trong hệ thống phân tán luôn có cửa sổ lỗi (worker đổi giá xong nhưng pod chết trước khi kịp đánh dấu `DONE`), worker khác sẽ nhận lại lệnh khi hết khoá và chạy lần thứ hai. Đặt giá tuyệt đối (`setPrice = 450.000`) chạy hai lần vô hại, còn tăng tương đối (`+50.000`) sẽ làm sai dữ liệu trừ khi receiver lưu `command_id` đã áp dụng.
+- *"Undo xử lý thế nào khi command đã gây tác dụng phụ ra hệ thống khác (khách đã đặt hàng giá sai, email đã gửi)?"* → `undo()` chỉ đảo được dữ liệu nội bộ command trực tiếp sửa; với tác dụng phụ đã phát sinh ra ngoài phải thiết kế **compensating action** (hành động bù trừ nghiệp vụ như phát voucher, gửi email đính chính) và dùng cơ chế preview/duyệt trước với thao tác rủi ro cao.
+- *"Command khác Event (Observer) ở điểm nào?"* → Command là mệnh lệnh hướng tới **đúng 1 đích** (*"Hãy đổi giá"*), có thể bị từ chối hoặc hoàn tác; Event là thông báo thì quá khứ (*"Giá đã đổi"*) gửi tới **nhiều listener** độc lập không thể từ chối sự việc đã xảy ra.
+
+**Bị trừ điểm:** Chỉ trả lời chung chung "Command giúp tách code cho sạch"; quên lưu trạng thái cũ cho undo; hoặc thiết kế command dạng "tăng thêm X" rồi để worker retry tự do.
 :::
 
-:::interview "Thiết kế hàng đợi command trong database: idempotency, retry, thứ tự và undo?"
-Command là `record` lưu dạng JSON, có trạng thái (`PENDING/RUNNING/DONE/FAILED`), số lần thử, `locked_until`. Worker lấy việc bằng `FOR UPDATE SKIP LOCKED`; khoá hết hạn thì worker khác nhận lại, nên command phải idempotent (đặt giá trị đích, hoặc lưu id đã áp dụng). Quá số lần thử thì `FAILED` để người xem. Thứ tự: xử lý tuần tự theo key (cùng SKU) nếu cần. Undo: lưu giá trị cũ, hoàn tác ngược thứ tự, kiểm tra xung đột với thay đổi sau đó; việc đã lan ra ngoài thì dùng compensating action.
+:::interview "Thiết kế hàng đợi command lưu trong database: idempotency, retry, thứ tự và undo xử lý thế nào?"
+**Trả lời mẫu:** Lưu mỗi command là một `record` tuần tự hoá thành JSON trong bảng `admin_commands` có các cột `status` (`PENDING/RUNNING/DONE/FAILED`), `attempts`, `locked_until`, `resource_key`.
+
+- **Lấy việc an toàn nhiều worker:** Dùng `UPDATE ... WHERE id IN (SELECT id ... WHERE status='PENDING' OR (status='RUNNING' AND locked_until < now()) ORDER BY id LIMIT 100 FOR UPDATE SKIP LOCKED) RETURNING ...` để các worker không giẫm chân nhau và tự thu hồi việc của worker chết.
+- **Idempotency & Retry:** Thiết kế command theo giá trị đích (hoặc lưu `command_id` ở receiver), tăng `attempts` kèm backoff, vượt ngưỡng chuyển `FAILED` kèm alert để tránh poison pill.
+- **Thứ tự:** Vì `SKIP LOCKED` không bảo đảm thứ tự toàn cục, nếu các lệnh cùng một SKU cần tuần tự thì khoá mức `resource_key` (mỗi SKU tối đa 1 lệnh `RUNNING`) hoặc chuyển sang broker có partition theo key.
+- **Undo:** Lưu `oldPrice`, hoàn tác ngược thứ tự bằng `UPDATE ... WHERE price = :newPrice` để phát hiện xung đột thay vì ghi đè thay đổi mới hơn; tác dụng phụ đã lan ra ngoài xử lý bằng compensating action.
+
+**Follow-up hay gặp:**
+- *"`FOR UPDATE SKIP LOCKED` hoạt động thế nào và database nào hỗ trợ?"* → Khi Transaction A đang khoá (row lock) 100 dòng để xử lý, Transaction B chạy `SELECT ... FOR UPDATE SKIP LOCKED` sẽ **bỏ qua ngay** các dòng đang bị khoá thay vì đứng chờ (block), lấy luôn 100 dòng tiếp theo — được hỗ trợ trên PostgreSQL 9.5+, MySQL 8.0+ và Oracle.
+- *"Khi nào nên chuyển từ bảng hàng đợi DB sang Kafka / RabbitMQ?"* → Khi tải tăng lên hàng nghìn command/giây làm DB chịu áp lực ghi/VACUUM nặng, khi cần nhiều consumer group độc lập cùng đọc, hoặc khi cần đảm bảo thứ tự chặt theo partition key xuyên nhiều microservice.
+
+**Bị trừ điểm:** Không có trạng thái `FAILED` khiến command lỗi retry mãi; quên rằng `SKIP LOCKED` không giữ thứ tự theo key; hoặc quên kiểm tra xung đột khi hoàn tác.
 :::
 
 ## Key takeaways
 
-- Command biến yêu cầu thành dữ liệu: lưu được, xếp hàng được, chạy nền, thử lại, kiểm toán và hoàn tác.
-- Command chạy qua hàng đợi sẽ có lúc chạy hai lần; thiết kế idempotent (đặt giá trị đích).
-- Hoàn tác theo thứ tự ngược và kiểm tra xung đột với thay đổi xảy ra sau.
-- Undo không xoá được tác dụng phụ đã lan ra ngoài; khi đó cần compensating action.
-- Strategy là cách làm, dùng ngay; Command là việc cần làm, chạy lúc khác được.
+- Command biến lời gọi hàm tức thời thành `record` dữ liệu bất biến: nhờ đó xếp hàng chạy nền, retry, ghi kiểm toán và hoàn tác được.
+- Trong Spring Boot 3 / Java 21, tách Command thuần dữ liệu (`sealed interface` + `record` + JSON type ổn định) khỏi `CmdHandler` bean stateless.
+- Hàng đợi DB dùng `FOR UPDATE SKIP LOCKED` + `locked_until` + trạng thái `FAILED`; vì lệnh có thể chạy lại khi worker chết, command bắt buộc phải idempotent.
+- Hoàn tác cả lô luôn duyệt ngược thứ tự và dùng `UPDATE` có điều kiện để chống ghi đè thay đổi mới hơn; tác dụng phụ đã lan ra ngoài cần compensating action.
+- Phân biệt rõ: Strategy là *cách làm* (dùng ngay), Command là *việc cần làm* (chạy sau/undo được), còn Event là *điều đã xảy ra*.
