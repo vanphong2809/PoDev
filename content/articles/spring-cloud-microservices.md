@@ -2,69 +2,50 @@
 id: art-spring-cloud-microservices
 slug: spring-cloud-microservices
 title: "Spring Cloud cho microservice: Config, service discovery, LoadBalancer và Gateway"
-summary: "Spring Cloud giải quyết gì cho hệ thống nhiều service: cấu hình tập trung và refresh, service discovery với Eureka, client-side load balancing, API Gateway; khi nào Kubernetes đã làm thay và cách vận hành an toàn."
+summary: "Cách dùng Spring Cloud đúng chỗ cho hệ thống microservice: Config Server & @RefreshScope/Bus, độ trễ registry Eureka, @LoadBalanced RestClient, Spring Cloud Gateway, test refresh và phân định rõ với Kubernetes."
 topic: spring
 subtopic: "Spring Cloud"
 level: advanced
-readTimeMin: 29
+readTimeMin: 26
 tags: [spring-cloud, config-server, service-discovery, eureka, spring-cloud-gateway, load-balancer]
-updatedAt: 2026-11-27
+updatedAt: 2026-12-12
 relatedQuestions: [q-spring-45, q-spring-46]
 relatedArticles: [spring-rest-client, spring-boot-autoconfiguration, system-design-resilience, kubernetes-config-probes-resources]
 ---
 
-Khi tách một ứng dụng nguyên khối thành 12 service, đội của bạn bỗng phải trả lời những câu hỏi trước đây không tồn tại:
+Tách một monolith ra thành 12 microservice kéo theo ngay bốn câu hỏi hạ tầng: service tồn kho đang nằm ở IP nào, sửa một URL đối tác phải deploy lại mấy service, chia tải giữa các instance ra sao và đặt cửa xác thực chung ở đâu. **Spring Cloud** giải trọn bộ bốn bài toán đó theo đúng phong cách Spring Boot — nhưng nếu bạn đang chạy trên Kubernetes mà bê nguyên Eureka và LoadBalancer lên, bạn chỉ vừa tạo ra hai nguồn sự thật đánh nhau. Bài này đi sâu vào cơ chế, độ trễ ẩn, cách triển khai trên Boot 3 và ranh giới rõ ràng với Kubernetes.
 
-- service tồn kho đang chạy ở địa chỉ nào?
-- đổi một cấu hình thì phải sửa ở 12 nơi, hay chỉ một nơi?
-- ứng dụng di động nên gọi vào service nào?
+*(Đã biết vai trò của Config Server, Eureka và Gateway? Bạn có thể nhảy thẳng sang Mục 2 để xem cơ chế refresh và độ trễ 2–3 phút của registry, Mục 3.2 cho bẫy Java `record` với `@RefreshScope` và Mục 5 cho ma trận quyết định trên Kubernetes.)*
 
-Spring Cloud là bộ thư viện trả lời các câu hỏi đó, theo cách quen thuộc với người dùng Spring Boot. Nhưng nhiều phần của nó trùng với những gì Kubernetes đã làm sẵn; dùng sai chỗ thì chỉ thêm một tầng phức tạp. Bài này giúp bạn biết nên dùng phần nào, và dùng ở đâu.
+## 1. Tổng quan: bài toán và bản chất của Spring Cloud
 
-## 1. Tổng quan: Spring Cloud là gì và tại sao cần
+### 1.1 Vấn đề thực tế khi tách microservice
 
-Mục này trả lời ba câu hỏi: hệ thống microservice phát sinh những bài toán hạ tầng nào, Spring Cloud giải chúng ra sao, và khi nào bạn không cần nó.
+**ShopNow** tách monolith thành 12 service (`order`, `inventory`, `payment`, `shipping`...) triển khai trên cụm máy ảo (VM), mỗi service chạy 2–6 instance. Chỉ sau vài tháng vận hành, bốn rắc rối lặp đi lặp lại:
+- **Cấu hình rải rác:** đổi URL cổng thanh toán phải sửa `application.yml`, build và deploy lại 4 service; một lần quên 1 service khiến 25% giao dịch gọi nhầm vào URL cũ suốt 2 giờ.
+- **Địa chỉ IP biến động:** scale `inventory-service` từ 2 lên 6 instance phải cập nhật tay danh sách IP ở cả `order-service` lẫn load balancer.
+- **Điểm nghẽn ở load balancer trung gian:** mọi lời gọi nội bộ giữa các service phải đi vòng qua một load balancer tập trung, vừa tăng thêm 1 hop mạng vừa thành điểm lỗi duy nhất (SPOF).
+- **Không có cửa vào thống nhất:** ứng dụng mobile phải nhớ địa chỉ 5 service, còn mỗi service tự viết lại logic kiểm tra JWT và rate limit theo một kiểu riêng.
 
-### 1.1 Vấn đề cần giải quyết
+### 1.2 Spring Cloud là gì và đứng ở đâu trong hệ thống
 
-**ShopNow** tách ứng dụng nguyên khối thành 12 service (order, inventory, payment, shipping...) chạy trên các máy ảo, mỗi service 2–6 instance. Sau vài tháng, đội gặp bốn nhóm vấn đề:
+**Spring Cloud** là tập các dự án xây trên Spring Boot để giải quyết bài toán hạ tầng của hệ thống phân tán, phát hành đồng bộ theo từng **release train** (ví dụ `2023.0`, `2024.0`) quản lý qua BOM `spring-cloud-dependencies` tương thích với từng dải phiên bản Spring Boot.
 
-- **Cấu hình rải rác.** Mỗi service có `application.yml` riêng. Đổi URL của cổng thanh toán nghĩa là sửa, build, rồi deploy lại 4 service. Một lần quên một service, đơn hàng đi qua service đó gọi vào URL cũ suốt hai giờ.
-- **Địa chỉ thay đổi.** Khi tăng số instance của inventory từ 2 lên 6, đội phải cập nhật danh sách địa chỉ trong cấu hình của order service, và cấu hình lại load balancer.
-- **Phân tải giữa các instance.** Order service gọi inventory qua một load balancer tập trung. Load balancer này trở thành vừa điểm nghẽn, vừa điểm lỗi duy nhất.
-- **Thiếu một cửa vào chung.** Ứng dụng di động phải biết địa chỉ của 5 service. Mỗi service tự xác thực token, tự giới hạn tần suất theo cách riêng của mình.
-
-### 1.2 Spring Cloud là gì
-
-**Spring Cloud** là một tập các dự án xây trên Spring Boot. Mỗi dự án giải một bài toán hạ tầng của hệ thống phân tán, theo cách quen thuộc: thêm starter, khai báo cấu hình, dùng annotation.
-
-Các dự án được phát hành cùng nhau theo **release train** (ví dụ 2023.0, 2024.0). Mỗi train tương thích với một dải phiên bản Spring Boot nhất định.
-
-Bài này tập trung vào bốn dự án cốt lõi:
-
-- **Spring Cloud Config.** Một **Config Server** đọc cấu hình từ Git (hoặc nguồn khác) và phục vụ cho mọi service. Service đọc cấu hình lúc khởi động, và có thể làm mới lúc đang chạy.
-- **Service discovery** (Netflix Eureka, Consul). Mỗi instance tự **đăng ký** địa chỉ của mình vào một registry. Service khác tra registry theo **tên**, thay vì dùng địa chỉ cố định.
-- **Spring Cloud LoadBalancer.** Đây là **client-side load balancing**: chính service gọi tự chọn một instance trong danh sách lấy từ registry, không đi qua load balancer trung gian.
-- **Spring Cloud Gateway.** Đây là **API Gateway**: một cửa vào duy nhất, định tuyến request tới các service phía sau, kèm xác thực, giới hạn tần suất và ghi log tập trung.
-
-**Một hình ảnh để dễ nhớ:** hãy nghĩ tới một trung tâm thương mại.
-
-- **Config Server** là bảng nội quy chung dán ở văn phòng quản lý; mọi cửa hàng đọc cùng một bản.
-- **Service discovery** là quầy thông tin, biết cửa hàng nào đang mở ở tầng mấy.
-- **Client-side load balancing** là khách tự chọn quầy thanh toán ít người nhất trong số các quầy đang mở.
-- **Gateway** là cửa chính có bảo vệ: soát vé, chỉ đường, không để ai đi thẳng vào kho.
-
-Phép so sánh còn thiếu một điểm: trong phần mềm, "cửa hàng" mở và đóng liên tục từng phút, nên quầy thông tin phải cập nhật rất nhanh.
+Bốn mảnh ghép cốt lõi tạo thành xương sống của kiến trúc:
+- **Spring Cloud Config:** `Config Server` đọc cấu hình tập trung từ Git (hoặc Vault) theo `{application}/{profile}/{label}` (nhánh/tag Git) và cho phép làm mới lúc chạy.
+- **Service Discovery (Eureka / Consul):** registry trung tâm nơi các instance tự đăng ký địa chỉ kèm heartbeat; caller tra cứu theo tên logic (`inventory-service`) thay vì IP cứng.
+- **Spring Cloud LoadBalancer:** **client-side load balancing** — chính service gọi chọn một instance trong danh sách tải từ registry mà không cần load balancer trung gian.
+- **Spring Cloud Gateway:** API Gateway duy nhất định tuyến request, xác thực JWT tập trung, giới hạn tần suất (rate limit), CORS và ghi log truy cập; có thể kết hợp thêm **Spring Cloud CircuitBreaker** (bọc Resilience4j) cho các lời gọi nội bộ.
 
 ```text
             Mobile / Web
                  │
           ┌──────▼──────┐        ┌───────────────┐
-          │   Gateway   │<──────>│ Eureka        │ registry: tên -> địa chỉ
+          │   Gateway   │<──────>│ Eureka        │ registry: tên -> IP
           └──────┬──────┘        └───────▲───────┘
         /orders  │  /products            │ đăng ký + heartbeat
       ┌──────────▼──┐  LoadBalancer ┌────┴────────┐
-      │ order-svc   │──────────────>│ inventory-svc│ x6 instance
+      │ order-svc   │──────────────>│ inventory   │ x6 instance
       └──────┬──────┘ chọn instance └─────────────┘
              │ đọc cấu hình lúc khởi động
       ┌──────▼──────┐
@@ -72,181 +53,95 @@ Phép so sánh còn thiếu một điểm: trong phần mềm, "cửa hàng" m�
       └─────────────┘
 ```
 
-### 1.3 Dùng để làm gì
+## 2. Kiến trúc và cơ chế hoạt động
 
-- **Cấu hình tập trung theo môi trường:** một repo Git chứa cấu hình của mọi service cho dev, staging, prod; có lịch sử thay đổi và được review qua pull request.
-- **Đổi cấu hình không cần deploy:** bật tắt tính năng, đổi ngưỡng giới hạn tần suất, đổi URL của đối tác.
-- **Gọi service theo tên:** `http://inventory-service/stock` thay vì danh sách IP; tự thích ứng khi số instance thay đổi.
-- **Một cửa vào cho client:** định tuyến, xác thực token tập trung, giới hạn tần suất, CORS, gộp tài liệu API.
-- **Kết hợp với Resilience4j** (qua Spring Cloud CircuitBreaker): ngắt mạch và giới hạn số lời gọi đồng thời tới service khác.
+Mô hình tư duy quan trọng nhất khi vận hành Spring Cloud: **mọi thành phần đều chỉ là bản sao có độ trễ** của sự thật gốc. Cấu hình trong JVM là bản sao của Git; danh sách instance trong `order-service` là bản sao của Eureka; còn Eureka lại là bản sao có độ trễ của trạng thái thực các instance. Vì vậy mọi thiết kế đều phải trả lời: *bản sao này có thể cũ tối đa bao lâu, và nếu nguồn gốc mất kết nối thì hệ thống xử sự ra sao?*
 
-### 1.4 Vì sao chọn Spring Cloud (và khi nào không)
-
-| Bài toán | Spring Cloud | Kubernetes làm sẵn | Lựa chọn khác |
-|---|---|---|---|
-| Cấu hình tập trung | Config Server + Git, refresh lúc chạy | ConfigMap, Secret | Consul KV, AWS AppConfig, Parameter Store |
-| Service discovery | Eureka, Consul | Service + DNS nội bộ | Consul, service mesh |
-| Load balancing giữa instance | Spring Cloud LoadBalancer (phía client) | Service (kube-proxy) phân tải | Service mesh (Envoy) |
-| API Gateway | Spring Cloud Gateway (code Java) | Ingress, Gateway API | Kong, AWS API Gateway, Envoy |
-| Retry, circuit breaker | Resilience4j qua Spring Cloud CircuitBreaker | Không | Service mesh (Istio) |
-
-**Khi nào không nên dùng (phần lớn) Spring Cloud:**
-
-- **Hệ thống chạy trên Kubernetes.** Service và DNS của Kubernetes đã lo discovery và phân tải; ConfigMap lo cấu hình. Thêm Eureka chỉ tạo ra hai nguồn sự thật về "instance nào đang sống".
-- **Hệ thống chỉ có vài service và đội nhỏ.** Một load balancer có sẵn của cloud, cộng với biến môi trường, là đủ. Spring Cloud Gateway vẫn có thể hữu ích nếu bạn cần logic định tuyến viết bằng Java.
-
-### 1.5 Bài viết này đi qua những gì
-
-**Nên đọc trước:** [Gọi API bên ngoài bằng RestClient](spring-rest-client), [Auto-configuration của Spring Boot](spring-boot-autoconfiguration). Đọc kèm [Resilience](system-design-resilience) cho retry và circuit breaker.
-
-- **Mục 2**: thuật ngữ: release train, registry, heartbeat, lease, `@RefreshScope`, route, predicate, filter.
-- **Mục 3**: Config Server và refresh hoạt động thế nào; vòng đời đăng ký trong Eureka và vì sao registry có độ trễ; client-side load balancing; Gateway xử lý request.
-- **Mục 4**: dựng Config Server, client, discovery, gọi service theo tên, Gateway cho ShopNow.
-- **Mục 5–7**: các bẫy, so sánh với Kubernetes, vận hành production.
-- **Mục 8**: cách trả lời phỏng vấn.
-
-Đọc xong, bạn giải thích được từng thành phần làm gì, độ trễ và điểm lỗi của nó ở đâu, và quyết định được phần nào nên dùng trong hệ thống của mình.
-
-## 2. Khái niệm nền và thuật ngữ
-
-Bảng dưới gom các thuật ngữ dùng trong bài.
-
-| Thuật ngữ | Giải thích | Ví dụ |
+| Tham số / Khái niệm | Vai trò | Giá trị mặc định đáng chú ý |
 |---|---|---|
-| **Release train** | Bộ phiên bản các dự án Spring Cloud phát hành cùng nhau, quản lý bằng BOM | `spring-cloud-dependencies` 2024.0.x |
-| **Config Server** | Service phục vụ cấu hình theo `{application}/{profile}/{label}` | `GET /order-service/prod/main` |
-| **Label** | Nhánh, tag hoặc commit Git của cấu hình | `main`, `release-2026-11` |
-| **`@RefreshScope`** | Scope đặc biệt: bean được tạo lại sau sự kiện refresh | Bean đọc `shopnow.payment.url` |
-| **Spring Cloud Bus** | Phát sự kiện refresh tới mọi instance qua RabbitMQ hoặc Kafka | `POST /actuator/busrefresh` |
-| **Registry** | Danh sách tên service và các instance đang sống | Eureka Server |
-| **Heartbeat / lease** | Instance gửi tín hiệu định kỳ để gia hạn "hợp đồng"; quá hạn thì bị xoá | Gửi mỗi 30 s, hết hạn sau 90 s |
-| **Client-side load balancing** | Service gọi tự chọn instance từ danh sách đã lấy về | Round robin trên 6 instance inventory |
-| **Route / predicate / filter** | Khái niệm của Gateway: tuyến đường, điều kiện khớp request, xử lý trước và sau khi chuyển tiếp | `Path=/orders/**` → `lb://order-service` |
+| `spring.config.import` | Khai báo nạp từ Config Server (mặc định từ train 2020.0, bỏ `bootstrap.yml`) | `configserver:http://...` |
+| `@RefreshScope` | Scope proxy đặc biệt: huỷ bean khi refresh và tạo lại ở lần gọi kế tiếp | — |
+| **Spring Cloud Bus** | Phát tán `RefreshRemoteApplicationEvent` tới mọi pod qua RabbitMQ/Kafka | `POST /actuator/busrefresh` |
+| `eureka.instance.lease-renewal-interval-in-seconds` | Chu kỳ instance gửi heartbeat gia hạn lease | `30` giây |
+| `eureka.instance.lease-expiration-duration-in-seconds` | Quá hạn không thấy heartbeat → server gạch tên | `90` giây |
+| `eureka.client.registry-fetch-interval-seconds` | Chu kỳ client tải lại danh sách registry | `30` giây |
+| LoadBalancer client cache | Bộ nhớ đệm danh sách instance phía client | `35` giây (TTL mặc định) |
 
-**Mô hình tư duy:** mọi thành phần của Spring Cloud đều là **bản sao có độ trễ** của một sự thật nằm ở nơi khác.
+### 2.1 Config Server: thứ tự ưu tiên và cơ chế Refresh lúc chạy
 
-- Cấu hình trong service là bản sao của Git.
-- Danh sách instance trong order service là bản sao của registry.
-- Registry lại là bản sao của trạng thái thật của các instance.
+1. **Nạp lúc khởi động:** Config Server clone repo Git (ví dụ `shopnow-config`) xuống đĩa cục bộ và chạy `git fetch` khi cần. Trong pha chuẩn bị `Environment`, `order-service` gọi `GET /order-service/prod/main`.
+2. **Thứ tự ghép file (ưu tiên giảm dần):** `order-service-prod.yml` > `application-prod.yml` > `order-service.yml` > `application.yml`. Điểm rất dễ bất ngờ: file **có profile** luôn thắng file không có profile, nên `application-prod.yml` dùng chung sẽ ghi đè `order-service.yml`. Biến môi trường và tham số dòng lệnh vẫn giữ quyền ưu tiên cao hơn theo chuẩn Spring Boot.
+3. **Khi Config Server sập lúc khởi động:** dùng `optional:configserver:...` khiến service vẫn khởi động bằng giá trị mặc định cục bộ (nguy hiểm nếu trỏ nhầm môi trường); bỏ `optional:` và bật `spring.cloud.config.fail-fast=true` kèm `spring-retry` giúp service thử lại vài lần rồi dừng hẳn thay vì chạy sai cấu hình.
 
-Vì vậy, câu hỏi vận hành luôn là: bản sao này cũ tới mức nào, và điều gì xảy ra khi không truy cập được nguồn gốc?
-
-## 3. Cơ chế hoạt động
-
-Mục này đi qua cách từng thành phần hoạt động, tập trung vào hai điều: độ trễ, và hành vi khi có lỗi.
-
-### 3.1 Config Server và thứ tự nạp cấu hình
-
-1. **Config Server clone repo Git cấu hình** (ví dụ `shopnow-config`) và giữ một bản trên đĩa. Định kỳ, hoặc khi được yêu cầu, nó chạy `git fetch` để cập nhật.
-2. **Order service khởi động.** Trong pha chuẩn bị `Environment` (trước khi tạo bean), nó đọc khai báo `spring.config.import=configserver:http://config:8888`. Từ release train 2020.0, đây là cách mặc định; file `bootstrap.yml` không còn được dùng, trừ khi bạn bật lại.
-3. **Service gọi `GET /order-service/prod/main`.** Config Server ghép các file theo thứ tự ưu tiên giảm dần: `order-service-prod.yml` > `application-prod.yml` > `order-service.yml` > `application.yml`. Các file `application*` dùng chung cho mọi service.
-
-   Lưu ý một điểm hay gây bất ngờ: file **theo profile** luôn thắng file không có profile, kể cả khi file theo profile là file dùng chung (`application-prod.yml` thắng `order-service.yml`).
-4. **Kết quả được thêm vào `Environment`** như một nguồn thuộc tính. Thứ tự ưu tiên so với biến môi trường và tham số dòng lệnh tuân theo quy tắc của Spring Boot: hai nguồn này vẫn ghi đè được, nếu cấu hình cho phép.
-
-**Nếu Config Server không phản hồi**, có hai kiểu hành xử:
-
-- Với `optional:configserver:...`: service vẫn khởi động, nhưng bằng cấu hình cục bộ, có thể sai.
-- Không có `optional:` và bật `spring.cloud.config.fail-fast=true`: service dừng khởi động, có thể kèm retry.
-
-Không lựa chọn nào hoàn hảo. Đó là lý do Config Server phải có tính sẵn sàng cao (mục 7).
-
-### 3.2 Refresh cấu hình lúc chạy
-
-Đổi giá trị trong Git không tự làm thay đổi gì trong service đang chạy. Cần một quy trình refresh, như sơ đồ dưới:
+Sửa file trên Git **không tự động** cập nhật các service đang chạy. Để áp dụng cho toàn bộ replica, bạn kích hoạt refresh qua **Spring Cloud Bus**:
 
 ```flow
-title: Refresh cấu hình qua Spring Cloud Bus
-actors: Admin, OrderSvc1, Bus, OrderSvc2
-Admin -> OrderSvc1: POST /actuator/busrefresh | Sau khi merge thay đổi vào Git
-OrderSvc1 -> Bus: RefreshRemoteApplicationEvent | Qua RabbitMQ hoặc Kafka
-Bus -> OrderSvc2: sự kiện refresh
-OrderSvc1 -> OrderSvc1: đọc lại cấu hình từ Config Server
-OrderSvc2 -> OrderSvc2: đọc lại cấu hình từ Config Server
-note: mỗi instance: rebind @ConfigurationProperties, huỷ bean @RefreshScope
-OrderSvc2 -> OrderSvc2: lần gọi tiếp theo tạo lại bean @RefreshScope với giá trị mới
+title: Refresh cấu hình toàn cụm qua Spring Cloud Bus
+actors: Admin, OrderSvc #1, Bus (Kafka/RMQ), OrderSvc #2
+Admin -> OrderSvc #1: POST /actuator/busrefresh | Sau khi merge PR vào repo shopnow-config.
+OrderSvc #1 -> Bus (Kafka/RMQ): phát RefreshRemoteApplicationEvent | Lan truyền tới mọi instance cùng service.
+Bus (Kafka/RMQ) -> OrderSvc #2: nhận sự kiện refresh
+OrderSvc #1 -> OrderSvc #1: ContextRefresher đọc lại Config Server | So diff tìm khoá thay đổi.
+OrderSvc #2 -> OrderSvc #2: ContextRefresher đọc lại Config Server
+note: Trên mỗi pod: phát EnvironmentChangeEvent -> rebind JavaBean @ConfigurationProperties & huỷ cache @RefreshScope
+OrderSvc #2 -> OrderSvc #2: request kế tiếp gọi proxy @RefreshScope | Tạo mới bean với cấu hình mới.
 ```
 
-Các bước bên trong một instance:
+Ba giới hạn bắt buộc phải biết khi dùng refresh nóng:
+- **Không phải mọi bean đều nhận giá trị mới:** `@Value` trong bean singleton thường không đổi; `@ConfigurationProperties` dạng Java `record` (bất biến, constructor binding) không thể rebind tại chỗ trừ khi đặt trong `@RefreshScope`; các tài nguyên đã khởi tạo như kích thước pool HikariCP cũng không đổi.
+- **Cửa sổ lệch cấu hình:** các pod refresh không cùng một mili giây, nên trong vài giây sẽ có pod chạy giá trị mới và pod chạy giá trị cũ. Không dùng refresh cho thay đổi không tương thích ngược (như đổi schema message giữa hai service).
+- **Trễ nhẹ tức thời:** bean `@RefreshScope` tạo lại theo kiểu lười (lazy) ở request tiếp theo nên request đó có thể tăng nhẹ độ trễ.
 
-1. **`ContextRefresher` đọc lại các nguồn cấu hình**, và so với giá trị cũ để biết khoá nào đã đổi.
-2. **Phát `EnvironmentChangeEvent`.** Các bean `@ConfigurationProperties` dạng JavaBean (có setter) được **gán lại** (rebind) giá trị mới.
+### 2.2 Eureka Discovery, Client-side LoadBalancer và độ trễ 2–3 phút
 
-   Bean dạng bất biến (record, constructor binding) không sửa được tại chỗ, nên không nhận giá trị mới, trừ khi nằm trong `@RefreshScope`.
-3. **Mọi bean trong `@RefreshScope` bị huỷ** khỏi cache của scope. Nơi tiêm chúng thực ra đang giữ một **proxy**, nên lần gọi tiếp theo sẽ tạo bean mới với cấu hình mới.
+Nhìn lại bảng mốc thời gian mặc định ở trên: nếu một instance `inventory-service` bị `SIGKILL` hoặc mất điện (không kịp gửi lệnh huỷ đăng ký), nó có thể tồn tại trong danh sách của `order-service` tới **2–3 phút** (90 s hết hạn lease ở Eureka + 30 s client fetch + 35 s cache LoadBalancer).
 
-Ba hệ quả thực tế:
+Ngoài ra, Eureka bật mặc định **Self-preservation mode**: nếu tỷ lệ heartbeat toàn cụm sụt đột ngột (dấu hiệu đứt mạng giữa Eureka và các service), server sẽ **ngừng xoá** các instance quá hạn để tránh trả về danh sách rỗng — ưu tiên tính sẵn sàng hơn độ chính xác tức thì.
 
-- **Không phải mọi thứ đều đổi được lúc chạy.** Bean không thuộc `@RefreshScope` và không phải `@ConfigurationProperties` vẫn giữ giá trị cũ. Ví dụ: giá trị `@Value` trong một singleton thường, hay kích thước của connection pool đã tạo.
-- **Các instance refresh không đồng thời.** Trong vài giây, instance 1 dùng giá trị mới, còn instance 2 vẫn dùng giá trị cũ. Cấu hình nào không chịu được trạng thái lẫn lộn này (ví dụ định dạng message giữa hai service) thì không nên đổi bằng refresh.
-- **Độ trễ có thể tăng nhẹ.** Bean `@RefreshScope` được tạo lại một cách lười khi có lời gọi. Trong lúc huỷ và tạo lại, request đang chạy có thể thấy độ trễ tăng.
+Khi `RestClient.Builder` gắn `@LoadBalanced`, interceptor sẽ nhận diện `http://inventory-service/stock/42`, hỏi `ServiceInstanceListSupplier` danh sách instance, chạy thuật toán chọn (mặc định **round robin**) rồi viết lại URL thành IP thật (`http://10.0.3.17:8080/stock/42`). Sơ đồ dưới cho thấy điều gì xảy ra nếu không có timeout ngắn và retry:
 
-### 3.3 Vòng đời đăng ký trong Eureka
+```flow
+title: Instance chết đột ngột, độ trễ registry và cách LoadBalancer tự cứu
+actors: OrderService, LB Cache, Eureka, Inventory #2 (chết)
+Inventory #2 (chết) -> Inventory #2 (chết): OOM / SIGKILL (không kịp deregister)
+note Eureka: Chờ tới 90s hết lease + 30s fetch + 35s LB cache -> ~2-3 phút mới biến mất!
+OrderService -> LB Cache: chọn instance cho inventory-service
+LB Cache --> OrderService: trả 10.0.3.17 (Inventory #2 - vẫn còn trong cache)
+OrderService -x Inventory #2 (chết): GET /stock/42 -> Connection refused / Timeout (1s) | Connect timeout ngắn giúp thoát nhanh.
+OrderService -> LB Cache: LoadBalancer Retry (cho GET idempotent) | Chọn sang instance khoẻ #1 (10.0.3.18).
+LB Cache --> OrderService: trả 10.0.3.18 -> 200 OK | Request thành công, người dùng không thấy lỗi.
+```
 
-Với Eureka (mặc định của Spring Cloud Netflix), các mốc thời gian mặc định dưới đây quyết định danh sách instance có thể cũ tới mức nào:
+Vì độ trễ là bản chất của discovery dựa trên heartbeat, mọi lời gọi nội bộ đều **bắt buộc** đi kèm connect/read timeout ngắn, retry sang instance khác cho thao tác idempotent (`spring.cloud.loadbalancer.retry`) và circuit breaker (xem [Resilience](system-design-resilience)).
 
-| Hoạt động | Mặc định | Ý nghĩa |
-|---|---|---|
-| Instance gửi heartbeat | 30 giây | `eureka.instance.lease-renewal-interval-in-seconds` |
-| Server xoá instance không gửi heartbeat | 90 giây | `eureka.instance.lease-expiration-duration-in-seconds` |
-| Client tải lại registry | 30 giây | `eureka.client.registry-fetch-interval-seconds` |
-| Bộ nhớ đệm phía client của LoadBalancer | 35 giây (mặc định của cache) | Thêm một lớp trễ nữa |
+### 2.3 Spring Cloud Gateway: luồng xử lý request
 
-**Ví dụ:** một instance inventory chết đột ngột, không kịp huỷ đăng ký. Nó có thể vẫn nằm trong danh sách của order service tới **khoảng 2–3 phút**:
+Spring Cloud Gateway truyền thống chạy trên **WebFlux + Netty** (non-blocking). Từ release train `2023.0`, Spring bổ sung thêm **Gateway Server MVC** chạy trên Spring MVC cho các team không muốn đụng reactive.
 
-- tới 90 giây để server xoá nó;
-- cộng thêm thời gian để client và cache làm mới.
-
-Trong khoảng đó, một phần lời gọi sẽ rơi vào instance đã chết.
-
-Instance tắt êm thì khác: nó gửi lệnh huỷ đăng ký ngay. Nhưng client vẫn có thể giữ danh sách cũ cho tới lần làm mới tiếp theo.
-
-**Self-preservation mode.** Khi số heartbeat nhận được giảm mạnh bất thường (thường do sự cố mạng giữa server và các instance), Eureka ngừng xoá instance, để tránh xoá nhầm hàng loạt. Đây là lựa chọn ưu tiên tính sẵn sàng hơn tính chính xác: thà trả về danh sách có vài instance chết, còn hơn một danh sách rỗng.
-
-**Hệ quả:** discovery dựa trên registry **luôn** cần đi kèm timeout ngắn, retry sang instance khác cho lời gọi idempotent, và circuit breaker. Đừng kỳ vọng registry chính xác tức thì.
-
-### 3.4 Client-side load balancing
-
-Khi `RestClient.Builder` được đánh dấu `@LoadBalanced`, Spring Cloud thêm vào một interceptor. Mỗi lời gọi đi qua bốn bước:
-
-1. Order service gọi `http://inventory-service/stock/42`.
-2. Interceptor nhận ra host `inventory-service` là tên service, hỏi `ServiceInstanceListSupplier` danh sách instance (từ registry, có cache).
-3. Bộ chọn (mặc định **round robin**, có thể đổi sang random hoặc tuỳ biến, ví dụ ưu tiên cùng vùng) chọn một instance.
-4. URL được viết lại thành `http://10.0.3.17:8080/stock/42` rồi gửi đi.
-
-So với load balancer trung gian:
-
-- **được:** bớt một bước nhảy mạng, và bỏ được một điểm lỗi tập trung;
-- **mất:** mỗi service phải tự giữ logic chọn instance, và tự chịu độ trễ của registry.
-
-### 3.5 Gateway xử lý một request
-
-Spring Cloud Gateway truyền thống chạy trên **WebFlux và Netty** (non-blocking). Từ release train 2023.0, có thêm biến thể **Gateway Server MVC** chạy trên Spring MVC, dành cho đội không muốn dùng reactive.
-
-Một request đi qua Gateway theo năm bước:
+Mỗi request đi qua Gateway theo 5 bước:
 
 ```text
- Request GET /api/orders/1001
-   1. Khớp route: predicate Path=/api/orders/**  -> route "orders"
-   2. Pre-filter: kiểm tra JWT, giới hạn tần suất (Redis), StripPrefix=1, thêm X-Request-Id
-   3. Chuyển tiếp: uri lb://order-service  -> LoadBalancer chọn instance
-   4. Post-filter: thêm header bảo mật, ghi metric, ghi log truy cập
-   5. Trả response cho client
+GET /api/orders/1001
+ 1. Route match : Predicate Path=/api/orders/** -> chọn route "orders"
+ 2. Pre-filter  : xác thực JWT, Redis RateLimiter, StripPrefix=1, RequestId
+ 3. Forward     : uri lb://order-service -> LoadBalancer chọn IP thật
+ 4. Post-filter : thêm security header, ghi metric và access log
+ 5. Response    : trả kết quả về Mobile / Web
 ```
 
-Gateway nằm trên đường đi của **mọi** request. Vì vậy, với bản WebFlux, bất kỳ thao tác chặn (blocking) nào trong filter, như gọi JDBC hay `RestTemplate`, cũng chiếm thread event loop và làm chậm toàn bộ cổng vào.
+Với bản WebFlux, mọi request đều chia sẻ số lượng nhỏ thread event loop (`reactor-http-nio-*`). Chỉ cần một filter tự viết gọi JDBC, `RestTemplate` hay `.block()`, toàn bộ cổng vào của hệ thống sẽ nghẽn cứng dù CPU đang rảnh.
 
-## 4. Sử dụng trong thực tế
+## 3. Triển khai thực tế và kiểm thử
 
-Mục này dựng các thành phần cho ShopNow ở giai đoạn còn chạy trên máy ảo, theo thứ tự: quản lý phiên bản, Config Server, client đọc cấu hình, discovery, gọi service theo tên, và Gateway.
+Mục này triển khai các mảnh ghép chính cho cụm VM của ShopNow trên **Java 21 + Spring Boot 3.4 + Spring Cloud 2024.0**, kèm bài test tích hợp kiểm chứng cơ chế refresh.
 
-### 4.1 Quản lý phiên bản bằng BOM
+### 3.1 BOM phiên bản và Config Server đọc từ Git
 
-Phiên bản Spring Cloud phải khớp với phiên bản Spring Boot. Đoạn cấu hình Maven dưới đây nhập BOM của release train, để mọi starter Spring Cloud dùng phiên bản tương thích với nhau.
+Nhập BOM `spring-cloud-dependencies` khớp với phiên bản Boot đang dùng. Tuyệt đối **không tắt** bộ kiểm tra tương thích (`spring.cloud.compatibility-verifier.enabled`) chỉ để ép ứng dụng khởi động:
 
 ```xml
 <properties>
-  <spring-cloud.version>2024.0.1</spring-cloud.version>  <!-- chọn theo bảng tương thích với Boot -->
+  <spring-cloud.version>2024.0.1</spring-cloud.version>
 </properties>
 <dependencyManagement>
   <dependencies>
@@ -261,19 +156,15 @@ Phiên bản Spring Cloud phải khớp với phiên bản Spring Boot. Đoạn 
 </dependencyManagement>
 ```
 
-Khi nâng Spring Boot, luôn kiểm tra bảng tương thích trên trang dự án Spring Cloud, và nâng release train cùng lúc.
-
-Spring Cloud có một bộ kiểm tra tương thích chạy lúc khởi động. Nó dừng ứng dụng nếu phát hiện phiên bản Boot không được hỗ trợ. Đừng tắt nó (`spring.cloud.compatibility-verifier.enabled=false`) chỉ để "cho chạy được".
-
-### 4.2 Config Server đọc từ Git
-
-Config Server là một ứng dụng Spring Boot nhỏ. Đoạn code và cấu hình dưới đây bật nó, đọc từ một repo Git riêng.
+Dựng Config Server với `clone-on-start: true` (lỗi kết nối Git biết ngay lúc boot thay vì đợi tới request đầu tiên) và dùng Git token chỉ có quyền đọc:
 
 ```java
 @SpringBootApplication
 @EnableConfigServer
 public class ConfigServerApplication {
-    public static void main(String[] args) { SpringApplication.run(ConfigServerApplication.class, args); }
+    public static void main(String[] args) {
+        SpringApplication.run(ConfigServerApplication.class, args);
+    }
 }
 ```
 
@@ -287,23 +178,17 @@ spring:
         git:
           uri: https://git.shopnow.vn/platform/shopnow-config.git
           default-label: main
-          clone-on-start: true         # lỗi Git thì biết ngay lúc khởi động
+          clone-on-start: true
           timeout: 5
           username: ${GIT_USER}
-          password: ${GIT_TOKEN}       # token đọc, không ghi
+          password: ${GIT_TOKEN}
 ```
 
-Repo `shopnow-config` chứa `application.yml` (dùng chung), `order-service.yml`, `order-service-prod.yml`... Mọi thay đổi cấu hình đều đi qua pull request, nên có review và có lịch sử.
+Không lưu mật khẩu DB hay API key dạng plaintext trong Git: mã hoá bằng `{cipher}...`, kết nối backend HashiCorp Vault, hoặc để secret ở Secret Manager riêng và repo chỉ giữ tên tham chiếu.
 
-**Không** lưu bí mật dạng văn bản thường trong repo này. Có ba lựa chọn, từ tạm được tới tốt nhất:
+### 3.2 Config Client, `@RefreshScope` và cách sửa bẫy Java `record`
 
-- dùng tính năng mã hoá của Config Server (`{cipher}...`);
-- dùng backend Vault;
-- để bí mật trong một hệ thống quản lý bí mật riêng, repo chỉ lưu tham chiếu tới nó.
-
-### 4.3 Service đọc cấu hình và làm mới lúc chạy
-
-Order service khai báo nguồn cấu hình, và một nhóm thuộc tính muốn đổi được lúc chạy. Để ý `fail-fast` đi kèm retry.
+Phía `order-service` bật `fail-fast: true` kèm retry (cần thêm dependency `spring-retry` vào classpath):
 
 ```yaml
 spring:
@@ -313,7 +198,7 @@ spring:
     import: "configserver:http://config.shopnow.internal:8888"
   cloud:
     config:
-      fail-fast: true            # không khởi động bằng cấu hình sai
+      fail-fast: true               # lỗi kết nối -> không khởi động bằng cấu hình mặc định sai
       retry:
         max-attempts: 6
         initial-interval: 1000
@@ -325,41 +210,35 @@ management:
         include: health, refresh, busrefresh
 ```
 
+Bẫy rất phổ biến trên Java 21: khai báo `@ConfigurationProperties` dạng `record` mà quên `@RefreshScope` sẽ khiến giá trị **đứng yên không đổi** sau khi gọi refresh, vì rebinder không gọi được setter trên record bất biến. Giải pháp sạch là gắn `@RefreshScope` lên bean cấu hình (hoặc chuyển sang class JavaBean có setter):
+
 ```java
+@RefreshScope // bắt buộc với record bất biến để tạo lại bean khi có sự kiện refresh
 @ConfigurationProperties("shopnow.checkout")
 public record CheckoutProperties(boolean newPromotionEngine, int maxItemsPerOrder) {}
 
 @Service
 class CheckoutService {
-    private final CheckoutProperties props;   // record: KHÔNG tự đổi sau refresh
-    CheckoutService(CheckoutProperties props) { this.props = props; }
+    private final CheckoutProperties props; // Spring tiêm proxy của @RefreshScope
 
-    boolean useNewEngine() { return props.newPromotionEngine(); }
+    CheckoutService(CheckoutProperties props) {
+        this.props = props;
+    }
+
+    boolean useNewEngine() {
+        return props.newPromotionEngine(); // luôn đọc bản mới nhất sau refresh
+    }
 }
 ```
 
-**Lưu ý quan trọng:** `CheckoutProperties` là một `record`, tức bất biến. Rebinder của Spring Cloud không sửa được nó tại chỗ, nên đoạn code trên **không** thấy giá trị mới sau refresh.
+### 3.3 Eureka Client, `@LoadBalanced` RestClient HTTP Interface và Gateway
 
-Có hai cách sửa:
-
-- dùng class `@ConfigurationProperties` có setter (JavaBean), để rebind sửa trực tiếp object đang được tham chiếu;
-- hoặc đặt cả bean cấu hình lẫn `CheckoutService` vào `@RefreshScope`, để chúng được tạo lại sau refresh.
-
-Hai lưu ý thêm:
-
-- Retry khi kết nối Config Server cần có thêm `spring-retry` trong classpath.
-- Những chi tiết kiểu này nên được kiểm chứng bằng test tích hợp, trước khi dựa vào refresh để bật tắt tính năng trên production.
-
-### 4.4 Đăng ký và tra cứu bằng Eureka
-
-Eureka Server cũng là một ứng dụng Spring Boot, có `@EnableEurekaServer`. Mỗi service thêm starter client và trỏ tới server.
-
-Đoạn cấu hình dưới đây của inventory service rút ngắn các mốc thời gian, để registry cập nhật nhanh hơn mặc định:
+Trên `inventory-service`, rút ngắn các mốc heartbeat để giảm cửa sổ gọi nhầm instance chết (chấp nhận tăng nhẹ lưu lượng heartbeat về 2 Eureka peer):
 
 ```yaml
 spring:
   application:
-    name: inventory-service          # tên dùng để tra cứu
+    name: inventory-service
 eureka:
   client:
     service-url:
@@ -371,14 +250,7 @@ eureka:
     lease-expiration-duration-in-seconds: 30
 ```
 
-Hai điểm trong cấu hình:
-
-- **Rút ngắn chu kỳ** giúp instance chết bị loại nhanh hơn, đổi lại tăng tải lên Eureka vì có nhiều heartbeat hơn. Với vài trăm instance, mức trên vẫn nhẹ.
-- **Khai báo hai Eureka server** cho tính sẵn sàng cao; các server sao chép registry cho nhau.
-
-### 4.5 Gọi service theo tên bằng `@LoadBalanced` RestClient
-
-Đoạn code dưới đây tạo `RestClient` gọi inventory theo tên, kết hợp HTTP interface như trong [bài về RestClient](spring-rest-client). Để ý `@LoadBalanced` trên builder, và base URL dùng tên service thay vì host thật.
+Phía `order-service`, dùng **`@LoadBalanced RestClient.Builder`** kết hợp **HTTP Interface (`@HttpExchange`)** thay cho Spring Cloud OpenFeign (nhóm phát triển đã đưa OpenFeign về trạng thái *feature complete* và khuyến nghị dùng HTTP Interface cho code mới — xem thêm [RestClient](spring-rest-client)):
 
 ```java
 @Configuration
@@ -392,7 +264,7 @@ class InventoryClientConfig {
     @Bean
     InventoryApi inventoryApi(@LoadBalanced RestClient.Builder builder) {
         RestClient rest = builder
-                .baseUrl("http://inventory-service")        // tên trong registry, không phải host thật
+                .baseUrl("http://inventory-service") // tên logic trong Eureka, không phải IP
                 .requestFactory(timeouts(Duration.ofSeconds(1), Duration.ofSeconds(2)))
                 .build();
         return HttpServiceProxyFactory.builderFor(RestClientAdapter.create(rest))
@@ -407,17 +279,7 @@ interface InventoryApi {
 }
 ```
 
-Kết quả: thêm hay bớt instance inventory không cần đổi gì ở order service.
-
-Ba lưu ý:
-
-- **Dùng HTTP interface thay vì Spring Cloud OpenFeign.** Nhóm phát triển OpenFeign đã tuyên bố nó ở trạng thái hoàn thiện tính năng (feature complete), và khuyên dùng HTTP interface cho code mới.
-- **`timeouts(...)`** là một helper tạo request factory có connect timeout và read timeout.
-- **Timeout ngắn là bắt buộc.** Vì registry có độ trễ (mục 3.3), cần timeout ngắn cùng retry sang instance khác cho lời gọi idempotent.
-
-### 4.6 Spring Cloud Gateway làm cổng vào
-
-Gateway nhận mọi request từ ứng dụng di động và web. Cấu hình dưới đây làm ba việc: định tuyến theo đường dẫn, bỏ tiền tố `/api`, và giới hạn tần suất bằng Redis.
+Cuối cùng là cấu hình **Spring Cloud Gateway** làm cửa vào với `lb://` routing, `StripPrefix` và Redis `RequestRateLimiter` (lưu ý từ release train `2025.0`, tiền tố WebFlux đổi sang `spring.cloud.gateway.server.webflux.*`; luôn kiểm tra đúng phiên bản train đang dùng):
 
 ```yaml
 spring:
@@ -425,30 +287,22 @@ spring:
     gateway:
       routes:
         - id: orders
-          uri: lb://order-service              # lb:// = qua LoadBalancer
+          uri: lb://order-service
           predicates:
             - Path=/api/orders/**
           filters:
-            - StripPrefix=1                     # /api/orders/1 -> /orders/1
+            - StripPrefix=1
             - name: RequestRateLimiter
               args:
-                redis-rate-limiter.replenishRate: 20    # 20 request/giây mỗi khoá
+                redis-rate-limiter.replenishRate: 20
                 redis-rate-limiter.burstCapacity: 40
                 key-resolver: "#{@userKeyResolver}"
-        - id: products
-          uri: lb://catalog-service
-          predicates:
-            - Path=/api/products/**
-          filters:
-            - StripPrefix=1
 ```
-
-Bộ giới hạn tần suất cần biết đếm theo "ai". `KeyResolver` dưới đây trả lời câu hỏi đó:
 
 ```java
 @Bean
 KeyResolver userKeyResolver() {
-    // giới hạn theo người dùng đã xác thực; chưa đăng nhập thì theo IP
+    // Đếm theo user đã xác thực; chưa đăng nhập thì theo IP (nhớ cấu hình X-Forwarded-For an toàn nếu đứng sau proxy)
     return exchange -> exchange.getPrincipal()
             .map(Principal::getName)
             .switchIfEmpty(Mono.fromSupplier(() ->
@@ -456,164 +310,179 @@ KeyResolver userKeyResolver() {
 }
 ```
 
-Ba lưu ý khi dùng Gateway:
+Lưu ý bảo mật: xác thực JWT ở Gateway chỉ chặn sớm request bất hợp lệ. Các service phía sau **vẫn phải kiểm tra quyền sở hữu dữ liệu** (authorization) vì request nội bộ có thể không đi qua Gateway.
 
-- **Tiền tố cấu hình đã đổi.** Từ release train 2025.0, tiền tố thuộc tính của bản WebFlux đổi sang `spring.cloud.gateway.server.webflux.*`; tiền tố cũ bị đánh dấu deprecated. Hãy kiểm tra tài liệu của phiên bản bạn dùng.
-- **Service phía sau vẫn phải kiểm tra quyền.** Xác thực JWT ở Gateway giúp từ chối request không hợp lệ từ sớm. Nhưng request nội bộ có thể không đi qua Gateway, và quyền chi tiết ("đơn này có phải của người dùng này không") chỉ service sở hữu dữ liệu mới biết.
-- **Lấy đúng IP của client.** Nếu Gateway đứng sau một load balancer hay proxy khác, `getRemoteAddress()` trả về IP của proxy. Hãy lấy IP thật từ `X-Forwarded-For` một cách có kiểm soát, chỉ tin header do proxy của mình đặt.
+### 3.4 Kiểm chứng cơ chế `@RefreshScope` trong CI
 
-## 5. Bẫy thường gặp và sự cố
+Đừng đợi tới hôm đổi feature flag trên production mới phát hiện refresh không ăn — viết ngay test gọi trực tiếp `ContextRefresher`:
 
-Các bẫy dưới đây hay gặp khi đưa Spring Cloud lên production, đặc biệt khi kết hợp với Kubernetes.
+```java
+@SpringBootTest(properties = "shopnow.checkout.max-items-per-order=50")
+class CheckoutConfigRefreshIT {
+    @Autowired ConfigurableEnvironment env;
+    @Autowired ContextRefresher refresher;
+    @Autowired CheckoutService checkout;
 
-### 5.1 Config Server thành điểm lỗi duy nhất lúc khởi động
+    @Test
+    void updatesRecordPropertiesAfterRefresh() {
+        assertThat(checkout.maxItems()).isEqualTo(50);
 
-- **Triệu chứng:** Config Server gặp sự cố đúng lúc deploy. Mọi service mới khởi động đều thất bại; hoặc tệ hơn, khởi động với cấu hình mặc định sai, ví dụ trỏ vào database của môi trường khác.
-- **Nguyên nhân:** chỉ có một instance Config Server; dùng `optional:` mà không có cấu hình cục bộ an toàn.
-- **Cách phát hiện:** log khởi động có dòng "Could not locate PropertySource"; service chạy với giá trị mặc định.
-- **Cách sửa:** chạy Config Server nhiều instance sau load balancer; dùng `fail-fast` kèm retry để không chạy bằng cấu hình sai; giá trị mặc định trong code phải an toàn, không trỏ vào tài nguyên thật.
+        // Giả lập giá trị mới trả về từ Config Server rồi kích hoạt refresh
+        env.getPropertySources().addFirst(
+                new MapPropertySource("override", Map.of("shopnow.checkout.max-items-per-order", "20")));
+        refresher.refresh();
 
-### 5.2 Refresh tưởng có tác dụng nhưng không
-
-- **Triệu chứng:** đổi `shopnow.checkout.new-promotion-engine` trong Git rồi gọi refresh. Endpoint trả về danh sách khoá đã đổi, nhưng hành vi không thay đổi; hoặc chỉ một số instance thay đổi.
-- **Nguyên nhân:** có ba khả năng:
-  - bean dùng `@Value` trong một singleton thường;
-  - `@ConfigurationProperties` dạng record không nằm trong `@RefreshScope`;
-  - chỉ gọi `/actuator/refresh` trên một instance, thay vì `busrefresh`.
-- **Cách phát hiện:** `/actuator/env` cho thấy giá trị mới, nhưng log hay hành vi cho thấy giá trị cũ; so sánh kết quả giữa các instance.
-- **Cách sửa:** đặt bean phụ thuộc cấu hình động vào `@RefreshScope`, hoặc dùng `@ConfigurationProperties` dạng JavaBean; dùng Spring Cloud Bus để refresh mọi instance. Với cờ tính năng quan trọng, cân nhắc một hệ thống feature flag chuyên dụng.
-
-### 5.3 Gọi vào instance đã chết
-
-- **Triệu chứng:** sau khi một instance bị tắt đột ngột, khoảng 1/n lời gọi tới service đó lỗi kết nối hoặc timeout, kéo dài 1–3 phút.
-- **Nguyên nhân:** registry và cache của client có độ trễ (mục 3.3), và instance không kịp huỷ đăng ký.
-- **Cách phát hiện:** metric lỗi theo instance đích; log "Connection refused" tới cùng một IP cụ thể.
-- **Cách sửa:**
-  - timeout ngắn;
-  - retry sang instance khác cho lời gọi idempotent (`spring.cloud.loadbalancer.retry`);
-  - circuit breaker;
-  - rút ngắn chu kỳ heartbeat và chu kỳ làm mới;
-  - tắt êm, để instance kịp huỷ đăng ký trước khi dừng.
-
-:::pitfall Coi registry như nguồn sự thật tức thì
-Service discovery dựa trên heartbeat luôn có độ trễ, từ hàng chục giây tới vài phút.
-
-Hãy thiết kế lời gọi giữa các service như thể danh sách instance có thể sai bất cứ lúc nào: có timeout, retry có kiểm soát, và circuit breaker.
-:::
-
-### 5.4 Chồng hai lớp discovery và load balancing trên Kubernetes
-
-- **Triệu chứng:** đã chuyển lên Kubernetes mà vẫn dùng Eureka. Xuất hiện lỗi khó hiểu khi pod được tạo lại (IP mới, nhưng Eureka vẫn giữ IP cũ); phân tải không đều.
-- **Nguyên nhân:** có hai hệ thống cùng theo dõi "instance nào đang sống", và không đồng bộ với nhau: Kubernetes (dựa trên readiness probe) và Eureka (dựa trên heartbeat). Thêm nữa, load balancing phía client chồng lên kube-proxy.
-- **Cách phát hiện:** số instance trong registry Eureka khác số pod đang Ready; có lời gọi tới IP của pod đã bị xoá.
-- **Cách sửa:** trên Kubernetes, gọi qua Service (`http://inventory-service.shop.svc.cluster.local`) và bỏ Eureka. Nếu thật sự cần tính năng phía client (như chọn instance theo vùng), dùng Spring Cloud Kubernetes để đọc trực tiếp từ API của Kubernetes, thay vì duy trì một registry riêng.
-
-### 5.5 Chặn event loop trong filter của Gateway
-
-- **Triệu chứng:** khi một service phía sau chậm, toàn bộ Gateway chậm theo, dù CPU của Gateway dùng rất ít.
-- **Nguyên nhân:** trong bản Gateway chạy WebFlux, một filter tự viết gọi JDBC, `RestTemplate` hoặc `block()`, ví dụ để kiểm tra quyền.
-- **Cách phát hiện:** thread dump thấy thread `reactor-http-nio-*` đứng chờ ở I/O; BlockHound trong test.
-- **Cách sửa:** dùng client non-blocking (`WebClient`, Redis reactive) trong filter; hoặc chuyển sang Gateway Server MVC nếu đội không quen reactive. Giữ logic trong Gateway ở mức tối thiểu: định tuyến, xác thực, giới hạn tần suất.
-
-## 6. Trade-off, so sánh và khi nào không dùng
-
-Mục này so sánh Spring Cloud với các lựa chọn hạ tầng, đặc biệt là Kubernetes, để bạn chỉ dùng phần thật sự cần.
-
-| Bài toán | Chạy trên máy ảo | Chạy trên Kubernetes |
-|---|---|---|
-| Cấu hình | Config Server (Git) | ConfigMap/Secret mount vào pod, đọc bằng `spring.config.import=configtree:`; Config Server vẫn hợp lệ nếu cần Git và refresh |
-| Discovery | Eureka hoặc Consul | Service + DNS; bỏ Eureka |
-| Load balancing | Spring Cloud LoadBalancer | Service (kube-proxy) hoặc service mesh |
-| Cổng vào | Spring Cloud Gateway | Ingress/Gateway API cho định tuyến đơn giản; Spring Cloud Gateway khi cần logic Java |
-| Retry, circuit breaker | Resilience4j | Resilience4j hoặc service mesh |
-| Bí mật | Vault, `{cipher}` | Secret, External Secrets, Vault |
-
-**Spring Cloud Gateway hay gateway khác?**
-
-| Tiêu chí | Spring Cloud Gateway | Ingress controller (nginx) | Gateway quản lý (AWS API Gateway, Kong) |
-|---|---|---|---|
-| Logic tuỳ biến | Viết bằng Java, dùng lại thư viện của đội | Hạn chế (annotation, Lua) | Plugin, cấu hình |
-| Vận hành | Đội tự vận hành như một service | Gần như có sẵn trên Kubernetes | Nhà cung cấp vận hành |
-| Hiệu năng | Tốt (Netty) | Rất tốt | Tốt, có chi phí theo request |
-| Hợp khi | Đội Java, cần logic định tuyến hoặc xác thực riêng | Định tuyến đơn giản | Muốn ít vận hành, API công khai |
-
-**Cây quyết định:**
-
-```text
-Chạy trên Kubernetes?
-  ├─ Có -> discovery, LB: dùng Service; cấu hình: ConfigMap
-  │        cần refresh từ Git có review? -> Config Server vẫn hữu ích
-  │        cần logic gateway viết bằng Java? -> Spring Cloud Gateway sau Ingress
-  └─ Không (máy ảo) -> Config Server + Eureka/Consul + LoadBalancer + Gateway
-Mọi trường hợp: timeout, retry có kiểm soát, circuit breaker cho lời gọi giữa service
+        assertThat(checkout.maxItems()).isEqualTo(20);
+    }
+}
 ```
 
-## 7. Vận hành production
+## 4. Bẫy thường gặp và sự cố
 
-Mục này nêu những gì cần theo dõi và cấu hình cho từng thành phần khi chạy thật.
+### 4.1 Config Server trở thành điểm lỗi duy nhất lúc khởi động
 
-**Tính sẵn sàng của thành phần hạ tầng:**
+- **Triệu chứng:** Config Server bảo trì hoặc gặp lỗi đúng lúc autoscale/deploy; toàn bộ pod mới không khởi động được, hoặc tệ hơn là khởi động bằng cấu hình mặc định sai (trỏ về DB `localhost` hoặc staging).
+- **Nguyên nhân:** chỉ chạy 1 instance Config Server; hoặc dùng `optional:configserver:` kèm giá trị mặc định nguy hiểm trong `application.yml`.
+- **Cách phát hiện:** log khởi động báo `Could not locate PropertySource`; ứng dụng báo lỗi kết nối tới host mặc định.
+- **Cách sửa:** triển khai tối thiểu 2 instance Config Server sau load balancer với `clone-on-start: true` (vẫn phục vụ từ bản clone trên đĩa khi Git tạm lỗi); tắt `optional:`, bật `fail-fast: true` kèm `spring-retry`.
 
-- **Config Server:** tối thiểu 2 instance sau load balancer; bật `clone-on-start`; theo dõi thời gian phản hồi và lỗi truy cập Git. Nhờ bản clone có sẵn trên Config Server, service vẫn khởi động được khi Git tạm lỗi.
-- **Eureka:** tối thiểu 2–3 server sao chép cho nhau, đặt ở các vùng khác nhau; theo dõi số instance đăng ký của từng service, và trạng thái self-preservation.
-- **Gateway:** tối thiểu 2 instance. Theo dõi nó như service quan trọng nhất, vì mọi request đều đi qua nó.
+### 4.2 Gọi refresh trả về 200 nhưng hành vi không đổi (hoặc chỉ đổi 1 pod)
 
-**Metric và endpoint:**
+- **Triệu chứng:** merge PR vào repo config và gọi `/actuator/refresh`, response liệt kê đúng tên property đã đổi, nhưng chỉ 1/6 pod áp dụng hoặc không pod nào đổi hành vi.
+- **Nguyên nhân:** gọi `/actuator/refresh` qua load balancer (chỉ chạm đúng 1 pod); hoặc bean dùng `@Value` trên singleton thường / `@ConfigurationProperties` dạng `record` nhưng thiếu `@RefreshScope`.
+- **Cách phát hiện:** đối chiếu `/actuator/env` và `/actuator/configprops` trên từng pod; viết test với `ContextRefresher` như Mục 3.4.
+- **Cách sửa:** dùng Spring Cloud Bus (`/actuator/busrefresh`) để lan truyền toàn cụm; đặt bean đọc cấu hình động trong `@RefreshScope` (hoặc dùng JavaBean có setter). Với feature flag phức tạp cần bật/tắt tức thì theo phần trăm user, hãy dùng hệ thống feature flag chuyên dụng.
 
-| Nguồn | Theo dõi | Ý nghĩa |
+### 4.3 Gọi vào instance đã chết suốt 1–3 phút sau khi pod crash
+
+- **Triệu chứng:** một instance `inventory-service` bị crash đột ngột, suốt 2 phút sau đó khoảng 1/N request đặt hàng văng `ConnectException` hoặc timeout.
+- **Nguyên nhân:** độ trễ cộng dồn giữa Eureka lease expiration (90 s), registry fetch (30 s) và LoadBalancer cache (35 s); instance chết đột ngột không kịp gửi deregister.
+- **Cách phát hiện:** biểu đồ `http.client.requests` báo lỗi kết nối tập trung vào đúng một IP đã dừng; dashboard Eureka vẫn hiển thị instance đó `UP`.
+- **Cách sửa:** đặt connect/read timeout ngắn, bật `spring.cloud.loadbalancer.retry` sang instance khác cho lời gọi idempotent, gắn circuit breaker, rút ngắn chu kỳ heartbeat và cấu hình graceful shutdown để pod kịp deregister khi deploy.
+
+:::pitfall Tuyệt đối không coi service registry là nguồn sự thật tức thì
+Registry dựa trên heartbeat luôn có độ trễ từ vài chục giây đến vài phút (và Eureka còn dừng xoá khi vào self-preservation mode). Mọi lời gọi giữa các microservice phải được thiết kế với giả định danh sách IP nhận được có thể chứa instance đã chết bất cứ lúc nào.
+:::
+
+### 4.4 Chồng Eureka và LoadBalancer lên trên Kubernetes
+
+- **Triệu chứng:** sau khi chuyển hệ thống lên Kubernetes nhưng vẫn giữ Eureka, thường xuyên xuất hiện lỗi gọi vào IP pod cũ vừa bị thay thế và phân tải lệch giữa các pod.
+- **Nguyên nhân:** hai hệ thống discovery không đồng bộ chạy chồng lên nhau — Kubernetes theo dõi bằng readiness probe và cập nhật `Endpoints` ngay lập tức, trong khi Eureka vẫn chờ hết chu kỳ heartbeat; chưa kể LoadBalancer client chồng lên `kube-proxy`.
+- **Cách phát hiện:** số lượng instance trên `/eureka/apps` lệch với `kubectl get endpoints`; log xuất hiện lỗi nối vào IP pod đã bị terminate.
+- **Cách sửa:** trên Kubernetes, bỏ hẳn Eureka và gọi thẳng qua Kubernetes Service DNS (`http://inventory-service.shop.svc.cluster.local`). Nếu thật sự cần chọn instance phía client (ví dụ zone-aware routing), dùng Spring Cloud Kubernetes đọc trực tiếp từ Kubernetes API thay vì chạy thêm cụm Eureka.
+
+### 4.5 Chặn event loop Netty trong filter của Gateway WebFlux
+
+- **Triệu chứng:** chỉ một service phía sau (hoặc DB kiểm tra quyền) chậm lại nhưng toàn bộ các route khác đi qua Gateway đều treo cứng, trong khi CPU của Gateway rất thấp.
+- **Nguyên nhân:** viết custom `GlobalFilter` trên Gateway WebFlux nhưng gọi thao tác blocking (`JdbcTemplate`, `RestTemplate`, `.block()`) làm chiếm chết thread `reactor-http-nio-*`.
+- **Cách phát hiện:** thread dump thấy các thread `reactor-http-nio-*` ở trạng thái `WAITING` / `RUNNABLE` trên socket I/O; tích hợp **BlockHound** trong integration test để bắt ngay lời gọi blocking.
+- **Cách sửa:** dùng hoàn toàn client non-blocking (`WebClient`, Reactive Redis) trong filter; hoặc chuyển sang **Gateway Server MVC** nếu đội chưa quen lập trình reactive. Giữ Gateway mỏng, không nhồi nghiệp vụ vào đây.
+
+## 5. Trade-off, so sánh và khi nào không dùng
+
+Sai lầm tốn kém nhất của các team chuyển lên Kubernetes là vẫn giữ nguyên bộ Spring Cloud thời chạy máy ảo. Bảng dưới phân định rõ phần nào Kubernetes đã làm thay:
+
+| Bài toán | Triển khai trên VM | Triển khai trên Kubernetes |
 |---|---|---|
-| Gateway: `spring.cloud.gateway.requests` | Số request, độ trễ, mã trạng thái theo route | Route nào chậm, lỗi |
-| Gateway: `/actuator/gateway/routes` | Danh sách route đang áp dụng | Kiểm tra cấu hình thực tế |
-| Client: `http.client.requests` theo `uri`, `outcome` | Lỗi, độ trễ khi gọi service khác | Phát hiện gọi vào instance chết |
-| Eureka dashboard, `/eureka/apps` | Instance theo service, trạng thái | So với số instance thật |
-| Config: `/actuator/env`, `/actuator/configprops` | Giá trị cấu hình đang dùng | Xác nhận refresh đã có tác dụng |
-| Rate limiter: header `X-RateLimit-Remaining` | Lượng còn lại | Điều chỉnh ngưỡng |
+| Cấu hình tập trung | **Spring Cloud Config** (Git) | **ConfigMap / Secret** (`spring.config.import=configtree:`); chỉ giữ Config Server nếu cần quản trị Git + refresh nóng |
+| Service discovery | **Eureka** hoặc Consul | **Kubernetes Service + DNS** — bỏ Eureka |
+| Load balancing | **Spring Cloud LoadBalancer** | **Kubernetes Service (`kube-proxy`)** hoặc Service Mesh (Envoy) |
+| API Gateway | **Spring Cloud Gateway** | **Ingress / Gateway API** cho route cơ bản; đặt Spring Cloud Gateway phía sau chỉ khi cần filter viết bằng Java |
+| Retry / Circuit breaker | **Resilience4j** | Resilience4j hoặc Service Mesh |
+| Quản lý bí mật | `{cipher}` / Vault | External Secrets / Vault |
 
-**Quy trình đổi cấu hình an toàn:**
+So sánh nhanh khi chọn tầng API Gateway:
 
-1. Thay đổi qua pull request vào repo cấu hình, có review như code.
-2. Áp dụng ở staging, chạy kiểm thử.
-3. Merge vào nhánh production, gọi `busrefresh` (hoặc deploy lại nếu khoá đó không refresh được).
-4. Theo dõi metric và log trong 10–15 phút; nếu có vấn đề, revert commit và refresh lại.
+| Tiêu chí | Spring Cloud Gateway | Ingress Controller (NGINX) | Managed Gateway (AWS / Kong) |
+|---|---|---|---|
+| Logic tuỳ biến | Viết Java/Spring, tái sử dụng lib của team | Hạn chế (annotation, Lua) | Plugin / cấu hình |
+| Chi phí vận hành | Tự vận hành & scale như 1 service lõi | Gần như có sẵn trong K8s | Cloud/vendor vận hành, tính phí theo request |
+| Phù hợp nhất khi | Team Java cần auth/routing custom phức tạp | Định tuyến L7 cơ bản | Muốn ít vận hành cho Public API |
 
-**Case study (kịch bản minh hoạ):**
+**Khi nào KHÔNG nên dùng (phần lớn) Spring Cloud:**
+- **Hệ thống chạy trên Kubernetes:** bỏ ngay Eureka để tránh duy trì hai registry lệch pha; dùng ConfigMap/Secret cho các cấu hình tĩnh thay vì dựng thêm Config Server + RabbitMQ/Kafka Bus.
+- **Hệ thống nhỏ 2–4 service:** biến môi trường + Load Balancer của cloud là quá đủ; thêm Config Server, Eureka, Bus làm gánh nặng vận hành lớn hơn nhiều so với giá trị mang lại.
 
-- **Hiện tượng:** đội đổi ngưỡng `max-items-per-order` từ 50 xuống 20 bằng refresh. Endpoint refresh báo thành công, nhưng một nửa số instance vẫn cho đặt 50 sản phẩm.
-- **Nguyên nhân:** có hai lỗi chồng lên nhau. Đội chỉ gọi `/actuator/refresh` vào một instance qua load balancer. Và `CheckoutProperties` là record nằm ngoài `@RefreshScope`, nên kể cả instance được refresh cũng không nhận giá trị mới.
-- **Khắc phục:** chuyển sang `busrefresh`; đặt các bean đọc cấu hình động vào `@RefreshScope`; thêm test tích hợp xác nhận giá trị mới có tác dụng sau refresh; thêm vào quy trình bước kiểm tra `/actuator/configprops` trên mọi instance.
+Cây quyết định nhanh:
+
+```text
+Hệ thống chạy trên Kubernetes?
+├─ Có -> Discovery & LB: K8s Service (BỎ Eureka)
+│        Config: ConfigMap/Secret (chỉ giữ Config Server nếu cần Git+refresh)
+│        Gateway: Ingress/Gateway API (+ Spring Cloud Gateway nếu cần logic Java)
+└─ Không (VM / Bare-metal) -> Config Server + Eureka/Consul + LoadBalancer + Gateway
+Mọi mô hình đều BẮT BUỘC: timeout ngắn, retry cho idempotent, circuit breaker
+```
+
+## 6. Vận hành production
+
+### 6.1 Tính sẵn sàng cao (HA) và Metric cần theo dõi
+
+- **Config Server:** tối thiểu 2 instance sau LB, bật `clone-on-start: true`; cảnh báo khi thời gian phản hồi tăng hoặc lỗi `git fetch`.
+- **Eureka:** tối thiểu 2–3 node sao chép ngang hàng đặt khác AZ; theo dõi trạng thái self-preservation và độ lệch giữa số instance đăng ký với số VM thực tế.
+- **Gateway:** tối thiểu 2–3 instance có autoscaling — đây là nút giao thông cho 100% traffic nên cần theo dõi sát nhất.
+
+| Nguồn / Metric | Nội dung theo dõi | Hành động khi bất thường |
+|---|---|---|
+| `spring.cloud.gateway.requests` | Lưu lượng, p99 và mã lỗi theo `routeId` | Khoanh vùng ngay route/service downstream đang lỗi |
+| `/actuator/gateway/routes` | Danh sách route thực tế đang nạp | Đối chiếu khi nghi cấu hình route không ăn |
+| `http.client.requests` (`uri`, `outcome`) | Lỗi kết nối và độ trễ lời gọi nội bộ | Phát hiện client đang gọi vào instance đã chết |
+| `/eureka/apps` | Danh sách instance đang `UP` | So sánh với hệ thống quản lý hạ tầng |
+| `/actuator/configprops` & `/actuator/env` | Giá trị cấu hình đang bind trong JVM | Xác nhận sau mỗi đợt `busrefresh` trên mọi pod |
+| Header `X-RateLimit-Remaining` | Hạn mức còn lại của client | Tinh chỉnh `replenishRate` / `burstCapacity` |
+
+### 6.2 Quy trình đổi cấu hình an toàn và Case Study
+
+Mọi thay đổi trong repo `shopnow-config` phải đi qua đúng 4 bước như đổi code: **(1) Pull Request có review → (2) áp dụng & test ở staging → (3) merge nhánh production và gọi `busrefresh` (hoặc rolling deploy nếu key không refresh nóng được) → (4) theo dõi metric 10–15 phút, sẵn sàng `git revert` + refresh lại**.
+
+**Case study (kịch bản minh hoạ):** đội giảm `max-items-per-order` từ 50 xuống 20 và bấm refresh, endpoint báo 200 OK nhưng một nửa khách hàng vẫn đặt được tới 50 món. Điều tra lộ ra hai lỗi chồng nhau: lệnh gọi `/actuator/refresh` đi qua load balancer nên chỉ chạm 1 pod, và `CheckoutProperties` là Java `record` thiếu `@RefreshScope` nên kể cả pod nhận lệnh cũng không cập nhật giá trị. Cách xử lý dứt điểm: chuyển sang `busrefresh`, gắn `@RefreshScope`, bổ sung test `ContextRefresher` trong CI và thêm bước kiểm tra `/actuator/configprops` trên toàn bộ replica vào runbook.
+
+## 7. Checklist áp dụng và Review PR
+
+- **BOM `spring-cloud-dependencies` đã khớp phiên bản Spring Boot chưa?** Đảm bảo không ai đặt `spring.cloud.compatibility-verifier.enabled=false`.
+- **Đang chạy trên Kubernetes nhưng có ai kéo `spring-cloud-starter-netflix-eureka-client` vào không?** Nếu có, yêu cầu gỡ bỏ và dùng K8s Service.
+- **Các property cần refresh nóng có đang dùng `@Value` trên singleton thường hay `record` thiếu `@RefreshScope` không?** Phải có test tích hợp với `ContextRefresher` chứng minh giá trị thực sự đổi.
+- **Config client đã tắt `optional:` và bật `fail-fast: true` kèm `spring-retry` chưa?** Đồng thời kiểm tra tuyệt đối không có secret dạng plaintext trong repo Git cấu hình.
+- **Mọi `@LoadBalanced RestClient` đã có connect/read timeout ngắn, retry cho GET/idempotent và circuit breaker chưa?**
+- **Filter tự viết trong Gateway WebFlux có gọi JDBC/`RestTemplate`/`.block()` không?** Và các service phía sau Gateway đã vẫn tự kiểm tra quyền (authorization) chưa?
 
 ## 8. Góc phỏng vấn
 
-Câu hỏi về Spring Cloud thường kiểm tra bạn có hiểu giới hạn của từng thành phần và mối quan hệ với Kubernetes hay không.
+Phỏng vấn Senior về Spring Cloud kiểm tra tư duy kiến trúc thực tế: bạn có phân biệt được khi nào nên dùng Spring Cloud với khi nào để Kubernetes lo hay không, và có hiểu những điểm gãy ẩn (độ trễ registry, refresh không nguyên tử) hay không.
 
-:::interview "Spring Cloud giải quyết những bài toán gì? Chạy trên Kubernetes thì còn cần không?"
-**Câu trả lời tốt:**
+:::interview "Spring Cloud giải quyết những bài toán nào của microservice? Khi chạy trên Kubernetes thì bạn giữ lại gì và bỏ gì?"
+Spring Cloud cung cấp bộ công cụ cho kiến trúc microservice quản lý theo release train tương thích Spring Boot: **Config Server** (cấu hình tập trung từ Git + refresh nóng), **Eureka/Consul** (service discovery), **Spring Cloud LoadBalancer** (client-side LB, kết hợp `@LoadBalanced RestClient` + HTTP Interface thay OpenFeign), **Spring Cloud Gateway** (API Gateway, rate limit, auth), và **CircuitBreaker** (Resilience4j).
 
-- **Các thành phần:** Config Server cho cấu hình tập trung từ Git và refresh lúc chạy; Eureka hoặc Consul cho service discovery; Spring Cloud LoadBalancer cho client-side load balancing; Gateway làm cổng vào với định tuyến, xác thực, giới hạn tần suất; CircuitBreaker bọc Resilience4j.
-- **Trên Kubernetes:** Service và DNS đã làm discovery và phân tải, ConfigMap/Secret làm cấu hình. Vì vậy tôi bỏ Eureka để tránh có hai nguồn sự thật.
-- **Phần vẫn đáng dùng:** Config Server, nếu cần cấu hình nằm trong Git có review và refresh được; Spring Cloud Gateway, khi cần logic gateway viết bằng Java, đặt phía sau Ingress.
+**Trên Kubernetes:** tôi **bỏ Eureka và Spring Cloud LoadBalancer** vì Kubernetes Service + DNS + `kube-proxy` đã lo discovery và phân tải dựa trên readiness probe; giữ Eureka chỉ tạo ra hai nguồn sự thật lệch nhau. Cấu hình tĩnh chuyển sang ConfigMap/Secret (`configtree:`). Tôi chỉ cân nhắc giữ **Config Server** nếu đội cần quy trình review cấu hình trên Git + refresh nóng, và đặt **Spring Cloud Gateway** sau Ingress nếu cần logic định tuyến/xác thực tuỳ biến viết bằng Java.
 
-**Câu trả lời bị trừ điểm:** "Microservice thì phải dùng Spring Cloud", hoặc dùng Eureka song song với Kubernetes Service mà không giải thích.
+**Follow-up hay gặp:**
+- *"Một instance bị crash đột ngột, mất tối đa bao lâu để các service khác ngừng gọi vào nó khi dùng Eureka?"* → Với cấu hình mặc định, có thể mất **2–3 phút** do cộng dồn 90 giây lease expiration trên Eureka + 30 giây client fetch + ~35 giây cache phía LoadBalancer (thậm chí lâu hơn nếu Eureka vào self-preservation mode). Do đó bắt buộc phải có connect timeout ngắn, LoadBalancer retry cho thao tác idempotent và circuit breaker.
+- *"Vì sao không nên chạy Eureka song song với Kubernetes Service?"* → Vì hai hệ thống dùng cơ chế sức khoẻ khác nhau (readiness probe vs heartbeat); khi pod bị kill và tạo lại IP mới, Eureka vẫn giữ IP cũ nhiều chục giây khiến traffic rơi vào pod đã chết hoặc phân tải không đều.
+
+**Bị trừ điểm:** nói "làm microservice thì bắt buộc phải dựng đủ Eureka + Config Server + Gateway", hoặc coi registry luôn chính xác tức thì.
 :::
 
-:::interview "Refresh cấu hình lúc chạy hoạt động thế nào? Rủi ro là gì?"
-**Câu trả lời tốt:**
+:::interview "Cơ chế refresh cấu hình lúc chạy của Spring Cloud Config hoạt động thế nào? Có những rủi ro gì trên production?"
+Sau khi merge thay đổi vào Git, ta kích hoạt `/actuator/refresh` (1 instance) hoặc **`/actuator/busrefresh`** (phát tán qua RabbitMQ/Kafka tới mọi instance). Bên trong mỗi pod, `ContextRefresher` đọc lại nguồn cấu hình, phát `EnvironmentChangeEvent`, **rebind** các bean `@ConfigurationProperties` dạng JavaBean (có setter), và **huỷ** các bean nằm trong **`@RefreshScope`** (nơi tiêm đang giữ proxy) để lần gọi kế tiếp tạo lại bean mới.
 
-- **Cơ chế:** sau khi đổi trong Git, gọi `/actuator/refresh` (cho một instance) hoặc `/actuator/busrefresh` (cho mọi instance, qua RabbitMQ/Kafka). Instance đọc lại cấu hình, phát `EnvironmentChangeEvent`, rebind các `@ConfigurationProperties` dạng JavaBean, và huỷ các bean `@RefreshScope` để lần gọi sau tạo lại.
-- **Rủi ro:**
-  - bean dùng `@Value` trong singleton thường, hay `@ConfigurationProperties` dạng record nằm ngoài `@RefreshScope`, không nhận giá trị mới;
-  - các instance refresh không đồng thời, nên có một giai đoạn giá trị bị lẫn lộn;
-  - một số cấu hình (connection pool, định dạng message) không nên đổi lúc đang chạy.
-- **Cách kiểm chứng:** xem `/actuator/configprops` trên mọi instance, và có test tích hợp cho cơ chế refresh.
+**Bốn rủi ro thực tế:**
+1. Bean dùng `@Value` trên singleton thường hoặc Java `record` `@ConfigurationProperties` nằm ngoài `@RefreshScope` không hề nhận giá trị mới.
+2. Gọi nhầm `/actuator/refresh` qua load balancer chỉ cập nhật đúng 1 pod.
+3. Các pod refresh không đồng thời nên có cửa sổ vài giây chạy lẫn lộn giá trị cũ và mới.
+4. Các cấu hình gắn với hạ tầng đã khởi tạo (kích thước connection pool, định dạng message) không thể hoặc không nên đổi nóng mà cần rolling deploy.
 
-**Câu trả lời bị trừ điểm:** "Đổi trong Git là service tự nhận", hoặc không biết `@RefreshScope`.
+**Follow-up hay gặp:**
+- *"Vì sao một bean dùng `@Value` không nhận giá trị mới sau khi gọi refresh?"* → Vì `@Value` được tiêm một lần duy nhất lúc khởi tạo bean singleton. Muốn đổi được lúc chạy, bean đó phải gắn `@RefreshScope` (để Spring bọc proxy và huỷ/tạo lại bean sau refresh), hoặc chuyển sang `@ConfigurationProperties` dạng JavaBean có setter.
+- *"Config Server sập đúng lúc đang deploy hoặc autoscale thì chuyện gì xảy ra?"* → Nếu dùng `optional:configserver:`, pod vẫn khởi động với giá trị mặc định cục bộ (rất nguy hiểm nếu trỏ nhầm môi trường); nếu tắt `optional:` và bật `fail-fast: true` + `spring-retry`, pod thử lại vài lần rồi dừng hẳn để bảo vệ hệ thống. Để tránh SPOF, luôn chạy ≥ 2 instance Config Server kèm `clone-on-start: true`.
+
+**Bị trừ điểm:** nghĩ rằng sửa file trên Git là service tự cập nhật ngay, hoặc không phân biệt được `/refresh` với `/busrefresh`.
 :::
 
 ## Key takeaways
 
-- Spring Cloud gồm Config Server, discovery (Eureka/Consul), LoadBalancer phía client và Gateway; phát hành theo release train khớp với Boot.
-- Refresh rebind `@ConfigurationProperties` có setter và tạo lại bean `@RefreshScope`; `@Value` trong singleton và record giữ giá trị cũ.
-- Registry dựa trên heartbeat có độ trễ tới vài phút; luôn kèm timeout, retry cho lời gọi idempotent và circuit breaker.
-- Trên Kubernetes, dùng Service và ConfigMap thay cho Eureka; chỉ giữ phần Spring Cloud mang lại giá trị rõ ràng.
-- Gateway trên WebFlux không được chặn event loop; service phía sau vẫn phải tự kiểm tra quyền.
-- Config Server, Eureka, Gateway cần chạy nhiều instance; thay đổi cấu hình đi qua review và có đường quay lại.
+- Mọi thành phần Spring Cloud đều là bản sao có độ trễ của nguồn gốc (Git, registry); luôn thiết kế sẵn fallback, timeout ngắn, retry và circuit breaker.
+- Refresh qua Spring Cloud Bus (`/actuator/busrefresh`) chỉ rebind JavaBean `@ConfigurationProperties` và tái tạo bean `@RefreshScope`; Java `record` phải nằm trong `@RefreshScope`.
+- Eureka mặc định mất 2–3 phút để loại instance chết đột ngột; dùng `@LoadBalanced RestClient` + HTTP Interface (thay OpenFeign) với connect timeout ngắn.
+- Trên Kubernetes, bỏ Eureka để dùng Service + DNS và ConfigMap; chỉ giữ Config Server hoặc Spring Cloud Gateway khi thực sự cần tính năng đặc thù.
+- Gateway WebFlux cấm tuyệt đối thao tác blocking trên event loop (dùng BlockHound kiểm chứng hoặc chọn Gateway Server MVC); service phía sau vẫn phải tự phân quyền.
+- Vận hành Config Server, Eureka, Gateway tối thiểu 2 instance HA, không lưu secret plaintext trong Git và luôn có test `ContextRefresher` trong CI.

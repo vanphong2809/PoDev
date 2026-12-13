@@ -2,347 +2,163 @@
 id: art-spring-data-jpa-basics
 slug: spring-data-jpa-basics
 title: "Spring Data JPA cơ bản: entity, persistence context, dirty checking và save()"
-summary: "JPA, Hibernate và Spring Data JPA là gì, persistence context hoạt động ra sao, bốn trạng thái của entity, vì sao sửa entity không cần gọi save(), và save() thực sự làm gì."
+summary: "Cách persistence context, 4 trạng thái entity, dirty checking và flush hoạt động trong Hibernate; vì sao sửa entity không cần save(), save() gọi persist hay merge, tối ưu batch insert bằng SEQUENCE và Persistable."
 topic: spring
 subtopic: "Data JPA"
 level: intermediate
-readTimeMin: 23
+readTimeMin: 20
 tags: [jpa, hibernate, spring-data-jpa, persistence-context, dirty-checking, entity-state]
-updatedAt: 2026-11-27
+updatedAt: 2026-12-12
 relatedQuestions: [q-spring-10, q-spring-11]
 relatedArticles: [spring-transactional, spring-data-jpa-performance, spring-boot-testing, spring-data-jpa-relationships, spring-data-jpa-queries, spring-jdbc-client, spring-flyway-migrations]
 ---
 
-Spring Data JPA cho phép đọc ghi database mà gần như không viết SQL. Chỉ cần khai báo một interface repository là có sẵn `save`, `findById`, phân trang.
+Spring Data JPA cho phép bạn đọc ghi database mà gần như không viết dòng SQL nào, chỉ cần khai báo một interface repository. Nhưng chính sự tiện lợi đó tạo ra hàng loạt hiện tượng khó hiểu trong dự án thực tế: dữ liệu tự bị ghi đè dù không gọi `save()`, mỗi lần chèn đơn hàng UUID lại chạy thừa một câu `SELECT`, hay đọc cùng một dòng hai lần chỉ thấy đúng một câu SQL. Tất cả đều bắt nguồn từ một cơ chế lõi duy nhất: **persistence context**.
 
-Sự tiện lợi đó đi kèm những hành vi bất ngờ: dữ liệu được ghi xuống dù bạn không gọi `save()`; một lần `save()` lại sinh thêm câu `SELECT`; đọc cùng một dòng hai lần chỉ chạy một câu SQL. Tất cả đều quy về một khái niệm: **persistence context**.
+*(Đã quen cấu trúc `@Entity` và `JpaRepository`? Bạn có thể lướt nhanh Mục 1 rồi nhảy thẳng sang Mục 2–3 để xem sơ đồ dirty checking, cách `save()` chọn `persist`/`merge`, batch insert bằng `SEQUENCE` và Checklist Review PR.)*
 
-## 1. Tổng quan: JPA, Hibernate và Spring Data JPA là gì và tại sao cần
+## 1. Tổng quan: bài toán và bản chất của Spring Data JPA
 
-Mục này trả lời ba câu hỏi: ba cái tên JPA, Hibernate, Spring Data JPA liên quan với nhau thế nào, chúng giải quyết vấn đề gì, và cái giá của sự tiện lợi là gì.
+### 1.1 Vấn đề thực tế
 
-### 1.1 Vấn đề cần giải quyết
+Phiên bản đầu tiên của `order-service` tại **ShopNow** viết bằng JDBC thuần: mỗi bảng tốn hàng chục dòng boilerplate mở connection, gán tham số `PreparedStatement`, map từng cột `ResultSet` và đóng tài nguyên; thêm một cột mới vào bảng `orders` phải rà sửa SQL ở năm nơi.
 
-Phiên bản đầu của order service ở **ShopNow** dùng JDBC thuần:
+Khi chuyển sang Spring Data JPA, lượng code giảm rõ rệt nhưng đội lại đụng ngay ba hiện tượng bất ngờ:
 
-- **Code lặp lại nhiều.** Mỗi bảng cần hàng chục dòng code giống nhau: mở connection, viết SQL, gán tham số, đọc `ResultSet` vào object, đóng tài nguyên.
-- **Khó thay đổi.** Thêm một cột vào bảng `orders` phải sửa SQL ở năm chỗ.
+- **Dữ liệu tự bị sửa dù không gọi `save()`:** một hàm tính thử giá giảm tạm trên `order.setTotalVnd(...)` trong luồng có `@Transactional` vô tình ghi đè luôn số tiền thật xuống database.
+- **Một lần `save()` đẻ thêm một câu `SELECT`:** bảng `payments` dùng UUID tự sinh trong code Java; log SQL cho thấy trước mỗi câu `INSERT`, Hibernate đều chạy thêm một câu `SELECT ... WHERE id = ?`.
+- **Job nhập 50.000 đơn từ đối tác chạy mất 40 phút và ngốn sạch heap:** dù đã bật `hibernate.jdbc.batch_size=50`, Hibernate vẫn bắn 50.000 câu `INSERT` rời rạc và giữ toàn bộ 50.000 entity trong RAM tới tận lúc commit (số liệu minh hoạ).
 
-Khi chuyển sang Spring Data JPA, code ngắn hẳn. Nhưng đội gặp ba hiện tượng khó hiểu:
+### 1.2 JPA, Hibernate, Spring Data JPA và vị trí trong hệ thống
 
-- **Ghi mà không cần `save()`.** Một method chỉ gọi `order.setStatus(PAID)`, **không gọi `save()`**, vậy mà database vẫn được cập nhật. Có lúc điều này gây bug: dữ liệu bị ghi khi không ai muốn.
-- **`SELECT` thừa.** Khi tạo đơn với id UUID sinh trong code, log cho thấy mỗi lần `save()` chạy thêm một câu **`SELECT`** trước câu `INSERT`.
-- **Đọc hai lần, một câu SQL.** Đọc cùng một đơn hai lần trong một request, nhưng chỉ có **một câu SQL** được chạy.
+Đừng gộp ba cái tên này làm một — chúng xếp thành ba tầng tách biệt trên nền **ORM** (Object-Relational Mapping — ánh xạ giữa class/field Java và bảng/cột database):
 
-### 1.2 JPA, Hibernate và Spring Data JPA là gì
-
-Bốn khái niệm, xếp từ nền tảng lên trên:
-
-- **ORM** (Object-Relational Mapping) là kỹ thuật ánh xạ giữa hai thế giới: class Java với bảng, object với dòng, field với cột.
-- **JPA** (Jakarta Persistence API) là **đặc tả** chuẩn của Java cho ORM. Nó định nghĩa các annotation (`@Entity`, `@Id`...) và interface `EntityManager`. JPA chỉ là bộ quy tắc, không có code nào chạy.
-- **Hibernate** là **cài đặt** phổ biến nhất của JPA. Hibernate là thứ thật sự sinh SQL, quản lý cache và theo dõi thay đổi.
-- **Spring Data JPA** là lớp trên cùng. Nó tự sinh **repository** từ một interface, ví dụ `OrderRepository extends JpaRepository<Order, String>`, kể cả sinh query từ tên method như `findByCustomerIdAndStatus`.
-
-**Persistence context** là trái tim của JPA. Nó là tập các entity đang được Hibernate theo dõi trong một transaction.
-
-**Một hình ảnh để dễ nhớ:** persistence context giống **bàn làm việc** trong ngày của một kế toán.
-
-- Khi cần hồ sơ, kế toán lấy từ tủ (database) đặt lên bàn.
-- Cần lại cùng hồ sơ đó, kế toán lấy ngay trên bàn, không ra tủ nữa.
-- Kế toán sửa thẳng trên hồ sơ đang ở trên bàn.
-- Cuối ngày (commit), mọi hồ sơ bị sửa được cất lại vào tủ theo bản mới.
-
-Phép so sánh cần chỉnh ở hai điểm. Thứ nhất, "cuối ngày" trong JPA là lúc transaction kết thúc, hoặc sớm hơn, ngay trước một câu query cần dữ liệu mới nhất. Thứ hai, mỗi transaction có một bàn làm việc riêng.
+- **JPA (Jakarta Persistence API):** bản **đặc tả** chuẩn định nghĩa các annotation (`@Entity`, `@Id`) và interface `EntityManager`; bản thân JPA không chứa code chạy.
+- **Hibernate:** **cài đặt** phổ biến nhất của JPA — thành phần thật sự sinh SQL, giữ cache cấp 1 và theo dõi thay đổi field.
+- **Spring Data JPA:** lớp tiện ích trên cùng tự sinh proxy cài đặt cho interface `OrderRepository extends JpaRepository<Order, Long>` (kể cả sinh query từ tên method như `findByCustomerIdAndStatus`).
 
 ```text
- OrderService --> OrderRepository (Spring Data, tự sinh)
-                        |
-                  EntityManager (JPA)
-                        |
-              Persistence context (Hibernate): bản đồ id -> entity
-                        |  sinh SQL khi flush
-                     JDBC --> HikariCP --> PostgreSQL
+OrderService --> OrderRepository (proxy Spring Data JPA)
+                       |
+                 EntityManager (đặc tả JPA)
+                       |
+             Persistence Context (Hibernate: Map<ID, Entity> + snapshot)
+                       |  sinh SQL khi flush
+                   JDBC --> HikariCP --> PostgreSQL
 ```
 
-### 1.3 Dùng để làm gì
+Trái tim của toàn bộ luồng này là **persistence context** — tập hợp các entity đang được Hibernate quản lý trong phạm vi một transaction. Hãy hình dung nó như **bàn làm việc** của kế toán: cần hồ sơ nào thì lấy từ tủ (database) đặt lên bàn; cần lại đúng hồ sơ đó thì dùng ngay bản trên bàn không ra tủ nữa; mọi vết sửa trên giấy đều giữ tại bàn và chỉ đồng bộ lại vào tủ khi kết thúc phiên (hoặc ngay trước khi chạy một truy vấn cần số liệu mới nhất).
 
-- **CRUD nghiệp vụ:** tạo, đọc, sửa đơn hàng, khách hàng với ít code.
-- **Mô hình hoá quan hệ:** đơn hàng có nhiều dòng sản phẩm (`@OneToMany`).
-- **Query theo tên method hoặc JPQL**, không phụ thuộc cú pháp SQL riêng của từng database.
-- **Tự theo dõi thay đổi** trong transaction, không cần tự viết câu `UPDATE`.
+Spring Data JPA phát huy sức mạnh nhất trong bốn tình huống: CRUD nghiệp vụ trên mô hình domain (đơn hàng, giỏ hàng), quản lý đồ thị quan hệ cha–con, sinh query an toàn không phụ thuộc cú pháp SQL từng hãng, và tự động theo dõi thay đổi trong transaction.
 
-### 1.4 Vì sao chọn JPA (và khi nào không)
+## 2. Kiến trúc và cơ chế hoạt động
 
-| Cách truy cập dữ liệu | Ưu điểm | Nhược điểm | Hợp khi |
-|---|---|---|---|
-| JDBC thuần | Kiểm soát tuyệt đối, nhanh | Nhiều code lặp | Công cụ nhỏ, câu lệnh đặc biệt |
-| `JdbcClient` / `JdbcTemplate` | SQL rõ ràng, ít code lặp | Tự ánh xạ, tự theo dõi thay đổi | Báo cáo, truy vấn phức tạp |
-| **Spring Data JPA** | Ít code, theo dõi thay đổi, mô hình hoá quan hệ | Hành vi ngầm, dễ sinh SQL kém hiệu quả | Nghiệp vụ CRUD với mô hình miền phong phú |
-| jOOQ | SQL an toàn kiểu, mạnh với truy vấn phức tạp | Sinh code từ schema | Truy vấn phức tạp, cần kiểm soát SQL |
+Mô hình tư duy quan trọng nhất khi làm việc với JPA: **bên trong một transaction, bạn thao tác trên object trong persistence context chứ không thao tác trực tiếp lên bảng**. Mọi câu `INSERT`, `UPDATE`, `DELETE` chỉ là hệ quả được Hibernate sinh ra khi **flush** (đồng bộ bộ nhớ xuống database).
 
-**Khi nào không nên dùng JPA:**
-
-- báo cáo tổng hợp nặng;
-- xử lý hàng triệu dòng theo lô;
-- truy vấn dùng tính năng riêng của database.
-
-Với những việc này, SQL trực tiếp rõ ràng và nhanh hơn. Nhiều hệ thống kết hợp cả hai: JPA cho phần ghi nghiệp vụ, SQL cho phần đọc báo cáo.
-
-### 1.5 Bài viết này đi qua những gì
-
-**Nên đọc trước:** [Spring Boot cơ bản](spring-boot-basics) và [Lớp Object, equals/hashCode](java-core-essentials) (cho phần `equals` của entity).
-
-- **Mục 2**: thuật ngữ (entity, persistence context, flush, dirty checking...).
-- **Mục 3**: bốn trạng thái của entity, persistence context theo dõi thay đổi thế nào, `save()` làm gì.
-- **Mục 4**: entity và repository của ShopNow; cập nhật không cần `save()`; sửa câu `SELECT` thừa.
-- **Mục 5–6**: các bẫy hay gặp; chọn cách truy cập dữ liệu.
-- **Mục 7**: cách trả lời phỏng vấn.
-
-Đọc xong, bạn đoán được câu SQL nào sẽ chạy và khi nào, giải thích được dirty checking, và tránh được các lần ghi ngoài ý muốn.
-
-## 2. Khái niệm nền và thuật ngữ
-
-Bảng dưới định nghĩa các thuật ngữ dùng trong bài này và hai bài JPA nâng cao.
-
-| Thuật ngữ | Giải thích | Ví dụ |
+| Khái niệm | Bản chất kỹ thuật | Điểm cần nhớ trong Spring Boot |
 |---|---|---|
-| **Entity** | Class ánh xạ với một bảng, có `@Entity` và `@Id` | `Order` ↔ bảng `orders` |
-| **`EntityManager`** | API của JPA để thao tác entity | `em.persist(order)` |
-| **Persistence context** | Tập entity đang được theo dõi, mỗi id một instance; cũng là cache cấp 1 | Gắn với transaction hiện tại |
-| **Managed** | Entity đang nằm trong persistence context, thay đổi được theo dõi | Vừa `findById` trong transaction |
-| **Transient** | Object mới `new`, chưa liên quan tới database | `new Order(...)` |
-| **Detached** | Entity từng managed nhưng persistence context đã đóng | Entity trả về controller sau transaction |
-| **Removed** | Entity đã đánh dấu xoá, sẽ `DELETE` khi flush | Sau `em.remove(order)` |
-| **Flush** | Đồng bộ thay đổi trong persistence context xuống database bằng SQL | Trước commit |
-| **Dirty checking** | So entity với ảnh chụp lúc nạp để biết cần `UPDATE` gì | `setStatus` → `UPDATE orders SET status=...` |
-| **Repository** | Interface truy cập dữ liệu do Spring Data cài đặt | `OrderRepository` |
+| **Persistence context** | Cache cấp 1 gắn theo transaction, đảm bảo mỗi ID chỉ có 1 instance Java | Gắn theo `@Transactional` ngoài cùng qua `ThreadLocal` |
+| **Dirty checking** | So sánh từng field của entity managed với bản chụp (snapshot) lúc nạp | Không cần gọi `save()` để update entity đã nạp |
+| **Flush** | Đẩy các câu SQL chờ xuống database (chưa commit) | Mặc định `FlushMode.AUTO`: chạy trước commit và trước JPQL query liên quan |
+| **`save()`** | Gọi `em.persist()` nếu `isNew == true`, ngược lại gọi `em.merge()` | ID tự gán (UUID) làm `isNew == false` → `merge()` sinh `SELECT` thừa |
 
-**Mô hình tư duy:** trong một transaction, bạn **không làm việc trực tiếp với bảng**. Bạn làm việc với **các object trong persistence context**.
+### 2.1 Bốn trạng thái của entity
 
-SQL chỉ là hệ quả. Nó được sinh ra khi flush, dựa trên những gì đã thay đổi trên các object đó.
-
-## 3. Cơ chế hoạt động
-
-Mục này giải thích ba điều gây bất ngờ ở mục 1.1: ghi mà không `save()`, đọc hai lần chỉ một câu SQL, và câu `SELECT` thừa.
-
-### 3.1 Bốn trạng thái của entity
+Mọi entity trong vòng đời JPA luôn ở đúng một trong bốn trạng thái sau:
 
 ```text
-            new Order()
-                |
-           [TRANSIENT]
-                | persist() / save() với entity mới
-                v
-   find() -> [MANAGED] --remove()--> [REMOVED] --flush--> DELETE
-                |  ^
-  transaction   |  | merge() / save() với entity cũ
-  kết thúc,     v  |
-  clear()    [DETACHED]
+           new Order()
+               |
+          [TRANSIENT]
+               | persist() / save() entity mới
+               v
+  find() -> [MANAGED] --remove()--> [REMOVED] --flush--> DELETE
+               |   ^
+ tx kết thúc,  |   | merge() / save() entity đã có ID
+ clear()       v   |
+          [DETACHED]
 ```
 
-Cách đọc sơ đồ:
+- **Transient:** object vừa `new`, chưa có bản ghi nào trong database và Hibernate chưa theo dõi. Gọi `persist()` chuyển nó sang **managed**; câu `INSERT` thường đợi tới lúc flush mới chạy (riêng với `GenerationType.IDENTITY`, Hibernate buộc phải chạy `INSERT` ngay lập tức để lấy ID do database sinh).
+- **Managed:** đang nằm trong persistence context, mọi thay đổi trên field đều được ghi nhận.
+- **Detached:** persistence context đã đóng (hết transaction) hoặc đã bị gọi `clear()`/`detach()`. Object vẫn còn trên heap Java nhưng sửa field trên nó hoàn toàn không ảnh hưởng database. Gọi `merge(detached)` sẽ chép trạng thái vào một **instance managed khác** và trả về instance đó — object bạn truyền vào vẫn là detached.
+- **Removed:** đã gọi `remove()`, Hibernate sẽ phát câu `DELETE` khi flush.
 
-- **Transient → managed:** `persist()` đưa object vào persistence context. Câu `INSERT` chạy khi flush. Riêng khi id do database sinh bằng `IDENTITY`, `INSERT` chạy ngay lập tức, vì Hibernate cần biết id.
-- **Managed:** mọi thay đổi trên field đều được theo dõi.
-- **Detached:** object vẫn tồn tại, nhưng không ai theo dõi nữa. Sửa nó không có tác dụng gì với database.
-- **`merge()`:** chép trạng thái của object detached vào một instance managed (nạp từ database nếu cần), rồi trả về **instance managed đó**. Lưu ý: kết quả không phải object bạn truyền vào.
+### 2.2 Persistence context, dirty checking và thời điểm flush
 
-### 3.2 Persistence context và dirty checking
+Sơ đồ dưới đây theo dõi chính xác cách Hibernate xử lý cache cấp 1, lưu snapshot, tự phát hiện thay đổi (**dirty checking**) và quyết định thời điểm **flush** trong một transaction:
 
-Trong một transaction gọi `orderRepository.findById("ORD-1")`:
+```flow
+title: Cache cấp 1, dirty checking và flush trong một transaction
+actors: OrderService, PersistenceContext, Hibernate, PostgreSQL
+OrderService -> PersistenceContext: findById(1L) lần 1 | Chưa có trong cache cấp 1.
+PersistenceContext -> PostgreSQL: SELECT * FROM orders WHERE id = 1
+PostgreSQL --> PersistenceContext: dòng dữ liệu (status = NEW)
+PersistenceContext -> PersistenceContext: lưu Order#1 + chụp snapshot gốc | Mỗi ID đúng 1 instance Java.
+OrderService -> PersistenceContext: findById(1L) lần 2 | Trả ngay cùng instance, KHÔNG chạy SQL.
+OrderService -> OrderService: order.markPaid() | Chỉ đổi field trên RAM, chưa có SQL.
+OrderService -> PersistenceContext: kết thúc method -> chuẩn bị commit
+PersistenceContext -> Hibernate: flush -> so Order#1 với snapshot | Phát hiện field status đổi.
+Hibernate -> PostgreSQL: UPDATE orders SET status='PAID' WHERE id=1
+Hibernate -> PostgreSQL: COMMIT | Đóng persistence context; Order#1 thành detached.
+```
 
-1. Hibernate xem persistence context đã có `Order` với id `ORD-1` chưa. Nếu có, nó trả ngay, **không chạy SQL**. Vai trò này gọi là cache cấp 1, và là lý do đọc hai lần chỉ thấy một câu SQL.
-2. Nếu chưa có, Hibernate chạy `SELECT`, tạo object, đặt vào persistence context. Đồng thời nó lưu một **ảnh chụp** (snapshot) giá trị các field lúc nạp.
-3. Code của bạn gọi `order.markPaid()`, field `status` đổi thành `PAID`. Lúc này **chưa có SQL nào** chạy.
-4. Khi **flush**, Hibernate so từng entity managed với ảnh chụp của nó. Mặc định, flush xảy ra trước khi commit, và trước một câu query có thể bị ảnh hưởng bởi thay đổi chưa ghi.
-5. Field nào khác với ảnh chụp thì Hibernate sinh câu `UPDATE` cho field đó. Cơ chế này gọi là **dirty checking**.
-6. Transaction commit, persistence context đóng, các entity trở thành detached.
+Từ cơ chế này rút ra ba điểm ảnh hưởng trực tiếp tới hiệu năng và độ đúng của code production:
 
-**Hệ quả quan trọng nhất:** trong một method `@Transactional`, bạn chỉ cần sửa entity đã nạp, **không cần gọi `save()`** để cập nhật.
+1. **Một ID, đúng một instance Java:** dù bạn nạp `Order#1` qua `findById`, qua một câu JPQL hay đi từ `OrderLine.getOrder()` trong cùng transaction, tất cả đều trỏ tới cùng một object. Sửa ở một chỗ thì mọi chỗ khác trong transaction thấy ngay.
+2. **Chi phí bộ nhớ và CPU của snapshot tỷ lệ thuận với số entity managed:** nạp 200.000 entity trong một transaction nghĩa là Hibernate phải giữ 200.000 entity cộng 200.000 snapshot; tới lúc flush nó duyệt từng field của từng entity để so sánh. Với job batch lớn, bắt buộc phải `flush()` và `clear()` theo từng lô.
+3. **`@Transactional(readOnly = true)` bỏ qua hoàn toàn bước chụp snapshot và dirty checking:** Spring đặt session Hibernate sang chế độ chỉ đọc (`FlushMode.MANUAL`), không tạo snapshot và không bao giờ tự flush — vừa giảm một nửa áp lực heap, vừa ngăn bug ghi đè dữ liệu ngoài ý muốn.
 
-Mặt trái cũng từ đó mà ra: **mọi** thay đổi trên entity managed đều được ghi, kể cả thay đổi bạn chỉ định làm "tạm" để tính toán.
+Ngoài thời điểm ngay trước commit, ở chế độ mặc định (`FlushMode.AUTO`), Hibernate còn tự flush **trước khi chạy một câu query JPQL/HQL** có khả năng bị ảnh hưởng bởi các thay đổi đang chờ trong persistence context (ví dụ bạn vừa sửa `order.markPaid()` rồi ngay sau đó query `findByStatus(PAID)`). Lưu ý rằng gọi `entityManager.flush()` thủ công chỉ đẩy SQL xuống database chứ **không commit** — nếu sau đó ném `RuntimeException`, database vẫn rollback bình thường.
 
-Trong Spring, persistence context thường gắn với **transaction**: mỗi method `@Transactional` ngoài cùng có một persistence context riêng.
+### 2.3 Bên trong `save()`: `persist` hay `merge` và chiến lược sinh ID
 
-#### Ba hệ quả hay bị bỏ qua
+Rất nhiều dev tưởng `JpaRepository.save()` là lệnh "lưu hoặc cập nhật thẳng xuống DB". Thực tế, cài đặt trong `SimpleJpaRepository` chỉ làm một phép rẽ nhánh dựa trên `entityInformation.isNew(entity)`:
 
-**1. Một id, một object.** Trong cùng một persistence context, dù bạn nạp `Order` id 1 bằng `findById`, bằng một query JPQL, hay đi qua quan hệ từ `OrderLine`, kết quả đều là **cùng một instance Java**. Sửa ở một chỗ thì mọi chỗ khác thấy ngay.
+- Mặc định, entity được coi là **mới** nếu ID là `null` (hoặc `0` với kiểu nguyên thuỷ), hoặc nếu entity có field `@Version` kiểu wrapper thì khi version là `null`.
+- Nếu mới → gọi `em.persist(entity)` và trả về chính object đó.
+- Nếu không mới → gọi `em.merge(entity)` và **trả về instance managed mới** do Hibernate tạo/tải.
 
-**2. Chi phí dirty checking tăng theo số entity managed.** Mỗi entity được nạp kèm một bản snapshot, tức tốn khoảng gấp đôi bộ nhớ. Mỗi lần flush, Hibernate so sánh **mọi field của mọi entity**.
+Sơ đồ dưới đây giải thích vì sao entity dùng UUID tự gán lại phát sinh một câu `SELECT` thừa mỗi lần tạo mới:
 
-Ví dụ: một job nạp 200.000 đơn trong một transaction chỉ để cập nhật vài trăm đơn sẽ chậm dần và ngốn heap. Cách xử lý là chia theo lô, gọi `flush()` rồi `clear()` sau mỗi lô.
+```flow
+title: Vì sao save() với UUID tự gán chạy thừa một câu SELECT trước INSERT
+actors: PaymentService, SimpleJpaRepository, EntityManager, PostgreSQL
+PaymentService -> SimpleJpaRepository: save(new Payment("uuid-01")) | ID đã có sẵn, khác null.
+SimpleJpaRepository -> SimpleJpaRepository: isNew(entity)? -> false | Không có @Version và không implement Persistable.
+SimpleJpaRepository -> EntityManager: em.merge(payment) | Tưởng là entity detached cần cập nhật!
+EntityManager -> PostgreSQL: SELECT * FROM payments WHERE id='uuid-01' | Câu SELECT thừa!
+PostgreSQL --> EntityManager: 0 dòng (chưa tồn tại)
+EntityManager -> EntityManager: tạo bản copy managed mới | Object truyền vào vẫn là detached!
+EntityManager -> PostgreSQL: INSERT INTO payments (id, ...) VALUES ('uuid-01', ...) | Chạy khi flush.
+SimpleJpaRepository --> PaymentService: trả về bản copy managed
+note: Sửa bằng cách implement Persistable<ID> (hoặc thêm @Version) để isNew() trả true -> đi thẳng persist()
+```
 
-**3. Transaction chỉ đọc bỏ qua cả hai chi phí trên.** Với `@Transactional(readOnly = true)`, Spring đặt session của Hibernate ở chế độ chỉ đọc và không tự flush. Entity được nạp không kèm snapshot, và không bao giờ bị kiểm tra thay đổi.
+Chiến lược sinh khoá chính còn quyết định Hibernate có gom được nhiều câu `INSERT` thành một lô (**JDBC batch**) hay không:
 
-Vì vậy nên đánh dấu `readOnly` cho các method chỉ đọc: vừa nhanh hơn, vừa nói rõ ý định.
-
-#### Khi nào flush xảy ra
-
-Ở chế độ mặc định (`AUTO`), Hibernate flush vào hai thời điểm:
-
-- trước khi commit;
-- trước một query mà kết quả **có thể** phụ thuộc vào thay đổi chưa ghi. Ví dụ: chạy một query JPQL trên bảng `orders` trong khi có một `Order` vừa bị sửa.
-
-Lưu ý: gọi `flush()` thủ công chỉ đẩy SQL xuống database, **không** commit. Transaction vẫn có thể rollback sau đó.
-
-### 3.3 `save()` thực sự làm gì
-
-`JpaRepository.save(entity)` của Spring Data (cài đặt trong `SimpleJpaRepository`) làm một việc khá đơn giản:
-
-1. Hỏi: "entity này có **mới** không?". Mặc định, entity là mới nếu id là `null` (hoặc `0` với id kiểu nguyên thuỷ). Nếu entity có field `@Version`, nó là mới khi version là `null`.
-2. Nếu mới: gọi `em.persist(entity)`.
-3. Nếu không mới: gọi `em.merge(entity)`, và **trả về kết quả của merge**.
-
-**Nguồn gốc câu `SELECT` thừa.** Với id do bạn tự gán trong code (UUID, mã đơn), id **không bao giờ `null`**. Spring Data vì thế cho rằng entity đã tồn tại, và gọi `merge`. Hibernate phải chạy `SELECT` để xem dòng đó có trong database chưa; thấy chưa có, nó mới `INSERT`. Đó chính là câu `SELECT` thừa ở mục 1.1. Cách sửa ở mục 4.3.
-
-#### Cách sinh id ảnh hưởng tới batch insert
-
-Cách sinh id còn quyết định Hibernate có gom được nhiều câu `INSERT` vào một lần gửi (JDBC batch) hay không:
-
-| Chiến lược | Cách lấy id | Gom `INSERT` theo lô (JDBC batch) |
+| Chiến lược `@GeneratedValue` | Cách lấy ID | Có gom JDBC batch `INSERT` được không? |
 |---|---|---|
-| `IDENTITY` | Database sinh khi chèn (`GENERATED ... AS IDENTITY`, `bigserial`) | **Không**: Hibernate phải chèn ngay từng dòng để biết id |
-| `SEQUENCE` | Lấy từ sequence trước khi chèn; với `allocationSize = 50`, một lần gọi sequence cấp đủ id cho 50 entity | Có |
-| Tự gán (UUID) | Code tạo trước | Có, nếu tránh được `merge` (mục 4.3) |
+| `IDENTITY` (`bigserial`, auto-increment) | Database sinh khi chèn dòng | **Không** — Hibernate buộc chạy từng câu `INSERT` ngay lập tức để lấy ID |
+| `SEQUENCE` (`allocationSize = 50`) | Gọi sequence trước 1 lần để lấy dải 50 ID | **Có** — gom 50 câu `INSERT` trong 1 round-trip |
+| Tự gán trong code (UUID/ULID) | Ứng dụng sinh trước | **Có**, với điều kiện tránh được `merge()` (dùng `Persistable`/`@Version`) |
 
-Với hệ thống chèn nhiều, khác biệt rất lớn. Ví dụ nhập 50.000 đơn từ đối tác: `IDENTITY` nghĩa là 50.000 lượt gọi database (round trip), còn `SEQUENCE` kèm batch có thể gom lại thành khoảng 1.000 lần gửi (mục 4.5).
+Với job nhập 50.000 đơn hàng, `IDENTITY` tương đương 50.000 round-trip mạng tới PostgreSQL, còn `SEQUENCE` kèm `batch_size = 50` rút xuống chỉ còn khoảng 1.000 round-trip.
 
-### 3.4 Repository là interface, ai cài đặt nó?
+### 2.4 Cách Spring Data sinh cài đặt repository lúc khởi động
 
-Bạn chỉ viết `interface OrderRepository extends JpaRepository<Order, Long>`, không có class nào cài đặt nó. Lúc khởi động, Spring Data làm bốn việc:
+Khi bạn chỉ viết `interface OrderRepository extends JpaRepository<Order, Long>`, lúc ứng dụng khởi động Spring Data thực hiện bốn bước:
 
-1. **Tìm các interface repository**, trong package của class chính, hoặc theo chỉ dẫn của `@EnableJpaRepositories`.
-2. **Tạo một proxy** cài đặt mỗi interface. Các method có sẵn (`save`, `findById`, `findAll`) được chuyển cho class `SimpleJpaRepository` xử lý.
-3. **Chuẩn bị query cho mỗi method tự khai báo, ngay lúc khởi động:**
-   - Method có `@Query`: Spring kiểm tra câu JPQL. Sai tên entity hay tên field thì ứng dụng **không khởi động**.
-   - Method đặt tên theo quy ước, như `findByCustomerIdAndStatus`: Spring tách tên thành các phần (`find`, `By`, `CustomerId`, `And`, `Status`) và đối chiếu từng phần với field của entity. Sai tên field cũng làm khởi động thất bại, với thông báo kiểu `No property 'customerID' found for type 'Order'`.
-4. **Khi bạn gọi method**, proxy chạy query đã chuẩn bị với tham số thật.
+1. Quét các interface kế thừa `Repository` (theo package của `@SpringBootApplication` hoặc `@EnableJpaRepositories`).
+2. Tạo một **proxy** bọc `SimpleJpaRepository` để phục vụ các method có sẵn (`save`, `findById`, `findAll`).
+3. Phân tích và **kiểm tra ngay lúc startup** mọi method tự khai báo: kiểm tra cú pháp JPQL trong `@Query`, và tách tên derived method (như `findByCustomerIdAndStatus` với các từ khoá `And`, `Or`, `Between`, `In`, `Like`, `StartingWith`, `OrderBy...Desc`, `Top10`) để đối chiếu với tên field của entity. Nếu gõ nhầm tên field (`customerID`), ứng dụng fail-fast ngay lúc deploy thay vì đợi tới khi khách bấm nút.
+4. Lúc runtime, proxy gắn tham số thật và thực thi query đã chuẩn bị.
 
-Lợi ích của bước 3: lỗi gõ sai tên field lộ ra lúc deploy, không phải lúc khách đang dùng.
+## 3. Triển khai thực tế và kiểm thử
 
-**Từ khoá hay dùng trong tên method:** `And`, `Or`, `Between`, `LessThan`, `GreaterThanEqual`, `IsNull`, `In`, `Like`, `StartingWith`, `OrderBy...Desc`, `Top10`/`First`.
+### 3.1 Entity đóng gói nghiệp vụ và cập nhật không cần `save()`
 
-Tên method có quá ba điều kiện thường rất khó đọc. Khi đó, viết `@Query` sẽ rõ ràng hơn.
-
-## 4. Sử dụng trong thực tế
-
-Các đoạn code dưới đây lấy từ order service của ShopNow.
-
-### 4.1 Entity và repository
-
-Đoạn code dưới đây khai báo entity `Order` cùng các dòng sản phẩm. Để ý ba điểm:
-
-- constructor `protected` không tham số, dành riêng cho Hibernate;
-- không có setter tuỳ tiện;
-- trạng thái chỉ thay đổi qua method nghiệp vụ như `markPaid()`, nên luôn được kiểm tra hợp lệ.
-
-```java
-@Entity
-@Table(name = "orders")
-public class Order {
-    @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
-    private Long id;
-
-    private Long customerId;
-
-    @Enumerated(EnumType.STRING)
-    private OrderStatus status = OrderStatus.NEW;
-
-    private long totalVnd;
-
-    @OneToMany(mappedBy = "order", cascade = CascadeType.ALL, orphanRemoval = true)
-    private List<OrderLine> lines = new ArrayList<>();
-
-    protected Order() {}                                     // cho Hibernate
-
-    public Order(Long customerId) { this.customerId = customerId; }
-
-    public void addLine(String sku, int qty, long priceVnd) {
-        lines.add(new OrderLine(this, sku, qty, priceVnd));
-        totalVnd += qty * priceVnd;
-    }
-
-    public void markPaid() {
-        if (status != OrderStatus.NEW) throw new IllegalStateException("Đơn không ở trạng thái NEW");
-        status = OrderStatus.PAID;
-    }
-}
-
-public interface OrderRepository extends JpaRepository<Order, Long> {
-    List<Order> findByCustomerIdAndStatus(Long customerId, OrderStatus status);   // query sinh từ tên
-}
-```
-
-### 4.2 Cập nhật bằng dirty checking
-
-Đoạn code dưới đây đánh dấu đơn đã thanh toán. Để ý không có lời gọi `save()` nào; câu `UPDATE` được sinh ra lúc commit.
-
-```java
-@Transactional
-public void confirmPayment(Long orderId) {
-    Order order = orders.findById(orderId).orElseThrow(() -> new OrderNotFoundException(orderId));
-    order.markPaid();                         // entity managed: thay đổi được theo dõi
-}                                             // commit -> flush -> UPDATE orders SET status='PAID' ...
-```
-
-Khi phát triển, hãy bật log SQL để thấy rõ điều này. Cấu hình dưới đây in câu SQL qua logger (thay vì in thẳng ra console), kèm giá trị tham số:
-
-```yaml
-spring:
-  jpa:
-    show-sql: false                            # dùng logger thay vì in thẳng
-logging:
-  level:
-    org.hibernate.SQL: debug
-    org.hibernate.orm.jdbc.bind: trace         # giá trị tham số (Hibernate 6)
-```
-
-### 4.3 Bỏ câu `SELECT` thừa với id tự gán
-
-Đôi khi id được sinh ngay trong code, ví dụ mã thanh toán dạng UUID để client biết trước. Khi đó, hãy tự nói cho Spring Data biết entity nào là mới, bằng cách implement `Persistable`:
-
-```java
-@Entity
-public class Payment implements Persistable<String> {
-    @Id private String id;                         // UUID tự gán
-    @Transient private boolean isNew = true;
-
-    protected Payment() {}
-    public Payment(String id) { this.id = id; }
-
-    @Override public String getId() { return id; }
-    @Override public boolean isNew() { return isNew; }
-
-    @PostLoad @PostPersist
-    void markNotNew() { this.isNew = false; }      // sau khi nạp hoặc lưu thì không còn mới
-}
-```
-
-Cách hoạt động: field `isNew` mặc định là `true`. Sau khi entity được nạp từ database hoặc vừa được lưu, callback `markNotNew()` đổi nó thành `false`.
-
-Kết quả: `save(new Payment(uuid))` giờ gọi `persist`, và chỉ chạy một câu `INSERT`.
-
-Một cách khác đơn giản hơn là thêm field `@Version`. Version `null` nghĩa là entity mới.
-
-### 4.4 Dùng giá trị trả về của `save()`
-
-Với entity detached, `save()` trả về một **instance managed khác**. Object bạn truyền vào vẫn là detached:
-
-```java
-Order detached = ...;                    // ví dụ nhận từ nơi khác, không managed
-Order managed = orders.save(detached);   // merge: trả instance khác
-managed.markPaid();                      // được theo dõi
-detached.markPaid();                     // KHÔNG có tác dụng với database
-```
-
-Quy tắc an toàn: luôn dùng giá trị trả về của `save()`, không dùng tiếp object đã truyền vào.
-
-### 4.5 Nhập đơn hàng số lượng lớn bằng sequence và batch insert
-
-Đối tác gửi file 50.000 đơn mỗi đêm. Với id `IDENTITY` như mục 4.1, job chạy mất 40 phút, vì mỗi đơn và mỗi dòng hàng là một lượt gọi database. Cách sửa gồm ba phần.
-
-Phần 1, đổi cách sinh id sang sequence:
+Entity `Order` dưới đây dùng constructor không tham số `protected` dành riêng cho Hibernate, bỏ các setter bừa bãi để mọi thay đổi trạng thái đi qua method nghiệp vụ `markPaid()`, và dùng `SEQUENCE` để sẵn sàng cho batch insert:
 
 ```java
 @Entity
@@ -352,29 +168,120 @@ public class Order {
     @GeneratedValue(strategy = GenerationType.SEQUENCE, generator = "orders_seq")
     @SequenceGenerator(name = "orders_seq", sequenceName = "orders_seq", allocationSize = 50)
     private Long id;
-    // ...
+
+    private Long customerId;
+
+    @Enumerated(EnumType.STRING)
+    private OrderStatus status = OrderStatus.NEW;
+
+    private long totalVnd;
+
+    protected Order() {} // bắt buộc cho proxy/reflection của Hibernate
+
+    public Order(Long customerId, long totalVnd) {
+        this.customerId = customerId;
+        this.totalVnd = totalVnd;
+    }
+
+    public void markPaid() {
+        if (status != OrderStatus.NEW) {
+            throw new IllegalStateException("Đơn không ở trạng thái NEW");
+        }
+        this.status = OrderStatus.PAID;
+    }
+
+    public Long getId() { return id; }
+    public OrderStatus getStatus() { return status; }
 }
 ```
 
-Sequence tương ứng trong database:
+Khi cập nhật đơn đã tồn tại bên trong `@Transactional`, bạn chỉ cần gọi `order.markPaid()` — tuyệt đối không cần gọi thừa `orders.save(order)`:
 
-```sql
-CREATE SEQUENCE orders_seq INCREMENT BY 50;      -- phải khớp allocationSize
+```java
+@Transactional
+public void confirmPayment(Long orderId) {
+    Order order = orders.findById(orderId)
+            .orElseThrow(() -> new OrderNotFoundException(orderId));
+    order.markPaid(); // dirty checking tự sinh UPDATE khi flush trước commit
+}
 ```
 
-Phần 2, bật batch trong Hibernate:
+Ở môi trường dev, hãy tắt `show-sql` (vốn in thẳng ra `System.out` không qua logger) và bật logger SQL chuẩn của **Hibernate 6** (Spring Boot 3.x) để quan sát cả câu SQL lẫn tham số được bind:
 
 ```yaml
 spring:
   jpa:
-    properties:
-      hibernate:
-        jdbc.batch_size: 50          # gom tối đa 50 câu cùng loại vào một lần gửi
-        order_inserts: true          # sắp xếp INSERT theo bảng để gom được nhiều hơn
-        order_updates: true
+    show-sql: false
+logging:
+  level:
+    org.hibernate.SQL: debug
+    org.hibernate.orm.jdbc.bind: trace # in giá trị tham số (Hibernate 6)
 ```
 
-Phần 3, flush và dọn persistence context sau mỗi lô:
+### 3.2 Tránh `SELECT` thừa cho UUID bằng `Persistable` và quy tắc dùng kết quả `save()`
+
+Với entity dùng ID tự sinh (như mã giao dịch UUID), cài đặt `Persistable<ID>` để báo rõ cho Spring Data biết object nào mới tạo, giúp `save()` đi thẳng vào `em.persist()` mà không chạy `SELECT`:
+
+```java
+@Entity
+@Table(name = "payments")
+public class Payment implements Persistable<String> {
+    @Id
+    private String id;
+
+    @Transient
+    private boolean isNew = true;
+
+    protected Payment() {}
+
+    public Payment(String id) {
+        this.id = id;
+    }
+
+    @Override
+    public String getId() { return id; }
+
+    @Override
+    public boolean isNew() { return isNew; }
+
+    @PostLoad
+    @PostPersist
+    void markNotNew() {
+        this.isNew = false; // sau khi nạp từ DB hoặc vừa insert xong thì không còn mới
+    }
+}
+```
+
+Một lựa chọn gọn hơn nếu bảng đã cần optimistic locking là thêm `@Version private Long version;` (kiểu wrapper `Long`, không dùng `long` nguyên thuỷ) — khi `version == null`, Spring Data tự hiểu là entity mới.
+
+Ngoài ra, bất cứ khi nào bạn gọi `save()` (đặc biệt với entity detached), **luôn dùng lại giá trị trả về**:
+
+```java
+Order detached = incomingOrder;
+Order managed = orders.save(detached); // merge trả về instance managed KHÁC
+managed.markPaid();                    // được dirty checking ghi xuống DB
+detached.markPaid();                   // vô tác dụng — object này vẫn là detached!
+```
+
+### 3.3 Nhập 50.000 đơn bằng `SEQUENCE` + batch insert và cập nhật hàng loạt `@Modifying`
+
+Để nhập 50.000 đơn từ đối tác trong vài giây thay vì 40 phút, kết hợp đủ 3 mảnh ghép: sequence có `INCREMENT BY` khớp `allocationSize = 50`, cấu hình batch của Hibernate + driver PostgreSQL (`reWriteBatchedInserts=true`), và gọi `flush()` + `clear()` sau mỗi lô để giải phóng persistence context:
+
+```sql
+CREATE SEQUENCE orders_seq INCREMENT BY 50; -- PHẢI khớp allocationSize = 50
+```
+
+```yaml
+spring:
+  datasource:
+    url: jdbc:postgresql://db:5432/shopnow?reWriteBatchedInserts=true
+  jpa:
+    properties:
+      hibernate:
+        jdbc.batch_size: 50
+        order_inserts: true
+        order_updates: true
+```
 
 ```java
 @Transactional
@@ -382,130 +289,174 @@ public void importBatch(List<PartnerOrder> rows) {
     for (int i = 0; i < rows.size(); i++) {
         orders.save(toOrder(rows.get(i)));
         if ((i + 1) % 50 == 0) {
-            entityManager.flush();               // gửi lô 50 đơn xuống database
-            entityManager.clear();               // bỏ entity khỏi persistence context, giải phóng bộ nhớ
+            entityManager.flush(); // đẩy lô 50 INSERT xuống DB
+            entityManager.clear(); // giải phóng entity & snapshot khỏi heap
         }
     }
 }
 ```
 
-Các điểm quyết định:
+Kiểm chứng batch thật sự chạy bằng cách bật `hibernate.generate_statistics=true` ở môi trường test/staging: dòng log `JDBC batches executed` phải xấp xỉ `số entity / 50`.
 
-1. **`INCREMENT BY 50` phải khớp `allocationSize = 50`.** Hibernate (với bộ tối ưu *pooled*) hiểu mỗi giá trị lấy từ sequence là đầu của một khoảng 50 id. Nhờ vậy một lần gọi sequence đủ cho 50 entity. Nếu hai con số lệch nhau, id có thể bị trùng hoặc nhảy cóc. Hibernate đọc increment của sequence lúc khởi động, và cảnh báo hoặc báo lỗi (tuỳ phiên bản) khi thấy lệch.
-2. **`flush` + `clear` sau mỗi lô** giữ persistence context luôn nhỏ (mục 3.2, hệ quả 2). Thiếu `clear`, cả 50.000 entity cùng snapshot của chúng nằm trong bộ nhớ tới cuối transaction.
-3. **Với PostgreSQL**, thêm `reWriteBatchedInserts=true` vào URL JDBC. Driver sẽ gộp mỗi lô thành một câu `INSERT ... VALUES (...), (...)`, nhanh hơn nữa.
-4. **Kiểm chứng:** bật thống kê Hibernate (`hibernate.generate_statistics=true`) ở môi trường thử. Log in dòng `... JDBC batches executed`. Số lô phải xấp xỉ số entity chia cho 50, chứ không bằng số entity.
-
-### 4.6 Cập nhật hàng loạt bằng `@Modifying`
-
-Yêu cầu: huỷ mọi đơn `NEW` đã quá 24 giờ mà chưa thanh toán.
-
-Nếu nạp từng entity rồi sửa (dựa vào dirty checking), bạn sẽ có hàng nghìn câu `UPDATE`. Một câu JPQL duy nhất làm được việc đó ngay trong database:
+Còn với tác vụ **cập nhật hàng loạt** (ví dụ huỷ toàn bộ đơn `NEW` quá 24 giờ), không bao giờ nạp entity lên vòng lặp rồi sửa — hãy dùng `@Modifying` để chạy đúng 1 câu SQL trên database:
 
 ```java
 public interface OrderRepository extends JpaRepository<Order, Long> {
-
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("update Order o set o.status = :to where o.status = :from and o.createdAt < :cutoff")
-    int changeStatusBefore(@Param("from") OrderStatus from, @Param("to") OrderStatus to,
+    int changeStatusBefore(@Param("from") OrderStatus from,
+                           @Param("to") OrderStatus to,
                            @Param("cutoff") Instant cutoff);
-}
-
-@Transactional
-public int cancelExpiredOrders() {
-    return orders.changeStatusBefore(OrderStatus.NEW, OrderStatus.CANCELLED,
-                                     Instant.now().minus(Duration.ofHours(24)));
 }
 ```
 
-Các điểm quyết định:
+Lưu ý hai điểm sống còn của `@Modifying`: câu `UPDATE` chạy thẳng xuống DB và **bỏ qua persistence context**, nên cần `flushAutomatically = true` (đẩy thay đổi chờ trước khi chạy) và `clearAutomatically = true` (xoá cache cũ sau khi chạy). Đồng thời nó **không kích hoạt** `@PreUpdate`, JPA auditing hay tăng `@Version`; với bảng hàng chục triệu dòng, nên chia theo khoảng ID để tránh khoá bảng lâu.
 
-1. **Câu `update` chạy thẳng trong database, bỏ qua persistence context.** Vì vậy, entity `Order` đang nằm trong persistence context vẫn mang `status = NEW` cũ. Hai tuỳ chọn của `@Modifying` xử lý chuyện này:
-   - `flushAutomatically = true` đẩy các thay đổi đang chờ xuống database **trước** câu lệnh, để chúng không bị mất.
-   - `clearAutomatically = true` xoá persistence context **sau** câu lệnh, để lần đọc sau nạp lại giá trị mới.
-2. **Không chạy listener và không tăng `@Version`.** Các callback `@PreUpdate`, auditing, và optimistic locking của entity đều không được kích hoạt bởi câu cập nhật hàng loạt. Nếu nghiệp vụ dựa vào chúng (ví dụ ghi lịch sử trạng thái), bạn phải xử lý riêng.
-3. **Giá trị trả về** là số dòng bị ảnh hưởng. Dùng nó để ghi log và kiểm chứng.
-4. **Cẩn thận với bảng rất lớn.** Một câu cập nhật duy nhất có thể khoá nhiều dòng trong thời gian dài. Hãy chia theo từng khoảng id (xem bài Migration không downtime, mục backfill).
+### 3.4 Kiểm chứng bằng `@DataJpaTest` và Hibernate Statistics
 
-## 5. Bẫy thường gặp và sự cố
+Viết một test ngắn để khoá chặt hai hành vi: `Payment` (dùng `Persistable`) chèn mới chỉ tốn đúng 1 câu SQL (không có `SELECT` thừa), và `Order` tự cập nhật qua dirty checking mà không cần `save()`:
 
-Các bẫy dưới đây đều bắt nguồn từ việc quên rằng entity managed được theo dõi tự động.
+```java
+@DataJpaTest(properties = "spring.jpa.properties.hibernate.generate_statistics=true")
+class PersistenceContextBehaviorTest {
+    @Autowired PaymentRepository payments;
+    @Autowired OrderRepository orders;
+    @Autowired TestEntityManager tem;
 
-### 5.1 Ghi dữ liệu ngoài ý muốn
+    @Test
+    void persistableUuidInsertsWithoutExtraSelect() {
+        Statistics stats = tem.getEntityManager().getEntityManagerFactory()
+                .unwrap(SessionFactory.class).getStatistics();
+        stats.clear();
 
-- **Triệu chứng:** dữ liệu trong database bị đổi dù code "chỉ đọc".
-- **Nguyên nhân:** code sửa entity managed để tính toán tạm, ví dụ áp thử giảm giá vào `order.totalVnd` để hiển thị, bên trong một method có transaction. Dirty checking ghi luôn thay đổi đó xuống database.
-- **Cách phát hiện:** log SQL có câu `UPDATE` ở một luồng đáng lẽ chỉ đọc.
-- **Cách sửa:** tính toán trên DTO hoặc một object riêng; đánh dấu `@Transactional(readOnly = true)` cho luồng đọc để Hibernate bỏ qua dirty checking.
+        payments.save(new Payment(UUID.randomUUID().toString()));
+        tem.flush();
 
-### 5.2 Sửa entity detached và tưởng đã lưu
+        assertThat(stats.getPrepareStatementCount()).isEqualTo(1); // chỉ INSERT, không SELECT
+    }
 
-- **Triệu chứng:** thay đổi "biến mất", không có trong database.
-- **Nguyên nhân:** có hai trường hợp:
-  - sửa entity sau khi transaction đã kết thúc;
-  - sửa object đã truyền vào `save()`, thay vì object mà `save()` trả về.
-- **Cách phát hiện:** log SQL không có câu `UPDATE` nào sau dòng code sửa entity.
-- **Cách sửa:** sửa entity managed bên trong transaction; luôn dùng giá trị trả về của `save()`.
+    @Test
+    void dirtyCheckingUpdatesManagedEntityWithoutSave() {
+        Order saved = tem.persistAndFlush(new Order(42L, 250_000));
+        tem.clear();
 
-### 5.3 `equals`/`hashCode` của entity
+        Order managed = orders.findById(saved.getId()).orElseThrow();
+        managed.markPaid();
+        tem.flush();
+        tem.clear();
 
-- **Triệu chứng:** entity "biến mất" khỏi `HashSet` sau khi được lưu: `set.contains(entity)` trả về `false`.
-- **Nguyên nhân:** `hashCode` tính từ id tự sinh. Trước `persist`, id là `null`; sau `persist`, id thành một số. `hashCode` đổi theo, nên entity nằm sai "ngăn" trong `HashSet`.
-- **Cách phát hiện:** test thêm entity mới vào `HashSet`, lưu, rồi kiểm tra `contains`; hoặc dùng thư viện EqualsVerifier.
-- **Cách sửa:** dùng business key bất biến (như mã đơn); hoặc cho `hashCode` trả giá trị cố định theo class, và `equals` chỉ so id khi id khác `null`.
+        assertThat(orders.findById(saved.getId()).orElseThrow().getStatus())
+                .isEqualTo(OrderStatus.PAID);
+    }
+}
+```
 
-:::pitfall IDENTITY và insert theo lô
-Với `GenerationType.IDENTITY`, Hibernate phải chạy `INSERT` ngay để lấy id từ database. Vì thế nó không gộp được nhiều `INSERT` thành một lô (JDBC batch): nhập 100.000 dòng là 100.000 lượt gọi database.
+## 4. Bẫy thường gặp và sự cố
 
-Với bảng cần ghi số lượng lớn, hãy dùng `SEQUENCE` với `allocationSize` phù hợp, và bật `hibernate.jdbc.batch_size`.
+### 4.1 Ghi dữ liệu ngoài ý muốn khi sửa entity managed để tính tạm
+
+- **Triệu chứng:** Dữ liệu trong database bị thay đổi âm thầm ở một API đáng lẽ chỉ để xem hoặc ước tính giá.
+- **Nguyên nhân:** Code sửa trực tiếp field trên entity managed (ví dụ `order.applyTempPromo(...)` để hiển thị preview) bên trong method `@Transactional` (mặc định `readOnly = false`); khi kết thúc method, dirty checking tự động sinh `UPDATE`.
+- **Cách phát hiện:** Bật `org.hibernate.SQL: debug` khi chạy test/dev — thấy câu `UPDATE` xuất hiện trong luồng chỉ đọc.
+- **Cách sửa:** Không bao giờ dùng entity làm biến tính toán tạm (tính trên DTO/record riêng), và luôn đánh dấu `@Transactional(readOnly = true)` cho các method chỉ đọc.
+
+### 4.2 Sửa entity detached hoặc quên lấy giá trị trả về của `save()`
+
+- **Triệu chứng:** Code chạy không lỗi gì nhưng thay đổi "bốc hơi", kiểm tra lại DB vẫn là giá trị cũ.
+- **Nguyên nhân:** Sửa field của entity sau khi transaction đã đóng (đã thành detached), hoặc gọi `orders.save(detached)` rồi tiếp tục sửa trên biến `detached` thay vì biến managed trả về từ `save()`.
+- **Cách phát hiện:** Log SQL không hề có câu `UPDATE` nào sau thao tác sửa field.
+- **Cách sửa:** Đảm bảo thao tác sửa diễn ra trên entity managed bên trong `@Transactional`, và luôn gán lại `entity = repo.save(entity)`.
+
+### 4.3 `equals`/`hashCode` tính theo ID tự sinh làm entity "biến mất" khỏi `HashSet`
+
+- **Triệu chứng:** Thêm entity mới vào `HashSet`, gọi `save()`/`persist()`, sau đó `set.contains(entity)` trả về `false` hoặc tạo ra phần tử trùng trong collection.
+- **Nguyên nhân:** Trước `persist`, `id == null` nên `hashCode()` trả một giá trị; sau `persist`, `id` được gán số mới làm `hashCode()` đổi, khiến object nằm sai bucket trong `HashSet` (xem thêm [Lớp Object, equals/hashCode](java-core-essentials)).
+- **Cách phát hiện:** Viết unit test thêm entity transient vào `Set`, gán ID/persist rồi assert `contains()`; hoặc kiểm tra bằng EqualsVerifier.
+- **Cách sửa:** Dùng business key bất biến (như `sku`, `orderCode`) để tính `equals`/`hashCode`; nếu không có business key, cho `hashCode()` trả hằng số cố định theo class (`getClass().hashCode()` hoặc `HibernateProxy` effective class) và `equals()` chỉ so ID khi `id != null`.
+
+### 4.4 Dùng `IDENTITY` hoặc quên `clear()` khiến batch job chậm và OOM
+
+- **Triệu chứng:** Job nhập dữ liệu lớn chạy chậm dần theo thời gian, log thống kê cho thấy số JDBC batch bằng đúng số dòng, cuối cùng văng `OutOfMemoryError: Java heap space`.
+- **Nguyên nhân:** `GenerationType.IDENTITY` vô hiệu hoá hoàn toàn JDBC batch insert của Hibernate; đồng thời giữ hàng trăm nghìn entity trong một transaction mà không `flush()` + `clear()` khiến persistence context và snapshot phình kín heap.
+- **Cách phát hiện:** Bật `hibernate.generate_statistics=true` xem `JDBC batches executed`, kết hợp heap dump thấy `StatefulPersistenceContext` chiếm phần lớn RAM.
+- **Cách sửa:** Chuyển sang `SEQUENCE` (`allocationSize = 50` khớp `INCREMENT BY 50`), bật `hibernate.jdbc.batch_size`, và gọi `flush()` + `clear()` sau mỗi lô (hoặc chuyển thẳng sang `JdbcTemplate.batchUpdate` cho ETL thuần).
+
+:::pitfall Đừng để `GenerationType.IDENTITY` cho bảng cần ghi theo lô lớn
+Với `IDENTITY`, Hibernate buộc phải chạy ngay từng câu `INSERT` tại thời điểm `persist()` để lấy ID về đưa vào persistence context — cấu hình `hibernate.jdbc.batch_size` bị bỏ qua hoàn toàn. Trên PostgreSQL, `SEQUENCE` với `allocationSize = 50` + `reWriteBatchedInserts=true` thường là lựa chọn tốt hơn hẳn.
 :::
 
-## 6. Trade-off, so sánh và khi nào không dùng
+## 5. Trade-off, so sánh và khi nào không dùng
 
-**Chọn chiến lược sinh id:**
+**So sánh các công cụ truy cập database trong hệ sinh thái Spring:**
 
-| Chiến lược | Ưu điểm | Nhược điểm |
-|---|---|---|
-| `IDENTITY` (auto-increment) | Đơn giản | Không batch insert được |
-| `SEQUENCE` (PostgreSQL) | Batch được, Hibernate lấy trước nhiều id | Cần sequence trong database |
-| UUID tự gán trong code | Biết id trước khi lưu, không phụ thuộc database | Cần `Persistable` hoặc `@Version` để tránh `SELECT` thừa; index lớn hơn |
+| Công cụ | Ưu điểm | Nhược điểm | Phù hợp nhất khi |
+|---|---|---|---|
+| **JDBC thuần** | Kiểm soát tuyệt đối, không phụ thuộc | Quá nhiều boilerplate, dễ rò connection | Gần như không dùng trong Spring Boot |
+| **`JdbcClient` / `JdbcTemplate`** | SQL tường minh, nhanh, không chi phí persistence context | Tự viết SQL, không có dirty checking | Báo cáo phức tạp, cập nhật nguyên tử, ETL/batch |
+| **Spring Data JPA** | Ít code CRUD, dirty checking, mô hình hoá aggregate | Hành vi ngầm, dễ dính N+1 nếu thiếu cẩn trọng | Nghiệp vụ CRUD có luật domain & quan hệ |
+| **jOOQ** | SQL type-safe lúc biên dịch, mạnh với query động phức tạp | Cần bước sinh code từ schema | Dự án nặng truy vấn SQL phức tạp |
 
-**JPA hay SQL trực tiếp cho từng loại việc:**
+**Khi nào KHÔNG nên dùng JPA:**
+- **Báo cáo tổng hợp nhiều bảng (`GROUP BY`, window function, CTE):** tải entity vào persistence context vừa thừa vừa chậm — dùng [JdbcClient](spring-jdbc-client) hoặc projection.
+- **Xử lý ETL / cập nhật hàng triệu dòng theo lô:** dùng SQL trực tiếp hoặc `@Modifying` chia lô thay vì nạp entity lên RAM.
+- **Truy vấn tận dụng sâu tính năng riêng của PostgreSQL** (`JSONB`, `ON CONFLICT`, `FOR UPDATE SKIP LOCKED`): SQL thuần rõ ràng và dễ tối ưu hơn nhiều.
 
-| Việc | Gợi ý |
-|---|---|
-| Tạo/sửa một aggregate nghiệp vụ (đơn hàng và các dòng) | JPA |
-| Màn hình danh sách chỉ đọc vài cột | Projection hoặc SQL |
-| Báo cáo tổng hợp, `GROUP BY` phức tạp | SQL (`JdbcClient`) |
-| Cập nhật hàng loạt (`UPDATE ... WHERE ...` cho 1 triệu dòng) | SQL hoặc `@Modifying` query, không nạp entity |
+Cây quyết định nhanh khi chọn cách làm việc với DB:
+
+```text
+Thao tác ghi nghiệp vụ trên aggregate (đơn hàng, giỏ hàng)?
+  └─ Có -> Spring Data JPA (SEQUENCE nếu có batch, Persistable nếu UUID)
+Màn hình danh sách chỉ đọc vài cột?
+  └─ Có -> Projection / DTO + @Transactional(readOnly = true)
+Báo cáo GROUP BY / window function / tính năng riêng DB?
+  └─ Có -> JdbcClient / Native SQL
+Cập nhật hoặc nhập hàng trăm nghìn dòng?
+  └─ Có -> @Modifying chia lô hoặc JdbcTemplate.batchUpdate
+```
+
+## 6. Checklist áp dụng và Review PR
+
+- **Có gọi thừa `repo.save(entity)` cho entity đã nạp trong cùng `@Transactional` không?** Xoá đi nếu không cần, tránh hiểu nhầm luồng dirty checking.
+- **Entity dùng ID tự gán (UUID) đã implement `Persistable` hoặc có `@Version` chưa?** Kiểm tra log SQL đảm bảo không có `SELECT` thừa trước mỗi `INSERT`.
+- **Nếu có gọi `save()` trên entity detached, code có dùng giá trị trả về không?** Tránh sửa tiếp trên biến đầu vào.
+- **Luồng chỉ đọc đã gắn `@Transactional(readOnly = true)` chưa?** Đảm bảo không sửa field nào của entity managed để tính toán tạm.
+- **Entity có dùng `@Data` của Lombok hay `equals`/`hashCode` phụ thuộc ID tự sinh không?** Tuyệt đối tránh `@Data` trên `@Entity`.
+- **Có vòng lặp nạp/lưu hàng nghìn entity trong một transaction không?** Kiểm tra chiến lược ID (`SEQUENCE`), `flush()`/`clear()` theo lô, hoặc chuyển sang `@Modifying`/JDBC batch.
 
 ## 7. Góc phỏng vấn
 
-Hai câu kinh điển của chủ đề này: persistence context và dirty checking, và `save()` thực sự làm gì.
+:::interview "Persistence context là gì? Giải thích 4 trạng thái entity và cơ chế dirty checking."
+- **Persistence context** là tập hợp các entity đang được Hibernate theo dõi trong phạm vi một transaction, hoạt động như **cache cấp 1** và đảm bảo mỗi ID chỉ ánh xạ tới đúng một instance Java.
+- **4 trạng thái entity:** **transient** (mới `new`), **managed** (đang được theo dõi), **detached** (persistence context đã đóng hoặc `clear()`), **removed** (đánh dấu xoá, sẽ `DELETE` khi flush).
+- **Dirty checking:** khi nạp entity, Hibernate lưu một ảnh chụp (snapshot) giá trị gốc; tới lúc **flush**, nó so sánh field hiện tại với snapshot và tự động sinh câu `UPDATE` cho phần thay đổi. Vì vậy sửa entity managed bên trong `@Transactional` không cần gọi `save()`.
 
-:::interview "Persistence context là gì? Các trạng thái entity và dirty checking?"
-- **Persistence context** là tập các entity managed, mỗi id một instance, gắn với transaction, đóng vai trò cache cấp 1.
-- **Bốn trạng thái của entity:** transient, managed, detached, removed.
-- **Dirty checking:** Hibernate chụp giá trị lúc nạp. Khi flush (trước commit, hoặc trước query liên quan), nó so với giá trị hiện tại và sinh `UPDATE` cho phần thay đổi.
-- **Hệ quả:** sửa entity managed không cần `save()`, nhưng mọi thay đổi đều bị ghi. Vì vậy luồng đọc nên dùng `readOnly`.
+**Follow-up hay gặp:**
+- *"Khi nào Hibernate flush trước khi commit?"* → Ở `FlushMode.AUTO` (mặc định), Hibernate flush trước khi chạy một câu query JPQL/HQL có thể bị ảnh hưởng bởi thay đổi đang chờ trong persistence context, hoặc khi code gọi `entityManager.flush()` thủ công (lưu ý `flush` không commit).
+- *"Xử lý 1 triệu bản ghi trong một transaction thì persistence context gặp vấn đề gì?"* → Mọi entity cùng snapshot của nó tích tụ trong heap gây OOM, và mỗi lần flush Hibernate phải duyệt so sánh toàn bộ 1 triệu entity khiến tốc độ tụt thảm hại. Phải chia lô gọi `flush()` + `clear()`, hoặc dùng `@Modifying`/JDBC batch.
+- *"`@Transactional(readOnly = true)` thay đổi gì bên dưới Hibernate?"* → Hibernate đặt session sang read-only và `FlushMode.MANUAL`: không chụp snapshot, không dirty checking, không tự flush — giảm bộ nhớ/CPU và tránh ghi đè ngoài ý muốn.
 
-Bị trừ điểm: nói "phải gọi `save()` thì mới update được".
+**Bị trừ điểm:** nói "phải gọi `save()` mới update được entity đã nạp", hoặc sửa entity detached sau khi hết transaction mà tưởng đã lưu.
 :::
 
-:::interview "save() của Spring Data JPA làm gì?"
-- `save()` kiểm tra entity có mới không (id `null`, hoặc version `null`).
-- Mới thì gọi `persist`. Không mới thì gọi `merge`, và trả về instance managed.
-- Với id tự gán, `merge` gây ra một câu `SELECT` thừa. Sửa bằng `Persistable` hoặc `@Version`.
-- Luôn dùng giá trị trả về của `save()`.
+:::interview "`save()` của Spring Data JPA thực sự làm gì (`persist` hay `merge`)?"
+Trong `SimpleJpaRepository`, `save(entity)` kiểm tra `entityInformation.isNew(entity)` (mặc định: ID là `null`/`0`, hoặc field `@Version` là `null`):
+- Nếu mới → gọi `em.persist(entity)` và trả về chính object đó.
+- Nếu không mới → gọi `em.merge(entity)`, chép trạng thái vào một instance managed khác và **trả về instance mới đó** (object truyền vào vẫn detached).
 
-Điểm cộng: nhắc rằng `IDENTITY` không batch insert được.
+Vì vậy phải luôn dùng giá trị trả về của `save()`. Với entity tự gán UUID, ID khác `null` nên `save()` gọi `merge()`, sinh thêm một câu `SELECT` thừa trước `INSERT`; khắc phục bằng cách implement `Persistable<ID>` (đổi cờ `isNew = false` trong `@PostLoad`/`@PostPersist`) hoặc dùng `@Version` kiểu wrapper.
+
+**Follow-up hay gặp:**
+- *"Vì sao `GenerationType.IDENTITY` không batch insert được?"* → Vì ID do database sinh lúc chạy `INSERT`, Hibernate bắt buộc phải thực thi ngay từng câu `INSERT` tại lúc `persist()` để có ID đưa vào persistence context nên không thể gom lô; chuyển sang `SEQUENCE` với `allocationSize` khớp `INCREMENT BY` sẽ bật lại được JDBC batch.
+- *"`merge()` khác `persist()` ở điểm cốt lõi nào?"* → `persist()` đưa trực tiếp object truyền vào thành managed (chỉ dùng cho transient); `merge()` dùng cho detached, nạp hoặc tạo bản copy managed và giữ nguyên object truyền vào ở trạng thái detached.
+
+**Bị trừ điểm:** dùng tiếp biến truyền vào `save()` thay vì giá trị trả về, hoặc không giải thích được nguồn gốc câu `SELECT` thừa khi dùng UUID.
 :::
 
 ## Key takeaways
 
-- JPA là đặc tả, Hibernate là cài đặt, Spring Data JPA sinh repository từ interface.
-- Persistence context giữ mỗi id một entity managed, đóng vai trò cache cấp 1 trong transaction.
-- Dirty checking ghi mọi thay đổi trên entity managed khi flush; không cần `save()` để cập nhật.
-- `save()` gọi `persist` cho entity mới và `merge` cho entity cũ; luôn dùng giá trị trả về.
-- Id tự gán khiến `save()` chạy `SELECT` thừa; dùng `Persistable` hoặc `@Version`.
-- Luồng chỉ đọc dùng `@Transactional(readOnly = true)` hoặc DTO để tránh ghi ngoài ý muốn.
+- JPA là đặc tả, Hibernate là cài đặt sinh SQL, còn Spring Data JPA tạo proxy repository kiểm tra query ngay lúc startup.
+- Persistence context là cache cấp 1 gắn theo transaction, đảm bảo mỗi ID một instance Java và giữ snapshot để dirty checking.
+- Dirty checking tự sinh `UPDATE` khi flush nên sửa entity managed không cần `save()`, nhưng luồng đọc phải dùng `readOnly = true` hoặc DTO.
+- `save()` gọi `persist()` khi mới và `merge()` khi cũ; luôn dùng giá trị trả về, và dùng `Persistable`/`@Version` để tránh `SELECT` thừa với UUID.
+- `GenerationType.IDENTITY` tắt JDBC batch insert; với batch lớn hãy dùng `SEQUENCE` (`allocationSize` khớp `INCREMENT BY`) kèm `flush()` + `clear()`.
+- Cập nhật hàng loạt dùng `@Modifying(clearAutomatically = true, flushAutomatically = true)` và lưu ý nó bỏ qua callback cũng như `@Version`.

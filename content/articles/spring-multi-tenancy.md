@@ -2,246 +2,127 @@
 id: art-spring-multi-tenancy
 slug: spring-multi-tenancy
 title: "Multi-tenant SaaS với Spring Boot: tách dữ liệu theo tenant, Hibernate, RLS và rò rỉ"
-summary: "Thiết kế multi-tenant cho SaaS trên Spring Boot: database, schema hay cột tenant_id; tenant context, @TenantId và MultiTenantConnectionProvider, Row-Level Security của PostgreSQL và cách chặn rò rỉ giữa tenant."
+summary: "Kiến trúc multi-tenant SaaS trên Spring Boot 3, Hibernate 6 và PostgreSQL: chọn silo/bridge/pool hay mô hình lai, phòng thủ hai lớp (@TenantId + RLS FORCE), chặn rò rỉ qua thread/cache/async và vận hành ở quy mô nghìn tenant."
 topic: spring
 subtopic: "Data JPA"
 level: expert
-readTimeMin: 35
+readTimeMin: 30
 tags: [multi-tenancy, saas, hibernate, row-level-security, tenant-isolation, postgresql]
-updatedAt: 2026-11-27
+updatedAt: 2026-12-12
 relatedQuestions: [q-spring-47, q-spring-48]
 relatedArticles: [spring-data-jpa-queries, spring-transactional, spring-concurrency-models, authorization-models]
 ---
 
-Trong một sản phẩm SaaS, lỗi tệ nhất không phải là sập hệ thống, mà là khách hàng A nhìn thấy dữ liệu của khách hàng B.
+Trong một sản phẩm SaaS, sự cố tồi tệ nhất không phải là downtime 15 phút, mà là khách hàng A nhìn thấy đơn hàng hay bảng giá của khách hàng B. Chỉ một câu native SQL quên `WHERE tenant_id`, một key `@Cacheable` không có mã tenant hay một thread trong pool sót lại `ThreadLocal` của request trước cũng đủ biến thành sự cố bảo mật phải thông báo toàn bộ khách hàng. Bài này đi thẳng từ cách chọn mô hình lưu trữ cho tới triển khai phòng thủ nhiều lớp trong **Spring Boot 3 + Hibernate 6 + PostgreSQL RLS** và vận hành khi hệ thống vượt hàng nghìn tenant.
 
-Chỉ cần một lỗi nhỏ: một câu truy vấn quên điều kiện `tenant_id`, một khoá cache thiếu mã tenant, hay một thread trong pool còn giữ tenant của request trước. Mỗi lỗi như vậy đều đủ để thành một sự cố bảo mật phải báo cáo cho mọi khách hàng.
+*(Đã chọn xong mô hình bảng chung hay database riêng? Bạn có thể nhảy thẳng sang Mục 2.2 cho PostgreSQL RLS, Mục 3.2–3.5 cho code triển khai + test cách ly tự động, và Mục 6 cho vận hành & case study rò rỉ cache.)*
 
-Bài này đi từ lựa chọn kiến trúc dữ liệu, tới cách cài đặt nhiều lớp phòng thủ trong Spring Boot, Hibernate và PostgreSQL, và cách vận hành khi số tenant tăng lên hàng nghìn.
+## 1. Tổng quan: bài toán và bản chất của Multi-tenancy
 
-## 1. Tổng quan: multi-tenancy là gì và tại sao khó
+### 1.1 Vấn đề thực tế của nền tảng SaaS
 
-Mục này trả lời ba câu hỏi: multi-tenancy giải quyết bài toán kinh doanh gì, có những mô hình tách dữ liệu nào, và vì sao đây là bài toán của cả kiến trúc chứ không chỉ của một annotation.
+ShopNow mở rộng thành **ShopNow Commerce Cloud** — nền tảng cho người bán tự vận hành cửa hàng trực tuyến trên cùng một bộ microservice. Sau một năm, dữ liệu phân tầng rõ rệt:
+- Khoảng **3.000 cửa hàng nhỏ**, mỗi cửa hàng vài trăm đơn/tháng, cần chi phí hạ tầng tối thiểu.
+- **20 khách hàng doanh nghiệp**, mỗi khách hàng trăm nghìn đơn/tháng, yêu cầu hợp đồng về cách ly vật lý, sao lưu và xoá dữ liệu độc lập.
 
-### 1.1 Vấn đề cần giải quyết
+Đội kỹ thuật phải giải đồng thời bốn bài toán mà không được tách thành hai codebase khác nhau: tối ưu chi phí cho 3.020 khách hàng, đảm bảo cách ly tuyệt đối trên mọi truy vấn/job/cache, ngăn khách lớn chạy báo cáo nặng làm nghẽn 3.000 cửa hàng nhỏ (**noisy neighbor**), và hỗ trợ nâng cấp gói lên database riêng mượt mà.
 
-ShopNow mở rộng thành **ShopNow Commerce Cloud**: một nền tảng cho người bán tự mở cửa hàng trực tuyến. Sau một năm, nền tảng có:
+### 1.2 Multi-tenancy là gì và 3 mô hình tách dữ liệu
 
-- khoảng 3.000 cửa hàng nhỏ, mỗi cửa hàng vài trăm đơn mỗi tháng;
-- 20 khách hàng doanh nghiệp, mỗi khách hàng trăm nghìn đơn mỗi tháng, kèm yêu cầu riêng về lưu trữ dữ liệu.
-
-Mọi cửa hàng dùng chung một bộ service. Đội phải trả lời cùng lúc bốn câu hỏi:
-
-- **Chi phí:** lưu dữ liệu của 3.020 cửa hàng thế nào để chi phí hợp lý mà không bị lẫn lộn?
-- **Cách ly:** làm sao bảo đảm mọi truy vấn, mọi job nền, mọi khoá cache chỉ chạm tới dữ liệu của đúng cửa hàng?
-- **Ảnh hưởng lẫn nhau:** một khách doanh nghiệp chạy báo cáo nặng, thì 3.000 cửa hàng nhỏ có bị chậm theo không?
-- **Yêu cầu riêng:** khách doanh nghiệp muốn dữ liệu nằm trong database riêng, sao lưu và xoá được riêng. Có làm được không, mà không phải duy trì hai bộ code?
-
-### 1.2 Multi-tenancy là gì
-
-**Multi-tenancy** là kiến trúc trong đó **một bộ phần mềm** phục vụ **nhiều khách hàng độc lập**. Mỗi khách hàng được gọi là một **tenant**. Mỗi tenant chỉ thấy dữ liệu và cấu hình của mình, như thể họ đang dùng một hệ thống riêng.
-
-**Một hình ảnh để dễ nhớ:** hãy nghĩ tới một toà chung cư. Mọi căn hộ dùng chung móng, thang máy, đường điện (tức hạ tầng và code). Nhưng mỗi hộ có cửa và chìa khoá riêng (tức cách ly dữ liệu).
-
-Có ba cách "xây nhà":
-
-- **Mỗi hộ một căn nhà riêng biệt:** database riêng.
-- **Một toà nhà chia thành các căn hộ:** schema riêng.
-- **Một sảnh lớn chia bằng vách ngăn và bảng tên:** cột `tenant_id` trong bảng dùng chung.
-
-Càng dùng chung nhiều thì càng rẻ, nhưng chỉ một vách ngăn hỏng là lộ cả hai bên. Phép so sánh đúng ở điểm cốt lõi: mức cách ly và chi phí tỉ lệ nghịch với nhau.
+**Multi-tenancy** là kiến trúc dùng **một bộ phần mềm duy nhất** phục vụ nhiều khách hàng độc lập (**tenant**), sao cho mỗi tenant chỉ nhìn thấy dữ liệu và cấu hình của riêng mình. Dữ liệu có thể tách theo ba mức — mức cách ly và chi phí vận hành luôn tỉ lệ nghịch với nhau:
 
 ```text
- Database riêng (silo)     Schema riêng (bridge)      Bảng chung (pool)
- ┌────────┐ ┌────────┐     ┌──────────────────┐      ┌──────────────────────┐
- │ db_t1  │ │ db_t2  │     │ db               │      │ db                   │
- │ orders │ │ orders │     │ ├ t1.orders      │      │ orders               │
- └────────┘ └────────┘     │ └ t2.orders      │      │  tenant_id | id | ...│
-                           └──────────────────┘      │  t1        | 1  |    │
-                                                     │  t2        | 1  |    │
-                                                     └──────────────────────┘
- cách ly cao, đắt      ───────────────────────────>   rẻ, cách ly dựa vào code
+Database riêng (Silo)    Schema riêng (Bridge)     Bảng chung (Pool)
+┌────────┐ ┌────────┐    ┌──────────────────┐     ┌──────────────────────┐
+│ db_t1  │ │ db_t2  │    │ db               │     │ db                   │
+│ orders │ │ orders │    │ ├ t1.orders      │     │ orders               │
+└────────┘ └────────┘    │ └ t2.orders      │     │  tenant_id | id |... │
+                         └──────────────────┘     │  t1        | 1  |    │
+                                                  │  t2        | 1  |    │
+                                                  └──────────────────────┘
+cách ly cao, đắt   ──────────────────────────>    rẻ, cách ly bằng phần mềm
 ```
 
-### 1.3 Dùng để làm gì
+Kiến trúc này là nền tảng cho hầu hết sản phẩm SaaS B2B (CRM, kế toán, quản trị bán hàng), marketplace thương mại điện tử và các nền tảng dùng chung giữa nhiều công ty con trong tập đoàn. Với bài toán có cả khách nhỏ lẫn doanh nghiệp như ShopNow Commerce Cloud, câu trả lời thực chiến nhất là **mô hình lai (hybrid)**: bảng chung (*pool*) cho 3.000 cửa hàng nhỏ, database riêng (*silo*) cho 20 khách doanh nghiệp, chạy trên cùng một codebase.
 
-- **Nền tảng SaaS cho doanh nghiệp:** quản lý bán hàng, CRM, kế toán, nhân sự. Mỗi công ty là một tenant.
-- **Marketplace và nền tảng thương mại** cho người bán tự vận hành cửa hàng.
-- **Nền tảng nội bộ dùng chung** cho nhiều đơn vị, công ty con trong một tập đoàn.
-- **Sản phẩm B2B có nhiều gói dịch vụ:** gói thường dùng chung hạ tầng, gói doanh nghiệp có hạ tầng riêng.
+## 2. Kiến trúc và cơ chế hoạt động (Defense in Depth)
 
-Các sản phẩm SaaS lớn như Salesforce được biết đến với mô hình dữ liệu dùng chung ở quy mô rất lớn. Nhiều nhà cung cấp khác chọn mô hình lai: tách khách hàng lớn ra hạ tầng riêng.
+Một hệ thống chỉ dựa vào việc *"lập trình viên tự nhớ thêm `WHERE tenant_id = ?`"* chắc chắn sẽ rò rỉ dữ liệu sớm hay muộn. Nguyên tắc thiết kế cốt lõi là **phòng thủ chiều sâu (defense in depth)**: mọi đường đi dữ liệu (HTTP, SQL, Cache, Kafka, S3, log, metric, job nền) đều phải mang theo tenant và có **ít nhất hai lớp kiểm soát độc lập** ở tầng dữ liệu, kèm hành vi **đóng khi lỗi (fail closed)** — thiếu tenant thì trả về rỗng hoặc ném lỗi, tuyệt đối không trả dữ liệu toàn cục.
 
-### 1.4 Vì sao chọn mô hình nào (và khi nào không cần multi-tenancy)
+### 2.1 Vòng đời Tenant Context và lớp phòng thủ hai tầng
 
-| Mô hình | Cách ly | Chi phí mỗi tenant | Vận hành | Hợp khi |
-|---|---|---|---|---|
-| **Database riêng** | Cao nhất: sao lưu, khôi phục, xoá riêng | Cao | Nặng: migration, pool kết nối, giám sát nhân theo số tenant | Ít tenant lớn, yêu cầu tuân thủ nghiêm |
-| **Schema riêng** | Trung bình: cùng database, khác namespace | Trung bình | Migration lặp cho mỗi schema; nghìn schema là khó | Vài chục tới vài trăm tenant |
-| **Bảng chung + `tenant_id`** | Phụ thuộc code và database (RLS) | Thấp nhất | Một schema, một migration | Hàng nghìn tenant nhỏ |
-| **Lai** | Theo từng nhóm khách | Theo gói | Phải hỗ trợ hai cơ chế | Có cả khách nhỏ lẫn khách doanh nghiệp |
-
-**Khi nào không cần multi-tenancy trong code:**
-
-- **Số khách hàng ít, và mỗi khách sẵn sàng trả tiền cho hệ thống riêng.** Hãy triển khai một bản riêng cho mỗi khách (single-tenant), và tự động hoá việc triển khai, thay vì làm code phức tạp thêm.
-- **Dữ liệu không thuộc về khách nào**, như catalog sản phẩm công khai hay tỉ giá. Loại dữ liệu này không cần cột `tenant_id`.
-
-### 1.5 Bài viết này đi qua những gì
-
-**Nên đọc trước:** [Truy vấn với Spring Data JPA](spring-data-jpa-queries), [`@Transactional` từ A–Z](spring-transactional), [Mô hình đồng thời trong Spring](spring-concurrency-models). Bài dùng Spring Boot 3.x, Hibernate 6.x và PostgreSQL.
-
-- **Mục 2**: thuật ngữ: tenant context, resolver, silo/bridge/pool, RLS, noisy neighbor.
-- **Mục 3**: vòng đời tenant trong một request; Hibernate xử lý multi-tenancy thế nào; RLS làm lớp phòng thủ thứ hai; tenant context đi qua thread, job, message ra sao.
-- **Mục 4**: cài đặt mô hình lai cho ShopNow Commerce Cloud: bảng chung với `@TenantId` và RLS, database riêng cho khách doanh nghiệp, async, cache, test cách ly.
-- **Mục 5–7**: các bẫy, trade-off, vận hành và case study rò rỉ dữ liệu.
-- **Mục 8**: cách trả lời phỏng vấn.
-
-Đọc xong, bạn chọn được mô hình phù hợp và cài đặt được ít nhất hai lớp phòng thủ độc lập để một lỗi code không làm lộ dữ liệu giữa tenant.
-
-## 2. Khái niệm nền và thuật ngữ
-
-Bảng dưới gom các thuật ngữ dùng trong bài.
-
-| Thuật ngữ | Giải thích | Ví dụ |
-|---|---|---|
-| **Tenant** | Một khách hàng độc lập của nền tảng, sở hữu dữ liệu riêng | Cửa hàng `minh-anh-shop` |
-| **Tenant context** | Mã tenant của luồng xử lý hiện tại, đặt một lần, dùng ở mọi tầng | `TenantContext.current()` |
-| **Tenant resolution** | Xác định tenant từ request: subdomain, claim trong JWT, header | `minh-anh.shopnow.app` → `t_102` |
-| **Silo / bridge / pool** | Database riêng / schema riêng / bảng chung | Gói doanh nghiệp là silo |
-| **Discriminator column** | Cột `tenant_id` phân biệt dữ liệu trong bảng chung | `orders.tenant_id` |
-| **`@TenantId`** | Annotation của Hibernate 6 đánh dấu cột tenant: tự lọc khi đọc, tự gán khi ghi | `@TenantId String tenantId` |
-| **`MultiTenantConnectionProvider`** | Điểm mở rộng của Hibernate trả kết nối theo tenant | Chọn database hoặc đặt biến phiên |
-| **RLS** (Row-Level Security) | Tính năng PostgreSQL lọc dòng theo chính sách ở tầng database | `USING (tenant_id = current_setting('app.tenant_id'))` |
-| **Noisy neighbor** | Một tenant dùng quá nhiều tài nguyên làm chậm tenant khác | Báo cáo nặng của khách lớn |
-| **Defense in depth** | Nhiều lớp kiểm soát độc lập, một lớp hỏng thì lớp khác vẫn chặn | Code lọc + RLS |
-
-**Mô hình tư duy:** mọi đường đi của dữ liệu đều phải mang theo tenant: request HTTP, truy vấn database, khoá cache, message Kafka, file trên S3, log, metric, job nền.
-
-Với từng đường đi, hãy hỏi ba câu:
-
-1. **Tenant được xác định ở đâu?**
-2. **Ai bảo đảm nó được áp dụng?**
-3. **Nếu quên, lớp nào chặn lại?**
-
-Một thiết kế chỉ dựa vào việc "lập trình viên nhớ thêm `where tenant_id = ?`" là thiết kế chắc chắn sẽ rò rỉ.
-
-## 3. Cơ chế hoạt động
-
-Mục này đi qua bốn phần: tenant được xác định và lan qua từng tầng thế nào, Hibernate thực thi cách ly ra sao, PostgreSQL làm lớp phòng thủ thứ hai thế nào, và tenant context hay bị mất ở đâu.
-
-### 3.1 Vòng đời tenant trong một request
+Sơ đồ dưới theo dấu một request hợp lệ đi qua hai lớp cách ly độc lập giữa tầng ứng dụng (Hibernate 6) và tầng cơ sở dữ liệu (PostgreSQL RLS):
 
 ```flow
-title: Tenant đi qua một request
-actors: Client, TenantFilter, Service, Database
-Client -> TenantFilter: GET /orders (JWT có claim tenant=t_102)
-TenantFilter -> TenantFilter: xác thực JWT, kiểm tra user thuộc t_102 | Không tin header tuỳ ý từ client
-TenantFilter -> Service: TenantContext = t_102, MDC tenant=t_102
-Service -> Database: Hibernate: where tenant_id = 't_102' (@TenantId) | Lớp 1: ORM tự lọc
-Database -> Database: RLS kiểm tra app.tenant_id = 't_102' | Lớp 2: database tự lọc
-Database --> Service: chỉ dòng của t_102
-Service --> TenantFilter: response
-TenantFilter -> TenantFilter: finally: xoá TenantContext, MDC
+title: Vòng đời Tenant Context và phòng thủ hai lớp (Hibernate + RLS)
+actors: Client, TenantFilter, Hibernate 6, PostgreSQL (RLS)
+Client -> TenantFilter: GET /orders (JWT chứa claim tenant=t_102)
+TenantFilter -> TenantFilter: xác thực JWT & kiểm tra user thuộc t_102 | Không tin header tuỳ ý từ client.
+TenantFilter -> Hibernate 6: đặt TenantContext = t_102 và MDC tenant=t_102
+Hibernate 6 -> PostgreSQL (RLS): MultiTenantConnectionProvider: set_config('app.tenant_id','t_102') | Lấy kết nối từ pool.
+Hibernate 6 -> PostgreSQL (RLS): SELECT ... WHERE tenant_id = 't_102' (@TenantId) | Lớp 1: ORM tự chèn điều kiện lọc.
+PostgreSQL (RLS) -> PostgreSQL (RLS): Policy RLS áp AND tenant_id = current_setting('app.tenant_id') | Lớp 2: DB tự lọc.
+PostgreSQL (RLS) --> Hibernate 6: chỉ trả các dòng của t_102
+Hibernate 6 -> PostgreSQL (RLS): releaseConnection(): RESET app.tenant_id rồi trả về pool | BẮT BUỘC dọn sạch!
+TenantFilter -> TenantFilter: finally: xoá TenantContext và MDC | Tránh dính sang request kế tiếp trên cùng thread.
 ```
 
-Các bước:
+Đi sâu vào hai cơ chế cốt lõi của **Hibernate 6**:
+- **Cột phân biệt `@TenantId` (Lớp 1):** khi mở `Session`, Hibernate gọi `CurrentTenantIdentifierResolver.resolveCurrentTenantIdentifier()`. Mọi truy vấn HQL/JPQL/Criteria (gồm cả Spring Data derived query) trên entity có `@TenantId` đều được tự động ghép `WHERE tenant_id = :tenant`; khi `persist`, trường `tenantId` được tự gán. **Hai điểm mù quan trọng:** hành vi lọc của `findById()` phụ thuộc từng phiên bản Hibernate (phải chứng minh bằng test, không đoán), và **native SQL không hề được Hibernate lọc**.
+- **`MultiTenantConnectionProvider`:** mỗi khi `Session` mượn/trả kết nối, Hibernate gọi `getConnection(tenantId)` và `releaseConnection(tenantId, conn)`. Tại đây bạn có thể: chọn `DataSource` riêng (mô hình Silo), đổi schema `setSchema()` (Bridge), hoặc đặt biến phiên `app.tenant_id` (Pool + RLS). Vì HikariCP tái sử dụng kết nối giữa các tenant, **bước dọn sạch (`RESET`) trong `releaseConnection` quan trọng ngang bước thiết lập**.
 
-1. **Xác định tenant.** Nguồn đáng tin nhất là claim trong token đã được ký (JWT do hệ thống xác thực phát hành). Subdomain (`minh-anh.shopnow.app`) tiện cho giao diện, nhưng phải được đối chiếu với quyền của người dùng: người dùng của tenant A hoàn toàn có thể gõ subdomain của tenant B.
-2. **Kiểm tra thành viên.** Người dùng có thuộc tenant đó không, với vai trò gì? Nhân viên hỗ trợ của nền tảng, người cần truy cập nhiều tenant, phải đi qua một cơ chế riêng có ghi audit.
-3. **Đặt tenant context** vào một biến gắn với luồng xử lý (thường là `ThreadLocal`), và vào MDC để log có mã tenant.
-4. **Áp dụng ở tầng dữ liệu:** ORM thêm điều kiện lọc, và database kiểm tra thêm một lần nữa.
-5. **Dọn dẹp** trong `finally`, vì thread sẽ được tái sử dụng cho request khác.
+### 2.2 PostgreSQL Row-Level Security (RLS): lưới chặn cuối ở tầng database
 
-### 3.2 Hibernate xử lý multi-tenancy thế nào
-
-Hibernate 6 hỗ trợ hai nhóm cơ chế, có thể dùng kết hợp với nhau.
-
-#### a) Bảng chung với `@TenantId`
-
-Khi mở một `Session`, Hibernate gọi `CurrentTenantIdentifierResolver.resolveCurrentTenantIdentifier()` để biết tenant hiện tại. Sau đó, với mọi entity có field `@TenantId`:
-
-- **Khi đọc:** truy vấn HQL/JPQL và Criteria (kể cả derived query của Spring Data) được tự thêm điều kiện `tenant_id = :tenant`.
-- **Khi ghi:** lúc `persist`, field `@TenantId` được tự gán bằng tenant hiện tại.
-- **Khi tải theo id** (`find`, `findById`): hành vi lọc phụ thuộc phiên bản Hibernate. Đừng giả định; hãy kiểm chứng bằng test cách ly (mục 4.7), và để RLS ở lớp dưới bảo đảm kết quả.
-
-**Giới hạn quan trọng:**
-
-- **Native SQL không được lọc tự động.**
-- Bất cứ code nào đặt được tenant context khác (ví dụ một job nền chạy sai) vẫn đọc được dữ liệu của tenant đó.
-
-Đây là lý do cần thêm lớp phòng thủ thứ hai.
-
-#### b) Kết nối theo tenant với `MultiTenantConnectionProvider`
-
-Khi `Session` cần kết nối, Hibernate gọi `getConnection(tenantId)` thay vì lấy kết nối chung. Khi xong, nó gọi `releaseConnection(tenantId, connection)`. Bạn quyết định làm gì trong hai method này, tuỳ mô hình:
-
-- **Database riêng:** chọn `DataSource` của tenant, và lấy kết nối từ pool của nó.
-- **Schema riêng:** lấy kết nối chung, rồi gọi `connection.setSchema("t_102")`. Khi trả kết nối, phải đặt lại schema.
-- **Bảng chung:** lấy kết nối chung, rồi đặt biến phiên `app.tenant_id` để RLS dùng. Khi trả kết nối, phải xoá biến này.
-
-**Hệ quả thực tế:** kết nối được trả về pool và dùng lại cho tenant khác. Vì vậy **bước dọn dẹp trong `releaseConnection` quan trọng ngang với bước thiết lập**. Quên xoá biến phiên hay schema nghĩa là lần dùng kết nối tiếp theo mang theo tenant cũ.
-
-### 3.3 Row-Level Security: lớp phòng thủ ở database
-
-**Row-Level Security** (RLS) của PostgreSQL cho phép gắn **chính sách** (policy) vào một bảng. Mỗi câu lệnh chỉ thấy, và chỉ sửa được, những dòng thoả điều kiện của chính sách, bất kể câu SQL được viết thế nào.
-
-Ví dụ dưới cho thấy RLS cứu một câu truy vấn quên điều kiện tenant:
+**Row-Level Security (RLS)** cho phép PostgreSQL gắn chính sách lọc dòng trực tiếp trên từng bảng. Ngay cả khi một câu native SQL quên hoàn toàn điều kiện `tenant_id`, engine database vẫn tự động ép bộ lọc:
 
 ```text
- Ứng dụng đặt: select set_config('app.tenant_id', 't_102', false)
- Câu SQL:      select * from orders where status = 'PAID'      (quên tenant_id)
- PostgreSQL:   select * from orders where status = 'PAID'
-                 AND tenant_id = current_setting('app.tenant_id', true)   <- policy
- Kết quả:      chỉ đơn của t_102
+App đặt : SELECT set_config('app.tenant_id', 't_102', false)
+SQL gốc : SELECT * FROM orders WHERE status = 'PAID'     (quên lọc!)
+Postgres: SELECT * FROM orders WHERE status = 'PAID'
+            AND tenant_id = current_setting('app.tenant_id', true)
+Kết quả : chỉ thấy đúng các đơn của t_102
 ```
 
-Bốn quy tắc cần nhớ:
+Bốn quy tắc sống còn để RLS thực sự có tác dụng (bỏ sót một quy tắc là RLS bị vô hiệu hoá ngầm):
+1. **Bật đủ `ENABLE` + `FORCE` và viết cả `USING` lẫn `WITH CHECK`:** `USING` chặn đọc/sửa/xoá dòng của tenant khác; `WITH CHECK` chặn ghi nhầm một dòng mang `tenant_id` khác với tenant của phiên hiện tại.
+2. **Vai trò kết nối (Role) không được là Owner hay Superuser:** chủ sở hữu bảng mặc định bỏ qua RLS (trừ khi bật thêm `FORCE ROW LEVEL SECURITY`), còn `superuser` và role có thuộc tính `BYPASSRLS` **luôn bỏ qua RLS**. Do đó bắt buộc tách 2 role: migration chạy bằng role owner, còn ứng dụng kết nối bằng role riêng (`shopnow_app`) chỉ có quyền CRUD tối thiểu.
+3. **Fail-closed khi quên đặt tenant:** `current_setting('app.tenant_id', true)` trả `NULL` khi biến chưa từng được đặt (hoặc chuỗi rỗng sau khi `RESET`). Phép so sánh `tenant_id = NULL` không khớp dòng nào → trả rỗng thay vì lộ toàn bộ bảng.
+4. **Phạm vi biến phiên:** tham số thứ 3 của `set_config(..., false)` giữ giá trị suốt phiên kết nối (phải `RESET` khi trả về pool); đặt `true` tương đương `SET LOCAL` chỉ sống trong transaction hiện tại. Về hiệu năng, chi phí RLS rất nhỏ nếu policy đơn giản và mọi index đều bắt đầu bằng cột `tenant_id`.
 
-**1. RLS chỉ có hiệu lực khi được bật đủ.** Bảng phải bật `ENABLE ROW LEVEL SECURITY`, và phải có policy.
+### 2.3 Rò rỉ Tenant ngoài Database: Thread pool, Async, Kafka và Cache
 
-**2. Một số role bỏ qua RLS.**
+RLS bảo vệ tầng PostgreSQL, nhưng **không bảo vệ** RAM ứng dụng, Redis cache hay message broker. Khi `ThreadLocal` không được dọn hoặc key cache thiếu mã tenant, dữ liệu sẽ rò rỉ im lặng mà không ném bất kỳ exception nào:
 
-- Chủ sở hữu bảng (owner) mặc định bỏ qua RLS, trừ khi bật thêm `FORCE ROW LEVEL SECURITY`.
-- Superuser và role có thuộc tính `BYPASSRLS` luôn bỏ qua RLS.
+```flow
+title: Kịch bản rò rỉ chéo qua Cache thiếu tenant và ThreadLocal bẩn
+actors: Tenant A, App Thread #1, Cache / DB, Tenant B
+Tenant A -> App Thread #1: GET /settings (tenant=t_A) | Đặt ThreadLocal = t_A.
+App Thread #1 -> Cache / DB: @Cacheable("store-settings") key=EMPTY -> lưu logo t_A | Method 0 tham số nên key rỗng!
+App Thread #1 -x Tenant A: lỗi bất ngờ (quên finally clear) | Thread #1 trả về pool vẫn dính t_A!
+Tenant B -> App Thread #1: GET /settings (tenant=t_B) | Tomcat cấp lại đúng Thread #1.
+App Thread #1 -> Cache / DB: đọc cache "store-settings" key=EMPTY -> HIT!
+Cache / DB --> Tenant B: trả về logo & số điện thoại của Tenant A! | RLS không thể cứu vì không chạm DB.
+note: Phòng thủ: mọi đường đi dùng TenantContext.runAs() + tenantKeyGenerator bắt buộc có tenant
+```
 
-Vì vậy ứng dụng phải kết nối bằng một role riêng, **không** phải owner của bảng, và không phải superuser. Migration thì chạy bằng role owner.
+Sáu đường đi dễ mất hoặc dính tenant nhất cần kiểm soát đồng bộ:
 
-**3. Quên đặt tenant thì không thấy gì.** `current_setting('app.tenant_id', true)` trả `NULL` khi biến chưa từng được đặt (và trả chuỗi rỗng nếu biến đã bị reset). So sánh với `NULL` hay chuỗi rỗng đều không khớp tenant nào. Kết quả là **không thấy dòng nào**, thay vì thấy tất cả. Đây là hành vi "đóng khi lỗi" (fail closed) mà ta mong muốn.
-
-**4. Phạm vi của biến phiên.** `set_config(name, value, false)` giữ giá trị suốt phiên kết nối; với `true`, giá trị chỉ sống trong transaction hiện tại (tương đương `SET LOCAL`). Khi dùng connection pool, hoặc dùng mức transaction, hoặc phải dọn sạch khi trả kết nối.
-
-**Chi phí của RLS:** policy được thêm vào mọi truy vấn như một điều kiện `WHERE`. Nếu index bắt đầu bằng `tenant_id`, chi phí thường nhỏ. Nhưng điều kiện phức tạp trong policy (gọi hàm, truy vấn con) có thể làm kế hoạch truy vấn xấu đi.
-
-### 3.4 Tenant context hay bị mất ở đâu
-
-`ThreadLocal` chỉ sống trên thread đã đặt nó. Mỗi khi công việc chuyển sang thread khác, hoặc bắt đầu từ một nơi không phải request HTTP, tenant context phải được truyền hoặc đặt lại một cách tường minh:
-
-| Đường đi | Vì sao mất | Cách xử lý |
+| Đường đi dữ liệu | Vì sao rò / mất tenant | Biện pháp bắt buộc |
 |---|---|---|
-| `@Async`, `CompletableFuture`, executor | Chạy trên thread khác | `TaskDecorator` chép context và dọn sau khi chạy |
-| Virtual thread tạo mới | Không thừa hưởng `ThreadLocal` của thread cha (trừ `InheritableThreadLocal`) | Truyền tường minh |
-| Kafka consumer | Không có request HTTP | Đọc tenant từ header của message, kiểm tra hợp lệ, đặt context cho từng message |
-| `@Scheduled`, job batch | Không có request; thường xử lý nhiều tenant | Lặp qua từng tenant, đặt context cho từng vòng |
-| Cache (`@Cacheable`) | Khoá cache không chứa tenant | Khoá luôn có tiền tố tenant |
-| Gọi service khác | Service kia không biết tenant | Truyền qua token hoặc header được ký |
+| `@Async`, `CompletableFuture`, executor | Chạy trên worker thread khác | Đăng ký `TaskDecorator` sao chép `TenantContext` + MDC và dọn trong `finally` |
+| Virtual Thread (Java 21) | Không tự kế thừa `ThreadLocal` thường | Truyền tường minh qua wrapper `runAs` (hoặc `ScopedValue`) |
+| Kafka consumer | Không có HTTP request | Producer gắn header `X-Tenant-Id`; consumer kiểm tra hợp lệ rồi bọc `runAs` |
+| `@Scheduled` / Batch job | Chạy nền không có request | Lặp danh sách tenant đang hoạt động, đặt `runAs(tenantId, ...)` từng vòng |
+| `@Cacheable` (Caffeine / Redis) | Key mặc định không chứa tenant | Đặt `tenantKeyGenerator` làm mặc định qua `CachingConfigurer` |
+| Gọi microservice nội bộ | Service đích không biết tenant | Truyền qua JWT đã ký hoặc header nội bộ có xác thực dịch vụ |
 
-Có một trường hợp còn nguy hiểm hơn "mất tenant": thread trong pool không được dọn, nên mang theo tenant của lần dùng trước.
+## 3. Triển khai thực tế và kiểm thử
 
-Với `@TenantId` và RLS, điều đó nghĩa là công việc tiếp theo đọc, và **ghi**, dữ liệu vào nhầm tenant. Lỗi này khó phát hiện hơn nhiều so với lỗi "không có tenant", vì không có exception nào được ném ra.
+Mục này cài đặt mô hình lai hoàn chỉnh cho ShopNow Commerce Cloud trên **Spring Boot 3 + Hibernate 6 + PostgreSQL 16**.
 
-## 4. Sử dụng trong thực tế
+### 3.1 `TenantContext` tự dọn và `TenantFilter` kiểm tra thành viên
 
-Mục này cài đặt mô hình lai cho ShopNow Commerce Cloud, với cùng một bộ code:
-
-- cửa hàng nhỏ dùng bảng chung, có hai lớp phòng thủ;
-- khách doanh nghiệp có database riêng.
-
-### 4.1 TenantContext và filter xác định tenant
-
-Đầu tiên là nơi lưu tenant của luồng hiện tại. Để ý hai method:
-
-- `require()` ném lỗi khi thiếu tenant;
-- `runAs(...)` tự dọn dẹp sau khi chạy xong, kể cả khi có exception.
+Khoá chặt phương thức `set`/`clear` ở phạm vi package để lập trình viên không thể tuỳ ý set `ThreadLocal` mà quên dọn; mọi code nghiệp vụ đều đi qua `runAs(...)` và `require()`:
 
 ```java
 public final class TenantContext {
@@ -252,15 +133,20 @@ public final class TenantContext {
 
     public static String require() {
         String t = CURRENT.get();
-        if (t == null) throw new IllegalStateException("Không có tenant trong ngữ cảnh hiện tại");
+        if (t == null) {
+            throw new IllegalStateException("Không có tenant trong ngữ cảnh hiện tại");
+        }
         return t;
     }
 
     public static void runAs(String tenantId, Runnable work) {
         String previous = CURRENT.get();
         CURRENT.set(tenantId);
-        try { work.run(); }
-        finally { if (previous == null) CURRENT.remove(); else CURRENT.set(previous); }
+        try {
+            work.run();
+        } finally {
+            if (previous == null) CURRENT.remove(); else CURRENT.set(previous);
+        }
     }
 
     static void set(String tenantId) { CURRENT.set(tenantId); }
@@ -268,12 +154,12 @@ public final class TenantContext {
 }
 ```
 
-Filter dưới đây lấy tenant từ JWT đã được Spring Security xác thực, và kiểm tra người dùng có thuộc tenant đó không. Nó được đặt sau filter xác thực trong chuỗi filter của Spring Security.
+Filter xác định tenant từ **claim trong JWT đã được Spring Security xác thực** (nếu dùng subdomain cho giao diện, vẫn phải đối chiếu quyền thành viên vì user của tenant A hoàn toàn gõ được subdomain của tenant B), đặt ngay sau filter xác thực JWT:
 
 ```java
 @Component
 class TenantFilter extends OncePerRequestFilter {
-    private final TenantMembership membership;   // cache: user nào thuộc tenant nào
+    private final TenantMembership membership;
 
     TenantFilter(TenantMembership membership) { this.membership = membership; }
 
@@ -300,11 +186,11 @@ class TenantFilter extends OncePerRequestFilter {
 }
 ```
 
-Request không có tenant (trang công khai, health check) đi tiếp mà không có tenant context. Nhờ `require()` và RLS "đóng khi lỗi", mọi truy cập dữ liệu thuộc tenant từ những request đó đều thất bại, thay vì đọc được dữ liệu.
+Các endpoint công khai hoặc health check đi qua mà không đặt tenant; nếu vô tình chạm dữ liệu thuộc tenant, cả `require()` lẫn RLS sẽ fail-closed.
 
-### 4.2 Lớp 1: `@TenantId` của Hibernate
+### 3.2 Lớp 1 (`@TenantId`) và Lớp 2 (PostgreSQL RLS + `MultiTenantConnectionProvider`)
 
-Entity chỉ cần thêm một field đánh dấu `@TenantId`. Để ý ràng buộc duy nhất và index đều bắt đầu bằng `tenant_id`.
+Trên entity, mọi ràng buộc duy nhất và index đều phải đặt **`tenant_id` đứng đầu** (nếu chỉ đặt `unique(code)`, cửa hàng B không tạo được đơn `ORD-1001` đã có ở cửa hàng A, đồng thời lỗi trùng còn tiết lộ sự tồn tại dữ liệu của tenant khác):
 
 ```java
 @Entity
@@ -315,76 +201,51 @@ public class Order {
     @Id @GeneratedValue(strategy = GenerationType.SEQUENCE)
     private Long id;
 
-    @TenantId                                   // Hibernate tự gán khi persist, tự lọc khi đọc
+    @TenantId // Hibernate 6 tự lọc khi đọc và tự gán khi persist
     @Column(name = "tenant_id", nullable = false, updatable = false)
     private String tenantId;
 
-    private String code;                         // "ORD-1001" là duy nhất TRONG một tenant
-    // ...
+    private String code;
 }
-```
 
-Vì sao ràng buộc duy nhất phải là `(tenant_id, code)`: mã đơn `ORD-1001` có thể trùng giữa hai cửa hàng. Nếu chỉ đặt `unique(code)`, cửa hàng B không tạo được đơn `ORD-1001`, và thông báo lỗi còn tiết lộ rằng mã đó đã tồn tại ở đâu đó.
-
-Tiếp theo là resolver, nơi báo cho Hibernate biết tenant hiện tại. Spring Boot không tự cấu hình multi-tenancy, nên resolver được đăng ký qua `HibernatePropertiesCustomizer`:
-
-```java
 @Component
 class TenantResolver implements CurrentTenantIdentifierResolver<String>, HibernatePropertiesCustomizer {
-    static final String NO_TENANT = "__none__";   // giá trị không khớp tenant nào
+    static final String NO_TENANT = "__none__"; // fail-closed: không khớp bất kỳ tenant nào
 
-    @Override
-    public String resolveCurrentTenantIdentifier() {
-        return TenantContext.current().orElse(NO_TENANT);
-    }
-
-    @Override
-    public boolean validateExistingCurrentSessions() { return true; }
-
-    @Override
-    public void customize(Map<String, Object> props) {
+    @Override public String resolveCurrentTenantIdentifier() { return TenantContext.current().orElse(NO_TENANT); }
+    @Override public boolean validateExistingCurrentSessions() { return true; }
+    @Override public void customize(Map<String, Object> props) {
         props.put(AvailableSettings.MULTI_TENANT_IDENTIFIER_RESOLVER, this);
     }
 }
 ```
 
-Khi không có tenant, resolver trả một giá trị không thuộc tenant nào, thay vì `null`. Nhờ vậy truy vấn trả về rỗng, thay vì gặp lỗi khó hiểu.
-
-Các thao tác thật sự cần chạy ngoài phạm vi tenant (quản trị nền tảng) nên đi qua một đường riêng, kết nối bằng role riêng, và có audit.
-
-### 4.3 Lớp 2: RLS và đặt biến phiên khi lấy kết nối
-
-Migration dưới đây bật RLS cho bảng `orders`. Migration chạy bằng role owner, còn ứng dụng kết nối bằng role `shopnow_app`, không phải owner.
+Migration PostgreSQL bật đủ `ENABLE` + `FORCE ROW LEVEL SECURITY` và cấp quyền cho role ứng dụng `shopnow_app` (không phải owner, không `BYPASSRLS`):
 
 ```sql
-alter table orders enable row level security;
-alter table orders force row level security;      -- chặn cả owner nếu lỡ dùng nhầm role
+ALTER TABLE orders ENABLE ROW LEVEL SECURITY;
+ALTER TABLE orders FORCE ROW LEVEL SECURITY;
 
-create policy tenant_isolation on orders
-  using (tenant_id = current_setting('app.tenant_id', true))
-  with check (tenant_id = current_setting('app.tenant_id', true));  -- chặn ghi sang tenant khác
+CREATE POLICY tenant_isolation ON orders
+  USING (tenant_id = current_setting('app.tenant_id', true))
+  WITH CHECK (tenant_id = current_setting('app.tenant_id', true));
 
-grant select, insert, update, delete on orders to shopnow_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON orders TO shopnow_app;
 ```
 
-Hai phần của policy có vai trò khác nhau:
-
-- `USING` lọc dòng khi đọc, sửa, xoá;
-- `WITH CHECK` chặn việc ghi một dòng có `tenant_id` khác với tenant hiện tại.
-
-Bước tiếp theo là đặt `app.tenant_id` cho mỗi kết nối mà Hibernate dùng. `MultiTenantConnectionProvider` là nơi chính xác nhất để làm việc này, vì Hibernate gọi nó mỗi khi lấy và trả kết nối cho một tenant.
+Kết nối Hibernate với PostgreSQL RLS (và đồng thời mở rộng định tuyến database riêng cho khách doanh nghiệp qua `TenantDataSources`):
 
 ```java
 @Component
-class RlsConnectionProvider implements MultiTenantConnectionProvider<String>, HibernatePropertiesCustomizer {
-    private final DataSource pooled;   // DataSource chung (HikariCP) của các cửa hàng nhỏ
+class HybridConnectionProvider implements MultiTenantConnectionProvider<String>, HibernatePropertiesCustomizer {
+    private final TenantDataSources dataSources;
 
-    RlsConnectionProvider(DataSource pooled) { this.pooled = pooled; }
+    HybridConnectionProvider(TenantDataSources dataSources) { this.dataSources = dataSources; }
 
     @Override
     public Connection getConnection(String tenantId) throws SQLException {
-        Connection c = pooled.getConnection();
-        try (PreparedStatement ps = c.prepareStatement("select set_config('app.tenant_id', ?, false)")) {
+        Connection c = dataSources.forTenant(tenantId).getConnection();
+        try (PreparedStatement ps = c.prepareStatement("SELECT set_config('app.tenant_id', ?, false)")) {
             ps.setString(1, tenantId);
             ps.execute();
         } catch (SQLException e) { c.close(); throw e; }
@@ -394,44 +255,36 @@ class RlsConnectionProvider implements MultiTenantConnectionProvider<String>, Hi
     @Override
     public void releaseConnection(String tenantId, Connection c) throws SQLException {
         try (Statement st = c.createStatement()) {
-            st.execute("reset app.tenant_id");   // BẮT BUỘC: kết nối sẽ được dùng cho tenant khác
-        } finally { c.close(); }                 // trả về pool
+            st.execute("RESET app.tenant_id"); // BẮT BUỘC dọn trước khi trả kết nối về HikariCP
+        } finally { c.close(); }
     }
 
-    @Override public Connection getAnyConnection() throws SQLException { return pooled.getConnection(); }
+    @Override public Connection getAnyConnection() throws SQLException { return dataSources.shared().getConnection(); }
     @Override public void releaseAnyConnection(Connection c) throws SQLException { c.close(); }
     @Override public boolean supportsAggressiveRelease() { return false; }
     @Override public boolean isUnwrappableAs(Class<?> t) { return false; }
     @Override public <T> T unwrap(Class<T> t) { throw new UnsupportedOperationException(); }
-
-    @Override
-    public void customize(Map<String, Object> props) {
+    @Override public void customize(Map<String, Object> props) {
         props.put(AvailableSettings.MULTI_TENANT_CONNECTION_PROVIDER, this);
     }
 }
 ```
 
-Kết quả: kể cả khi ai đó viết native query quên điều kiện `tenant_id`, PostgreSQL vẫn chỉ trả về dòng của tenant hiện tại.
-
-Hai lưu ý:
-
-- **Nếu `releaseConnection` không chạy được** (kết nối hỏng), pool sẽ loại kết nối đó. Để chắc chắn hơn, có thể cấu hình HikariCP chạy một câu khởi tạo đặt lại biến mỗi khi cấp kết nối.
-- **Truy vấn không đi qua Hibernate thì không đi qua provider này.** `JdbcClient` hay `JdbcTemplate` dùng thẳng `DataSource`. Cần một cơ chế tương tự cho chúng, hoặc gom mọi truy cập dữ liệu qua một tầng đã xử lý tenant (mục 5.2).
-
-### 4.4 Database riêng cho khách doanh nghiệp
-
-Khách doanh nghiệp có database riêng. Ta mở rộng provider ở mục 4.3: tra bảng định tuyến xem tenant thuộc gói nào, rồi chọn `DataSource` tương ứng. Đoạn code dưới đây là phần thay đổi:
+Định tuyến mô hình lai trong `TenantDataSources` (mật khẩu từng DB lấy từ Secret Manager; tính trước tổng kết nối `20 DB × 10 pool × số pod` và chạy Flyway cho mọi database):
 
 ```java
 @Component
 class TenantDataSources {
     private final DataSource sharedPool;
     private final Map<String, DataSource> dedicated = new ConcurrentHashMap<>();
-    private final TenantDirectory directory;     // tenant -> gói, thông tin kết nối (từ DB quản trị)
+    private final TenantDirectory directory;
 
     TenantDataSources(DataSource sharedPool, TenantDirectory directory) {
-        this.sharedPool = sharedPool; this.directory = directory;
+        this.sharedPool = sharedPool;
+        this.directory = directory;
     }
+
+    DataSource shared() { return sharedPool; }
 
     DataSource forTenant(String tenantId) {
         TenantInfo info = directory.get(tenantId);
@@ -440,7 +293,7 @@ class TenantDataSources {
             HikariConfig cfg = new HikariConfig();
             cfg.setJdbcUrl(info.jdbcUrl());
             cfg.setUsername(info.username());
-            cfg.setPassword(info.password());          // lấy từ secret manager, không lưu trong code
+            cfg.setPassword(info.password()); // lấy từ Secret Manager
             cfg.setMaximumPoolSize(10);
             cfg.setPoolName("tenant-" + id);
             return new HikariDataSource(cfg);
@@ -449,17 +302,11 @@ class TenantDataSources {
 }
 ```
 
-Cách ghép vào provider: trong `getConnection(tenantId)`, provider gọi `tenantDataSources.forTenant(tenantId).getConnection()`. Với database riêng, vẫn có thể đặt `app.tenant_id` và giữ RLS, để code chạy giống hệt nhau ở cả hai mô hình.
+Lưu ý quan trọng: `JdbcClient` và `JdbcTemplate` dùng thẳng `DataSource`, **không đi qua `MultiTenantConnectionProvider`** của Hibernate. Nếu codebase có dùng JDBC trực tiếp, bạn phải bọc chính `DataSource` bằng proxy đặt `set_config` / `RESET` tương tự.
 
-Ba hệ quả cần tính trước:
+### 3.3 Lan truyền sang Async, Job nền và khoá Cache mặc định
 
-- **Mọi database phải có cùng schema.** Vì vậy migration (Flyway) phải chạy cho **từng** database khi deploy (mục 7).
-- **Số kết nối nhân lên.** Với 20 database riêng, mỗi pool 10 kết nối, mỗi instance service mở tới 200 kết nối. Nhân với số instance, đây là con số phải tính trước với database.
-- **Mật khẩu của từng database** phải lấy từ secret manager, không lưu trong code.
-
-### 4.5 Truyền tenant sang thread khác và vào job nền
-
-`TaskDecorator` chép tenant và MDC từ thread gọi sang thread thực thi, rồi dọn sạch sau khi chạy. Spring Boot tự áp dụng bean `TaskDecorator` này cho executor mặc định của `@Async`.
+Ba mảnh ghép bịt kín các điểm rò rỉ ngoài tầng database:
 
 ```java
 @Bean
@@ -472,277 +319,227 @@ TaskDecorator tenantPropagation() {
             try {
                 if (tenant == null) task.run();
                 else TenantContext.runAs(tenant, task);
-            } finally {
-                MDC.clear();
-            }
+            } finally { MDC.clear(); }
         };
     };
 }
-```
 
-Job nền không có request, nên phải đặt tenant **tường minh** cho từng tenant mà nó xử lý. Đoạn code dưới đây là job gửi email nhắc giỏ hàng bị bỏ quên, chạy cho mọi cửa hàng:
-
-```java
 @Scheduled(cron = "0 0 9 * * *")
 void remindAbandonedCarts() {
     for (String tenantId : tenantDirectory.activeTenantIds()) {
         try {
-            TenantContext.runAs(tenantId, () -> cartReminderService.remindAll());  // mọi truy vấn trong đây chỉ thấy tenant này
+            TenantContext.runAs(tenantId, () -> cartReminderService.remindAll());
         } catch (RuntimeException e) {
-            log.error("Nhắc giỏ hàng lỗi, tenant={}", tenantId, e);   // một tenant lỗi không dừng tenant khác
+            log.error("Nhắc giỏ hàng lỗi, tenant={}", tenantId, e); // cô lập lỗi từng tenant
         }
     }
 }
 ```
 
-Hai điểm trong job: mỗi vòng lặp chạy bên trong `runAs`, nên mọi truy vấn chỉ thấy đúng một tenant; và lỗi của một tenant được bắt riêng, không làm dừng các tenant khác.
-
-**Với Kafka**, quy trình gồm ba bước:
-
-1. producer đặt tenant vào header của message;
-2. consumer đọc header, kiểm tra tenant đó tồn tại và đang hoạt động;
-3. consumer xử lý message bên trong `TenantContext.runAs(...)`.
-
-Không bao giờ lấy tenant từ nội dung message do client gửi lên mà không kiểm tra.
-
-### 4.6 Khoá cache luôn có tenant
-
-Cache là nơi rò rỉ phổ biến, vì nó nằm ngoài database, và không có RLS nào bảo vệ. Đoạn code dưới đây dùng một `KeyGenerator` tự thêm tenant vào mọi khoá, thay vì trông chờ từng `@Cacheable` tự nhớ thêm:
+Đặt `KeyGenerator` có tiền tố `TenantContext.require()` làm mặc định qua `CachingConfigurer` để không bao giờ xảy ra lỗi quên key tenant trên `@Cacheable` (chỉ các cache dữ liệu công khai toàn hệ thống như tỉnh thành mới khai báo key generator riêng tường minh):
 
 ```java
-@Bean("tenantKeyGenerator")
-KeyGenerator tenantKeyGenerator() {
-    return (target, method, params) ->
-            TenantContext.require() + ":" + method.getName() + ":" + Arrays.deepToString(params);
+@Configuration
+@EnableCaching
+class TenantCacheConfig implements CachingConfigurer {
+    @Override
+    public KeyGenerator keyGenerator() {
+        return (target, method, params) ->
+                TenantContext.require() + ":" + method.getName() + ":" + Arrays.deepToString(params);
+    }
 }
-
-@Cacheable(cacheNames = "store-settings", keyGenerator = "tenantKeyGenerator")
-public StoreSettings settings() { /* ... */ }
 ```
 
-Hai điểm quan trọng:
+### 3.4 Test cách ly bắt buộc trên PostgreSQL thật
 
-- `TenantContext.require()` ném lỗi nếu thiếu tenant, nên không thể vô tình tạo ra một khoá dùng chung cho mọi tenant.
-- Hãy đặt `tenantKeyGenerator` làm mặc định qua `CachingConfigurer`, để mọi cache đều dùng nó. Cache nào thật sự dùng chung (ví dụ danh mục tỉnh thành) thì khai báo riêng, một cách tường minh.
-
-### 4.7 Test cách ly như một yêu cầu bắt buộc
-
-Cách ly giữa tenant phải được kiểm chứng tự động, không chỉ bằng review. Test dưới đây tạo dữ liệu cho tenant A, rồi xác nhận tenant B không đọc được, không sửa được dữ liệu đó, kể cả qua native query.
+Cách ly tenant phải được chứng minh tự động trong CI bằng PostgreSQL thật (kết nối bằng role `shopnow_app` không phải owner để kiểm chứng thực sự cả lớp RLS lẫn native SQL):
 
 ```java
 @SpringBootTest
 @Testcontainers
-class TenantIsolationTest {
+class TenantIsolationIT {
     @Container @ServiceConnection
-    static PostgreSQLContainer<?> pg = new PostgreSQLContainer<>("postgres:16");
+    static PostgreSQLContainer<?> pg = new PostgreSQLContainer<>("postgres:16-alpine")
+            .withInitScript("init-rls-app-role.sql"); // tạo role shopnow_app không phải owner
 
     @Autowired OrderService orders;
     @Autowired OrderRepository repo;
 
     @Test
-    void tenantCannotSeeOrModifyAnotherTenantsOrders() {
+    void tenantCannotReadOrModifyAnotherTenantEvenViaNativeSql() {
         Long idOfA = callAs("t_A", () -> orders.create("ORD-1001").getId());
 
         callAs("t_B", () -> {
-            assertThat(repo.findById(idOfA)).isEmpty();                    // Hibernate hoặc RLS chặn
-            assertThat(repo.countAllNative()).isZero();                    // native query: lớp RLS
+            assertThat(repo.findById(idOfA)).isEmpty();       // lớp Hibernate / RLS chặn
+            assertThat(repo.countAllNative()).isZero();       // lớp RLS chặn native SQL
             assertThatThrownBy(() -> orders.cancel(idOfA))
-                    .isInstanceOf(OrderNotFoundException.class);           // 404, không phải 403
+                    .isInstanceOf(OrderNotFoundException.class); // trả 404, KHÔNG trả 403
             return null;
         });
     }
 
     private <T> T callAs(String tenant, Supplier<T> work) {
-        AtomicReference<T> result = new AtomicReference<>();
-        TenantContext.runAs(tenant, () -> result.set(work.get()));
-        return result.get();
+        AtomicReference<T> out = new AtomicReference<>();
+        TenantContext.runAs(tenant, () -> out.set(work.get()));
+        return out.get();
     }
 }
 ```
 
-Hai lưu ý để test có giá trị thật:
+Chú ý: khi tenant B truy cập ID thuộc tenant A, luôn trả **404 Not Found** thay vì 403 Forbidden để không tiết lộ ID đó có tồn tại trong hệ thống.
 
-- **Phải kết nối bằng role ứng dụng.** Để test thật sự kiểm tra RLS, Testcontainers phải tạo một role ứng dụng không phải owner (qua script khởi tạo), và ứng dụng phải kết nối bằng role đó.
-- **Trả 404, không phải 403**, khi truy cập dữ liệu của tenant khác. 403 sẽ tiết lộ rằng id đó có tồn tại.
+## 4. Bẫy thường gặp và sự cố
 
-## 5. Bẫy thường gặp và sự cố
+### 4.1 `TenantContext` không được dọn khiến thread pool mang tenant cũ
 
-Các bẫy dưới đây là nguyên nhân phổ biến nhất gây rò rỉ dữ liệu giữa các tenant, và gây sự cố hiệu năng trong hệ thống multi-tenant.
-
-### 5.1 Tenant context không được dọn, thread mang tenant cũ
-
-- **Triệu chứng:** thỉnh thoảng một cửa hàng thấy đơn của cửa hàng khác, hoặc đơn mới bị ghi vào nhầm cửa hàng; không tái hiện được khi test.
-- **Nguyên nhân:** có ba khả năng:
-  - đặt `TenantContext` mà không xoá trong `finally`;
-  - `TaskDecorator` chép context sang nhưng không dọn sau khi chạy;
-  - một exception làm bỏ qua bước dọn.
-- **Cách phát hiện:** ghi log cả `tenant` trong MDC lẫn tenant trong dữ liệu, và cảnh báo khi hai giá trị khác nhau. Viết test chạy nhiều request của nhiều tenant xen kẽ nhau trên ít thread.
-- **Cách sửa:**
-  - chỉ đặt context qua API có dọn dẹp tự động (`runAs`, filter có `finally`);
-  - không cho đặt tuỳ ý (method `set` chỉ có phạm vi package);
-  - RLS với `WITH CHECK` chặn việc ghi sang tenant khác, ngay cả khi context bị sai.
+- **Triệu chứng:** rò rỉ dữ liệu chập chờn dưới tải cao (cửa hàng A thấy đơn cửa hàng B hoặc đơn mới ghi sang nhầm cửa hàng); chạy test đơn lẻ không tái hiện được.
+- **Nguyên nhân:** set `ThreadLocal` không có `finally` clear; `TaskDecorator` chép tenant sang worker thread nhưng quên xoá; hoặc exception cắt ngang luồng trước khi dọn.
+- **Cách phát hiện:** so sánh `tenant` trong MDC với `tenant_id` của bản ghi trả về; viết test đồng thời nhiều tenant xen kẽ trên một thread pool cố định nhỏ (2–4 thread).
+- **Cách sửa:** chỉ cấp quyền đổi context qua `TenantContext.runAs(...)` và filter có `finally`; bật RLS `WITH CHECK` làm lớp chặn ghi nhầm tenant.
 
 :::pitfall Một lớp phòng thủ là không đủ
-Mỗi lớp đều có lỗ hổng riêng: `@TenantId` không lọc native query; RLS không bảo vệ cache hay file; kiểm tra trong code phụ thuộc vào việc lập trình viên nhớ.
-
-Cách ly tenant cần ít nhất hai lớp độc lập ở tầng dữ liệu, cộng với test tự động chứng minh chúng hoạt động.
+`@TenantId` bỏ lọt native SQL; RLS không bảo vệ cache/Redis/S3; kiểm tra bằng tay trong code phụ thuộc trí nhớ lập trình viên. Cách ly tenant đạt chuẩn production bắt buộc có ≥ 2 lớp độc lập ở tầng dữ liệu cộng bộ test cách ly tự động chạy trong CI.
 :::
 
-### 5.2 Truy cập dữ liệu đi vòng qua lớp lọc
+### 4.2 Truy cập dữ liệu đi vòng qua lớp lọc (Native SQL, `JdbcTemplate`, role owner)
 
-- **Triệu chứng:** báo cáo viết bằng native SQL hoặc `JdbcTemplate` trả dữ liệu của mọi tenant.
-- **Nguyên nhân:** có ba lỗ hổng chồng lên nhau:
-  - `@TenantId` chỉ áp dụng cho truy vấn đi qua Hibernate;
-  - `JdbcTemplate` dùng thẳng `DataSource`, không đi qua `MultiTenantConnectionProvider`, nên biến phiên không được đặt;
-  - nếu ứng dụng kết nối bằng role owner, RLS cũng không có tác dụng.
-- **Cách phát hiện:** test cách ly gọi tới mọi repository và query service; rà soát mọi chỗ dùng `JdbcTemplate`, `createNativeQuery`, `@Query(nativeQuery = true)`.
-- **Cách sửa:**
-  - kết nối bằng role không phải owner, và bật `FORCE ROW LEVEL SECURITY`;
-  - bọc `DataSource` chung, để mọi kết nối (kể cả của `JdbcTemplate`) đều được đặt biến phiên theo tenant hiện tại;
-  - đặt quy tắc review bắt buộc cho native query.
+- **Triệu chứng:** màn hình báo cáo viết bằng `@Query(nativeQuery = true)` hoặc `JdbcTemplate` hiển thị dữ liệu cộng dồn của mọi khách hàng.
+- **Nguyên nhân:** ba lỗi chồng nhau — `@TenantId` không lọc native SQL; `JdbcTemplate` mượn thẳng kết nối từ `DataSource` bỏ qua `MultiTenantConnectionProvider`; và ứng dụng lỡ kết nối PostgreSQL bằng role owner (bỏ qua RLS).
+- **Cách phát hiện:** chạy test cách ly qua mọi repository/report service; rà soát role kết nối PostgreSQL trong production (`SELECT current_user, rolbypassrls FROM pg_roles`).
+- **Cách sửa:** kết nối bằng role riêng không phải owner, bật `FORCE ROW LEVEL SECURITY`, bọc `DataSource` chung để cả `JdbcClient`/`JdbcTemplate` cũng được đặt `app.tenant_id`, và áp quy tắc review bắt buộc cho native query.
 
-### 5.3 Ràng buộc và index thiếu `tenant_id`
+### 4.3 Ràng buộc duy nhất và index thiếu `tenant_id` đứng đầu
 
-- **Triệu chứng:** cửa hàng mới không tạo được sản phẩm vì "SKU đã tồn tại", dù họ chưa có sản phẩm nào; truy vấn của cửa hàng nhỏ chậm như của cửa hàng lớn.
-- **Nguyên nhân:**
-  - đặt `unique(sku)` thay vì `unique(tenant_id, sku)`;
-  - index trên `created_at` mà không có `tenant_id` đứng đầu, nên database phải quét dữ liệu của mọi tenant.
-- **Cách phát hiện:** rà soát schema: mọi ràng buộc duy nhất và mọi index của bảng thuộc tenant đều phải có `tenant_id` đứng đầu; chạy `EXPLAIN` cho truy vấn của một tenant nhỏ.
-- **Cách sửa:** sửa ràng buộc và index; thêm bước kiểm tra tự động trong CI, quét schema tìm ràng buộc thiếu `tenant_id`.
+- **Triệu chứng:** khách hàng mới tạo sản phẩm bị báo lỗi *"SKU đã tồn tại"* dù cửa hàng trống trơn; hoặc truy vấn lọc theo ngày của cửa hàng nhỏ (100 đơn) chậm ngang khách doanh nghiệp (5 triệu đơn).
+- **Nguyên nhân:** đặt `UNIQUE(sku)` thay vì `UNIQUE(tenant_id, sku)` và tạo index `(created_at)` không có `tenant_id` đứng đầu nên PostgreSQL phải quét dữ liệu của toàn bộ các tenant khác.
+- **Cách phát hiện:** chạy `EXPLAIN ANALYZE` cho truy vấn của tenant nhỏ; viết script kiểm tra schema trong CI tìm mọi unique constraint/index trên bảng tenant mà thiếu cột đầu tiên là `tenant_id`.
+- **Cách sửa:** đặt `tenant_id` làm cột dẫn đầu cho mọi unique constraint và B-tree index trên bảng dùng chung.
 
-### 5.4 Noisy neighbor
+### 4.4 Noisy neighbor: khách lớn bóp nghẹt hàng nghìn khách nhỏ
 
-- **Triệu chứng:** mỗi tối lúc 20 giờ, toàn bộ cửa hàng nhỏ cùng chậm; trùng với giờ một khách doanh nghiệp chạy xuất báo cáo.
-- **Nguyên nhân:** tài nguyên dùng chung (connection pool, CPU của database, thread) không có giới hạn theo tenant.
-- **Cách phát hiện:** metric theo tenant về số request, thời gian truy vấn, số kết nối đang dùng; slow query log có mã tenant (qua `application_name` hoặc comment SQL).
-- **Cách sửa:**
-  - giới hạn tần suất và số việc đồng thời theo tenant;
-  - đưa tác vụ nặng vào hàng đợi có giới hạn theo tenant;
-  - chuyển tenant lớn sang database riêng. Đây chính là lợi ích lớn nhất của mô hình lai.
+- **Triệu chứng:** cứ 20 giờ tối toàn bộ 3.000 cửa hàng nhỏ cùng chậm hoặc timeout, trùng đúng lịch một khách doanh nghiệp chạy xuất báo cáo cuối ngày.
+- **Nguyên nhân:** tài nguyên dùng chung (thread Tomcat, HikariCP pool, CPU/I/O PostgreSQL) không đặt hạn mức theo tenant.
+- **Cách phát hiện:** gắn mã tenant vào `application_name` hoặc SQL comment để soi trên `pg_stat_activity` và slow query log; đo lượng request và độ trễ theo gói dịch vụ / top tenant.
+- **Cách sửa:** giới hạn rate limit theo tenant tại Gateway, đưa báo cáo nặng vào hàng đợi giới hạn tối đa N job song song/tenant, đặt `statement_timeout`, và chuyển các tenant lớn sang database riêng (mô hình lai).
 
-### 5.5 Migration chậm khi có nhiều schema hoặc database
+### 4.5 Migration chậm và lệch phiên bản khi có nhiều schema/database
 
-- **Triệu chứng:** deploy mất hàng giờ vì Flyway chạy tuần tự cho 400 schema; một schema lỗi giữa chừng để hệ thống ở trạng thái nửa cũ, nửa mới.
-- **Nguyên nhân:** với mô hình schema riêng hay database riêng, số lần migration nhân lên theo số tenant.
-- **Cách phát hiện:** thời gian migration tăng tuyến tính theo số tenant; có schema đang ở phiên bản khác với các schema còn lại.
-- **Cách sửa:**
-  - viết migration tương thích ngược (expand/contract), để code mới chạy được với cả schema cũ lẫn mới;
-  - chạy migration song song có giới hạn, và theo dõi phiên bản của từng tenant;
-  - giữ số silo ít, để phần lớn tenant nằm ở bảng chung.
+- **Triệu chứng:** mỗi lần deploy Flyway chạy tuần tự qua 400 schema mất hàng giờ; lỗi ở schema thứ 180 để hệ thống kẹt trong trạng thái nửa cũ nửa mới.
+- **Nguyên nhân:** số lượt migration nhân tuyến tính theo số schema hoặc số database riêng.
+- **Cách phát hiện:** đo thời gian bước migration trong pipeline và truy vấn bảng `flyway_schema_history` đối chiếu phiên bản giữa các tenant.
+- **Cách sửa:** áp dụng migration tương thích ngược (**expand/contract**) để code mới chạy được với cả schema cũ lẫn mới; chạy migration song song có giới hạn luồng; giữ số lượng silo ít bằng cách để đa số khách hàng nằm ở bảng chung.
 
-## 6. Trade-off, so sánh và khi nào không dùng
+## 5. Trade-off, so sánh và khi nào không dùng
 
-Mục này so sánh ba mô hình theo các tiêu chí vận hành và đưa ra cây quyết định.
-
-| Tiêu chí | Database riêng | Schema riêng | Bảng chung + RLS |
+| Tiêu chí | Database riêng (Silo) | Schema riêng (Bridge) | Bảng chung + RLS (Pool) |
 |---|---|---|---|
-| Rủi ro rò rỉ do lỗi code | Rất thấp | Thấp (lỗi đặt schema) | Trung bình, giảm mạnh nhờ RLS |
-| Sao lưu, khôi phục một tenant | Dễ | Trung bình (`pg_dump -n`) | Khó (lọc theo `tenant_id`) |
-| Xoá toàn bộ dữ liệu một tenant | `DROP DATABASE` | `DROP SCHEMA` | `DELETE` trên mọi bảng, dễ sót |
-| Migration | Nhân theo số tenant | Nhân theo số tenant | Một lần |
-| Kết nối database | Pool riêng mỗi tenant | Pool chung | Pool chung |
-| Noisy neighbor | Cách ly tốt | Chung CPU, I/O | Chung mọi thứ |
-| Báo cáo xuyên tenant (cho nền tảng) | Khó | Trung bình | Dễ |
-| Số tenant hợp lý | Vài chục | Vài trăm | Hàng nghìn trở lên |
+| Rủi ro rò rỉ do lỗi code | Rất thấp | Thấp (rủi ro quên đổi schema) | Trung bình — giảm mạnh nhờ `@TenantId` + RLS |
+| Sao lưu / khôi phục 1 tenant | Dễ (độc lập) | Trung bình (`pg_dump -n`) | Khó (phải lọc theo `tenant_id`) |
+| Xoá sạch dữ liệu 1 tenant | `DROP DATABASE` | `DROP SCHEMA` | `DELETE` trên mọi bảng (dễ sót) |
+| Độ phức tạp migration | Nhân theo số tenant | Nhân theo số tenant | 1 lần duy nhất |
+| Connection pool | Pool riêng mỗi tenant (tốn kết nối) | Pool chung | Pool chung |
+| Cách ly Noisy neighbor | Tốt nhất | Chung CPU & I/O DB | Chung toàn bộ |
+| Báo cáo xuyên tenant | Khó | Trung bình | Dễ |
+| Quy mô phù hợp | Vài chục tenant lớn | Vài chục – vài trăm | Hàng nghìn trở lên |
 
-**Phân giải tenant: subdomain, header hay token?**
+So sánh nguồn xác định tenant:
 
-| Nguồn | Ưu điểm | Rủi ro |
+| Nguồn xác định | Ưu điểm | Rủi ro & Cách kiểm soát |
 |---|---|---|
-| Claim trong JWT đã ký | Đáng tin, gắn với người dùng | Đổi tenant phải đổi token |
-| Subdomain | Thân thiện, rõ ràng trên giao diện | Phải đối chiếu với quyền của người dùng |
-| Header tuỳ ý (`X-Tenant-Id`) | Đơn giản | Client tự đặt được; chỉ dùng giữa service nội bộ đã xác thực |
+| **Claim trong JWT đã ký** | Đáng tin nhất, gắn chặt danh tính user | Đổi tenant phải cấp lại token |
+| **Subdomain** (`shop.app.vn`) | Trải nghiệm UX tốt | **Bắt buộc** kiểm tra user thuộc tenant đó |
+| **Header `X-Tenant-Id`** | Đơn giản | Client giả mạo được; chỉ dùng nội bộ giữa service đã xác thực |
 
-**Cây quyết định:**
+**Khi nào KHÔNG cần xây multi-tenancy trong code:**
+- **Chỉ có ít khách hàng doanh nghiệp sẵn sàng trả phí hạ tầng riêng:** tự động hoá triển khai mỗi khách một cụm single-tenant độc lập (Terraform/Helm) giúp codebase đơn giản hơn rất nhiều.
+- **Dữ liệu tham chiếu công khai** (danh mục tỉnh thành, tỉ giá, bảng mã ngân hàng): không thuộc sở hữu tenant nào nên không gắn cột `tenant_id`.
+
+Cây quyết định nhanh:
 
 ```text
-Có yêu cầu tuân thủ đòi tách vật lý (database, khoá mã hoá riêng)?
-  ├─ Có -> database riêng cho những tenant đó (silo)
-  └─ Không -> số tenant?
-              ├─ Hàng nghìn, nhỏ  -> bảng chung + @TenantId + RLS (pool)
-              ├─ Vài chục tới vài trăm, cần tách mức trung bình -> schema riêng
-              └─ Cả hai loại -> lai: pool cho gói thường, silo cho gói doanh nghiệp
-Mọi trường hợp: ≥ 2 lớp phòng thủ, test cách ly tự động, tenant trong cache, log, message
+Hợp đồng bắt buộc tách vật lý (DB riêng, khoá mã hoá riêng)?
+├─ Có -> Database riêng (Silo) cho nhóm khách đó
+└─ Không -> Quy mô số lượng tenant?
+            ├─ Hàng nghìn tenant nhỏ     -> Bảng chung + @TenantId + RLS
+            ├─ Vài chục – vài trăm       -> Schema riêng (Bridge)
+            └─ Vừa nhiều nhỏ vừa có lớn  -> Mô hình lai (Pool + Silo)
+Mọi mô hình: >= 2 lớp phòng thủ, test cách ly CI, tenant ở cache/log/async
 ```
 
-## 7. Vận hành production
+## 6. Vận hành production
 
-Mục này tập trung vào giám sát, giới hạn tài nguyên, vòng đời tenant và một case study rò rỉ dữ liệu.
+### 6.1 Quan sát theo tenant mà không làm nổ cardinality metric
 
-**Quan sát theo tenant mà không làm nổ số chuỗi metric:**
+- **Log:** luôn đặt `tenant` vào MDC và xuất log JSON để truy vết mọi hành động theo từng cửa hàng.
+- **Metric (tránh cardinality explosion):** tuyệt đối không gắn tag `tenant_id` lên toàn bộ metric Prometheus khi có 3.000+ tenant — số chuỗi thời gian nhân lên hàng trăm nghìn sẽ đánh sập hệ thống metric. Chỉ gắn tag theo **gói dịch vụ (`tier=standard|enterprise`)** và riêng cho **top N tenant lớn nhất**; chi tiết của các tenant nhỏ tra cứu từ log hoặc bảng thống kê riêng.
+- **PostgreSQL:** gắn mã tenant vào `application_name` hoặc SQL comment để `pg_stat_activity` và slow query log chỉ mặt điểm tên ngay tenant gây tải.
 
-- **Log:** mọi dòng log có `tenant` trong MDC, ở dạng JSON để lọc được.
-- **Metric:** cẩn thận với số chuỗi metric. Gắn tag `tenant` cho **mọi** tenant, khi có vài nghìn tenant, sẽ tạo ra hàng chục nghìn chuỗi thời gian và làm quá tải hệ thống metric. Thường chỉ gắn tag cho nhóm tenant (gói dịch vụ) và cho top N tenant lớn nhất; chi tiết của từng tenant lấy từ log hoặc một bảng thống kê riêng.
-- **Database:** đặt `application_name` hoặc comment SQL chứa mã tenant, để slow query log và `pg_stat_activity` cho biết truy vấn chậm thuộc tenant nào.
+### 6.2 Giới hạn tài nguyên và Vòng đời Tenant
 
-**Giới hạn tài nguyên theo tenant:**
-
-| Tài nguyên | Cơ chế | Ví dụ ngưỡng (minh hoạ) |
+| Tài nguyên | Cơ chế giới hạn | Ngưỡng minh hoạ |
 |---|---|---|
-| Request API | Rate limit theo tenant ở gateway | Gói thường 50 request/giây |
-| Tác vụ nặng (xuất báo cáo) | Hàng đợi, tối đa N việc đồng thời mỗi tenant | 2 việc đồng thời |
-| Truy vấn | `statement_timeout` theo role hoặc theo loại tác vụ | 5 giây cho API, 5 phút cho báo cáo |
-| Dung lượng | Hạn mức lưu trữ theo gói | Theo hợp đồng |
+| Request API | Rate limit theo tenant ở API Gateway | 50 req/s gói thường |
+| Tác vụ nặng (xuất báo cáo) | Hàng đợi giới hạn đồng thời theo tenant | Tối đa 2 job song song |
+| Truy vấn DB | `statement_timeout` theo role / loại tác vụ | 5 s cho API, 5 phút cho báo cáo |
+| Dung lượng lưu trữ | Quota lưu trữ S3 / DB theo gói | Theo hợp đồng |
 
-**Vòng đời tenant:**
+**Chuyển một tenant từ bảng chung (Pool) lên database riêng (Silo) không mất dữ liệu:**
+1. Khởi tạo database mới, chạy đầy đủ Flyway migration và kiểm tra kết nối.
+2. Bật chế độ chỉ đọc (hoặc cửa sổ bảo trì ngắn) cho riêng tenant đó.
+3. Sao chép toàn bộ dữ liệu lọc theo `tenant_id` sang database mới và đối soát số lượng bản ghi / checksum.
+4. Cập nhật bản ghi định tuyến trong `TenantDirectory` (kèm làm mới cache định tuyến) và mở lại quyền ghi; sau khi ổn định mới dọn dữ liệu cũ ở bảng chung.
 
-- **Tạo tenant:** ghi vào thư mục tenant (bảng quản trị), tạo dữ liệu mặc định. Với silo, còn phải tạo database, chạy migration, và kiểm tra kết nối trước khi kích hoạt.
-- **Chuyển gói** từ bảng chung sang database riêng:
-  1. bật chế độ chỉ đọc cho tenant trong lúc chuyển;
-  2. sao chép dữ liệu theo `tenant_id`, rồi đối soát số lượng;
-  3. chuyển định tuyến trong thư mục tenant, vào thời điểm ít truy cập.
-- **Xoá tenant:** xuất dữ liệu cho khách nếu hợp đồng yêu cầu; xoá trên mọi bảng và mọi kho (S3, cache, chỉ mục tìm kiếm, bản sao lưu theo chính sách lưu giữ). Cần có checklist, vì với bảng chung rất dễ sót.
+**Case study rò rỉ dữ liệu qua cache (kịch bản minh hoạ):** sau khi thêm `@Cacheable("store-settings")` cho method `settings()` không tham số, một số chủ cửa hàng bỗng nhìn thấy logo và số điện thoại của cửa hàng khác trong vài phút. Nguyên nhân: dù PostgreSQL đã bật RLS đầy đủ, cache nằm ngoài DB và `SimpleKeyGenerator` sinh `SimpleKey.EMPTY` dùng chung cho mọi tenant. Ứng phó: tắt cache bằng feature flag trong 10 phút, flush toàn bộ Redis, lọc danh sách tenant bị ảnh hưởng từ log truy cập (nhờ MDC `tenant`) để thông báo đúng quy trình sự cố bảo mật. Khắc phục triệt để: cài đặt `tenantKeyGenerator` làm mặc định với `TenantContext.require()` và bổ sung test cách ly hai tenant gọi cùng endpoint có cache.
 
-**Checklist cách ly trước mỗi bản phát hành:**
+## 7. Checklist cách ly và Review PR
 
-- Test cách ly tự động chạy cho mọi repository và endpoint có dữ liệu tenant.
-- Ứng dụng kết nối bằng role không phải owner, không có `BYPASSRLS`; mọi bảng thuộc tenant có RLS bật và `FORCE`.
-- Mọi ràng buộc duy nhất và index có `tenant_id` đứng đầu.
-- Mọi cache dùng key generator có tenant; mọi message có header tenant được kiểm tra.
-- Job nền đặt tenant tường minh cho từng tenant.
-
-**Case study (kịch bản minh hoạ):**
-
-- **Hiện tượng:** sau khi thêm cache cho trang cài đặt cửa hàng, một số chủ cửa hàng thấy logo và số điện thoại của cửa hàng khác, kéo dài vài phút.
-- **Nguyên nhân:** `@Cacheable("store-settings")` không khai báo `key`. Method không có tham số, nên khoá mặc định là rỗng, và **mọi tenant dùng chung một mục cache**. Database có RLS đầy đủ, nhưng cache nằm ngoài database.
-- **Ứng phó:** tắt cache bằng cờ cấu hình trong 10 phút; xoá toàn bộ cache; xác định danh sách tenant bị ảnh hưởng từ log truy cập (nhờ có `tenant` trong MDC); thông báo theo quy trình sự cố bảo mật.
-- **Sửa lâu dài:** đặt key generator có tenant làm mặc định cho mọi cache; dùng `require()` để ném lỗi khi thiếu tenant; thêm vào test cách ly kịch bản "hai tenant gọi cùng một endpoint có cache".
+- **Mọi bảng dữ liệu tenant đã bật `ENABLE` + `FORCE ROW LEVEL SECURITY`, có đủ `USING` + `WITH CHECK` và kiểm tra role ứng dụng không phải owner/superuser chưa?**
+- **Mọi unique constraint và index mới trên bảng dùng chung đã đặt `tenant_id` đứng đầu chưa?**
+- **PR có thêm native SQL (`nativeQuery = true`) hoặc `JdbcClient`/`JdbcTemplate` không?** Nếu có, xác nhận kết nối đi qua wrapper đặt `app.tenant_id` và có test cách ly kèm theo.
+- **PR có thêm `@Cacheable`, `@Async`, `@Scheduled` hay Kafka consumer không?** Đảm bảo dùng `tenantKeyGenerator`, `TaskDecorator` và `TenantContext.runAs(...)`.
+- **Endpoint truy cập tài nguyên theo ID có trả 404 (không trả 403) khi ID thuộc tenant khác không?**
+- **Có test cách ly tự động (`TenantIsolationIT`) chạy trên PostgreSQL thật với role ứng dụng cho mọi repository/endpoint mới chưa?**
 
 ## 8. Góc phỏng vấn
 
-Multi-tenancy là câu hỏi thiết kế điển hình ở vòng Senior. Không có đáp án duy nhất; người phỏng vấn đánh giá cách bạn cân nhắc, và độ sâu hiểu biết của bạn về cách ly.
+Multi-tenancy là câu hỏi thiết kế kinh điển cho vị trí Senior/Staff Backend: không có đáp án duy nhất, interviewer chấm điểm tư duy cân nhắc trade-off và độ sâu về bảo mật cách ly dữ liệu.
 
-:::interview "Thiết kế multi-tenant cho một SaaS: database riêng, schema riêng hay cột tenant_id?"
-**Câu trả lời tốt:**
+:::interview "Thiết kế multi-tenant cho một nền tảng SaaS: chọn database riêng, schema riêng hay bảng chung có cột `tenant_id`?"
+Tôi luôn hỏi rõ yêu cầu trước khi chọn: số lượng tenant dự kiến, mức chênh lệch kích thước giữa các tenant, yêu cầu tuân thủ (tách vật lý, khoá mã hoá riêng, xoá/backup riêng) và nhu cầu báo cáo xuyên tenant.
 
-1. **Hỏi yêu cầu trước:** số tenant, độ chênh lệch kích thước giữa các tenant, yêu cầu tuân thủ, nhu cầu sao lưu và xoá riêng.
-2. **So sánh ba mô hình:**
-   - **Database riêng:** cách ly tốt nhất, dễ sao lưu và xoá theo tenant; nhưng migration và connection pool nhân theo số tenant, chỉ hợp với vài chục tenant.
-   - **Schema riêng:** ở giữa; trở nên khó quản lý khi lên tới hàng trăm, hàng nghìn schema.
-   - **Bảng chung với `tenant_id`:** rẻ, chỉ một lần migration, hợp với hàng nghìn tenant nhỏ. Nhưng cách ly dựa vào phần mềm, nên cần nhiều lớp: `@TenantId` của Hibernate, RLS của PostgreSQL, ràng buộc và index có `tenant_id`.
-3. **Đề xuất thực tế:** mô hình lai. Bảng chung cho gói thường, database riêng cho khách doanh nghiệp, cùng một bộ code nhờ `MultiTenantConnectionProvider` định tuyến theo tenant.
+- **Database riêng (Silo):** cách ly mạnh nhất, backup/xoá bằng `DROP DATABASE`, tránh noisy neighbor tốt; nhưng connection pool và migration nhân theo số tenant nên chỉ hợp vài chục tenant lớn.
+- **Schema riêng (Bridge):** tách namespace trên cùng DB; bắt đầu nặng nề khi lên hàng trăm schema vì migration lặp lại.
+- **Bảng chung + `tenant_id` (Pool):** rẻ nhất, 1 lần migration, gánh được hàng nghìn tenant nhỏ; đánh đổi là cách ly dựa vào phần mềm nên bắt buộc triển khai phòng thủ hai lớp (`@TenantId` + PostgreSQL RLS) và đặt `tenant_id` đầu mọi index/unique constraint.
+- **Đề xuất thực tế cho B2B nhiều gói:** **mô hình lai** — bảng chung cho khách nhỏ, database riêng cho khách doanh nghiệp, chạy chung 1 codebase nhờ `MultiTenantConnectionProvider` định tuyến theo `TenantDirectory`.
 
-**Câu trả lời bị trừ điểm:** chọn ngay một mô hình mà không hỏi yêu cầu, hoặc "thêm `where tenant_id` vào mọi query là đủ".
+**Follow-up hay gặp:**
+- *"Làm sao chuyển một khách hàng đang ở bảng chung sang database riêng khi họ nâng cấp lên gói Enterprise?"* → Tạo DB mới và chạy đủ migration → chuyển riêng tenant đó sang chế độ chỉ đọc trong cửa sổ ngắn → copy toàn bộ bảng lọc theo `tenant_id` và đối soát số lượng/checksum → cập nhật định tuyến trong `TenantDirectory` (xoá cache định tuyến) rồi mở lại ghi → giữ dữ liệu cũ một thời gian dự phòng trước khi dọn.
+- *"Vì sao đặt `UNIQUE(code)` là sai trên bảng chung?"* → Hai cửa hàng hoàn toàn có thể cùng sinh mã đơn `ORD-1001` hay cùng mã SKU; `UNIQUE(code)` vừa chặn sai nghiệp vụ vừa làm lộ thông tin mã đó đã tồn tại ở tenant khác. Bắt buộc đặt `UNIQUE(tenant_id, code)`.
+
+**Bị trừ điểm:** chọn cứng một mô hình mà không hỏi yêu cầu, hoặc nói "cứ thêm `WHERE tenant_id = ?` vào các câu query là đủ".
 :::
 
-:::interview "Làm sao đảm bảo tenant A không bao giờ đọc được dữ liệu tenant B?"
-**Câu trả lời tốt:** dùng nhiều lớp phòng thủ độc lập.
+:::interview "Làm sao đảm bảo tenant A không bao giờ đọc hoặc ghi nhầm vào dữ liệu của tenant B trong Spring Boot?"
+Áp dụng **phòng thủ nhiều lớp độc lập (defense in depth)** với nguyên tắc **fail-closed**:
 
-- **Xác định tenant:** lấy từ claim trong token đã ký; kiểm tra người dùng thuộc tenant đó; đặt vào context, có dọn dẹp trong `finally`.
-- **Tầng dữ liệu, lớp 1:** `@TenantId` của Hibernate tự lọc khi đọc và tự gán khi ghi.
-- **Tầng dữ liệu, lớp 2:** RLS của PostgreSQL, với role ứng dụng không phải owner, bật `FORCE ROW LEVEL SECURITY`; biến phiên được đặt khi lấy kết nối và xoá khi trả. Nhờ vậy, quên điều kiện vẫn không thấy được gì.
-- **Ngoài database:** khoá cache có tenant; message có header tenant được kiểm tra; job nền đặt tenant tường minh cho từng tenant; `TaskDecorator` cho code bất đồng bộ.
-- **Không tiết lộ:** trả 404 thay vì 403.
-- **Chứng minh bằng test:** test cách ly tự động cho mọi repository, chạy với role thật trên PostgreSQL thật.
+1. **Xác thực & ngữ cảnh:** lấy tenant từ claim trong JWT đã ký (nếu dùng subdomain phải đối chiếu quyền thành viên), đặt vào `TenantContext` + MDC, bắt buộc xoá trong `finally` và chỉ cho đổi qua `runAs()`.
+2. **Tầng dữ liệu lớp 1 (ORM):** `@TenantId` của Hibernate 6 tự lọc khi đọc và tự gán khi `persist`; resolver trả giá trị `__none__` khi thiếu tenant.
+3. **Tầng dữ liệu lớp 2 (PostgreSQL RLS):** bật `ENABLE` + `FORCE ROW LEVEL SECURITY` với cả `USING` lẫn `WITH CHECK` theo `current_setting('app.tenant_id', true)` (fail-closed trả 0 dòng khi chưa đặt). `MultiTenantConnectionProvider` (và wrapper `DataSource` cho JDBC) gọi `set_config` khi mượn kết nối và `RESET` khi trả về pool.
+4. **Ngoài database:** `TaskDecorator` cho `@Async`, header được kiểm tra + `runAs` cho Kafka, lặp từng tenant cho `@Scheduled`, và `KeyGenerator` mặc định có `TenantContext.require()` cho `@Cacheable`.
+5. **Không rò siêu dữ liệu & kiểm chứng:** trả `404` thay vì `403`; bắt buộc có `TenantIsolationIT` chạy trên Testcontainers PostgreSQL với role ứng dụng thật.
 
-**Câu trả lời bị trừ điểm:** chỉ dựa vào filter ở controller, hoặc không nghĩ tới cache, job nền và thread pool.
+**Follow-up hay gặp:**
+- *"Vì sao role PostgreSQL mà ứng dụng dùng kết nối không được là owner của bảng?"* → Vì trong PostgreSQL, chủ sở hữu bảng mặc định bỏ qua RLS (và superuser / role có `BYPASSRLS` luôn bỏ qua RLS bất kể cấu hình). Phải tách riêng: migration chạy bằng role owner, còn ứng dụng kết nối bằng role riêng không có `BYPASSRLS` kết hợp `FORCE ROW LEVEL SECURITY`.
+- *"Hệ thống đã có `@TenantId` và RLS đầy đủ nhưng khách hàng vẫn thấy dữ liệu của nhau — cache có thể là thủ phạm như thế nào?"* → Cache nằm ngoài database nên RLS không chặn được. Nếu gắn `@Cacheable("store-settings")` lên method không tham số mà quên gắn tenant vào key, `SimpleKeyGenerator` dùng chung `SimpleKey.EMPTY` cho mọi tenant, khiến tenant B đọc trúng dữ liệu tenant A đã lưu trước đó.
+
+**Bị trừ điểm:** chỉ nhắc filter ở tầng controller, hoặc bỏ quên các đường rò rỉ qua cache, thread pool, `@Async` và job nền.
 :::
 
 ## Key takeaways
 
-- Chọn database riêng, schema riêng hay bảng chung theo số tenant, yêu cầu tuân thủ và vận hành; mô hình lai thường hợp lý nhất.
-- Xác định tenant từ token đã ký, kiểm tra thành viên, đặt context có dọn dẹp; thiếu tenant thì phải thất bại, không được thấy tất cả.
-- Bảng chung cần ít nhất hai lớp: `@TenantId` của Hibernate và RLS của PostgreSQL với role không phải owner, `FORCE`.
-- `MultiTenantConnectionProvider` đặt biến phiên hoặc chọn database theo tenant; bước xoá khi trả kết nối là bắt buộc.
-- Tenant phải đi theo mọi đường: async, job nền, Kafka, cache, log; ràng buộc duy nhất và index có `tenant_id` đứng đầu.
-- Cách ly phải được chứng minh bằng test tự động; giới hạn tài nguyên theo tenant để tránh noisy neighbor.
+- Chọn silo (DB riêng), bridge (schema) hay pool (bảng chung) theo quy mô và tuân thủ; mô hình lai (pool + silo) trên cùng codebase phù hợp nhất cho SaaS nhiều gói.
+- Xác định tenant từ JWT đã ký kèm kiểm tra thành viên, cô lập qua `TenantContext.runAs()` và luôn dọn trong `finally` với hành vi fail-closed.
+- Tầng dữ liệu bảng chung bắt buộc có 2 lớp độc lập: `@TenantId` của Hibernate 6 và PostgreSQL RLS (`ENABLE` + `FORCE`, `USING` + `WITH CHECK`, role không phải owner).
+- Luôn `RESET app.tenant_id` trong `releaseConnection()` của `MultiTenantConnectionProvider` và bọc cả `DataSource` nếu dùng `JdbcClient`/`JdbcTemplate`.
+- Bịt kín rò rỉ ngoài DB: `TaskDecorator` cho async, `tenantKeyGenerator` mặc định cho cache, kiểm tra header cho Kafka, `tenant_id` đứng đầu mọi index/unique constraint.
+- Chứng minh cách ly bằng test tự động trên PostgreSQL thật, trả 404 thay vì 403, và giới hạn tài nguyên theo tenant để chống noisy neighbor.

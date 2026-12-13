@@ -2,402 +2,196 @@
 id: art-java-modern-features
 slug: java-modern-features
 title: "Java hiện đại 17→21: record, sealed, pattern matching và Stream API"
-summary: "Những tính năng Java 8–21 thay đổi cách viết code backend: Stream API, record, sealed class, switch expression và pattern matching, kèm khi nào dùng và các bẫy hiệu năng."
+summary: "Áp dụng bộ ba record + sealed + pattern matching switch (Java 17→21) để compiler bắt thiếu trường hợp, viết Stream API lazy/không boxing, dùng Optional đúng chỗ và né bẫy parallelStream trên common pool."
 topic: java
 subtopic: "Java 17/21"
 level: intermediate
-readTimeMin: 28
+readTimeMin: 25
 tags: [java17, java21, record, sealed, pattern-matching, stream, switch]
-updatedAt: 2026-11-27
+updatedAt: 2026-12-12
 relatedQuestions: [q-java-15, q-java-16]
 relatedArticles: [java-core-essentials, java-concurrency-toolkit]
 ---
 
-Code Java hiện nay trông khá khác code thời Java 8: ít class viết dài chỉ để chứa dữ liệu, ít chuỗi "kiểm tra kiểu rồi ép kiểu", ít vòng `for` lồng nhau. Khi phỏng vấn, điều quan trọng không phải là nhớ cú pháp mà là hiểu mỗi tính năng **giải quyết vấn đề gì**. Dùng sai các tính năng này, chẳng hạn gọi `parallelStream()` bừa bãi, vẫn có thể gây sự cố.
+Code Java 21 trong các dự án Spring Boot 3 đã khác rất xa thời Java 8: không còn những class DTO dài 60 dòng chỉ để chứa 3 field, không còn chuỗi `if-instanceof` ép kiểu tay dễ bỏ sót nhánh mới. Nhưng viết code "trông hiện đại" mà không hiểu bản chất vẫn dễ tự bắn vào chân: đặt `default` làm vô hiệu hóa `sealed`, dùng `record` làm JPA entity, hay đổi `stream()` sang `parallelStream()` khi gọi HTTP khiến cả service đứng hình. Bài này đi thẳng vào cách dùng `record`, `sealed`, pattern matching và Stream API đúng chỗ trong codebase thực tế.
 
-## 1. Tổng quan: Java hiện đại là gì và tại sao cần
+*(Đã quen cú pháp Java 17/21? Bạn có thể lướt nhanh Mục 1 rồi xuống thẳng Mục 2–3 để xem cơ chế exhaustive `switch`, Stream chạy dọc/lazy, bẫy `ForkJoinPool.commonPool()` và Checklist Review PR.)*
 
-Mục này giải thích vì sao các tính năng mới ra đời, và chúng thay thế cách viết cũ nào.
+## 1. Bài toán thực tế và bản chất của Java hiện đại
 
-### 1.1 Vấn đề cần giải quyết
+### 1.1 Nỗi đau trong codebase thực tế
 
-Service thanh toán của **ShopNow** hỗ trợ ba hình thức: thẻ, ví điện tử, thanh toán khi nhận hàng (COD). Code tính phí giao dịch viết theo kiểu Java 8:
+Service thanh toán của **ShopNow** ban đầu hỗ trợ ba phương thức (`Card`, `Wallet`, `Cod`) viết theo kiểu Java 8. Mỗi loại là một class 60 dòng lặp đi lặp lại constructor, getter, `equals`, `hashCode`, `toString`, còn hàm tính phí trông như sau:
 
-- Mỗi hình thức là một class phải tự viết constructor, getter, `equals`, `hashCode`, `toString`: khoảng 60 dòng chỉ cho 3 field.
-- Hàm tính phí là một chuỗi `if (p instanceof Card) { Card c = (Card) p; ... } else if ...`. Khi đội thêm hình thức thứ tư (trả góp), **không có gì nhắc** rằng phải sửa cả hàm tính phí. Hậu quả: đơn trả góp bị tính phí 0 đồng trong hai tuần.
-- Báo cáo doanh thu theo danh mục dùng ba vòng `for` lồng nhau cùng một `HashMap` tạm, vừa khó đọc vừa dễ sai.
-
-Java 8 không "sai". Vấn đề là ngôn ngữ lúc đó chưa có cách ngắn gọn để nói hai ý: **"class này chỉ chứa dữ liệu"**, và **"chỉ có đúng những trường hợp này"**. Lập trình viên phải viết nhiều, còn compiler không giúp được gì.
-
-### 1.2 Java hiện đại là gì
-
-Trong bài này, **Java hiện đại** là nhóm tính năng từ Java 8 tới Java 21 (một bản LTS) giúp code **ngắn hơn, nói rõ ý định hơn, và để compiler kiểm tra được nhiều hơn**. Có hai nhóm:
-
-| Nhóm | Gồm | Giúp việc gì |
-|---|---|---|
-| Xử lý tập dữ liệu theo kiểu **khai báo** (Java 8) | Lambda, Stream API, `Optional` | Lọc, biến đổi, tổng hợp dữ liệu |
-| **Mô hình hoá dữ liệu** (Java 14–21) | `record`, `sealed`, switch expression, pattern matching | Mô tả dữ liệu và các trường hợp của nó |
-
-**Khai báo** nghĩa là bạn viết **muốn có gì**, thay vì viết từng bước **làm thế nào**.
-
-**Một hình ảnh để dễ nhớ:** vòng `for` giống việc chỉ đường từng chút ("đi thẳng 200 m, rẽ trái, đi tiếp..."), còn Stream giống việc nói "đưa tôi tới ga". Bạn nêu điều mình muốn, thư viện lo cách thực hiện. Phép so sánh này không nói gì về tốc độ: Stream **không** tự động nhanh hơn vòng `for`, nó chủ yếu giúp code dễ đọc hơn.
-
-Các mốc phiên bản cần nhớ:
-
-```text
-Java 8  : lambda, Stream, Optional
-Java 10 : var
-Java 14 : switch expression
-Java 15 : text block """..."""
-Java 16 : record, pattern matching cho instanceof, Stream.toList()
-Java 17 : sealed class  (LTS)
-Java 21 : pattern matching cho switch, record pattern,
-          sequenced collections, virtual thread  (LTS)
+```java
+// TRƯỚC KHI SỬA: thêm hình thức thanh toán thứ 4 (trả góp) -> lặng lẽ tính phí 0đ!
+public long calculateFee(PaymentMethod method, long amount) {
+    if (method instanceof Card) {
+        Card c = (Card) method;
+        return c.getBrand().equals("AMEX") ? amount * 3 / 100 : amount * 2 / 100;
+    } else if (method instanceof Wallet) {
+        return 1_000;
+    }
+    return 0; // COD và MỌI loại mới thêm sau này đều rơi vào đây mà compiler không báo gì!
+}
 ```
 
-### 1.3 Dùng để làm gì
+Khi đội thêm phương thức trả góp (`Installment`), build qua xanh mượt, unit test cũ vẫn pass — nhưng toàn bộ đơn trả góp trên production bị tính phí 0 đồng suốt hai tuần vì không ai nhớ sửa hàm `calculateFee()`. Ở cùng module, hàm tổng hợp doanh thu theo danh mục dùng ba vòng `for` lồng nhau cộng dồn vào `HashMap` tạm, rất khó đọc và dễ nhầm biến cục bộ.
 
-- **DTO, value object, event:** một dòng `record` thay cho một class dài hàng chục dòng.
-- **Mô hình hoá một tập trường hợp cố định** (gọi là tập biến thể đóng): hình thức thanh toán, trạng thái đơn hàng, kết quả gọi API (thành công hoặc lỗi).
-- **Xử lý nghiệp vụ trên một tập dữ liệu:** lọc, nhóm, tổng hợp đơn hàng và giỏ hàng.
-- **Thay chuỗi `if-instanceof`** bằng `switch`, để compiler kiểm tra đã xử lý đủ trường hợp.
+### 1.2 Bản chất và mô hình tư duy
 
-### 1.4 Vì sao chọn (và khi nào không)
-
-| Nhu cầu | Cách cũ | Cách hiện đại | Lợi ích |
-|---|---|---|---|
-| Lớp chỉ chứa dữ liệu | Class + getter + equals/hashCode | `record` | Ngắn, immutable, đúng hợp đồng |
-| Tập biến thể đóng | Interface mở + `instanceof` | `sealed interface` + `switch` | Compiler báo thiếu trường hợp |
-| Lọc/nhóm/tổng hợp | Vòng `for` + biến tạm | Stream | Ý định rõ, ít biến trung gian |
-| Rẽ nhánh trả giá trị | `switch` statement + `break` | Switch expression | Không quên `break`, trả giá trị trực tiếp |
-
-**Khi nào không nên dùng:**
-
-- **Stream cho logic nhiều nhánh, có `break` sớm phức tạp, hoặc cần sửa biến bên ngoài**: vòng `for` rõ ràng hơn.
-- **`record` cho JPA entity**: entity cần constructor không tham số và field thay đổi được, `record` không đáp ứng.
-- **`parallelStream()` cho tác vụ I/O hoặc tập dữ liệu nhỏ**: thường chậm hơn và có thể làm nghẽn cả ứng dụng (mục 5.1).
-
-### 1.5 Bài viết này đi qua những gì
-
-**Nên đọc trước:** [Collections bên trong](java-collections-internals) và [Generics](java-generics).
-
-- **Mục 2**: thuật ngữ (lazy, terminal operation, exhaustive...).
-- **Mục 3**: Stream chạy thế nào bên trong; compiler kiểm tra `sealed` + `switch` ra sao.
-- **Mục 4**: viết lại service thanh toán và báo cáo doanh thu của ShopNow.
-- **Mục 5–6**: bẫy `parallelStream`, stream dùng lại, `record` với JPA; so sánh lựa chọn.
-- **Mục 8**: cách trả lời phỏng vấn.
-
-Đọc xong, bạn biết khi nào dùng Stream thay vòng `for`, mô hình hoá được một tập biến thể đóng mà compiler bảo vệ, và giải thích được vì sao `parallelStream()` thường không phải câu trả lời.
-
-## 2. Khái niệm nền và thuật ngữ
-
-Bảng dưới đây định nghĩa các thuật ngữ dùng trong cơ chế và code ở các mục sau.
-
-| Thuật ngữ | Giải thích | Ví dụ trong ShopNow |
-|---|---|---|
-| **Lambda** | Hàm ẩn danh truyền như một giá trị | `o -> o.total()` |
-| **Stream** | Chuỗi xử lý dữ liệu một chiều, dùng một lần, không lưu dữ liệu | `orders.stream()` |
-| **Intermediate operation** | Bước biến đổi trả về Stream mới, chưa chạy ngay | `filter`, `map`, `sorted` |
-| **Terminal operation** | Bước kích hoạt toàn bộ pipeline và trả kết quả | `toList`, `sum`, `collect` |
-| **Lazy evaluation** | Chỉ tính khi thật sự cần kết quả | `filter` không chạy cho tới `toList()` |
-| **Short-circuit** | Dừng sớm khi đã có kết quả | `findFirst`, `anyMatch`, `limit` |
-| **Record** | Class bất biến chỉ để chứa dữ liệu, tự sinh accessor và `equals`/`hashCode` | `record OrderLine(Sku sku, int qty)` |
-| **Sealed** | Kiểu chỉ cho phép một danh sách class con biết trước | `sealed interface PaymentMethod permits Card, Wallet, Cod` |
-| **Pattern matching** | Kiểm tra kiểu và tách dữ liệu ra biến trong một bước | `case Card c ->` |
-| **Exhaustive** | `switch` phủ hết mọi trường hợp có thể | `switch` trên 3 loại `PaymentMethod` |
-
-**Mô hình tư duy** cho hai nhóm tính năng:
-
-**Stream là một dây chuyền** gồm ba phần: nguồn dữ liệu (ví dụ một collection), các trạm biến đổi (intermediate operation), và trạm cuối đóng gói kết quả (terminal operation). Dây chuyền chỉ chạy khi có trạm cuối.
-
-**`record`, `sealed` và `switch` là bộ ba mô hình hoá dữ liệu**, mỗi cái trả lời một câu hỏi:
-
-| Công cụ | Trả lời câu hỏi |
-|---|---|
-| `record` | Một trường hợp **gồm những dữ liệu gì**? |
-| `sealed` | **Có những trường hợp nào**? |
-| `switch` | **Xử lý mỗi trường hợp** ra sao? Compiler kiểm tra đã đủ chưa |
-
-## 3. Cơ chế hoạt động
-
-Phần này giải thích hai cơ chế mà bạn cần hiểu để không dùng sai: Stream chạy từng phần tử theo chiều dọc, và compiler kiểm tra `switch` trên kiểu `sealed`.
-
-### 3.1 Stream chạy theo chiều dọc, không theo từng bước
-
-Xét một pipeline: tìm 2 đơn đầu tiên có giá trị trên 1 triệu đồng và lấy mã của chúng.
+Loạt tính năng từ Java 8 tới Java 21 LTS tập trung vào hai mục tiêu thực dụng: **mô hình hóa dữ liệu để compiler kiểm tra thay con người** (*Data-Oriented Programming*) và **xử lý tập dữ liệu theo kiểu khai báo** (viết rõ *muốn gì* thay vì từng bước *làm thế nào*):
 
 ```text
-orders.stream()
-      .filter(o -> o.total() > 1_000_000)
-      .map(Order::id)
-      .limit(2)
-      .toList();
+  Java 8  : lambda, Stream API, Optional
+  Java 10 : var  |  Java 12 : Collectors.teeing
+  Java 14 : switch expression  |  Java 15 : text block """..."""
+  Java 16 : record, pattern matching instanceof, Stream.toList()
+  Java 17 : sealed class/interface (LTS)
+  Java 21 : pattern matching switch, record pattern, SequencedCollection,
+            virtual threads (LTS)
+  Java 24 : Stream Gatherers (JEP 485)
 ```
 
-Nhiều người nghĩ Stream lọc **cả danh sách** trước, rồi `map` **cả danh sách**, cuối cùng mới cắt lấy 2. Thực tế khác: các bước được **nối** thành một chuỗi, và mỗi phần tử đi **hết chuỗi** rồi mới tới phần tử kế tiếp. Diễn biến như sau:
+- **Bộ ba `record` + `sealed` + `switch`:** `record` mô tả *một biến thể mang dữ liệu gì*; `sealed` chốt cứng *có đúng những biến thể nào*; `switch` (Java 21) xử lý từng biến thể và để **compiler bắt lỗi ngay lúc build** nếu thiếu trường hợp.
+- **Stream API là dây chuyền kéo (lazy pull pipeline):** Nguồn dữ liệu → các trạm biến đổi (*intermediate operation*) → trạm chốt kết quả (*terminal operation*). Không có trạm chốt thì dây chuyền không hề chạy.
 
-1. `toList()` (terminal operation) được gọi, pipeline bắt đầu lấy dữ liệu.
-2. Đơn #1 (500.000 đ) vào `filter` và bị loại.
-3. Đơn #2 (2 triệu) qua `filter`, được `map` thành `"ORD-2"`, rồi qua `limit` (đếm được 1).
-4. Đơn #3 (1,5 triệu) cũng đi hết chuỗi. `limit` đếm được 2 và báo **dừng**.
-5. Từ đơn #4 trở đi **không đơn nào được xử lý**.
+## 2. `record`, `sealed` và Pattern Matching `switch` (Java 17 → 21)
 
-```text
-           filter      map        limit(2)
-Đơn #1 --> loại
-Đơn #2 --> giữ  -->  "ORD-2" -->  1
-Đơn #3 --> giữ  -->  "ORD-3" -->  2  -> STOP
-Đơn #4..n: không chạy
+Mục này giải quyết triệt để lỗi "tính phí 0 đồng" ở Mục 1.1 và làm rõ ranh giới sử dụng `record` / `sealed` trong Spring Boot 3.
+
+### 2.1 Cơ chế `sealed` + `switch` kiểm tra đủ trường hợp (Exhaustiveness)
+
+Khi khai báo `sealed interface PaymentMethod permits Card, Wallet, Cod`, mọi kiểu con trực tiếp bắt buộc phải là `final`, `sealed` hoặc `non-sealed` (`record` vốn ngầm định `final`, và nếu khai báo cùng file với `sealed interface` thì có thể bỏ mệnh đề `permits`).
+
+Khác biệt cốt lõi với `enum`: **`enum` là tập giá trị cố định**, còn **`sealed` là tập kiểu cố định mà mỗi kiểu mang cấu trúc dữ liệu riêng** (`Card` có `brand`/`last4`, `Cod` có `address`).
+
+Khi bạn dùng **pattern matching `switch` (Java 21)** trên `PaymentMethod` **mà không có nhánh `default`**, `javac` đối chiếu toàn bộ danh sách `permits`. Sơ đồ dưới đây cho thấy lợi ích ngay khoảnh khắc đội thêm `Installment`:
+
+```flow
+title: Compiler chặn thiếu nhánh khi thêm biến thể mới vào sealed interface
+actors: Dev (thêm Installment), PaymentMethod (sealed), javac (Java 21), JVM (runtime)
+Dev (thêm Installment) -> PaymentMethod (sealed): thêm record Installment vào permits
+Dev (thêm Installment) -> javac (Java 21): chạy mvn compile | Hàm calculateFee() chưa có case Installment.
+javac (Java 21) -> PaymentMethod (sealed): đọc danh sách permits (4 kiểu)
+javac (Java 21) -> javac (Java 21): kiểm tra switch không có default | Chỉ thấy 3 case: Card, Wallet, Cod.
+javac (Java 21) -x Dev (thêm Installment): LỖI BIÊN DỊCH: switch expression does not cover all possible input values
+note: Nếu JAR chứa switch không được biên dịch lại cùng PaymentMethod, nhánh ẩn của javac sẽ ném MatchException lúc chạy.
 ```
 
-#### Ba hệ quả cần nhớ
+Ba quy tắc quan trọng của `switch` Java 21 cần nhớ:
 
-**1. Không có terminal operation thì không có gì chạy**, kể cả lệnh `peek` bạn thêm vào để debug.
+1. **Không viết `default` khi `switch` trên `sealed`:** Có `default` thì mọi kiểu mới đều chui lọt vào đó và mất hoàn toàn bảo vệ từ compiler.
+2. **Thứ tự nhánh có điều kiện `when`:** Nhánh có bảo vệ (`case Card c when c.brand().equals("AMEX")`) bắt buộc đứng **trước** nhánh tổng quát (`case Card c`), nếu ngược lại compiler báo lỗi *dominated case*.
+3. **Xử lý `null` tường minh:** `switch` trên `null` mặc định ném `NullPointerException` kể cả khi có `default`; từ Java 21 có thể viết `case null -> ...` (hoặc `case null, default -> ...`). Ngoài ra, **record pattern** (`case Cod(String address)`) không bao giờ khớp `null`.
 
-**2. Một số bước phải gom đủ dữ liệu mới làm tiếp được.** `sorted` và `distinct` là các bước **có trạng thái** (stateful). Riêng `sorted` phải nhận hết mọi phần tử rồi mới phát ra phần tử đầu tiên. Vì vậy đặt `sorted` trước `limit` nghĩa là phải sắp xếp toàn bộ dữ liệu.
+### 2.2 Refactor `PaymentMethod` với `record` + `sealed` + `switch` và Unit Test
 
-**3. Mỗi Stream chỉ dùng được một lần.** Gọi terminal operation lần thứ hai trên cùng Stream sẽ ném `IllegalStateException`.
-
-#### Bên dưới một Stream
-
-Phần này giải thích vì sao thư viện đôi khi bỏ qua cả một số bước.
-
-Nguồn dữ liệu được bọc trong một **`Spliterator`**, đối tượng biết duyệt từng phần tử và biết tự chia đôi khi cần chạy song song. Spliterator còn cho biết một số **đặc tính** của dữ liệu:
-
-| Đặc tính | Nghĩa là |
-|---|---|
-| `SIZED` | Biết trước số phần tử |
-| `ORDERED` | Dữ liệu có thứ tự |
-| `DISTINCT` | Không có phần tử trùng |
-| `SORTED` | Đã được sắp xếp |
-
-Mỗi bước trung gian có thể giữ hoặc làm mất một đặc tính. Ví dụ `filter` làm mất `SIZED`, vì không biết trước còn lại bao nhiêu phần tử. Thư viện dựa vào các đặc tính này để bỏ bớt công việc thừa:
-
-- `sorted()` trên nguồn đã sắp theo đúng thứ tự tự nhiên có thể không cần sắp lại.
-- `distinct()` trên nguồn vốn không trùng (như một `Set`) có thể bỏ qua.
-- Từ Java 9, nếu số phần tử tính được thẳng từ nguồn, như trong `list.stream().map(...).count()`, `count()` có thể **không chạy** pipeline. Khi đó hàm trong `map` hay `peek` không được gọi.
-
-Vì điểm cuối cùng, đừng đặt việc có tác dụng phụ vào `peek` hoặc `map` rồi gọi `count()` để "kích hoạt" nó.
-
-#### Stream cho kiểu nguyên thuỷ
-
-Java có ba loại stream riêng là `IntStream`, `LongStream` và `DoubleStream`. Với `mapToLong(Order::total).sum()`, phép cộng diễn ra trực tiếp trên `long`. Còn `map(Order::total).reduce(0L, Long::sum)` phải đóng gói các giá trị thành object `Long`.
-
-### 3.2 Parallel stream chạy ở đâu
-
-`parallelStream()` chia dữ liệu thành nhiều phần và xử lý chúng trên **`ForkJoinPool.commonPool()`** (thread đang gọi cũng tham gia làm). Pool này **dùng chung cho cả JVM**, và số thread mặc định bằng số CPU trừ 1.
-
-Nghĩa là mọi `parallelStream()` và mọi `CompletableFuture.supplyAsync()` không truyền executor trong ứng dụng đều giành nhau chung pool này. Đó là nguồn gốc của lỗi ở mục 5.1.
-
-#### Ba giai đoạn của một lần chạy song song (rút gọn)
-
-1. **Chia.** Spliterator của nguồn được gọi `trySplit()` nhiều lần để tách dữ liệu thành các mảnh. Mức độ chia tốt phụ thuộc vào loại nguồn:
-
-| Nguồn | Chia tốt không |
-|---|---|
-| `ArrayList`, mảng | Tốt: chia đôi rẻ và đều, vì biết ngay chỉ số ở giữa |
-| `LinkedList`, `Stream.iterate`, đọc file theo từng dòng | Kém: phải duyệt mới tìm được chỗ chia, hoặc các mảnh lệch nhau |
-
-2. **Xử lý.** Mỗi mảnh được một thread chạy qua pipeline, vẫn theo "chiều dọc" như mục 3.1.
-3. **Gộp.** Kết quả các mảnh được gộp dần lại theo cây đã chia. Với `collect`, mỗi mảnh gom vào một container riêng, sau đó các container được trộn lại bằng hàm **combiner**.
-
-#### Hệ quả trong thực tế
-
-**Giữ thứ tự cũng tốn chi phí.** Với nguồn có thứ tự, các thao tác như `findFirst`, `limit`, `forEachOrdered` buộc các mảnh phải phối hợp để kết quả đúng thứ tự gốc. Nếu không cần thứ tự, dùng `findAny` hoặc `unordered()`.
-
-**Việc nhỏ không đáng để chia.** Với ít phần tử và thao tác rẻ, chi phí chia và gộp lớn hơn lợi ích thu được. Chạy song song thường chỉ có lợi khi tổng khối lượng tính toán đủ lớn và **không có I/O**. Một quy tắc ước lượng thô: số phần tử nhân với chi phí cho mỗi phần tử phải từ hàng trăm nghìn thao tác trở lên. Luôn đo trước khi quyết định.
-
-**Muốn tách khỏi pool chung thì làm sao?**
-
-- Bạn đổi được kích thước pool chung bằng thuộc tính hệ thống `java.util.concurrent.ForkJoinPool.common.parallelism`, nhưng thay đổi này ảnh hưởng **toàn bộ JVM**.
-- Một cách hay gặp là gọi stream song song bên trong một `ForkJoinPool` riêng: `customPool.submit(() -> list.parallelStream()...).get()`. Cách này dựa vào hành vi của bản cài đặt, tài liệu API của Stream **không bảo đảm**.
-- Khi cần cô lập một cách chắc chắn, nên dùng executor riêng với `CompletableFuture`.
-
-### 3.3 Compiler kiểm tra `sealed` + `switch` thế nào
-
-Với khai báo sau:
-
-```text
-sealed interface PaymentMethod permits Card, Wallet, Cod
-```
-
-compiler biết **chắc chắn** `PaymentMethod` chỉ có ba loại. Từ Java 21, `switch` theo kiểu (pattern matching) trên `PaymentMethod` phải xử lý **đủ** cả ba. Compiler kiểm tra như sau:
-
-1. Liệt kê các kiểu được khai báo trong `permits`.
-2. Xem mỗi kiểu đã có `case` bao được nó chưa.
-3. Nếu thiếu thì báo **lỗi biên dịch**. Khi đã đủ thì không cần nhánh `default`.
-
-Giờ giả sử đội thêm `Installment` vào `permits`. Mọi `switch` chưa xử lý `Installment` lập tức không biên dịch được. Lỗi "tính phí 0 đồng" ở mục 1.1 bị chặn ngay lúc build.
-
-**Điều kiện:** `switch` không được có `default`. Nếu có `default`, mọi trường hợp mới đều lọt vào nhánh đó và compiler **không** còn báo thiếu nữa. Vì vậy với kiểu `sealed`, hãy tránh dùng `default`.
-
-#### Ba chi tiết khác của pattern matching trong `switch`
-
-**1. Giá trị `null`.** `switch` trên giá trị `null` ném `NullPointerException`, kể cả khi có `default`. Từ Java 21, muốn xử lý thì viết rõ `case null ->` (hoặc `case null, default ->`).
-
-**2. Record pattern.** `case Cod(String address)` làm hai việc: kiểm tra giá trị có phải `Cod` không, rồi gọi method `address()` để lấy dữ liệu ra biến. Có thể lồng nhiều pattern vào nhau và thêm điều kiện bằng `when`. Record pattern **không khớp** khi bản thân giá trị là `null`.
-
-**3. Trường hợp lúc chạy khác lúc biên dịch.** Giả sử `PaymentMethod` được thêm một loại mới và biên dịch lại, nhưng class chứa `switch` thì không được biên dịch lại (ví dụ còn một thư viện cũ trong classpath). Compiler đã sinh sẵn một nhánh ẩn: gặp loại lạ thì ném `MatchException`. Lỗi sẽ không âm thầm biến thành "phí 0 đồng".
-
-### 3.4 Lambda được thực thi thế nào
-
-Lambda **không** được biên dịch thành class ẩn danh như cách viết trước Java 8. Quá trình gồm hai phần:
-
-1. **Lúc biên dịch**, compiler chuyển thân lambda thành một **method private** trong chính class chứa nó (tên kiểu `lambda$fee$0`). Tại chỗ viết lambda, nó đặt một lệnh `invokedynamic`.
-2. **Lúc chạy**, ở lần đầu thực hiện lệnh đó, JVM dùng `LambdaMetafactory` để **sinh một class** implement interface tương ứng (`Function`, `Predicate`...). Class này gọi tới method private ở trên. Các lần sau dùng lại kết quả đã liên kết.
-
-#### Lambda có tạo object mới không
-
-| Loại lambda | Ví dụ | Trên HotSpot hiện nay |
-|---|---|---|
-| **Không bắt biến** | `o -> o.total() > 1_000_000` | Dùng lại một object, tạo trong vòng lặp không tốn thêm cấp phát |
-| **Bắt biến** cục bộ | `o -> o.total() > threshold` | Mỗi lần biểu thức được tính thì tạo một object mới, mang theo bản sao giá trị của biến (JIT có thể tối ưu bỏ việc cấp phát) |
-
-Vì lambda chỉ giữ **bản sao** giá trị, Java yêu cầu biến bị bắt phải là **effectively final**, tức không bị gán lại. Nếu cho gán lại, lambda và code bên ngoài sẽ thấy hai giá trị khác nhau.
-
-#### Hai hệ quả khác
-
-- Lần chạy đầu của mỗi lambda tốn thêm thời gian sinh class. Với ứng dụng dùng rất nhiều lambda, đây là một phần nhỏ của thời gian khởi động.
-- Stack trace của lỗi bên trong lambda có dòng dạng `lambda$...$0`, kèm số dòng trong mã nguồn để bạn lần ra đúng chỗ.
-
-## 4. Sử dụng trong thực tế
-
-Các đoạn code dưới đây viết lại service thanh toán và báo cáo doanh thu của ShopNow trên Java 21.
-
-### 4.1 Mô hình hoá hình thức thanh toán
-
-Đoạn code này khai báo tập đóng các hình thức thanh toán. Để ý mỗi biến thể là một `record` và `permits` liệt kê đủ ba loại.
+Một `record` (Java 16) tự sinh constructor, các method đọc dữ liệu (`brand()`, `last4()` — không có tiền tố `get`), `equals`, `hashCode`, `toString` với mọi field là `final` (không giống Lombok `@Data` vốn sinh setter mutable — xem [Lớp Object, equals/hashCode](java-core-essentials)). Bạn vẫn viết được method nghiệp vụ, field `static` và kiểm tra đầu vào ngay trong **compact constructor**:
 
 ```java
 public sealed interface PaymentMethod permits Card, Wallet, Cod {}
 
-public record Card(String brand, String last4) implements PaymentMethod {}
+public record Card(String brand, String last4) implements PaymentMethod {
+    public Card { // compact constructor: validate ngay lúc tạo
+        Objects.requireNonNull(brand, "brand");
+        if (last4 == null || last4.length() != 4) {
+            throw new IllegalArgumentException("last4 phải gồm đúng 4 chữ số");
+        }
+    }
+}
+
 public record Wallet(String provider, String phone) implements PaymentMethod {}
 public record Cod(String address) implements PaymentMethod {}
 ```
 
-Mỗi dòng `record` tự có constructor, method đọc dữ liệu (`brand()`, `last4()`), `equals`, `hashCode` và `toString`. Nếu các kiểu con được khai báo trong **cùng file** với interface, bạn có thể bỏ phần `permits`, compiler sẽ tự suy ra danh sách.
-
-### 4.2 Tính phí bằng switch expression và pattern matching
-
-Đây là lời giải cho lỗi "phí 0 đồng". Phiên bản cũ dùng một chuỗi `if-instanceof`, và compiler không thể biết bạn đã xử lý đủ trường hợp hay chưa. Hãy nhìn dòng cuối cùng:
+Hàm tính phí sau khi refactor sang Java 21 — vừa tách dữ liệu bằng **record pattern** (`case Cod(String address)`), vừa đảm bảo đủ 100% trường hợp lúc biên dịch:
 
 ```java
-long fee(PaymentMethod p, long amount) {
-    if (p instanceof Card) {
-        Card c = (Card) p;
-        return c.brand().equals("AMEX") ? amount * 3 / 100 : amount * 2 / 100;
-    } else if (p instanceof Wallet) {
-        return 1_000;
-    }
-    return 0;   // COD và mọi loại mới đều rơi vào đây
-}
-```
-
-Phiên bản Java 21: mỗi `case` vừa kiểm tra kiểu vừa tách dữ liệu, và có thể thêm điều kiện bằng `when`.
-
-```java
-long fee(PaymentMethod p, long amount) {
-    return switch (p) {
+public long calculateFee(PaymentMethod method, long amount) {
+    return switch (method) {
         case Card c when c.brand().equals("AMEX") -> amount * 3 / 100;
         case Card c                               -> amount * 2 / 100;
         case Wallet w                             -> 1_000;
         case Cod(String address)                  -> address.startsWith("Hà Nội") ? 15_000 : 25_000;
-    };   // không có default: thiếu case là lỗi biên dịch
+    }; // không có default: thêm kiểu con mới mà quên xử lý sẽ hỏng build ngay
 }
 ```
 
-So với phiên bản cũ, có ba điểm khác:
-
-- **Không cần ép kiểu.** `case Card c` vừa kiểm tra kiểu vừa tạo sẵn biến `c` đúng kiểu.
-- **Record pattern** (Java 21): dòng `case Cod(String address)` lấy luôn thành phần `address` ra biến, bạn không phải tự gọi method đọc.
-- **Không có `default`**, nên khi thêm hình thức thanh toán mới, hàm này không biên dịch được cho tới khi bạn xử lý nó.
-
-Thứ tự các `case` rất quan trọng: nhánh có điều kiện `Card c when ...` phải đứng **trước** nhánh `Card c`. Nếu đảo lại, compiler báo nhánh phía sau không bao giờ chạy tới.
-
-### 4.3 Báo cáo doanh thu theo danh mục bằng Stream
-
-Yêu cầu: tính tổng doanh thu theo từng danh mục, chỉ tính các đơn đã thanh toán hôm nay, rồi sắp từ cao xuống thấp. Đoạn code dùng `groupingBy` (gom theo khoá) kèm `summingLong` (cộng dồn trong mỗi nhóm):
+Unit test JUnit 5 kiểm chứng gọn nhẹ các nhánh và validate trong compact constructor:
 
 ```java
-record OrderLine(String category, long amount) {}
+@Test
+void calculatesFeeForEveryPaymentVariantAndValidatesCard() {
+    assertThat(calculateFee(new Card("AMEX", "4242"), 1_000_000)).isEqualTo(30_000);
+    assertThat(calculateFee(new Card("VISA", "4242"), 1_000_000)).isEqualTo(20_000);
+    assertThat(calculateFee(new Wallet("MOMO", "0901"), 500_000)).isEqualTo(1_000);
+    assertThat(calculateFee(new Cod("Hà Nội, Cầu Giấy"), 300_000)).isEqualTo(15_000);
+    assertThatThrownBy(() -> new Card("VISA", "12")).isInstanceOf(IllegalArgumentException.class);
+}
+```
 
+## 3. Stream API thực chiến: Lazy, `Spliterator` và bẫy `parallelStream()`
+
+Mục này giải thích vì sao Stream chạy theo chiều dọc, cách viết truy vấn tổng hợp tránh boxing và vì sao `parallelStream()` thường làm chậm hoặc nghẽn cả hệ thống Spring Boot.
+
+### 3.1 Stream chạy theo chiều dọc (Lazy) và dừng sớm (Short-circuit)
+
+Xét pipeline tìm 2 đơn hàng đầu tiên trên 1 triệu đồng:
+
+```java
+List<String> firstTwo = orders.stream()
+        .filter(o -> o.totalVnd() > 1_000_000) // intermediate: chỉ ghi nhận bước
+        .map(Order::id)                        // intermediate: chưa chạy
+        .limit(2)                              // short-circuiting intermediate
+        .toList();                             // terminal (Java 16+): kích hoạt pipeline
+```
+
+Stream **không** lọc toàn bộ 10.000 đơn trước rồi mới `map` toàn bộ. Mọi phần tử đi **dọc hết chuỗi** từng cái một nhờ cơ chế kéo từ terminal operation:
+
+```flow
+title: Stream chạy dọc từng phần tử và dừng sớm tại limit(2)
+actors: orders (Source), filter (> 1M), map (Order::id), limit(2) / toList()
+limit(2) / toList() -> orders (Source): kéo phần tử kế tiếp | Terminal toList() kích hoạt cả chuỗi.
+orders (Source) -> filter (> 1M): Đơn #1 (500k)
+filter (> 1M) -> filter (> 1M): loại Đơn #1 | Không bao giờ chạm tới map().
+orders (Source) -> filter (> 1M): Đơn #2 (2 triệu)
+filter (> 1M) -> map (Order::id): Đơn #2 đạt -> map thành "ORD-2"
+map (Order::id) -> limit(2) / toList(): "ORD-2" (đã gom 1/2)
+orders (Source) -> filter (> 1M): Đơn #3 (1,5 triệu)
+filter (> 1M) -> map (Order::id): Đơn #3 đạt -> map thành "ORD-3"
+map (Order::id) -> limit(2) / toList(): "ORD-3" (đủ 2/2 -> STOP!) | Short-circuit ngắt ngay pipeline.
+note: Đơn #4 đến Đơn #10.000 hoàn toàn không bị đụng tới.
+```
+
+Bốn chi tiết cơ chế bên dưới quyết định hiệu năng và tính đúng đắn:
+
+1. **Không có terminal operation thì không gì chạy** — kể cả `peek(...)` gắn vào để debug. Mỗi Stream chỉ dùng **một lần**; gọi terminal lần thứ hai ném `IllegalStateException`.
+2. **Stateless vs Stateful:** `filter`, `map` xử lý độc lập từng phần tử; `sorted` và `distinct` là **stateful** (phải gom đủ phần tử trước khi phát tiếp). Đặt `sorted()` trước `limit(10)` vẫn phải sắp xếp toàn bộ danh sách.
+3. **`Spliterator` và tối ưu `count()` từ Java 9:** Nguồn dữ liệu mang các đặc tính `SIZED`, `ORDERED`, `DISTINCT`, `SORTED`. Nếu pipeline giữ nguyên `SIZED` (ví dụ `list.stream().map(...).count()`), từ Java 9 `count()` trả thẳng kích thước mà **không chạy `map` hay `peek`**. Tuyệt đối không đặt side-effect trong `map`/`peek`.
+4. **Tránh boxing & hiểu lambda dưới bytecode:** Dùng `mapToLong(Order::totalVnd).sum()` (`IntStream`, `LongStream`, `DoubleStream`) thay cho `map(...).reduce(0L, Long::sum)` để tránh boxing hàng trăm nghìn object `Long`. Dưới bytecode, lambda không tạo file `.class` ẩn danh mà biên dịch thành method `private` (`lambda$...$0`) + lệnh `invokedynamic` (`LambdaMetafactory`): lambda không bắt biến được HotSpot tái sử dụng một instance duy nhất; lambda có bắt biến cục bộ (`effectively final`) cấp phát object mang bản sao giá trị.
+
+### 3.2 Các mẫu Stream thực chiến: `groupingBy`, `teeing` và chia lô (Java 21 → 24)
+
+**1. Báo cáo doanh thu theo danh mục (`flatMap` + `groupingBy` + `summingLong`):**
+
+```java
 Map<String, Long> revenueByCategory = orders.stream()
         .filter(o -> o.status() == OrderStatus.PAID)
-        .filter(o -> o.paidAt().toLocalDate().equals(today))
-        .flatMap(o -> o.lines().stream())                 // mỗi đơn -> nhiều dòng
+        .filter(o -> o.paidAt().atZone(VN).toLocalDate().equals(today))
+        .flatMap(o -> o.lines().stream())                 // trải phẳng đơn -> các dòng hàng
         .collect(Collectors.groupingBy(
                 OrderLine::category,
-                Collectors.summingLong(OrderLine::amount)));
+                Collectors.summingLong(OrderLine::amountVnd)));
 
-List<Map.Entry<String, Long>> top = revenueByCategory.entrySet().stream()
+List<Map.Entry<String, Long>> topCategories = revenueByCategory.entrySet().stream()
         .sorted(Map.Entry.<String, Long>comparingByValue().reversed())
-        .toList();                                         // Java 16+, list không sửa được
+        .toList();                                        // Java 16+: trả list BẤT BIẾN
 ```
 
-So với ba vòng `for` lồng nhau, ở đây mỗi dòng làm đúng một việc:
+Lưu ý: `Stream.toList()` trả list không sửa được (khác `Collectors.toList()`). Nếu cần thêm/xóa phần tử sau đó, viết rõ `.collect(Collectors.toCollection(ArrayList::new))`.
 
-| Dòng | Việc làm |
-|---|---|
-| Hai lệnh `filter` | Chỉ giữ đơn đã thanh toán, trong hôm nay |
-| `flatMap` | Trải phẳng: từ một stream các đơn thành một stream các dòng hàng |
-| `groupingBy` | Gom các dòng hàng theo danh mục |
-| `summingLong` | Cộng số tiền trong mỗi nhóm |
-
-Phần thứ hai sắp các cặp (danh mục, tổng tiền) theo tổng tiền giảm dần. `Stream.toList()` (Java 16) trả về một list **không sửa được**. Nếu còn cần sửa, dùng `collect(Collectors.toCollection(ArrayList::new))`.
-
-### 4.4 Vài tính năng nhỏ dùng hằng ngày
-
-Đoạn code dưới đây gom các tính năng nhỏ nhưng hay gặp: `var`, text block và sequenced collection.
-
-```java
-var pending = new ArrayList<Order>();            // Java 10: suy kiểu từ vế phải
-
-String sql = """
-        SELECT id, total
-        FROM orders
-        WHERE status = 'PAID' AND paid_at >= ?
-        """;                                     // Java 15: text block
-
-Order newest = pending.getLast();                // Java 21: SequencedCollection
-List<Order> reversed = pending.reversed();       // view đảo ngược, không chép
-```
-
-Ba điểm khi dùng:
-
-- **`var`** chỉ dùng được cho biến cục bộ. Nên dùng khi vế phải cho thấy rõ kiểu. Tránh viết `var result = service.process()` vì người đọc không đoán được kiểu.
-- **Text block** giữ nguyên các dòng, nên câu SQL dễ đọc hơn nhiều so với ghép chuỗi.
-- **`getLast()` và `reversed()`** thuộc nhóm sequenced collection. Đoạn code trên chỉ để minh hoạ: trên một list rỗng như `pending` vừa tạo, `getLast()` ném `NoSuchElementException`. Và phần tử cuối chỉ là "đơn mới nhất" khi bạn thêm đơn theo đúng thứ tự thời gian.
-
-### 4.5 `Optional` đúng chỗ
-
-`Optional` (Java 8) dành cho **kiểu trả về** của method có thể không có kết quả, để nơi gọi buộc phải nghĩ tới trường hợp vắng mặt:
-
-```java
-public Optional<Voucher> findActive(String code) { ... }
-
-long discount = vouchers.findActive(code)
-        .filter(v -> v.minOrderVnd() <= order.totalVnd())   // không đủ điều kiện thì coi như không có
-        .map(v -> v.discountFor(order))
-        .orElse(0L);
-
-Voucher v = vouchers.findActive(code)
-        .orElseThrow(() -> new VoucherNotFoundException(code));   // vắng mặt là lỗi nghiệp vụ
-```
-
-Bốn quy tắc khi dùng:
-
-**1. Phân biệt `orElse` và `orElseGet`.** Biểu thức trong `orElse(x)` **luôn được tính**, kể cả khi `Optional` đã có giá trị. `orElseGet(() -> x)` chỉ tính khi cần. Vì vậy `orElse(loadDefaultFromDb())` gọi database ở **mọi lần** chạy.
-
-**2. Không dùng `Optional` làm field, tham số hay phần tử của collection.** Nó không implement `Serializable`, tốn thêm một object cho mỗi giá trị, và tham số kiểu `Optional` buộc nơi gọi phải bọc giá trị một cách vô ích. Với field có thể vắng giá trị, cứ lưu `null` bên trong class và trả `Optional` từ getter.
-
-**3. Không gọi `get()` khi chưa kiểm tra.** Khi không có giá trị, `get()` ném exception, nên dùng kiểu này chẳng an toàn hơn dùng `null`. Nếu "không có" là lỗi, viết `orElseThrow()` (bản không tham số có từ Java 10) để ý định rõ ràng.
-
-**4. `Optional<List<Order>>` hầu như luôn là thiết kế sai.** Hãy trả về danh sách rỗng.
-
-### 4.6 Nhiều kết quả trong một lần duyệt với `teeing`
-
-Báo cáo cần cả **số đơn** lẫn **tổng tiền** của các đơn đã thanh toán, để tính giá trị trung bình mỗi đơn. Nếu viết hai stream riêng, danh sách bị duyệt hai lần. `Collectors.teeing` (Java 12) đưa mỗi phần tử vào **hai collector cùng lúc**, rồi dùng một hàm gộp hai kết quả lại. Trong code dưới đây, hàm gộp là constructor của `PaidSummary`:
+**2. Tính nhiều chỉ số trong đúng 1 lần duyệt với `Collectors.teeing` (Java 12+):** Thay vì duyệt `orders` hai lần để lấy số đơn và tổng tiền, `teeing` đẩy mỗi phần tử vào hai collector song song rồi gộp bằng constructor record (hoặc dùng `mapToLong(...).summaryStatistics()` nếu chỉ cần count/sum/min/max/avg):
 
 ```java
 record PaidSummary(long count, long totalVnd) {
@@ -408,130 +202,207 @@ PaidSummary summary = orders.stream()
         .filter(o -> o.status() == OrderStatus.PAID)
         .collect(Collectors.teeing(
                 Collectors.counting(),
-                Collectors.summingLong(Order::total),
+                Collectors.summingLong(Order::totalVnd),
                 PaidSummary::new));
 ```
 
-Nếu chỉ cần số đếm, tổng, giá trị nhỏ nhất, lớn nhất và trung bình, có cách đơn giản hơn: `mapToLong(Order::total).summaryStatistics()` trả về cả năm giá trị sau một lần duyệt. `teeing` dành cho những cặp kết quả bất kỳ, ví dụ tổng tiền đi cùng danh sách mã đơn bị lỗi.
-
-### 4.7 Gửi dữ liệu theo lô bằng Stream Gatherers
-
-Một job đồng bộ đơn hàng sang hệ thống kế toán phải gửi theo **lô** 100 đơn mỗi request. Trước Java 24, muốn chia lô trong Stream phải tự viết collector, hoặc quay lại vòng `for` với chỉ số. Java 24 có thêm **Stream Gatherers** (JEP 485): cho phép tự định nghĩa bước trung gian có trạng thái, đồng thời có sẵn vài gatherer thông dụng:
+**3. Chia lô gửi sang hệ thống kế toán:** Từ **Java 24 (Stream Gatherers — JEP 485)**, bạn có thể dùng `Gatherers.windowFixed(100)` (cùng `windowSliding`, `fold`, `scan`, `mapConcurrent`):
 
 ```java
+// Java 24+: Gatherers.windowFixed chia Stream<Order> thành Stream<List<Order>>
 orders.stream()
-      .filter(o -> o.status() == OrderStatus.PAID)
-      .gather(Gatherers.windowFixed(100))            // Stream<List<Order>>, mỗi list tối đa 100 đơn
-      .forEach(batch -> accountingClient.send(batch));
+        .filter(o -> o.status() == OrderStatus.PAID)
+        .gather(Gatherers.windowFixed(100))
+        .forEach(accountingClient::sendBatch);
 ```
 
-Ba điều cần biết:
+Trên **Java 21**, chia lô từ `List<Order>` gọn nhẹ bằng `IntStream.range` + `subList` (nhớ `subList` chỉ là view nên không sửa list gốc khi đang duyệt):
 
-**1. Lô cuối có thể ít hơn 100 phần tử.** Hệ thống nhận phải chấp nhận được điều đó.
+```java
+int batchSize = 100;
+IntStream.range(0, (paidOrders.size() + batchSize - 1) / batchSize)
+        .mapToObj(i -> paidOrders.subList(
+                i * batchSize, Math.min(paidOrders.size(), (i + 1) * batchSize)))
+        .forEach(accountingClient::sendBatch);
+```
 
-**2. Các gatherer có sẵn khác:**
+### 3.3 `parallelStream()` chạy ở đâu và vì sao dễ làm nghẽn cả JVM?
 
-| Gatherer | Làm gì |
-|---|---|
-| `windowSliding(n)` | Cửa sổ trượt, ví dụ trung bình doanh thu của 7 ngày liên tiếp |
-| `fold` | Gộp cả stream thành một giá trị |
-| `scan` | Cho ra từng kết quả luỹ kế, ví dụ tổng cộng dồn |
-| `mapConcurrent(n, fn)` | Chạy hàm đồng thời, tối đa `n` việc cùng lúc, trên virtual thread, giữ nguyên thứ tự kết quả |
+`parallelStream()` tách dữ liệu qua `Spliterator.trySplit()` (`ArrayList`/mảng chia đều và rẻ; `LinkedList`, `Stream.iterate`, `Files.lines` chia rất kém), chạy song song trên **`ForkJoinPool.commonPool()`** (mặc định số thread = `số CPU - 1`, dùng chung toàn JVM với mọi `CompletableFuture.supplyAsync()` không truyền executor) rồi gộp kết quả qua hàm *combiner*.
 
-**3. Nếu dự án còn dùng Java 21**, có thể chia lô theo chỉ số: `IntStream.range(0, (list.size() + 99) / 100).mapToObj(i -> list.subList(i * 100, Math.min(list.size(), (i + 1) * 100)))`. `subList` chỉ là một **view** (khung nhìn) vào list gốc, không chép dữ liệu, nên đừng sửa list gốc khi đang dùng các lô.
+Sơ đồ dưới đây minh họa sự cố kinh điển khi một dev bật `parallelStream()` để gọi HTTP tồn kho:
 
-Kiểm chứng: test với 250 đơn phải gửi đúng 3 lô có kích thước 100, 100, 50, và tổng số đơn gửi đi bằng số đơn đầu vào.
+```flow
+title: parallelStream() gọi I/O làm cạn kiệt ForkJoinPool.commonPool()
+actors: InventorySync, commonPool (CPU-1 thread), Stock API (HTTP), EmailAsync (CompletableFuture)
+InventorySync -> commonPool (CPU-1 thread): products.parallelStream().map(callStockApi)
+commonPool (CPU-1 thread) -> Stock API (HTTP): chiếm toàn bộ worker thread chờ socket | Mỗi request HTTP mất 300 ms.
+EmailAsync -> commonPool (CPU-1 thread): CompletableFuture.supplyAsync(sendEmail) | Dùng chung commonPool vì không truyền executor.
+commonPool (CPU-1 thread) -> commonPool (CPU-1 thread): không còn worker rảnh -> xếp hàng chờ!
+Stock API (HTTP) --> commonPool (CPU-1 thread): phản hồi sau 300 ms
+commonPool (CPU-1 thread) -x EmailAsync: độ trễ tăng vọt ở tính năng không liên quan
+note: Với I/O song song, dùng Virtual Thread (Java 21) hoặc ExecutorService riêng thay vì parallelStream().
+```
 
-## 5. Bẫy thường gặp và sự cố
+Quy tắc thực chiến với `parallelStream()`: chỉ cân nhắc khi (1) tác vụ thuần **CPU-bound**, (2) tập dữ liệu đủ lớn (`N × chi phí mỗi phần tử` cỡ hàng trăm nghìn thao tác trở lên), (3) nguồn dễ chia (`ArrayList`/mảng), (4) không phụ thuộc thứ tự (ưu tiên `findAny`/`unordered()` thay vì `findFirst`/`limit`) và (5) **đã đo benchmark thật**. Mẹo bọc `customForkJoinPool.submit(() -> list.parallelStream()...)` không được API Stream cam kết chính thức; khi cần cô lập thread pool cho tác vụ bất đồng bộ, hãy dùng `ExecutorService` riêng với `CompletableFuture` hoặc Virtual Thread (xem [Concurrency toolkit](java-concurrency-toolkit)).
 
-Các bẫy này phổ biến vì code trông "hiện đại và gọn" nên dễ qua review.
+## 4. `Optional` đúng chỗ và tiện ích Java 10–21 dùng hằng ngày
 
-### 5.1 `parallelStream()` gọi I/O
+### 4.1 Bốn quy tắc dùng `Optional` không gây tác dụng phụ
 
-- **Triệu chứng:** đội đổi `stream()` thành `parallelStream()` để gọi API tồn kho cho từng sản phẩm. Sau đó, các việc bất đồng bộ khác trong service (gửi email, cập nhật cache) chậm hẳn đi.
-- **Nguyên nhân:** mọi parallel stream dùng chung `ForkJoinPool.commonPool()`, vốn chỉ có (số CPU − 1) thread. Khi các thread này bị giữ để chờ HTTP, mọi việc khác cần common pool phải xếp hàng.
-- **Cách phát hiện:** trong thread dump, các thread `ForkJoinPool.commonPool-worker-*` đều đang chờ đọc socket.
-- **Cách sửa:** chỉ dùng parallel stream cho việc **tốn CPU**, trên tập dữ liệu **lớn**, và **không sửa trạng thái dùng chung**. Với I/O, dùng virtual thread hoặc một executor riêng có giới hạn.
+`Optional<T>` (Java 8) sinh ra làm **kiểu trả về** của method có thể không có giá trị, buộc nơi gọi phải xử lý trường hợp vắng mặt:
 
-:::pitfall Sửa biến chung trong Stream
-Với `result` là một `ArrayList`, câu lệnh `list.parallelStream().forEach(x -> result.add(x))` có thể làm mất phần tử, hoặc thỉnh thoảng ném `ArrayIndexOutOfBoundsException`, vì nhiều thread cùng ghi vào một list không thread-safe.
+```java
+long discount = voucherRepo.findActive(code)
+        .filter(v -> v.minOrderVnd() <= order.totalVnd())
+        .map(v -> v.discountFor(order))
+        .orElse(0L);
 
-Hãy để Stream tự gom kết quả bằng `collect` hoặc `toList()`, đừng sửa collection nằm bên ngoài.
+// Khi mặc định tốn chi phí gọi DB/HTTP: BẮT BUỘC dùng orElseGet (lazy), KHÔNG dùng orElse!
+PricingPolicy policy = policyCache.find(customerId)
+        .orElseGet(() -> policyRepo.loadDefaultFromDb());
+```
+
+Bốn luật cần giữ khi dùng `Optional`:
+
+1. **`orElse(x)` luôn tính `x`, `orElseGet(() -> x)` chỉ tính khi rỗng:** Viết `.orElse(loadDefaultFromDb())` sẽ query DB ở **mọi lần gọi** dù cache đã hit!
+2. **Không dùng `Optional` làm field của entity/DTO, tham số method hay phần tử collection:** Nó không `Serializable`, tốn thêm một lớp bọc object và ép bên gọi bọc `Optional.of(...)` vô ích.
+3. **Không gọi `.get()` trần:** Nếu vắng mặt là lỗi, gọi `.orElseThrow()` (Java 10+) hoặc `.orElseThrow(() -> new VoucherNotFoundException(code))`.
+4. **Không trả `Optional<List<Order>>`:** Trả thẳng `List.of()` (danh sách rỗng).
+
+### 4.2 `var`, Text Block và `SequencedCollection` (Java 10 → 21)
+
+```java
+var paidOrders = new ArrayList<Order>();   // Java 10: chỉ dùng var khi vế phải lộ rõ kiểu
+
+String sql = """
+        SELECT id, total_vnd
+        FROM orders
+        WHERE status = 'PAID' AND paid_at >= ?
+        """;                               // Java 15: text block cho SQL/JSON dễ đọc
+
+if (!paidOrders.isEmpty()) {
+    Order newest = paidOrders.getLast();   // Java 21: SequencedCollection (ném NoSuchElementException nếu rỗng!)
+    List<Order> reverseView = paidOrders.reversed(); // view đảo ngược O(1), không copy list
+}
+```
+
+Tránh viết `var data = orderService.process(req);` vì người review PR không biết `data` thuộc kiểu gì nếu không mở IDE.
+
+## 5. Bẫy thường gặp và over-engineering
+
+Các lỗi này thường dễ qua review vì code trông ngắn và "hiện đại".
+
+### 5.1 Dùng `parallelStream()` để gọi HTTP/DB hoặc xử lý danh sách nhỏ
+
+- **Triệu chứng:** Tính năng gửi email, cập nhật cache hay `CompletableFuture` ở chỗ khác đột ngột chậm theo khi job dùng `parallelStream()` chạy; hoặc chạy song song 50 phần tử còn chậm hơn tuần tự.
+- **Nguyên nhân:** `parallelStream()` khóa cứng các worker ít ỏi của `ForkJoinPool.commonPool()` để chờ I/O, hoặc tốn chi phí chia/gộp lớn hơn bản thân phép tính.
+- **Cách phát hiện:** Chụp thread dump thấy các thread `ForkJoinPool.commonPool-worker-*` đang ở trạng thái `RUNNABLE`/`WAITING` trong socket read hoặc JDBC.
+- **Cách sửa:** Chuyển I/O sang Virtual Thread hoặc `ExecutorService` riêng có giới hạn; chỉ dùng `parallelStream()` cho CPU-bound lớn sau khi đo.
+
+:::pitfall Sửa `ArrayList` bên ngoài trong `parallelStream().forEach(...)`
+`list.parallelStream().forEach(x -> result.add(x))` trên `ArrayList` thường gây mất phần tử ngẫu nhiên hoặc ném `ArrayIndexOutOfBoundsException` vì `ArrayList` không thread-safe. Luôn gom kết quả bằng `.toList()` hoặc `.collect(...)`.
 :::
 
-### 5.2 Gọi terminal operation hai lần
+### 5.2 Tái sử dụng một biến `Stream` hai lần
 
 - **Triệu chứng:** `IllegalStateException: stream has already been operated upon or closed`.
-- **Nguyên nhân:** cất một `Stream` vào biến rồi dùng nó hai lần.
-- **Cách phát hiện:** tìm các biến hoặc field kiểu `Stream` được dùng ở nhiều hơn một chỗ.
-- **Cách sửa:** lưu **nguồn dữ liệu** (collection), hoặc một `Supplier<Stream<T>>` để mỗi lần cần thì tạo Stream mới.
+- **Nguyên nhân:** Lưu `Stream<Order> s = orders.stream().filter(...)` vào biến rồi gọi `s.count()` xong lại gọi `s.toList()`.
+- **Cách phát hiện:** Tìm các biến hoặc tham số method có kiểu `Stream<T>` được tham chiếu hơn một lần.
+- **Cách sửa:** Lưu nguồn `List<Order>`, dùng `Collectors.teeing` cho hai phép tổng hợp trong một lượt, hoặc dùng `Supplier<Stream<Order>>`.
 
-### 5.3 `record` làm JPA entity
+### 5.3 Dùng `record` làm JPA `@Entity`
 
-- **Triệu chứng:** Hibernate báo không tạo được instance, hoặc không theo dõi được thay đổi của entity (dirty checking).
-- **Nguyên nhân:** entity cần constructor không tham số và field gán lại được. `record` có field `final` và không có sẵn constructor rỗng.
-- **Cách phát hiện:** tìm các `record` có annotation `@Entity`.
-- **Cách sửa:** dùng `record` cho DTO và projection (Spring Data cho phép query trả về `record`); entity vẫn là class thường.
+- **Triệu chứng:** Hibernate báo lỗi không khởi tạo được proxy/entity hoặc không phát hiện thay đổi field (*dirty checking*).
+- **Nguyên nhân:** Đặc tả JPA yêu cầu entity có constructor không tham số, không `final` (để sinh proxy) và field mutable; `record` là `final` với mọi component `final`.
+- **Cách phát hiện:** Tìm `@Entity` gắn trực tiếp lên khai báo `record`.
+- **Cách sửa:** Giữ `@Entity` là class thường; dùng `record` cho DTO request/response, domain event và Spring Data JPA constructor projection (`select new ...`).
 
-### 5.4 `default` che mất lợi ích của `sealed`
+### 5.4 Đặt nhánh `default` trong `switch` trên kiểu `sealed` (hoặc ép mọi vòng `for` thành Stream)
 
-- **Triệu chứng:** thêm một trường hợp mới, build vẫn thành công, nhưng trường hợp đó bị xử lý theo nhánh mặc định và cho kết quả sai.
-- **Nguyên nhân:** `switch` có nhánh `default`, nên compiler không còn kiểm tra đã xử lý đủ chưa.
-- **Cách phát hiện:** khi review, tìm nhánh `default` trong các `switch` trên kiểu `sealed` hoặc enum.
-- **Cách sửa:** bỏ `default` khi `switch` trên kiểu `sealed`, để compiler làm việc kiểm tra.
+- **Triệu chứng:** Thêm biến thể mới vào `sealed interface` nhưng build vẫn xanh và chạy sai nghiệp vụ; hoặc một chuỗi Stream dài 15 dòng lồng `flatMap`/`Optional` khó debug hơn hẳn vòng `for` 6 dòng.
+- **Nguyên nhân:** Nhánh `default` nuốt mọi kiểu mới nên compiler tắt kiểm tra exhaustive; hoặc over-engineering biến mọi vòng lặp có `break`/nhiều trạng thái sang Stream.
+- **Cách phát hiện:** Review các khối `switch` trên `sealed`/`enum` có nhánh `default`, và các chuỗi Stream dài phải đọc đi đọc lại nhiều lần mới hiểu.
+- **Cách sửa:** Bỏ `default` trên `sealed` để compiler bảo vệ; quay lại vòng `for` khi logic có nhiều nhánh rẽ, `break` sớm phức tạp hoặc hot-path cực nhạy hiệu năng.
 
-## 6. Trade-off, so sánh và khi nào không dùng
+## 6. Trade-off, vận hành production và khi nào không dùng
 
-Không phải đoạn code nào cũng nên viết lại bằng Stream hay `record`. Bảng dưới giúp bạn chọn.
-
-| Tình huống | Nên dùng | Lý do |
+| Tình huống | Nên chọn | Lý do chính |
 |---|---|---|
-| Lọc/map/nhóm đơn giản | Stream | Ý định rõ |
-| Vòng lặp có nhiều `break`/`continue`, cập nhật nhiều biến | Vòng `for` | Stream sẽ rối hơn |
-| Hot path cực nhạy hiệu năng, mảng nguyên thuỷ | Vòng `for` hoặc `IntStream` | Tránh boxing và overhead lambda |
-| CPU-bound trên ≥ hàng chục nghìn phần tử, không trạng thái chung | `parallelStream()` (sau khi đo) | Tận dụng nhiều core |
-| I/O song song | Virtual thread / executor riêng | Không chặn common pool |
-| DTO, event, value object | `record` | Ngắn, đúng hợp đồng |
-| JPA entity | Class thường | Hibernate cần field mutable |
-| Tập biến thể đóng, biết trước | `sealed` + `switch` | Compiler kiểm tra đủ |
-| Plugin, biến thể do bên ngoài thêm vào | Interface thường + đa hình | `sealed` không cho mở rộng |
+| Lọc, biến đổi, gom nhóm rõ ràng | **Stream API** | Khai báo ngắn gọn, ít biến tạm |
+| Nhiều `break`/`continue`, cần checked exception hoặc hot-path mảng nguyên thủy | **Vòng `for`** (hoặc `IntStream`) | Dễ debug, không tốn boxing/lambda overhead |
+| CPU-bound lớn (≥ vài chục nghìn phần tử), không trạng thái chung | **`parallelStream()`** (sau khi đo) | Tận dụng đa nhân khi nguồn dễ chia (`ArrayList`) |
+| Gọi HTTP / DB song song | **Virtual Thread / Executor riêng** | Không làm nghẽn `ForkJoinPool.commonPool()` |
+| DTO, value object, event, JPA projection | **`record`** | Bất biến, tự sinh đúng hợp đồng `equals`/`hashCode` |
+| JPA `@Entity` | **Class thường** | Hibernate cần constructor rỗng và field mutable |
+| Tập biến thể đóng, biết trước (`PaymentMethod`) | **`sealed` + `switch`** | Compiler bắt lỗi thiếu case ngay lúc build |
+| Hệ thống plugin / biến thể mở rộng liên tục | **Interface thường + đa hình** | `sealed` khóa kín, không cho module ngoài cài đặt |
 
-## 7. Vận hành production
+**Ba dấu hiệu cần để ý khi vận hành Java 17→21 trên production:**
 
-Trừ parallel stream, các tính năng trong bài hiếm khi tự gây sự cố vận hành. Có ba dấu hiệu đáng để ý:
+- **Thread dump có nhiều `ForkJoinPool.commonPool-worker-*` chờ I/O:** Truy tìm ngay `parallelStream()` hoặc `CompletableFuture.supplyAsync()` quên truyền executor.
+- **CPU profiler (async-profiler / JFR) báo nóng ở `Long.valueOf` / `Integer.valueOf`:** Stream trên tập lớn đang boxing số nguyên thủy — chuyển sang `mapToLong` / `IntStream`.
+- **Lỗi khởi động sau khi nâng JDK 17 lên 21:** Kiểm tra và nâng phiên bản các thư viện thao tác bytecode (Lombok, Mockito, ByteBuddy, JaCoCo) rồi chạy lại toàn bộ bộ test.
 
-| Bạn thấy | Có thể do | Hướng xử lý |
-|---|---|---|
-| Thread dump có nhiều `ForkJoinPool.commonPool-worker` đang chờ I/O | Parallel stream, hoặc `CompletableFuture` không truyền executor | Chuyển I/O sang executor riêng (xem bài Concurrency toolkit) |
-| Profile CPU thấy nhiều thời gian trong `Integer.valueOf`, `Long.valueOf` | Boxing trong Stream xử lý dữ liệu lớn | Dùng `mapToLong`, `LongStream` |
-| Lỗi sau khi nâng lên Java 21 | Một số thư viện thao tác bytecode (Lombok, Mockito, ByteBuddy) còn ở bản cũ | Nâng phiên bản thư viện, chạy lại toàn bộ test |
+Cây quyết định nhanh chọn tính năng Java hiện đại:
+
+```text
+Cần mô hình hóa dữ liệu hay xử lý tập hợp?
+├─ Dữ liệu bất biến (DTO, event, value object) -> record (KHÔNG cho JPA @Entity)
+├─ Tập biến thể đóng, mỗi loại dữ liệu khác    -> sealed interface + switch (bỏ default)
+├─ Tập biến thể mở, thêm plugin về sau         -> interface thường + đa hình (OCP)
+└─ Duyệt / biến đổi tập hợp
+   ├─ Lọc, map, group tuyến tính               -> Stream (+ mapToLong nếu số)
+   ├─ Nhiều nhánh break, trạng thái phức tạp   -> vòng for truyền thống
+   └─ Gọi I/O song song                        -> Virtual Thread / Executor riêng
+```
+
+## 7. Checklist khi Review PR
+
+Sáu điểm kiểm tra nhanh khi review code Java 17/21 trong team:
+
+- **Có `parallelStream()` gọi HTTP, DB, Redis hoặc chạy trên list nhỏ / `LinkedList` không?** Yêu cầu chuyển sang `stream()` tuần tự hoặc Virtual Thread / `ExecutorService` riêng.
+- **Có `switch` trên `sealed interface` (hoặc `enum`) nhưng lại gắn nhánh `default` không?** Đề nghị bỏ `default` để compiler bắt thiếu case khi thêm biến thể mới.
+- **Có gọi `Optional.orElse(heavyMethod())` thay vì `orElseGet(() -> heavyMethod())`, hoặc dùng `Optional` làm field/tham số/return `Optional<List<T>>` không?**
+- **Có đặt side-effect trong `Stream.peek()` / `map()`, sửa collection bên ngoài trong `forEach`, hay dùng `Stream.toList()` rồi truyền vào chỗ gọi `.add()`/`.sort()` không?**
+- **Có gắn `@Entity` lên `record`, hoặc dùng `var` ở chỗ vế phải không lộ rõ kiểu không?**
+- **Có tính tổng/min/max số nguyên lớn bằng `map(...).reduce(...)` gây boxing thay vì `mapToLong(...)` không?**
 
 ## 8. Góc phỏng vấn
 
-Người phỏng vấn thường hỏi cơ chế lazy của Stream và giá trị thực của `sealed`, để phân biệt người chỉ biết cú pháp với người hiểu mục đích.
+Phỏng vấn Java 17/21 không kiểm tra học thuộc cú pháp mà đánh giá bạn có hiểu **cơ chế lazy / commonPool của Stream** và **giá trị kiểm tra lúc biên dịch của `sealed` + `switch`** hay không.
 
-:::interview "Stream lazy nghĩa là gì? Khi nào dùng parallelStream?"
-**Trả lời theo ba ý:**
+:::interview "Stream API: lazy evaluation, intermediate và terminal operation hoạt động thế nào? Khi nào dùng `parallelStream()`?"
+**Trả lời thực chiến:**
+- **Intermediate operation** (`filter`, `map`, `sorted`) chỉ xây dựng pipeline và trả về Stream mới; **terminal operation** (`toList`, `collect`, `sum`) mới kích hoạt thực thi. Dữ liệu chảy **theo chiều dọc từng phần tử**, nên các bước short-circuit như `limit`, `findFirst`, `anyMatch` dừng sớm ngay khi đủ kết quả.
+- **Stateless vs Stateful:** `filter`/`map` xử lý độc lập; `sorted`/`distinct` phải gom hết dữ liệu trước khi phát tiếp. Stream chỉ dùng được một lần (dùng lại ném `IllegalStateException`), và với số nguyên thủy nên dùng `mapToLong`/`IntStream` để tránh boxing.
+- **`parallelStream()`** chia dữ liệu qua `Spliterator` và chạy trên **`ForkJoinPool.commonPool()`** (số thread = CPU − 1) dùng chung toàn JVM. Chỉ nên dùng khi tác vụ thuần **CPU-bound**, tập dữ liệu đủ lớn, nguồn dễ chia (`ArrayList`/mảng), không sửa trạng thái bên ngoài và đã benchmark thực tế.
 
-1. Intermediate operation chỉ dựng pipeline; terminal operation mới làm nó chạy.
-2. Dữ liệu đi theo chiều dọc từng phần tử, nên `limit`, `findFirst` có thể dừng sớm.
-3. `parallelStream` dùng chung `ForkJoinPool.commonPool()`; chỉ hợp việc tốn CPU, dữ liệu lớn, không sửa trạng thái chung, và phải đo trước.
+**Follow-up hay gặp:**
+- *"`peek()` có chạy nếu không có terminal operation — hoặc khi kết thúc bằng `count()` không?"* → Không có terminal thì `peek()` không chạy; thậm chí từ Java 9, nếu pipeline giữ đặc tính `SIZED` (ví dụ `list.stream().peek(...).count()`), `count()` tính thẳng từ kích thước nguồn nên cũng bỏ qua luôn `peek()`.
+- *"Có cách nào ép `parallelStream()` chạy trên `ForkJoinPool` riêng không, và có nên dùng không?"* → Có thể bọc trong `customPool.submit(() -> list.parallelStream()...).get()`, nhưng tài liệu API của Stream không cam kết hành vi này; cách chuẩn và kiểm soát chắc chắn là dùng `ExecutorService` riêng với `CompletableFuture` hoặc Virtual Thread cho I/O.
+- *"Dùng `Collectors.groupingBy` kèm downstream collector trong thực tế thế nào?"* → Ví dụ `Collectors.groupingBy(OrderLine::category, Collectors.summingLong(OrderLine::amountVnd))` để vừa nhóm theo danh mục vừa cộng dồn tổng tiền trong một lượt duyệt thay vì gom ra `List` rồi duyệt lại.
 
-**Câu trả lời bị trừ điểm:** nói "chạy song song luôn nhanh hơn", hoặc dùng parallel stream để gọi API.
+**Bị trừ điểm:** Nói "Stream luôn nhanh hơn vòng `for`", dùng `parallelStream()` để gọi API/DB, hoặc `.forEach(x -> externalArrayList.add(x))`.
 :::
 
-:::interview "Sealed class giải quyết vấn đề gì?"
-**Ý chính:** nó mô tả một tập trường hợp cố định. Kết hợp với pattern matching cho `switch`, compiler báo lỗi khi bạn thêm trường hợp mới mà quên xử lý.
+:::interview "`record`, `sealed` class và pattern matching (Java 17/21) giải quyết vấn đề gì?"
+**Trả lời thực chiến:**
+- **`record` (Java 16):** Class bất biến chuyên chứa dữ liệu, tự sinh constructor, accessor, `equals`, `hashCode`, `toString`, hỗ trợ validate ở compact constructor. Phù hợp cho DTO, value object, event, Spring Data projection; **không** dùng cho JPA `@Entity`.
+- **`sealed` (Java 17):** Khóa cứng danh sách kiểu con được phép (`permits`); mỗi kiểu con phải là `final`, `sealed` hoặc `non-sealed` (`record` tự là `final`).
+- **Pattern matching `switch` (Java 21):** Vừa kiểm tra kiểu, tách field bằng record pattern (`case Cod(String address)`), lọc bằng `when`, và đặc biệt compiler kiểm tra **exhaustive** trên kiểu `sealed`. Thêm một biến thể mới mà quên xử lý sẽ báo lỗi biên dịch ngay thay vì âm thầm chạy sai như chuỗi `if-instanceof`.
 
-**So với enum:** enum là một tập **giá trị** cố định; sealed là một tập **kiểu** cố định, mỗi kiểu có thể mang dữ liệu khác nhau.
+**Follow-up hay gặp:**
+- *"`sealed interface` khác `enum` ở đâu và khi nào chọn cái nào?"* → `enum` là tập **giá trị** cố định (mọi hằng số dùng chung cấu trúc); `sealed` là tập **kiểu** cố định mà mỗi kiểu mang dữ liệu riêng biệt (như `Card` mang `brand`/`last4`, còn `Cod` mang `address`).
+- *"Vì sao không dùng `record` làm JPA `@Entity`? Và `record` có thể có method hay field `static` không?"* → Hibernate/JPA yêu cầu entity có constructor rỗng, class không `final` (cho proxy) và field mutable để dirty checking — đều trái ngược với `record`. Ngược lại, `record` hoàn toàn có thể khai báo method instance, method `static`, field `static` và implement interface bình thường.
 
-**Điểm cộng:** giải thích vì sao nên tránh `default` trong `switch` trên kiểu sealed.
+**Bị trừ điểm:** Đặt nhánh `default` trong `switch` trên kiểu `sealed` rồi tưởng compiler vẫn kiểm tra đủ, hoặc ví `record` giống hệt Lombok `@Data` (bỏ qua tính bất biến không có setter).
 :::
 
 ## Key takeaways
 
-- Stream lazy: không có terminal operation thì không chạy; phần tử đi dọc pipeline nên `limit`, `findFirst` dừng sớm.
-- `parallelStream()` dùng common pool chung; chỉ cho CPU-bound, dữ liệu lớn, không trạng thái chung, sau khi đo.
-- `record` thay class chỉ chứa dữ liệu, nhưng không dùng làm JPA entity.
-- `sealed` + pattern matching cho `switch` (Java 21) để compiler báo thiếu trường hợp; tránh `default`.
-- Dùng Stream khi làm rõ ý định; logic nhiều nhánh và trạng thái thì vòng `for` vẫn tốt hơn.
+- Bộ ba `record` + `sealed` + pattern matching `switch` (Java 17→21) giúp compiler bắt lỗi thiếu trường hợp ngay lúc build — nhớ bỏ nhánh `default` trên `sealed`.
+- `record` bất biến lý tưởng cho DTO, value object và Spring Data projection, nhưng không dùng làm JPA `@Entity`.
+- Stream chạy lazy theo chiều dọc từng phần tử nên `limit`/`findFirst` dừng sớm; dùng `mapToLong`/`IntStream` tránh boxing và không đặt side-effect trong `peek`/`map`.
+- `parallelStream()` dùng chung `ForkJoinPool.commonPool()`; cấm dùng cho I/O, chỉ dùng cho CPU-bound lớn sau khi đo và không sửa collection ngoài trong `forEach`.
+- Với `Optional`, dùng làm kiểu trả về, phân biệt `orElse` (eager) với `orElseGet` (lazy), và sẵn sàng quay về vòng `for` khi Stream làm code rối hơn.

@@ -2,198 +2,77 @@
 id: art-spring-boot-logging
 slug: spring-boot-logging
 title: "Logging trong Spring Boot: SLF4J, Logback, log level, MDC và log JSON"
-summary: "Spring Boot ghi log bằng gì, cấu hình log level theo package, đổi level lúc đang chạy, gắn requestId vào mọi dòng log bằng MDC và ghi log JSON để tra cứu trên production."
+summary: "Cách ghi log chuẩn trong Spring Boot 3.x: SLF4J + Logback, cấu hình level theo package/group, đổi level nóng qua /actuator/loggers, truyền requestId bằng MDC xuyên @Async/HTTP và bật log JSON từ Boot 3.4."
 topic: spring
 subtopic: "Spring Boot"
 level: basic
-readTimeMin: 25
+readTimeMin: 18
 tags: [logging, slf4j, logback, mdc, structured-logging, actuator]
-updatedAt: 2026-11-27
+updatedAt: 2026-12-12
 relatedQuestions: [q-spring-31, q-spring-32]
 relatedArticles: [spring-boot-basics, spring-rest-client, spring-boot-production, system-design-observability]
 ---
 
-Lúc 2 giờ sáng, một đơn hàng bị trừ tiền hai lần, và thứ duy nhất bạn có trong tay là log. Nếu log thiếu mã request, lẫn giữa hàng trăm request khác, hoặc đang ở mức `INFO` nên không thấy chi tiết, bạn chỉ còn cách đoán mò.
+Lúc 2 giờ sáng, một khách báo bị trừ tiền hai lần trên `order-service` chạy 6 pod và thứ duy nhất bạn có trong tay là log. Nếu log trộn lẫn hàng trăm request không có `requestId`, đang tắt `DEBUG` muốn bật phải deploy lại 20 phút, hoặc tệ hơn là vừa lộ nguyên token đăng nhập lên Kibana thì buổi trực ca trở thành thảm hoạ. Bài này đi từ những dòng log gây đau trong codebase thật sang cách cấu hình SLF4J, Logback, MDC, Actuator và structured logging JSON gọn gàng trên Spring Boot 3.x.
 
-Bài này giúp bạn ghi log đúng cách trong Spring Boot ngay từ đầu: chọn thư viện, đặt mức log, gắn ngữ cảnh vào từng dòng, và ghi log ở dạng máy đọc được.
+*(Đã nắm SLF4J + Logback cơ bản? Bạn có thể nhảy thẳng sang Mục 2.2 cho `/actuator/loggers` & `logback-spring.xml`, hoặc Mục 3 cho sơ đồ truyền MDC xuyên `@Async`/HTTP và log JSON của Boot 3.4+.)*
 
-## 1. Tổng quan: logging trong Spring Boot là gì và tại sao cần
+## 1. Bài toán thực tế và bản chất của Logging trong Spring Boot
 
-Mục này trả lời ba câu hỏi: log giải quyết vấn đề gì, Spring Boot đã chuẩn bị sẵn những gì, và khi nào log không phải công cụ phù hợp.
+### 1.1 Nỗi đau trong codebase thực tế
 
-### 1.1 Vấn đề cần giải quyết
+Hãy nhìn một đoạn code rất quen mắt ở các service viết vội — đủ cả 5 lỗi phổ biến khiến đội vận hành **ShopNow** khổ sở mỗi khi điều tra sự cố:
 
-Order service của **ShopNow** chạy 6 instance sau load balancer, mỗi giây nhận khoảng 300 request (số liệu minh hoạ).
+```java
+// TRƯỚC KHI SỬA: 5 lỗi kinh điển trong một method đặt hàng
+@Service
+public class OrderService {
+    private static final Logger log = LoggerFactory.getLogger(OrderService.class);
 
-Một khách báo: "Tôi bấm đặt hàng lúc 14:05, app báo lỗi nhưng tôi vẫn bị trừ tiền". Đội trực ca mở log và gặp ba vấn đề:
-
-- **Log không có ngữ cảnh.** Log được in bằng `System.out.println`: không có thời gian, không có tên class, không biết dòng nào thuộc request nào.
-- **Log cần thiết bị tắt.** Phần gọi cổng thanh toán chỉ ghi ở mức `DEBUG`, còn production đang để mức `INFO`. Muốn bật lên phải sửa cấu hình và deploy lại, mất 20 phút.
-- **Log nằm rải rác.** 6 instance ghi ra 6 nơi khác nhau, dưới dạng văn bản tự do. Muốn tìm "mọi dòng log của đơn `ORD-1001`" phải `grep` trên từng máy.
-
-Không có log tốt, mỗi sự cố production trở thành một buổi đoán mò kéo dài hàng giờ.
-
-### 1.2 Logging trong Spring Boot là gì
-
-**Logging** là việc ứng dụng ghi lại các sự kiện đang xảy ra, như bắt đầu xử lý đơn, gọi cổng thanh toán, lỗi kết nối. Mỗi sự kiện kèm thời gian, mức độ nghiêm trọng và ngữ cảnh, để người vận hành đọc lại sau.
-
-Spring Boot đã chọn sẵn một bộ hai thư viện:
-
-- **SLF4J** là lớp API chung. Code của bạn chỉ gọi SLF4J.
-- **Logback** là thư viện thật sự ghi log, nằm bên dưới SLF4J.
-
-Ngay khi tạo project, bạn đã có cấu hình mặc định hợp lý, không cần viết file XML nào.
-
-**Một hình ảnh để dễ nhớ:** SLF4J giống ổ cắm điện chuẩn trên tường, Logback giống nhà máy điện. Thiết bị (code của bạn và các thư viện) chỉ cần cắm vào ổ chuẩn. Muốn đổi sang nhà máy khác (ví dụ Log4j2), bạn không phải sửa thiết bị nào.
-
-Phép so sánh dừng ở đây: đổi "nhà máy" vẫn cần đổi dependency và file cấu hình, chỉ là không phải sửa code.
-
-```text
-  OrderService ──┐
-  Hibernate    ──┼──> SLF4J API ──> Logback ──> console (stdout)
-  Tomcat       ──┘    (giao diện)   (cài đặt)    └─> file (tuỳ chọn)
-                                                    └─> JSON cho Loki/ELK
+    public Order placeOrder(PlaceOrderRequest req) {
+        System.out.println("Start order " + req.userId());          // LỖI 1: mất timestamp, level, MDC
+        log.info("Request nhận được: {}", req);                     // LỖI 2: toString() của record in luôn số thẻ/token!
+        log.debug("Giỏ hàng chi tiết: " + req.items().toString());  // LỖI 3: nối chuỗi tốn CPU dù DEBUG đang tắt
+        try {
+            return processPayment(req);
+        } catch (PaymentDeclinedException e) {
+            log.error("Thẻ bị từ chối: " + e.getMessage());         // LỖI 4: lỗi 4xx của khách lại log ERROR -> nổ alert
+            throw e;
+        } catch (RuntimeException e) {
+            log.error("Lỗi thanh toán: {}", e.getMessage());        // LỖI 5: quên truyền biến `e` cuối -> mất stack trace!
+            throw e;
+        }
+    }
+}
 ```
 
-### 1.3 Dùng để làm gì
+Khi `order-service` chạy 6 pod nhận 300 request/giây (số liệu minh hoạ), năm thói quen trên kéo theo ba rắc rối lớn lúc trực ca: không lọc nổi log của riêng đơn hàng `ORD-1001` giữa 6 pod chạy văn bản tự do; muốn xem log `DEBUG` của cổng thanh toán phải sửa `application.yml` rồi build & deploy lại; và dữ liệu nhạy cảm bị đẩy thẳng vào hệ thống log tập trung nơi nhiều người có quyền đọc.
 
-- **Điều tra sự cố**: lần lại từng bước của một đơn hàng bị trừ tiền hai lần.
-- **Theo dõi luồng nghiệp vụ**: đơn được tạo, thanh toán thành công, gửi email xác nhận.
-- **Kiểm toán (audit)**: ai đổi giá sản phẩm, lúc nào (thường ghi thêm vào bảng riêng).
-- **Gỡ lỗi tạm thời**: bật `DEBUG` cho một package trong 10 phút để xem SQL hoặc HTTP request.
-- **Nguồn cho hệ thống tập trung**: đẩy log JSON lên ELK, Grafana Loki, CloudWatch để tìm kiếm và cảnh báo.
+### 1.2 Bản chất và mô hình tư duy
 
-### 1.4 Vì sao dùng SLF4J + Logback (và khi nào không)
-
-| Cách ghi | Ưu điểm | Nhược điểm | Hợp khi |
-|---|---|---|---|
-| `System.out.println` | Không cần gì | Không có mức log, không tắt được, không có ngữ cảnh | Code thử nghiệm |
-| **SLF4J + Logback** (mặc định của Boot) | Có sẵn, cấu hình qua `application.yml`, đủ cho đa số service | Ghi nhiều ở chế độ đồng bộ có thể chậm | Hầu hết ứng dụng Spring Boot |
-| SLF4J + Log4j2 | Async logger rất nhanh | Phải loại Logback, thêm starter riêng | Service ghi log cực nhiều |
-| `java.util.logging` | Có trong JDK | Cấu hình khó, ít tính năng | Hầu như không dùng trong Spring |
-
-**Khi nào log không phải công cụ đúng:**
-
-- Đếm số đơn mỗi phút, đo độ trễ p99: dùng **metric** (Micrometer), không đếm bằng cách đọc log.
-- Theo một request đi qua 5 service: dùng **tracing** (OpenTelemetry, Micrometer Tracing); log chỉ là phần bổ sung.
-- Lưu lịch sử thay đổi dữ liệu để đối soát lâu dài: dùng bảng audit trong database, vì log thường chỉ giữ vài ngày tới vài tuần.
-
-### 1.5 Bài viết này đi qua những gì
-
-**Nên đọc trước:** [Spring Boot cơ bản](spring-boot-basics) (starter, `application.yml`, profile).
-
-- **Mục 2**: thuật ngữ: logger, level, appender, pattern, MDC.
-- **Mục 3**: một lời gọi `log.info(...)` đi qua những bước nào, vì sao level lọc được log.
-- **Mục 4**: cấu hình level, log ra file, đổi level lúc chạy, MDC cho requestId, log JSON.
-- **Mục 5–6**: các bẫy (log mật khẩu, nối chuỗi, log trùng lặp) và lựa chọn thay thế.
-- **Mục 7**: cách trả lời phỏng vấn.
-
-Đọc xong, bạn cấu hình được log cho một service Spring Boot sao cho lúc có sự cố, chỉ cần một mã request là lọc ra toàn bộ câu chuyện.
-
-## 2. Khái niệm nền và thuật ngữ
-
-Bảng dưới gom những thuật ngữ xuất hiện trong toàn bài.
-
-| Thuật ngữ | Giải thích | Ví dụ |
-|---|---|---|
-| **Logger** | Đối tượng dùng để ghi log, đặt tên theo class | `LoggerFactory.getLogger(OrderService.class)` |
-| **Log level** | Mức nghiêm trọng: `TRACE` < `DEBUG` < `INFO` < `WARN` < `ERROR` | `log.warn("Hết hàng")` |
-| **Logger hierarchy** | Logger xếp theo tên package; logger con thừa hưởng level của cha | `com.shopnow` là cha của `com.shopnow.order` |
-| **Appender** | Nơi log được ghi ra: console, file, mạng | `ConsoleAppender`, `RollingFileAppender` |
-| **Encoder / pattern** | Định dạng một dòng log | `%d %-5level [%thread] %logger - %msg%n` |
-| **MDC** (Mapped Diagnostic Context) | Bảng key-value gắn với thread hiện tại, tự in vào mọi dòng log | `requestId=7f3a...` |
-| **Structured logging** | Ghi log dạng JSON có trường rõ ràng thay vì câu văn | `{"level":"INFO","orderId":"ORD-1001"}` |
-| **Log group** | Nhóm nhiều package để đặt level một lần (tính năng của Boot) | `logging.group.payment=...` |
-| **Parameterized logging** | Truyền tham số bằng `{}` thay vì nối chuỗi | `log.info("Đơn {} tạo xong", id)` |
-
-**Mô hình tư duy:** mỗi dòng log phải trả lời được bốn câu hỏi:
-
-1. **Khi nào?** Thời gian.
-2. **Ở đâu?** Service, instance, class.
-3. **Cái gì?** Sự kiện và mức độ nghiêm trọng.
-4. **Thuộc request nào?** requestId, traceId, orderId.
-
-Ba thành phần chia nhau lo việc này: **level** quyết định dòng log có được ghi hay không; **appender** quyết định nó được ghi đi đâu; **MDC** lo phần "thuộc request nào".
-
-## 3. Cơ chế hoạt động
-
-Mục này giải thích điều gì xảy ra từ lúc bạn gọi `log.info(...)` tới lúc một dòng chữ xuất hiện trên console, và vì sao cấu hình level lại có hiệu lực.
-
-### 3.1 Spring Boot khởi tạo hệ thống log
-
-Quá trình khởi tạo gồm bốn bước:
-
-1. **Kéo thư viện vào.** `spring-boot-starter-web` (và mọi starter khác) kéo theo `spring-boot-starter-logging`. Starter này gồm Logback, SLF4J, và các **cầu nối** (bridge) cho `java.util.logging` và Commons Logging. Nhờ có cầu nối, log của Tomcat hay Hibernate, vốn dùng thư viện log khác, cũng đi chung một đường với log của bạn.
-2. **Đọc cấu hình rất sớm.** Ngay đầu quá trình khởi động, trước cả khi tạo bean, `LoggingApplicationListener` đọc các thuộc tính `logging.*` từ `application.yml`, biến môi trường và tham số dòng lệnh.
-3. **Chọn file cấu hình.** Nếu classpath có file `logback-spring.xml`, Boot dùng nó. Nếu không, Boot dùng cấu hình mặc định: in ra console, mức `INFO` cho logger gốc.
-4. **Áp dụng level.** Boot áp dụng các `logging.level.*` và `logging.group.*` bạn khai báo.
-
-Hệ quả thực tế: log viết trong constructor của bean hay trong `@PostConstruct` đã được định dạng đúng. Lý do là hệ thống log sẵn sàng trước khi container bắt đầu tạo bean.
-
-### 3.2 Một lời gọi log đi qua những bước nào
+Mọi starter của Spring Boot (như `spring-boot-starter-web`) đều tự kéo theo **`spring-boot-starter-logging`**, gồm ba mảnh ghép:
+- **SLF4J:** lớp giao diện (facade) duy nhất mà code của bạn gọi tới.
+- **Logback:** cài đặt mặc định thực sự ghi log (bạn có thể đổi sang Log4j2 qua dependency mà không phải sửa dòng code Java nào).
+- **Các cầu nối (bridges):** gom log từ `java.util.logging` (Tomcat) và Commons Logging (Spring/Hibernate) về chung một đường chảy qua SLF4J → Logback.
 
 ```text
-log.debug("Gọi cổng thanh toán cho đơn {}", orderId)
-   │
-   1. Logger "com.shopnow.payment.PaymentClient" có level hiệu lực là gì?
-   │     (không đặt riêng -> lấy của cha "com.shopnow.payment" -> ... -> ROOT)
-   2. DEBUG < INFO? -> bỏ qua ngay, KHÔNG dựng chuỗi, KHÔNG ghi
-   │     (nếu đủ mức thì đi tiếp)
-   3. Tạo LoggingEvent: thời gian, thread, logger, message, tham số, MDC
-   4. Gửi tới các appender gắn với logger và logger cha
-   5. Encoder định dạng (pattern hoặc JSON) -> ghi ra console/file
+OrderService --+
+Hibernate    --+--> SLF4J API --> Logback --> Console (stdout / JSON)
+Tomcat       --+    (facade)      (engine)     +-> Rolling file (VM)
 ```
 
-Các bước giải thích:
+Hệ thống log được `LoggingApplicationListener` khởi tạo **rất sớm**, trước cả khi Spring tạo bean, nên log ngay trong constructor hay `@PostConstruct` đã tuân thủ đúng cấu hình. Mỗi dòng log tốt cần trả lời nhanh 4 câu hỏi: **khi nào** (timestamp), **ở đâu** (service, instance, class), **chuyện gì** (level + thông điệp) và **thuộc request nào** (`requestId` / `traceId` từ **MDC**).
 
-1. **Tìm level hiệu lực.** Logger mang tên đầy đủ của class, ví dụ `com.shopnow.payment.PaymentClient`. Nếu bạn không đặt level riêng cho nó, Logback leo dần lên package cha cho tới khi gặp một level được đặt. Nếu không có package nào được đặt, nó dùng level của `ROOT`.
-2. **So sánh level.** Dòng log có mức thấp hơn level hiệu lực bị bỏ qua ngay. Phép so sánh này rất rẻ. Vì vậy để `log.debug` trong code production gần như không tốn gì, **miễn là** bạn dùng `{}` thay vì nối chuỗi (xem mục 5.2).
-3. **Tạo sự kiện log.** Ở bước này, Logback chụp lại MDC của thread hiện tại và đóng gói cùng message.
-4. **Gửi tới appender.** Mặc định, sự kiện đi tới appender của chính logger đó **và** của tất cả logger cha. Cơ chế này gọi là **additivity**. Nó là nguồn gốc của lỗi "một dòng log in ra hai lần" khi tự viết cấu hình XML sai.
-5. **Định dạng và ghi.** Mặc định việc ghi là đồng bộ: thread đang xử lý request phải chờ ghi xong mới chạy tiếp.
+## 2. Ghi log đúng chuẩn, kiểm soát Level và đổi Level không cần Deploy
 
-### 3.3 MDC gắn ngữ cảnh vào mọi dòng log
+### 2.1 Cách Logback lọc level, kế thừa cây package và `additivity`
 
-**MDC** về bản chất là một `Map<String,String>` lưu trong `ThreadLocal`, tức mỗi thread có một bản riêng.
+Mỗi logger mang tên đầy đủ của class (`com.shopnow.payment.PaymentClient`). Khi bạn gọi `log.debug(...)`:
+1. Logback tìm **level hiệu lực** bằng cách leo ngược lên package cha (`com.shopnow.payment` → `com.shopnow` → `ROOT`).
+2. So sánh theo thứ tự `TRACE < DEBUG < INFO < WARN < ERROR`. Thấp hơn ngưỡng thì **bỏ qua tức thì** mà không dựng chuỗi hay chụp MDC — miễn là bạn dùng placeholder `{}` thay vì nối chuỗi `+`.
+3. Đủ mức thì tạo `LoggingEvent` (kèm bản chụp **MDC** của thread hiện tại), đẩy tới **appender** (console, file) của logger đó **và** mọi logger cha (cơ chế **additivity**), rồi **encoder** định dạng thành văn bản hoặc JSON.
 
-Bạn đặt `requestId` vào MDC một lần ở đầu request. Sau đó, mọi dòng log trên **cùng thread** đều tự mang `requestId`, kể cả log từ thư viện mà bạn không sửa được code.
-
-```text
- Request A (thread exec-1)              Request B (thread exec-2)
- MDC.put(requestId, "a1")               MDC.put(requestId, "b7")
- log "Tạo đơn"     -> [a1] Tạo đơn       log "Tạo đơn"     -> [b7] Tạo đơn
- log "Gọi payment" -> [a1] Gọi payment   log "Hết hàng"    -> [b7] Hết hàng
- MDC.clear()                            MDC.clear()
-```
-
-Vì MDC gắn với thread, có hai hệ quả quan trọng:
-
-- **Phải dọn MDC sau mỗi request.** Thread của Tomcat được **tái sử dụng** cho request khác. Quên `MDC.clear()` thì request sau mang `requestId` của request trước. Log sai như vậy còn tệ hơn là không có log.
-- **MDC không tự đi theo sang thread khác.** Khi việc chuyển sang `@Async`, `CompletableFuture` hay một thread pool, MDC ở lại thread cũ. Bạn phải tự chép MDC sang, thường bằng `TaskDecorator` (xem [mô hình đồng thời trong Spring](spring-concurrency-models)).
-
-Nếu project có Micrometer Tracing (Spring Boot 3.x), Boot tự đặt `traceId` và `spanId` vào MDC cho mỗi request. Từ Boot 3.2, pattern log mặc định còn in sẵn hai giá trị này. Khi đó bạn thường chỉ cần thêm các khoá nghiệp vụ như `orderId`, `userId`.
-
-### 3.4 Log văn bản và log có cấu trúc
-
-Log văn bản dễ đọc bằng mắt, nhưng khó cho máy xử lý. Giả sử bạn muốn tìm "mọi lỗi của đơn `ORD-1001` trong 1 giờ qua" trên hệ thống log tập trung. Với log văn bản, công cụ phải đoán `ORD-1001` nằm ở đâu trong câu.
-
-Với log JSON (còn gọi là **log có cấu trúc**), `orderId` là một trường riêng. Việc lọc vì thế chính xác và nhanh hơn nhiều.
-
-Từ **Spring Boot 3.4**, Boot hỗ trợ sẵn log JSON theo ba định dạng phổ biến, chỉ cần một thuộc tính:
-
-- `ecs` (Elastic Common Schema);
-- `logstash`;
-- `gelf` (dùng cho Graylog).
-
-Trước bản 3.4, bạn phải thêm thư viện như `logstash-logback-encoder` và tự viết `logback-spring.xml`.
-
-## 4. Sử dụng trong thực tế
-
-Mục này đi qua cấu hình cho order service của ShopNow theo thứ tự bạn thường làm khi dựng một service mới.
-
-### 4.1 Ghi log đúng cách trong code
-
-Đoạn code dưới đây cho thấy cách khai báo logger và chọn level cho từng loại sự kiện. Để ý cách truyền tham số bằng `{}` và cách truyền exception ở tham số cuối.
+Viết lại `OrderService` sạch lỗi: dùng `{}`, phân tách rõ `WARN` (lỗi nghiệp vụ dự kiến) với `ERROR` (lỗi hệ thống kèm biến `e` ở tham số cuối để in stack trace), và dùng SLF4J 2.x fluent API khi tham số tốn công tính toán:
 
 ```java
 @Service
@@ -201,21 +80,25 @@ public class OrderService {
     private static final Logger log = LoggerFactory.getLogger(OrderService.class);
     private final PaymentClient paymentClient;
 
-    public OrderService(PaymentClient paymentClient) { this.paymentClient = paymentClient; }
+    public OrderService(PaymentClient paymentClient) {
+        this.paymentClient = paymentClient;
+    }
 
     public Order placeOrder(PlaceOrderRequest req) {
-        log.info("Bắt đầu đặt hàng, userId={}, số sản phẩm={}", req.userId(), req.items().size());
+        log.info("Bắt đầu đặt hàng, userId={}, itemCount={}", req.userId(), req.items().size());
+        log.atDebug() // SLF4J 2.x: lambda chỉ chạy khi DEBUG thực sự bật
+           .addArgument(() -> summarizeItems(req.items()))
+           .log("Chi tiết giỏ hàng: {}");
+
         Order order = Order.create(req);
         try {
             paymentClient.charge(order.id(), order.total());
             log.info("Thanh toán thành công, orderId={}", order.id());
         } catch (PaymentDeclinedException e) {
-            // Lỗi nghiệp vụ dự kiến: WARN, không cần stack trace
-            log.warn("Thẻ bị từ chối, orderId={}, lý do={}", order.id(), e.reason());
+            log.warn("Thẻ bị từ chối, orderId={}, reason={}", order.id(), e.reason());
             throw e;
         } catch (RuntimeException e) {
-            // Lỗi không lường trước: ERROR kèm exception ở tham số cuối để in stack trace
-            log.error("Lỗi khi thanh toán, orderId={}", order.id(), e);
+            log.error("Lỗi hệ thống khi thanh toán, orderId={}", order.id(), e);
             throw e;
         }
         return order;
@@ -223,299 +106,269 @@ public class OrderService {
 }
 ```
 
-Quy ước chọn level:
+### 2.2 Đặt level theo package/group, rolling file và đổi level nóng qua Actuator
 
-| Level | Dùng khi | Ví dụ |
-|---|---|---|
-| `ERROR` | Cần người can thiệp | Lỗi không lường trước khi gọi thanh toán |
-| `WARN` | Có bất thường, nhưng hệ thống tự xử lý được | Thẻ bị từ chối |
-| `INFO` | Mốc nghiệp vụ quan trọng | Bắt đầu đặt hàng, thanh toán thành công |
-| `DEBUG` | Chi tiết kỹ thuật, chỉ bật khi điều tra | Nội dung request gửi cổng thanh toán |
-
-Nếu dùng Lombok, annotation `@Slf4j` sinh sẵn một field `log` tương đương với dòng khai báo logger ở trên.
-
-### 4.2 Đặt level theo package và theo nhóm
-
-Cấu hình dưới đây làm ba việc: đặt level mặc định, bật chi tiết cho riêng phần thanh toán, và khai báo một nhóm package. Để ý khối `logging.group`.
+Cấu hình `logging.level.*` theo cây package và gom nhiều package liên quan bằng `logging.group.*` (Spring Boot có sẵn hai nhóm `web` và `sql`; tuyệt đối không để `sql: DEBUG` lâu dài trên production vì mỗi câu SQL thành một dòng log vừa đầy đĩa vừa dễ lộ dữ liệu):
 
 ```yaml
 logging:
   level:
     root: INFO
     com.shopnow: INFO
-    com.shopnow.payment: DEBUG      # chỉ package thanh toán
-    org.springframework.web: WARN   # bớt log ồn của framework
-    sql: DEBUG                      # nhóm có sẵn của Boot: in SQL của Hibernate/JDBC
+    org.springframework.web: WARN
   group:
     payment: com.shopnow.payment, org.apache.hc.client5.http
-```
-
-Nhóm `payment` gom package của bạn và package của thư viện HTTP client. Sau khi khai báo, chỉ cần `logging.level.payment: DEBUG` là bật cùng lúc cả hai.
-
-Boot có sẵn hai nhóm:
-
-- `web`: Spring MVC và các codec.
-- `sql`: JDBC và SQL của Hibernate.
-
-Tránh để `sql: DEBUG` trên production. Mỗi câu SQL thành một dòng log, vừa dễ làm đầy ổ đĩa, vừa dễ lộ dữ liệu.
-
-Level cũng đặt được bằng biến môi trường, tiện khi chạy container: `LOGGING_LEVEL_COM_SHOPNOW_PAYMENT=DEBUG`.
-
-### 4.3 Ghi ra file và xoay vòng
-
-Mặc định Boot chỉ in log ra console. Điều này phù hợp với container, vì Docker và Kubernetes tự gom stdout. Khi chạy trên máy ảo (VM), bạn có thể ghi thêm ra file với cấu hình sau:
-
-```yaml
-logging:
   file:
-    name: /var/log/shopnow/order-service.log
+    name: /var/log/shopnow/order-service.log   # Chỉ dùng trên VM; trên K8s ghi stdout
   logback:
     rollingpolicy:
-      max-file-size: 50MB       # mặc định 10MB
-      max-history: 14           # giữ 14 file cũ, mặc định 7
-      total-size-cap: 2GB       # chặn tổng dung lượng
-```
-
-Cách hoạt động: khi file đạt 50 MB, Logback đổi tên nó (thêm ngày và số thứ tự), rồi mở một file mới. Khi vượt giới hạn số file hoặc tổng dung lượng, file cũ nhất bị xoá.
-
-Đừng bỏ `total-size-cap`. Thiếu nó, một đợt log lỗi dồn dập vẫn có thể làm đầy ổ đĩa và kéo sập cả máy.
-
-### 4.4 Đổi level lúc đang chạy bằng Actuator
-
-Đây là lời giải cho vấn đề "phải deploy lại mới bật được DEBUG" ở mục 1.1. Endpoint `loggers` của Actuator cho phép xem và đổi level ngay lúc ứng dụng đang chạy.
-
-Trước tiên, mở endpoint này trong cấu hình:
-
-```yaml
+      max-file-size: 50MB                      # Mặc định 10MB
+      max-history: 14                          # Mặc định 7 ngày
+      total-size-cap: 2GB                      # Chốt chặn không cho log làm đầy ổ cứng
 management:
+  server:
+    port: 8081                                 # Tách cổng quản trị nội bộ, không mở ra Internet
   endpoints:
     web:
       exposure:
         include: health, info, loggers
 ```
 
+Khi chạy container (Docker/Kubernetes), bạn cũng có thể ghi đè qua biến môi trường theo quy tắc relaxed binding (`LOGGING_LEVEL_COM_SHOPNOW_PAYMENT=DEBUG`).
+
+Khi cần bật `DEBUG` tạm thời trong 10 phút trên production mà **không cần deploy lại**, gọi endpoint `/actuator/loggers`:
+
 ```bash
-# Xem level hiện tại
-curl -s localhost:8081/actuator/loggers/com.shopnow.payment
-# Bật DEBUG trong lúc điều tra
-curl -s -X POST localhost:8081/actuator/loggers/com.shopnow.payment \
+# 1. Xem level hiện tại của nhóm hoặc package
+curl -s http://localhost:8081/actuator/loggers/payment
+
+# 2. Bật DEBUG ngay lập tức trong khi điều tra
+curl -s -X POST http://localhost:8081/actuator/loggers/payment \
      -H 'Content-Type: application/json' -d '{"configuredLevel":"DEBUG"}'
-# Trả về như cũ (null = thừa hưởng từ cha)
-curl -s -X POST localhost:8081/actuator/loggers/com.shopnow.payment \
+
+# 3. Trả về thừa hưởng từ cha (null) ngay khi xong việc
+curl -s -X POST http://localhost:8081/actuator/loggers/payment \
      -H 'Content-Type: application/json' -d '{"configuredLevel":null}'
 ```
 
-Ba điều cần nhớ khi dùng endpoint này:
+Ba điều bắt buộc nhớ với `/actuator/loggers`:
+- Thay đổi chỉ có hiệu lực trên **đúng instance nhận request** (chạy 6 pod phải gọi trên cả 6 pod hoặc qua công cụ quản trị) và sẽ **mất khi pod restart**.
+- Endpoint này thay đổi được hành vi runtime nên **bắt buộc bảo vệ** (chỉ mở trên `management.server.port` nội bộ + xác thực), không bao giờ phơi ra Internet.
+- Khi cần tuỳ biến sâu như `AsyncAppender` hoặc chia appender theo môi trường, hãy đặt tên file là **`logback-spring.xml`** (không dùng `logback.xml` — vì Logback sẽ nạp `logback.xml` trước khi Spring Boot kịp khởi tạo, làm thẻ `<springProfile>` và các thuộc tính `logging.*` bị bỏ qua). Khi dùng `AsyncAppender` với `neverBlock=true`, hãy nhớ đánh đổi: hàng đợi đầy sẽ bỏ bớt log và pod bị kill đột ngột sẽ mất phần log còn kẹt trong RAM.
 
-- **Chỉ áp dụng cho instance nhận request.** Với 6 instance, bạn phải gọi cả 6, hoặc dùng công cụ quản trị gọi hộ.
-- **Mất khi restart.** Level quay về giá trị trong cấu hình.
-- **Phải được bảo vệ.** Endpoint này đổi được hành vi của ứng dụng, nên phải đặt sau xác thực hoặc ở cổng quản trị riêng, không mở ra Internet.
+## 3. MDC, Truyền ngữ cảnh xuyên `@Async`/HTTP và Log JSON
 
-### 4.5 Gắn requestId vào mọi dòng log bằng MDC
+### 3.1 Cách MDC hoạt động và đường truyền `requestId` xuyên ranh giới
 
-Filter dưới đây đặt `requestId` vào MDC ở đầu mỗi request và dọn sạch ở cuối. Để ý hai chỗ: khối `finally`, và việc trả `requestId` về cho client qua header.
+**MDC (Mapped Diagnostic Context)** bản chất là một `Map<String, String>` nằm trong **`ThreadLocal`** của thread hiện tại. Khi đặt `MDC.put("requestId", id)` một lần ở đầu request, mọi dòng log trên thread đó — kể cả log bên trong Spring hay Hibernate — đều tự mang `requestId`.
+
+Nhưng chính vì nằm trong `ThreadLocal`, MDC có **hai điểm đứt gãy** kinh điển bạn phải chủ động nối lại:
+1. **Nhảy thread nội bộ (`@Async`, `CompletableFuture`):** Thread worker mới có `ThreadLocal` trống → phải sao chép và dọn MDC bằng **`TaskDecorator`**.
+2. **Nhảy qua mạng sang service khác (HTTP `RestClient`):** Service kia chạy trên JVM khác → phải gắn `X-Request-Id` vào header đi ra qua **`RestClientCustomizer`** (hoặc dùng Micrometer Tracing để tự truyền header W3C `traceparent` và tự nạp `traceId`/`spanId` vào MDC — từ Spring Boot 3.2, pattern log mặc định đã in sẵn `traceId` và `spanId`).
+
+```flow
+title: Truyền requestId (MDC) xuyên Filter, @Async và gọi HTTP sang PaymentService
+actors: Client, RequestIdFilter/Service, AsyncWorker (@Async), PaymentService (HTTP)
+Client -> RequestIdFilter/Service: POST /orders (X-Request-Id: req-7f3a)
+RequestIdFilter/Service -> RequestIdFilter/Service: validate regex -> MDC.put("requestId", "req-7f3a") | Đồng thời gắn lại header X-Request-Id cho response.
+RequestIdFilter/Service -> PaymentService (HTTP): RestClientCustomizer đọc MDC -> gửi header X-Request-Id: req-7f3a
+PaymentService (HTTP) -> PaymentService (HTTP): RequestIdFilter nhận req-7f3a -> log cùng requestId
+PaymentService (HTTP) --> RequestIdFilter/Service: 200 OK
+RequestIdFilter/Service -> AsyncWorker (@Async): TaskDecorator chụp bản sao MDC từ HTTP thread | Giao cho emailExecutor kèm MDC đã chụp.
+AsyncWorker (@Async) -> AsyncWorker (@Async): nạp MDC -> log gửi email [req-7f3a] -> finally: MDC.clear()
+RequestIdFilter/Service -> RequestIdFilter/Service: finally: MDC.remove("requestId") | BẮT BUỘC dọn vì thread Tomcat sẽ phục vụ request khác!
+RequestIdFilter/Service --> Client: 201 Created (header X-Request-Id: req-7f3a)
+```
+
+### 3.2 Cài đặt `RequestIdFilter`, bật Log JSON (Boot 3.4+) và Unit Test
+
+Filter chạy ở mức ưu tiên cao nhất (`HIGHEST_PRECEDENCE`) để mọi log phía sau — kể cả log từ Spring Security — đều có `requestId`. Luôn kiểm tra định dạng header đầu vào bằng regex (chống log injection nếu kẻ tấn công nhét ký tự xuống dòng vào header), trả lại `X-Request-Id` trong response và **luôn xoá trong `finally`**:
 
 ```java
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE)
 public class RequestIdFilter extends OncePerRequestFilter {
     private static final String HEADER = "X-Request-Id";
+    private static final String MDC_KEY = "requestId";
 
     @Override
-    protected void doFilterInternal(HttpServletRequest req, HttpServletResponse res,
-                                    FilterChain chain) throws ServletException, IOException {
+    protected void doFilterInternal(
+            HttpServletRequest req, HttpServletResponse res, FilterChain chain)
+            throws ServletException, IOException {
         String requestId = Optional.ofNullable(req.getHeader(HEADER))
-                .filter(id -> id.matches("[A-Za-z0-9-]{8,64}"))   // không tin header tuỳ ý
+                .filter(id -> id.matches("[A-Za-z0-9-]{8,64}"))
                 .orElseGet(() -> UUID.randomUUID().toString());
-        MDC.put("requestId", requestId);
-        res.setHeader(HEADER, requestId);    // khách báo lỗi kèm mã này
+
+        MDC.put(MDC_KEY, requestId);
+        res.setHeader(HEADER, requestId); // Hiển thị trên màn hình lỗi để khách gửi cho CSKH
         try {
             chain.doFilter(req, res);
         } finally {
-            MDC.remove("requestId");         // thread sẽ được dùng lại cho request khác
+            MDC.remove(MDC_KEY);          // Tránh rò rỉ sang request kế tiếp dùng lại thread này
         }
     }
 }
 ```
 
-Tiếp theo, đưa giá trị trong MDC vào định dạng của dòng log. Cú pháp `%X{requestId:-}` lấy khoá `requestId` từ MDC; nếu không có thì để trống.
-
-```yaml
-logging:
-  pattern:
-    level: "%5p [%X{requestId:-}]"
-```
-
-Giờ mọi dòng log của một request đều mang cùng một mã. Luồng điều tra trở nên đơn giản:
-
-1. Màn hình lỗi của app hiển thị `X-Request-Id`, khách gửi kèm mã này khi báo lỗi.
-2. Đội trực ca lọc log theo mã đó.
-3. Toàn bộ diễn biến của request hiện ra, từ lúc vào tới lúc lỗi.
-
-Trong service, bạn có thể thêm `MDC.put("orderId", ...)` khi đã biết mã đơn. Nhớ gỡ nó ra ở cuối, giống `requestId`.
-
-### 4.6 Log JSON cho hệ thống tập trung (Spring Boot 3.4+)
-
-Với Boot 3.4 trở lên, chỉ một thuộc tính là đủ để console in log dạng JSON. Đoạn cấu hình dưới đây chọn định dạng ECS, và khai báo tên service để nó xuất hiện trong mỗi dòng log:
+Gắn `requestId` vào log chữ khi chạy local và bật **Log JSON có cấu trúc** cho staging/production. Từ **Spring Boot 3.4+**, bạn không còn phải cài thêm `logstash-logback-encoder` hay viết XML dài dòng — chỉ cần đúng một thuộc tính (hỗ trợ sẵn `ecs`, `logstash`, `gelf`):
 
 ```yaml
 spring:
   application:
     name: order-service
 logging:
+  pattern:
+    level: "%5p [%X{requestId:-}]"   # Dùng khi chạy local dạng văn bản dễ đọc
+---
+spring:
+  config:
+    activate:
+      on-profile: prod
+logging:
   structured:
     format:
-      console: ecs        # hoặc logstash, gelf
+      console: ecs                   # Spring Boot 3.4+: xuất JSON ECS kèm toàn bộ khoá MDC
 ```
 
-Mỗi dòng log thành một object JSON, gồm các trường: thời gian, level, logger, message, tên service, cùng toàn bộ khoá trong MDC (`requestId`, `traceId`...). Trên Loki hay Kibana, câu tìm kiếm `orderId = "ORD-1001"` chính xác và nhanh hơn nhiều so với tìm một chuỗi tự do.
+Khi bật JSON, mọi khoá trong MDC (`requestId`, `traceId`, `orderId`) tự trở thành trường JSON độc lập; trên Grafana Loki hay Kibana bạn chỉ cần lọc `requestId="req-7f3a"` là gom đủ toàn bộ dấu vết trên cả 6 pod trong tích tắc. Với Spring Boot 3.0–3.3, bạn đạt kết quả tương tự bằng dependency `logstash-logback-encoder` cấu hình trong `logback-spring.xml`.
 
-**Mẹo thường dùng:** để log dạng chữ khi chạy local cho dễ đọc. Trên môi trường thật, bật JSON qua profile, hoặc qua biến môi trường `LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs`.
+Viết unit test nhỏ cho `RequestIdFilter` để đảm bảo kể cả khi controller ném `RuntimeException`, MDC vẫn được dọn sạch hoàn toàn:
 
-### 4.7 Cấu hình khác nhau theo profile với `logback-spring.xml`
+```java
+class RequestIdFilterTest {
+    private final RequestIdFilter filter = new RequestIdFilter();
 
-Có những việc `application.yml` không làm được, như thêm appender gửi log qua mạng, hay dùng async appender. Khi đó bạn viết file `logback-spring.xml`.
+    @Test
+    void alwaysClearsMdcEvenWhenDownstreamThrowsException() {
+        var req = new MockHttpServletRequest();
+        req.addHeader("X-Request-Id", "req-12345678");
+        var res = new MockHttpServletResponse();
 
-Hậu tố `-spring` trong tên file là quan trọng. Nó giúp Boot nạp file sau khi đã chuẩn bị xong cấu hình, và cho phép bạn dùng thẻ `<springProfile>` để chia cấu hình theo profile.
+        assertThatThrownBy(() -> filter.doFilter(req, res, (r, s) -> {
+            assertThat(MDC.get("requestId")).isEqualTo("req-12345678");
+            throw new IllegalStateException("Lỗi giả lập");
+        })).isInstanceOf(IllegalStateException.class);
 
-```xml
-<configuration>
-  <include resource="org/springframework/boot/logging/logback/base.xml"/>
-  <springProfile name="prod">
-    <appender name="ASYNC" class="ch.qos.logback.classic.AsyncAppender">
-      <queueSize>8192</queueSize>
-      <neverBlock>true</neverBlock>  <!-- hàng đợi đầy thì bỏ log, không chặn request -->
-      <appender-ref ref="CONSOLE"/>
-    </appender>
-    <root level="INFO"><appender-ref ref="ASYNC"/></root>
-  </springProfile>
-</configuration>
+        assertThat(res.getHeader("X-Request-Id")).isEqualTo("req-12345678");
+        assertThat(MDC.get("requestId")).isNull(); // Khoá chặn rò rỉ MDC sang request sau
+    }
+}
 ```
 
-`AsyncAppender` đẩy việc ghi log sang một thread riêng, nên thread xử lý request không phải chờ ổ đĩa. Đổi lại, bạn chấp nhận hai rủi ro:
+## 4. Bẫy thường gặp và sự cố
 
-- Khi hàng đợi đầy và `neverBlock=true`, một số dòng log bị bỏ.
-- Log còn nằm trong hàng đợi có thể mất nếu tiến trình bị kill đột ngột.
+### 4.1 Lộ mật khẩu, JWT token hoặc dữ liệu cá nhân vào log
 
-Vì vậy chỉ bật async khi đo được rằng việc ghi log đang làm chậm request.
+- **Triệu chứng:** Đội bảo mật phát hiện `Bearer eyJ...`, mật khẩu hoặc 16 chữ số thẻ ngân hàng nằm trần trên Kibana/CloudWatch.
+- **Nguyên nhân:** Ghi thẳng `log.info("Request: {}", req)` nơi `record.toString()` in ra toàn bộ field; hoặc bật `DEBUG` cho HTTP client trên production làm in nguyên header `Authorization`.
+- **Cách phát hiện:** Quét log theo regex `Bearer `, `password`, chuỗi 16 chữ số; kiểm tra các lệnh `log.*(..., req)` khi review PR.
+- **Cách sửa:** Chỉ log ID/số lượng cần thiết, ghi đè `toString()` để che (mask) field nhạy cảm, không bật `DEBUG` cho HTTP client trên production và không đưa bí mật/PII vào MDC.
 
-**Lưu ý về ví dụ trên:** file `base.xml` được include đã gắn sẵn appender `CONSOLE` vào root, rồi ví dụ lại gắn thêm `ASYNC` (vốn cũng ghi ra `CONSOLE`). Kết quả là mỗi dòng log ra console hai lần. Trên dự án thật, hãy tự khai báo appender thay vì include `base.xml`.
-
-## 5. Bẫy thường gặp và sự cố
-
-Các bẫy dưới đây gặp rất thường xuyên ở các service mới. Mỗi bẫy được trình bày theo thứ tự: triệu chứng, nguyên nhân, cách phát hiện, cách sửa.
-
-### 5.1 Ghi mật khẩu, token, số thẻ vào log
-
-- **Triệu chứng:** đội bảo mật phát hiện token đăng nhập hoặc số thẻ trong hệ thống log tập trung, nơi nhiều người có quyền đọc.
-- **Nguyên nhân:** hai nguồn hay gặp:
-  - `log.info("Request: {}", request)`, trong đó `toString()` mặc định của record in ra **mọi** field;
-  - bật `DEBUG` cho HTTP client, khiến nó in nguyên header `Authorization`.
-- **Cách phát hiện:** tìm trong log các mẫu như `Bearer `, `password`, hay 16 chữ số liên tiếp; review code có dạng `log.*(..., request)`.
-- **Cách sửa:**
-  - chỉ log các field cần thiết (id, số lượng);
-  - ghi đè `toString()` để che các field nhạy cảm;
-  - không bật `DEBUG` cho HTTP client trên production;
-  - nếu cần, thêm bước che dữ liệu (masking) trong encoder.
-
-:::pitfall Log là nơi rò rỉ dữ liệu phổ biến
-Log thường được giữ lâu, được sao chép sang nhiều hệ thống, và ít được kiểm soát quyền đọc chặt như database.
-
-Vì vậy, dữ liệu cá nhân hay bí mật đã lọt vào log thì nên coi như đã bị lộ.
+:::pitfall Dữ liệu nhạy cảm đã lọt vào log là coi như đã lộ
+Log được sao chép qua nhiều lớp (stdout → collector → Elasticsearch/S3), lưu trữ nhiều tuần và có quyền đọc rộng hơn nhiều so với bảng database sản xuất. Một khi token hay số thẻ đã in ra log, hãy coi như dữ liệu đó đã bị lộ và phải xoay vòng khoá ngay.
 :::
 
-### 5.2 Nối chuỗi trong lời gọi log
+### 4.2 Nối chuỗi bằng `+` trong lời gọi `log.debug(...)`
 
-- **Triệu chứng:** CPU và bộ nhớ tăng dù production đang để mức `INFO`. Profiler thấy nhiều thời gian nằm trong `toString()` và `StringBuilder`.
-- **Nguyên nhân:** với `log.debug("Giỏ hàng: " + cart)`, Java dựng xong chuỗi **trước khi** gọi hàm `debug`. Vì vậy công dựng chuỗi vẫn bị tốn, kể cả khi `DEBUG` đang tắt và dòng log bị bỏ đi.
-- **Cách phát hiện:** tìm mẫu `log\.\w+\(".*" \+` trong code; hoặc bật quy tắc tương ứng của SonarQube, PMD.
-- **Cách sửa:** viết `log.debug("Giỏ hàng: {}", cart)`. Với `{}`, chuỗi chỉ được dựng khi dòng log thật sự được ghi.
+- **Triệu chứng:** CPU và GC allocation tăng rõ rệt dưới tải cao dù production đang để `INFO`; profiler chỉ ra nhiều thời gian nằm trong `StringBuilder` và `toString()`.
+- **Nguyên nhân:** Với `log.debug("Cart: " + cart)`, JVM phải dựng xong toàn bộ chuỗi đối số **trước khi** gọi vào hàm `debug()`, nên chi phí vẫn mất dù `DEBUG` đang tắt.
+- **Cách phát hiện:** Bật rule SonarQube/PMD hoặc tìm mẫu `log\.\w+\(".*" \+` trong codebase.
+- **Cách sửa:** Luôn dùng placeholder `log.debug("Cart: {}", cart)`; nếu bản thân đối số tốn CPU để tính, bọc trong `log.atDebug().addArgument(() -> compute()).log(...)` (SLF4J 2.x) hoặc `if (log.isDebugEnabled())`.
 
-  Nếu bản thân tham số tốn kém để tính, có hai cách: bọc trong `if (log.isDebugEnabled())`, hoặc dùng API fluent của SLF4J 2.x: `log.atDebug().addArgument(() -> expensive()).log(...)`.
+### 4.3 `requestId` của request trước dính sang request sau (hoặc biến mất trong `@Async`)
 
-### 5.3 requestId của request trước dính sang request sau
+- **Triệu chứng:** Điều tra một đơn lỗi thấy các dòng log có cùng `requestId` nhưng lại thuộc hai khách hàng khác nhau cách nhau vài phút; hoặc toàn bộ log trong tác vụ gửi email không có `requestId`.
+- **Nguyên nhân:** Gọi `MDC.put(...)` nhưng quên `MDC.remove(...)` trong khối `finally` khi thread Tomcat quay về pool; hoặc nhảy sang thread `@Async` mà không có `TaskDecorator`.
+- **Cách phát hiện:** Tìm một `requestId` xuất hiện trên nhiều `userId`/endpoint không liên quan; kiểm tra log từ thread `email-*` thấy dấu `[]` trống.
+- **Cách sửa:** Bắt buộc dọn MDC trong `finally` (khoá bằng unit test như Mục 3.2) và cấu hình `TaskDecorator` cho mọi `TaskExecutor` (xem [Mô hình đồng thời trong Spring](spring-concurrency-models)).
 
-- **Triệu chứng:** log của một request mang `requestId` của request khác, khiến việc điều tra đi sai hướng.
-- **Nguyên nhân:** gọi `MDC.put(...)` mà không xoá trong `finally`. Thread được trả về pool mà vẫn mang MDC cũ.
-- **Cách phát hiện:** cùng một `requestId` xuất hiện ở các request cách nhau nhiều phút, với đường dẫn khác nhau.
-- **Cách sửa:** luôn xoá trong `finally` như mục 4.5. Khi chuyển việc sang thread khác, chép MDC bằng `TaskDecorator`, và dọn sau khi việc chạy xong.
+### 4.4 Log in lặp hai lần hoặc cấu hình trong file XML bị bỏ qua
 
-### 5.4 Log in hai lần hoặc không in gì
+- **Triệu chứng:** Mọi dòng log trên console bị nhân đôi; hoặc thêm `<springProfile name="prod">` nhưng không thấy có tác dụng.
+- **Nguyên nhân:** Gắn appender cho cả logger con lẫn `ROOT` mà không tắt `additivity="false"` nên sự kiện chảy qua cả hai; hoặc đặt nhầm tên file là `logback.xml` thay vì `logback-spring.xml`.
+- **Cách phát hiện:** Khởi động với `-Dlogback.debug=true` để xem Logback đã nạp file cấu hình và gắn appender nào.
+- **Cách sửa:** Đổi tên thành `logback-spring.xml`; chỉ gắn appender ở `ROOT` hoặc đặt `additivity="false"` cho logger có appender riêng (không include `base.xml` rồi gắn trùng thêm `ASYNC` trỏ về `CONSOLE`).
 
-- **Triệu chứng:** mỗi dòng log xuất hiện hai lần; hoặc sau khi thêm `logback-spring.xml`, log của một package biến mất.
-- **Nguyên nhân:** mỗi triệu chứng có một nguyên nhân riêng:
-  - **In hai lần:** gắn appender cho cả logger con lẫn `ROOT`. Do additivity, sự kiện đi qua cả hai appender.
-  - **Mất log:** đặt tên file là `logback.xml` thay vì `logback-spring.xml`. Logback tự nạp file này trước khi Boot kịp can thiệp, nên thẻ `<springProfile>` và các thuộc tính `logging.*` bị bỏ qua.
-- **Cách phát hiện:** chạy với `-Dlogback.debug=true` để Logback in ra cấu hình mà nó thật sự đã nạp.
-- **Cách sửa:** đặt `additivity="false"` cho logger có appender riêng, hoặc chỉ gắn appender ở `ROOT`; đổi tên file thành `logback-spring.xml`.
+### 4.5 Ghi `log.error` cho lỗi 4xx của người dùng
 
-### 5.5 Log ERROR cho lỗi của người dùng
+- **Triệu chứng:** Cảnh báo tỷ lệ `ERROR` kêu suốt ngày đêm vì khách nhập sai mật khẩu hay validation fail; đội trực ca chai lì cảnh báo và bỏ sót lỗi 5xx thật.
+- **Nguyên nhân:** Bắt mọi exception và ghi `log.error(..., e)` không phân biệt lỗi đầu vào client (4xx) với lỗi hệ thống (5xx).
+- **Cách phát hiện:** Thống kê top 10 thông điệp ở mức `ERROR` trong 24 giờ qua trên Loki/Kibana.
+- **Cách sửa:** Ghi `INFO` hoặc `WARN` (không stack trace) cho lỗi 4xx / nghiệp vụ dự kiến; chỉ ghi `ERROR` kèm stack trace khi hệ thống thực sự gặp lỗi cần kỹ sư can thiệp, gom quy tắc này tập trung tại `@RestControllerAdvice`.
 
-- **Triệu chứng:** cảnh báo "tỉ lệ ERROR cao" kêu liên tục. Đội trực ca quen dần và bỏ qua, rồi bỏ lỡ một lỗi thật.
-- **Nguyên nhân:** mọi exception, kể cả lỗi validation 400 hay "sai mật khẩu", đều được log ở mức `ERROR` kèm stack trace.
-- **Cách phát hiện:** thống kê các message xuất hiện nhiều nhất ở mức `ERROR`; nếu phần lớn là lỗi 4xx thì đúng là bẫy này.
-- **Cách sửa:**
-  - lỗi do client (4xx) ghi ở mức `INFO` hoặc `WARN`, không kèm stack trace;
-  - chỉ lỗi phía server cần người xử lý mới là `ERROR`;
-  - xử lý tập trung trong `@RestControllerAdvice` để quy tắc được áp dụng nhất quán.
+## 5. Trade-off và khi nào không dùng
 
-## 6. Trade-off, so sánh và khi nào không dùng
+**Các quyết định cấu hình log thực tế:**
 
-Mục này giúp bạn quyết định ghi bao nhiêu, ở định dạng nào, và chỗ nào nên dùng công cụ khác thay cho log.
-
-| Quyết định | Lựa chọn A | Lựa chọn B | Gợi ý |
+| Quyết định | Phương án A | Phương án B | Khuyến nghị |
 |---|---|---|---|
-| Định dạng | Văn bản (dễ đọc) | JSON (máy lọc được) | Local: văn bản; môi trường thật: JSON |
-| Cách ghi | Đồng bộ (không mất log) | Async (nhanh, có thể mất log) | Đồng bộ, đổi sang async khi đo thấy chậm |
-| Nơi ghi | Console (stdout) | File trên máy | Container: console; VM: file có xoay vòng |
-| Lượng log | Nhiều `INFO` (đủ chi tiết) | Ít (rẻ, dễ đọc) | `INFO` cho mốc nghiệp vụ, `DEBUG` bật khi cần |
-| Thư viện | Logback (mặc định) | Log4j2 | Giữ Logback trừ khi có lý do đo được |
+| Định dạng | Văn bản (dễ đọc bằng mắt) | JSON (`ecs`/`logstash`) | Local dùng văn bản; staging/prod bật JSON qua profile/env |
+| Đích ghi | `stdout` (console) | File xoay vòng trên đĩa | Container/K8s ghi `stdout`; VM ghi file nhớ đặt `total-size-cap` |
+| Cơ chế ghi | Đồng bộ (không mất log) | `AsyncAppender` (nhanh, rủi ro mất log) | Giữ đồng bộ; chỉ bật async khi profiler đo được I/O log gây chậm |
+| Thư viện nền | Logback (mặc định Boot) | Log4j2 (async cực nhanh) | Giữ Logback cho 95% dự án trừ khi throughput log cực lớn |
 
-**Log, metric hay trace?**
+**Phân biệt ranh giới Log — Metric — Trace — Audit (đừng dùng log thay tất cả):**
 
-| Câu hỏi | Công cụ |
+| Câu hỏi cần trả lời | Công cụ đúng |
 |---|---|
-| Có bao nhiêu đơn lỗi mỗi phút, p99 là bao nhiêu? | Metric (Micrometer) |
-| Request này chậm ở service nào? | Trace (Micrometer Tracing, OpenTelemetry) |
-| Đơn `ORD-1001` đã đi qua những bước nào, lỗi gì? | Log có `requestId`/`traceId` |
-| Ai đổi giá sản phẩm 3 tháng trước? | Bảng audit trong database |
+| Mỗi phút có bao nhiêu đơn lỗi, độ trễ p99 là bao nhiêu? | **Metric** (Micrometer / Prometheus) — đừng đếm bằng log |
+| Request đi qua 5 microservice đang chậm ở khâu nào? | **Distributed Tracing** (Micrometer Tracing / OpenTelemetry) |
+| Đơn `ORD-1001` chạy qua những bước nào và văng lỗi gì? | **Log JSON** có `requestId` / `traceId` |
+| Ai sửa giá sản phẩm cách đây 6 tháng để kiểm toán? | **Bảng Audit trong DB** (log thường chỉ lưu 7–30 ngày) |
 
-**Chi phí của log là có thật.** Hệ thống log tập trung thường tính tiền theo dung lượng nhận vào. Một dòng `INFO` đặt trong vòng lặp xử lý 10.000 sản phẩm có thể sinh ra hàng GB log mỗi ngày.
+```text
+Cần đo số lượng, tỉ lệ lỗi, p99?              -> Metric (Micrometer)
+Cần vẽ timeline request xuyên nhiều service?  -> Distributed Tracing
+Cần lưu vết pháp lý / đối soát lâu dài?       -> Bảng Audit trong DB
+Cần chi tiết từng bước để debug sự cố?        -> SLF4J + MDC + Log JSON
+  ├─ Đang chạy local?                         -> Text pattern dễ đọc
+  └─ Lên staging / production?                -> JSON (Boot 3.4: ecs/logstash)
+```
 
-Hãy ghi log có chủ đích, đừng ghi "cho chắc".
+## 6. Checklist khi Review PR
+
+- **Có sót `System.out.println`, `e.printStackTrace()` hay nối chuỗi `+` trong `log.debug`/`log.info` không?**
+- **Có dòng `log.*(..., request)` nào vô tình in nguyên DTO chứa mật khẩu, token hay dữ liệu cá nhân (PII) không?**
+- **Khi ghi `log.error`, biến `Exception` đã đặt ở tham số cuối cùng (không dùng `{}` cho exception) để giữ stack trace chưa?**
+- **Lỗi validation 400 hay lỗi nghiệp vụ 4xx có bị ghi nhầm thành `log.error` gây nhiễu cảnh báo không?**
+- **Mọi nơi gọi `MDC.put(...)` đã nằm trong `try / finally { MDC.remove(...); }` chưa?** Và tác vụ `@Async` có `TaskDecorator` truyền MDC chưa?
+- **Có đặt `log.info` bên trong vòng lặp lớn (như duyệt 10.000 dòng sản phẩm) gây phình hóa đơn lưu trữ log không?**
 
 ## 7. Góc phỏng vấn
 
-Câu hỏi về logging thường xuất hiện ở vòng Junior và Middle. Nó cũng hay được dùng làm câu mở đầu để hỏi tiếp về vận hành production.
+:::interview "Spring Boot ghi log bằng gì? Làm sao bật `DEBUG` cho một package trên production mà không deploy lại?"
+- **Kiến trúc:** Code gọi giao diện **SLF4J**; **Logback** là cài đặt mặc định do `spring-boot-starter-logging` kéo theo, đi kèm các cầu nối (bridge) gom log của Tomcat và Hibernate về một luồng duy nhất.
+- **Phân cấp level:** Cấu hình theo tên package qua `logging.level.<package>` (logger con thừa hưởng level của package cha cho tới `ROOT`), và gom nhiều package bằng `logging.group.<tên>` (có sẵn `web`, `sql`).
+- **Đổi level lúc đang chạy:** Mở endpoint `loggers` của Actuator (đặt trên cổng quản trị nội bộ có xác thực) rồi gửi `POST /actuator/loggers/<package>` với `{"configuredLevel":"DEBUG"}`; điều tra xong gửi `null` để trả về thừa hưởng. Nhớ rằng thay đổi chỉ tác dụng trên đúng pod được gọi và mất khi restart.
 
-:::interview "Spring Boot ghi log bằng gì? Làm sao bật DEBUG cho một package trên production mà không deploy lại?"
-**Câu trả lời tốt:**
+**Follow-up hay gặp:**
+- *"Vì sao `log.debug("User: " + user)` vẫn tốn CPU dù production đang để mức `INFO`?"* → Vì Java phải đánh giá xong biểu thức nối chuỗi đối số trước khi truyền vào hàm `debug()`; dùng `{}` (hoặc SLF4J 2.x `log.atDebug().addArgument(() -> ...)`) mới tránh được chi phí này khi `DEBUG` tắt.
+- *"Vì sao phải đặt tên file cấu hình là `logback-spring.xml` thay vì `logback.xml`?"* → Logback tự nạp `logback.xml` quá sớm trước khi Spring Boot chuẩn bị `Environment`, khiến thẻ `<springProfile>` và các property `logging.*` không hoạt động.
+- *"Bật `logging.level.sql=DEBUG` trên production có rủi ro gì?"* → Sinh lượng log khổng lồ (mỗi truy vấn 1+ dòng) gây tăng chi phí lưu trữ/đầy đĩa, làm chậm I/O và dễ lộ tham số nhạy cảm trong câu SQL.
 
-- Code gọi SLF4J; Logback là cài đặt mặc định, do `spring-boot-starter-logging` kéo theo.
-- Level đặt theo tên package qua `logging.level.<package>`; logger con thừa hưởng level của cha.
-- Trên production, tôi dùng endpoint `/actuator/loggers` để đổi level của một package ngay lúc đang chạy.
-- Thay đổi chỉ áp dụng cho instance được gọi và mất khi restart, nên phải gọi trên mọi instance và nhớ trả về như cũ. Endpoint này phải được bảo vệ.
-
-**Câu trả lời bị trừ điểm:** "Sửa `application.yml` rồi deploy lại", hoặc dùng `System.out.println`.
+**Bị trừ điểm:** nói phải sửa `application.yml` rồi deploy lại để bật `DEBUG`, hoặc mở `/actuator/loggers` công khai ra Internet không xác thực.
 :::
 
-:::interview "Làm sao lọc được toàn bộ log của một request khi có 6 instance chạy song song?"
-**Câu trả lời tốt:**
+:::interview "MDC là gì? Làm sao lọc đủ toàn bộ log của một request khi chạy 6 instance Spring Boot?"
+- **MDC (Mapped Diagnostic Context)** là bảng key-value lưu trong `ThreadLocal` của từng thread, được Logback tự động đính vào mọi dòng log sinh ra trên thread đó.
+- **Triển khai 4 bước cho 6 instance:**
+  1. Viết `OncePerRequestFilter` với `@Order(HIGHEST_PRECEDENCE)`: đọc `X-Request-Id` (đã validate regex, tránh log injection) hoặc sinh UUID mới → `MDC.put("requestId", id)` → trả lại `X-Request-Id` qua response header → **bắt buộc `MDC.remove("requestId")` trong `finally`**.
+  2. Nếu dùng Micrometer Tracing (Boot 3.2+), Boot tự đặt `traceId`/`spanId` vào MDC và in sẵn.
+  3. Truyền ngữ cảnh qua ranh giới: dùng `TaskDecorator` chép + dọn MDC khi chạy `@Async`, và dùng `RestClientCustomizer` gắn `X-Request-Id` sang service kế tiếp.
+  4. Bật **Structured Logging JSON** (từ Boot 3.4 chỉ cần `logging.structured.format.console: ecs|logstash|gelf`) đẩy từ stdout của cả 6 pod về Loki/ELK rồi lọc chính xác theo trường `requestId`.
 
-1. Gắn một mã duy nhất cho mỗi request (requestId, hoặc traceId từ Micrometer Tracing) vào **MDC**, trong một filter.
-2. Đưa mã đó vào pattern log hoặc log JSON.
-3. Xoá MDC trong `finally` vì thread được tái sử dụng; chép MDC khi chuyển việc sang thread khác.
-4. Đẩy log của mọi instance về một hệ thống tập trung dưới dạng JSON, rồi lọc theo trường `requestId`.
-5. Trả mã này cho client qua header, để khách gửi kèm khi báo lỗi.
+**Follow-up hay gặp:**
+- *"Quên xoá MDC trong `finally` thì chuyện gì xảy ra?"* → Thread của Tomcat được tái sử dụng trong pool, nên request sau sẽ dính nhầm `requestId` của request trước, khiến log bị trộn chéo và dẫn việc điều tra sai hoàn toàn.
+- *"Làm sao đảm bảo `requestId` không bị mất khi `OrderService` gọi `PaymentService` qua HTTP hoặc gọi `@Async` gửi email?"* → Với HTTP, cấu hình `RestClientCustomizer` đọc `MDC.get("requestId")` gắn vào header `X-Request-Id` đi ra; với `@Async`, cấu hình `TaskDecorator` chụp bản sao `MDC.getCopyOfContextMap()` ở thread gọi, nạp vào thread worker và `MDC.clear()` trong `finally`.
 
-**Câu trả lời bị trừ điểm:** "SSH vào từng máy rồi grep theo thời gian".
+**Bị trừ điểm:** quên bước `finally` xoá MDC, nghĩ MDC tự đi theo sang `@Async`, hoặc trả lời SSH vào từng pod để `grep`.
 :::
 
 ## Key takeaways
 
-- Code gọi SLF4J, Spring Boot dùng Logback bên dưới; đặt level theo package bằng `logging.level.*` hoặc nhóm bằng `logging.group.*`.
-- Dùng `{}` thay vì nối chuỗi để log bị tắt gần như không tốn gì; truyền exception ở tham số cuối để có stack trace.
-- `/actuator/loggers` đổi level lúc đang chạy, chỉ trên instance được gọi và mất khi restart; phải bảo vệ endpoint này.
-- MDC gắn requestId vào mọi dòng log của thread; luôn xoá trong `finally` và chép sang thread khác khi chạy bất đồng bộ.
-- Từ Spring Boot 3.4, `logging.structured.format.console` bật log JSON (ecs, logstash, gelf) cho hệ thống log tập trung.
-- Không ghi mật khẩu, token, dữ liệu cá nhân vào log; lỗi 4xx không phải `ERROR`.
+- Code luôn gọi SLF4J (Boot dùng Logback mặc định); đặt level theo `logging.level.*` hoặc `logging.group.*` và dùng `logback-spring.xml` khi cần `<springProfile>`.
+- Dùng placeholder `{}` (hoặc SLF4J 2.x fluent lambda) thay vì nối chuỗi `+`, đặt exception ở tham số cuối và chỉ log `ERROR` cho lỗi hệ thống 5xx.
+- Đổi level nóng không cần deploy bằng `/actuator/loggers` (chỉ áp dụng cho pod nhận request, mất khi restart và bắt buộc bảo vệ ở cổng nội bộ).
+- MDC lưu trong `ThreadLocal`: luôn đặt `requestId` ở filter đầu tiên, trả về client qua header, xoá trong `finally` và sao chép qua `TaskDecorator` / HTTP header.
+- Bật log JSON tích hợp sẵn từ Spring Boot 3.4 (`logging.structured.format.console: ecs`) trên production để lọc chính xác xuyên nhiều pod.
+- Tuyệt đối không log mật khẩu, token hay PII (`record.toString()` và HTTP `DEBUG` là hai nguồn rò rỉ hay gặp nhất).

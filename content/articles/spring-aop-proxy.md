@@ -2,302 +2,166 @@
 id: art-spring-aop-proxy
 slug: spring-aop-proxy
 title: "Spring AOP và proxy: JDK dynamic proxy, CGLIB và bẫy self-invocation"
-summary: "AOP giải quyết vấn đề gì, Spring tạo proxy quanh bean ra sao (JDK dynamic proxy và CGLIB), aspect/pointcut/advice là gì, và vì sao gọi @Transactional, @Async từ chính class đó không có tác dụng."
+summary: "Cơ chế proxy đứng sau @Transactional, @Async, @Cacheable trong Spring Boot 3: JDK dynamic proxy vs CGLIB, bẫy self-invocation qua this, 3 cách sửa, thứ tự @Order và test aspect ở hai tầng."
 topic: spring
 subtopic: "AOP"
 level: intermediate
-readTimeMin: 22
+readTimeMin: 19
 tags: [spring-aop, proxy, cglib, dynamic-proxy, aspect, self-invocation]
-updatedAt: 2026-11-27
+updatedAt: 2026-12-12
 relatedQuestions: [q-spring-12, q-spring-13]
 relatedArticles: [spring-bean-scope-lifecycle, spring-transactional, spring-boot-autoconfiguration, spring-application-context-internals, spring-validation, spring-cache-abstraction]
 ---
 
-`@Transactional`, `@Async`, `@Cacheable`, `@PreAuthorize`, `@Retryable`: những annotation mạnh nhất của Spring đều hoạt động bằng **một cơ chế duy nhất**, đó là proxy.
+`@Transactional`, `@Async`, `@Cacheable`, `@PreAuthorize` và `@Retryable` — gần như toàn bộ annotation quan trọng nhất của Spring đều chạy trên **một cơ chế duy nhất: runtime proxy**. Hiểu cơ chế proxy giải thích ngay ba lỗi âm thầm và gây ức chế nhất khi đi làm: gọi method `@Transactional(REQUIRES_NEW)` trong cùng class không mở transaction mới, `@Async` vẫn chạy đồng bộ làm API chậm thêm 800 ms, và method `private`/`final` bị bỏ qua hoàn toàn mà không có lấy một dòng cảnh báo. Bài này mổ xẻ sự khác biệt giữa JDK dynamic proxy và CGLIB, cách gỡ triệt để self-invocation và cách viết aspect an toàn trên Spring Boot 3.
 
-Hiểu proxy là hiểu ba điều: vì sao các annotation này có lúc "không chạy", vì sao method `private` hay `final` bị bỏ qua, và vì sao gọi method trong cùng class là bẫy kinh điển nhất của Spring. Đây là kiến thức bắt buộc trước khi học sâu về `@Transactional`.
+*(Đã biết khái niệm aspect/pointcut/advice? Bạn có thể nhảy thẳng xuống Mục 2–4 để xem sự khác nhau giữa JDK proxy và CGLIB, sơ đồ bẫy self-invocation, `@Order` quanh transaction và cách viết test kiểm chứng proxy.)*
 
-## 1. Tổng quan: AOP và proxy là gì và tại sao cần
+## 1. Bài toán thực tế và bản chất của Spring AOP & proxy
 
-Mục này trả lời ba câu hỏi: AOP giải quyết vấn đề gì, proxy liên quan tới AOP thế nào, và vì sao bạn cần biết điều đang diễn ra phía sau annotation.
+### 1.1 Nỗi đau trong codebase: annotation có đủ nhưng không hề chạy
 
-### 1.1 Vấn đề cần giải quyết
-
-Order service của **ShopNow** có nhiều việc lặp lại ở mọi method service:
-
-- mở và đóng transaction;
-- đo thời gian xử lý;
-- ghi audit log "ai đã làm gì";
-- kiểm tra quyền.
-
-Nếu viết tay những việc này ở từng method, code nghiệp vụ bị chìm giữa code phụ. Chỉ cần quên ở một chỗ là sai.
-
-Đội chuyển sang dùng annotation, và gặp ba lỗi khó hiểu:
-
-- **Transaction riêng không được mở.** Method `placeOrder()` gọi `this.reserveStock()`, method này có `@Transactional(propagation = REQUIRES_NEW)`. Nhưng log cho thấy **không có transaction riêng** nào được mở.
-- **`@Async` vẫn chạy đồng bộ.** `sendConfirmationEmail()` có `@Async`, nhưng vẫn **chạy trên cùng thread**, làm API chậm thêm 800 ms.
-- **Method `private` không có transaction.** Một method `private` có `@Transactional` chạy mà **không có transaction**, và không có cảnh báo nào.
-
-### 1.2 AOP và proxy là gì
-
-**Cross-cutting concern** (mối quan tâm cắt ngang) là những việc chung, lặp lại ở rất nhiều method nhưng không thuộc về nghiệp vụ: transaction, log, bảo mật, cache.
-
-**AOP** (Aspect-Oriented Programming) là cách tách các việc đó ra khỏi code nghiệp vụ. Bạn viết mỗi việc **một lần** dưới dạng một **aspect**, rồi khai báo aspect đó áp dụng vào những method nào.
-
-**Spring AOP** thực hiện AOP bằng **proxy**. Thay vì đưa cho bạn bean thật, container đưa một object **đứng thay** bean. Mỗi lời gọi từ bên ngoài đi qua proxy theo ba bước:
-
-1. Proxy chạy phần việc chung ở đầu, ví dụ mở transaction.
-2. Proxy gọi method thật của bean.
-3. Proxy chạy phần kết thúc, ví dụ commit hoặc rollback.
-
-**Một hình ảnh để dễ nhớ:** hãy nghĩ tới thư ký của một giám đốc. Mọi cuộc hẹn từ bên ngoài đều qua thư ký: thư ký ghi sổ, kiểm tra lịch, chuẩn bị tài liệu, rồi mới cho khách vào gặp giám đốc, và ghi biên bản sau đó.
-
-Nhưng khi giám đốc **tự nói với chính mình** "mình sẽ làm việc X", không có thư ký nào chen vào được. Phép so sánh này đúng ở chính điểm quan trọng nhất: lời gọi `this.method()` không đi qua proxy.
-
-```text
- OrderController ----> [ Proxy của OrderService ] ----> OrderService (bean thật)
-                        mở transaction                 placeOrder() {
-                        gọi method thật  ------------>     this.reserveStock();  <- KHÔNG qua proxy
-                        commit / rollback               }
-```
-
-### 1.3 Dùng để làm gì
-
-- **Transaction:** `@Transactional`.
-- **Chạy bất đồng bộ:** `@Async`.
-- **Cache:** `@Cacheable`, `@CacheEvict`.
-- **Bảo mật cấp method:** `@PreAuthorize`.
-- **Aspect tự viết:** đo thời gian, audit log, retry, giới hạn tần suất.
-
-### 1.4 Vì sao Spring dùng proxy (và các lựa chọn khác)
-
-| Cách áp dụng cross-cutting concern | Ưu điểm | Nhược điểm |
-|---|---|---|
-| Viết tay trong từng method | Rõ ràng | Lặp code, dễ quên |
-| Decorator tự viết | Không cần framework | Phải viết lớp bọc cho từng interface |
-| **Spring AOP (proxy lúc chạy)** | Không cần công cụ build đặc biệt, khai báo bằng annotation | Chỉ áp dụng cho lời gọi đi qua proxy, chỉ cho bean, chỉ cho method |
-| AspectJ (dệt vào bytecode lúc build/nạp class) | Áp dụng được cả lời gọi nội bộ, field, constructor | Cần cấu hình build/agent, phức tạp hơn |
-
-**Khi nào không nên tự viết aspect:**
-
-- Logic chỉ áp dụng cho một hai chỗ. Gọi thẳng trong code rõ ràng hơn.
-- Logic nghiệp vụ quan trọng. Đặt nó ẩn trong aspect khiến người đọc code không thấy nó tồn tại.
-
-### 1.5 Bài viết này đi qua những gì
-
-**Nên đọc trước:** [IoC và Dependency Injection](spring-ioc-di) và [OOP trong Java](java-oop-fundamentals) (interface, kế thừa).
-
-- **Mục 2**: thuật ngữ (aspect, advice, pointcut, join point, proxy...).
-- **Mục 3**: Spring tạo proxy khi nào và loại nào; vì sao self-invocation, `private`, `final` bị bỏ qua.
-- **Mục 4**: viết một aspect đo thời gian; sửa ba lỗi của ShopNow.
-- **Mục 5–6**: các bẫy; chọn Spring AOP hay AspectJ.
-- **Mục 7**: cách trả lời phỏng vấn.
-
-Đọc xong, bạn đoán được khi nào một annotation dựa trên proxy có tác dụng, và sửa được lỗi self-invocation theo nhiều cách.
-
-## 2. Khái niệm nền và thuật ngữ
-
-Bảng dưới định nghĩa thuật ngữ AOP và proxy.
-
-| Thuật ngữ | Giải thích | Ví dụ |
-|---|---|---|
-| **Cross-cutting concern** | Việc chung lặp lại ở nhiều nơi, không thuộc nghiệp vụ | Transaction, log, bảo mật |
-| **Aspect** | Module chứa một cross-cutting concern | `TimingAspect` |
-| **Join point** | Điểm có thể chen vào; với Spring AOP chỉ là **lần gọi method** | Gọi `OrderService.placeOrder()` |
-| **Pointcut** | Biểu thức chọn join point nào được áp dụng | `@annotation(Timed)` |
-| **Advice** | Đoạn code chạy tại join point: before, after, around... | Đo thời gian quanh method |
-| **Proxy** | Object đứng thay bean, chạy advice rồi gọi bean thật | Proxy của `OrderService` |
-| **JDK dynamic proxy** | Proxy tạo lúc chạy, cài đặt **interface** của bean | Bean implement `PaymentClient` |
-| **CGLIB proxy** | Proxy tạo lúc chạy bằng cách **sinh class con** của bean | Bean không có interface |
-| **Self-invocation** | Method của bean gọi method khác của chính nó qua `this` | `this.reserveStock()` |
-| **Weaving** | Quá trình gắn aspect vào code (lúc chạy với Spring AOP, lúc build/nạp class với AspectJ) | |
-
-**Mô hình tư duy:** annotation dựa trên proxy chỉ có tác dụng khi lời gọi **đi qua cửa của proxy**. Mỗi khi một annotation "không chạy", hãy hỏi hai câu:
-
-1. **Object nhận lời gọi có phải proxy không?** Nó phải là bean do container quản lý, và được tiêm vào chỗ gọi.
-2. **Proxy có chặn được method này không?** Method phải public, không `final`, và không được gọi qua `this`.
-
-## 3. Cơ chế hoạt động
-
-Mục này giải thích Spring tạo proxy lúc nào, loại nào, và vì sao ba lỗi ở mục 1.1 xảy ra.
-
-### 3.1 Proxy được tạo khi nào
-
-Như bài vòng đời bean đã nói, proxy được tạo ở bước `BeanPostProcessor` **sau khởi tạo**. Cụ thể:
-
-1. Container tạo bean `OrderService` thật, tiêm phụ thuộc, chạy `@PostConstruct`.
-2. Bộ tạo proxy (bản thân nó là một `BeanPostProcessor`) xem bean này có method nào cần chặn không: có `@Transactional`, có `@Async`, hay khớp pointcut của một aspect tự viết.
-3. Nếu có, nó tạo proxy bọc bean thật, và **đăng ký proxy** làm bean trong container thay cho bean thật.
-4. Mọi nơi được tiêm `OrderService` (controller, bean khác) đều nhận **proxy**, không nhận bean thật.
-
-#### Bên trong bước 2 và 3
-
-**Ai tạo proxy.** Bộ tạo proxy chính là `AnnotationAwareAspectJAutoProxyCreator`, được Spring Boot đăng ký tự động. Nó gom mọi **advisor** có trong container.
-
-Một advisor là một cặp gồm *pointcut* (method nào bị chặn) và *advice* (làm gì khi chặn). Advisor đến từ hai nguồn:
-
-- các class `@Aspect` do bạn viết;
-- các advisor hạ tầng của Spring, ví dụ advisor transaction cho `@Transactional`, advisor cache cho `@Cacheable`.
-
-**Một bean, một proxy.** Với mỗi bean, bộ tạo proxy lọc ra các advisor áp dụng được. Nếu có ít nhất một, nó tạo **một** proxy duy nhất mang **chuỗi** các advice xếp theo thứ tự. Bean có cả `@Transactional` lẫn `@Timed` vẫn chỉ có một lớp proxy, không phải hai lớp lồng nhau.
-
-**Một số tính năng có post-processor riêng**, nhưng cùng ý tưởng. Ví dụ `@Async` thêm advisor của nó vào proxy đã có, hoặc tạo proxy mới nếu bean chưa có proxy.
-
-**Lúc chạy.** Mỗi lời gọi trên proxy dựng một đối tượng đại diện cho "lời gọi" này, rồi cho nó đi lần lượt qua từng advice. Mỗi advice gọi `proceed()` để chuyển sang advice kế tiếp; advice cuối cùng gọi method thật.
-
-Chi phí của mỗi lần đi qua proxy rất nhỏ. Nó chỉ đáng kể khi method bị gọi hàng triệu lần trong một vòng lặp nóng.
-
-### 3.2 JDK dynamic proxy và CGLIB
-
-| | JDK dynamic proxy | CGLIB |
-|---|---|---|
-| Cách tạo | Class mới cài đặt các interface của bean | Class con của class bean |
-| Yêu cầu | Bean phải có interface | Class và method không được `final` |
-| Kiểu của proxy | Chỉ là kiểu interface | Là kiểu class của bean |
-| Tiêm theo class cụ thể | Lỗi (proxy không phải class đó) | Được |
-
-Spring Boot mặc định dùng **CGLIB** cho mọi bean (`spring.aop.proxy-target-class=true` từ Boot 2.0). Lý do: với CGLIB, code tiêm bean theo class cụ thể (ví dụ `OrderService` thay vì một interface) vẫn chạy được.
-
-#### Giới hạn của CGLIB
-
-Với CGLIB, proxy là một class con **override** các method của bean. Method override chạy advice, rồi gọi `super` để vào method thật. Cơ chế này kéo theo bốn hệ quả:
-
-- **Method `final`** không override được, nên proxy không chặn được, và annotation bị bỏ qua.
-- **Class `final`** không tạo được class con, nên không tạo được proxy. Spring báo lỗi ngay lúc khởi động.
-- **Method `private`** cũng không override được, nên bị bỏ qua. Method `static` cũng vậy.
-- Vì vậy, hãy đặt annotation dựa trên proxy trên method **public**.
-
-#### Field của proxy luôn rỗng
-
-Một chi tiết ít người biết: Spring tạo object proxy CGLIB **không qua constructor** (nhờ thư viện Objenesis), để constructor của bạn không bị chạy hai lần.
-
-Hệ quả là mọi **field** của object proxy đều là `null` hoặc 0. Chỉ bean thật nằm bên trong mới có giá trị.
-
-Giả sử code bên ngoài đọc trực tiếp một field `public` của bean, kiểu `orderService.config`. Nó đang đọc field của **proxy**, nên nhận về `null`. Đây là thêm một lý do để field luôn `private` và chỉ truy cập qua method.
-
-### 3.3 Vì sao self-invocation không đi qua proxy
-
-Theo dõi lời gọi `orderController → orderService.placeOrder()`:
-
-1. `orderController` giữ tham chiếu tới **proxy**, và gọi `placeOrder()` trên proxy.
-2. Proxy chạy advice của `placeOrder()` (nếu có), rồi gọi `placeOrder()` trên **bean thật**.
-3. Bên trong bean thật, `this` là chính **bean thật**, không phải proxy.
-4. `this.reserveStock()` vì thế gọi thẳng method của bean thật. Proxy hoàn toàn không biết lời gọi này tồn tại, nên advice của `reserveStock()` (transaction mới, `@Async`) **không chạy**.
-
-```text
- controller --> proxy.placeOrder()  [advice của placeOrder chạy]
-                   |
-                   v
-               target.placeOrder()
-                   |  this.reserveStock()   <- this = target, không qua proxy
-                   v
-               target.reserveStock()        [advice của reserveStock KHÔNG chạy]
-```
-
-Đây chính là lỗi `REQUIRES_NEW` và lỗi `@Async` ở mục 1.1. Không có cảnh báo nào, vì về mặt ngôn ngữ Java, mọi thứ đều hợp lệ.
-
-### 3.4 Thứ tự nhiều advice
-
-Một method có thể có nhiều advice cùng lúc: transaction, cache, aspect đo thời gian. Spring xếp chúng thành một chuỗi theo `@Order`: số nhỏ hơn chạy **ngoài** cùng.
-
-Thứ tự này ảnh hưởng tới kết quả. Ví dụ với aspect đo thời gian:
-
-- đặt **ngoài** transaction: thời gian đo được gồm cả thời gian commit;
-- đặt **trong** transaction: thời gian commit không được tính.
-
-**Thứ tự mặc định có thể không như bạn nghĩ.** Advisor transaction của Spring mặc định có độ ưu tiên thấp nhất (`Ordered.LOWEST_PRECEDENCE`), tức nằm **trong cùng**, sát method thật. Nhưng aspect tự viết không khai báo `@Order` cũng có độ ưu tiên thấp nhất. Khi hai bên bằng nhau, thứ tự giữa chúng không được đảm bảo.
-
-Muốn chắc chắn, hãy đặt `@Order` cho aspect của bạn, hoặc đổi thứ tự của transaction bằng `@EnableTransactionManagement(order = ...)`.
-
-**Thứ tự còn quyết định ai thấy exception gì.** Lấy ví dụ aspect retry:
-
-- đặt **ngoài** transaction: mỗi lần thử lại chạy trong một transaction mới. Đây là cách đúng.
-- đặt **trong** transaction: lần thử lại chạy bên trong chính transaction đã hỏng sau lỗi đầu tiên. Đây là cách sai (xem bài Khoá trong database, mục retry).
-
-### 3.5 Spring AOP chặn được gì, và khi nào cần AspectJ thật
-
-Spring AOP chỉ hiểu **một loại điểm chặn**: lời gọi method public (hoặc protected, khi dùng CGLIB) **đi qua proxy** của một **bean** Spring.
-
-Pointcut được viết bằng cú pháp của AspectJ. Các dạng hay dùng:
-
-| Biểu thức | Chặn |
-|---|---|
-| `execution(public * com.shopnow..service..*(..))` | Mọi method public trong các package `service` |
-| `within(com.shopnow.order..*)` | Mọi method của các class trong package `order` và con |
-| `@annotation(com.shopnow.Timed)` | Method có annotation `@Timed` |
-| `@within(org.springframework.stereotype.Service)` | Mọi method của class có `@Service` |
-| `bean(*Client)` | Mọi bean có tên kết thúc bằng `Client` (riêng của Spring AOP) |
-
-**Những gì Spring AOP không chặn được:**
-
-- lời gọi nội bộ qua `this.method()`;
-- method `private`, `final`, `static`;
-- constructor và truy cập field;
-- object không phải bean, tức object tạo bằng `new`.
-
-**AspectJ thật** chặn được tất cả những thứ trên, vì nó sửa thẳng bytecode. Việc sửa diễn ra lúc biên dịch (compile-time weaving), hoặc lúc nạp class (load-time weaving, cần một agent cho JVM).
-
-Đổi lại, bạn phải thêm bước build hoặc agent, và hành vi của code khó đoán hơn với người đọc. Phần lớn ứng dụng Spring không cần AspectJ thật. Khi gặp giới hạn self-invocation, tách bean (mục 4.2) đơn giản hơn nhiều.
-
-## 4. Sử dụng trong thực tế
-
-Các đoạn code dưới đây viết một aspect thật và sửa ba lỗi của ShopNow.
-
-### 4.1 Viết aspect đo thời gian
-
-Đoạn code dưới đây tạo annotation `@Timed`, và một aspect `@Around` ghi metric thời gian cho mọi method có annotation đó. Project cần có starter `spring-boot-starter-aop`.
+Hãy nhìn một đoạn code rất phổ biến trong `OrderService` của **ShopNow** — trình biên dịch xanh, unit test giả lập xanh, nhưng lên staging cả ba annotation đều vô hiệu:
 
 ```java
-@Target(ElementType.METHOD)
-@Retention(RetentionPolicy.RUNTIME)
-public @interface Timed { String value(); }
+// TRƯỚC KHI SỬA: cả 3 annotation dưới đây đều KHÔNG hoạt động và không báo lỗi
+@Service
+public class OrderService {
+    private final OrderRepository orders;
 
-@Aspect
-@Component
-public class TimingAspect {
-    private final MeterRegistry metrics;
-
-    public TimingAspect(MeterRegistry metrics) { this.metrics = metrics; }
-
-    @Around("@annotation(timed)")                         // pointcut: method có @Timed
-    public Object time(ProceedingJoinPoint pjp, Timed timed) throws Throwable {
-        long start = System.nanoTime();
-        try {
-            return pjp.proceed();                         // gọi method thật (hoặc advice kế tiếp)
-        } finally {
-            metrics.timer(timed.value()).record(System.nanoTime() - start, TimeUnit.NANOSECONDS);
-        }
+    public OrderService(OrderRepository orders) {
+        this.orders = orders;
     }
-}
-
-@Service
-public class OrderService {
-    @Timed("order.place")
-    public Order placeOrder(CreateOrderRequest req) { ... }
-}
-```
-
-Cách đọc: pointcut `@annotation(timed)` chọn mọi method có `@Timed`, đồng thời đưa chính annotation đó vào tham số `timed` để lấy tên metric. `pjp.proceed()` là chỗ method thật được gọi.
-
-`@Around` là loại advice mạnh nhất. Nó chạy được code trước method, tự quyết định có gọi `proceed()` hay không, chạy được code sau method, và bắt được exception.
-
-Các loại advice khác dùng khi bạn chỉ cần một thời điểm: `@Before` (trước method), `@AfterReturning` (sau khi trả về bình thường), `@AfterThrowing` (khi ném exception), `@After` (sau cùng, trong mọi trường hợp).
-
-### 4.2 Sửa self-invocation: tách sang bean khác
-
-Cách rõ ràng nhất là chuyển method cần proxy sang một bean khác. Khi đó lời gọi đi qua proxy của bean kia, và annotation có tác dụng:
-
-```java
-@Service
-public class OrderService {
-    private final StockReservationService stock;              // bean khác -> được tiêm proxy
-
-    public OrderService(StockReservationService stock) { this.stock = stock; }
 
     @Transactional
     public Order placeOrder(CreateOrderRequest req) {
         Order order = orders.save(Order.from(req));
-        stock.reserve(order);                                 // đi qua proxy: REQUIRES_NEW có tác dụng
+        this.reserveStock(order);          // LỖI 1: self-invocation -> không mở REQUIRES_NEW
+        this.sendConfirmationEmail(order); // LỖI 2: self-invocation -> @Async chạy đồng bộ, chậm 800ms
+        return order;
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void reserveStock(Order order) { /* ... */ }
+
+    @Async
+    public void sendConfirmationEmail(Order order) { /* ... */ }
+
+    @Transactional
+    private void auditInternal(Order order) { /* LỖI 3: method private -> CGLIB bỏ qua */ }
+}
+```
+
+Không một dòng exception hay warning nào nổ ra lúc chạy, vì về mặt cú pháp Java mọi lời gọi trên đều hoàn toàn hợp lệ. Để biết vì sao chúng im lặng thất bại, bạn phải nhìn rõ lớp proxy bọc ngoài bean.
+
+### 1.2 Bản chất AOP, proxy và mô hình tư duy
+
+Những việc kỹ thuật lặp đi lặp lại ở nhiều method nhưng không thuộc nghiệp vụ lõi — như mở/đóng transaction, đo thời gian, ghi audit log, kiểm tra quyền — gọi là **cross-cutting concern**. **AOP (Aspect-Oriented Programming)** tách chúng thành các module độc lập gọi là **aspect**, trong đó:
+
+- **Join point:** điểm có thể chèn logic; trong **Spring AOP**, join point **chỉ giới hạn ở lời gọi method trên Spring bean** (không chặn truy cập field hay constructor như AspectJ).
+- **Pointcut:** biểu thức chọn những join point nào được áp dụng (ví dụ `@annotation(Timed)`).
+- **Advice:** đoạn code thực thi tại join point (`@Before`, `@AfterReturning`, `@AfterThrowing`, `@After` kiểu `finally`, và `@Around` mạnh nhất — tự quyết định có gọi `proceed()`, sửa kết quả hay xử lý exception).
+- **Advisor:** cặp *(pointcut + advice)* mà Spring dùng nội bộ để ghép vào proxy.
+
+Spring AOP thực hiện **weaving** (gắn aspect) lúc **runtime** bằng cách bọc bean trong một **proxy**:
+
+```text
+ OrderController ---> [ Proxy của OrderService ] ---> OrderService (target)
+                        1. Mở transaction              placeOrder() {
+                        2. Gọi target.placeOrder() ->     this.reserveStock();
+                        3. Commit / Rollback           }  ^-- KHÔNG qua proxy!
+```
+
+Hãy giữ mô hình tư duy gồm đúng **hai câu hỏi** mỗi khi một annotation "không chạy":
+1. **Lời gọi có đi từ bên ngoài vào đúng object proxy do Spring quản lý không?** (hay gọi qua `this`, gọi trong `@PostConstruct`, hay gọi trên object tự `new`?)
+2. **Proxy có quyền chặn method đó không?** (method có phải `public` và không `final`/`static` không?)
+
+## 2. Cơ chế tạo proxy: JDK Dynamic Proxy vs CGLIB
+
+### 2.1 Proxy được sinh ra lúc nào và một bean có mấy proxy?
+
+Proxy được tạo ở bước **`BeanPostProcessor.postProcessAfterInitialization`** (xem [Bean scope và vòng đời bean](spring-bean-scope-lifecycle)) — tức **sau** constructor, tiêm phụ thuộc và `@PostConstruct`.
+
+Bộ tạo proxy chính của Spring Boot là **`AnnotationAwareAspectJAutoProxyCreator`**. Nó quét mọi `Advisor` trong container (gồm cả `@Aspect` bạn viết lẫn advisor hạ tầng của `@Transactional`, `@Cacheable`). Nếu bean khớp ít nhất một advisor, Spring tạo **đúng một proxy duy nhất** mang toàn bộ chuỗi advice đã xếp thứ tự, rồi đăng ký proxy đó vào container thay cho bean gốc (`@Async` do post-processor riêng phụ trách, cũng gắn advisor vào proxy sẵn có hoặc tạo proxy mới nếu chưa có).
+
+### 2.2 JDK Dynamic Proxy vs CGLIB và các giới hạn dễ gây bug
+
+Spring hỗ trợ hai kỹ thuật tạo proxy lúc runtime với hành vi khác nhau rõ rệt:
+
+| Tiêu chí | JDK Dynamic Proxy | CGLIB Proxy (mặc định Spring Boot) |
+|---|---|---|
+| Cơ chế sinh class | Tạo class mới **implement các interface** của bean | Tạo **subclass kế thừa** class của bean và override method |
+| Yêu cầu | Bean bắt buộc phải cài đặt ít nhất 1 interface | Class và method muốn chặn **không được `final`** |
+| Kiểu của object proxy | Chỉ thuộc kiểu interface (`jdk.proxy2.$Proxy...`) | Thuộc kiểu class cụ thể (`OrderService$$SpringCGLIB$$0`) |
+| Tiêm theo class cụ thể | **Lỗi startup** (`expected OrderService but was jdk.proxy`) | Hoạt động bình thường |
+| Chặn method `private`/`final`/`static` | Không (chỉ chặn method khai báo trên interface) | **Không** (subclass không thể override) |
+
+Từ **Spring Boot 2.0**, mặc định là **`spring.aop.proxy-target-class=true` (dùng CGLIB)** cho mọi bean để tránh lỗi tiêm theo class cụ thể. Sơ đồ dưới đây chỉ rõ sự khác nhau lúc runtime và hai bẫy ẩn của CGLIB (bỏ qua method `final` và field proxy bị `null` do **Objenesis** khởi tạo proxy không chạy constructor để tránh chạy constructor 2 lần):
+
+```flow
+title: CGLIB Proxy vs JDK Dynamic Proxy: chặn method, giới hạn final và field null
+actors: Caller (Controller), OrderService$$CGLIB, OrderService (Target)
+Caller (Controller) -> OrderService$$CGLIB: gọi public placeOrder() | Method public non-final -> CGLIB override thành công.
+OrderService$$CGLIB -> OrderService$$CGLIB: chạy TransactionInterceptor (mở TX)
+OrderService$$CGLIB -> OrderService (Target): gọi target.placeOrder()
+OrderService (Target) --> OrderService$$CGLIB: trả về Order
+OrderService$$CGLIB -> OrderService$$CGLIB: commit TX
+OrderService$$CGLIB --> Caller (Controller): trả về Order
+Caller (Controller) -x OrderService$$CGLIB: gọi final/private method hoặc đọc public field | Method final không override được -> mất advice; đọc field trực tiếp trên proxy nhận null!
+note OrderService$$CGLIB: Dùng AopUtils.getTargetClass(bean) khi cần class thật thay vì bean.getClass()
+```
+
+Bốn lưu ý thực chiến với CGLIB:
+- **Class `final`** không tạo được subclass → Spring báo lỗi ngay lúc khởi động.
+- **Method `final`, `private`, `static`** không override được → annotation bị bỏ qua im lặng. Nếu dùng **Kotlin** (class và method mặc định `final`), bắt buộc bật plugin `kotlin-spring` (`all-open`).
+- **Không đọc field `public` trực tiếp trên bean:** proxy CGLIB khởi tạo qua Objenesis nên mọi field trên object proxy đều là `null` hoặc `0`; luôn giữ field `private` và truy cập qua method.
+- **Kiểm tra class thật:** `bean.getClass()` trả về `OrderService$$SpringCGLIB$$0` (hoặc `jdk.proxy...`), nên khi dùng reflection hay log hãy gọi `AopUtils.getTargetClass(bean)`.
+
+## 3. Bẫy self-invocation: từ code lỗi tới 3 cách sửa thực chiến
+
+### 3.1 Vì sao `this.method()` vượt mặt proxy
+
+Khi `OrderController` gọi `orderService.placeOrder(req)`, controller đang giữ tham chiếu tới **proxy**. Proxy mở transaction ngoài rồi uỷ quyền cho `target.placeOrder()`. Nhưng ngay khi vào bên trong thân hàm của bean thật, **`this` chính là `target`**, hoàn toàn không phải proxy:
+
+```flow
+title: Bẫy self-invocation: this.reserveStock() đi thẳng vào target, bỏ qua proxy
+actors: OrderController, OrderService (Proxy), OrderService (Target)
+OrderController -> OrderService (Proxy): placeOrder(req) | Lời gọi từ ngoài đi qua cửa Proxy.
+OrderService (Proxy) -> OrderService (Proxy): chạy advice @Transactional (mở TX #1)
+OrderService (Proxy) -> OrderService (Target): gọi target.placeOrder(req)
+OrderService (Target) -> OrderService (Target): orders.save(order)
+OrderService (Target) -x OrderService (Target): this.reserveStock(order) | this = Target! Proxy hoàn toàn không hay biết.
+note OrderService (Target): @Transactional(REQUIRES_NEW) và @Async KHÔNG chạy -> chạy chung TX #1 trên cùng thread!
+OrderService (Target) --> OrderService (Proxy): trả về order
+OrderService (Proxy) -> OrderService (Proxy): commit TX #1
+OrderService (Proxy) --> OrderController: trả về order
+```
+
+### 3.2 Refactor đúng cách: tách bean (ưu tiên) và `TransactionTemplate`
+
+**Cách 1 — Tách sang bean khác (khuyến khích nhất):** đưa việc giữ tồn kho và gửi email sang hai service riêng. Lời gọi giờ đi từ bean này sang **proxy** của bean kia, đồng thời giúp cấu trúc tách bạch trách nhiệm hơn (đúng tinh thần SRP):
+
+```java
+// SAU KHI SỬA (Cách 1): gọi qua bean khác để đi qua proxy
+@Service
+public class OrderService {
+    private final OrderRepository orders;
+    private final StockReservationService stock;
+    private final NotificationService notifications;
+
+    public OrderService(OrderRepository orders,
+                        StockReservationService stock,
+                        NotificationService notifications) {
+        this.orders = orders;
+        this.stock = stock;
+        this.notifications = notifications;
+    }
+
+    @Transactional
+    public Order placeOrder(CreateOrderRequest req) {
+        Order order = orders.save(Order.from(req));
+        stock.reserve(order);                     // đi qua proxy -> mở transaction REQUIRES_NEW
+        notifications.sendConfirmationEmail(order); // đi qua proxy -> chạy trên thread @Async
         return order;
     }
 }
@@ -305,58 +169,100 @@ public class OrderService {
 @Service
 public class StockReservationService {
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public void reserve(Order order) { ... }
+    public void reserve(Order order) { /* ... */ }
 }
 
 @Service
 public class NotificationService {
     @Async
-    public void sendConfirmationEmail(Order order) { ... }   // gọi từ bean khác thì chạy bất đồng bộ
+    public void sendConfirmationEmail(Order order) { /* ... */ }
 }
 ```
 
-Giờ `stock.reserve(order)` là lời gọi tới một bean khác, đi qua proxy, nên `REQUIRES_NEW` mở transaction riêng. Tương tự, `sendConfirmationEmail` được gọi từ bean khác nên chạy bất đồng bộ.
+*(Lưu ý sản xuất: gửi email sau khi đơn thực sự commit nên kết hợp `@TransactionalEventListener(AFTER_COMMIT)` thay vì gọi trực tiếp `@Async` trong transaction — xem [Sự kiện trong Spring](spring-application-events).)*
 
-Việc tách này thường còn làm thiết kế rõ hơn, vì giữ chỗ tồn kho và gửi email vốn là những trách nhiệm riêng.
-
-### 4.3 Các cách khác khi không muốn tách class
-
-Với transaction, có thể dùng `TransactionTemplate`: quản lý transaction bằng code, hoàn toàn không phụ thuộc proxy.
+**Cách 2 — Dùng `TransactionTemplate` (khi không muốn tách class chỉ để đổi transaction):** kiểm soát ranh giới transaction tường minh bằng code, không phụ thuộc vào proxy hay self-invocation:
 
 ```java
+// SAU KHI SỬA (Cách 2): TransactionTemplate tường minh, miễn nhiễm với self-invocation
 @Service
 public class OrderService {
     private final TransactionTemplate requiresNew;
 
-    public OrderService(PlatformTransactionManager tm) {
-        this.requiresNew = new TransactionTemplate(tm);
+    public OrderService(PlatformTransactionManager txManager) {
+        this.requiresNew = new TransactionTemplate(txManager);
         this.requiresNew.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
-    public void placeOrder(...) {
-        requiresNew.executeWithoutResult(status -> reserveStockInternal(order));  // transaction riêng, rõ ràng
+    public void placeOrder(CreateOrderRequest req) {
+        // ... lưu đơn trong transaction chính
+        requiresNew.executeWithoutResult(status -> reserveStockInternal(req));
     }
 }
 ```
 
-Còn hai cách nữa, ít được khuyến khích hơn:
+**Cách 3 — Giải pháp cuối ít khuyến khích:** tự tiêm chính mình qua `@Lazy OrderService self` hoặc bật `@EnableAspectJAutoProxy(exposeProxy = true)` rồi gọi `((OrderService) AopContext.currentProxy()).reserveStock(order)`. Cả hai đều làm code rối và buộc nghiệp vụ phụ thuộc chặt vào hạ tầng proxy. Nếu dự án thật sự cần chặn cả self-invocation và object không phải bean, hãy chuyển sang **AspectJ weaving** (compile-time hoặc load-time).
 
-- Tiêm chính bean của mình vào bản thân nó bằng `@Lazy`, rồi gọi qua tham chiếu đó (tức gọi qua proxy).
-- Bật `exposeProxy`, rồi lấy proxy hiện tại bằng `AopContext.currentProxy()`.
+## 4. Viết aspect sạch, kiểm soát thứ tự `@Order` và kiểm thử
 
-Cả hai cách đều làm code khó đọc, và khiến code phụ thuộc chặt vào cơ chế proxy.
+### 4.1 Chọn pointcut rõ ràng và đặt `@Order` quanh `@Transactional`
 
-### 4.4 Aspect ghi log method chậm cho cả tầng service
+Spring AOP dùng cú pháp pointcut của AspectJ. Các biểu thức hay gặp nhất:
 
-Đội vận hành muốn biết method nghiệp vụ nào chạy chậm hơn 500 ms, kèm thông tin tham số, mà không phải sửa từng method. Một aspect với pointcut theo package làm được việc này:
+| Biểu thức Pointcut | Phạm vi áp dụng | Khuyến nghị sử dụng |
+|---|---|---|
+| `@annotation(com.shopnow.Timed)` | Method mang annotation `@Timed` | **Ưu tiên nhất** — người đọc code thấy rõ ngay chỗ áp dụng |
+| `@within(org.springframework.stereotype.Service)` | Mọi method của class gắn `@Service` | Gọn khi muốn phủ cả tầng |
+| `execution(public * com.shopnow..service..*(..))` | Mọi method public trong package `service` | Cẩn thận tránh quét nhầm chính class `@Aspect` |
+| `within(com.shopnow.order..*)` | Mọi method thuộc package `order` và con | Thường ghép `&&` để khoanh vùng pointcut |
+| `bean(*Client)` | Bean có tên kết thúc bằng `Client` | Riêng của Spring AOP |
+
+Khi một method có nhiều advice (ví dụ đo thời gian, retry và `@Transactional`), Spring xếp thành chuỗi lồng nhau theo **`@Order` — số nhỏ chạy ngoài cùng**.
+
+Một bẫy rất hay bỏ sót: `TransactionInterceptor` mặc định có độ ưu tiên **`Ordered.LOWEST_PRECEDENCE`** (trong cùng, sát method thật), và aspect bạn viết nếu không ghi `@Order` cũng có `LOWEST_PRECEDENCE` — thứ tự giữa chúng trở nên bất định. Vì vậy:
+- **Aspect đo thời gian hoặc ghi log chậm:** đặt `@Order(Ordered.HIGHEST_PRECEDENCE)` để chạy **ngoài** transaction (đo cả thời gian `COMMIT` DB).
+- **Aspect retry (như `@Retryable`):** bắt buộc đứng **ngoài** transaction để mỗi lần thử lại mở một transaction mới thay vì chạy lại trong transaction đã đánh dấu rollback-only.
+
+Ví dụ 1 — Aspect đo metric theo annotation tường minh (cần `spring-boot-starter-aop`):
+
+```java
+@Target(ElementType.METHOD)
+@Retention(RetentionPolicy.RUNTIME)
+public @interface Timed {
+    String value();
+}
+
+@Aspect
+@Component
+@Order(Ordered.HIGHEST_PRECEDENCE)
+public class TimingAspect {
+    private final MeterRegistry metrics;
+
+    public TimingAspect(MeterRegistry metrics) {
+        this.metrics = metrics;
+    }
+
+    @Around("@annotation(timed)")
+    public Object time(ProceedingJoinPoint pjp, Timed timed) throws Throwable {
+        long start = System.nanoTime();
+        try {
+            return pjp.proceed();
+        } finally {
+            metrics.timer(timed.value())
+                    .record(System.nanoTime() - start, TimeUnit.NANOSECONDS);
+        }
+    }
+}
+```
+
+Ví dụ 2 — Aspect cảnh báo method chậm > 500 ms cho tầng service (chỉ in tên class tham số để tránh lộ dữ liệu cá nhân PII ra log, và không nuốt exception):
 
 ```java
 @Aspect
 @Component
-@Order(Ordered.HIGHEST_PRECEDENCE)                         // ngoài cùng: đo cả thời gian commit
+@Order(Ordered.HIGHEST_PRECEDENCE)
 public class SlowCallAspect {
     private static final Logger log = LoggerFactory.getLogger(SlowCallAspect.class);
-    private static final long THRESHOLD_MS = 500;
 
     @Around("execution(public * com.shopnow..service..*(..))")
     public Object logIfSlow(ProceedingJoinPoint pjp) throws Throwable {
@@ -365,14 +271,14 @@ public class SlowCallAspect {
             return pjp.proceed();
         } finally {
             long ms = (System.nanoTime() - start) / 1_000_000;
-            if (ms > THRESHOLD_MS) {
+            if (ms > 500) {
                 log.warn("Chậm {} ms: {}({})", ms, pjp.getSignature().toShortString(),
-                        summarize(pjp.getArgs()));        // không in nguyên object có dữ liệu cá nhân
+                        summarizeTypes(pjp.getArgs()));
             }
         }
     }
 
-    private static String summarize(Object[] args) {
+    private static String summarizeTypes(Object[] args) {
         return Arrays.stream(args)
                 .map(a -> a == null ? "null" : a.getClass().getSimpleName())
                 .collect(Collectors.joining(", "));
@@ -380,22 +286,14 @@ public class SlowCallAspect {
 }
 ```
 
-Các điểm quyết định:
+### 4.2 Kiểm thử aspect ở hai tầng: `AspectJProxyFactory` và `@SpringBootTest`
 
-1. **Pointcut theo package, thay vì theo annotation.** Aspect áp dụng cho mọi service hiện có và sau này, không cần ai nhớ thêm annotation. Đổi lại, phải cẩn thận để pointcut không chặn nhầm, ví dụ chặn cả package chứa chính aspect.
-2. **`@Order(HIGHEST_PRECEDENCE)`** đặt aspect ở ngoài transaction (mục 3.4). Thời gian đo được vì thế gồm cả commit, đúng với thời gian người dùng phải chờ.
-3. **Chỉ ghi tên kiểu của tham số.** In nguyên `CreateOrderRequest` có thể làm lộ địa chỉ, số điện thoại vào log.
-4. **Không bắt rồi nuốt exception.** Khối `finally` ghi log rồi để exception đi tiếp như bình thường.
-5. **Lời gọi nội bộ không được đo.** Với method được gọi từ chính class của nó, aspect **không** chạy (mục 3.3). Log chậm chỉ phản ánh các lời gọi từ bên ngoài bean.
-
-### 4.5 Test aspect
-
-Aspect nên được test ở hai mức: unit test kiểm tra logic của aspect, và integration test kiểm tra bean thật sự được bọc proxy.
+Unit test thông thường gọi thẳng `new OrderService(...)` sẽ không có proxy. Hãy kiểm thử ở hai tầng:
 
 ```java
-// 1. Unit test: dựng proxy bằng tay, không cần Spring context
+// Tầng 1: Unit test cực nhanh logic của aspect bằng AspectJProxyFactory (không cần Spring)
 @Test
-void recordsTimerForTimedMethod() {
+void recordsTimerMetricForTimedMethod() {
     SimpleMeterRegistry registry = new SimpleMeterRegistry();
     AspectJProxyFactory factory = new AspectJProxyFactory(new FakeOrderService());
     factory.addAspect(new TimingAspect(registry));
@@ -406,104 +304,125 @@ void recordsTimerForTimedMethod() {
     assertThat(registry.get("order.place").timer().count()).isEqualTo(1);
 }
 
-// 2. Integration test: khẳng định bean thật sự là proxy và annotation có tác dụng
+// Tầng 2: Integration test xác nhận bean thật sự được bọc CGLIB proxy (bắt lỗi final/private)
 @SpringBootTest
-class OrderServiceProxyTest {
-    @Autowired OrderService orderService;
+class OrderServiceProxyIT {
+    @Autowired
+    OrderService orderService;
 
     @Test
-    void orderServiceIsProxied() {
+    void orderServiceIsWrappedInCglibProxy() {
         assertThat(AopUtils.isAopProxy(orderService)).isTrue();
         assertThat(AopUtils.isCglibProxy(orderService)).isTrue();
     }
 }
 ```
 
-Test thứ nhất dựng proxy bằng `AspectJProxyFactory`, nên chạy rất nhanh và kiểm tra được đúng logic ghi metric.
+Tầng 2 giúp phát hiện ngay trong CI nếu ai đó vô tình đổi method thành `final`/`private` hoặc tạo bean quá sớm làm mất proxy. Với `@Async`, viết thêm test so sánh tên thread trong method với tên thread gọi test để chắc chắn nó không chạy đồng bộ.
 
-Test thứ hai bắt được những lỗi ở mục 3.2 mà không test nghiệp vụ nào bắt được. Ví dụ: ai đó thêm `final` vào class hoặc method, hay chuyển annotation sang method `private`, khiến proxy không còn chặn được.
+## 5. Bẫy thường gặp và over-engineering
 
-Với `@Async`, viết test tương tự để khẳng định method chạy trên thread khác, bằng cách so sánh tên thread bên trong method với thread của test.
+### 5.1 Self-invocation làm mất `@Transactional`, `@Async`, `@Cacheable` im lặng
 
-## 5. Bẫy thường gặp và sự cố
+- **Triệu chứng:** `REQUIRES_NEW` không mở transaction mới, `@Async` chạy cùng thread HTTP làm chậm API, `@Cacheable` luôn gọi thẳng DB dù đã có cache.
+- **Nguyên nhân:** Gọi method qua `this.method()` bên trong cùng bean nên bỏ qua hoàn toàn lớp proxy.
+- **Cách phát hiện:** Bật `logging.level.org.springframework.transaction.interceptor=TRACE` thấy không có dòng `Suspending current transaction, creating new transaction`; log `Thread.currentThread().getName()` thấy vẫn là `http-nio-8080-exec-*`.
+- **Cách sửa:** Tách method sang bean khác, dùng `TransactionTemplate`, hoặc cấu hình AspectJ weaving nếu thật sự cần.
 
-Mọi bẫy dưới đây đều có chung triệu chứng: annotation "không chạy" mà không có lỗi nào.
+### 5.2 Đặt annotation proxy lên method `private`, `final`, `static` hoặc dùng Kotlin quên plugin
 
-### 5.1 Self-invocation
+- **Triệu chứng:** Kể cả khi gọi từ controller bên ngoài, `@Transactional` hay `@Timed` vẫn không hề chạy; với class `final`, ứng dụng vỡ ngay lúc startup.
+- **Nguyên nhân:** CGLIB tạo class con để override method nên không thể override `private`, `final`, `static`. Trong Kotlin, mọi class và method mặc định là `final`.
+- **Cách phát hiện:** Cảnh báo kiểm tra tĩnh của IDE (IntelliJ báo vàng trên `@Transactional private`), hoặc integration test kiểm tra `AopUtils.isAopProxy`.
+- **Cách sửa:** Luôn đặt annotation dựa trên proxy trên method `public` không `final`; với Kotlin luôn thêm plugin `org.jetbrains.kotlin.plugin.spring`.
 
-- **Triệu chứng:** `@Transactional`, `@Async`, `@Cacheable` không có tác dụng khi gọi từ method khác trong cùng class.
-- **Nguyên nhân:** lời gọi qua `this` không đi qua proxy.
-- **Cách phát hiện:** bật log transaction (`logging.level.org.springframework.transaction=debug`) và thấy không có transaction mới được mở; log tên thread cho thấy method `@Async` chạy cùng thread với nơi gọi.
-- **Cách sửa:** tách method sang bean khác; dùng `TransactionTemplate`; hoặc chuyển sang AspectJ.
+### 5.3 Tự `new` object thay vì tiêm bean hoặc gọi trong `@PostConstruct`
 
-### 5.2 Annotation trên method `private`, `final`, `static`
+- **Triệu chứng:** Annotation không chạy trên một helper/service vừa tạo bằng `new`, hoặc không chạy khi gọi trong `@PostConstruct`.
+- **Nguyên nhân:** Object tự `new` nằm ngoài IoC container nên không có proxy; còn `@PostConstruct` chạy trước bước `postProcessAfterInitialization` (lúc proxy chưa được tạo).
+- **Cách phát hiện:** Tìm từ khoá `new ...Service(` trong codebase hoặc trace cuộc gọi từ `@PostConstruct`.
+- **Cách sửa:** Đăng ký class làm bean và tiêm qua constructor; chuyển logic khởi tạo cần proxy sang `@EventListener(ApplicationReadyEvent.class)`.
 
-- **Triệu chứng:** annotation không có tác dụng, kể cả khi được gọi từ bean khác.
-- **Nguyên nhân:** CGLIB không override được các method này, nên proxy không chặn được.
-- **Cách phát hiện:** test `AopUtils.isAopProxy` như mục 4.5; một số IDE (IntelliJ) cũng cảnh báo annotation `@Transactional` trên method `private`.
-- **Cách sửa:** đặt annotation trên method public, không `final`. Lưu ý với Kotlin: class và method mặc định là `final`, cần plugin `kotlin-spring` để tự mở chúng.
+### 5.4 Quên `@Order` khi ghép Retry/Timing với `@Transactional`, hoặc giấu nghiệp vụ vào Aspect
 
-### 5.3 Object không phải bean
+- **Triệu chứng:** Retry thất bại lặp lại với lỗi `Transaction rolled back` ngay trong lần thử thứ 2; hoặc dev mới đọc `placeOrder()` không hiểu vì sao giá đơn hàng tự thay đổi vì có một `@Aspect` ngầm sửa tham số.
+- **Nguyên nhân:** Thiếu `@Order` làm aspect chạy bên trong transaction; hoặc lạm dụng AOP cho logic nghiệp vụ thay vì cross-cutting concern.
+- **Cách phát hiện:** Kiểm tra thứ tự stack trace của `ReflectiveMethodInvocation` khi debug, và rà toàn bộ class `@Aspect` trong repo.
+- **Cách sửa:** Gắn `@Order(Ordered.HIGHEST_PRECEDENCE)` (hoặc giá trị nhỏ hơn `Ordered.LOWEST_PRECEDENCE`) cho Retry/Timing; chỉ dùng AOP cho cross-cutting concern (metric, audit, auth, logging), đưa mọi logic nghiệp vụ về code tường minh.
 
-- **Triệu chứng:** annotation không có tác dụng trên object tạo bằng `new`.
-- **Nguyên nhân:** chỉ bean do container quản lý mới được bọc proxy. Object tạo bằng `new` là object thường.
-- **Cách phát hiện:** tìm chỗ `new` một class có `@Service`/`@Component`, hoặc có method mang annotation dựa trên proxy.
-- **Cách sửa:** để container tạo object đó và tiêm vào nơi cần dùng.
-
-:::pitfall So sánh hoặc ép kiểu bean với class cụ thể
-Mỗi loại proxy gây ra một kiểu bất ngờ riêng:
-
-- **Với JDK dynamic proxy** (bean có interface và `proxy-target-class` bị tắt), proxy chỉ là kiểu interface. Tiêm theo class cụ thể sẽ báo lỗi "is expected to be of type ... but was actually of type jdk.proxy".
-- **Với CGLIB**, `bean.getClass()` trả về class con, dạng `OrderService$$SpringCGLIB$$0`.
-
-Code nào dựa vào `getClass()` (để so sánh, ghi log, hay dùng reflection) nên dùng `AopUtils.getTargetClass()` để lấy class thật.
+:::pitfall Dùng `bean.getClass()` hoặc ép kiểu trực tiếp trên proxy
+Khi `proxy-target-class=false` (JDK dynamic proxy), tiêm theo class cụ thể sẽ lỗi vì proxy có kiểu `jdk.proxy2.$Proxy...`. Khi dùng CGLIB, `bean.getClass()` trả về `OrderService$$SpringCGLIB$$0`. Bất cứ chỗ nào cần so sánh class, đọc annotation hay ghi tên class bằng reflection đều phải dùng `AopUtils.getTargetClass(bean)`.
 :::
 
-## 6. Trade-off, so sánh và khi nào không dùng
+## 6. Trade-off và khi nào không dùng
 
-**Spring AOP hay AspectJ:**
+**So sánh Spring AOP (proxy) với AspectJ và Decorator tường minh:**
 
-| Tiêu chí | Spring AOP (proxy) | AspectJ (dệt bytecode) |
-|---|---|---|
-| Lời gọi nội bộ (`this.x()`) | Không chặn được | Chặn được |
-| Method `private`/`final`, constructor, field | Không | Có |
-| Đối tượng không phải bean | Không | Có |
-| Cấu hình | Chỉ cần starter | Cần compiler hoặc agent lúc nạp class |
-| Hiệu năng | Thêm một lớp gọi qua proxy | Gần như không thêm chi phí |
-| Hợp khi | Đa số ứng dụng Spring | Cần chặn mọi lời gọi, kể cả nội bộ |
+| Tiêu chí | Decorator / Gọi trực tiếp | Spring AOP (Runtime Proxy) | AspectJ (Compile/Load-time Weaving) |
+|---|---|---|---|
+| Chặn self-invocation (`this.x()`) | Có (viết thẳng trong code) | **Không** | **Có** |
+| Chặn `private`/`final`, field, constructor, `new` | Có | **Không** | **Có** |
+| Chi phí cấu hình & build | Bằng 0 | Thấp (chỉ cần starter) | Cao (cần AspectJ compiler `ajc` hoặc JVM agent `-javaagent`) |
+| Độ dễ đọc & debug | Rõ ràng nhất | Tốt nếu dùng annotation tường minh | Khó lần theo luồng vì bytecode đã bị sửa |
+| Phù hợp khi | Chỉ 1–2 chỗ hoặc logic nghiệp vụ | **Đa số ứng dụng Spring** (TX, cache, metric, audit) | Yêu cầu bắt buộc chặn self-invocation hoặc domain object không phải bean |
 
-**Có nên tự viết aspect:**
+**Khi nào KHÔNG nên tự viết `@Aspect`:**
 
-| Nên | Không nên |
-|---|---|
-| Đo thời gian, audit log, metric | Logic nghiệp vụ (tính giá, kiểm tra tồn kho) |
-| Logic áp dụng cho nhiều bean theo cùng quy tắc | Chỉ một hai chỗ dùng |
-| Có annotation rõ ràng đánh dấu nơi áp dụng | Pointcut rộng kiểu "mọi method trong package" khó đoán |
+- **Chỉ áp dụng ở 1–2 method:** viết lời gọi hàm trực tiếp hoặc dùng Decorator rõ ràng hơn nhiều so với dựng thêm một aspect.
+- **Chứa quy tắc nghiệp vụ cốt lõi** (như áp mã giảm giá, trừ tồn kho, kiểm tra điều kiện huỷ đơn): giấu nghiệp vụ vào aspect làm luồng đọc code bị đứt gãy và cực khó bảo trì.
 
-## 7. Góc phỏng vấn
+```text
+Logic là nghiệp vụ cốt lõi hoặc chỉ dùng ở 1–2 chỗ? -> Gọi trực tiếp / Decorator
+Cross-cutting concern dùng chung nhiều bean (metric, audit, log)?
+  ├─ Gọi từ bean ngoài, method public?              -> Spring AOP (@Aspect + @annotation)
+  ├─ Gặp self-invocation cho @Transactional/@Async? -> Tách bean hoặc TransactionTemplate
+  └─ Bắt buộc chặn self-invocation / object new?    -> AspectJ weaving (CTW / LTW)
+```
 
-Câu hỏi về AOP thường đi kèm với câu "vì sao `@Transactional` không chạy".
+## 7. Checklist khi Review PR
 
-:::interview "Spring AOP hoạt động thế nào? JDK dynamic proxy khác CGLIB ra sao?"
-- **Cơ chế:** Spring AOP dựa trên proxy tạo lúc chạy, ở bước `BeanPostProcessor` sau khởi tạo. Container tiêm proxy thay cho bean thật. Join point chỉ là lần gọi method.
-- **JDK dynamic proxy** cài đặt interface của bean, nên chỉ chặn được method của interface.
-- **CGLIB** sinh class con của bean, chặn được method của class, nhưng không chặn được method `final`, `private`, `static`.
-- Spring Boot mặc định dùng CGLIB.
+- **Có method nào gắn `@Transactional`, `@Async`, `@Cacheable`, `@Retryable` được gọi qua `this.` trong cùng class không?** Nếu có, yêu cầu tách bean hoặc dùng `TransactionTemplate`.
+- **Có đặt annotation dựa trên proxy lên method `private`, `final`, `static` hoặc class `final` không?** Chặn ngay vì proxy CGLIB sẽ bỏ qua im lặng.
+- **Class `@Aspect` mới có khai báo `@Order` rõ ràng khi tương tác với `@Transactional` không?** Đặc biệt với retry và đo thời gian.
+- **Pointcut của aspect có quá rộng (dễ chặn nhầm chính nó hoặc bean nội bộ) không?** Ưu tiên pointcut theo `@annotation(...)` tường minh.
+- **Advice `@Around` có lỡ nuốt exception, quên `return pjp.proceed()`, hoặc in thẳng `pjp.getArgs()` làm lộ dữ liệu nhạy cảm ra log không?**
+- **Có test `AspectJProxyFactory` hoặc `AopUtils.isAopProxy(...)` để khoá chặn regression không?**
 
-Điểm cộng: giải thích được aspect, pointcut, advice, và thứ tự advice với `@Order`.
+## 8. Góc phỏng vấn
+
+:::interview "Spring AOP hoạt động thế nào? Aspect, pointcut, advice là gì; JDK dynamic proxy khác CGLIB ra sao?"
+- **Cơ chế:** Spring AOP dựa trên **runtime proxy** tạo ở bước `BeanPostProcessor.postProcessAfterInitialization` (do `AnnotationAwareAspectJAutoProxyCreator` đảm nhiệm). Container tiêm proxy thay cho bean thật; **join point** trong Spring AOP chỉ là lời gọi method trên bean.
+- **Khái niệm cốt lõi:** **Aspect** là module chứa cross-cutting concern; **Pointcut** là biểu thức chọn method áp dụng (như `@annotation(Timed)`, `execution(...)`); **Advice** là logic thực thi (`@Before`, `@AfterReturning`, `@AfterThrowing`, `@After`, `@Around`). Thứ tự nhiều advice kiểm soát bằng `@Order` (số nhỏ chạy ngoài cùng).
+- **JDK dynamic proxy vs CGLIB:**
+  - **JDK dynamic proxy** tạo class mới implement interface của bean; chỉ chặn method thuộc interface, và tiêm theo class cụ thể sẽ lỗi.
+  - **CGLIB** sinh class con kế thừa bean và override method; là **mặc định của Spring Boot** (`spring.aop.proxy-target-class=true` từ Boot 2.0), cho phép tiêm theo class cụ thể nhưng không proxy được class `final` và bỏ qua method `final`, `private`, `static`. Class proxy có dạng `OrderService$$SpringCGLIB$$0`, nên dùng `AopUtils.getTargetClass()` khi cần class gốc.
+
+**Follow-up hay gặp:**
+- *"Proxy được tạo ở bước nào trong vòng đời bean và hệ quả là gì?"* → Tạo ở `BeanPostProcessor.postProcessAfterInitialization`, tức **sau** `@PostConstruct`. Hệ quả là gọi method `@Transactional` bên trong `@PostConstruct` không có transaction, và bean bị tạo sớm trước khi BPP đăng ký sẽ mất proxy.
+- *"Khi nào phải dùng AspectJ thật thay vì Spring AOP?"* → Khi bắt buộc phải chặn lời gọi nội bộ (`this.x()`), chặn method `private`/`final`, constructor, truy cập field, hoặc áp dụng aspect lên domain object tạo bằng `new` không phải Spring bean (đổi lại phải thêm bước compile-time hoặc load-time weaving).
+
+**Bị trừ điểm:** nói Spring AOP sửa bytecode lúc biên dịch (nhầm với AspectJ), hoặc đặt `@Transactional` lên method `private`/`final`.
 :::
 
-:::interview "Vì sao gọi method @Transactional từ chính class đó không có tác dụng?"
-- **Nguyên nhân:** lời gọi `this.method()` đi thẳng vào bean thật, không qua proxy, nên advice transaction không chạy. Điều tương tự xảy ra với `@Async`, `@Cacheable`.
-- **Cách sửa, từ nên dùng tới ít nên dùng:** tách method sang bean khác (rõ ràng nhất); dùng `TransactionTemplate`; tự tiêm chính mình qua `@Lazy`; dùng `AopContext.currentProxy()`; hoặc chuyển sang AspectJ.
+:::interview "Vì sao gọi method `@Transactional`, `@Async`, `@Cacheable` từ chính class đó không có tác dụng? Bạn sửa và phát hiện lỗi này thế nào?"
+- **Nguyên nhân:** Các annotation này hoạt động nhờ **proxy**. Khi bên ngoài gọi `proxy.placeOrder()`, proxy chạy advice rồi gọi `target.placeOrder()`. Bên trong bean thật, `this` là **bean gốc** chứ không phải proxy, nên `this.reserveStock()` đi thẳng vào method thật — proxy hoàn toàn không biết nên không mở `REQUIRES_NEW`, không chuyển thread `@Async` và không tra cache. Không có lỗi biên dịch hay cảnh báo runtime nào.
+- **Các cách sửa (theo thứ tự ưu tiên):**
+  1. **Tách sang bean khác** (ví dụ `StockReservationService.reserve()`) — rõ ràng nhất, lời gọi đi qua proxy của bean kia và thường làm thiết kế sạch hơn.
+  2. **`TransactionTemplate`** cho bài toán transaction — kiểm soát tường minh bằng code, miễn nhiễm proxy.
+  3. Tự tiêm qua `@Lazy` hoặc `AopContext.currentProxy()` (ít khuyến khích vì rối và lệ thuộc cơ chế proxy), hoặc chuyển sang AspectJ weaving.
+- **Cách phát hiện:** bật `logging.level.org.springframework.transaction.interceptor=TRACE` thấy không có transaction mới mở; log tên thread thấy `@Async` chạy cùng thread HTTP; viết test kiểm chứng transaction/thread.
 
-Bị trừ điểm: chỉ nói "phải là method public" mà không giải thích được cơ chế proxy.
+**Follow-up hay gặp:**
+- *"Khi nào nên dùng `TransactionTemplate` thay cho `@Transactional`?"* → Khi cần khoanh vùng transaction rất hẹp (chỉ 3–5 dòng ghi DB, tránh giữ connection qua đoạn gọi HTTP bên ngoài), khi muốn tránh self-invocation mà tách class lại quá vụn, hoặc khi cần xử lý rollback/retry linh hoạt theo từng nhánh logic.
+- *"Vì sao không nên bật lại `spring.main.allow-circular-references=true` để tự tiêm chính mình sửa self-invocation?"* → Bật cờ đó mở cửa cho vòng phụ thuộc trên toàn ứng dụng và che giấu thiết kế lỗi; ngay cả khi buộc phải tự tiêm tạm thời thì gắn `@Lazy` ở đúng một điểm tiêm chứ không bật cờ toàn cục.
+
+**Bị trừ điểm:** chỉ nói "vì method phải là `public`" mà không giải thích cơ chế `this` vượt mặt proxy, hoặc đề xuất bật `allow-circular-references=true` để sửa.
 :::
 
 ## Key takeaways
 
-- `@Transactional`, `@Async`, `@Cacheable` hoạt động nhờ proxy bọc bean; container tiêm proxy thay bean thật.
-- Proxy được tạo sau `@PostConstruct`, ở bước `BeanPostProcessor` sau khởi tạo.
-- JDK dynamic proxy cài đặt interface; CGLIB sinh class con và là mặc định của Spring Boot.
-- CGLIB không chặn được method `private`, `final`, `static`; đặt annotation trên method public.
-- Gọi `this.method()` không qua proxy; tách sang bean khác hoặc dùng `TransactionTemplate`.
+- `@Transactional`, `@Async`, `@Cacheable` và `@Aspect` trong Spring đều chạy nhờ runtime proxy sinh ra ở `BeanPostProcessor` sau `@PostConstruct`.
+- Spring Boot mặc định dùng **CGLIB** (sinh subclass) thay vì JDK dynamic proxy (theo interface), nên không proxy được class `final` và bỏ qua `private`/`final`/`static`.
+- Lời gọi nội bộ `this.method()` đi thẳng vào bean gốc không qua proxy (self-invocation); cách sửa sạch nhất là tách sang bean khác hoặc dùng `TransactionTemplate`.
+- Khi ghép nhiều advice quanh `@Transactional`, luôn đặt `@Order` (số nhỏ chạy ngoài cùng) để Retry và Timing bao ngoài transaction.
+- Chỉ dùng AOP cho cross-cutting concern với pointcut tường minh (`@annotation`), kiểm thử bằng `AspectJProxyFactory` + `AopUtils.isAopProxy`, và dùng `AopUtils.getTargetClass()` khi cần class thật.

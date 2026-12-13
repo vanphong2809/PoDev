@@ -2,529 +2,361 @@
 id: art-jvm-gc-fundamentals
 slug: jvm-gc-fundamentals
 title: "Garbage Collection cơ bản: GC root, thế hệ Young/Old và stop-the-world"
-summary: "GC xác định object nào là rác ra sao, vì sao heap chia thành Young và Old, minor/major/full GC khác nhau thế nào, stop-the-world là gì và JVM có những bộ thu gom nào."
+summary: "Cơ chế GC xác định rác từ GC root, mô hình phân thế hệ Young/Old, TLAB, card table, safepoint và stop-the-world, cách đọc GC log, xử lý memory leak bằng heap dump và checklist review code tạo rác."
 topic: java
 subtopic: "JVM & GC"
 level: intermediate
-readTimeMin: 31
+readTimeMin: 22
 tags: [gc, gc-root, generational, young-gen, old-gen, stop-the-world, garbage-collector]
-updatedAt: 2026-11-27
+updatedAt: 2026-12-12
 relatedQuestions: [q-java-33]
 relatedArticles: [jvm-memory-and-classloading, jvm-gc-g1-vs-zgc, java-nested-classes]
 ---
 
-Java không có lệnh `free()`: bạn chỉ tạo object, còn việc dọn dẹp do **garbage collector** (GC, bộ dọn rác) lo. Nhờ vậy cả một nhóm lỗi biến mất, như giải phóng hai lần hay dùng lại vùng nhớ đã giải phóng. Đổi lại xuất hiện những câu hỏi mới: GC biết object nào là rác bằng cách nào, vì sao ứng dụng thỉnh thoảng "đứng hình", và vì sao Java vẫn bị rò rỉ bộ nhớ. Bài này trả lời các câu đó, và là nền để đọc tiếp về G1, ZGC và tinh chỉnh GC.
+Sau đợt load test đầu tiên, biểu đồ heap tăng lên 3 GB rồi không tụt xuống khi tải dừng, kèm vài gai latency 300 ms mang nhãn `GC pause`. Một đồng nghiệp vội thêm `order = null;` khắp method và gọi `System.gc()` sau mỗi batch — kết quả batch chậm gấp đôi. Hiểu đúng **Garbage Collection (GC)** giúp bạn phân biệt đâu là hành vi bình thường của JVM, đâu là memory leak thật, và đọc được GC log trước khi bước sang tinh chỉnh G1 hay ZGC.
 
-## 1. Tổng quan: garbage collection là gì và tại sao cần hiểu
+*(Đã nắm cơ bản reachability và Young/Old? Bạn có thể lướt nhanh Mục 1 và xem thẳng Mục 2 về Safepoint/TLAB/Card Table/Promotion, rồi sang Mục 3–4 để đọc GC log production và xử lý bẫy phổ biến.)*
 
-Mục này trả lời: GC giải quyết vấn đề gì, nó làm việc theo nguyên tắc nào, và vì sao lập trình viên backend vẫn phải hiểu nó.
+## 1. Tổng quan: bài toán và bản chất của Garbage Collection
 
-### 1.1 Vấn đề cần giải quyết
+### 1.1 Bốn tình huống dễ hiểu nhầm khi chạy load test
 
-Sau đợt kiểm thử tải đầu tiên của **ShopNow**, đội có một loạt câu hỏi:
+Trong đợt kiểm thử tải `order-service` của **ShopNow** (nên đọc trước [Bộ nhớ JVM và class loading](jvm-memory-and-classloading)), đội phát triển gặp 4 hiện tượng khiến nhiều người hoang mang:
 
-- Heap tăng lên 3 GB trong lúc chạy tải rồi **không giảm** khi tải dừng. Có phải memory leak?
-- Một lập trình viên rải `order = null;` khắp nơi và gọi `System.gc()` sau mỗi batch "để giải phóng bộ nhớ". Batch **chậm hơn** hẳn.
-- Biểu đồ latency có những gai 300 ms. Log ghi "GC pause". GC dừng ứng dụng để làm gì?
-- Một `static Map` dùng làm cache tăng mãi tới khi `OutOfMemoryError`. "Java có GC rồi sao vẫn hết bộ nhớ?"
+1. **Heap lên 3 GB rồi đứng im khi tải hết:** Có phải memory leak không?
+2. **Rải `batch = null;` và gọi `System.gc()` sau mỗi lô xử lý:** Bộ nhớ không gọn hơn mà thời gian chạy batch chậm hẳn.
+3. **Biểu đồ latency xuất hiện gai 300 ms:** GC dừng ứng dụng lại để làm gì mà ảnh hưởng tới request?
+4. **Một `static Map` làm cache gây `OutOfMemoryError`:** "Java có bộ dọn rác tự động rồi sao vẫn hết RAM?"
 
-Bốn câu hỏi trên đều xuất phát từ việc chưa hiểu hai điều: **GC dựa vào đâu** để quyết định thu hồi, và việc thu hồi **tốn cái giá gì**.
+Cả 4 câu hỏi đều có chung lời giải khi bạn nắm hai nguyên lý gốc: **GC chọn đối tượng để giữ lại dựa vào điều gì**, và **việc thu hồi tốn chi phí theo lượng dữ liệu nào**.
 
-### 1.2 Garbage collection là gì
+### 1.2 Reachability từ GC root và mô hình tư duy cốt lõi
 
-**Garbage collection** là cơ chế của JVM tự tìm những object **không còn được dùng** và thu hồi bộ nhớ của chúng.
+**Garbage Collection** là cơ chế của JVM tự tìm các object không còn sử dụng và thu hồi bộ nhớ của chúng. Thay vì đếm số tham chiếu trỏ vào từng object (reference counting), JVM dùng **tracing GC** dựa trên tính **khả năng đi tới được (reachability)**:
 
-"Không còn được dùng" ở đây có định nghĩa rất rõ: object **không thể đi tới được** (unreachable) từ bất kỳ **GC root** nào. GC root là các điểm xuất phát, gồm:
-
-- biến cục bộ của những thread đang chạy;
-- field `static`;
-- một số tham chiếu đặc biệt bên trong JVM.
-
-**Một hình ảnh để dễ nhớ:** người dọn kho sách của một thư viện. Người này không đi hỏi "cuốn này còn ai cần không". Họ bắt đầu từ các **phiếu mượn đang mở** (GC root), lần ra những cuốn được ghi trên phiếu, rồi những cuốn mà các cuốn đó nhắc tới. Cuốn nào không lần tới được thì bị dọn đi.
-
-Phép so sánh này cho thấy một điều quan trọng: một cuốn sách chẳng ai đọc nhưng vẫn có tên trên phiếu mượn của ai đó (như một cache `static`) sẽ **không bao giờ** bị dọn. Điều phép so sánh chưa thể hiện: trong lúc lần theo, người dọn đôi khi phải yêu cầu tất cả **đứng yên** (gọi là stop-the-world).
+- Xuất phát từ tập **GC root** (biến cục bộ trên stack của các thread đang chạy, field `static` của class đã nạp, thread đang sống, tham chiếu JNI).
+- Lần theo mọi mũi tên tham chiếu: object nào đi tới được là **còn sống (live/reachable)**; mọi thứ còn lại là **rác (garbage)** — kể cả hai object trỏ vòng vào nhau nhưng đứt kết nối với mọi root.
 
 ```text
- GC root (stack, static)          Heap
-   order ----------------> [Order] ---> [Customer]      còn sống
-   CACHE (static) -------> [Map] ---> [Product] ...     còn sống (dù không ai dùng)
-                           [Cart] ---> [CartLine]       không ai trỏ tới -> rác
-                           [A] <---> [B]                vòng tham chiếu, không từ root -> rác
+  GC Root (stack, static)           Java Heap
+    order ------------------> [Order] ---> [Customer]   (còn sống)
+    CACHE (static) ---------> [Map] -----> [Product]    (sống mãi -> dễ leak!)
+                              [Cart] ----> [CartLine]   (đứt root -> rác)
+                              [A] <------> [B]          (vòng kín -> vẫn là rác)
 ```
 
-Java xét **khả năng đi tới được** (reachability), chứ không đếm số tham chiếu trỏ vào. Vì vậy hai object trỏ vòng vào nhau, mà không có đường nào từ root dẫn tới, vẫn bị thu hồi.
+Mô hình tư duy quan trọng nhất của GC: **GC không đi tìm rác — nó tìm những gì còn sống**, rồi mặc định mọi thứ còn lại là rác. Vì vậy ở vùng chứa object mới tạo, **chi phí GC tỷ lệ thuận với lượng object còn sống**, không phải lượng rác. Tạo nhiều object chết sớm dọn cực rẻ; giữ nhiều object sống lâu mới làm GC vất vả.
 
-### 1.3 Dùng để làm gì
+Nắm chắc cơ chế này giúp bạn đọc đúng biểu đồ heap (hình răng cưa là bình thường, đường đáy sau GC tăng dần mới là leak), giải thích gai độ trễ do stop-the-world, khoanh vùng tham chiếu giữ leak và viết code bớt tạo rác trên đường nóng.
 
-Hiểu GC giúp bạn làm được bốn việc:
+## 2. Kiến trúc và cơ chế hoạt động
 
-- **Đọc biểu đồ heap đúng:** đường hình răng cưa là bình thường; đường **đáy** cứ tăng dần mới đáng lo.
-- **Giải thích những đợt độ trễ tăng vọt** do stop-the-world.
-- **Tìm rò rỉ bộ nhớ:** những object không còn dùng nhưng vẫn đi tới được từ root.
-- **Viết code tạo ít rác** ở đoạn chạy nhiều, và chọn bộ thu gom phù hợp.
+Bảng dưới tóm tắt các khái niệm chính xuyên suốt bài này và bài kế tiếp [G1 vs ZGC](jvm-gc-g1-vs-zgc):
 
-### 1.4 Vì sao Java dùng GC (và các cách quản lý bộ nhớ khác)
-
-| Cách quản lý bộ nhớ | Ưu điểm | Nhược điểm | Ví dụ |
-|---|---|---|---|
-| Thủ công (`malloc`/`free`) | Kiểm soát tuyệt đối, không pause | Rò rỉ, giải phóng hai lần, dùng vùng đã giải phóng | C |
-| Đếm tham chiếu | Thu hồi ngay khi hết tham chiếu | Không thu hồi được vòng tham chiếu, tốn chi phí mỗi lần gán | Python (kèm bộ phát hiện vòng), Swift |
-| Ownership lúc biên dịch | Không pause, ít rò rỉ | Học khó, code phức tạp hơn | Rust |
-| **Tracing GC** | Lập trình viên không phải quản lý, xử lý được vòng | Tốn CPU, có thể có pause, cần dư bộ nhớ | Java, Go, C# |
-
-**Khi nào cần đặc biệt để ý tới GC:**
-
-- Service có SLO latency chặt (p99 dưới 100 ms): pause của GC có thể là thủ phạm.
-- Heap rất lớn (hàng chục GB) hoặc tốc độ tạo object rất cao.
-
-### 1.5 Bài viết này đi qua những gì
-
-**Nên đọc trước:** [Bộ nhớ JVM và class loading](jvm-memory-and-classloading).
-
-- **Mục 2**: thuật ngữ (GC root, Eden, Survivor, promotion, stop-the-world...).
-- **Mục 3**: GC tìm object sống thế nào; ba thuật toán cơ bản; vì sao chia thế hệ; vòng đời một object.
-- **Mục 4**: quan sát GC trên service của ShopNow, đọc log đơn giản.
-- **Mục 5–6**: các hiểu lầm phổ biến; so sánh các bộ thu gom.
-- **Mục 7**: cách trả lời phỏng vấn.
-
-Đọc xong, bạn giải thích được vì sao một object bị hay không bị thu hồi, đọc được một dòng GC log, và biết khi nào chuyển sang bài G1 vs ZGC để đào sâu.
-
-## 2. Khái niệm nền và thuật ngữ
-
-Bảng dưới định nghĩa các thuật ngữ dùng trong bài này và bài G1 vs ZGC.
-
-| Thuật ngữ | Giải thích | Ví dụ |
+| Khái niệm / Tham số | Vai trò trong cơ chế GC | Ghi chú thực tế |
 |---|---|---|
-| **GC root** | Điểm bắt đầu lần theo: biến cục bộ của thread đang chạy, field `static`, thread đang sống, tham chiếu JNI | `static Map CACHE` |
-| **Reachable / live** | Đi tới được từ một GC root | `Order` đang xử lý |
-| **Garbage** | Không đi tới được từ root nào | `Cart` của request đã xong |
-| **Young generation** | Vùng chứa object mới tạo, gồm Eden và hai Survivor | DTO của request |
-| **Eden** | Nơi object mới được cấp phát | `new OrderDto()` |
-| **Survivor (S0, S1)** | Nơi chứa object còn sống sau vài lần GC Young | Session đang mở |
-| **Old (Tenured) generation** | Vùng chứa object sống lâu | Cache sản phẩm |
-| **Promotion** | Chuyển object từ Young sang Old | Sản phẩm vừa vào cache |
-| **Minor GC** | Thu gom vùng Young | Xảy ra vài giây một lần |
-| **Major / Full GC** | Thu gom Old / toàn bộ heap | Hiếm, thường lâu hơn |
-| **Stop-the-world (STW)** | Pha GC dừng mọi thread ứng dụng | "GC pause 40 ms" |
-| **TLAB** | Thread-Local Allocation Buffer: vùng Eden riêng mỗi thread để cấp phát không cần khoá | Cấp phát chỉ là tăng một con trỏ |
+| **Stop-the-world (STW)** | Pha GC tạm dừng toàn bộ thread ứng dụng để đồ thị object không đổi | Dừng tại các **safepoint** |
+| **TLAB** (Thread-Local Allocation Buffer) | Mảnh Eden cấp riêng cho mỗi thread để `new` chỉ là tăng con trỏ | Không cần khóa khi cấp phát |
+| **Young Gen (Eden + S0 + S1)** | Chứa object mới tạo; dọn thường xuyên bằng **Minor GC** (copying) | Phần lớn object chết ngay tại đây |
+| **Old (Tenured) Gen** | Chứa object sống lâu; dọn bằng **Major / Full GC** | Tốn kém hơn; G1/ZGC dọn song song |
+| **Promotion** (`-XX:MaxTenuringThreshold`) | Đẩy object từ Young sang Old khi đủ tuổi (tối đa 15) hoặc Survivor tràn | Tràn sớm gọi là *premature promotion* |
+| **Card table + Write barrier** | Đánh dấu vùng Old có trỏ sang Young | Giúp Minor GC không phải quét cả Old |
 
-**Mô hình tư duy:** GC không đi "tìm rác". Nó **tìm những gì còn sống**, và mọi thứ còn lại mặc nhiên là rác.
+### 2.1 Đánh dấu object sống, Safepoint và tô ba màu
 
-Từ đó có một hệ quả quan trọng: với các thuật toán sao chép dùng cho vùng chứa object mới, chi phí phụ thuộc chủ yếu vào **lượng object còn sống**, không phải lượng rác. Ứng dụng tạo nhiều object chết sớm thì dọn rất rẻ; ứng dụng giữ nhiều object sống lâu thì GC tốn kém hơn.
+Mọi tracing GC đều bắt đầu bằng pha **Mark (đánh dấu)**: đi từ danh sách GC root, duyệt đồ thị tham chiếu (bỏ qua node đã đánh dấu để tránh lặp vô hạn trên vòng tham chiếu), và chốt tập object sống.
 
-## 3. Cơ chế hoạt động
+Để ứng dụng dừng đồng bộ trước khi bắt đầu một pha STW, HotSpot dùng **safepoint** (điểm an toàn mà JVM biết chính xác trạng thái từng thread):
 
-Mục này đi từ nguyên tắc chung (đánh dấu object sống) tới cách JVM tổ chức heap để làm việc đó hiệu quả.
+```flow
+title: Dừng ứng dụng tại Safepoint để chạy GC (TTSP vs thời gian GC thật)
+actors: JVM / GC Thread, App Thread A, App Thread B, Heap / Card Table
+JVM / GC Thread -> App Thread A: bật cờ yêu cầu Safepoint | Chuẩn bị chạy Minor GC.
+JVM / GC Thread -> App Thread B: bật cờ yêu cầu Safepoint
+App Thread A -> App Thread A: chạm safepoint poll (cuối method), dừng ngay | Mất < 0,1 ms.
+App Thread B -> App Thread B: chạy nốt vòng lặp dài chưa có poll | Thread A phải đứng chờ theo (TTSP).
+App Thread B --> JVM / GC Thread: chạm poll và dừng | Mọi thread đã an toàn (kết thúc TTSP).
+JVM / GC Thread -> Heap / Card Table: quét GC root + card table, copy object sống | Thời gian làm việc thật của GC.
+Heap / Card Table --> JVM / GC Thread: dọn xong Eden (8 ms)
+JVM / GC Thread -> App Thread A: nhả safepoint, tiếp tục chạy
+JVM / GC Thread -> App Thread B: nhả safepoint, tiếp tục chạy
+```
 
-### 3.1 Đánh dấu object sống
+Một lần dừng ứng dụng thực tế gồm **hai phần**: **Time to Safepoint (TTSP)** — thời gian đợi thread chậm nhất dừng lại — cộng với **thời gian GC làm việc**. Từ JDK 10, trình biên dịch C2 đã chia nhỏ vòng lặp đếm (strip mining) để chèn poll tránh TTSP dài; khi nghi ngờ pause dài bất thường mà GC làm việc rất nhanh, bật `-Xlog:safepoint` sẽ phơi bày ngay TTSP.
 
-Những bộ thu gom dựa trên việc lần theo tham chiếu (gọi là **tracing GC**) đều bắt đầu bằng pha **mark** (đánh dấu):
+Với các bộ GC hiện đại đánh dấu **song song (concurrent)** trong lúc app vẫn chạy, JVM mô hình hóa bằng thuật toán **tô ba màu** (*Trắng* = chưa duyệt, *Xám* = đã duyệt nhưng chưa xét hết field con, *Đen* = đã xét xong). Mối nguy xảy ra nếu code ứng dụng gán một object Trắng vào field của object Đen rồi xóa đường tham chiếu cũ: GC không xét lại object Đen nên có thể thu hồi nhầm object đang sống. Để chặn lỗi này, JIT chèn **barrier** (đoạn mã nhỏ khi ghi/đọc tham chiếu): **G1** ghi lại tham chiếu cũ trước khi bị ghi đè (*SATB — Snapshot-At-The-Beginning*), còn **ZGC** kiểm tra tham chiếu ngay lúc đọc (*load barrier*).
 
-1. Lấy danh sách GC root: biến cục bộ trên stack của mọi thread, field `static` của các class đã nạp, và các tham chiếu đặc biệt của JVM.
-2. Từ mỗi root, đi theo các tham chiếu và đánh dấu mọi object gặp được là "sống".
-3. Object đã đánh dấu thì không đi vào lần nữa, nhờ vậy vòng tham chiếu không gây lặp vô hạn.
-4. Khi không còn đường nào để đi, mọi object chưa được đánh dấu là rác.
+### 2.2 Ba thuật toán thu hồi cơ bản
 
-Muốn bước 1 và 2 cho kết quả đúng, đồ thị các object không được thay đổi tuỳ tiện trong lúc đang lần theo. Cách đơn giản nhất là **dừng mọi thread ứng dụng**, gọi là **stop-the-world**. Thread được dừng tại các **safepoint**, tức những điểm mà JVM nắm được chính xác trạng thái của thread. Các bộ GC hiện đại làm phần lớn việc đánh dấu **song song với ứng dụng**, chỉ dừng ngắn ở một vài thời điểm.
-
-#### Safepoint hoạt động thế nào
-
-1. Lúc biên dịch, JIT chèn vào mã máy các điểm kiểm tra (**safepoint poll**), ví dụ ở chỗ kết thúc method và ở cuối mỗi vòng lặp.
-2. Khi GC cần dừng ứng dụng, JVM bật một cờ.
-3. Mỗi thread chạy tới điểm kiểm tra gần nhất, thấy cờ thì tự dừng.
-4. Thread đang chạy code native hoặc đang chờ I/O được coi là đã an toàn.
-
-Vì vậy một lần dừng gồm **hai phần thời gian**:
-
-| Phần | Là gì |
-|---|---|
-| **Time to safepoint** | Chờ cho tới khi mọi thread đã dừng |
-| Thời gian GC làm việc | GC thực hiện công việc của nó |
-
-Ở các JVM cũ, một vòng lặp đếm rất dài có thể không có điểm kiểm tra nào bên trong, làm mọi thread khác phải chờ nó chạy xong. Từ JDK 10, trình biên dịch C2 có thể chia nhỏ những vòng lặp như vậy để chèn điểm kiểm tra.
-
-Khi thời gian dừng đo được dài mà log GC lại cho thấy GC làm việc rất nhanh, hãy bật `-Xlog:safepoint` để xem riêng thời gian chờ tới safepoint.
-
-#### Đánh dấu song song với ứng dụng: ba màu
-
-Để mô tả việc đánh dấu trong khi ứng dụng vẫn chạy, người ta dùng ba màu:
-
-| Màu | Nghĩa là |
-|---|---|
-| **Trắng** | GC chưa gặp object này |
-| **Xám** | Đã gặp, nhưng chưa xét hết các tham chiếu bên trong nó |
-| **Đen** | Đã gặp và đã xét xong |
-
-Chạy song song sinh ra một mối nguy:
-
-1. Ứng dụng gán một object **trắng** vào field của một object **đen**.
-2. Rồi xoá đường tham chiếu cũ, vốn là đường duy nhất để GC tìm ra object trắng đó.
-3. GC không xét lại object đen, nên không bao giờ thấy object trắng. Một object **đang được dùng** sẽ bị thu hồi nhầm.
-
-Để ngăn điều này, JVM chèn **barrier** (một đoạn code nhỏ chạy kèm) vào những lần ghi hoặc đọc tham chiếu:
-
-- **G1** ghi lại giá trị **cũ** trước khi nó bị ghi đè trong lúc đang đánh dấu (kỹ thuật snapshot-at-the-beginning).
-- **ZGC** kiểm tra tham chiếu ở **mỗi lần đọc** (gọi là load barrier).
-
-Barrier là cái giá ứng dụng phải trả thường xuyên, để đổi lấy thời gian dừng ngắn.
-
-### 3.2 Ba cách thu hồi
-
-Đã biết object nào còn sống, câu hỏi tiếp theo là lấy lại bộ nhớ bằng cách nào. Có ba cách cơ bản:
+Sau khi biết object nào sống, GC lấy lại vùng nhớ bằng một trong ba chiến lược:
 
 | Thuật toán | Cách làm | Ưu điểm | Nhược điểm |
 |---|---|---|---|
-| **Mark-sweep** | Ghi nhận chỗ của object chết là chỗ trống | Không phải di chuyển object | **Phân mảnh:** còn lại nhiều khoảng trống nhỏ rời rạc |
-| **Mark-compact** | Dồn các object sống về một phía | Hết phân mảnh | Phải di chuyển object và cập nhật mọi tham chiếu tới chúng |
-| **Copying** | Chép object sống sang một vùng trống, rồi coi cả vùng cũ là trống | Rất nhanh khi còn ít object sống, không phân mảnh | Cần sẵn thêm một vùng trống |
-
-Sơ đồ dưới minh hoạ cùng một vùng nhớ qua từng cách:
+| **Mark-Sweep** | Đánh dấu chỗ object chết là trống | Không phải di chuyển object | **Phân mảnh:** sinh nhiều khe trống rời rạc |
+| **Mark-Compact** | Dồn toàn bộ object sống về một đầu | Hết phân mảnh, cấp phát liền mạch | Tốn thời gian di chuyển và cập nhật mọi con trỏ |
+| **Copying** | Chép object sống sang vùng trống mới, xóa sạch vùng cũ | Cực nhanh khi ít object sống, không phân mảnh | Cần giữ sẵn vùng trống để chép sang |
 
 ```text
- Trước:      [A][x][B][x][x][C][x]     x = rác
- Sweep:      [A][ ][B][ ][ ][C][ ]     trống rời rạc
- Compact:    [A][B][C][ ][ ][ ][ ]     dồn lại
- Copy:       vùng 1 [A][x][B][x][C]  ->  vùng 2 [A][B][C]   (vùng 1 bỏ trống hoàn toàn)
+  Trước:    [A][x][B][x][x][C][x]    (x = rác)
+  Sweep:    [A][ ][B][ ][ ][C][ ]    (phân mảnh rời rạc)
+  Compact:  [A][B][C][ ][ ][ ][ ]    (dồn liền, phải sửa con trỏ)
+  Copying:  Vùng 1 [A][x][B][x][C] -> Vùng 2 [A][B][C] (Vùng 1 trống sạch)
 ```
 
-Không thuật toán nào tốt trong mọi trường hợp, nên JVM dùng **thuật toán khác nhau cho những vùng khác nhau** của heap.
+Không thuật toán nào thắng ở mọi nơi, nên JVM phối hợp **copying** cho Young và **mark-compact / concurrent evac** cho Old.
 
-### 3.3 Vì sao chia thế hệ
+### 2.3 Chia thế hệ Young/Old, TLAB, Card Table và Promotion
 
-Quan sát ở phần lớn ứng dụng cho thấy: **đa số object chết rất sớm**. Điều này được gọi là **weak generational hypothesis**. Ví dụ, một request đặt hàng tạo hàng trăm object (DTO, chuỗi, list tạm), và gần như tất cả thành rác ngay khi request xong. Chỉ một số ít sống lâu, như cache, cấu hình, connection pool.
-
-JVM tận dụng điều đó bằng cách chia heap thành các **thế hệ** (generation):
+Hầu hết ứng dụng backend tuân theo **weak generational hypothesis** (giả thuyết thế hệ yếu): **đa số object chết rất trẻ** (DTO, chuỗi tạm, iterator sinh ra trong 1 HTTP request rồi thành rác ngay sau 20 ms), chỉ một tỷ lệ nhỏ sống lâu (cache sản phẩm, connection pool, Spring singleton bean).
 
 ```text
- +-------------------------- Heap --------------------------+
- |  Young generation                 |  Old generation       |
- |  +--------+------+------+         |                       |
- |  |  Eden  |  S0  |  S1  |         |  object sống lâu      |
- |  +--------+------+------+         |                       |
- +----------------------------------------------------------+
-   thu gom thường xuyên bằng copying    thu gom hiếm, tốn hơn
+  +--------------------------- Java Heap ---------------------------+
+  |  Young Generation                    |  Old (Tenured) Gen       |
+  |  +------------+-------+-------+      |                          |
+  |  |    Eden    |  S0   |  S1   |      |  object sống lâu         |
+  |  +------------+-------+-------+      |                          |
+  +-----------------------------------------------------------------+
+     Minor GC thường xuyên (Copying)        Major/Full GC (hiếm hơn)
 ```
 
-Mỗi vùng được xử lý theo đặc điểm của nó:
+*(Với G1, Young và Old không phải hai khối vật lý liền kề mà gồm nhiều region rời rạc linh hoạt, nhưng vòng đời thế hệ vẫn giữ nguyên.)*
 
-| Vùng | Chứa chủ yếu | Cách thu gom | Tần suất |
-|---|---|---|---|
-| **Young** (gồm Eden và hai vùng Survivor S0, S1) | Rác | **Copying:** chỉ chép số ít object còn sống, bỏ phần còn lại. Rất rẻ | Thường xuyên |
-| **Old** | Object còn sống | Chủ yếu dựa vào đánh dấu rồi dọn hoặc dồn lại; chép toàn bộ sẽ tốn | Hiếm hơn |
+Sơ đồ dưới đây theo dấu hai object trong ShopNow — `CartLine` (chết ngay sau request) và `Product` (nằm trong cache) — đi qua TLAB, Minor GC và Promotion lên Old:
 
-Với bộ thu gom G1, các vùng này không phải những khối liền nhau như hình vẽ, mà gồm nhiều **region** nhỏ; ý tưởng chia thế hệ vẫn giữ nguyên (xem bài G1 vs ZGC).
+```flow
+title: Vòng đời object: cấp phát TLAB, Minor GC (copying) và Promotion sang Old
+actors: App Thread, Eden (TLAB), Survivor (S0/S1), Old Generation
+App Thread -> Eden (TLAB): new CartLine() & new Product() | Tăng con trỏ trong TLAB, không cần khóa.
+App Thread -> App Thread: kết thúc request (CartLine đứt root, Product vào cache)
+note: Eden đầy -> kích hoạt Minor GC (STW ngắn vài ms)
+Eden (TLAB) -> Survivor (S0/S1): copy Product sang S0 (age = 1) | CartLine bị bỏ lại, không tốn công dọn!
+Eden (TLAB) -> Eden (TLAB): xóa sạch toàn bộ Eden trong tích tắc
+note: Qua nhiều chu kỳ Minor GC, Product nhảy qua lại S0 <-> S1
+Survivor (S0/S1) -> Old Generation: tuổi đạt ngưỡng (max 15) hoặc Survivor tràn | Promote Product lên Old.
+Old Generation -> Eden (TLAB): write barrier đánh dấu Card Table nếu Old trỏ về Young | Minor GC chỉ quét card bẩn.
+```
 
-### 3.4 Vòng đời của một object
+Ba chi tiết thực chiến giải thích các hiện tượng lạ trong GC log:
+- **Card table xử lý tham chiếu Old → Young:** nếu một object ở Old trỏ tới một object ở Young, Minor GC phải biết để không thu hồi nhầm. Thay vì quét sạch cả vùng Old khổng lồ, mỗi khi code gán tham chiếu, một **write barrier** đánh dấu mảnh nhớ tương ứng là "bẩn" trong **card table**; Minor GC chỉ quét đúng các mảnh bẩn đó.
+- **Premature promotion (promote sớm):** nếu một job lớn sinh nhiều object sống tạm đủ lâu để tràn khỏi Survivor, JVM đẩy thẳng chúng lên Old dù tuổi mới bằng 1–2. Chúng nằm chết trong Old cho tới tận đợt dọn Old kế tiếp, làm Old đầy nhanh bất thường.
+- **Humongous object (riêng G1):** object lớn hơn hoặc bằng **nửa kích thước region** được cấp thẳng vào các region liền kề kiểu Old (bỏ qua Eden/TLAB), nên không hưởng được cơ chế dọn rẻ ở Young.
 
-Hãy theo dõi hai object trong ShopNow: một `CartLine` chỉ dùng trong một request, và một `Product` nằm trong cache.
+### 2.4 Bốn loại tham chiếu và bức tranh các bộ thu gom OpenJDK
 
-1. **Cấp phát.** `new CartLine(...)` thường được cấp trong Eden, qua **TLAB** (phần Eden dành riêng cho thread). Việc cấp phát chỉ là tăng một con trỏ, không cần khoá, nên rất nhanh.
-2. **Eden đầy thì có minor GC.** JVM dừng ứng dụng (thường vài ms tới vài chục ms), chép những object còn sống từ Eden và vùng Survivor đang dùng sang vùng Survivor còn lại, và tăng **tuổi** của chúng thêm 1. Sau đó toàn bộ Eden được coi là trống.
-3. **`CartLine` biến mất.** Request đã xong, không còn gì trỏ tới nó, nên nó **không được chép**. GC gần như không tốn công gì cho nó.
-4. **`Product` được đưa lên Old.** Nó nằm trong cache nên sống qua nhiều lần minor GC. Khi tuổi đạt ngưỡng (tối đa 15, chỉnh bằng `-XX:MaxTenuringThreshold`), hoặc Survivor hết chỗ, nó được **promote** (chuyển) lên Old.
-5. **Old đầy dần.** Tới lúc cần, JVM thu gom vùng Old. Việc này tốn hơn nhiều vì Old chứa nhiều object còn sống. G1 và ZGC làm phần lớn việc này song song với ứng dụng.
+Ngoài tham chiếu **Strong** mặc định (còn trỏ tới là không bao giờ bị dọn), Java có ba mức tham chiếu yếu hơn trong `java.lang.ref`:
 
-#### Tham chiếu từ Old sang Young
-
-Giả sử một object trong Old trỏ tới một object trong Young. Minor GC phải biết điều này, nếu không sẽ thu hồi nhầm object Young. Quét toàn bộ Old để tìm thì quá tốn. Vì vậy mỗi khi code gán tham chiếu, một **write barrier** ghi nhận những vùng có tham chiếu như vậy vào cấu trúc gọi là **card table**. Minor GC chỉ cần xét những vùng đã được ghi nhận.
-
-#### Ba chi tiết giải thích các hiện tượng trong log GC
-
-**TLAB** (Thread-Local Allocation Buffer). Mỗi thread được cấp một mảnh Eden riêng, và cấp phát bằng cách tăng con trỏ trong mảnh đó. Hết mảnh thì xin mảnh mới (bước này cần đồng bộ, nhưng hiếm xảy ra). Object quá lớn so với TLAB được cấp thẳng ngoài TLAB. Riêng với G1, object có kích thước từ **nửa region** trở lên, gọi là **humongous object**, được cấp thẳng vào các region liền nhau, không đi qua Eden. Vì vậy chúng không được hưởng lợi thế "chết sớm thì dọn rẻ" theo cách thông thường.
-
-**Promote sớm** (premature promotion). Nếu sau một lần minor GC, Survivor không đủ chỗ cho các object còn sống, phần tràn ra được đưa thẳng lên Old dù còn rất "trẻ". Ví dụ, một đợt xuất báo cáo lớn tạo nhiều object tạm; chúng lọt lên Old và chỉ được dọn ở lần thu gom Old, làm Old đầy nhanh hơn dự kiến. JVM cũng tự điều chỉnh ngưỡng tuổi theo mức đầy của Survivor, nên trong log hay thấy ngưỡng thật nhỏ hơn 15.
-
-**Chi phí minor GC phụ thuộc chủ yếu vào số object còn sống**, không tỉ lệ thuận với kích thước Eden. Tăng Eden làm minor GC thưa hơn, trong khi mỗi lần không tốn thêm nhiều, miễn là tỉ lệ object sống vẫn thấp. Đó là lý do ứng dụng tạo nhiều rác nhưng ít object sống lâu thường chạy tốt khi Young lớn.
-
-### 3.5 Các bộ thu gom trong OpenJDK
-
-| Bộ thu gom | Đặc điểm chính | Mặc định khi |
+| Loại tham chiếu | Hành vi của GC | Dùng khi nào & bẫy hay gặp |
 |---|---|---|
-| **Serial** | Một thread, dừng toàn bộ | Máy nhỏ (dưới 2 CPU hoặc dưới khoảng 1,8 GB) |
-| **Parallel** | Nhiều thread, dừng toàn bộ, tối ưu throughput | Không (trước JDK 9 là mặc định) |
-| **G1** | Chia heap thành region, nhắm mục tiêu pause | Mặc định từ JDK 9 |
-| **ZGC** | Gần như mọi việc chạy song song, pause dưới 1 ms | Bật bằng `-XX:+UseZGC` |
-| **Shenandoah** | Pause thấp, song song (Red Hat phát triển) | Tuỳ bản phân phối JDK |
+| **Strong** | Không bao giờ thu hồi khi còn reachable | Mọi biến/field thông thường |
+| `SoftReference` | Giữ cho tới khi heap căng; đảm bảo dọn trước khi ném OOM | Cache nhạy RAM (khó đoán do `-XX:SoftRefLRUPolicyMSPerMB`; nên dùng Caffeine) |
+| `WeakReference` | Thu hồi ngay ở lần GC kế tiếp nếu không còn strong ref | `WeakHashMap` gắn metadata phụ (**bẫy:** chỉ yếu ở *key*; nếu *value* trỏ ngược về *key* thì leak vĩnh viễn) |
+| `PhantomReference` | `get()` luôn trả `null`; chỉ báo qua `ReferenceQueue` khi đã dọn | Nền tảng của `java.lang.ref.Cleaner` dọn tài nguyên native |
 
-Hai cột cần phân biệt khi đọc bảng: "dừng toàn bộ" nghĩa là ứng dụng phải đứng yên trong suốt lúc GC làm việc, còn "song song" nghĩa là phần lớn việc được làm trong khi ứng dụng vẫn chạy. Cách hoạt động của G1, ZGC, cách đọc log và tinh chỉnh được trình bày trong bài G1 vs ZGC.
+**Đừng dùng `finalize()`:** đã bị deprecated từ Java 9 và đánh dấu chờ gỡ bỏ từ **Java 18 (JEP 421)**. Nó kéo dài vòng đời object thêm ít nhất một chu kỳ GC, chạy không đoán trước được và dễ làm rò rỉ tài nguyên. Hãy đóng tài nguyên bằng `try-with-resources`, chỉ dùng `Cleaner` làm lưới an toàn cuối cùng.
 
-### 3.6 Bốn loại tham chiếu
+Tổng quan 5 bộ thu gom trong OpenJDK (xem phân tích chuyên sâu ở [G1 vs ZGC](jvm-gc-g1-vs-zgc)):
+- **Serial GC:** 1 thread, dừng toàn bộ; JVM tự chọn trên container nhỏ (< 2 CPU hoặc < ~1,8 GB RAM).
+- **Parallel GC:** nhiều thread STW, tối ưu throughput tối đa (mặc định trước JDK 9, hợp batch/ETL).
+- **G1 GC:** chia heap thành region, cân bằng throughput/latency với mục tiêu pause mềm (**mặc định từ JDK 9+**).
+- **ZGC:** hầu hết các pha chạy song song, pause < 1 ms (bật `-XX:+UseZGC`, Generational mặc định từ JDK 23).
+- **Shenandoah:** pause rất thấp, chạy song song (tùy bản phân phối OpenJDK).
 
-GC chỉ thu hồi thứ không còn đi tới được. Tuy nhiên, Java cho phép đánh dấu một số đường tham chiếu là **yếu hơn bình thường**, và GC được phép bỏ qua chúng:
+## 3. Triển khai thực tế và kiểm thử
 
-| Loại | Khi object chỉ còn được trỏ tới bằng loại này | Dùng cho |
-|---|---|---|
-| **Strong** (mặc định) | Không bị thu hồi | Mọi biến và field thông thường |
-| `SoftReference` | Có thể bị thu hồi khi heap **cần chỗ**; bảo đảm được xử lý trước khi JVM ném `OutOfMemoryError` | Cache nhạy với bộ nhớ (ít dùng) |
-| `WeakReference` | Bị thu hồi khi **GC xét tới** nó | Gắn thông tin phụ vào object mà không giữ object sống (`WeakHashMap`) |
-| `PhantomReference` | Không lấy lại được object; chỉ dùng để **được báo** khi object đã bị GC xử lý | Dọn tài nguyên native (`java.lang.ref.Cleaner`) |
+### 3.1 Kiểm tra GC đang chạy và bật GC + safepoint log cho production
 
-Ba hệ quả trong thực tế:
-
-**1. Cache bằng `SoftReference` rất khó đoán.** Thời điểm bị thu hồi phụ thuộc vào mức căng của heap và tham số `-XX:SoftRefLRUPolicyMSPerMB`. Khi heap gần đầy, GC có thể xoá rất nhiều mục cache cùng lúc, khiến tải dồn xuống database đúng lúc hệ thống đang khó khăn. Cache có giới hạn kích thước rõ ràng (Caffeine) dễ kiểm soát hơn.
-
-**2. `WeakHashMap` chỉ yếu ở key, không yếu ở value.** Nếu value trỏ ngược lại key của nó, key sẽ bị giữ sống mãi, và entry không bao giờ được dọn.
-
-**3. Đừng dùng `finalize()`.** Đây là cách cũ để dọn tài nguyên. Từ JDK 18 (JEP 421), nó bị đánh dấu sẽ loại bỏ. Nó làm object sống thêm ít nhất một chu kỳ GC, chạy không đúng lúc bạn mong, và có thể không bao giờ chạy. Hãy dùng try-with-resources; `Cleaner` chỉ là phương án dự phòng.
-
-## 4. Sử dụng trong thực tế
-
-Phần này quan sát GC trên order service của ShopNow và trả lời các câu hỏi ở mục 1.1.
-
-### 4.1 Biết JVM đang dùng GC nào
-
-Trước khi phân tích, cần biết JVM đang dùng bộ thu gom nào, vì JVM tự chọn theo tài nguyên máy. Các lệnh dưới đây in ra những cờ JVM đã chọn, gồm cả loại GC và kích thước heap:
+Trước khi suy đoán bất cứ điều gì, kiểm tra xem JVM thật sự chọn bộ GC nào (nhất là trong container nhỏ dễ bị rơi về `SerialGC`):
 
 ```bash
 java -XX:+PrintCommandLineFlags -version
-# -XX:InitialHeapSize=... -XX:MaxHeapSize=... -XX:+UseG1GC ...
-
-jcmd <pid> VM.flags | tr ' ' '\n' | grep -E 'Use.*GC|MaxHeapSize'   # với JVM đang chạy
+jcmd <pid> VM.flags | tr ' ' '\n' | grep -E 'Use.*GC|MaxHeapSize'
 ```
 
-Trong container nhỏ, kết quả có thể là `UseSerialGC`: lý do một số service bị pause dài bất ngờ trên môi trường test.
-
-### 4.2 Bật và đọc GC log đơn giản
-
-Bật log GC (JDK 9+):
-
-```bash
-java -Xlog:gc:file=/logs/gc.log:time,uptime -jar order-service.jar
-```
-
-Một vài dòng thực tế (G1):
-
-```text
-[2026-11-12T10:15:02.114+0700][35.120s] GC(12) Pause Young (Normal) (G1 Evacuation Pause) 412M->96M(1024M) 8.731ms
-[2026-11-12T10:15:09.870+0700][42.876s] GC(13) Pause Young (Normal) (G1 Evacuation Pause) 420M->101M(1024M) 9.102ms
-```
-
-Tách dòng đầu tiên thành từng phần:
-
-| Phần trong log | Ý nghĩa |
-|---|---|
-| `GC(12)` | Lần GC có số thứ tự 12 |
-| `Pause Young (Normal)` | Thu gom vùng Young, có dừng ứng dụng |
-| `412M->96M` | Heap dùng 412 MB trước GC, còn 96 MB sau GC |
-| `(1024M)` | Kích thước heap hiện tại |
-| `8.731ms` | Ứng dụng dừng khoảng 8,7 ms |
-
-Hai con số cần theo dõi:
-
-- **Mức heap sau GC** (96 MB, 101 MB). Đường đáy này ổn định là bình thường. Nếu nó **tăng dần qua nhiều giờ** thì có thể đang rò rỉ. Lưu ý: sau một lần thu gom Young, con số này còn gồm cả rác đang nằm trong Old chưa được dọn, nên xu hướng đáng tin nhất là mức heap sau các lần dọn Old.
-- **Thời gian dừng:** so với mức độ trễ tối đa mà API được phép.
-
-Với Spring Boot Actuator, các metric tương ứng là `jvm.gc.pause`, `jvm.memory.used` và `jvm.gc.live.data.size`.
-
-### 4.3 Trả lời các câu hỏi của ShopNow
-
-#### Câu 1: Heap không giảm sau khi hết tải, có phải rò rỉ?
-
-Chưa chắc. JVM thường **giữ lại** phần heap đã xin của hệ điều hành để dùng tiếp, thay vì trả lại ngay. Hãy nhìn mức heap **đang dùng sau GC**, không nhìn mức heap đã được cấp. (Từ JDK 12, G1 có thể trả bớt bộ nhớ khi ứng dụng rảnh nếu bạn cấu hình `G1PeriodicGCInterval`.)
-
-#### Câu 2: Gán `null` và gọi `System.gc()` có giúp không?
-
-Không. Gán `null` cho biến cục bộ gần như không có tác dụng: JVM tự biết biến nào không còn được dùng. Còn `System.gc()` mặc định yêu cầu một lần **Full GC**, làm ứng dụng dừng lâu hơn nhiều so với việc để JVM tự quyết định. Đoạn code dưới đây là ví dụ nên xoá:
-
-```java
-for (List<Order> batch : batches) {
-    process(batch);
-    batch = null;          // vô ích: batch là biến cục bộ, vòng lặp sau tự bỏ tham chiếu
-    System.gc();           // có hại: buộc Full GC sau mỗi batch
-}
-```
-
-Gán `null` chỉ có ý nghĩa với tham chiếu **sống lâu** mà bạn không còn cần, ví dụ field của một object sống lâu, hay một ô trong cấu trúc dữ liệu bạn tự quản lý.
-
-#### Câu 3: Gai độ trễ 300 ms do đâu?
-
-Đó là thời gian ứng dụng bị dừng để GC làm việc (mục 3.1). Mở log GC ở đúng thời điểm đó để biết lần dừng thuộc loại nào và mất bao lâu; mục 4.5 chỉ cách đọc chi tiết.
-
-#### Câu 4: Có GC rồi sao cache `static` vẫn gây `OutOfMemoryError`?
-
-Vì field `static` là một GC root. Mọi thứ cache đang giữ đều luôn **đi tới được**, nên GC không được phép thu hồi, kể cả khi chẳng ai dùng tới. GC biết thứ gì không đi tới được, nhưng không biết thứ gì bạn "không còn cần". Cách sửa là giới hạn cả kích thước lẫn thời gian sống của cache:
-
-```java
-// Sai: lớn mãi
-private static final Map<Sku, Product> CACHE = new ConcurrentHashMap<>();
-
-// Đúng: có giới hạn và hết hạn (Caffeine)
-private final Cache<Sku, Product> cache = Caffeine.newBuilder()
-        .maximumSize(100_000)
-        .expireAfterWrite(Duration.ofMinutes(30))
-        .build();
-```
-
-### 4.4 Tìm thứ đang chiếm heap bằng heap dump
-
-Khi mức heap sau GC tăng dần (mục 4.2), hoặc service bị `OutOfMemoryError`, cần trả lời hai câu hỏi: **object nào** đang chiếm chỗ, và **cái gì** đang giữ chúng. **Heap dump** là bản chụp toàn bộ heap, giúp trả lời cả hai. Nên cấu hình sẵn để JVM tự ghi heap dump khi hết bộ nhớ:
-
-```bash
-java -XX:+HeapDumpOnOutOfMemoryError \
-     -XX:HeapDumpPath=/dumps/order-service.hprof \
-     -jar order-service.jar
-```
-
-Với service còn đang chạy (leak đang tích tụ), lấy dump chủ động:
-
-```bash
-jcmd <pid> GC.heap_dump /dumps/order-service-$(date +%H%M).hprof   # mặc định chỉ lấy object còn sống
-```
-
-Đọc dump bằng Eclipse MAT (Memory Analyzer) theo ba bước:
-
-1. **Leak Suspects report**: MAT tự chỉ ra nhóm object chiếm tỉ lệ lớn bất thường, ví dụ "một instance `ConcurrentHashMap` được giữ bởi `ProductService.CACHE` chiếm 71% heap".
-2. **Dominator tree**: sắp các object theo **retained size**, tức lượng bộ nhớ sẽ được giải phóng nếu object đó bị thu hồi. Khác với **shallow size** (kích thước của riêng object): một `HashMap` có shallow size vài chục byte nhưng retained size hàng GB.
-3. **Path to GC roots** của object nghi vấn (bỏ qua tham chiếu yếu): cho thấy chuỗi tham chiếu từ root (field `static`, thread đang chạy) tới object, tức câu trả lời cho "vì sao nó không được thu hồi".
-
-Các lưu ý vận hành:
-
-- Ghi heap dump **dừng ứng dụng** trong lúc ghi, có thể hàng chục giây với heap vài GB; đưa pod ra khỏi load balancer trước khi lấy dump chủ động.
-- File dump có kích thước xấp xỉ heap đang dùng, và **chứa dữ liệu thật** (email, số điện thoại, token): lưu ở nơi có kiểm soát truy cập, xoá sau khi phân tích.
-- Trong Kubernetes, `HeapDumpPath` phải trỏ tới volume còn tồn tại sau khi container bị khởi động lại, nếu không dump mất cùng container.
-
-### 4.5 GC log đầy đủ cho production
-
-Cấu hình ở mục 4.2 đủ để xem nhanh. Trên production nên ghi chi tiết hơn, và **xoay vòng file** (ghi sang file mới, xoá file cũ) để log không làm đầy ổ đĩa:
+Trên production (JDK 9+), luôn bật unified GC logging kèm `safepoint` và cấu hình xoay vòng file để không tràn ổ đĩa:
 
 ```bash
 java -Xlog:gc*,safepoint:file=/logs/gc.log:time,uptime,level,tags:filecount=10,filesize=20m \
      -jar order-service.jar
 ```
 
-`gc*` gồm mọi thẻ con của GC (heap, phases, ergonomics...), `safepoint` thêm thời gian dừng ứng dụng thật. Chi phí ghi log này rất nhỏ so với giá trị khi điều tra sự cố. Một lần minor GC của G1 với cấu hình này hiện ra kèm phân rã theo vùng:
+Một lần Minor GC của G1 với cấu hình trên cho thấy đầy đủ diễn biến từng vùng và thời gian TTSP:
 
 ```text
-[35.120s][info][gc,start    ] GC(12) Pause Young (Normal) (G1 Evacuation Pause)
-[35.121s][info][gc,heap     ] GC(12) Eden regions: 79->0(80)
-[35.121s][info][gc,heap     ] GC(12) Survivor regions: 4->5(10)
-[35.121s][info][gc,heap     ] GC(12) Old regions: 18->19
-[35.121s][info][gc,heap     ] GC(12) Humongous regions: 2->2
-[35.129s][info][gc          ] GC(12) Pause Young (Normal) (G1 Evacuation Pause) 412M->96M(1024M) 8.731ms
-[35.129s][info][safepoint   ] Safepoint "G1CollectForAllocation", Time since last: 7745120931 ns, Reaching safepoint: 121405 ns, At safepoint: 8892310 ns, Total: 9013715 ns
+[35.120s][info][gc,start  ] GC(12) Pause Young (Normal) (G1 Evacuation)
+[35.121s][info][gc,heap   ] GC(12) Eden regions: 79->0(80)
+[35.121s][info][gc,heap   ] GC(12) Survivor regions: 4->5(10)
+[35.121s][info][gc,heap   ] GC(12) Old regions: 18->19
+[35.121s][info][gc,heap   ] GC(12) Humongous regions: 2->2
+[35.129s][info][gc        ] GC(12) Pause Young 412M->96M(1024M) 8.731ms
+[35.129s][info][safepoint ] Reaching: 121405ns, At: 8892310ns
 ```
 
-Cách đọc:
+Cách đọc nhanh 4 điểm cốt lõi:
+- **`412M->96M(1024M) 8.731ms`:** Heap dùng 412 MB trước GC, còn 96 MB sau GC (trên tổng 1.024 MB), dừng ứng dụng 8,7 ms. Đường đáy sau các lần dọn Old ổn định là bình thường; tăng dần qua nhiều giờ mới là leak.
+- **`Eden: 79->0(80)`:** Toàn bộ Eden được xóa sạch sau khi copy object sống sang Survivor.
+- **`Old: 18->19`:** 1 region vừa được promote lên Old. Nếu Old cứ tăng mãi qua các đợt dọn Old thì nghi leak hoặc cache quá lớn.
+- **`Reaching: 0,12 ms` vs `At: 8,89 ms`:** TTSP cực nhỏ, toàn bộ thời gian dừng là công việc của GC.
 
-1. **Eden 79 → 0**: toàn bộ Eden được dọn sạch như mục 3.4 mô tả; số trong ngoặc (80) là kích thước Eden G1 chọn cho chu kỳ tới.
-2. **Old 18 → 19**: một region được promote lên Old trong lần này. Old tăng đều sau mỗi minor GC mà không bao giờ giảm qua các chu kỳ thu gom Old là dấu hiệu leak hoặc cache quá lớn.
-3. **Humongous 2 → 2**: có object rất lớn (mục 3.4); con số tăng liên tục cho thấy code tạo mảng hoặc chuỗi khổng lồ thường xuyên (ví dụ đọc cả file CSV vào một `String`).
-4. **Reaching safepoint 0,12 ms**, thời gian tại safepoint 8,9 ms: thời gian dừng gần như toàn bộ là việc của GC; nếu "Reaching safepoint" lớn, vấn đề nằm ở code ứng dụng chậm tới điểm dừng.
+### 3.2 Giải mã 4 câu hỏi của ShopNow và sửa code sinh rác
 
-Công cụ như GCeasy hoặc GCViewer đọc file log này và vẽ biểu đồ heap sau GC, phân bố thời gian pause, tốc độ cấp phát, giúp nhìn xu hướng qua nhiều giờ thay vì đọc từng dòng.
-
-### 4.6 Giảm lượng rác trên đường đi nóng
-
-GC rẻ với object chết trẻ, nhưng không miễn phí: tốc độ cấp phát cao làm minor GC dày hơn. Trước khi đổi cấu hình GC, đo xem code cấp phát bao nhiêu. JFR (bài Chẩn đoán JVM production) ghi lại sự kiện cấp phát kèm stack trace; một bản ghi 60 giây của order service cho thấy 40% lượng cấp phát đến từ một chỗ:
+1. **Heap 3 GB không giảm khi hết tải:** Bình thường. JVM giữ lại vùng nhớ đã xin từ OS để tránh cấp phát lại khi tải quay về (nếu muốn G1 trả bớt RAM lúc rảnh trên JDK 12+, có thể cấu hình `-XX:G1PeriodicGCInterval`). Hãy theo dõi **mức heap đang dùng sau GC** (`jvm.gc.live.data.size`), không nhìn dung lượng heap đã commit.
+2. **Xóa `batch = null;` và `System.gc()`:** Biến cục bộ sẽ tự mất tham chiếu ngay khi qua vòng lặp mới hoặc thoát method; gán `null` chỉ có ích với field của object sống lâu hoặc mảng bạn tự quản lý (như `ArrayList.clear()`). Còn `System.gc()` mặc định ép **Full GC**, dừng ứng dụng hàng trăm ms tới vài giây.
+3. **Vá leak `static Map` và giảm rác trên hot path:**
 
 ```java
-// Mỗi request tạo một ObjectMapper mới: đắt cả khi tạo lẫn rác sinh ra
+// TRƯỚC (SAI): static Map giữ mọi Product sống mãi + tạo ObjectMapper mới mỗi request
+private static final Map<Sku, Product> CACHE = new ConcurrentHashMap<>();
+
 String toJson(Order order) throws JsonProcessingException {
-    return new ObjectMapper().writeValueAsString(order);
+    return new ObjectMapper().writeValueAsString(order); // tốn CPU + đẻ rác khủng
+}
+
+// SAU (ĐÚNG): Caffeine có giới hạn & TTL + dùng chung 1 bean ObjectMapper thread-safe
+private final Cache<Sku, Product> cache = Caffeine.newBuilder()
+        .maximumSize(100_000)
+        .expireAfterWrite(Duration.ofMinutes(30))
+        .build();
+private final ObjectMapper objectMapper; // inject bean Spring (thread-safe sau init)
+
+String toJson(Order order) throws JsonProcessingException {
+    return objectMapper.writeValueAsString(order);
 }
 ```
 
-`ObjectMapper` an toàn khi nhiều thread cùng dùng (sau khi đã cấu hình xong), và được thiết kế để **dùng chung**. Tạo mới mỗi lần vừa tốn CPU vừa sinh thêm nhiều object. Chỉ cần dùng bean `ObjectMapper` mà Spring Boot cấu hình sẵn, đưa vào qua constructor.
+Các nguồn rác khác dễ gặp trên đường nóng (đo trước bằng JFR allocation profiling): ghép chuỗi trong câu `log.debug("Order " + id)` thay vì placeholder `{}` của SLF4J, autoboxing `Long`/`Integer` trong vòng lặp triệu phần tử, và `String.format()` ở hàm gọi liên tục.
 
-Các nguồn rác hay gặp khác ở đoạn code chạy nhiều:
+### 3.3 Truy tìm leak bằng Heap Dump và Eclipse MAT
 
-- ghép chuỗi để ghi log ở một mức đang tắt (hãy dùng tham số `{}` của SLF4J);
-- boxing trong vòng lặp lớn (xem bài Kiểu dữ liệu);
-- `String.format` trong đoạn code được gọi hàng triệu lần.
+Luôn cấu hình sẵn `-XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/dumps/order.hprof` trỏ tới volume bền vững; với service đang chạy có dấu hiệu leak, **rút pod khỏi load balancer trước** (vì heap dump dừng ứng dụng hàng chục giây) rồi chụp:
 
-**Kiểm chứng sau khi sửa:** ở cùng một mức tải, so sánh metric `jvm.gc.memory.allocated` (lượng bộ nhớ được cấp phát) và tần suất `jvm.gc.pause` trước và sau.
+```bash
+jcmd <pid> GC.heap_dump /dumps/order-live.hprof # mặc định chạy GC nhẹ chỉ lấy object sống
+```
 
-## 5. Bẫy thường gặp và sự cố
+Mở file `.hprof` trong **Eclipse MAT** theo đúng 3 bước:
+1. **Leak Suspects report:** MAT tự khoanh nhóm object giữ tỷ lệ heap bất thường.
+2. **Dominator Tree (sắp theo Retained Size):** phân biệt **shallow size** (kích thước bản thân 1 object `ConcurrentHashMap`, chỉ ~64 byte) với **retained size** (tổng RAM sẽ giải phóng nếu object đó chết, có thể lên tới 2 GB).
+3. **Path to GC Roots (loại trừ weak/soft reference):** lần ngược chuỗi tham chiếu tới đúng field `static`, thread pool hay listener đang giữ sống dữ liệu (như ví dụ inner class giữ `this$0` ở [Lớp lồng nhau](java-nested-classes)).
 
-Các hiểu lầm dưới đây rất phổ biến, kể cả với người đã làm Java vài năm.
+### 3.4 Kiểm chứng tham chiếu yếu và đo allocation rate
 
-### 5.1 Gọi `System.gc()` trong code
+Đoạn JUnit ngắn dưới đây kiểm chứng hành vi GC thu hồi object không còn strong reference (kể cả khi còn `WeakReference`) và minh họa bẫy `WeakHashMap` khi value giữ ngược tham chiếu tới key:
 
-- **Triệu chứng:** định kỳ có những lần dừng dài, thông lượng giảm.
-- **Nguyên nhân:** mặc định, mỗi lời gọi yêu cầu JVM chạy Full GC.
-- **Cách phát hiện:** log GC ghi nguyên nhân là `System.gc()`.
-- **Cách sửa:** xoá lời gọi và để JVM tự chọn thời điểm. Nếu lời gọi nằm trong thư viện bạn không sửa được, có hai cờ để cân nhắc: `-XX:+ExplicitGCInvokesConcurrent` (với G1, chuyển thành một chu kỳ chạy song song), hoặc `-XX:+DisableExplicitGC` (bỏ qua lời gọi). Dùng cờ thứ hai cần cẩn thận, vì cơ chế giải phóng direct memory của JDK có lúc dựa vào `System.gc()`.
+```java
+@Test
+void weakReferenceIsCollectedOnlyWhenNoStrongPathExists() {
+    Object orphan = new byte[1_024 * 1_024];
+    WeakReference<Object> weakRef = new WeakReference<>(orphan);
+    orphan = null; // cắt đường strong reference duy nhất
 
-### 5.2 Dựa vào `finalize()`
+    // Chỉ dùng trong test đơn vị để minh họa hành vi WeakReference (KHÔNG dùng ở prod)
+    System.gc();
+    assertThat(weakRef.get()).isNull();
+}
+```
 
-- **Triệu chứng:** tài nguyên như file, kết nối không được đóng kịp thời; object sống lâu hơn dự kiến.
-- **Nguyên nhân:** không biết `finalize()` chạy lúc nào, thậm chí có thể không chạy, và nó làm object phải qua thêm một chu kỳ GC. Nó bị deprecated từ Java 9, và từ Java 18 (JEP 421) được đánh dấu sẽ gỡ bỏ.
-- **Cách phát hiện:** tìm các method override `finalize()` trong code, để ý cảnh báo của compiler.
-- **Cách sửa:** đóng tài nguyên bằng try-with-resources; chỉ dùng `Cleaner` cho trường hợp đặc biệt.
+Sau khi tối ưu code giảm rác (như bỏ `new ObjectMapper()`), chạy lại cùng kịch bản load test và so sánh hai metric Actuator **`jvm.gc.memory.allocated`** (tốc độ cấp phát MB/s) và tần suất **`jvm.gc.pause`** trước và sau thay đổi.
 
-### 5.3 Nhầm "heap dùng nhiều" với "leak"
+## 4. Bẫy thường gặp và sự cố
 
-- **Triệu chứng:** hệ thống báo động "rò rỉ" chỉ vì heap lên tới 80%.
-- **Nguyên nhân:** giữa hai lần GC, heap dùng nhiều là chuyện bình thường, nên biểu đồ có hình răng cưa.
-- **Cách phát hiện:** vẽ mức heap **sau GC** theo thời gian, nhất là sau các lần dọn Old.
-- **Cách sửa:** đặt cảnh báo theo đường đó. Chỉ khi đường đáy cứ tăng dần mới là dấu hiệu rò rỉ.
+### 4.1 Gọi `System.gc()` thủ công trong code hoặc thư viện cũ
 
-### 5.4 Tạo object lớn và sống trung bình
+- **Triệu chứng:** Ứng dụng định kỳ khựng hàng trăm ms tới vài giây dù heap còn rất nhiều chỗ trống; throughput giảm.
+- **Nguyên nhân:** `System.gc()` mặc định kích hoạt Full GC (stop-the-world toàn heap).
+- **Cách phát hiện:** GC log xuất hiện nguyên nhân `Pause Full (System.gc())`.
+- **Cách sửa:** Xóa lời gọi khỏi codebase. Nếu đến từ thư viện bên thứ ba không sửa được, ưu tiên `-XX:+ExplicitGCInvokesConcurrent` (với G1 chuyển thành chu kỳ đồng thời thay vì Full GC). Cẩn trọng với `-XX:+DisableExplicitGC` vì một số cơ chế giải phóng direct memory của JDK vẫn dựa vào `System.gc()`.
 
-- **Triệu chứng:** minor GC ngày càng lâu, Old đầy nhanh.
-- **Nguyên nhân:** có những object sống đủ lâu để qua vài lần minor GC (bị chép qua chép lại), rồi chuyển lên Old và chết ở đó, phải đợi lần thu gom Old mới được dọn. Ví dụ: nạp 1 triệu dòng vào một `List` rồi xử lý trong vài phút.
-- **Cách phát hiện:** log GC cho thấy Old tăng nhanh trong lúc job chạy; đối chiếu với thời điểm của các job xử lý dữ liệu lớn.
-- **Cách sửa:** xử lý theo lô nhỏ hoặc theo dòng (stream), để object chết ngay trong Young.
+### 4.2 Dựa vào `finalize()` hoặc lạm dụng `SoftReference` làm cache
 
-:::pitfall GC không cứu được tham chiếu bị quên
-GC chỉ thu hồi những object không còn đi tới được. Những thứ sau đều giữ object sống mãi: listener quên huỷ đăng ký, `ThreadLocal` không được `remove()` trên thread của pool, collection `static` chỉ thêm vào mà không bao giờ xoá.
+- **Triệu chứng:** File descriptor/socket rò rỉ hoặc đóng chậm; hoặc khi heap gần đầy, toàn bộ cache đột ngột bị quét sạch cùng lúc gây bão truy vấn vào DB.
+- **Nguyên nhân:** `finalize()` không có cam kết thời điểm chạy, giữ object sống thêm chu kỳ GC (chờ gỡ bỏ từ JDK 18). `SoftReference` bị GC quét hàng loạt đúng lúc heap căng nhất.
+- **Cách phát hiện:** Rà soát override `finalize()` (cảnh báo compiler) và tìm `SoftReference` / `WeakHashMap` tự chế làm cache.
+- **Cách sửa:** Dùng `try-with-resources` cho tài nguyên (và `Cleaner` nếu bắt buộc dọn native); thay cache tự chế bằng Caffeine có `maximumSize` và TTL rõ ràng.
 
-Rò rỉ bộ nhớ trong Java thường là câu chuyện về "một tham chiếu mà không ai nhớ là mình còn giữ".
+### 4.3 Nhầm biểu đồ heap răng cưa (cao) với memory leak
+
+- **Triệu chứng:** Cảnh báo giả liên tục khi heap chạm 80% lúc cao tải, đội vận hành tưởng service bị leak và restart pod vô ích.
+- **Nguyên nhân:** Giữa hai chu kỳ GC, Eden và Old đầy dần rồi tụt mạnh sau khi dọn tạo hình răng cưa — đó là cơ chế hoạt động hoàn toàn bình thường của JVM.
+- **Cách phát hiện:** So sánh đỉnh heap trước GC với **đáy heap sau GC Old** (`jvm.gc.live.data.size`).
+- **Cách sửa:** Đặt cảnh báo dựa trên xu hướng **đường đáy sau các lần dọn Old** tăng liên tục nhiều giờ/ngày, không cảnh báo cứng theo mức heap tức thời 80%.
+
+### 4.4 Tạo object lớn và sống trung bình gây Premature Promotion
+
+- **Triệu chứng:** Thời gian Minor GC tăng dần, số region Old tăng nhanh trong lúc chạy batch dù không phải leak vĩnh viễn.
+- **Nguyên nhân:** Một job nạp 1 triệu dòng vào `List` và xử lý trong 2 phút: các object sống đủ lâu để bị chép qua lại nhiều lần giữa S0/S1 rồi tràn sang Old, sau đó mới chết ở Old và buộc JVM chạy Major/Full GC.
+- **Cách phát hiện:** GC log cho thấy `Old regions` tăng vọt trùng thời điểm chạy job báo cáo/ETL; JFR allocation profiling chỉ ra các mảng/list lớn.
+- **Cách sửa:** Xử lý theo từng lô nhỏ (chunk 500–1.000 dòng) hoặc streaming (`Files.lines`, cursor/keyset pagination) để object chết ngay trong Young trước khi kịp promote.
+
+:::pitfall GC không bao giờ cứu được tham chiếu bị quên
+Memory leak trong Java gần như luôn là "một tham chiếu sống mãi mà không ai nhớ mình đang giữ": `static Map` không eviction, listener đăng ký vào singleton mà quên hủy, `ThreadLocal` không gọi `remove()` trên thread pool, hoặc inner class ngầm giữ `this$0`. GC chỉ thu hồi thứ không đi tới được — nó không biết bạn có còn cần dữ liệu đó hay không.
 :::
 
-## 6. Trade-off, so sánh và khi nào không dùng
+## 5. Trade-off, so sánh và khi nào không dùng
 
-Bộ thu gom nào cũng phải đánh đổi giữa ba mục tiêu:
+Mọi bộ quản lý bộ nhớ và mọi bộ thu gom đều đánh đổi trên tam giác **Throughput** (tỷ lệ CPU cho nghiệp vụ), **Latency** (độ dài và ổn định của pause) và **Footprint** (lượng RAM cộng thêm).
 
-| Mục tiêu | Ý nghĩa | Ai quan tâm nhất |
-|---|---|---|
-| **Throughput** | Tỉ lệ thời gian CPU dành cho code ứng dụng thay vì cho GC | Batch job, ETL |
-| **Latency** | Mỗi lần dừng dài bao lâu, có ổn định không | API, giao dịch cần phản hồi nhanh |
-| **Footprint** | Bộ nhớ GC cần thêm | Container bị giới hạn RAM |
+| Cách quản lý bộ nhớ | Ưu điểm | Đánh đổi | Ví dụ |
+|---|---|---|---|
+| Thủ công (`malloc`/`free`) | Không có GC pause, footprint tối thiểu | Dễ rò rỉ, double-free, use-after-free | C / C++ |
+| Đếm tham chiếu (Ref-counting) | Thu hồi ngay khi count về 0 | Không tự dọn vòng tham chiếu; tốn chi phí atomic mỗi lần gán | Swift, Python (kèm cycle detector) |
+| Ownership lúc biên dịch | Không GC pause, an toàn bộ nhớ | Đường cong học tập cao, code phức tạp | Rust |
+| **Tracing GC (JVM)** | Năng suất cao, tự xử lý vòng tham chiếu | Tốn CPU/RAM dự phòng, có pha STW pause | Java, Go, C# |
 
-Cải thiện mục tiêu này thường phải trả giá ở mục tiêu khác. Gợi ý lựa chọn ban đầu:
+**Khi nào KHÔNG cần lao vào đổi bộ GC ngay:**
+- Service REST thông thường chạy G1 mặc định có p99 đã đạt SLO và GC log không có pause bất thường: giữ nguyên G1.
+- Độ trễ p99 cao nhưng GC pause nhỏ: thủ phạm nằm ở DB, lock hoặc CPU throttling, đổi sang ZGC chỉ tốn thêm RAM/CPU vô ích.
+- Trước khi đổi bộ thu gom, **luôn tối ưu code giảm lượng cấp phát rác** (bỏ object trung gian trên đường nóng, xử lý theo lô nhỏ) và chọn kích thước heap hợp lý — thường mang lại hiệu quả lớn hơn đổi cờ GC.
 
-| Nhu cầu | Bắt đầu với |
-|---|---|
-| Service REST thông thường | G1 (mặc định) |
-| Yêu cầu độ trễ rất chặt, heap lớn | ZGC (xem bài G1 vs ZGC) |
-| Batch chỉ cần xong nhanh nhất | Parallel |
-| Container rất nhỏ, ứng dụng nhỏ | Serial (thường JVM tự chọn) |
+```text
+Nên bắt đầu với bộ GC nào?
+├─ Container rất nhỏ (< 2 CPU hoặc < 1,8 GB RAM) -> Serial (hoặc ép G1 nếu cần ổn định)
+├─ Batch / ETL chỉ cần xong nhanh nhất (Throughput) -> Parallel GC
+├─ Service REST / microservice thông thường        -> G1 GC (mặc định JDK 9+)
+└─ SLO p99 rất chặt (< 100 ms) hoặc heap hàng chục GB -> Generational ZGC
+```
 
-Trước khi đổi bộ thu gom, hãy thử hai việc: **giảm lượng rác** từ code (bỏ bớt object trung gian không cần ở đoạn chạy nhiều), và đặt kích thước heap hợp lý. Hai việc này thường hiệu quả hơn đổi bộ GC.
+## 6. Checklist khi Review PR liên quan đến Bộ nhớ và GC
+
+- **Có lời gọi `System.gc()`, override `finalize()` hay gán `null` thừa cho biến cục bộ không?** Xóa ngay; thay quản lý tài nguyên bằng `try-with-resources`.
+- **Mọi cache trong bộ nhớ (`Map`, `List`) đã có trần kích thước và TTL chưa?** Cấm dùng `static ConcurrentHashMap` làm cache không giới hạn; dùng Caffeine hoặc Redis.
+- **Các tác vụ đọc file/DB lớn có đang tải toàn bộ vào `List` trong heap không?** Chuyển sang streaming hoặc phân trang theo lô để tránh premature promotion và humongous object.
+- **Các object nặng nhưng thread-safe (`ObjectMapper`, `Pattern`, `HttpClient`) có bị `new` lặp lại trong hot path không?** Đưa lên thành singleton bean hoặc hằng số `static final`.
+- **Mọi `ThreadLocal` trên thread pool và mọi listener đăng ký vào singleton đã có `remove()` / `unregister()` trong `finally` hoặc `@PreDestroy` chưa?**
 
 ## 7. Góc phỏng vấn
 
-Câu hỏi GC cơ bản kiểm tra bạn hiểu nguyên lý reachability và mô hình thế hệ, trước khi đi tới G1/ZGC.
+:::interview "GC xác định object nào là rác thế nào? Java có bị memory leak không?"
+JVM dùng **tracing GC** dựa trên tính **khả năng đi tới được (reachability)**:
+1. Bắt đầu từ các **GC root**: biến cục bộ trên stack của thread đang chạy, field `static` của class đã nạp, thread đang sống và tham chiếu JNI.
+2. Lần theo chuỗi tham chiếu để đánh dấu mọi object đi tới được là **còn sống**; toàn bộ phần còn lại là **rác**.
 
-:::interview "GC xác định object nào là rác thế nào?"
-**Cách GC làm:**
+Nhờ dùng reachability chứ không đếm tham chiếu, các **vòng tham chiếu kín** (A trỏ B, B trỏ A nhưng đứt kết nối với root) vẫn được thu hồi bình thường. Tuy nhiên Java **vẫn bị memory leak** khi một object không còn dùng nhưng vẫn còn đường nối từ GC root (ví dụ `static Map` không giới hạn, `ThreadLocal` quên `remove()`, listener quên hủy).
 
-1. Bắt đầu từ các GC root: biến cục bộ trên stack của thread, field `static`, thread đang sống, tham chiếu JNI.
-2. Lần theo tham chiếu, đánh dấu mọi object đi tới được là còn sống.
-3. Phần còn lại là rác.
+**Follow-up hay gặp:**
+- *"Vì sao Java không dùng đếm tham chiếu (reference counting)?"* → Vì đếm tham chiếu không tự thu hồi được vòng tham chiếu, đồng thời mỗi phép gán biến đa luồng phải cập nhật bộ đếm nguyên tử rất tốn kém cho cache CPU.
+- *"Làm sao phân biệt heap dùng nhiều bình thường với memory leak?"* → Heap dao động hình răng cưa lên 80% rồi tụt xuống sau GC là bình thường. Leak chỉ được xác nhận khi **đường đáy sau mỗi lần dọn Old (`jvm.gc.live.data.size`) tăng dần liên tục** qua nhiều giờ/ngày; lúc đó đối chiếu 2 histogram và mở heap dump xem Dominator Tree + Path to GC Roots trong Eclipse MAT.
 
-**Nói thêm:** Java không đếm tham chiếu, nên vòng tham chiếu vẫn được thu hồi. Ngược lại, object không còn dùng nhưng vẫn được trỏ tới từ root (như trong cache `static`) sẽ không bao giờ bị thu hồi, và đó là rò rỉ bộ nhớ.
-
-**Câu trả lời bị trừ điểm:** nói "object hết tham chiếu là bị xoá ngay".
+**Bị trừ điểm:** nói "hết tham chiếu là object bị xóa ngay lập tức", nói "Java có GC nên không bị memory leak", hoặc khuyên gọi `System.gc()` / gán `null` khắp nơi để giải phóng RAM.
 :::
 
-:::interview "Vì sao heap chia Young và Old? Minor GC và Full GC khác nhau thế nào?"
-**Lý do chia:** đa số object chết sớm (weak generational hypothesis).
+:::interview "Vì sao heap chia Young và Old? Minor GC, Major/Full GC và Stop-the-world khác nhau thế nào?"
+Heap chia thế hệ dựa trên **weak generational hypothesis** (đa số object chết rất trẻ):
+- **Young generation (Eden + S0 + S1):** object mới được cấp cực nhanh qua **TLAB** (tăng con trỏ, không khóa). Khi Eden đầy, **Minor GC** dùng thuật toán **copying**: chỉ chép số ít object còn sống sang Survivor, tăng tuổi rồi xóa sạch Eden. Chi phí phụ thuộc vào *lượng object sống*, không phải lượng rác.
+- **Old generation:** object sống qua nhiều lần Minor GC (đạt ngưỡng tuổi tối đa 15, `-XX:MaxTenuringThreshold`, hoặc khi Survivor tràn) được **promote** lên Old. **Major / Full GC** dọn vùng Old hoặc toàn heap nên tốn hơn nhiều.
+- **Stop-the-world (STW):** pha dừng mọi thread ứng dụng tại **safepoint** để đảm bảo đồ thị object nhất quán. Các bộ GC hiện đại như G1 và ZGC làm phần lớn công việc với Old chạy **song song (concurrent)** để rút ngắn pha dừng.
 
-- Young được thu gom thường xuyên bằng cách sao chép; chỉ chép số ít object còn sống nên rẻ.
-- Object sống đủ lâu được chuyển lên Old.
+**Follow-up hay gặp:**
+- *"Nếu một object ở Old trỏ tới object ở Young, làm sao Minor GC biết mà không phải quét toàn bộ Old?"* → Nhờ **write barrier** và **card table**: mỗi khi code gán tham chiếu từ Old vào Young, write barrier đánh dấu ô tương ứng trên card table là "bẩn", nên Minor GC chỉ cần quét các card bẩn đó làm nguồn root bổ sung.
+- *"GC log hiện `Pause Young 412M->96M(1024M) 8.731ms` nói lên điều gì?"* → Đó là một lần Minor GC làm giảm heap từ 412 MB xuống 96 MB trên tổng 1.024 MB, dừng ứng dụng 8,7 ms. Nếu thời gian dừng người dùng thấy dài hơn nhiều con số này, cần bật `-Xlog:safepoint` để kiểm tra **Time to Safepoint (TTSP)**.
 
-**So sánh:** minor GC chỉ dọn Young và dừng ngắn; major hoặc full GC xử lý Old hoặc cả heap, tốn hơn nhiều.
-
-**Điểm cộng:** nhắc TLAB, card table, và việc G1, ZGC làm phần lớn công việc với Old song song với ứng dụng.
+**Bị trừ điểm:** nói chi phí Minor GC tỷ lệ thuận với lượng rác trong Eden, hoặc không giải thích được vai trò của Survivor/Promotion và Card Table.
 :::
 
 ## Key takeaways
 
-- GC tìm object còn sống bằng cách lần theo tham chiếu từ GC root; phần không đi tới được là rác, kể cả vòng tham chiếu.
-- Chi phí GC tỉ lệ với lượng object còn sống, không phải lượng rác.
-- Đa số object chết trẻ nên heap chia Young (copying, thu gom thường xuyên) và Old (thu gom hiếm, tốn hơn).
-- Stop-the-world dừng mọi thread ứng dụng; GC hiện đại làm phần lớn việc song song và chỉ dừng ngắn.
-- Không gọi `System.gc()`, không dựa vào `finalize()`; theo dõi heap sau GC để phát hiện leak.
-- Memory leak trong Java là tham chiếu bị quên từ GC root, như cache `static` không giới hạn.
+- GC tìm object còn sống bằng cách lần theo tham chiếu từ GC root; mọi thứ không đi tới được là rác, kể cả vòng tham chiếu kín.
+- Chi phí GC vùng Young tỷ lệ với lượng object còn sống phải copy, không phải lượng rác sinh ra.
+- Đa số object chết trẻ nên heap chia Young (TLAB + copying, Minor GC ngắn) và Old (promotion khi đủ tuổi/tràn Survivor, dọn hiếm hơn).
+- Minor GC không cần quét cả Old nhờ write barrier và card table; thời gian dừng STW thực tế gồm cả Time to Safepoint lẫn thời gian GC.
+- Không gọi `System.gc()`, không dùng `finalize()`; theo dõi đường đáy heap sau GC Old để phân biệt dùng nhiều bình thường với leak.
+- Memory leak trong Java là tham chiếu bị quên từ GC root; giảm rác trên hot path (tái sử dụng `ObjectMapper`, xử lý theo lô) trước khi đổi GC.

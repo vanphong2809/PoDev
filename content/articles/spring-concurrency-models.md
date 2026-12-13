@@ -2,276 +2,123 @@
 id: art-spring-concurrency-models
 slug: spring-concurrency-models
 title: "Mô hình đồng thời trong Spring: MVC, WebFlux, virtual thread và @Async"
-summary: "Spring MVC, WebFlux và MVC chạy trên virtual thread khác nhau ở đâu, chọn mô hình nào cho service chủ yếu chờ I/O, @Async hoạt động ra sao và vì sao exception, SecurityContext, MDC bị mất khi chuyển thread."
+summary: "So sánh sâu Spring MVC platform thread, WebFlux và MVC + Virtual Threads (Java 21, Boot 3.2+); cơ chế @Async, truyền MDC/SecurityContext qua TaskDecorator, @Scheduled + ShedLock và vận hành production."
 topic: spring
 subtopic: "Spring MVC"
 level: advanced
-readTimeMin: 27
+readTimeMin: 22
 tags: [spring-mvc, webflux, virtual-threads, async, executor, context-propagation]
-updatedAt: 2026-11-27
+updatedAt: 2026-12-12
 relatedQuestions: [q-spring-25, q-spring-26]
 relatedArticles: [spring-mvc-rest-basics, spring-boot-production, spring-realtime-sse-websocket, spring-multi-tenancy]
 ---
 
-Một service Spring Boot phục vụ được bao nhiêu request đồng thời? Chuyện gì xảy ra khi một hệ thống phía sau chậm lại? Câu trả lời phụ thuộc vào **mô hình đồng thời** bạn chọn:
+Một dịch vụ đối tác chậm lại 3 giây có thể làm cạn sạch 200 thread Tomcat của Spring MVC dù CPU chỉ mới 15% — nhưng vội vàng viết lại toàn bộ service sang WebFlux hay bật virtual thread mà không gắn bulkhead lại dễ làm sập thẳng database phía sau. Cộng thêm `@Async` với hàng đợi mặc định không giới hạn và bẫy mất `SecurityContext`/MDC khi nhảy thread, bài toán đồng thời trong Spring là nơi phân tách rõ nhất trình độ Senior. Bài này phân tích tận gốc cả bốn cơ chế trên Java 21 / Spring Boot 3.2+ và cách vận hành an toàn ngoài production.
 
-- mỗi request một platform thread (Spring MVC truyền thống);
-- vài thread event loop dùng chung (WebFlux);
-- hay mỗi request một virtual thread (Spring MVC trên Java 21).
+*(Đã nắm tổng quan MVC vs WebFlux? Bạn có thể nhảy thẳng sang Mục 2 để xem sơ đồ luồng Virtual Thread & `@Async` `TaskDecorator`, Mục 3 cho bulkhead/ShedLock/BlockHound và Mục 6 cho metric production.)*
 
-Cùng nhóm câu hỏi này là `@Async`. Annotation này trông đơn giản, nhưng khi chuyển việc sang thread khác, nó hay làm mất exception, mất thông tin đăng nhập và mất dấu log.
+## 1. Tổng quan: bài toán và bản chất của mô hình đồng thời
 
-## 1. Tổng quan: mô hình đồng thời trong Spring là gì và tại sao cần chọn đúng
+### 1.1 Vấn đề thực tế trên production
 
-Mục này trả lời hai câu hỏi: các mô hình khác nhau ở cách dùng thread thế nào, và vì sao lựa chọn đó quyết định hành vi của service khi tải tăng.
+Trang chi tiết sản phẩm của **ShopNow** gọi 3 service nội bộ (giá, tồn kho, đánh giá), bình thường mỗi lời gọi mất 100 ms. Service chạy Spring MVC trên Tomcat mặc định 200 thread. Trong đợt flash sale, đội dính liền ba sự cố:
 
-### 1.1 Vấn đề cần giải quyết
+- **Cạn thread dù CPU rảnh:** Service đánh giá chậm lên 3 giây. Áp dụng **Little's Law** (`Concurrency = Throughput × Latency`): bình thường `200 / 0,3s ≈ 666 req/s`; khi độ trễ nhảy lên 3 giây, thông lượng tối đa tụt xuống còn `200 / 3s ≈ 66 req/s` (số liệu minh hoạ). Chỉ sau vài chục giây, cả 200 thread ngồi chờ socket trong khi CPU mới 15%, kéo cả health check xếp hàng theo.
+- **Tranh cãi kiến trúc:** Một nửa đội đòi chuyển sang WebFlux, nửa kia đòi bật `spring.threads.virtual.enabled=true` mà chưa đánh giá ảnh hưởng lên HikariCP.
+- **`@Async` mất lỗi và mất ngữ cảnh:** Luồng gửi email xác nhận dùng `@Async` gặp SMTP lỗi nhưng **không có cảnh báo nào**; dòng log mất `traceId` nên không nối được với request gốc; một tác vụ nền khác văng lỗi "chưa đăng nhập" do mất `SecurityContext`.
 
-API trang chi tiết sản phẩm của **ShopNow** gọi ba service (giá, tồn kho, đánh giá), mỗi lời gọi khoảng 100 ms. Service chạy Spring MVC trên Tomcat với tối đa 200 thread.
+### 1.2 Ba mô hình đồng thời và bản chất "chỗ ngồi chờ"
 
-Đội gặp ba vấn đề:
-
-- **Cạn thread dù CPU rảnh.** Ngày flash sale, service đánh giá chậm lên 3 giây. Chỉ trong vài chục giây, cả 200 thread của Tomcat đều **đang ngồi chờ** service đánh giá. Mọi API khác, kể cả health check, phải xếp hàng. Trong khi đó CPU chỉ dùng 15%.
-- **Không biết chọn hướng nào.** Một nhóm đề xuất viết lại bằng WebFlux, nhóm khác đề xuất bật virtual thread. Không ai chắc cái nào phù hợp.
-- **`@Async` làm mất thông tin.** Email xác nhận được gửi bằng `@Async`, và gặp ba lỗi:
-  - khi SMTP lỗi, **không có log lỗi nào**, người dùng không nhận được email;
-  - log của tác vụ email **mất trace id**, nên không nối được với request gốc;
-  - một tác vụ `@Async` khác báo "chưa đăng nhập", vì không thấy `SecurityContext`.
-
-### 1.2 Mô hình đồng thời là gì
-
-**Mô hình đồng thời** là cách framework giao việc xử lý request cho các thread. Spring có ba lựa chọn chính.
-
-**Spring MVC trên platform thread** (cách truyền thống). Mỗi request chiếm **một thread của hệ điều hành** từ đầu tới cuối, kể cả lúc chỉ ngồi chờ I/O. Vì vậy số request xử lý đồng thời bị giới hạn bởi số thread của Tomcat.
-
-**Spring WebFlux** (reactive). Chỉ một số ít thread **event loop**, thường bằng số CPU, xử lý mọi request. Code không bao giờ được chặn (block). Thay vào đó, nó mô tả một chuỗi xử lý bất đồng bộ bằng `Mono`/`Flux`. Khi phải chờ I/O, thread không ngồi chờ mà đi làm việc khác.
-
-**Spring MVC trên virtual thread** (Java 21, Spring Boot 3.2+). Code vẫn là MVC tuần tự như cũ, nhưng mỗi request chạy trên một **virtual thread**. Khi chờ I/O, virtual thread nhả thread hệ điều hành bên dưới cho việc khác (xem bài Virtual thread ở chủ đề Java).
-
-**Một hình ảnh để dễ nhớ:** hãy nghĩ tới ba cách vận hành một tổng đài chăm sóc khách hàng.
-
-- **Cách 1** (MVC truyền thống): mỗi cuộc gọi một nhân viên. Nhân viên giữ máy suốt, kể cả lúc chờ bộ phận khác trả lời. Hết nhân viên thì khách phải xếp hàng.
-- **Cách 2** (WebFlux): vài nhân viên siêu tốc. Họ đặt khách ở chế độ chờ, ghi chú "có kết quả thì gọi lại", rồi phục vụ khách khác. Hiệu quả, nhưng phải ghi chép theo một quy trình đặc biệt.
-- **Cách 3** (virtual thread): mỗi khách có một "phiếu hồ sơ" riêng như cách 1. Nhưng lúc phải chờ, phiếu được cất vào khay, và nhân viên làm tiếp phiếu khác.
-
-Phép so sánh còn một điểm quan trọng: dù chọn cách nào, nếu bộ phận phía sau (database, service đánh giá) chỉ xử lý được 50 việc cùng lúc, thì đó vẫn là giới hạn của cả hệ thống.
+**Mô hình đồng thời** quy định cách Spring phân bổ thread cho request:
+- **Spring MVC + Platform Thread:** Mỗi request giữ trọn **1 OS thread** (nặng ~1 MB stack) từ lúc vào tới lúc trả response, kể cả lúc chờ DB/HTTP.
+- **Spring WebFlux (Reactor / Netty):** Chỉ dùng vài thread **event loop** (mặc định bằng số CPU, tối thiểu 4) chạy non-blocking I/O (`WebClient`, R2DBC) qua chuỗi `Mono`/`Flux`. Tuyệt đối **không được chặn** event loop.
+- **Spring MVC + Virtual Thread (Java 21+, Spring Boot 3.2+):** Code giữ nguyên phong cách tuần tự blocking, nhưng mỗi request chạy trên một **virtual thread** siêu nhẹ; khi chạm I/O, JVM tự gỡ nó khỏi OS carrier thread để chạy virtual thread khác.
 
 ```text
- MVC + platform thread:  200 thread, mỗi request giữ 1 thread suốt thời gian chờ
- WebFlux:                ~CPU event loop thread, không được chặn, code Mono/Flux
- MVC + virtual thread:   mỗi request 1 virtual thread, chờ I/O thì nhả carrier
+MVC + Platform Thread : 200 OS thread -> giữ chặt thread suốt lúc chờ I/O
+WebFlux (Netty)       : ~CPU event loop -> không chặn, lập trình Mono/Flux
+MVC + Virtual Thread  : hàng nghìn virtual thread -> chờ I/O thì nhả carrier
 ```
 
-### 1.3 Dùng để làm gì
+**Mô hình tư duy cốt lõi:** Với service chờ I/O, thread chỉ là **chỗ ngồi chờ**. Đổi sang WebFlux hay virtual thread giúp chỗ ngồi rẻ hơn, **không làm database hay service đánh giá nhanh lên**. Nó thực chất là **dời điểm nghẽn** từ "cạn thread Tomcat" xuống "cạn connection pool HikariCP" hoặc "đánh sập downstream". Vì vậy timeout cứng và **bulkhead** (giới hạn số lời gọi đồng thời tới một phụ thuộc) luôn là điều kiện tiên quyết.
 
-- **Chọn kiến trúc** cho service mới theo đặc điểm tải: chủ yếu chờ I/O hay chủ yếu tính toán.
-- **Gọi song song** nhiều service phía sau (downstream) trong cùng một request.
-- **Đẩy việc phụ ra chạy nền** bằng `@Async`, như gửi email hay ghi log kiểm toán không quan trọng.
-- **Giữ ngữ cảnh** (người dùng, trace id) khi việc chạy trên thread khác.
+## 2. Kiến trúc và cơ chế hoạt động
 
-### 1.4 Vì sao chọn mô hình nào (và khi nào không)
+### 2.1 MVC Platform Thread vs MVC Virtual Thread: điểm nghẽn dời đi đâu
 
-| Mô hình | Ưu điểm | Nhược điểm | Hợp khi |
-|---|---|---|---|
-| **MVC + platform thread** | Code tuần tự, dễ debug, hệ sinh thái lớn nhất | Số request chờ bị giới hạn bởi số thread | Tải vừa, phần lớn service CRUD |
-| **WebFlux** | Rất ít thread, chịu được rất nhiều kết nối chờ, backpressure, streaming | Code reactive khó viết, khó debug; một chỗ chặn làm hỏng cả event loop; JDBC/JPA là blocking | Gateway, streaming (SSE, WebSocket), rất nhiều kết nối dài |
-| **MVC + virtual thread** | Code tuần tự như cũ, chịu được nhiều request chờ I/O | Cần Java 21+; phải giới hạn tải tới downstream; bẫy pinning trên JDK 21–23 | Service chủ yếu chờ I/O (DB, HTTP) |
+Khi bật `spring.threads.virtual.enabled=true` trên Spring Boot 3.2+ (Java 21+), Tomcat không lấy thread từ pool 200 nữa mà tạo một virtual thread mới cho mỗi request. Đồng thời Boot cũng chuyển executor mặc định của `@Async` (`SimpleAsyncTaskExecutor`) và `@Scheduled` sang virtual thread. Sơ đồ dưới đây cho thấy vì sao virtual thread giải thoát CPU/Tomcat nhưng lại đẩy áp lực thẳng xuống HikariCP và downstream:
 
-**Khi nào không cần đổi mô hình:** service vẫn đạt SLO với tải hiện tại, và thread của Tomcat không bị cạn. Khi có sự cố, vấn đề thật thường là thiếu timeout tới downstream, chứ không phải do mô hình đồng thời.
+```flow
+title: So sánh chờ I/O: Platform Thread vs Virtual Thread (Java 21+)
+actors: Client (500 req/s), Tomcat / JVM, ReviewService (3s), HikariCP (10 conn)
+note: Mô hình cũ: MVC + Platform Thread (max 200)
+Client (500 req/s) -> Tomcat / JVM: 200 request chiếm sạch 200 OS thread
+Tomcat / JVM -> ReviewService (3s): 200 thread đứng chờ socket 3s | Request thứ 201+ (kể cả API không gọi Review) phải xếp hàng.
+note: Mô hình mới: MVC + Virtual Thread (không giới hạn thread)
+Client (500 req/s) -> Tomcat / JVM: tạo 500 virtual thread, chạm I/O thì nhả carrier
+Tomcat / JVM -> ReviewService (3s): dội cùng lúc 1.500 lời gọi tới ReviewService! | Nếu không có Bulkhead, ReviewService sập.
+Tomcat / JVM -x HikariCP (10 conn): hàng trăm virtual thread tranh 10 DB connection | hikaricp.connections.pending tăng dựng đứng -> timeout!
+```
 
-### 1.5 Bài viết này đi qua những gì
+Một lưu ý quan trọng theo phiên bản JVM: trên **JDK 21–23**, nếu virtual thread thực hiện blocking I/O bên trong khối `synchronized` sẽ xảy ra **pinning** (ghim chặt OS carrier thread không nhả được, giảm mạnh khả năng mở rộng — hãy đổi sang `ReentrantLock` cho các vùng có I/O). Từ **JDK 24** (JEP 491), phần lớn tình huống pinning với `synchronized` đã được JVM xử lý.
 
-**Nên đọc trước:** [REST API với Spring MVC](spring-mvc-rest-basics), [Concurrency toolkit](java-concurrency-toolkit) và [Virtual thread trong Java 21](java-virtual-threads).
+### 2.2 Spring WebFlux và 5 điểm khác biệt sống còn của Reactor
 
-- **Mục 2**: thuật ngữ (event loop, `Mono`/`Flux`, backpressure, `TaskExecutor`, context propagation...).
-- **Mục 3**: request được xử lý ra sao trong từng mô hình; `@Async` chạy trên thread nào; vì sao ngữ cảnh bị mất.
-- **Mục 4**: bật virtual thread cho ShopNow, giới hạn tải tới downstream, cấu hình `@Async` đúng.
-- **Mục 5–6**: các bẫy; cây quyết định chọn mô hình.
-- **Mục 7**: metric cần theo dõi.
-- **Mục 8**: cách trả lời phỏng vấn.
+WebFlux chạy trên Netty và thư viện **Project Reactor**. Rất nhiều đội chuyển sang WebFlux bị chậm hơn cả MVC vì mang tư duy tuần tự áp vào 5 quy tắc khác hẳn sau:
 
-Đọc xong, bạn chọn được mô hình đồng thời có lý do, bật virtual thread an toàn, và dùng `@Async` không mất lỗi, không mất ngữ cảnh.
+1. **Lắp ráp trước, chạy sau (lazy):** Viết `webClient.get()...bodyToMono(Price.class).map(...)` chỉ dựng bản thiết kế; không một byte HTTP nào được gửi cho tới khi có ai đó **subscribe** (WebFlux tự subscribe vào `Mono`/`Flux` trả về từ controller; nếu bạn tạo `Mono` nhưng quên trả ra hay nối vào chuỗi, nó không bao giờ chạy).
+2. **Thread đi theo tín hiệu:** Toán tử chạy trên thread vừa phát tín hiệu (thường là event loop `reactor-http-nio`). Dùng `publishOn(scheduler)` để đổi thread cho phần *phía sau* chuỗi, và `subscribeOn(scheduler)` để chọn thread nơi *bắt đầu* chuỗi.
+3. **Cô lập blocking sang `Schedulers.boundedElastic()`:** JDBC, JPA, `RestTemplate`, `RestClient` và `.block()` đều là blocking — gọi trực tiếp trên event loop sẽ làm đứng toàn bộ request dùng chung thread đó. Phải đẩy sang `boundedElastic` (pool giới hạn mặc định `10 × số CPU` thread) và gắn **BlockHound** trong test để bắt lỗi tự động.
+4. **Backpressure:** Bên nhận báo tốc độ chịu tải qua `request(n)` để bên gửi chậm lại, tránh tràn RAM. Cơ chế này cực giá trị với streaming dài (SSE, Kafka stream), nhưng ít ý nghĩa cho REST request-response đơn lẻ.
+5. **Không dùng `ThreadLocal`:** Một request nhảy qua nhiều thread nên `ThreadLocal` vô dụng; Reactor dùng `Context` bất biến gắn theo chuỗi đăng ký (Spring Security và Micrometer Tracing tích hợp sẵn vào đây). Stack trace lỗi reactive chủ yếu chứa frame nội bộ của Reactor — cần toán tử `checkpoint("tên")` hoặc `Hooks.onOperatorDebug()` (tốn CPU) để lần ra điểm lỗi.
 
-## 2. Khái niệm nền và thuật ngữ
+### 2.3 Cơ chế `@Async`, mất `ThreadLocal` và mặc định nguy hiểm của `@Scheduled`
 
-Bảng dưới định nghĩa các khái niệm dùng trong bài.
+Khi bật `@EnableAsync`, Spring bọc bean có `@Async` bằng **AOP proxy**. Lời gọi từ bean bên ngoài được proxy đóng gói thành tác vụ giao cho `TaskExecutor` rồi trả về ngay. Ba điểm rất hay dính bug:
 
-| Thuật ngữ | Giải thích | Ví dụ |
-|---|---|---|
-| **Thread-per-request** | Mỗi request được xử lý trọn vẹn trên một thread | Spring MVC |
-| **Event loop** | Một thread lặp vô hạn, xử lý sự kiện I/O sẵn sàng, không bao giờ chờ | Thread `reactor-http-nio` của Netty |
-| **`Mono` / `Flux`** | Kiểu reactive biểu diễn 0–1 / 0–N giá trị sẽ có | `Mono<Price>` |
-| **Backpressure** | Bên nhận báo bên gửi chậm lại khi quá tải | `Flux` với `limitRate` |
-| **Blocking call** | Lời gọi giữ thread cho tới khi có kết quả | JDBC, `RestTemplate` |
-| **`TaskExecutor`** | Abstraction executor của Spring | `ThreadPoolTaskExecutor` |
-| **`@Async`** | Chạy method trên executor khác, người gọi không chờ | Gửi email nền |
-| **`TaskDecorator`** | Bọc mỗi tác vụ trước khi giao cho executor, dùng để sao chép ngữ cảnh | Sao chép MDC, `SecurityContext` |
-| **Context propagation** | Truyền ngữ cảnh lưu trong `ThreadLocal` sang thread khác | Trace id, người dùng hiện tại |
-| **Bulkhead** | Giới hạn số lời gọi đồng thời tới một tài nguyên | Tối đa 50 lời gọi tới service đánh giá |
+- **Executor mặc định có hàng đợi vô hạn:** Spring Boot tạo sẵn bean `applicationTaskExecutor` (`ThreadPoolTaskExecutor` với 8 core thread nhưng `queueCapacity = Integer.MAX_VALUE`). Khi downstream chậm, tác vụ dồn mãi vào RAM cho tới khi OOM, và mất trắng toàn bộ khi restart pod. (Khi bật virtual thread, Boot dùng `SimpleAsyncTaskExecutor` chạy mỗi tác vụ trên 1 virtual thread).
+- **Exception phụ thuộc kiểu trả về:** Method `@Async void` ném exception chỉ gửi tới `AsyncUncaughtExceptionHandler` (mặc định log error đơn lẻ, người gọi hoàn toàn không hay biết). Method trả `CompletableFuture<T>` giữ exception bên trong future cho caller xử lý.
+- **Mất ngữ cảnh `ThreadLocal` và ranh giới transaction:** `SecurityContextHolder`, **MDC** (`traceId`, `requestId`), `RequestContextHolder` và trạng thái transaction đều nằm trong `ThreadLocal` của thread gốc. Thread worker của `@Async` không nhìn thấy gì — thậm chí nếu `@Async` được gọi *bên trong* `@Transactional`, thread worker có thể chạy **trước khi** transaction gốc kịp commit dữ liệu! Cách truyền ngữ cảnh đúng là dùng **`TaskDecorator`** (hoặc `ContextPropagatingTaskDecorator` có sẵn từ Spring 6.1 kết hợp Micrometer Context Propagation, `DelegatingSecurityContextAsyncTaskExecutor` của Spring Security):
 
-**Mô hình tư duy:** với service chờ I/O, thread chỉ là **chỗ ngồi chờ**. Mô hình đồng thời quyết định chỗ chờ đó đắt hay rẻ, nhưng không làm hệ thống phía sau nhanh hơn.
+```flow
+title: Luồng @Async qua Proxy, TaskDecorator truyền ngữ cảnh và xử lý lỗi
+actors: OrderService (HTTP Thread), Async Proxy, TaskDecorator, EmailWorker Thread
+OrderService (HTTP Thread) -> Async Proxy: sendConfirmation(orderId) | Chạy sau commit qua @TransactionalEventListener.
+Async Proxy -> TaskDecorator: decorate(runnable) | Chạy trên HTTP Thread: chụp MDC và SecurityContext!
+TaskDecorator --> Async Proxy: wrappedRunnable
+Async Proxy -> EmailWorker Thread: submit vào emailExecutor (queue <= 500)
+Async Proxy --> OrderService (HTTP Thread): trả về ngay (không chờ SMTP)
+EmailWorker Thread -> EmailWorker Thread: nạp MDC & SecurityContext -> chạy gửi email
+EmailWorker Thread -> EmailWorker Thread: finally: MDC.clear() & SecurityContextHolder.clearContext() | Bắt buộc dọn vì thread pool được tái sử dụng.
+EmailWorker Thread -x EmailWorker Thread: nếu SMTP lỗi (void) -> AsyncUncaughtExceptionHandler | Ghi log + tăng metric lỗi, không im lặng nuốt.
+```
 
-Đổi mô hình thực chất là dời điểm nghẽn: từ "hết thread Tomcat" sang "hết connection database", hoặc "service đánh giá bị quá tải". Vì vậy **giới hạn tải** và **timeout** luôn phải đi kèm, dù chọn mô hình nào.
+Về **`@Scheduled` (`@EnableScheduling`)**, Spring Boot mặc định cấu hình `ThreadPoolTaskScheduler` chỉ có **1 thread duy nhất** (`spring.task.scheduling.pool.size=1`) dùng chung cho mọi job — một job đối soát chạy 10 phút sẽ làm tắc toàn bộ job khác (trừ khi bật virtual thread). Cần phân biệt `fixedRate` (đếm từ lúc bắt đầu, không chạy chồng lên chính nó trên scheduler mặc định), `fixedDelay` (đếm sau khi lần trước kết thúc), luôn gắn `zone = "Asia/Ho_Chi_Minh"` cho `cron`, và nhớ rằng chạy 6 pod nghĩa là mỗi cron job sẽ chạy **6 lần** nếu không có khoá phân tán.
 
-## 3. Cơ chế hoạt động
+## 3. Triển khai thực tế và kiểm thử
 
-Mục này mô tả một request đi qua từng mô hình, rồi giải thích `@Async` và `@Scheduled` chạy trên thread nào.
+### 3.1 Bật Virtual Thread kèm Timeout, Bulkhead và gọi song song
 
-### 3.1 Spring MVC trên platform thread
-
-1. Tomcat nhận kết nối, lấy một thread từ pool (`server.tomcat.threads.max`, mặc định 200).
-2. Thread chạy qua filter, `DispatcherServlet`, controller, service.
-3. Service gọi HTTP tới service đánh giá: thread **chặn** trong lúc chờ.
-4. Có kết quả, thread trả response và quay về pool.
-
-Áp dụng Little's Law (số request đồng thời = thông lượng × thời gian xử lý) để thấy giới hạn:
-
-- 200 thread, mỗi request mất 0,3 giây: tối đa khoảng 666 request/giây.
-- Service đánh giá chậm lên 3 giây, mỗi request giữ thread 3 giây: chỉ còn khoảng 66 request/giây.
-
-Đó chính là sự cố ở mục 1.1 (số liệu minh hoạ).
-
-### 3.2 Spring WebFlux
-
-1. Netty (server bên dưới WebFlux) có vài thread event loop.
-2. Khi request tới, event loop gọi handler. Handler trả về một `Mono` **mô tả** chuỗi việc cần làm: gọi giá, gọi tồn kho, gọi đánh giá, rồi ghép kết quả.
-3. Lời gọi HTTP bằng `WebClient` là non-blocking. Event loop chỉ đăng ký "khi có dữ liệu thì làm tiếp", rồi đi xử lý request khác.
-4. Khi dữ liệu về, một event loop tiếp tục chuỗi xử lý và ghi response.
-
-**Điều kiện sống còn: không được chặn event loop.** Một lời gọi JDBC hay `Thread.sleep` trong handler giữ chặt một trong vài thread event loop ít ỏi. Mọi request khác dùng chung thread đó đều chậm theo.
-
-JPA và JDBC đều là blocking. Muốn dùng WebFlux với database quan hệ, bạn cần driver R2DBC, hoặc đẩy lời gọi blocking sang một scheduler riêng (mục 4.5).
-
-#### Năm điểm khác biệt của Reactor
-
-Reactor là thư viện bên dưới WebFlux. Mô hình thực thi của nó khác hẳn code tuần tự, và là nguồn của hầu hết bất ngờ khi chuyển sang WebFlux.
-
-**1. Lắp ráp trước, chạy sau.** Câu `webClient.get()...retrieve().bodyToMono(Price.class).map(...)` chỉ **mô tả** chuỗi xử lý. Không request HTTP nào được gửi cho tới khi có ai đó **subscribe**.
-
-Trong WebFlux, framework tự subscribe vào `Mono` mà handler trả về. Nếu bạn tạo một `Mono` mà không trả nó về (và không subscribe), việc đó không bao giờ chạy.
-
-**2. Code chạy trên thread phát ra tín hiệu.** Toán tử `map` chạy trên thread vừa nhận được dữ liệu, thường là thread event loop của Netty. Số thread này mặc định bằng số CPU, tối thiểu 4.
-
-Có hai toán tử để đổi thread:
-
-- `publishOn(scheduler)` chuyển phần **phía sau** của chuỗi sang scheduler khác;
-- `subscribeOn(scheduler)` chọn nơi **bắt đầu** chuỗi.
-
-**3. Việc blocking đi sang `Schedulers.boundedElastic()`.** Đây là một pool có giới hạn (mặc định 10 × số CPU thread), kèm hàng đợi có giới hạn, dành riêng cho thao tác chặn.
-
-**4. Backpressure.** Bên nhận báo cho bên gửi biết nó sẵn sàng nhận bao nhiêu phần tử (`request(n)`). Nhờ vậy, một nguồn nhanh không làm tràn bộ nhớ của bên chậm. Cơ chế này có ý nghĩa với luồng dữ liệu dài (stream sự kiện), ít ý nghĩa với request-response đơn lẻ.
-
-**5. Ngữ cảnh không nằm trong `ThreadLocal`.** Một request có thể nhảy qua nhiều thread, nên `ThreadLocal` không dùng được. Reactor có `Context` riêng gắn với chuỗi xử lý; các thư viện như Spring Security, Micrometer Tracing đặt ngữ cảnh của chúng vào đó.
-
-**Về debug:** stack trace của lỗi trong chuỗi reactive chủ yếu là các lớp nội bộ của Reactor, rất ít dấu vết code của bạn. `Hooks.onOperatorDebug()` hoặc toán tử `checkpoint("tên")` bổ sung thông tin về nơi chuỗi được lắp ráp, đổi lại tốn hiệu năng.
-
-### 3.3 Spring MVC trên virtual thread
-
-Từ Spring Boot 3.2 (Java 21), đặt `spring.threads.virtual.enabled=true`:
-
-1. Tomcat xử lý mỗi request trên một **virtual thread** mới, thay vì lấy thread từ pool.
-2. Code controller, service, JDBC giữ nguyên: vẫn là code tuần tự, blocking.
-3. Khi virtual thread phải chờ I/O, JVM gỡ nó khỏi **carrier thread** (thread hệ điều hành bên dưới). Carrier đó được dùng để chạy virtual thread khác.
-4. Cùng cấu hình này, Spring Boot cũng dùng virtual thread cho executor mặc định của `@Async` và `@Scheduled`.
-
-**Hệ quả:** số request đồng thời không còn bị giới hạn bởi 200 thread. Điểm nghẽn dời sang hai nơi:
-
-- **connection pool** (HikariCP mặc định chỉ có 10 connection);
-- **các service phía sau**. Nếu 5.000 request cùng chờ service đánh giá, service đó nhận 5.000 lời gọi đồng thời.
-
-### 3.4 `@Async` chạy trên thread nào
-
-Khi `@EnableAsync` được bật và method có `@Async`:
-
-1. Lời gọi đi qua **proxy**. Vì vậy self-invocation không có tác dụng (xem bài AOP).
-2. Proxy đóng gói lời gọi thành một tác vụ, giao cho một `TaskExecutor`, rồi trả về ngay cho người gọi.
-3. Executor chạy tác vụ đó trên một thread khác.
-
-**Executor nào được dùng:**
-
-- Mặc định, Spring Boot cấu hình bean `applicationTaskExecutor`. Đó là một `ThreadPoolTaskExecutor` với 8 core thread và **hàng đợi không giới hạn** (cấu hình qua `spring.task.execution.pool.*`).
-- Khi bật virtual thread, Boot dùng `SimpleAsyncTaskExecutor` chạy mỗi tác vụ trên một virtual thread.
-- Bạn có thể chỉ định executor riêng: `@Async("emailExecutor")`.
-
-**Kiểu trả về quyết định exception đi đâu:**
-
-- **`void`:** exception được giao cho `AsyncUncaughtExceptionHandler`, mặc định chỉ ghi log ở mức error. Nếu log không được theo dõi, lỗi gần như vô hình với người gọi.
-- **`CompletableFuture<T>`:** exception nằm trong future. Người gọi phải tự xử lý; nếu không, nó bị mất.
-
-### 3.5 Vì sao ngữ cảnh bị mất
-
-Nhiều thông tin được Spring và các thư viện lưu trong **`ThreadLocal`** của thread đang xử lý request:
-
-- `SecurityContextHolder` (người dùng hiện tại).
-- MDC của logging (trace id, request id).
-- Transaction hiện tại, `RequestContextHolder` (request scope).
-
-Tác vụ `@Async` chạy trên một thread khác, nơi các `ThreadLocal` này đều trống. Đó là lý do tác vụ email mất trace id, và một tác vụ khác thấy "chưa đăng nhập".
-
-Có hai cách xử lý:
-
-- **sao chép** ngữ cảnh ngay lúc giao việc, bằng `TaskDecorator` (mục 4.3);
-- hoặc dùng thư viện truyền ngữ cảnh, như Micrometer Context Propagation.
-
-### 3.6 `@Scheduled` chạy trên thread nào
-
-Các job định kỳ cũng có mô hình thread riêng, và các giá trị mặc định của nó hay gây bất ngờ. Có năm điều cần biết.
-
-**1. Mặc định chỉ có một thread cho mọi job.** `@EnableScheduling` đăng ký bộ lập lịch. Spring Boot cấu hình nó là một `ThreadPoolTaskScheduler` với **một thread** (`spring.task.scheduling.pool.size=1`).
-
-Mọi method `@Scheduled` trong ứng dụng **dùng chung** thread đó. Một job đối soát chạy 10 phút sẽ làm mọi job khác (gửi email nhắc giỏ hàng, dọn session) trễ theo 10 phút.
-
-Nếu bật virtual thread, mỗi lần chạy dùng một virtual thread mới, nên các job không còn chờ nhau.
-
-**2. `fixedRate = 60_000`** lên lịch theo **thời điểm bắt đầu**, mỗi 60 giây. Nếu một lần chạy kéo dài hơn 60 giây, lần sau không chạy chồng lên (cùng một method không chạy song song với chính nó trên bộ lập lịch mặc định). Thay vào đó, nó chạy **ngay khi** lần trước xong.
-
-**3. `fixedDelay = 60_000`** chờ 60 giây **sau khi** lần trước kết thúc. Cách này an toàn hơn cho job có thời gian chạy dao động.
-
-**4. `cron = "0 0 2 * * *"`** chạy theo lịch, mặc định theo múi giờ của JVM. Đặt thêm `zone = "Asia/Ho_Chi_Minh"` để không bị lệch giờ khi máy chủ chạy UTC.
-
-**5. Mỗi instance tự chạy job của mình.** Với 6 pod, job "gửi báo cáo doanh thu lúc 2 giờ" chạy **6 lần**. Bộ lập lịch của Spring không biết gì về các instance khác. Cách xử lý ở mục 4.4.
-
-### 3.7 So sánh ba mô hình
-
-| Tiêu chí | MVC + platform thread | MVC + virtual thread | WebFlux |
-|---|---|---|---|
-| Giới hạn số request đồng thời | Số thread của pool (200) | Gần như không, chuyển xuống tài nguyên phía sau | Gần như không |
-| Phong cách code | Tuần tự, blocking | Tuần tự, blocking | Chuỗi toán tử reactive |
-| JDBC, JPA | Dùng thẳng | Dùng thẳng | Cần R2DBC hoặc đẩy sang `boundedElastic` |
-| `ThreadLocal`, MDC, `@Transactional` | Hoạt động như thường | Hoạt động (cẩn thận với `ThreadLocal` nặng) | Cần cơ chế `Context` riêng |
-| Debug, stack trace | Dễ | Dễ | Khó hơn |
-| Hợp với | Đa số service | Service chờ I/O nhiều, muốn giữ code cũ | Streaming, gateway, số kết nối rất lớn, đội đã quen reactive |
-
-Với Java 21+, câu hỏi thường không còn là "MVC hay WebFlux để chịu tải I/O". Câu hỏi đúng là: "có cần streaming và backpressure không?". Nếu không cần, MVC trên virtual thread cho khả năng chịu tải tương đương, với code đơn giản hơn nhiều.
-
-## 4. Sử dụng trong thực tế
-
-Các đoạn code dưới đây xử lý ba vấn đề của ShopNow, rồi đi qua job định kỳ và cách gọi code blocking từ WebFlux.
-
-### 4.1 Bật virtual thread kèm giới hạn tải
-
-Việc đầu tiên là đặt timeout cho mọi lời gọi ra ngoài. Đây là cách sửa quan trọng nhất, và không phụ thuộc vào mô hình đồng thời.
-
-Sau đó mới bật virtual thread:
+Không bao giờ bật virtual thread một mình; luôn đi kèm timeout chặt trên HikariCP và bulkhead (ví dụ `Semaphore` hoặc Resilience4j `Bulkhead`) cho từng downstream:
 
 ```yaml
 spring:
   threads:
     virtual:
-      enabled: true                       # Spring Boot 3.2+, Java 21+
+      enabled: true               # Java 21+, Spring Boot 3.2+
   datasource:
     hikari:
       maximum-pool-size: 30
-      connection-timeout: 2000            # chờ connection tối đa 2 s rồi báo lỗi
+      connection-timeout: 2000    # Fail-fast sau 2s thay vì treo 30s mặc định
 ```
 
-Khi số request đồng thời không còn bị giới hạn bởi số thread, service đánh giá có thể bị dội hàng nghìn lời gọi. Vì vậy cần thêm **bulkhead**: giới hạn số lời gọi đồng thời tới nó.
+Bảo vệ service đánh giá không bắt buộc bằng `Semaphore(50)` + read timeout 800 ms (quá tải thì degrade trả rỗng ngay lập tức):
 
 ```java
 @Component
 public class ReviewClient {
     private final RestClient http;
-    private final Semaphore permits = new Semaphore(50);      // tối đa 50 lời gọi cùng lúc
+    private final Semaphore permits = new Semaphore(50); // Tối đa 50 lời gọi đồng thời
 
     public ReviewClient(RestClient.Builder builder) {
         var factory = new JdkClientHttpRequestFactory();
@@ -280,12 +127,16 @@ public class ReviewClient {
     }
 
     public List<Review> top(String sku) {
-        if (!permits.tryAcquire()) return List.of();            // quá tải: trả rỗng thay vì chờ
+        if (!permits.tryAcquire()) {
+            return List.of(); // Quá tải: degrade tức thì, không chờ
+        }
         try {
-            return http.get().uri("/reviews/{sku}?limit=5", sku).retrieve()
-                       .body(new ParameterizedTypeReference<>() {});
+            return http.get()
+                    .uri("/reviews/{sku}?limit=5", sku)
+                    .retrieve()
+                    .body(new ParameterizedTypeReference<>() {});
         } catch (RestClientException e) {
-            return List.of();                                    // đánh giá không bắt buộc: degrade
+            return List.of();
         } finally {
             permits.release();
         }
@@ -293,42 +144,24 @@ public class ReviewClient {
 }
 ```
 
-Cách đoạn code hoạt động:
-
-- `Semaphore(50)` cho phép tối đa 50 lời gọi cùng lúc. Lời gọi thứ 51 không chờ, mà trả về danh sách rỗng ngay.
-- Read timeout 800 ms bảo đảm không lời gọi nào treo lâu.
-- Lỗi khi gọi cũng trả về danh sách rỗng, vì đánh giá không phải phần bắt buộc của trang.
-
-Kết quả: service đánh giá chậm giờ chỉ làm mất phần đánh giá trên trang, không kéo sập cả service. Trong thực tế, bạn có thể dùng Resilience4j (`Bulkhead`, `TimeLimiter`, `CircuitBreaker`) thay cho `Semaphore` tự viết.
-
-### 4.2 Gọi song song trong một request
-
-Ba lời gọi, mỗi lời gọi 100 ms, chạy song song trên virtual thread. Tổng thời gian khoảng 100 ms thay vì 300 ms:
+Khi cần gọi song song 3 service (giá, tồn kho, đánh giá — mỗi cái 100 ms) để rút tổng độ trễ từ 300 ms xuống ~100 ms trong Spring MVC, dùng `Executors.newVirtualThreadPerTaskExecutor()` (nhớ truyền dữ liệu người dùng tường minh qua tham số thay vì trông chờ `ThreadLocal`):
 
 ```java
-@Service
-public class ProductPageService {
-    private final ExecutorService vexec = Executors.newVirtualThreadPerTaskExecutor();
-
-    public ProductPage load(String sku) {
-        var price   = CompletableFuture.supplyAsync(() -> pricing.price(sku), vexec);
-        var stock   = CompletableFuture.supplyAsync(() -> inventory.stock(sku), vexec);
-        var reviews = CompletableFuture.supplyAsync(() -> reviewClient.top(sku), vexec);
-        return new ProductPage(price.join(), stock.join(), reviews.join());
+public ProductPage load(String sku, Long userId) {
+    try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+        var price = executor.submit(() -> pricing.price(sku, userId));
+        var stock = executor.submit(() -> inventory.stock(sku));
+        var reviews = executor.submit(() -> reviewClient.top(sku));
+        return new ProductPage(price.get(), stock.get(), reviews.get());
+    } catch (Exception e) {
+        throw new ProductLoadException("Không tải được trang sản phẩm " + sku, e);
     }
 }
 ```
 
-Lưu ý: ba lời gọi này chạy trên thread khác, nên không thấy transaction hay `SecurityContext` của request (mục 3.5). Nếu chúng cần thông tin người dùng, hãy truyền qua tham số.
+### 3.2 Cấu hình `@Async` an toàn: executor hữu hạn, `TaskDecorator` và xử lý lỗi
 
-### 4.3 `@Async` có executor riêng, xử lý lỗi và truyền ngữ cảnh
-
-Đoạn cấu hình dưới đây tạo một executor riêng cho việc gửi email, với bốn đặc điểm:
-
-- có giới hạn số thread và kích thước hàng đợi;
-- có tiền tố tên thread, dễ nhận ra trong log và thread dump;
-- có xử lý lỗi cho method `void`;
-- sao chép MDC và `SecurityContext` sang thread chạy tác vụ.
+Tạo executor riêng có giới hạn hàng đợi, tiền tố tên thread, graceful shutdown, sao chép + dọn sạch `MDC`/`SecurityContext` và ghi log/metric khi `void` ném lỗi:
 
 ```java
 @Configuration
@@ -340,238 +173,241 @@ public class AsyncConfig implements AsyncConfigurer {
         var ex = new ThreadPoolTaskExecutor();
         ex.setCorePoolSize(4);
         ex.setMaxPoolSize(8);
-        ex.setQueueCapacity(500);                                   // có giới hạn
+        ex.setQueueCapacity(500);
         ex.setThreadNamePrefix("email-");
-        ex.setTaskDecorator(task -> {
-            Map<String, String> mdc = MDC.getCopyOfContextMap();    // chụp ngữ cảnh ở thread gọi
-            SecurityContext sec = SecurityContextHolder.getContext();
-            return () -> {
-                if (mdc != null) MDC.setContextMap(mdc);
-                SecurityContextHolder.setContext(sec);
-                try { task.run(); }
-                finally { MDC.clear(); SecurityContextHolder.clearContext(); }   // dọn: thread được dùng lại
-            };
-        });
+        ex.setTaskDecorator(contextCopyingDecorator());
         ex.setWaitForTasksToCompleteOnShutdown(true);
         ex.setAwaitTerminationSeconds(20);
         return ex;
     }
 
+    static TaskDecorator contextCopyingDecorator() {
+        return task -> {
+            Map<String, String> mdc = MDC.getCopyOfContextMap();
+            SecurityContext sec = SecurityContextHolder.getContext();
+            return () -> {
+                if (mdc != null) {
+                    MDC.setContextMap(mdc);
+                }
+                SecurityContextHolder.setContext(sec);
+                try {
+                    task.run();
+                } finally {
+                    MDC.clear();
+                    SecurityContextHolder.clearContext();
+                }
+            };
+        };
+    }
+
     @Override
     public AsyncUncaughtExceptionHandler getAsyncUncaughtExceptionHandler() {
-        return (ex, method, params) -> log.error("Tác vụ @Async lỗi: {}", method.getName(), ex);
+        return (ex, method, params) ->
+                log.error("Tác vụ @Async {} thất bại", method.getName(), ex);
     }
 }
-
-@Service
-public class NotificationService {
-    @Async("emailExecutor")
-    public void sendConfirmation(Long orderId) { ... }
-}
 ```
 
-Phần quan trọng nhất là `TaskDecorator`. Nó chạy trên thread **gọi** để chụp ngữ cảnh, rồi bọc tác vụ để khôi phục ngữ cảnh đó trên thread **chạy**. Khối `finally` dọn sạch sau khi chạy, vì thread trong pool sẽ được dùng lại.
+### 3.3 Chống chạy trùng `@Scheduled` trên nhiều pod bằng ShedLock
 
-Bạn không nhất thiết phải tự viết:
-
-- Spring Security có sẵn `DelegatingSecurityContextAsyncTaskExecutor`.
-- Với Micrometer Tracing (Boot 3), có thể dùng `ContextPropagatingTaskDecorator` để truyền trace context.
-
-Một lưu ý cuối: việc **bắt buộc** phải thành công (như email xác nhận đơn) nên đi qua message queue hoặc outbox. Tác vụ nằm trong hàng đợi bộ nhớ sẽ mất khi service restart.
-
-### 4.4 Job định kỳ không chờ nhau và không chạy trùng trên nhiều pod
-
-Hai vấn đề ở mục 3.6 được sửa theo hai bước. Bước 1, tăng số thread của bộ lập lịch để các job không chờ nhau:
-
-```yaml
-spring:
-  task:
-    scheduling:
-      pool:
-        size: 4                          # các job không còn xếp hàng sau nhau
-      thread-name-prefix: sched-
-```
-
-Bước 2, dùng một khoá dùng chung qua database để mỗi lần lịch chỉ một pod chạy:
+Tăng `spring.task.scheduling.pool.size: 4` để các job không chặn nhau, và gắn **ShedLock** (`usingDbTime()` tránh lệch đồng hồ giữa các pod) để mỗi chu kỳ chỉ 1 pod thực thi:
 
 ```java
-@Configuration
-@EnableScheduling
-@EnableSchedulerLock(defaultLockAtMostFor = "PT30M")
-public class SchedulingConfig {
-
-    @Bean
-    LockProvider lockProvider(DataSource dataSource) {
-        return new JdbcTemplateLockProvider(JdbcTemplateLockProvider.Configuration.builder()
-                .withJdbcTemplate(new JdbcTemplate(dataSource))
-                .usingDbTime()                               // dùng giờ của database, tránh lệch đồng hồ giữa các pod
-                .build());
-    }
+@Bean
+LockProvider lockProvider(DataSource dataSource) {
+    return new JdbcTemplateLockProvider(
+            JdbcTemplateLockProvider.Configuration.builder()
+                    .withJdbcTemplate(new JdbcTemplate(dataSource))
+                    .usingDbTime()
+                    .build());
 }
 
 @Component
 public class RevenueReportJob {
-
     @Scheduled(cron = "0 0 2 * * *", zone = "Asia/Ho_Chi_Minh")
     @SchedulerLock(name = "revenue-report", lockAtMostFor = "PT20M", lockAtLeastFor = "PT1M")
     public void sendDailyReport() {
-        reportService.sendYesterday();                       // chỉ một pod chạy tại một thời điểm
+        reportService.sendYesterday(); // Vẫn thiết kế idempotent phòng job chạy quá 20 phút
     }
 }
 ```
 
-Các điểm quyết định (thư viện ShedLock):
+Đặt `lockAtMostFor` lớn hơn thời gian chạy xấu nhất để pod chết giữa chừng không khoá job vĩnh viễn, và `lockAtLeastFor` để pod lệch đồng hồ vài giây không chạy lặp. Với job nặng hoặc tách biệt hẳn, dùng **Kubernetes CronJob** còn gọn hơn khoá phân tán.
 
-1. **Khoá nằm trong bảng `shedlock`** của database dùng chung. Pod nào ghi được dòng khoá trước thì chạy job; các pod khác bỏ qua lần này. Đây là khoá kiểu **bỏ qua**, không phải khoá kiểu **chờ**.
-2. **`lockAtMostFor`:** nếu pod đang chạy job bị giết giữa chừng, khoá tự hết hạn sau 20 phút, nên job không bị kẹt vĩnh viễn. Giá trị này phải lớn hơn thời gian chạy bình thường dài nhất; nếu không, pod khác có thể chạy chồng lên trong lúc job vẫn đang chạy.
-3. **`lockAtLeastFor`:** giữ khoá tối thiểu 1 phút. Nhờ vậy, các pod có đồng hồ lệch nhau vài giây không chạy lại cùng một lần lịch.
-4. **Job vẫn phải idempotent.** Khoá chỉ giảm khả năng chạy trùng, không loại bỏ hoàn toàn (ví dụ khi job chạy vượt `lockAtMostFor`). Job báo cáo nên ghi lại "đã gửi cho ngày X", và bỏ qua nếu đã gửi rồi.
+### 3.4 Gọi JPA blocking từ WebFlux và kiểm chứng bằng JUnit + BlockHound
 
-Với job nặng hoặc cần lịch phức tạp, có cách đơn giản hơn khoá phân tán: tách job sang một deployment chỉ có một instance, hoặc dùng Kubernetes CronJob.
-
-### 4.5 Gọi code blocking từ WebFlux đúng cách
-
-Gateway của ShopNow viết bằng WebFlux, nhưng cần đọc cấu hình khuyến mãi từ một repository JPA có sẵn. Gọi thẳng repository trong handler sẽ chặn event loop (mục 3.2).
-
-Cách xử lý là đẩy lời gọi đó sang scheduler dành riêng cho việc blocking:
+Nếu gateway WebFlux buộc phải gọi một repository JPA cũ, bọc trong `Mono.fromCallable` và đẩy sang `Schedulers.boundedElastic()` (nhớ `@Transactional` không lan xuyên qua chuỗi reactive):
 
 ```java
-@RestController
-public class PromoController {
-
-    private final PromotionRepository promotions;            // JPA, blocking
-
-    public PromoController(PromotionRepository promotions) { this.promotions = promotions; }
-
-    @GetMapping("/promotions/{code}")
-    public Mono<PromotionDto> get(@PathVariable String code) {
-        return Mono.fromCallable(() -> promotions.findActiveByCode(code))   // chưa chạy gì
-                   .subscribeOn(Schedulers.boundedElastic())                // chạy trên pool cho việc blocking
-                   .flatMap(Mono::justOrEmpty)                              // Optional -> Mono
-                   .map(PromotionDto::from)
-                   .timeout(Duration.ofMillis(500));                        // không chờ database quá 500 ms
-    }
+@GetMapping("/promotions/{code}")
+public Mono<PromotionDto> get(@PathVariable String code) {
+    return Mono.fromCallable(() -> promotions.findActiveByCode(code))
+               .subscribeOn(Schedulers.boundedElastic())
+               .flatMap(Mono::justOrEmpty)
+               .map(PromotionDto::from)
+               .timeout(Duration.ofMillis(500));
 }
 ```
 
-Các điểm quyết định:
+Với dự án WebFlux, gọi `BlockHound.install()` trong bộ test để chặn đứng mọi lời gọi blocking lọt vào event loop ngay từ CI. Còn với `TaskDecorator`, viết một unit test ngắn khoá chắc cả hai chiều: **truyền được MDC sang worker** và **dọn sạch MDC sau khi xong**:
 
-1. **`fromCallable` + `subscribeOn(boundedElastic())`:** lời gọi JPA chạy trên một thread của `boundedElastic`, còn event loop được trả lại ngay.
-2. **`boundedElastic` có giới hạn.** Hàng trăm request cùng chờ database sẽ xếp hàng trong pool này, không làm cạn event loop. Nhưng đây chỉ nên là giải pháp chuyển tiếp. Nếu phần lớn handler đều cần JPA, WebFlux không mang lại lợi ích gì, và MVC trên virtual thread (mục 3.3) hợp hơn.
-3. **`@Transactional` không hoạt động xuyên qua chuỗi reactive** khi dùng JPA. Mỗi lời gọi repository có transaction riêng của nó.
-
-**Phát hiện blocking lọt vào event loop** bằng thư viện **BlockHound** trong test. Gọi `BlockHound.install()` khi khởi động bộ test. Từ đó, mọi lời gọi chặn (đọc socket blocking, `Thread.sleep`, JDBC) trên thread non-blocking sẽ ném lỗi ngay, chỉ ra chính xác dòng code vi phạm.
-
-## 5. Bẫy thường gặp và sự cố
-
-Các bẫy dưới đây thường chỉ lộ ra khi tải cao hoặc khi có lỗi.
-
-### 5.1 Chặn event loop trong WebFlux
-
-- **Triệu chứng:** WebFlux chậm hơn cả MVC; chỉ cần một request chậm là mọi request cùng chậm.
-- **Nguyên nhân:** gọi JDBC, `RestTemplate`, hoặc `block()` bên trong handler reactive.
-- **Cách phát hiện:** BlockHound trong test; thread dump thấy thread `reactor-http-nio` đang chờ socket JDBC.
-- **Cách sửa:** dùng driver hoặc thư viện non-blocking; với phần blocking không tránh được, dùng `subscribeOn(Schedulers.boundedElastic())`.
-
-### 5.2 Bật virtual thread mà không giới hạn tải
-
-- **Triệu chứng:** sau khi bật virtual thread, xuất hiện lỗi `Connection is not available`, hoặc service downstream bị sập.
-- **Nguyên nhân:** giới hạn 200 thread trước đây vô tình đóng vai trò bảo vệ. Giờ mọi request đều đi tiếp, dồn xuống database và downstream.
-- **Cách phát hiện:** metric `hikaricp.connections.pending` tăng vọt ngay sau khi bật; số lời gọi đồng thời tới downstream cao hơn hẳn trước.
-- **Cách sửa:** đặt bulkhead (`Semaphore`) cho từng downstream; đặt timeout chờ connection ngắn; đo lại kích thước connection pool.
-
-### 5.3 `@Async` không chạy bất đồng bộ
-
-- **Triệu chứng:** method có `@Async` vẫn chạy trên thread của request.
-- **Nguyên nhân:** thiếu `@EnableAsync`; self-invocation; hoặc method không public.
-- **Cách phát hiện:** ghi tên thread trong method; nếu là `http-nio-...` thay vì tên của executor thì `@Async` không có tác dụng.
-- **Cách sửa:** bật `@EnableAsync`; gọi method qua một bean khác.
-
-### 5.4 Hàng đợi `@Async` không giới hạn
-
-- **Triệu chứng:** bộ nhớ tăng dần khi downstream của tác vụ nền chậm; khi restart, mất toàn bộ tác vụ chưa kịp chạy.
-- **Nguyên nhân:** executor mặc định có hàng đợi không giới hạn, nên tác vụ cứ dồn lại trong bộ nhớ.
-- **Cách phát hiện:** metric `executor.queued` tăng liên tục mà không giảm.
-- **Cách sửa:** dùng executor riêng có `queueCapacity`; việc quan trọng thì dùng message queue.
-
-:::pitfall Lỗi trong @Async void biến mất
-Khi method `@Async` trả `void` ném exception, người gọi không hề biết. Nếu `AsyncUncaughtExceptionHandler` chỉ ghi log vào một logger không ai theo dõi, lỗi coi như vô hình.
-
-Có hai cách: trả về `CompletableFuture` và xử lý kết quả; hoặc cấu hình handler ghi log có cảnh báo, kèm metric đếm lỗi.
-:::
-
-## 6. Trade-off, so sánh và khi nào không dùng
-
-**Cây quyết định chọn mô hình:**
-
-```text
-Service chủ yếu tính toán (CPU-bound)?
-  có    -> MVC + platform thread (mô hình khác không giúp gì)
-  không -> Cần streaming / rất nhiều kết nối dài (SSE, WebSocket, gateway)?
-             có    -> WebFlux
-             không -> Có Java 21+ và Spring Boot 3.2+?
-                        có    -> MVC + virtual thread, kèm bulkhead và timeout
-                        không -> MVC + platform thread, tăng pool có đo lường, timeout chặt
+```java
+@Test
+void taskDecoratorPropagatesAndClearsMdcOnWorkerThread() throws Exception {
+    MDC.put("requestId", "req-99");
+    AtomicReference<String> seenInWorker = new AtomicReference<>();
+    AtomicReference<String> afterTask = new AtomicReference<>();
+    var pool = Executors.newSingleThreadExecutor();
+    try {
+        Runnable wrapped = AsyncConfig.contextCopyingDecorator()
+                .decorate(() -> seenInWorker.set(MDC.get("requestId")));
+        pool.submit(wrapped).get();
+        pool.submit(() -> afterTask.set(MDC.get("requestId"))).get();
+    } finally {
+        MDC.clear();
+        pool.shutdown();
+    }
+    assertThat(seenInWorker.get()).isEqualTo("req-99");
+    assertThat(afterTask.get()).isNull(); // Thread pool sạch sẽ cho tác vụ kế tiếp
+}
 ```
 
-**Chạy việc nền:**
+## 4. Bẫy thường gặp và sự cố
 
-| Cách | Mất khi restart? | Thử lại | Hợp khi |
+### 4.1 Chặn event loop trong WebFlux
+
+- **Triệu chứng:** Service WebFlux chậm hơn cả MVC dù tải thấp; một truy vấn DB chậm kéo toàn bộ endpoint khác tăng độ trễ đồng loạt.
+- **Nguyên nhân:** Gọi JDBC, JPA, `RestTemplate`, `RestClient` hoặc `.block()` trực tiếp trên thread event loop `reactor-http-nio`.
+- **Cách phát hiện:** Cài `BlockHound.install()` trong test tích hợp; hoặc chụp thread dump thấy thread `reactor-http-nio` kẹt ở `SocketInputStream.read`.
+- **Cách sửa:** Chuyển sang `WebClient` / R2DBC; phần blocking bắt buộc phải bọc `subscribeOn(Schedulers.boundedElastic())`, hoặc đổi hẳn sang MVC + Virtual Thread nếu hệ thống chủ yếu dùng JPA.
+
+### 4.2 Bật Virtual Thread mà quên Bulkhead và giới hạn Connection Pool
+
+- **Triệu chứng:** Vừa bật `spring.threads.virtual.enabled=true`, ứng dụng lập tức bắn lỗi `HikariPool - Connection is not available` và làm sập service đối tác phía sau.
+- **Nguyên nhân:** Trần 200 thread Tomcat trước đây vô tình làm van tiết lưu. Bỏ trần thread khiến toàn bộ tải đổ thẳng xuống 10 connection HikariCP và downstream không chịu nổi.
+- **Cách phát hiện:** Metric `hikaricp.connections.pending` dựng đứng và số lời gọi đồng thời tới downstream tăng đột biến ngay sau deploy.
+- **Cách sửa:** Bọc từng downstream bằng bulkhead (`Semaphore`/Resilience4j), đặt `connection-timeout` ngắn (1–3s) và tính lại kích thước pool dựa trên tải thực tế của DB.
+
+### 4.3 `@Async` lặng lẽ chạy đồng bộ hoặc chạy trước khi transaction commit
+
+- **Triệu chứng:** Request vẫn chậm bằng thời gian gửi email; hoặc tác vụ `@Async` truy vấn `orderRepo.findById(orderId)` báo không tìm thấy đơn vừa lưu.
+- **Nguyên nhân:** Thiếu `@EnableAsync`, gọi qua `this.` (self-invocation bỏ qua AOP proxy), method không `public`; hoặc gọi `@Async` bên trong `@Transactional` nên thread worker chạy trước lúc transaction gốc commit.
+- **Cách phát hiện:** In tên thread trong method `@Async` — thấy `http-nio-...` thay vì `email-...` nghĩa là chạy đồng bộ; log thấy `OrderNotFoundException` rải rác ngay sau lúc tạo đơn.
+- **Cách sửa:** Bật `@EnableAsync`, tách method sang bean khác, và kích hoạt tác vụ phụ sau khi commit bằng `@TransactionalEventListener(phase = AFTER_COMMIT)`.
+
+### 4.4 Hàng đợi `@Async` vô hạn và mất việc khi restart pod
+
+- **Triệu chứng:** RAM tăng đều khi SMTP chậm; sau mỗi đợt rolling deploy, hàng trăm email xác nhận đơn biến mất không dấu vết.
+- **Nguyên nhân:** Dùng `applicationTaskExecutor` mặc định (`queueCapacity = Integer.MAX_VALUE`) cho việc quan trọng; tác vụ nằm trong RAM sẽ mất sạch khi JVM dừng.
+- **Cách phát hiện:** Metric `executor.queued` tăng liên tục không giảm; đối chiếu số đơn thành công với số email thực gửi sau lúc deploy.
+- **Cách sửa:** Khai báo executor riêng có `queueCapacity` hữu hạn + `setWaitForTasksToCompleteOnShutdown(true)`. Với việc bắt buộc không được mất (email đơn hàng, đồng bộ tồn kho), dùng **message queue** hoặc **Transactional Outbox**.
+
+:::pitfall Lỗi trong method `@Async void` gần như vô hình
+Khi method `@Async` trả `void` ném exception, thread caller đã trả response xong nên không hề hay biết. Nếu không cài `AsyncUncaughtExceptionHandler` có log chuẩn kèm tăng counter metric alert, lỗi có thể âm thầm kéo dài nhiều ngày. Với luồng cần xử lý kết quả hoặc lỗi, hãy trả về `CompletableFuture<T>` hoặc dùng message queue có DLQ.
+:::
+
+## 5. Trade-off, so sánh và khi nào không dùng
+
+**So sánh ba mô hình đồng thời trong Spring Boot 3.2+ (Java 21+):**
+
+| Tiêu chí | MVC + Platform Thread | MVC + Virtual Thread | WebFlux |
 |---|---|---|---|
-| `@Async` + executor | Có | Tự viết | Việc phụ, chấp nhận mất (ghi metric, log) |
-| `@TransactionalEventListener` + `@Async` | Có | Tự viết | Việc sau commit, không quan trọng |
-| Message queue / outbox | Không | Có | Email xác nhận, sự kiện nghiệp vụ |
-| Job scheduler bền vững (Quartz, JobRunr) | Không | Có | Việc định kỳ, có lịch sử chạy |
+| Trần request chờ I/O | Số thread Tomcat (200) | Gần như không (dời xuống DB/downstream) | Gần như không |
+| Phong cách code & debug | Tuần tự, stack trace rõ | Tuần tự, stack trace rõ | Reactive `Mono`/`Flux`, stack trace khó đọc |
+| JDBC / JPA / `@Transactional` | Dùng trực tiếp | Dùng trực tiếp | Cần R2DBC hoặc `boundedElastic` |
+| `ThreadLocal` / MDC | Hoạt động bình thường | Hoạt động (tránh cache object nặng trong `ThreadLocal`) | Không dùng được (dùng Reactor `Context`) |
+| Backpressure & Streaming | Hạn chế | Hạn chế | Mạnh nhất |
+| Phù hợp nhất | CRUD tải vừa, JDK < 21 | **Mặc định khuyên dùng** cho CRUD chờ I/O trên Java 21+ | API Gateway, SSE/WebSocket tải cực lớn |
 
-## 7. Vận hành production
+**So sánh cơ chế chạy tác vụ nền:**
 
-Các metric dưới đây cho biết mô hình hiện tại có đang là điểm nghẽn hay không.
+| Cơ chế | Mất khi restart? | Tự retry? | Phù hợp khi |
+|---|---|---|---|
+| `@Async` / `@TransactionalEventListener` + `@Async` | Có | Tự viết | Tác vụ phụ chấp nhận mất (ghi audit nhẹ, bắn metric) |
+| **Message Queue / Transactional Outbox** | **Không** | **Có (kèm DLQ)** | Email xác nhận, thanh toán, đồng bộ kho |
+| **K8s CronJob / Quartz / JobRunr** | **Không** | **Có** | Job định kỳ nặng, cần lịch sử thực thi |
 
-| Thành phần | Metric | Dấu hiệu có vấn đề |
+**Khi nào KHÔNG nên đổi mô hình đồng thời:**
+- **Service CPU-bound** (mã hoá video, nén ảnh, tính toán toán học nặng): cả WebFlux lẫn virtual thread đều **không giúp tăng tốc** vì CPU mới là nút thắt — cần tối ưu thuật toán hoặc thêm core CPU.
+- **Service MVC hiện tại vẫn đạt SLO và `tomcat.threads.busy` còn dư nhiều:** Đừng viết lại sang WebFlux theo phong trào; nếu gặp treo khi downstream chậm, 90% trường hợp sửa bằng timeout + bulkhead đã đủ.
+
+```text
+Service chủ yếu tính toán nặng (CPU-bound)?
+  ├─ Có    -> MVC + Platform Thread (thêm CPU / tối ưu thuật toán)
+  └─ Không -> Cần streaming, backpressure, gateway kết nối dài cực lớn?
+               ├─ Có    -> Spring WebFlux (+ BlockHound trong CI)
+               └─ Không -> Đang chạy Java 21+ & Spring Boot 3.2+?
+                            ├─ Có    -> MVC + Virtual Thread + Bulkhead + Timeout
+                            └─ Không -> MVC + Platform Thread + Timeout chặt
+```
+
+## 6. Vận hành production
+
+### 6.1 Metric bắt buộc theo dõi và đặt cảnh báo
+
+Spring Boot tự đăng ký các metric Micrometer cho Tomcat, HikariCP và mọi `TaskExecutor` khai báo dạng `@Bean`:
+
+| Thành phần | Metric Micrometer / JFR | Tín hiệu cảnh báo sớm |
 |---|---|---|
-| Tomcat (platform thread) | `tomcat.threads.busy` so với `tomcat.threads.config.max` | Busy chạm max: request đang xếp hàng |
-| Connection pool | `hikaricp.connections.pending` | Lớn hơn 0 kéo dài, nhất là sau khi bật virtual thread |
-| Executor của `@Async` | `executor.active`, `executor.queued`, `executor.completed` | Hàng đợi tăng mãi không giảm |
-| Downstream | `http.client.requests` theo từng client; số lần bulkhead từ chối | Latency hoặc tỉ lệ lỗi tăng |
-| Virtual thread (JDK 21–23) | Sự kiện JFR `jdk.VirtualThreadPinned` | Có pinning kéo dài |
+| Tomcat (Platform) | `tomcat.threads.busy` / `tomcat.threads.config.max` | Busy vượt 80% kéo dài → sắp cạn thread, request xếp hàng |
+| HikariCP | `hikaricp.connections.pending`, `.timeout` | `pending > 0` kéo dài (đặc biệt ngay sau khi bật virtual thread) |
+| `@Async` Executor | `executor.active`, `executor.queued`, `executor.completed` | `executor.queued` tăng đều không tụt → downstream nền đang tắc |
+| Downstream HTTP | `http.client.requests` (p99, 5xx) + bulkhead rejected | Độ trễ đối tác tăng hoặc bulkhead bắt đầu từ chối |
+| Virtual Thread (JDK 21–23) | Sự kiện JFR `jdk.VirtualThreadPinned` | Xuất hiện pinning kéo dài > 20 ms trên các luồng nóng |
 
-Spring Boot tự đăng ký metric `executor.*` cho các executor được khai báo là bean.
+### 6.2 Công cụ chẩn đoán và checklist triển khai
+
+- **Chẩn đoán pinning trên JDK 21–23:** Chạy staging/load test với cờ `-Djdk.tracePinnedThreads=short` hoặc ghi Java Flight Recorder (`jcmd <pid> JFR.start`) lọc sự kiện `jdk.VirtualThreadPinned` để tìm các thư viện cũ hoặc khối `synchronized` có chứa I/O.
+- **Chẩn đoán nghẽn sau khi bật virtual thread:** Luôn đối chiếu song song 3 biểu đồ: `http.server.requests` p99, `hikaricp.connections.pending` và latency downstream. Nếu p99 tăng mà CPU thấp và `pending` cao, hãy kiểm tra transaction quá dài hoặc thiếu timeout HTTP bên trong `@Transactional` (xem [Vận hành Spring Boot production](spring-boot-production)).
+- **Graceful shutdown đồng bộ:** Bật `server.shutdown=graceful` (mặc định từ Boot 3.4), cấu hình `setWaitForTasksToCompleteOnShutdown(true)` + `setAwaitTerminationSeconds(20)` cho mọi `ThreadPoolTaskExecutor`, và đảm bảo `terminationGracePeriodSeconds` của Kubernetes lớn hơn tổng thời gian tắt của Spring.
+
+## 7. Checklist áp dụng và Review PR
+
+- **Trước khi bật virtual thread, mọi HTTP client và DB query đã có timeout + bulkhead chưa?** Kiểm tra `hikaricp.connection-timeout` (1–3s) và giới hạn gọi đồng thời tới downstream.
+- **Mọi method `@Async` có dùng executor riêng có `queueCapacity` hữu hạn không?** Chặn việc thả nổi trên `applicationTaskExecutor` hàng đợi vô hạn.
+- **Executor của `@Async` đã gắn `TaskDecorator` truyền và dọn sạch MDC / `SecurityContext` trong `finally` chưa?**
+- **Method `@Async` có đang bị gọi nội bộ qua `this.` hay gọi giữa transaction chưa commit không?** Với luồng cần dữ liệu đã lưu, kiểm tra đã dùng `@TransactionalEventListener(AFTER_COMMIT)` chưa.
+- **Tác vụ nền bắt buộc thành công có đang lạm dụng `@Async` in-memory không?** Đề nghị chuyển sang Outbox / message queue.
+- **Job `@Scheduled` chạy trên nhiều pod đã có ShedLock (hoặc tách sang K8s CronJob) và cấu hình `zone` tường minh chưa?**
 
 ## 8. Góc phỏng vấn
 
-Câu hỏi về chủ đề này kiểm tra xem bạn có hiểu điểm nghẽn thật nằm ở đâu, hay chỉ chạy theo công nghệ.
+:::interview "Spring MVC, WebFlux hay MVC + Virtual Thread: bạn chọn mô hình nào cho service chủ yếu chờ I/O?"
+So sánh bản chất tài nguyên và điểm nghẽn:
 
-:::interview "Spring MVC, WebFlux hay MVC + virtual thread cho service chủ yếu chờ I/O?"
-Trả lời theo cấu trúc:
+1. **MVC + Platform Thread:** Mỗi request giữ 1 OS thread suốt lúc chờ I/O; giới hạn ở 200 thread Tomcat nên dễ cạn thread khi downstream chậm dù CPU rảnh (theo Little's Law).
+2. **WebFlux:** Dùng vài thread event loop non-blocking, mạnh về streaming và backpressure, nhưng đòi hỏi toàn bộ stack non-blocking (`WebClient`, R2DBC), khó debug, chỉ một lời gọi blocking (JDBC, `.block()`) cũng làm đứng cả event loop.
+3. **MVC + Virtual Thread (Java 21+, Boot 3.2+):** Bật `spring.threads.virtual.enabled=true` giữ nguyên code tuần tự, JDBC/JPA và stack trace dễ đọc mà vẫn chịu được hàng nghìn request chờ I/O nhờ JVM gỡ virtual thread khỏi carrier khi block.
 
-1. **MVC truyền thống** giữ một platform thread cho mỗi request, nên bị giới hạn bởi số thread của Tomcat.
-2. **WebFlux** dùng vài event loop và không được chặn. Hợp với streaming và số kết nối rất lớn, nhưng code reactive khó viết, và JDBC/JPA là blocking.
-3. **MVC + virtual thread** (Boot 3.2+, Java 21) giữ code tuần tự, mà vẫn chịu được nhiều request chờ I/O.
+**Kết luận thực chiến:** Với đa số service CRUD chờ DB/HTTP trên Java 21+, chọn **MVC + Virtual Thread**; chỉ chọn WebFlux khi cần streaming, backpressure hoặc làm gateway chịu hàng chục nghìn kết nối dài. Dù chọn mô hình nào, việc đầu tiên luôn là đặt **timeout cứng** và **bulkhead**.
 
-Kết luận: đa số service CRUD nên dùng MVC + virtual thread. Dù chọn gì cũng phải có timeout, bulkhead, và chú ý connection pool, vì điểm nghẽn chỉ dời xuống downstream.
+**Follow-up hay gặp:**
+- *"Bật virtual thread xong thì điểm nghẽn thường dời đi đâu đầu tiên?"* → Dời xuống **connection pool database** (`hikaricp.connections.pending` tăng vọt) và **service downstream** (bị dội hàng nghìn lời gọi đồng thời). Cần gắn bulkhead (`Semaphore`/Resilience4j) và rà lại pool size + `connection-timeout`.
+- *"Vì sao không được gọi JPA/JDBC trực tiếp trong handler WebFlux? Nếu buộc phải gọi thì sao?"* → Vì JDBC là blocking, sẽ giữ chặt 1 trong số ít thread event loop của Netty, làm chậm mọi request khác dùng chung thread đó. Nếu buộc phải gọi tạm thời, phải bọc `Mono.fromCallable(...)` kết hợp `.subscribeOn(Schedulers.boundedElastic())` và dùng **BlockHound** trong test để phát hiện blocking lọt lưới.
 
-Bị trừ điểm: "WebFlux luôn nhanh hơn".
+**Bị trừ điểm:** nói "WebFlux luôn nhanh hơn MVC", hoặc bật virtual thread mà không nhắc tới giới hạn tải xuống DB/downstream và pinning trên JDK 21–23.
 :::
 
-:::interview "@Async hoạt động thế nào và có những bẫy gì?"
-**Cơ chế:** `@EnableAsync` bật proxy. Lời gọi được đóng gói thành một tác vụ, giao cho `TaskExecutor`, và người gọi nhận kết quả trả về ngay.
+:::interview "`@Async` hoạt động thế nào? Phân tích các bẫy về executor mặc định, exception và mất ngữ cảnh."
+- **Cơ chế:** `@EnableAsync` tạo **AOP proxy**; lời gọi từ bean ngoài được đóng gói nộp cho `TaskExecutor` và trả về ngay. Self-invocation (`this.`), method `private` hoặc quên `@EnableAsync` khiến method chạy đồng bộ bình thường.
+- **Bốn bẫy kinh điển:**
+  1. **Hàng đợi không giới hạn:** `applicationTaskExecutor` mặc định có 8 core thread nhưng queue vô hạn → dễ OOM khi downstream chậm và mất sạch tác vụ khi restart. Cần khai báo executor riêng có `queueCapacity` + graceful shutdown.
+  2. **Mất exception:** Method `void` chỉ đẩy lỗi tới `AsyncUncaughtExceptionHandler` (dễ bỏ sót); cần trả `CompletableFuture<T>` hoặc cấu hình handler log + cảnh báo metric.
+  3. **Mất `ThreadLocal`:** `SecurityContext`, MDC (`traceId`/`requestId`) và transaction không tự sang thread mới → phải sao chép bằng `TaskDecorator` (hoặc `ContextPropagatingTaskDecorator` Spring 6.1+) và nhớ dọn trong `finally`.
+  4. **Không bền vững:** Tác vụ bắt buộc không được mất (email đơn hàng, sự kiện nghiệp vụ) phải dùng **message queue** hoặc **Transactional Outbox**.
 
-**Các bẫy:**
+**Follow-up hay gặp:**
+- *"Tác vụ `@Async` gọi bên trong `@Transactional` có đọc được bản ghi vừa `save()` không?"* → Không chắc chắn (thường là không thấy), vì tác vụ chạy trên thread khác không chung transaction và có thể chạy **trước khi** transaction gốc commit. Phải gắn `@TransactionalEventListener(phase = AFTER_COMMIT)` để chỉ kích hoạt `@Async` sau khi DB đã commit.
+- *"Làm sao truyền `traceId` và `SecurityContext` sang `@Async` mà không tự viết boilerplate?"* → Dùng `ContextPropagatingTaskDecorator` (Spring 6.1 + Micrometer Context Propagation) cho trace/MDC và `DelegatingSecurityContextAsyncTaskExecutor` của Spring Security.
 
-- self-invocation làm `@Async` mất tác dụng;
-- executor mặc định của Boot có hàng đợi không giới hạn;
-- exception của method `void` chỉ đi tới `AsyncUncaughtExceptionHandler`;
-- `ThreadLocal` (SecurityContext, MDC, transaction) không sang thread mới, cần `TaskDecorator`;
-- tác vụ chưa chạy bị mất khi restart.
-
-Điểm cộng: dùng message queue hoặc outbox cho việc bắt buộc phải thành công.
+**Bị trừ điểm:** dùng executor mặc định cho tác vụ quan trọng, quên dọn `ThreadLocal` trong `finally`, hoặc coi `@Async` là cơ chế đảm bảo không mất việc.
 :::
 
 ## Key takeaways
 
-- MVC truyền thống giữ một platform thread mỗi request; thread cạn khi downstream chậm.
-- WebFlux dùng vài event loop và không được chặn; hợp streaming, khó viết, JDBC/JPA là blocking.
-- MVC + virtual thread (Boot 3.2+) giữ code tuần tự; điểm nghẽn dời xuống database và downstream.
-- Mô hình nào cũng cần timeout và bulkhead cho từng downstream.
-- `@Async` cần executor riêng có giới hạn, xử lý exception, và `TaskDecorator` để truyền MDC, `SecurityContext`.
-- Việc nền bắt buộc phải thành công nên đi qua message queue hoặc outbox, không chỉ `@Async`.
+- Mô hình đồng thời chỉ làm "chỗ ngồi chờ I/O" rẻ hơn chứ không làm DB hay downstream nhanh hơn; timeout cứng và bulkhead luôn là bước đầu tiên.
+- Với đa số service CRUD chờ I/O trên Java 21+ / Boot 3.2+, MVC + Virtual Thread đơn giản và dễ vận hành hơn WebFlux; giữ WebFlux cho streaming/gateway.
+- Bật virtual thread làm điểm nghẽn dời sang HikariCP và downstream: luôn theo dõi `hikaricp.connections.pending` và tránh block trong `synchronized` (JDK 21–23).
+- `@Async` cần executor riêng có `queueCapacity` hữu hạn, `AsyncUncaughtExceptionHandler` có cảnh báo, và `TaskDecorator` truyền/dọn MDC + `SecurityContext`.
+- Kết hợp `@TransactionalEventListener(AFTER_COMMIT)` khi tác vụ `@Async` cần dữ liệu đã commit; việc bắt buộc không được mất phải dùng Outbox hoặc message queue.
+- `@Scheduled` mặc định chỉ có 1 thread và chạy lặp trên mọi pod: tăng pool size, đặt `zone` rõ ràng và dùng ShedLock hoặc K8s CronJob.

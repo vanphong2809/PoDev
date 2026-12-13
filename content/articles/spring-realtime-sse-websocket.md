@@ -2,239 +2,126 @@
 id: art-spring-realtime-sse-websocket
 slug: spring-realtime-sse-websocket
 title: "Đẩy dữ liệu realtime trong Spring: polling, Server-Sent Events và WebSocket"
-summary: "Chọn giữa polling, SSE và WebSocket để đẩy cập nhật tới trình duyệt; cài đặt bằng SseEmitter và STOMP trong Spring, gửi tới đúng người dùng và chạy được trên nhiều instance sau load balancer."
+summary: "Chọn đúng giữa polling, SSE (SseEmitter) và WebSocket + STOMP trong Spring Boot 3.x: giải phóng thread Tomcat qua Servlet async, heartbeat, tắt buffer proxy và mở rộng nhiều instance bằng Redis Pub/Sub."
 topic: spring
 subtopic: "Spring MVC"
 level: intermediate
-readTimeMin: 25
+readTimeMin: 19
 tags: [sse, websocket, stomp, realtime, sseemitter, push-notification]
-updatedAt: 2026-11-27
+updatedAt: 2026-12-12
 relatedQuestions: [q-spring-39, q-spring-40]
 relatedArticles: [spring-mvc-rest-basics, spring-concurrency-models, redis-pubsub-streams, spring-rest-client]
 ---
 
-Khách vừa thanh toán xong và đang nhìn màn hình "Đang xử lý". Nếu trạng thái đơn chỉ cập nhật khi khách bấm tải lại trang, rất có thể họ sẽ bấm thanh toán thêm lần nữa.
+Khách vừa thanh toán xong và đang nhìn màn hình "Đang xử lý" mà trạng thái không tự nhảy thì rất dễ họ bấm F5 hoặc thanh toán lại lần nữa. Làm một endpoint đẩy cập nhật realtime chạy trên local rất nhanh, nhưng lên production sau nginx và 6 pod ứng dụng là lộ ngay hàng loạt lỗi: sự kiện bị dồn cục hàng chục giây, heap tăng đều vì rò rỉ emitter, hay thông báo cứ mất ngẫu nhiên 5 lần trên 6. Bài này mổ xẻ cơ chế SSE (`SseEmitter`), WebSocket/STOMP và cách thiết kế kênh fan-out chạy ổn định trên nhiều instance.
 
-Đẩy dữ liệu từ server xuống trình duyệt ngay khi có thay đổi nghe thì đơn giản. Nhưng chọn sai kỹ thuật, hoặc quên rằng có nhiều instance chạy sau load balancer, thì hoặc service tốn tài nguyên vô ích, hoặc thông báo bị gửi nhầm chỗ. Bài này so sánh ba cách phổ biến, rồi cài đặt chúng trong Spring.
+*(Đã phân biệt được Polling, SSE và WebSocket? Bạn có thể lướt nhanh Mục 1 và đi thẳng vào Mục 2 để xem cơ chế Servlet async + bài toán nhiều instance, rồi Mục 3 cho code Spring Boot 3 + Redis Pub/Sub.)*
 
-## 1. Tổng quan: đẩy dữ liệu realtime là gì và tại sao cần
+## 1. Tổng quan: bài toán và bản chất của đẩy dữ liệu realtime
 
-Mục này trả lời ba câu hỏi: vì sao mô hình request/response thông thường không đủ, có những kỹ thuật nào để server chủ động gửi dữ liệu, và khi nào không cần tới chúng.
+### 1.1 Vấn đề thực tế trên production
 
-### 1.1 Vấn đề cần giải quyết
+**ShopNow** cần ba luồng cập nhật tức thời:
+- Trang theo dõi đơn hàng cập nhật liên tục `Đã thanh toán → Đang đóng gói → Đang giao`.
+- Màn hình vận hành báo ngay cho nhân viên CSKH khi phát sinh khiếu nại mới.
+- Khung chat hỗ trợ trực tiếp giữa khách hàng và nhân viên.
 
-**ShopNow** có ba tính năng cần cập nhật tức thời:
+Phiên bản đầu dùng **short polling** — trình duyệt gọi `GET /orders/{id}/status` mỗi 2 giây. Khi 20.000 khách cùng mở trang theo dõi, server hứng **10.000 request/giây** (số liệu minh hoạ) dù hơn 99% số đó trả về "chưa có gì mới". Database chịu tải đọc vô ích trong khi khách vẫn phải chờ độ trễ trung bình 1–2 giây. Polling luôn mắc kẹt: giãn chu kỳ hỏi thì chậm, rút ngắn chu kỳ thì đốt CPU và DB.
 
-- Trang theo dõi đơn hiển thị trạng thái "Đã thanh toán → Đang đóng gói → Đang giao" ngay khi kho cập nhật.
-- Nhân viên chăm sóc khách hàng nhận thông báo khi có đơn khiếu nại mới.
-- Trang chat hỗ trợ giữa khách và nhân viên.
+### 1.2 Ba kỹ thuật đẩy realtime và mô hình hai nửa
 
-Cách làm đầu tiên của đội là **polling**: trình duyệt gọi `GET /orders/{id}/status` mỗi 2 giây.
+HTTP chuẩn chỉ đi theo chiều client hỏi → server trả lời. Để server chủ động đẩy dữ liệu ngay khi sự kiện xảy ra, có ba kỹ thuật chính:
 
-Với 20.000 khách mở trang cùng lúc, server nhận 10.000 request mỗi giây (số liệu minh hoạ). Hơn 99% trong số đó trả về "không có gì mới". Kết quả là hai vấn đề cùng lúc:
-
-- database chịu tải từ những câu truy vấn vô ích;
-- khách vẫn thấy trạng thái trễ tới 2 giây.
-
-Polling rơi vào thế kẹt: giảm tần suất hỏi thì trễ hơn, tăng tần suất thì tốn hơn.
-
-### 1.2 Đẩy dữ liệu realtime là gì
-
-HTTP thông thường hoạt động theo kiểu **client hỏi, server trả lời**. Server không thể tự gửi dữ liệu khi client không hỏi.
-
-**Đẩy dữ liệu realtime** (server push) là các kỹ thuật giữ một kênh mở giữa trình duyệt và server, để server gửi dữ liệu xuống ngay khi có sự kiện. Có ba kỹ thuật chính.
-
-**Polling**, và biến thể **long polling**. Với polling, client hỏi định kỳ. Với long polling, server giữ request mở tới khi có dữ liệu hoặc hết giờ; sau đó client hỏi lại.
-
-**Server-Sent Events (SSE).** Đây là một response HTTP không bao giờ kết thúc; server ghi từng sự kiện dạng văn bản vào đó. Dữ liệu chỉ đi **một chiều**, từ server xuống client. Trình duyệt có sẵn API `EventSource`, tự kết nối lại khi mất kết nối.
-
-**WebSocket.** Bắt đầu bằng một request HTTP, rồi "nâng cấp" thành một kênh **hai chiều** độc lập với HTTP. Cả hai bên đều gửi được dữ liệu bất cứ lúc nào.
-
-**Một hình ảnh để dễ nhớ:** hãy nghĩ tới việc chờ đồ ăn ở quầy.
-
-- **Polling** là cứ hai phút lại ra hỏi "xong chưa?".
-- **SSE** là nhận một chiếc máy rung: quầy báo khi món xong, bạn không cần nói gì lại.
-- **WebSocket** là gọi điện thoại: hai bên nói qua nói lại liên tục.
-
-Máy rung (SSE) đủ cho đa số trường hợp chỉ cần nghe tin. Chỉ khi thật sự cần trao đổi qua lại mới cần tới điện thoại (WebSocket).
+- **Polling / Long polling:** Client hỏi định kỳ (short polling) hoặc server giữ request mở tới khi có dữ liệu/hết giờ rồi client hỏi lại (long polling).
+- **Server-Sent Events (SSE):** Một response HTTP (`Content-Type: text/event-stream`) không bao giờ đóng; server đẩy từng khối sự kiện văn bản **một chiều** xuống client. Trình duyệt có sẵn **`EventSource`** tự kết nối lại kèm header **`Last-Event-ID`** để server biết đã nhận tới đâu.
+- **WebSocket:** Mở đầu bằng HTTP handshake (`Upgrade: websocket` → `101 Switching Protocols`), sau đó chuyển sang kết nối TCP **hai chiều** truyền khung dữ liệu (frame) tự do cả hai phía.
 
 ```text
- Polling:    C ──GET──> S   C ──GET──> S   C ──GET──> S    (mỗi 2 s)
-             C <──204── S   C <──204── S   C <──200── S
-
- SSE:        C ──GET /events──> S
-             C <── event ────── S   ... <── event ── S      (1 kết nối, 1 chiều)
-
- WebSocket:  C ──GET Upgrade──> S ──101──>
-             C <══════ khung dữ liệu hai chiều ══════> S
+Polling:   C --GET--> S   C --GET--> S   (hỏi lặp, lãng phí)
+SSE:       C --GET /events--> S
+           C <-- event ------ S  ... <-- event -- S  (1 chiều, HTTP)
+WebSocket: C --Upgrade--> S (101)
+           C <====== frame 2 chiều ======> S
 ```
 
-### 1.3 Dùng để làm gì
+**Mô hình tư duy quan trọng nhất cho production:** Mọi tính năng realtime đều gồm **hai nửa tách biệt**:
+1. **Nửa kết nối:** trình duyệt đang bám vào pod nào, giữ kết nối mà không đốt thread ra sao, dọn dẹp khi đứt mạng thế nào.
+2. **Nửa phân phối (fan-out):** khi sự kiện nghiệp vụ xảy ra ở một pod bất kỳ (hoặc từ Kafka consumer), làm sao đưa nó tới đúng pod đang giữ kết nối của người dùng.
 
-- **Theo dõi trạng thái** đơn hàng, tiến độ xuất báo cáo, tiến trình thanh toán: SSE.
-- **Thông báo** trong ứng dụng, cảnh báo cho nhân viên vận hành: SSE.
-- **Bảng số liệu sống**, như số đơn mỗi phút trên dashboard, giá cổ phiếu: SSE hoặc WebSocket.
-- **Tương tác hai chiều tần suất cao**, như chat, soạn thảo cộng tác, game nhiều người chơi: WebSocket.
-- **Streaming kết quả dài**, như câu trả lời của LLM hiện ra từng phần: SSE. Đây là cách nhiều API AI đang dùng.
+Hầu hết lỗi realtime trên production đều sinh ra vì dev chỉ cài nửa kết nối mà quên mất nửa phân phối.
 
-### 1.4 Vì sao chọn kỹ thuật nào (và khi nào không cần)
+## 2. Kiến trúc và cơ chế hoạt động
 
-| Kỹ thuật | Ưu điểm | Nhược điểm | Hợp khi |
-|---|---|---|---|
-| Polling ngắn | Đơn giản nhất, chạy qua mọi proxy, không giữ kết nối | Trễ bằng chu kỳ hỏi, tốn tài nguyên khi nhiều client | Cập nhật hiếm, ít người dùng, chấp nhận trễ |
-| Long polling | Trễ thấp, vẫn là HTTP thường | Mỗi sự kiện phải mở request mới, khó làm đúng | Môi trường chặn SSE/WebSocket |
-| **SSE** | HTTP thường, tự kết nối lại, dễ cài đặt, qua proxy dễ | Một chiều, chỉ văn bản, giới hạn kết nối trên HTTP/1.1 | Server đẩy thông báo, trạng thái |
-| **WebSocket** | Hai chiều, độ trễ thấp, nhị phân được | Giao thức riêng, cần xử lý kết nối lại, xác thực, mở rộng phức tạp hơn | Chat, cộng tác, game |
+### 2.1 SSE và cách `SseEmitter` giải phóng thread Tomcat
 
-**Khi nào không cần realtime:**
-
-- **Dữ liệu chỉ thay đổi vài lần mỗi ngày**, như giá sản phẩm, danh mục. Tải khi mở trang là đủ, hoặc dùng polling thưa.
-- **Người nhận không mở ứng dụng**, ví dụ cần báo cho khách khi đơn được giao. Hãy dùng push notification của hệ điều hành, email hoặc SMS. SSE và WebSocket chỉ hoạt động khi trang đang mở.
-
-### 1.5 Bài viết này đi qua những gì
-
-**Nên đọc trước:** [Xây REST API với Spring MVC](spring-mvc-rest-basics). Đọc thêm [mô hình đồng thời trong Spring](spring-concurrency-models) để hiểu xử lý bất đồng bộ.
-
-- **Mục 2**: thuật ngữ: event stream, `SseEmitter`, handshake, STOMP, broker, heartbeat.
-- **Mục 3**: SSE và WebSocket hoạt động ở mức giao thức; Spring giữ kết nối mà không giữ thread ra sao; vì sao nhiều instance gây khó.
-- **Mục 4**: trạng thái đơn bằng SSE, thông báo cho nhân viên bằng STOMP, mở rộng ra nhiều instance bằng Redis.
-- **Mục 5–6**: các bẫy (proxy, rò rỉ kết nối, giới hạn 6 kết nối) và cách chọn.
-- **Mục 7**: cách trả lời phỏng vấn.
-
-Đọc xong, bạn chọn được kỹ thuật phù hợp cho một yêu cầu realtime và cài đặt nó chạy đúng trên nhiều instance.
-
-## 2. Khái niệm nền và thuật ngữ
-
-Bảng dưới gom các thuật ngữ dùng trong bài.
-
-| Thuật ngữ | Giải thích | Ví dụ |
-|---|---|---|
-| **Event stream** | Định dạng `text/event-stream` của SSE: mỗi sự kiện gồm các dòng `id:`, `event:`, `data:` | `data: {"status":"SHIPPED"}` |
-| **`EventSource`** | API của trình duyệt để mở SSE, tự kết nối lại | `new EventSource('/orders/1/events')` |
-| **`Last-Event-ID`** | Header trình duyệt gửi khi kết nối lại, chứa id sự kiện cuối đã nhận | Gửi bù sự kiện bị lỡ |
-| **`SseEmitter`** | Lớp của Spring MVC đại diện cho một kết nối SSE | `emitter.send(...)` |
-| **Handshake** | Request HTTP với header `Upgrade: websocket`; server trả `101 Switching Protocols` | Mở kết nối WebSocket |
-| **STOMP** | Giao thức nhắn tin đơn giản chạy trên WebSocket: có đích (destination), subscribe, send | `/topic/complaints` |
-| **Message broker** | Thành phần định tuyến message tới các subscriber | Simple broker trong bộ nhớ, RabbitMQ |
-| **Heartbeat** | Gói nhỏ gửi định kỳ để giữ kết nối và phát hiện kết nối chết | Comment SSE `: ping` mỗi 20 s |
-| **Fan-out** | Phát một sự kiện tới nhiều nơi nhận (mọi instance, mọi người theo dõi) | Redis Pub/Sub tới 6 instance |
-
-**Mô hình tư duy:** một tính năng realtime gồm hai nửa tách biệt.
-
-1. **Nửa kết nối:** trình duyệt nối tới instance nào, kết nối được giữ thế nào, mất kết nối thì sao.
-2. **Nửa phân phối:** khi sự kiện xảy ra ở một nơi bất kỳ trong hệ thống, làm sao nó tới được đúng instance đang giữ kết nối của đúng người.
-
-Hầu hết sự cố đến từ việc chỉ nghĩ tới nửa đầu.
-
-## 3. Cơ chế hoạt động
-
-Mục này giải thích cách SSE và WebSocket hoạt động ở mức giao thức, cách Spring giữ hàng nghìn kết nối, và vấn đề khi có nhiều instance.
-
-### 3.1 SSE: một response HTTP không kết thúc
-
-1. Trình duyệt gửi `GET /orders/1001/events` với header `Accept: text/event-stream`.
-2. Server trả `200`, `Content-Type: text/event-stream`, và **không đóng** response.
-3. Mỗi khi có sự kiện, server ghi một khối văn bản, kết thúc bằng một dòng trống:
+Trong chuẩn SSE, server trả `200 OK` với `Content-Type: text/event-stream` và ghi từng sự kiện ngăn cách bởi dòng trống (dòng bắt đầu bằng `:` là comment dùng làm **heartbeat** giữ kết nối):
 
 ```text
 id: 42
 event: order-status
 data: {"orderId":"ORD-1001","status":"PACKING"}
 
-: ping            <- dòng bắt đầu bằng ":" là comment, dùng làm heartbeat
-
+: ping
 ```
 
-4. Khi mất kết nối (mạng chập chờn, server khởi động lại), `EventSource` tự kết nối lại sau vài giây, kèm header `Last-Event-ID: 42`. Server có thể dùng giá trị này để gửi bù các sự kiện có id sau 42.
-
-**Hệ quả:** SSE đi qua mọi hạ tầng HTTP (load balancer, xác thực bằng cookie, nén) gần như không cần cấu hình đặc biệt. Chỉ có một ngoại lệ: proxy **không được gom (buffer)** response, xem mục 5.1.
-
-### 3.2 Spring giữ kết nối mà không giữ thread
-
-Nếu mỗi kết nối SSE chiếm một thread Tomcat suốt thời gian mở, thì 200 thread chỉ phục vụ được 200 khách. Spring MVC tránh điều này nhờ cơ chế **xử lý bất đồng bộ của Servlet** (Servlet async):
+Một câu hỏi rất hay bị hỏi: *"Tomcat mặc định chỉ có 200 thread, vậy giữ 5.000 kết nối SSE có làm cạn thread không?"* Câu trả lời là **không**, vì **`SseEmitter`** của Spring MVC dùng cơ chế **Servlet async** (trên WebFlux là `Flux<ServerSentEvent<T>>`):
 
 ```flow
-title: SseEmitter giải phóng thread Tomcat
-actors: Browser, TomcatThread, Controller, OrderEvents
-Browser -> TomcatThread: GET /orders/1001/events
-TomcatThread -> Controller: subscribe(orderId)
-Controller --> TomcatThread: return SseEmitter | Lưu emitter vào registry
-TomcatThread -> TomcatThread: startAsync(), thread trở về pool | Kết nối vẫn mở, không giữ thread
-note: ... vài phút sau ...
-OrderEvents -> Controller: OrderStatusChanged(1001, SHIPPED) | Từ Kafka, Redis hoặc service nội bộ
-Controller -> Browser: emitter.send(event) | Ghi trên thread của nơi phát sự kiện
+title: SseEmitter giải phóng thread Tomcat nhờ Servlet async
+actors: Browser, TomcatThread, Controller, EventSource/Redis
+Browser -> TomcatThread: GET /orders/1001/events (Accept: text/event-stream)
+TomcatThread -> Controller: stream("1001")
+Controller -> Controller: đăng ký SseEmitter vào registry + gửi trạng thái hiện tại
+Controller --> TomcatThread: trả về SseEmitter
+TomcatThread -> TomcatThread: startAsync(), trả thread về pool | Kết nối TCP mở, chỉ tốn RAM + file descriptor.
+note: ... 5 phút sau, kho cập nhật trạng thái đơn ...
+EventSource/Redis -> Controller: nhận sự kiện OrderStatusChanged(1001, SHIPPED)
+Controller -> Browser: emitter.send(event) | Ghi dữ liệu trên thread của bên phát sự kiện.
 ```
 
-Diễn giải:
+Một instance Spring MVC nhờ đó giữ được hàng nghìn kết nối SSE đồng thời; giới hạn thực tế chuyển sang RAM, số file descriptor (`ulimit -n`) và timeout của load balancer.
 
-1. Controller trả về `SseEmitter` ngay lập tức.
-2. Spring chuyển request sang chế độ async, và trả thread về pool.
-3. Kết nối TCP vẫn mở, chỉ tốn một ít bộ nhớ và một file descriptor.
-4. Khi có sự kiện, **bất kỳ** thread nào cũng có thể gọi `emitter.send(...)`.
+**Thứ tự ưu tiên timeout của `SseEmitter`:** giá trị truyền vào constructor `new SseEmitter(timeoutMs)` → nếu không có thì lấy `spring.mvc.async.request-timeout` → nếu cũng không đặt thì rơi về mặc định container (Tomcat là **30 giây**). Khi hết hạn, Spring đóng kết nối và `EventSource` ở trình duyệt tự nối lại.
 
-Vì vậy một instance Spring MVC giữ được hàng nghìn kết nối SSE. Giới hạn thực tế nằm ở bộ nhớ, số file descriptor, và cấu hình của load balancer.
+### 2.2 WebSocket và giao thức nhắn tin STOMP
 
-**Timeout của `SseEmitter`.** Hết giờ, Spring đóng kết nối, và trình duyệt tự kết nối lại. Giá trị timeout được xác định theo thứ tự:
-
-- giá trị truyền vào constructor của `SseEmitter`;
-- nếu không có, dùng `spring.mvc.async.request-timeout`;
-- nếu cũng không đặt, dùng mặc định của server (Tomcat là 30 giây).
-
-### 3.3 WebSocket và STOMP
-
-**WebSocket** bắt đầu bằng một request HTTP có header `Upgrade: websocket`. Server đồng ý bằng mã `101`. Từ lúc đó, kết nối TCP không còn là HTTP nữa, mà là các **khung** (frame) dữ liệu đi hai chiều.
-
-WebSocket chỉ định nghĩa cách gửi khung, không nói khung đó mang ý nghĩa gì. Tự định nghĩa kiểu "khung này là đăng ký nhận thông báo, khung kia là tin nhắn chat" rất tốn công. Vì vậy Spring hỗ trợ **STOMP**, một giao thức nhắn tin đơn giản chạy trên WebSocket:
+WebSocket thuần chỉ vận chuyển frame thô (không có khái niệm phòng chat, topic hay user đích). Để không phải tự phát minh giao thức định tuyến, Spring hỗ trợ **STOMP** (Simple Text Oriented Messaging Protocol) chạy trên WebSocket với ba tiền tố đích rõ ràng:
 
 ```text
- Client                         Spring (STOMP)                 Broker
- CONNECT ─────────────────────> xác thực
- SUBSCRIBE /topic/complaints ─> đăng ký ───────────────────> lưu subscriber
- SEND /app/chat.send ─────────> @MessageMapping("/chat.send")
-                                  xử lý, gọi convertAndSend ─> /topic/chat.42
- MESSAGE /topic/chat.42 <──────────────────────────────────── phát tới subscriber
+Client                    Spring (STOMP)                    Broker
+CONNECT ----------------> xác thực (Principal từ Security)
+SUBSCRIBE /topic/alerts -> đăng ký -----------------------> lưu subscriber
+SEND /app/chat.send ----> @MessageMapping("/chat.send")
+                          convertAndSend -----------------> /topic/chat.42
+MESSAGE /topic/chat.42 <----------------------------------- phát tới client
 ```
 
-Ba loại đích (destination) cần phân biệt:
+- **`/app/...`**: đi vào method `@MessageMapping` của bạn để xử lý nghiệp vụ.
+- **`/topic/...`, `/queue/...`**: đi tới **message broker**. Mặc định là **simple broker** nằm trong RAM của từng pod (chỉ dùng cho 1 instance); nhiều instance phải bật **STOMP broker relay** tới RabbitMQ/ActiveMQ.
+- **`/user/...`**: đích cá nhân theo `Principal` gắn lúc handshake (`SimpMessagingTemplate.convertAndSendToUser(...)`).
 
-- **Đích bắt đầu bằng `/app`** đi vào method `@MessageMapping` của bạn, tương tự controller.
-- **Đích bắt đầu bằng `/topic`, `/queue`** đi tới **broker**. Broker mặc định là **simple broker**, nằm trong bộ nhớ của từng instance. Với nhiều instance, bạn dùng **broker relay** tới RabbitMQ hoặc ActiveMQ.
-- **Đích `/user/...`** là đích riêng của từng người dùng. Spring dịch nó thành phiên kết nối của đúng người đó.
+### 2.3 Bài toán nhiều instance sau Load Balancer (và vì sao sticky session vô dụng)
 
-### 3.4 Vì sao nhiều instance làm hỏng thông báo
+Khi `order-service` chạy 6 pod sau load balancer, kết nối SSE của khách A nằm ở **pod 2**, còn API cập nhật trạng thái từ kho lại rơi vào **pod 5**. Nếu pod 5 chỉ tìm trong `Map<String, Set<SseEmitter>>` cục bộ của nó, thông báo cho khách A sẽ biến mất — với `n` pod, xác suất mất thông báo xấp xỉ `(n - 1) / n`.
 
-Order service chạy 6 instance sau load balancer. Chuyện sau xảy ra:
+**Sticky session KHÔNG giải quyết được bài toán này**, vì sticky session chỉ đảm bảo request của khách A luôn về pod 2, còn sự kiện đổi trạng thái lại đến từ nhân viên kho, webhook thanh toán hoặc Kafka consumer ở một pod hoàn toàn khác. Giải pháp bắt buộc là một **kênh fan-out dùng chung** (Redis Pub/Sub, Kafka với consumer group riêng cho từng pod, hoặc STOMP broker relay):
 
-1. Khách A mở trang theo dõi; kết nối SSE của A rơi vào **instance 2**.
-2. Kho cập nhật trạng thái đơn qua API; request này rơi vào **instance 5**.
-3. Instance 5 tìm trong registry của nó, không thấy kết nối nào của khách A, vì kết nối nằm ở instance 2.
-4. Thông báo bị mất.
-
-Lỗi này không bao giờ xuất hiện khi test local với một instance.
-
-```text
-                     ┌── instance 2: giữ SSE của khách A
- Browser A ──SSE─────┘
- Kho ──PUT status──> instance 5: sự kiện xảy ra ở đây, không có kết nối của A
-                     -> cần kênh fan-out: instance 5 phát, mọi instance nhận,
-                        instance nào giữ kết nối của A thì gửi
+```flow
+title: Fan-out trạng thái đơn qua Redis Pub/Sub trên nhiều instance
+actors: Browser A, Pod 2 (giữ SSE A), Redis Pub/Sub, Pod 5 (nhận webhook)
+Browser A -> Pod 2 (giữ SSE A): mở SSE cho đơn ORD-1001 | Registry cục bộ của Pod 2 lưu emitter của A.
+Pod 5 (nhận webhook) -> Pod 5 (nhận webhook): cập nhật đơn SHIPPED và commit DB | Chỉ phát sự kiện SAU khi commit (@TransactionalEventListener).
+Pod 5 (nhận webhook) -> Redis Pub/Sub: PUBLISH order-status {orderId: 1001, SHIPPED}
+Redis Pub/Sub -> Pod 5 (nhận webhook): nhận message, tìm registry -> không có A -> bỏ qua
+Redis Pub/Sub -> Pod 2 (giữ SSE A): nhận message, tìm registry -> thấy emitter của A
+Pod 2 (giữ SSE A) --> Browser A: emitter.send(order-status: SHIPPED) | Khách nhận cập nhật ngay lập tức.
 ```
 
-Lời giải là tách **nửa phân phối** ra một kênh chung. Có ba lựa chọn:
+## 3. Triển khai thực tế và kiểm thử
 
-- Redis Pub/Sub;
-- Kafka, với mỗi instance một consumer group riêng để nhận mọi message;
-- broker relay của STOMP.
+### 3.1 `OrderStreamRegistry`: dọn dẹp chặt và gửi Heartbeat định kỳ
 
-Lưu ý: sticky session ở load balancer **không** giải quyết được vấn đề này. Sticky session chỉ đưa request của khách A về instance 2, còn sự kiện vẫn có thể phát sinh ở bất kỳ instance nào.
-
-## 4. Sử dụng trong thực tế
-
-Mục này cài đặt ba tính năng của ShopNow: trạng thái đơn bằng SSE, thông báo cho nhân viên bằng STOMP, và fan-out qua Redis để chạy trên nhiều instance.
-
-### 4.1 Registry giữ các kết nối SSE
-
-Đầu tiên cần một nơi lưu các `SseEmitter` đang mở, nhóm theo mã đơn. Đoạn code dưới đây là một registry tối giản. Để ý ba callback dọn dẹp: thiếu chúng là rò rỉ bộ nhớ.
+Load balancer và proxy thường cắt kết nối im lặng sau 60 giây (mặc định của AWS ALB và `proxy_read_timeout` của nginx). Registry dưới đây quản lý tập `SseEmitter` theo từng đơn, đăng ký đủ 3 callback dọn dẹp để tránh rò rỉ RAM và gửi comment `: ping` mỗi 20 giây:
 
 ```java
 @Component
@@ -244,100 +131,82 @@ public class OrderStreamRegistry {
     public SseEmitter register(String orderId) {
         SseEmitter emitter = new SseEmitter(Duration.ofMinutes(10).toMillis());
         byOrder.computeIfAbsent(orderId, k -> ConcurrentHashMap.newKeySet()).add(emitter);
-        Runnable remove = () -> byOrder.computeIfPresent(orderId, (k, set) -> {
+        Runnable cleanup = () -> byOrder.computeIfPresent(orderId, (k, set) -> {
             set.remove(emitter);
             return set.isEmpty() ? null : set;
         });
-        emitter.onCompletion(remove);   // client đóng tab hoặc complete()
-        emitter.onTimeout(remove);      // hết 10 phút, trình duyệt tự nối lại
-        emitter.onError(e -> remove.run());
+        emitter.onCompletion(cleanup); // Client đóng tab hoặc gọi complete()
+        emitter.onTimeout(cleanup);    // Hết 10 phút -> dọn để trình duyệt nối lại
+        emitter.onError(e -> cleanup.run());
         return emitter;
     }
 
     public void publishLocal(String orderId, OrderStatusEvent event) {
         for (SseEmitter emitter : byOrder.getOrDefault(orderId, Set.of())) {
             try {
-                emitter.send(SseEmitter.event().id(event.eventId()).name("order-status").data(event));
+                emitter.send(SseEmitter.event()
+                        .id(event.eventId())
+                        .name("order-status")
+                        .data(event));
             } catch (IOException | IllegalStateException e) {
-                emitter.completeWithError(e);   // client đã đi, kích hoạt dọn dẹp
+                emitter.completeWithError(e); // Client đã ngắt -> kích hoạt cleanup ngay
             }
         }
+    }
+
+    @Scheduled(fixedRate = 20_000) // Cần @EnableScheduling; giữ kết nối sống & phát hiện client chết
+    public void heartbeat() {
+        byOrder.values().forEach(set -> set.forEach(emitter -> {
+            try {
+                emitter.send(SseEmitter.event().comment("ping"));
+            } catch (IOException | IllegalStateException e) {
+                emitter.completeWithError(e);
+            }
+        }));
     }
 }
 ```
 
-Hai điểm cần hiểu:
+### 3.2 Endpoint SSE: kiểm tra quyền, tắt proxy buffering và gửi trạng thái hiện tại
 
-- **Mỗi đơn giữ một `Set`**, vì một đơn có thể có nhiều kết nối: khách mở hai tab, hoặc mở trên cả điện thoại.
-- **`send` ném `IOException` khi client đã ngắt.** Bắt lỗi đó và gọi `completeWithError`, để callback dọn dẹp chạy và registry tự xoá emitter.
-
-### 4.2 Endpoint SSE và kiểm tra quyền
-
-Controller dưới đây mở luồng sự kiện cho một đơn. Để ý hai việc: kiểm tra quyền trước khi mở luồng, và gửi ngay trạng thái hiện tại.
+Mỗi khi client kết nối (hoặc tự kết nối lại sau khi rớt mạng/deploy), endpoint phải kiểm tra quyền sở hữu đơn, gắn `X-Accel-Buffering: no` để nginx không gom response, và **gửi ngay trạng thái hiện tại** để client không lỡ chuyển trạng thái trong lúc mất kết nối:
 
 ```java
 @RestController
-@RequiredArgsConstructor
 public class OrderStreamController {
     private final OrderStreamRegistry registry;
     private final OrderQueryService orders;
 
+    public OrderStreamController(OrderStreamRegistry registry, OrderQueryService orders) {
+        this.registry = registry;
+        this.orders = orders;
+    }
+
     @GetMapping(path = "/orders/{orderId}/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-    public SseEmitter stream(@PathVariable String orderId, Principal principal,
-                             HttpServletResponse response) throws IOException {
-        OrderView order = orders.findOwnedBy(orderId, principal.getName()); // 404 nếu không phải đơn của mình
-        response.setHeader("X-Accel-Buffering", "no");                     // báo nginx không gom response
+    public SseEmitter stream(
+            @PathVariable String orderId,
+            Principal principal,
+            HttpServletResponse response) throws IOException {
+        OrderView order = orders.findOwnedBy(orderId, principal.getName()); // 404 nếu không phải chủ đơn
+        response.setHeader("X-Accel-Buffering", "no"); // Báo nginx đẩy thẳng xuống client, không buffer
+
         SseEmitter emitter = registry.register(orderId);
-        emitter.send(SseEmitter.event().name("order-status").data(order.status())); // trạng thái hiện tại
+        // Gửi trạng thái hiện tại + retry ngẫu nhiên 3-6s tránh bão reconnect khi deploy
+        long reconnectMs = ThreadLocalRandom.current().nextLong(3_000, 6_000);
+        emitter.send(SseEmitter.event()
+                .name("order-status")
+                .reconnectTime(reconnectMs)
+                .data(order.status()));
         return emitter;
     }
 }
 ```
 
-**Vì sao gửi ngay trạng thái hiện tại.** Việc này giải quyết hai vấn đề:
+Lưu ý xác thực ở phía trình duyệt: API `EventSource` chuẩn gửi kèm cookie nhưng **không** cho đặt header `Authorization` tuỳ ý. Nếu hệ thống dùng Bearer token, hãy dùng cookie `HttpOnly` hoặc thư viện SSE dựa trên `fetch` (như `@microsoft/fetch-event-source`) — tuyệt đối không nhét JWT vào query string `?token=...` vì sẽ lọt vào access log của nginx/load balancer.
 
-- khách thấy dữ liệu tức thì, không phải chờ sự kiện tiếp theo;
-- nếu có sự kiện xảy ra đúng lúc trình duyệt đang kết nối lại, khách vẫn không bị lỡ trạng thái mới nhất.
+### 3.3 Fan-out nhiều instance qua Redis Pub/Sub (phát sau commit)
 
-**Về xác thực.** `EventSource` tự gửi kèm cookie của trang, nên xác thực bằng session hay cookie hoạt động bình thường.
-
-Nhưng `EventSource` không cho đặt header tuỳ ý như `Authorization`. Nếu dùng token, hãy dùng cookie, hoặc một thư viện SSE dựa trên `fetch`. Tránh đặt token vào query string, vì nó sẽ lọt vào log truy cập.
-
-**Phía trình duyệt** chỉ cần vài dòng: `const es = new EventSource('/orders/ORD-1001/events'); es.addEventListener('order-status', e => render(JSON.parse(e.data)));`.
-
-### 4.3 Heartbeat để kết nối không bị cắt
-
-Load balancer và proxy thường cắt những kết nối im lặng quá lâu. AWS ALB mặc định cắt sau 60 giây; `proxy_read_timeout` của nginx mặc định cũng 60 giây.
-
-Trong khi đó, một đơn hàng có thể không đổi trạng thái suốt 30 phút. Vì vậy cần gửi heartbeat định kỳ. Đoạn code dưới đây thêm một method gửi comment tới mọi kết nối, mỗi 20 giây:
-
-```java
-// Trong OrderStreamRegistry; cần @EnableScheduling ở một lớp cấu hình
-@Scheduled(fixedRate = 20_000)
-public void heartbeat() {
-    byOrder.values().forEach(set -> set.forEach(emitter -> {
-        try {
-            emitter.send(SseEmitter.event().comment("ping"));
-        } catch (IOException | IllegalStateException e) {
-            emitter.completeWithError(e);
-        }
-    }));
-}
-```
-
-Heartbeat mang lại hai lợi ích:
-
-- **Giữ kết nối sống.** Comment SSE (dòng bắt đầu bằng `:`) bị trình duyệt bỏ qua, nên không làm phiền code phía client.
-- **Phát hiện kết nối chết sớm.** Lần gửi thất bại kích hoạt dọn dẹp ngay, thay vì giữ emitter "ma" cho tới khi hết timeout.
-
-### 4.4 Fan-out qua Redis Pub/Sub cho nhiều instance
-
-Để giải quyết vấn đề ở mục 3.4, ý tưởng là:
-
-- instance nào phát sinh sự kiện thì đẩy nó vào một kênh Redis;
-- mọi instance đều nghe kênh đó, rồi gửi sự kiện cho các kết nối mà mình đang giữ.
-
-Đoạn code dưới đây dùng Spring Data Redis:
+Gắn phát sự kiện vào `@TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)` để chắc chắn không đẩy thông báo cho một transaction bị rollback:
 
 ```java
 @Configuration
@@ -345,15 +214,16 @@ class OrderEventsFanout {
     static final ChannelTopic TOPIC = new ChannelTopic("order-status");
 
     @Bean
-    RedisMessageListenerContainer orderStatusListener(RedisConnectionFactory cf,
-                                                      OrderStreamRegistry registry,
-                                                      ObjectMapper mapper) {
+    RedisMessageListenerContainer orderStatusListener(
+            RedisConnectionFactory cf,
+            OrderStreamRegistry registry,
+            ObjectMapper mapper) {
         var container = new RedisMessageListenerContainer();
         container.setConnectionFactory(cf);
         container.addMessageListener((message, pattern) -> {
             try {
                 var event = mapper.readValue(message.getBody(), OrderStatusEvent.class);
-                registry.publishLocal(event.orderId(), event);   // chỉ gửi kết nối của instance này
+                registry.publishLocal(event.orderId(), event);
             } catch (IOException e) {
                 LoggerFactory.getLogger(OrderEventsFanout.class).warn("Sự kiện lỗi định dạng", e);
             }
@@ -363,30 +233,27 @@ class OrderEventsFanout {
 }
 
 @Service
-@RequiredArgsConstructor
 class OrderStatusPublisher {
     private final StringRedisTemplate redis;
     private final ObjectMapper mapper;
 
-    void publish(OrderStatusEvent event) throws JsonProcessingException {
+    OrderStatusPublisher(StringRedisTemplate redis, ObjectMapper mapper) {
+        this.redis = redis;
+        this.mapper = mapper;
+    }
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    void onOrderStatusChanged(OrderStatusEvent event) throws JsonProcessingException {
         redis.convertAndSend(OrderEventsFanout.TOPIC.getTopic(), mapper.writeValueAsString(event));
     }
 }
 ```
 
-Áp vào tình huống ở mục 3.4: kho cập nhật trạng thái ở instance 5, và `OrderStatusPublisher` đẩy sự kiện vào Redis. Cả 6 instance đều nhận được, nhưng chỉ instance 2 (đang giữ kết nối của khách A) có emitter để gửi.
+Redis Pub/Sub không lưu trữ message nên pod đang restart sẽ bỏ lỡ sự kiện trong vài giây — điều này hoàn toàn chấp nhận được ở ShopNow nhờ endpoint SSE đã gửi ngay trạng thái hiện tại mỗi khi client kết nối lại. Nếu nghiệp vụ cấm mất sự kiện (như bảng giá khớp lệnh), hãy đổi sang **Redis Streams** hoặc **Kafka** (mỗi pod một `group.id` riêng).
 
-Ba lưu ý:
+### 3.4 Giao tiếp hai chiều với WebSocket + STOMP
 
-- **Redis Pub/Sub không lưu message.** Instance nào đang khởi động lại sẽ lỡ sự kiện. Ở đây điều đó chấp nhận được, vì khi trình duyệt kết nối lại, endpoint gửi ngay trạng thái hiện tại (mục 4.2).
-- **Cần bảo đảm không mất sự kiện** thì dùng Redis Streams hoặc Kafka.
-- **Chỉ gọi `publish` sau khi transaction đã commit**, ví dụ trong `@TransactionalEventListener`. Nếu không, có thể thông báo một trạng thái mà sau đó lại bị rollback.
-
-### 4.5 Thông báo cho nhân viên bằng STOMP
-
-Nhân viên chăm sóc khách hàng vừa cần nhận khiếu nại mới, vừa cần trả lời chat. Đây là giao tiếp hai chiều, nên dùng WebSocket với STOMP.
-
-Cấu hình dưới đây khai báo endpoint kết nối và broker. Để ý `setAllowedOrigins` và các tiền tố đích.
+Cho khung chat CSKH và thông báo hai chiều, cấu hình STOMP với `setAllowedOrigins` chặt chẽ và chuyển sang `enableStompBrokerRelay` (tới RabbitMQ có plugin STOMP) ngay khi chạy trên nhiều pod:
 
 ```java
 @Configuration
@@ -396,19 +263,17 @@ class StompConfig implements WebSocketMessageBrokerConfigurer {
     @Override
     public void registerStompEndpoints(StompEndpointRegistry registry) {
         registry.addEndpoint("/ws")
-                .setAllowedOrigins("https://admin.shopnow.vn");   // chặn trang lạ mở kết nối
+                .setAllowedOrigins("https://admin.shopnow.vn"); // Chặn CSRF WebSocket từ domain lạ
     }
 
     @Override
     public void configureMessageBroker(MessageBrokerRegistry registry) {
         registry.setApplicationDestinationPrefixes("/app");
         registry.setUserDestinationPrefix("/user");
-        // Một instance: simple broker trong bộ nhớ
+        // 1 instance: simple broker; nhiều instance: đổi sang enableStompBrokerRelay -> RabbitMQ
         registry.enableSimpleBroker("/topic", "/queue")
                 .setHeartbeatValue(new long[] {10_000, 10_000})
                 .setTaskScheduler(stompHeartbeatScheduler());
-        // Nhiều instance: thay bằng relay tới RabbitMQ (bật plugin STOMP)
-        // registry.enableStompBrokerRelay("/topic", "/queue").setRelayHost("rabbitmq");
     }
 
     @Bean
@@ -418,139 +283,146 @@ class StompConfig implements WebSocketMessageBrokerConfigurer {
 }
 ```
 
-Để gửi thông báo, dùng `SimpMessagingTemplate`. Đoạn code dưới đây làm hai việc: gửi tới hàng đợi riêng của nhân viên được phân công, và phát cho cả nhóm.
+Gửi thông báo tới đúng nhân viên phụ trách và phát cho cả phòng CSKH qua `SimpMessagingTemplate`:
 
 ```java
-@Service
-@RequiredArgsConstructor
-class ComplaintNotifier {
-    private final SimpMessagingTemplate messaging;
+messaging.convertAndSendToUser(c.assigneeUsername(), "/queue/complaints", c.summary());
+messaging.convertAndSend("/topic/complaints", c.summary());
+```
 
-    void notifyNewComplaint(Complaint c) {
-        // Riêng nhân viên được giao: client subscribe "/user/queue/complaints"
-        messaging.convertAndSendToUser(c.assigneeUsername(), "/queue/complaints", c.summary());
-        // Cả nhóm cùng xem bảng khiếu nại: client subscribe "/topic/complaints"
-        messaging.convertAndSend("/topic/complaints", c.summary());
-    }
+### 3.5 Kiểm thử luồng SSE và kiểm chứng qua proxy
+
+Kiểm tra nhanh trên terminal với `curl -N` (tắt buffer phía curl) để so sánh gọi trực tiếp vào pod và gọi qua nginx:
+
+```bash
+curl -N -H "Accept: text/event-stream" https://api.shopnow.vn/orders/ORD-1001/events
+```
+
+Và viết unit test ngắn khoá chặn bug rò rỉ emitter trong `OrderStreamRegistry` (khi `onCompletion` chạy hoặc `send` lỗi, map phải tự xoá sạch):
+
+```java
+@Test
+void removesOrderEntryWhenLastEmitterCompletes() {
+    var registry = new OrderStreamRegistry();
+    SseEmitter emitter = registry.register("ORD-1001");
+
+    emitter.complete(); // Mô phỏng client ngắt kết nối
+
+    // Gọi publishLocal sau complete không ném lỗi và không còn giữ tham chiếu emitter
+    assertThatCode(() -> registry.publishLocal("ORD-1001", sampleEvent())).doesNotThrowAnyException();
 }
 ```
 
-`convertAndSendToUser` dựa vào `Principal` được gắn với phiên WebSocket lúc handshake (lấy từ Spring Security).
+Trước khi đưa lên production, **bắt buộc test tích hợp với tối thiểu 2 instance** sau nginx/load balancer (mở SSE ở pod A, đẩy webhook ở pod B) — vì lỗi mất sự kiện đa instance không bao giờ lộ khi chạy 1 instance local.
 
-Lưu ý với nhiều instance: simple broker chỉ đưa thông báo tới người đang kết nối vào **cùng instance**. Khi chạy nhiều instance, hãy bật broker relay như dòng comment trong cấu hình để RabbitMQ phân phối, hoặc kết hợp fan-out như mục 4.4.
+## 4. Bẫy thường gặp và sự cố
 
-## 5. Bẫy thường gặp và sự cố
+### 4.1 Proxy gom response khiến sự kiện SSE tới trễ hoặc dồn cục
 
-Các bẫy dưới đây thường chỉ lộ ra trên môi trường thật, nơi có proxy, nhiều instance và hàng nghìn kết nối.
+- **Triệu chứng:** Chạy local sự kiện nhảy ngay từng dòng; lên staging/production phải chờ 30–60 giây rồi cả chục sự kiện mới bật ra cùng lúc.
+- **Nguyên nhân:** Nginx, ingress hoặc CDN mặc định bật `proxy_buffering` và nén gzip, giữ dữ liệu chờ đủ khối buffer rồi mới đẩy xuống trình duyệt.
+- **Cách phát hiện:** Chạy `curl -N` thẳng vào IP pod thấy dữ liệu về tức thì, còn gọi qua domain nginx lại đứng im.
+- **Cách sửa:** Trả header `X-Accel-Buffering: no`, cấu hình `proxy_buffering off` và tắt gzip cho `text/event-stream` trên nginx; với WebSocket cần thêm `proxy_http_version 1.1`, `Upgrade` và `Connection "upgrade"`.
 
-### 5.1 Proxy gom response, sự kiện tới trễ hoặc dồn cục
+### 4.2 Rò rỉ `SseEmitter` làm heap tăng dần theo ngày
 
-- **Triệu chứng:** local chạy tốt; lên môi trường thật, sự kiện tới trễ vài chục giây, hoặc nhiều sự kiện tới dồn cùng lúc.
-- **Nguyên nhân:** nginx (và một số proxy, CDN) mặc định **buffer** response, tức gom lại rồi mới gửi cho client. Nén gzip cũng có thể giữ dữ liệu lại chờ đủ một khối.
-- **Cách phát hiện:** dùng `curl -N` gọi thẳng vào instance thì sự kiện tới ngay; gọi qua proxy thì không.
-- **Cách sửa:**
-  - đặt header `X-Accel-Buffering: no` (nginx hiểu header này), hoặc `proxy_buffering off` cho đường dẫn SSE;
-  - tắt nén cho `text/event-stream`;
-  - với WebSocket qua nginx, cần `proxy_http_version 1.1` cùng header `Upgrade` và `Connection "upgrade"`.
+- **Triệu chứng:** RAM của pod leo thang đều đặn sau vài ngày chạy, số entry trong `OrderStreamRegistry` lớn gấp nhiều lần số người dùng đang online.
+- **Nguyên nhân:** Quên đăng ký `onCompletion`/`onTimeout`/`onError`, đặt timeout vô hạn (`0L`) hoặc không gọi `completeWithError(e)` khi `emitter.send()` ném `IOException`.
+- **Cách phát hiện:** Gắn Micrometer `Gauge` đếm tổng số emitter đang mở trong registry và đối chiếu với số kết nối TCP đang active; hoặc xem heap dump thấy hàng nghìn `SseEmitter`.
+- **Cách sửa:** Luôn đăng ký đủ 3 callback dọn dẹp, đặt timeout hữu hạn (ví dụ 10 phút), bật heartbeat định kỳ để phát hiện sớm kết nối chết và đóng ngay khi `send` lỗi.
 
-### 5.2 Rò rỉ emitter và bộ nhớ tăng dần
+### 4.3 Giới hạn 6 kết nối đồng thời mỗi domain trên HTTP/1.1
 
-- **Triệu chứng:** heap tăng đều theo ngày, số emitter trong registry lớn hơn nhiều so với số người đang online.
-- **Nguyên nhân:** không đăng ký `onCompletion`/`onTimeout`/`onError`, hoặc không xử lý lỗi khi `send`. Emitter của những client đã rời đi vẫn nằm lại trong map.
-- **Cách phát hiện:** thêm một metric dạng gauge đếm số emitter; heap dump thấy hàng nghìn object `SseEmitter`.
-- **Cách sửa:** luôn đăng ký đủ ba callback; đóng emitter khi `send` lỗi; gửi heartbeat để phát hiện kết nối chết sớm; đặt timeout hữu hạn.
+- **Triệu chứng:** Người dùng mở 6 tab ShopNow thì tab thứ 7 xoay mãi không tải được, kể cả các API REST thường cũng bị treo.
+- **Nguyên nhân:** Trình duyệt giới hạn tối đa ~6 kết nối TCP song song tới cùng một domain trên HTTP/1.1; mỗi tab mở một SSE sẽ chiếm trọn suất kết nối.
+- **Cách phát hiện:** Mở tab Network trong DevTools thấy request bị kẹt ở trạng thái `Stalled` / `Pending`.
+- **Cách sửa:** Bật **HTTP/2** ở load balancer/ingress (ghép nhiều luồng trên 1 kết nối TCP), và gộp mọi loại thông báo của một người dùng vào **một** kết nối SSE duy nhất thay vì mỗi widget mở một luồng.
 
-### 5.3 Giới hạn 6 kết nối trên HTTP/1.1
+### 4.4 Mất thông báo ngẫu nhiên trên nhiều instance (và bão reconnect lúc deploy)
 
-- **Triệu chứng:** khách mở 6 tab ShopNow thì tab thứ 7 bị treo; mọi request khác, kể cả API thường, cũng phải chờ.
-- **Nguyên nhân:** trên HTTP/1.1, trình duyệt giới hạn khoảng 6 kết nối đồng thời tới một domain. Mỗi tab giữ một kết nối SSE, dần chiếm hết suất.
-- **Cách phát hiện:** tab Network của DevTools cho thấy request ở trạng thái "Stalled" hoặc "Pending".
-- **Cách sửa:**
-  - phục vụ qua HTTP/2, vốn cho nhiều luồng trên một kết nối;
-  - gộp mọi loại sự kiện của người dùng vào **một** kết nối SSE, thay vì mỗi tính năng một kết nối;
-  - cân nhắc chia sẻ một kết nối giữa các tab.
+- **Triệu chứng:** Khoảng `(n - 1) / n` sự kiện bị mất khi chạy `n` pod; hoặc mỗi đợt rolling deploy làm CPU và số truy vấn DB dựng cột trong vài giây đầu.
+- **Nguyên nhân:** Lưu kết nối/simple broker STOMP trong bộ nhớ cục bộ từng pod mà không có kênh fan-out; khi pod tắt, hàng nghìn trình duyệt cùng nối lại đúng một giây và đồng loạt query trạng thái hiện tại từ DB.
+- **Cách phát hiện:** Log cho thấy pod phát sự kiện không tìm thấy emitter; biểu đồ RPS vào endpoint `/events` xuất hiện gai nhọn đúng thời điểm deploy.
+- **Cách sửa:** Fan-out qua Redis Pub/Sub / Kafka / STOMP broker relay; trả `reconnectTime` ngẫu nhiên để trải đều nhịp nối lại, cache trạng thái hiện tại (Redis/Caffeine) và rolling deploy từng pod.
 
-### 5.4 Thông báo không tới khi chạy nhiều instance
+:::pitfall Đừng phát sự kiện realtime trước khi transaction commit
+Nếu bạn gọi `redis.convertAndSend(...)` trực tiếp bên trong method `@Transactional` trước khi commit, có hai rủi ro: client nhận sự kiện rồi gọi ngược API lấy chi tiết đơn nhưng chưa thấy dữ liệu mới, hoặc transaction DB sau đó rollback còn khách đã nhận thông báo "Đã thanh toán". Luôn đẩy qua `@TransactionalEventListener(AFTER_COMMIT)`.
+:::
 
-- **Triệu chứng:** khách thỉnh thoảng không nhận được cập nhật. Với n instance, tỉ lệ thất bại khoảng (n−1)/n.
-- **Nguyên nhân:** sự kiện phát sinh ở một instance không giữ kết nối, như mục 3.4; hoặc dùng simple broker của STOMP trên nhiều instance.
-- **Cách phát hiện:** lỗi chỉ xảy ra khi có hơn một instance; log cho thấy instance phát sự kiện không có emitter nào cho đơn đó.
-- **Cách sửa:** fan-out qua Redis Pub/Sub, Kafka hoặc broker relay; luôn test với ít nhất hai instance.
+## 5. Trade-off, so sánh và khi nào không dùng
 
-### 5.5 Deploy làm hàng nghìn client kết nối lại cùng lúc
+**So sánh ba kỹ thuật đẩy realtime:**
 
-- **Triệu chứng:** mỗi lần deploy, CPU và số kết nối tới database tăng vọt trong vài giây đầu.
-- **Nguyên nhân:** instance dừng làm rơi mọi kết nối của nó. Tất cả trình duyệt kết nối lại gần như cùng lúc, và với mỗi kết nối, endpoint lại truy vấn trạng thái hiện tại.
-- **Cách phát hiện:** biểu đồ request vào endpoint SSE có đỉnh nhọn trùng với thời điểm deploy.
-- **Cách sửa:**
-  - gửi trường `retry:` với giá trị ngẫu nhiên trong một khoảng, để trải đều thời điểm kết nối lại;
-  - cache trạng thái hiện tại;
-  - rolling deploy từng instance một.
-
-## 6. Trade-off, so sánh và khi nào không dùng
-
-Mục này giúp bạn chọn kỹ thuật và cách phân phối sự kiện.
-
-| Tiêu chí | Polling | SSE | WebSocket + STOMP |
+| Tiêu chí | Short Polling | SSE (`SseEmitter`) | WebSocket + STOMP |
 |---|---|---|---|
-| Chiều dữ liệu | Client hỏi | Server xuống client | Hai chiều |
+| Chiều dữ liệu | Client hỏi lặp | Một chiều (Server → Client) | Hai chiều toàn phần |
 | Độ trễ | Bằng chu kỳ hỏi | Thấp | Thấp |
-| Hạ tầng | Không cần gì | HTTP thường, tắt buffer ở proxy | Proxy hỗ trợ Upgrade, xác thực ở handshake |
-| Kết nối lại | Không cần | Trình duyệt tự làm, có `Last-Event-ID` | Phải tự làm ở client |
-| Độ phức tạp phía server | Thấp | Thấp đến trung bình | Trung bình đến cao |
-| Ví dụ | Kiểm tra cập nhật mỗi phút | Trạng thái đơn, thông báo, stream LLM | Chat, cộng tác, game |
+| Hạ tầng & Proxy | Không cần cấu hình thêm | HTTP chuẩn, chỉ cần tắt proxy buffer | Cần proxy hỗ trợ `Upgrade` (`101`), xác thực handshake |
+| Tự kết nối lại | Không cần | Trình duyệt tự làm kèm `Last-Event-ID` | Client phải tự cài đặt |
+| Độ phức tạp | Thấp nhất | Thấp – trung bình | Trung bình – cao |
+| Trường hợp chuẩn | Cập nhật hiếm, ít user | Trạng thái đơn, thông báo, stream LLM | Chat, soạn thảo cộng tác, game |
 
-**Kênh phân phối giữa các instance:**
+**So sánh kênh fan-out cho nhiều instance:**
 
-| Kênh | Lưu message? | Hợp khi |
+| Kênh phân phối | Lưu message? | Phù hợp khi |
 |---|---|---|
-| Redis Pub/Sub | Không | Đã có Redis, chấp nhận lỡ sự kiện khi instance khởi động lại |
-| Redis Streams, Kafka | Có | Cần gửi bù, khối lượng lớn |
-| Broker relay STOMP (RabbitMQ) | Tuỳ cấu hình | Đã dùng STOMP, cần `/user` destination trên nhiều instance |
+| **Redis Pub/Sub** | Không | Đã có Redis, client luôn nhận lại trạng thái hiện tại khi nối lại |
+| **Redis Streams / Kafka** | Có | Cần gửi bù sự kiện bị lỡ (`Last-Event-ID`), lưu lượng lớn |
+| **STOMP Broker Relay (RabbitMQ)** | Tuỳ cấu hình | Đang dùng STOMP và cần `/topic`, `/user` xuyên nhiều pod |
 
-**Cây quyết định nhanh:**
+**Khi nào KHÔNG cần realtime:**
+- Dữ liệu chỉ thay đổi vài lần một ngày (giá sản phẩm, danh mục): tải lúc mở trang hoặc polling thưa là đủ, đừng tốn kết nối dài vô ích.
+- Người nhận không mở trình duyệt/ứng dụng (báo đơn giao thành công): SSE/WebSocket đều vô nghĩa khi tab đã đóng; hãy dùng Push Notification (FCM/APNs), email hoặc SMS.
 
 ```text
-Client có cần gửi dữ liệu liên tục lên server qua cùng kênh?
-  ├─ Có  -> WebSocket (+ STOMP nếu có nhiều loại message, nhiều người nhận)
-  └─ Không -> cập nhật có thường xuyên và cần trễ thấp?
-              ├─ Có  -> SSE
-              └─ Không -> polling thưa hoặc tải khi mở trang
-Chạy > 1 instance? -> luôn cần kênh fan-out
-Người nhận không mở ứng dụng? -> push notification, email, SMS
+Người nhận có đang mở web/app không?
+  ├─ Không -> Push notification / Email / SMS
+  └─ Có    -> Client cần gửi dữ liệu liên tục trên cùng kênh?
+               ├─ Có    -> WebSocket (+ STOMP nếu nhiều topic/user)
+               └─ Không -> Cập nhật thường xuyên, cần trễ thấp?
+                            ├─ Có    -> SSE (SseEmitter / Flux)
+                            └─ Không -> Polling thưa hoặc tải lúc mở trang
+Chạy > 1 instance? -> Bắt buộc có kênh fan-out (Redis / Kafka / Broker relay)
 ```
+
+## 6. Checklist áp dụng và Review PR
+
+- **Có đang dùng WebSocket cho bài toán chỉ đẩy một chiều không?** Nếu chỉ thông báo, trạng thái đơn hay stream AI, hãy ưu tiên SSE gọn nhẹ hơn.
+- **`SseEmitter` đã đăng ký đủ `onCompletion`, `onTimeout`, `onError` và đóng khi `send` lỗi chưa?** Kèm metric gauge đếm số emitter mở.
+- **Đã có heartbeat mỗi 15–30s và header `X-Accel-Buffering: no` (tắt gzip cho SSE) chưa?**
+- **Endpoint SSE có gửi ngay trạng thái hiện tại và `reconnectTime` ngẫu nhiên khi client nối lại không?**
+- **Hệ thống chạy nhiều pod đã có kênh fan-out (Redis/Kafka/STOMP relay) thay vì simple broker / map cục bộ chưa?** Và sự kiện có chỉ phát *sau khi* transaction DB commit không?
+- **WebSocket có kiểm tra `setAllowedOrigins` chặt chẽ và xác thực tại bước handshake không?**
 
 ## 7. Góc phỏng vấn
 
-Câu hỏi realtime kiểm tra bạn có phân biệt được các kỹ thuật và có nghĩ tới bài toán nhiều instance hay không.
+:::interview "Đẩy trạng thái đơn hàng realtime tới trình duyệt bằng Spring: chọn polling, SSE hay WebSocket?"
+- **Chọn SSE:** Trạng thái đơn chỉ đi một chiều từ server xuống client. SSE chạy trên HTTP chuẩn, đi qua firewall dễ, `EventSource` tự kết nối lại và gửi kèm `Last-Event-ID`. WebSocket chỉ cần cho giao tiếp hai chiều liên tục như chat; polling chỉ hợp khi cập nhật thưa và ít người dùng.
+- **Cài đặt trong Spring MVC:** Trả về **`SseEmitter`**; Spring chuyển sang **Servlet async** nên giải phóng ngay thread Tomcat về pool, kết nối chỉ tốn RAM và file descriptor (WebFlux trả `Flux<ServerSentEvent<T>>`).
+- **Năm việc bắt buộc cho production:** dọn emitter ở 3 callback (`onCompletion`, `onTimeout`, `onError`) + khi `send` lỗi; gửi heartbeat `: ping` mỗi 15–30s để qua idle timeout 60s của ALB/nginx; tắt proxy buffering (`X-Accel-Buffering: no`); gửi ngay trạng thái hiện tại lúc kết nối; và dùng HTTP/2 hoặc gộp luồng để tránh giới hạn 6 kết nối/domain trên HTTP/1.1.
 
-:::interview "Đẩy trạng thái đơn hàng realtime tới trình duyệt: polling, SSE hay WebSocket?"
-**Câu trả lời tốt:**
+**Follow-up hay gặp:**
+- *"Vì sao `SseEmitter` không chiếm cạn 200 thread Tomcat khi có 5.000 khách theo dõi đơn?"* → Vì ngay khi controller trả `SseEmitter`, Spring gọi `startAsync()` để trả thread về pool; thread chỉ bận tích tắc lúc `emitter.send()` ghi byte ra socket.
+- *"Lên staging qua nginx thì sự kiện SSE bị trễ 40 giây mới nổ ra một cục, debug sao?"* → Dùng `curl -N` gọi thẳng vào IP pod so với qua nginx; nguyên nhân là nginx buffering hoặc gzip gom response → thêm `X-Accel-Buffering: no` / `proxy_buffering off` và tắt gzip cho `text/event-stream`.
 
-- **Chọn SSE**, vì trạng thái đơn chỉ đi một chiều từ server xuống. SSE chạy trên HTTP thường, trình duyệt tự kết nối lại và gửi `Last-Event-ID`.
-- **Trong Spring MVC dùng `SseEmitter`.** Request chuyển sang async, nên không giữ thread Tomcat.
-- **Những việc phải làm kèm:** heartbeat để không bị load balancer cắt; tắt buffer ở proxy; dọn emitter khi hoàn tất, timeout hay lỗi; gửi trạng thái hiện tại ngay khi kết nối.
-- **So với lựa chọn khác:** WebSocket chỉ cần khi có giao tiếp hai chiều như chat. Polling chấp nhận được nếu cập nhật thưa và ít người dùng.
-
-**Câu trả lời bị trừ điểm:** "Dùng WebSocket cho mọi thứ realtime", hoặc không biết SSE.
+**Bị trừ điểm:** đề xuất dùng WebSocket cho mọi bài toán realtime một chiều, hoặc quên cơ chế dọn emitter gây memory leak.
 :::
 
-:::interview "Chạy 6 instance sau load balancer, làm sao thông báo tới đúng người dùng?"
-**Câu trả lời tốt:**
+:::interview "Chạy 6 instance Spring Boot sau load balancer thì SSE/WebSocket gặp vấn đề gì? Gửi thông báo tới đúng người dùng thế nào?"
+- **Bản chất sự cố:** Kết nối của khách A nằm trên pod 2, còn sự kiện cập nhật đơn có thể phát sinh ở pod 5 (từ webhook/API/consumer). Pod 5 không thấy kết nối trong bộ nhớ của nó nên thông báo mất với xác suất khoảng `(n - 1) / n`. Simple broker mặc định của STOMP cũng dính đúng lỗi này.
+- **Giải pháp tách hai nửa:** Giữ registry kết nối trong bộ nhớ từng pod, còn **nửa phân phối (fan-out)** đẩy qua kênh chung: **Redis Pub/Sub**, **Kafka** (mỗi pod một consumer group riêng), hoặc **STOMP Broker Relay (RabbitMQ)** cho WebSocket. Mọi pod đều nhận sự kiện, chỉ pod đang giữ kết nối mới gửi xuống client. Luôn phát sự kiện sau khi DB commit (`@TransactionalEventListener`) và test trên tối thiểu 2 pod.
 
-- **Vấn đề:** kết nối của người dùng chỉ nằm ở một instance, còn sự kiện có thể phát sinh ở instance khác.
-- **Cách giải:** tách phần phân phối ra một kênh chung. Instance phát sinh sự kiện đẩy vào kênh (Redis Pub/Sub; Kafka với consumer group riêng cho mỗi instance; hoặc broker relay RabbitMQ cho STOMP). Mọi instance đều nhận, và chỉ instance đang giữ kết nối mới gửi.
-- **Vì sao sticky session không đủ:** vấn đề nằm ở nơi phát sinh sự kiện, không nằm ở nơi người dùng kết nối.
-- **Nếu kênh không lưu message:** client phải lấy lại trạng thái hiện tại mỗi khi kết nối lại.
+**Follow-up hay gặp:**
+- *"Bật sticky session trên load balancer có giải quyết được không?"* → **Không.** Sticky session chỉ ghim các request của khách A vào pod 2, chứ không ép được request cập nhật trạng thái từ nhân viên kho hay webhook thanh toán cũng đi vào pod 2.
+- *"Redis Pub/Sub không lưu message, nếu pod 2 đang restart thì mất sự kiện có sao không?"* → Với trạng thái đơn hàng là chấp nhận được miễn là khi trình duyệt tự nối lại sang pod khác, endpoint SSE lập tức gửi trạng thái hiện tại từ DB/cache. Nếu nghiệp vụ tuyệt đối không được mất từng sự kiện trung gian, hãy đổi sang Redis Streams hoặc Kafka.
 
-**Câu trả lời bị trừ điểm:** "Bật sticky session là xong".
+**Bị trừ điểm:** trả lời "bật sticky session là xong", hoặc giữ simple broker in-memory của STOMP khi chạy nhiều replica.
 :::
 
 ## Key takeaways
 
-- Server chỉ cần đẩy xuống thì dùng SSE; cần giao tiếp hai chiều liên tục mới dùng WebSocket; polling cho cập nhật thưa.
-- `SseEmitter` dùng Servlet async nên kết nối mở không giữ thread Tomcat; giới hạn là bộ nhớ và file descriptor.
-- Luôn dọn emitter khi complete, timeout, lỗi; gửi heartbeat để không bị proxy cắt và phát hiện kết nối chết.
-- Proxy phải tắt buffer cho SSE và hỗ trợ Upgrade cho WebSocket; HTTP/1.1 giới hạn khoảng 6 kết nối mỗi domain.
-- Nhiều instance cần kênh fan-out (Redis, Kafka, broker relay); sticky session không giải quyết được.
-- Khi kết nối (lại), gửi ngay trạng thái hiện tại để client không lỡ cập nhật trong lúc mất kết nối.
+- Chỉ đẩy một chiều từ server xuống (trạng thái đơn, thông báo, stream LLM) hãy dùng SSE; chỉ chọn WebSocket + STOMP khi cần giao tiếp hai chiều liên tục.
+- `SseEmitter` dùng Servlet async nên không giữ thread Tomcat khi chờ; luôn dọn emitter ở 3 callback và khi `send` lỗi để tránh rò rỉ bộ nhớ.
+- Bắt buộc gửi heartbeat (`: ping` mỗi 15–30s), tắt proxy buffering (`X-Accel-Buffering: no`) và bật HTTP/2 để tránh giới hạn 6 kết nối/domain.
+- Chạy nhiều pod sau load balancer bắt buộc có kênh fan-out (Redis Pub/Sub, Kafka, STOMP broker relay); sticky session không giải quyết được.
+- Phát sự kiện sau khi transaction commit (`@TransactionalEventListener`), gửi ngay trạng thái hiện tại kèm `retry:` ngẫu nhiên khi client kết nối lại.

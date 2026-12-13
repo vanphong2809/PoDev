@@ -2,168 +2,104 @@
 id: art-java-platform-basics
 slug: java-platform-basics
 title: "JDK, JRE và JVM: từ file .java tới chương trình đang chạy"
-summary: "JDK, JRE, JVM là gì và khác nhau thế nào, code Java đi từ file .java qua bytecode tới mã máy ra sao, vì sao Java chạy được trên mọi nền tảng, và các lỗi phiên bản hay gặp."
+summary: "Phân biệt JDK, JRE, JVM theo ngữ cảnh build và deploy thực tế; luồng .java qua bytecode tới JIT (C1/C2); multi-stage Docker, jlink, kiểm chứng warm-up và xử lý UnsupportedClassVersionError."
 topic: java
 subtopic: "Java Core"
 level: basic
-readTimeMin: 32
+readTimeMin: 23
 tags: [jdk, jre, jvm, bytecode, jit, javac, classpath]
-updatedAt: 2026-11-27
+updatedAt: 2026-12-12
 relatedQuestions: [q-java-26]
 relatedArticles: [java-types-and-values, jvm-memory-and-classloading, java-annotations-reflection]
 ---
 
-Code Java bạn viết ra là một file văn bản, máy tính không chạy thẳng được. Bài này giải thích file đó được biến đổi qua những bước nào để thành chương trình chạy trên server, và ba cái tên JDK, JRE, JVM đóng vai trò gì ở mỗi bước. Đây là nền cho các bài sau về bộ nhớ, GC và concurrency, đồng thời là câu mở đầu quen thuộc ở phỏng vấn Junior.
+Đa số dev Java làm việc với Spring Boot mỗi ngày nhưng vẫn hay vấp những lỗi rất cơ bản lúc cài máy, viết Dockerfile hay nâng cấp phiên bản: thiếu lệnh `javac`, deploy lên staging nổ `UnsupportedClassVersionError`, hoặc image production nặng gấp đôi mức cần thiết. Bài này đi thẳng vào hành trình từ file `.java` tới mã máy đang chạy trên server, giải thích đúng vai trò của **JDK**, **JRE**, **JVM** cùng cơ chế **JIT** để bạn tự tin cấu hình build, Docker và xử lý sự cố phiên bản.
 
-## 1. Tổng quan: JDK, JRE, JVM là gì và tại sao cần
+*(Đã phân biệt rõ JDK/JRE/JVM? Bạn có thể lướt nhanh Mục 1 và đi thẳng xuống Mục 2–3 để xem cơ chế JIT phân tầng, `javap`, multi-stage Docker, `jlink` và Checklist review PR.)*
 
-Mục này trả lời: ba khái niệm này là gì, chúng liên quan với nhau thế nào, và vì sao lập trình viên backend phải phân biệt được chúng.
+## 1. Tổng quan: bài toán và bản chất của JDK, JRE, JVM
 
-### 1.1 Vấn đề cần giải quyết
+### 1.1 Vấn đề thực tế trong công việc hàng ngày
 
-Tuần đầu đi làm ở **ShopNow**, một lập trình viên mới gặp liên tiếp ba lỗi:
+Tuần đầu tham gia dự án **ShopNow**, một lập trình viên mới gặp liên tiếp ba sự cố tưởng như rời rạc:
 
-- Cài "Java" trên máy, chạy được ứng dụng có sẵn, nhưng gõ lệnh biên dịch thì báo **không tìm thấy `javac`**.
-- Build service đặt hàng trên laptop xong, deploy lên server thì service không khởi động, log báo `UnsupportedClassVersionError`.
-- Image Docker của service nặng gần 500 MB, trong khi đồng nghiệp nói "image production chỉ cần khoảng 200 MB".
+- Cài "Java" xong, chạy được file `.jar` của team, nhưng khi gõ lệnh biên dịch từ terminal lại báo không tìm thấy `javac`.
+- Build `order-service` thành công trên laptop (JDK 21), đẩy lên server staging thì ứng dụng chết ngay lúc khởi động với lỗi `UnsupportedClassVersionError`.
+- Image Docker production của service nặng gần **500 MB** (số liệu minh hoạ), trong khi các service cùng team chỉ quanh mức **200 MB** và kéo image nhanh hơn hẳn lúc scale pod.
 
-Cả ba lỗi đến từ cùng một chỗ: chưa phân biệt được **bộ công cụ để viết code**, **môi trường để chạy code**, và **cỗ máy thực sự chạy code**.
+Cả ba vấn đề đều bắt nguồn từ một chỗ: chưa tách bạch **bộ công cụ để build code**, **môi trường để chạy code**, và **cỗ máy thực sự thực thi code** trên CPU.
 
-### 1.2 JDK, JRE, JVM là gì
+### 1.2 JDK, JRE, JVM là gì và đứng ở đâu trong hệ thống
 
-Ba cái tên này là ba lớp lồng vào nhau. Đi từ lớp trong cùng ra ngoài:
+Ba thành phần này là ba lớp lồng vào nhau. Đi từ lõi ra ngoài:
 
-1. **JVM** (Java Virtual Machine, máy ảo Java) là chương trình **chạy** code Java đã được biên dịch. Thứ nó đọc không phải file `.java` mà là **bytecode**: một dạng lệnh trung gian, chưa phải mã máy mà CPU hiểu được. JVM đọc bytecode rồi thực thi trên CPU thật.
-2. **JRE** (Java Runtime Environment, môi trường chạy Java) gồm JVM và **thư viện chuẩn** (`java.lang`, `java.util`...). Code của bạn luôn dùng thư viện chuẩn (`String`, `List`...), nên chỉ có JVM là chưa đủ. Có JRE thì **chạy** được ứng dụng.
-3. **JDK** (Java Development Kit, bộ công cụ phát triển Java) gồm JRE và các **công cụ cho lập trình viên**: trình biên dịch `javac`, công cụ đóng gói `jar`, công cụ chẩn đoán `jcmd`, công cụ thử code nhanh `jshell`. Có JDK thì **viết, build và chạy** được.
+1. **JVM (Java Virtual Machine):** máy ảo trực tiếp chạy **bytecode** (tập lệnh trung gian trong file `.class`, độc lập với hệ điều hành và CPU). JVM dịch hoặc biên dịch bytecode thành mã máy thật trên server (ví dụ HotSpot là JVM mặc định của OpenJDK).
+2. **JRE (Java Runtime Environment):** gồm **JVM + thư viện chuẩn** (`java.base`, `java.sql`, `java.net.http`...). Code ứng dụng luôn gọi `String`, `List`, JDBC nên chỉ có JVM là chưa đủ; có JRE mới **chạy** được `.jar`.
+3. **JDK (Java Development Kit):** gồm **JRE + bộ công cụ phát triển** (`javac` biên dịch, `jar` đóng gói, `javap` soi bytecode, `jcmd`/`jfr` chẩn đoán runtime, `jlink` ghép runtime gọn, `jshell` thử code nhanh). Có JDK mới **viết, build và chẩn đoán** được.
 
 ```text
- +------------------------------------------------+
- | JDK                                            |
- |   javac, jar, jcmd, jshell, javadoc ...        |
- |  +------------------------------------------+  |
- |  | JRE                                      |  |
- |  |   Thư viện chuẩn (java.base, java.sql...)|  |
- |  |  +------------------------------------+  |  |
- |  |  | JVM: class loader, interpreter,    |  |  |
- |  |  |      JIT compiler, GC              |  |  |
- |  |  +------------------------------------+  |  |
- |  +------------------------------------------+  |
- +------------------------------------------------+
++--------------------------------------------------+
+| JDK                                              |
+|   javac, jar, javap, jcmd, jfr, jlink, jshell    |
+|  +--------------------------------------------+  |
+|  | JRE                                        |  |
+|  |   Thư viện chuẩn (java.base, java.sql...)  |  |
+|  |  +--------------------------------------+  |  |
+|  |  | JVM: ClassLoader, Bytecode Verifier, |  |  |
+|  |  |      Interpreter, JIT (C1/C2), GC    |  |  |
+|  |  +--------------------------------------+  |  |
+|  +--------------------------------------------+  |
++--------------------------------------------------+
 ```
 
-Sơ đồ đọc như sau: cài JDK là có luôn JRE và JVM bên trong; cài JRE thì có JVM nhưng **không** có `javac`. Đó là lý do ở lỗi thứ nhất của mục 1.1, máy chạy được ứng dụng nhưng không biên dịch được.
+**Lưu ý về gói JRE riêng từ Java 11:** Oracle ngừng phát hành gói cài đặt JRE tách rời, nhưng các bản phân phối OpenJDK phổ biến như **Eclipse Temurin** hay **Amazon Corretto** vẫn cung cấp gói và image Docker `-jre`. Ngoài ra, từ Java 9 thư viện chuẩn được tách thành các **module** nên bạn có thể dùng `jlink` ghép runtime chỉ chứa đúng module service cần.
 
-**Một hình ảnh để dễ nhớ.** Hãy nghĩ tới ngành điện ảnh:
+**Mô hình tư duy hai thời điểm:** Khi gặp lỗi Java, hãy hỏi ngay lỗi nổ ở đâu:
 
-| Trong điện ảnh | Trong Java | Làm được gì |
-|---|---|---|
-| Bộ phim đã dựng xong | Bytecode | Mang đi nơi khác để chiếu |
-| Máy chiếu | JVM | Phát bộ phim |
-| Phòng chiếu có đủ máy chiếu, loa, màn | JRE | Chiếu phim cho người xem |
-| Xưởng phim: có cả phòng chiếu và phần mềm dựng | JDK | Làm ra phim và chiếu thử |
-
-Bộ phim chỉ cần dựng một lần, rồi chiếu được ở mọi rạp có máy chiếu phù hợp. Phép so sánh này sai ở một điểm: máy chiếu thật chiếu lần nào cũng như nhau, còn JVM thì "học" trong lúc chạy. Đoạn code nào chạy nhiều lần sẽ được JVM tối ưu cho nhanh hơn. Bộ phận làm việc đó gọi là JIT, được giải thích ở mục 3.3.
-
-**Về gói JRE riêng.** Từ Java 11, Oracle không còn phát hành JRE tách riêng. Một số nhà cung cấp khác (Eclipse Temurin, Amazon Corretto...) vẫn có bản JRE. Ngoài ra, bạn có thể tự tạo một runtime gọn bằng công cụ `jlink` (mục 4.6).
-
-### 1.3 Dùng để làm gì
-
-Biết ba lớp này giúp bạn chọn đúng thứ cần cài ở từng nơi:
-
-- **Máy lập trình viên và máy CI** phải biên dịch, chạy test và đóng gói, nên cần **JDK**.
-- **Server production** chỉ chạy file `.jar` đã build sẵn, nên **JRE** (hoặc runtime tạo bằng `jlink`) là đủ. Image Docker nhờ đó nhỏ hơn và ít công cụ thừa. Đây là lời giải cho lỗi thứ ba ở mục 1.1.
-- **Khi cần chẩn đoán sự cố**, các công cụ như `jcmd`, `jstack` nằm trong JDK. Image chỉ có JRE thường không có chúng, nên phải chuẩn bị cách khác (mục 4.3).
-- **Khi chọn phiên bản**, nhớ rằng bytecode biên dịch cho Java 21 không chạy được trên JVM 17. Đây là lỗi thứ hai ở mục 1.1.
-
-### 1.4 Vì sao Java chọn mô hình bytecode + JVM (và khi nào không)
-
-| Cách chạy | Ưu điểm | Nhược điểm | Ví dụ |
+| Thời điểm | Thành phần phụ trách | Công việc chính | Lỗi điển hình |
 |---|---|---|---|
-| Biên dịch thẳng ra mã máy | Khởi động nhanh, ít bộ nhớ | Phải build riêng cho từng hệ điều hành/CPU | C, C++, Go |
-| Thông dịch từng dòng | Linh hoạt, không cần build | Chậm | Python (CPython) |
-| **Bytecode + JVM có JIT** | Một bản build chạy mọi nơi có JVM; chạy lâu thì rất nhanh nhờ JIT | Khởi động chậm hơn, tốn bộ nhớ cho JVM | Java, Kotlin, Scala |
-| Biên dịch Java trước thành mã máy (GraalVM Native Image) | Khởi động cực nhanh, ít RAM | Build lâu, hạn chế với reflection | Serverless, CLI |
+| **Compile time** (lúc biên dịch) | `javac` (trong JDK) | Kiểm tra cú pháp, kiểu dữ liệu; sinh file `.class` | Sai kiểu, thiếu import, gọi API chưa có ở bản đích |
+| **Runtime** (lúc chạy) | JVM (trong JRE/JDK) | Nạp class, kiểm tra bytecode, thực thi, tối ưu JIT, dọn rác GC | `UnsupportedClassVersionError`, `NoClassDefFoundError` |
 
-**Khi nào mô hình JVM truyền thống không phù hợp.** Điểm chung của hai trường hợp dưới đây là chương trình sống quá ngắn, chưa kịp hưởng lợi từ tối ưu lúc chạy:
+Hai thời điểm này thường diễn ra trên **hai máy khác nhau** (build trên CI/laptop, chạy trên container production). Vì thế trên máy build dùng **JDK**, còn container chạy production ưu tiên **JRE** hoặc runtime `jlink` — miễn phiên bản JVM chạy lớn hơn hoặc bằng phiên bản bytecode lúc build.
 
-- **Hàm serverless** thường phải khởi động trong vài chục mili giây rồi chỉ chạy rất ngắn. Thời gian khởi động JVM quá lớn so với yêu cầu này, nên có thể cân nhắc native image.
-- **Công cụ dòng lệnh** chạy một lần rồi thoát. Phần lớn thời gian người dùng phải chờ là thời gian khởi động JVM, không phải thời gian làm việc.
+## 2. Kiến trúc và cơ chế hoạt động: từ `.java` tới mã máy
 
-### 1.5 Bài viết này đi qua những gì
+Để hiểu vì sao Java "viết một lần, chạy mọi nơi" nhưng lại chậm ở vài phút đầu sau khi deploy, hãy theo dõi luồng xử lý của `OrderService.java` từ lúc biên dịch tới khi chạy với tốc độ mã máy:
 
-**Nên đọc trước:** không cần; đây là bài đầu tiên của lộ trình Java.
+```flow
+title: Hành trình từ OrderService.java tới mã máy trên JVM
+actors: javac (JDK), Class file (.class), JVM (Loader + Interpreter), JIT (C1/C2)
+javac (JDK) -> Class file (.class): biên dịch .java thành bytecode | Kiểm tra cú pháp, kiểu; ghi major version (vd Java 21 = 65).
+Class file (.class) -> JVM (Loader + Interpreter): ClassLoader nạp lười khi cần | Đọc file .class từ JAR/classpath (Loading).
+JVM (Loader + Interpreter) -> JVM (Loader + Interpreter): Verifier kiểm tra và Linking/Init | Xác thực bytecode an toàn, chạy khối static đúng một lần.
+JVM (Loader + Interpreter) -> JVM (Loader + Interpreter): Interpreter chạy từng lệnh bytecode | Khởi động chạy ngay nhưng chậm; đếm số lần gọi method.
+JVM (Loader + Interpreter) -> JIT (C1/C2): method nóng đạt ngưỡng gọi | C1 biên dịch nhanh sang mã máy (tầng 3) trên thread nền.
+JIT (C1/C2) --> JVM (Loader + Interpreter): thay thế bằng mã máy C1 | Vẫn thu thập thống kê nhánh if và kiểu đối tượng thật.
+JVM (Loader + Interpreter) -> JIT (C1/C2): method rất nóng | C2 tối ưu mạnh (inline, loại bỏ kiểm tra thừa) ở tầng 4.
+JIT (C1/C2) --> JVM (Loader + Interpreter): lưu mã máy vào Code Cache | Các lần gọi sau chạy thẳng mã máy với tốc độ đỉnh.
+note: Giai đoạn trước khi C2 tối ưu xong chính là warm-up làm service chậm hơn lúc mới khởi động
+```
 
-- **Mục 2**: thuật ngữ (bytecode, class file, classpath, JIT...).
-- **Mục 3**: hành trình của code từ `.java` tới mã máy; vì sao "viết một lần, chạy mọi nơi".
-- **Mục 4**: biên dịch, chạy, đóng gói, chọn phiên bản và image Docker cho ShopNow.
-- **Mục 5–6**: lỗi phiên bản, lỗi classpath; chọn bản phân phối JDK.
-- **Mục 7**: cách trả lời phỏng vấn.
+### 2.1 Từ `.java` tới bytecode và phiên bản class file
 
-Đọc xong, bạn giải thích được ba khái niệm bằng sơ đồ, đọc được lỗi `UnsupportedClassVersionError`, và chọn đúng JDK hay JRE cho từng môi trường.
+Ở chặng biên dịch, `javac` kiểm tra cú pháp, kiểu dữ liệu rồi sinh file `.class` (và Maven/Gradle đóng gói mọi `.class` cùng tài nguyên vào **JAR** — file nén chuẩn của Java).
 
-## 2. Khái niệm nền và thuật ngữ
+Mỗi file `.class` mở đầu bằng 4 byte cố định `CAFEBABE` (**magic number** nhận diện class file), ngay sau đó là **major version** quy định phiên bản JVM tối thiểu cần có để chạy file đó:
 
-Các thuật ngữ dưới đây xuất hiện ở mọi bài sau trong lộ trình Java.
-
-| Thuật ngữ | Giải thích | Ví dụ |
+| Phiên bản Java | Major version | Ghi chú phát hành |
 |---|---|---|
-| **Source code** | Code bạn viết, file `.java` | `OrderService.java` |
-| **javac** | Trình biên dịch Java, biến `.java` thành `.class` | `javac OrderService.java` |
-| **Bytecode** | Tập lệnh trung gian dành cho JVM, không phụ thuộc CPU | Lệnh `invokevirtual`, `iadd` |
-| **Class file** | File `.class` chứa bytecode của một class | `OrderService.class` |
-| **JAR** | File nén chứa nhiều class file và tài nguyên | `order-service.jar` |
-| **Classpath** | Danh sách thư mục/JAR mà JVM tìm class trong đó | `-cp app.jar:lib/*` |
-| **Interpreter** | Bộ phận của JVM chạy bytecode từng lệnh | Chạy code lúc mới khởi động |
-| **JIT compiler** | Bộ phận của JVM biên dịch đoạn bytecode chạy nhiều thành mã máy | Biên dịch `calculateTotal()` sau vài nghìn lần gọi |
-| **Warm-up** | Giai đoạn đầu khi JIT chưa tối ưu xong, ứng dụng chạy chậm hơn | Vài phút đầu sau deploy |
-| **LTS** | Long-Term Support: phiên bản được hỗ trợ dài hạn | Java 17, 21, 25 |
+| Java 8 | `52` | LTS cũ |
+| Java 11 | `55` | LTS, bỏ gói Oracle JRE riêng |
+| Java 17 | `61` | LTS tối thiểu cho Spring Boot 3.x |
+| Java 21 | `65` | LTS phổ biến hiện tại (Virtual Threads, pattern matching) |
+| Java 25 | `69` | LTS phát hành tháng 9/2025 |
 
-**Mô hình tư duy: Java có hai thời điểm.** Gặp một lỗi, câu hỏi đầu tiên nên là "lỗi này xảy ra lúc nào":
+Quy tắc tương thích ngược của JVM: **JVM chỉ chạy được class file có major version nhỏ hơn hoặc bằng phiên bản của chính nó**. File build bằng JDK 21 (version `65`) chạy trên JVM 17 (tối đa `61`) sẽ nổ `UnsupportedClassVersionError`.
 
-| Thời điểm | Ai làm việc | Làm gì | Lỗi điển hình |
-|---|---|---|---|
-| **Lúc biên dịch** (compile time) | `javac` | Kiểm tra cú pháp, kiểu dữ liệu; sinh bytecode | Sai cú pháp, gán sai kiểu |
-| **Lúc chạy** (runtime) | JVM | Nạp bytecode, kiểm tra lại, thực thi, tối ưu | `UnsupportedClassVersionError`, `ClassNotFoundException` |
+Bên trong class file còn chứa **constant pool** (bảng hằng tên class, tên method, chuỗi, số), cờ truy cập (`public`, `final`...), danh sách field/method kèm bytecode và bảng số dòng mã nguồn (nhờ đó stack trace chỉ đúng dòng code bị lỗi).
 
-Hai thời điểm này có thể diễn ra trên hai máy khác nhau: biên dịch trên laptop hoặc CI, còn chạy trên server. Vì vậy một bản build thành công vẫn có thể lỗi khi chạy.
-
-## 3. Cơ chế hoạt động
-
-Mục này đi theo hành trình của một class trong ShopNow, từ lúc gõ code tới lúc chạy với tốc độ mã máy.
-
-### 3.1 Từ `.java` tới bytecode
-
-Chặng đầu tiên diễn ra lúc biên dịch, gồm bốn bước:
-
-1. Bạn viết file `OrderService.java`.
-2. `javac` đọc file và kiểm tra cú pháp, kiểu dữ liệu. Nếu có lỗi, ví dụ gán một `String` cho biến `int`, việc biên dịch dừng ở đây và không có gì được sinh ra.
-3. Nếu hợp lệ, `javac` sinh file `OrderService.class` chứa bytecode.
-4. Build tool (Maven, Gradle) gom các file `.class` và thư viện vào một file JAR để mang đi chạy.
-
-**Phiên bản class file.** Mỗi file `.class` bắt đầu bằng 4 byte cố định `CAFEBABE` (gọi là "magic number", dùng để nhận ra đây là class file). Ngay sau đó là **số phiên bản class file**. Số này cho biết cần JVM tối thiểu phiên bản nào mới chạy được file:
-
-| Java | Major version |
-|---|---|
-| 8 | 52 |
-| 11 | 55 |
-| 17 | 61 |
-| 21 | 65 |
-| 25 | 69 |
-
-Quy tắc là JVM chỉ chạy class file có major version **nhỏ hơn hoặc bằng** số của chính nó. Ví dụ, class biên dịch bằng JDK 21 mang số 65. JVM 17 chỉ hiểu tới 61, nên khi gặp file này nó báo `UnsupportedClassVersionError`. Đây chính là lỗi thứ hai ở mục 1.1.
-
-**Bên trong class file còn có gì.** Sau magic number và số phiên bản là các phần sau:
-
-| Phần | Chứa gì |
-|---|---|
-| **Constant pool** | Bảng hằng: tên class, tên method, chuỗi ký tự, số mà code dùng tới |
-| Cờ truy cập | Class được khai báo `public`, `final`, `abstract`... hay không |
-| Danh sách field | Các biến của class |
-| Danh sách method | Từng method kèm bytecode của nó |
-| Thuộc tính phụ | Số dòng mã nguồn (để stack trace chỉ đúng dòng lỗi), thông tin generic |
-
-**Bytecode trông như thế nào.** Bytecode là tập lệnh cho một **máy ảo dùng ngăn xếp** (stack machine). Hiểu đơn giản: muốn tính gì, trước hết đẩy các giá trị lên một ngăn xếp; lệnh tính toán lấy chúng từ đỉnh ngăn xếp ra, rồi đẩy kết quả trở lại. Xét method sau:
+Bytecode chạy trên mô hình **stack machine** (ngăn xếp toán hạng). Xem method tính thành tiền đơn giản sau:
 
 ```java
 long lineTotal(long price, int qty) {
@@ -171,213 +107,141 @@ long lineTotal(long price, int qty) {
 }
 ```
 
-Dùng lệnh `javap -c` để xem bytecode `javac` đã sinh cho method này. Phần chú thích sau dấu `//` được thêm vào để giải thích:
+Khi chạy `javap -c` để soi bytecode `javac` sinh ra, bạn sẽ thấy `javac` tự chèn bước chuyển kiểu `int` sang `long` (`i2l`) trước khi nhân:
 
 ```text
-0: lload_1      // đẩy price lên ngăn xếp (biến cục bộ ở ô 1; ô 0 là this)
-1: iload_3      // đẩy qty (ở ô 3, vì price kiểu long chiếm hai ô 1 và 2)
-2: i2l          // đổi qty từ int sang long
-3: lmul         // lấy hai giá trị long trên đỉnh, nhân, đẩy kết quả lại
-4: lreturn      // trả về giá trị trên đỉnh ngăn xếp
+0: lload_1   // đẩy price (ô 1-2; ô 0 là this) lên ngăn xếp
+1: iload_3   // đẩy qty (ô 3) lên ngăn xếp
+2: i2l       // đổi qty từ int sang long
+3: lmul      // lấy 2 số long trên đỉnh, nhân, đẩy kết quả lại
+4: lreturn   // trả kết quả về cho nơi gọi
 ```
 
-Ví dụ này cho thấy hai điều:
-
-- `javac` tự thêm những việc bạn không viết ra. Java quy định phép nhân `long` với `int` phải đổi `int` thành `long` trước; đó là lệnh `i2l`.
-- Bytecode không gắn với CPU nào. Nó chỉ mô tả phép tính ở mức chung, còn JVM trên từng máy sẽ tự dịch ra lệnh CPU của máy đó.
-
-### 3.2 JVM nạp và chạy bytecode
-
-Chặng thứ hai diễn ra lúc chạy. Khi bạn gõ `java -jar order-service.jar`:
-
-1. Hệ điều hành khởi động một tiến trình JVM. Đây là bản JVM được build riêng cho máy đó (Linux x64, macOS ARM...).
-2. **Class loader** (bộ nạp class) tìm và nạp các class cần dùng, lấy từ file JAR và thư viện chuẩn.
-3. **Bytecode verifier** (bộ kiểm tra bytecode) xác nhận bytecode hợp lệ, ví dụ không dùng một số nguyên như thể đó là một object.
-4. **Interpreter** (trình thông dịch) bắt đầu chạy bytecode từng lệnh một. Cách này chạy được ngay nhưng chậm.
-5. Trong lúc đó, JVM đếm số lần mỗi method được gọi. Method được dùng nhiều (gọi là method "nóng") sẽ được **JIT** biên dịch sang mã máy (mục 3.3).
-6. Song song, **garbage collector** (bộ dọn rác) tự thu hồi bộ nhớ của những object không còn được dùng.
-
-Sơ đồ dưới đây cho thấy cùng một file bytecode được dịch ra mã máy khác nhau trên từng nền tảng:
+Vì bytecode không gắn với tập lệnh CPU cụ thể, cùng một file `.jar` chạy được trên nhiều hệ điều hành nhờ **bản JVM được build riêng cho từng nền tảng** — đây mới là bản chất của khẩu hiệu *"viết một lần, chạy mọi nơi"*:
 
 ```text
- OrderService.java --javac--> OrderService.class (bytecode)
-                                     |
-                 +-------------------+-------------------+
-                 |                   |                   |
-           JVM Linux x64       JVM macOS ARM       JVM Windows x64
-                 |                   |                   |
-           mã máy x64           mã máy ARM          mã máy x64
+OrderService.java --javac--> OrderService.class (bytecode)
+                                    |
+                +-------------------+-------------------+
+                v                   v                   v
+          JVM Linux x64       JVM macOS ARM       JVM Windows x64
+                |                   |                   |
+           mã máy x64          mã máy ARM          mã máy x64
 ```
 
-Đây là ý nghĩa của câu **"viết một lần, chạy mọi nơi"**: file bytecode giống hệt nhau ở mọi nơi, còn **JVM** mới là phần phải build riêng cho từng hệ điều hành và CPU.
+### 2.2 JVM nạp class lười và 3 giai đoạn vòng đời class
 
-#### Class chỉ được nạp khi cần
+Khi chạy `java -jar order-service.jar`, **ClassLoader** tìm file `.class` trong **classpath** (danh sách thư mục và JAR) theo cơ chế **nạp lười (lazy loading)**: một class chỉ được nạp đúng lúc chương trình chạm tới nó lần đầu, qua 3 giai đoạn:
 
-Ở bước 2, JVM không nạp toàn bộ class ngay lúc khởi động. Nó nạp **lười** (lazy): một class chỉ được nạp khi chương trình cần tới nó lần đầu. Mỗi class đi qua ba giai đoạn:
+1. **Loading:** tìm file `.class` và đọc vào bộ nhớ.
+2. **Linking:** **Bytecode Verifier** xác thực bytecode hợp lệ (ví dụ không dùng số nguyên như object), cấp phát giá trị mặc định (`0`, `null`) cho field `static`, và liên kết tham chiếu sang class khác.
+3. **Initialization:** chạy khối `static { ... }` và gán giá trị khởi tạo thật cho field `static` — JVM đảm bảo chỉ chạy **đúng một lần** ngay cả khi nhiều thread cùng chạm class đó.
 
-| Giai đoạn | JVM làm gì |
-|---|---|
-| 1. **Loading** | Tìm file `.class` (trong JAR, thư mục hoặc thư viện chuẩn) rồi đọc vào bộ nhớ |
-| 2. **Linking** | Kiểm tra bytecode; cấp chỗ cho field `static` với giá trị mặc định (`0`, `null`); nối tên class khác mà code nhắc tới với class thật (có thể để lại tới khi cần) |
-| 3. **Initialization** | Chạy khối `static { ... }` và gán giá trị thật cho field `static` |
+Cơ chế nạp lười giải thích hai hiện tượng hay gặp trên production:
+- **Thiếu thư viện nhưng app vẫn start xanh:** nếu thư viện nằm ở nhánh code ít gọi, ứng dụng vẫn khởi động thành công rồi vài giờ sau mới nổ `NoClassDefFoundError` khi request đi vào nhánh đó.
+- **Lỗi trong khối `static` làm hỏng class vĩnh viễn:** lần chạm đầu tiên ném `ExceptionInInitializerError`; mọi lần gọi sau JVM không thử khởi tạo lại mà ném luôn `NoClassDefFoundError`. Khi debug, luôn lội ngược log về **lần lỗi đầu tiên** để thấy nguyên nhân gốc.
 
-Giai đoạn 3 chỉ chạy **đúng một lần** cho mỗi class, kể cả khi nhiều thread cùng dùng class đó lần đầu.
+Chi tiết sâu hơn về các tầng ClassLoader nằm ở bài [Bộ nhớ JVM và class loading](jvm-memory-and-classloading).
 
-#### Cách nạp này gây ra điều gì trong thực tế
+### 2.3 JIT phân tầng (C1, C2), warm-up và Code Cache
 
-**Thiếu thư viện nhưng ứng dụng vẫn khởi động được.** Nếu trong JAR thiếu một thư viện, ứng dụng có thể không báo lỗi gì lúc khởi động. Lỗi chỉ xuất hiện đúng lúc có đoạn code dùng tới thư viện đó lần đầu, có khi là vài giờ sau, thường dưới dạng `NoClassDefFoundError`.
+Nếu chỉ dùng **Interpreter** (thông dịch từng lệnh bytecode), Java sẽ chậm hơn mã máy nhiều lần. **JIT (Just-In-Time compiler)** trên HotSpot giải quyết việc này bằng **biên dịch phân tầng (tiered compilation)**:
 
-**Lỗi trong khối `static` làm class hỏng hẳn.** Giả sử khối `static` ném exception:
+- **Tầng 0 (Interpreter):** chạy ngay lúc khởi động và đếm số lần gọi method cũng như số vòng lặp.
+- **Tầng 1–3 (C1 — client compiler):** biên dịch nhanh sang mã máy khi method bắt đầu nóng, tối ưu mức vừa nhưng vẫn tiếp tục ghi thống kê (nhánh `if` nào hay vào, interface gặp class cài đặt nào).
+- **Tầng 4 (C2 — server compiler):** khi method rất nóng, C2 tốn nhiều CPU hơn để sinh mã máy tối ưu sâu như **inline** (chép thẳng thân method nhỏ vào nơi gọi để bỏ chi phí gọi hàm).
 
-- Lần dùng class đầu tiên nhận `ExceptionInInitializerError`.
-- **Mọi** lần dùng sau đó nhận `NoClassDefFoundError`, vì JVM đã đánh dấu class này là hỏng và không thử khởi tạo lại trong tiến trình đó.
+Bốn cơ chế bên dưới của JIT trực tiếp ảnh hưởng tới độ trễ trên production:
 
-Vì vậy khi thấy `NoClassDefFoundError` lặp đi lặp lại, hãy tìm ngược trong log tới **lần lỗi đầu tiên**. Chỉ ở đó mới có nguyên nhân thật.
+- **Warm-up và biên dịch chạy nền:** C1/C2 chạy trên các thread nền riêng, không chặn luồng xử lý request. Nhưng trong vài phút đầu sau deploy (lúc mã máy C2 chưa kịp sinh), latency p99 thường cao hơn bình thường — đặc biệt nếu pod bị bóp CPU limit quá chặt (ví dụ 0,5 vCPU), thread JIT sẽ tranh CPU với thread xử lý request làm warm-up kéo dài.
+- **On-Stack Replacement (OSR):** nếu một method chỉ gọi **1 lần** nhưng chứa vòng lặp triệu bước, JVM đếm số vòng lặp, biên dịch đoạn thân vòng lặp và nhảy sang chạy mã máy ngay giữa chừng.
+- **Tối ưu phỏng đoán và huỷ tối ưu (deoptimization):** giả sử từ lúc khởi động `paymentGateway.charge()` chỉ gặp đúng `CardGateway`, C2 sẽ inline thẳng `CardGateway`. Nếu 2 tiếng sau hệ thống lần đầu gọi `WalletGateway`, giả định bị phá vỡ: JVM huỷ bản mã máy đó, quay về interpreter thu thập lại thống kê rồi biên dịch lại.
+- **Code Cache:** vùng nhớ chứa mã máy do JIT sinh ra, mặc định tối đa **240 MB** khi bật tiered compilation. Nếu đầy, log xuất hiện `CodeCache is full. Compiler has been disabled.` — ứng dụng không ném exception nhưng mọi method mới nóng sẽ kẹt ở interpreter và chậm đi rõ rệt.
 
-**Nạp class tốn thời gian khởi động.** Một ứng dụng Spring Boot lớn có thể nạp hàng chục nghìn class khi khởi động, và việc này chiếm một phần đáng kể thời gian khởi động. Cách class loader làm việc được giải thích kỹ hơn ở bài Bộ nhớ JVM và class loading.
+Về vòng đời phiên bản: Java phát hành 6 tháng/lần (tháng 3 và tháng 9), cứ 2 năm có một bản **LTS (Long-Term Support)** được vá bảo mật dài hạn (`8`, `11`, `17`, `21`, `25`). Các bản phân phối OpenJDK đạt chuẩn kiểm thử tương thích TCK chạy cùng bytecode như nhau, chỉ khác chính sách hỗ trợ và giấy phép.
 
-### 3.3 JIT: vì sao Java chạy nhanh dần
+## 3. Triển khai thực tế và kiểm thử
 
-Interpreter chạy được ngay nhưng chậm hơn mã máy nhiều lần, vì mỗi lần chạy lại phải đọc và diễn giải từng lệnh. **JIT** (Just-In-Time, biên dịch đúng lúc) giải quyết việc này: trong khi chương trình đang chạy, nó dịch những đoạn được dùng nhiều thành mã máy để các lần sau chạy thẳng.
+### 3.1 Biên dịch, soi major version và khoá phiên bản cho cả đội
 
-HotSpot, JVM phổ biến nhất, làm việc đó theo nhiều tầng, gọi là **biên dịch phân tầng** (tiered compilation). HotSpot có hai trình biên dịch JIT là C1 và C2:
-
-1. **Lúc mới khởi động**, mọi method chạy bằng interpreter. JVM đồng thời ghi lại thống kê: method nào được gọi nhiều.
-2. **Khi một method được gọi đủ nhiều**, trình biên dịch **C1** dịch nó sang mã máy. C1 dịch nhanh và chỉ tối ưu vừa phải. Mã do C1 sinh ra vẫn tiếp tục thu thập thống kê, ví dụ nhánh nào của câu `if` hay được đi vào.
-3. **Khi method trở nên rất nóng**, trình biên dịch **C2** dịch lại. C2 tốn thời gian hơn nhưng tối ưu mạnh hơn nhiều, dựa trên thống kê thu được. Một ví dụ tối ưu là **inline**: chép thẳng thân của một method nhỏ vào nơi gọi nó để khỏi phải gọi.
-
-**Warm-up: vì sao service chậm lúc mới deploy.** Trong vài phút đầu, phần lớn code còn chạy bằng interpreter hoặc chưa được tối ưu hết, nên service chậm hơn bình thường. Giai đoạn này gọi là **warm-up** (làm nóng). Vì vậy nhiều đội chỉ cho instance mới nhận ít traffic lúc đầu, hoặc gửi vài request "làm nóng" trước khi đưa instance vào load balancer.
-
-Dưới đây là bốn chi tiết về JIT, mỗi chi tiết giải thích một hiện tượng bạn có thể gặp.
-
-#### Biên dịch chạy nền
-
-C1 và C2 chạy trên các thread riêng của JVM. Trong lúc chờ biên dịch xong, method vẫn tiếp tục chạy bằng bản cũ (interpreter hoặc C1), chương trình không phải dừng lại đợi.
-
-Cái giá là các thread biên dịch cũng cần CPU. Nếu container được cấp quá ít CPU (ví dụ 0,5 nhân), chúng phải giành CPU với các thread xử lý request, và giai đoạn warm-up kéo dài hơn.
-
-#### On-stack replacement (OSR)
-
-Đếm số lần gọi là chưa đủ. Một method có thể chỉ được gọi **một lần**, nhưng bên trong là vòng lặp chạy hàng triệu vòng. Với trường hợp này, JVM đếm cả số vòng lặp, biên dịch đoạn đó và chuyển sang chạy mã máy **ngay khi vòng lặp còn đang chạy**, không đợi lần gọi sau. Kỹ thuật này gọi là on-stack replacement.
-
-#### Tối ưu theo phỏng đoán và huỷ tối ưu
-
-C2 tối ưu dựa trên những gì nó **đã quan sát được**, tức là một dạng phỏng đoán. Ví dụ:
-
-1. Từ lúc khởi động, lời gọi `paymentGateway.charge()` chỉ gặp đúng một class cài đặt.
-2. C2 giả định sẽ luôn như vậy, nên gọi thẳng vào class đó, thậm chí inline nó.
-3. Sau đó một class cài đặt thứ hai bắt đầu được dùng. Giả định trở thành sai.
-4. JVM **huỷ tối ưu** (deoptimize): bỏ bản mã máy đó, quay về interpreter cho method này, thu thập thống kê mới rồi biên dịch lại.
-
-Chương trình vẫn chạy đúng, chỉ chậm đi trong chốc lát. Đây là một lý do hiệu năng có thể dao động ngắn khi một nhánh code lần đầu được dùng tới.
-
-#### Code cache
-
-Mã máy do JIT sinh ra được giữ trong một vùng nhớ riêng gọi là **code cache**. Khi bật biên dịch phân tầng, kích thước mặc định tối đa của vùng này là 240 MB.
-
-Nếu code cache đầy, log có dòng `CodeCache is full. Compiler has been disabled.`. Khi đó các method mới nóng lên không được biên dịch mà tiếp tục chạy bằng interpreter. Ứng dụng chậm đi nhưng không có exception nào, nên dòng cảnh báo trong log là manh mối quan trọng.
-
-### 3.4 JDK, JRE, JVM gồm những gì và module từ Java 9
-
-Sau khi đã biết code chạy thế nào, đây là bảng tóm tắt thành phần của ba lớp:
-
-| Thành phần | Gồm | Dùng khi |
-|---|---|---|
-| **JVM** | Máy ảo chạy bytecode (HotSpot, OpenJ9) | Luôn có trong mọi bản cài |
-| **JRE** | JVM + thư viện chuẩn (`java.base`, `java.sql`...) | Chỉ chạy ứng dụng |
-| **JDK** | JRE + công cụ phát triển (`javac`, `jar`, `javap`, `jcmd`, `jlink`, `jfr`) | Phát triển, build, chẩn đoán |
-
-Cột "Gồm" của JRE nhắc tới `java.base`, `java.sql`. Đó là tên **module**. Từ Java 9, thư viện chuẩn được chia thành nhiều module (`java.base`, `java.sql`, `java.net.http`...), mỗi module là một nhóm package liên quan. Nhờ việc chia này, công cụ `jlink` có thể ghép đúng những module mà ứng dụng cần thành một runtime riêng, nhỏ hơn JRE đầy đủ (mục 4.6).
-
-### 3.5 Lịch phát hành và nhà cung cấp JDK
-
-Phần này không thuộc cơ chế chạy code, nhưng bạn cần nó để chọn phiên bản cài đặt.
-
-**Lịch phát hành.** Java ra phiên bản mới **6 tháng một lần**, vào tháng 3 và tháng 9. Cứ hai năm có một bản **LTS** (Long-Term Support, hỗ trợ dài hạn), gần đây là 17, 21 và 25; trước đó có 8 và 11. Bản không phải LTS chỉ được cập nhật bảo mật cho tới khi bản kế tiếp ra đời.
-
-Vì vậy hệ thống production nên:
-
-- chạy một bản **LTS**;
-- cập nhật **bản vá** (dạng 21.0.x) đều đặn, vì bản vá sửa lỗi bảo mật của cả JVM lẫn thư viện chuẩn.
-
-**Nhà cung cấp.** Java có mã nguồn mở là OpenJDK. Nhiều đơn vị build mã nguồn này thành bản cài đặt của riêng họ, như Eclipse Temurin, Amazon Corretto, Azul Zulu; họ cũng cung cấp gói JRE và image Docker `-jre`. Các bản đã qua bộ kiểm thử tương thích (TCK) chạy cùng một bytecode giống nhau. Khác biệt giữa chúng chủ yếu là thời gian hỗ trợ, điều khoản giấy phép và một số tuỳ chọn khi build.
-
-## 4. Sử dụng trong thực tế
-
-Các ví dụ dưới đây giải quyết ba lỗi ở mục 1.1.
-
-### 4.1 Biên dịch và chạy bằng tay
-
-Đoạn lệnh dưới đây cho thấy biên dịch và chạy là **hai bước tách biệt**, do hai lệnh khác nhau đảm nhận:
+Khi debug lỗi `javac` hay kiểm tra môi trường, hãy phân tách rõ hai bước biên dịch và chạy:
 
 ```bash
-javac -d out src/OrderService.java      # biên dịch, class file ghi vào thư mục out
-java -cp out OrderService               # chạy: JVM tìm class trong classpath "out"
+javac -d out src/OrderService.java      # cần JDK; sinh out/OrderService.class
+java -cp out OrderService               # chạy trên JRE/JDK với classpath "out"
+java Hello.java                         # Java 11+: biên dịch trong RAM rồi chạy (cần JDK)
 
-java -version                           # phiên bản JVM đang dùng để chạy
-javac -version                          # báo lỗi nếu máy chỉ có JRE
-
-java Hello.java                         # Java 11+: chạy thẳng file nguồn đơn lẻ
-```
-
-Cần để ý hai điểm:
-
-- Nếu `java -version` chạy được nhưng `javac -version` báo không tìm thấy lệnh, thì máy chỉ có JRE, hoặc biến `PATH` đang trỏ tới một JRE. Đây là lỗi thứ nhất ở mục 1.1.
-- Lệnh cuối tiện để thử nhanh: không phải tự gõ `javac`. Java vẫn biên dịch file, nhưng biên dịch ngay trong bộ nhớ rồi chạy luôn. Vì cần trình biên dịch, cách này cũng yêu cầu JDK.
-
-### 4.2 Kiểm tra và cố định phiên bản bytecode
-
-Khi gặp `UnsupportedClassVersionError`, việc đầu tiên là xem class file đã được biên dịch cho phiên bản nào. Lệnh `javap -v` in thông tin chi tiết của class file:
-
-```bash
+java -version                           # phiên bản JVM đang chạy
+javac -version                          # lỗi "command not found" nếu máy chỉ có JRE
 javap -v target/classes/com/shopnow/OrderService.class | grep major
-#   major version: 65      -> cần JVM 21 trở lên
+#   major version: 65                   # 65 = Java 21 -> server cần JVM >= 21
 ```
 
-Con số 65 tra theo bảng ở mục 3.1 là Java 21. Nếu server đang chạy JVM 17 thì đã tìm ra nguyên nhân.
+Để lỗi *"máy tôi build được nhưng staging chết"* không lặp lại, hãy khoá phiên bản đích ngay trong cấu hình build và khớp cả 3 nơi (**build file**, **Dockerfile**, **CI**):
 
-Để lỗi không lặp lại, hãy khai báo rõ **phiên bản đích** trong file build. Khi đó máy nào build cũng sinh ra cùng một phiên bản bytecode. Với Maven:
-
-```text
+```xml
+<!-- pom.xml: ưu tiên release thay vì source/target -->
 <properties>
     <maven.compiler.release>21</maven.compiler.release>
 </properties>
 ```
 
-Nên dùng `release` thay vì cặp `source`/`target` kiểu cũ:
+Vì sao chọn `release` thay vì cặp `source`/`target` cũ? Cặp `source`/`target` chỉ kiểm tra cú pháp và ghi major version, vẫn cho phép bạn vô tình gọi API thư viện chuẩn mới chỉ tồn tại trên JDK máy build rồi nổ `NoSuchMethodError` trên server. Ngược lại, `release` kiểm tra cả **thư viện chuẩn đúng phiên bản đích** ngay lúc biên dịch.
 
-- `source`/`target` chỉ quy định cú pháp được phép dùng và phiên bản bytecode sinh ra. Code vẫn có thể gọi nhầm một API chỉ có ở JDK mới hơn trên máy build, rồi lỗi khi chạy.
-- `release` kiểm tra thêm cả **API của thư viện chuẩn** đúng theo phiên bản đích, nên lỗi lộ ra ngay lúc biên dịch.
-
-Quy tắc cần nhớ: phiên bản JVM trên server phải **lớn hơn hoặc bằng** giá trị `release` dùng lúc build.
-
-### 4.3 Image Docker: build bằng JDK, chạy bằng JRE
-
-Đây là cách giải quyết lỗi thứ ba ở mục 1.1. Ý tưởng là chia việc tạo image thành hai giai đoạn, gọi là **multi-stage build**:
-
-- **Giai đoạn build** cần JDK và Maven để biên dịch và đóng gói.
-- **Giai đoạn chạy** chỉ cần JRE và file JAR vừa tạo ra.
+Với Gradle, khai báo **toolchain** giúp cả đội luôn build bằng đúng JDK 21 bất kể JDK mặc định trên máy cá nhân là bản nào:
 
 ```text
-# Giai đoạn 1: có JDK và Maven, dùng để build
+// build.gradle.kts
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(21)
+    }
+}
+```
+
+Nếu dùng Maven và muốn chặn build ngay khi máy chạy sai JDK, kết hợp thêm `maven-enforcer-plugin` (`requireJavaVersion`) hoặc Maven Toolchains. Trên máy cá nhân, dùng **SDKMAN!** kèm file `.sdkmanrc` trong repo (`sdk env`) để cả team đổi JDK chỉ bằng một lệnh.
+
+### 3.2 Multi-stage Docker: build bằng JDK, chạy bằng JRE và `jlink`
+
+Giải quyết bài toán image 500 MB ở Mục 1.1 bằng **multi-stage Dockerfile** — build trong stage có JDK + Maven, chỉ copy file `.jar` sang stage runtime chỉ có JRE:
+
+```text
+# Stage 1: build bằng JDK đầy đủ
 FROM maven:3.9-eclipse-temurin-21 AS build
 WORKDIR /build
-COPY . .
+COPY pom.xml .
+RUN mvn -q dependency:go-offline
+COPY src ./src
 RUN mvn -q package -DskipTests
 
-# Giai đoạn 2: chỉ có JRE, đây mới là image đem đi chạy
+# Stage 2: runtime production gọn nhẹ bằng JRE
 FROM eclipse-temurin:21-jre
-COPY --from=build /build/target/order-service.jar /app/app.jar
+WORKDIR /app
+COPY --from=build /build/target/order-service.jar app.jar
 ENTRYPOINT ["java", "-jar", "/app/app.jar"]
 ```
 
-Dòng quan trọng là `COPY --from=build`: chỉ file JAR được chép từ giai đoạn 1 sang. Image cuối cùng không chứa JDK, Maven hay mã nguồn. Nhờ vậy nó nhỏ hơn đáng kể và có ít thứ để kẻ tấn công lợi dụng hơn.
+Image cuối không chứa mã nguồn, Maven hay `javac`, vừa nhẹ hơn đáng kể vừa giảm bề mặt tấn công. Lưu ý là image `-jre` không có sẵn `jcmd`/`jstack`, nên cần chuẩn bị phương án ephemeral debug container hoặc dùng image có công cụ chẩn đoán khi cần (xem [Chẩn đoán JVM trên production](jvm-production-diagnostics)).
 
-Đổi lại, trong container không còn `jcmd`. Khi cần chẩn đoán, bạn có thể gắn một container debug tạm thời, hoặc dùng một image có JDK (xem bài Chẩn đoán JVM trên production).
+Nếu cần thu gọn thêm vài chục MB nữa, bạn có thể dùng `jdeps` tìm các module thực sự dùng rồi ghép runtime riêng bằng `jlink`:
 
-### 4.4 Quan sát JIT làm việc
+```bash
+# Bước 1: tìm danh sách module mà fat JAR cần
+jdeps --ignore-missing-deps --multi-release 21 --print-module-deps \
+      --class-path 'target/lib/*' target/order-service.jar
+# java.base,java.logging,java.naming,java.net.http,java.sql,jdk.unsupported
 
-Bạn có thể tận mắt thấy warm-up bằng cờ `-XX:+PrintCompilation`. Cờ này làm JVM in ra một dòng mỗi khi JIT biên dịch một method. Lệnh dưới đây chạy một chương trình đo nhỏ và chỉ giữ các dòng nói về method `lineTotal`:
+# Bước 2: ghép custom runtime (cân nhắc thêm jdk.jcmd,jdk.jfr để chẩn đoán)
+jlink --add-modules java.base,java.logging,java.naming,java.net.http,java.sql,jdk.unsupported,jdk.jcmd \
+      --strip-debug --no-header-files --no-man-pages --compress zip-6 \
+      --output build/jre
+```
+
+Cẩn thận một điểm khi dùng `jlink`: `jdeps` chỉ quét tham chiếu tĩnh, dễ bỏ sót module nạp qua reflection của Spring, Hibernate hay JDBC driver. Bắt buộc phải chạy toàn bộ integration test **trên chính thư mục `build/jre` vừa ghép** trước khi đẩy lên production.
+
+### 3.3 Kiểm chứng JIT warm-up và theo dõi Code Cache
+
+Bạn có thể tận mắt kiểm chứng tiered compilation bằng cờ `-XX:+PrintCompilation` (ví dụ chạy một vòng lặp gọi `lineTotal` vài chục nghìn lần):
 
 ```bash
 java -XX:+PrintCompilation -cp out PriceBenchmark | grep lineTotal
@@ -386,175 +250,112 @@ java -XX:+PrintCompilation -cp out PriceBenchmark | grep lineTotal
 Kết quả minh hoạ:
 
 ```text
-    112   45       3       PriceBenchmark::lineTotal (5 bytes)
-    118   61       4       PriceBenchmark::lineTotal (5 bytes)
-    119   45       3       PriceBenchmark::lineTotal (5 bytes)   made not entrant
+  112   45   3   PriceBenchmark::lineTotal (5 bytes)
+  118   61   4   PriceBenchmark::lineTotal (5 bytes)
+  119   45   3   PriceBenchmark::lineTotal (5 bytes) made not entrant
 ```
 
-Ý nghĩa các cột, từ trái sang phải:
+Đọc từ trái sang phải: ở mili giây `112`, C1 sinh bản mã máy #45 (tầng `3`); ở mili giây `118`, C2 sinh bản tối ưu #61 (tầng `4`); tới mili giây `119`, bản #45 bị đánh dấu `made not entrant` (không nhận lời gọi mới nữa) vì bản C2 đã thay thế. Nếu bạn thấy một bản **tầng `4`** bị `made not entrant`, đó thường là dấu hiệu **deoptimization**.
 
-| Cột | Ví dụ ở dòng đầu | Ý nghĩa |
-|---|---|---|
-| Thời điểm | `112` | Số mili giây tính từ lúc JVM khởi động |
-| Mã biên dịch | `45` | Số định danh của một bản mã máy |
-| Tầng | `3` | `3` là bản của C1 (còn thu thập thống kê), `4` là bản của C2 |
-| Method | `PriceBenchmark::lineTotal (5 bytes)` | Tên method và kích thước bytecode |
+Vì tồn tại warm-up, **không bao giờ benchmark bằng `System.nanoTime()` cho vài lần chạy đầu tiên** (bạn đang đo interpreter). Hãy dùng **JMH (Java Microbenchmark Harness)** để tự động warm-up, lặp phép đo và tránh JIT xoá dead code. Trên server đang chạy, kiểm tra sức chứa Code Cache bằng `jcmd <pid> Compiler.codecache` và tăng ngưỡng qua `-XX:ReservedCodeCacheSize` nếu thấy gần chạm trần 240 MB.
 
-Đọc ba dòng theo thứ tự:
+## 4. Bẫy thường gặp và sự cố
 
-1. Ở mili giây 112, C1 tạo bản mã máy số **45** (tầng 3).
-2. Ở mili giây 118, C2 tạo bản số **61** (tầng 4), tối ưu hơn.
-3. Ở mili giây 119, bản số **45** bị đánh dấu `made not entrant`: không lời gọi mới nào được đi vào bản này nữa. Mã số 45 trùng với dòng đầu, nên đây là bản C1 bị loại.
+### 4.1 `UnsupportedClassVersionError` khi build và deploy lệch phiên bản
 
-Trường hợp trên hoàn toàn bình thường: bản C2 đã thay thế bản C1. Ngược lại, nếu một bản **tầng 4** bị `made not entrant`, thường đó là dấu hiệu huỷ tối ưu như mô tả ở mục 3.3.
+- **Triệu chứng:** Ứng dụng không thể khởi động trên staging/production, log báo `has been compiled by a more recent version of the Java Runtime (class file version 65.0), this version of the Java Runtime only recognizes class file versions up to 61.0`.
+- **Nguyên nhân:** File `.jar` được biên dịch cho Java 21 (major version `65`) nhưng môi trường chạy đang dùng JVM 17 (tối đa `61`).
+- **Cách phát hiện:** Đối chiếu `java -version` trên server với `javap -v <Class>.class | grep major` trong file `.jar`.
+- **Cách sửa:** Nâng JVM trên server/Dockerfile lên bản khớp, hoặc đặt `<maven.compiler.release>17</maven.compiler.release>` rồi build lại.
 
-**Hệ quả khi đo hiệu năng.** Nếu dùng `System.nanoTime()` đo vài lần gọi đầu tiên, bạn đang đo interpreter, không phải mã sẽ chạy trên production. Muốn đo đúng, hãy dùng **JMH** (Java Microbenchmark Harness). Công cụ này tự làm ba việc:
+### 4.2 `JAVA_HOME`, `PATH` và IDE trỏ tới các JDK khác nhau
 
-- chạy warm-up trước khi bắt đầu đo;
-- lặp phép đo nhiều lần;
-- cung cấp cách ngăn JIT xoá mất đoạn code có kết quả không được dùng tới.
+- **Triệu chứng:** Gõ `java -version` ra Java 21 nhưng `mvn test` báo lỗi cú pháp vì đang chạy Java 17; hoặc code xanh trong IntelliJ nhưng đỏ trên terminal.
+- **Nguyên nhân:** Hệ điều hành tìm lệnh `java` theo `PATH`, Maven chọn JDK theo `JAVA_HOME`, còn IDE lại dùng Project SDK cấu hình riêng.
+- **Cách phát hiện:** Chạy `mvn -v` để xem chính xác đường dẫn JDK mà Maven sử dụng, so với `which java` / `where java`.
+- **Cách sửa:** Đồng bộ `JAVA_HOME` và `PATH`, dùng Gradle toolchain hoặc `maven-enforcer-plugin` để ép đúng phiên bản, và chuẩn hoá trên máy dev bằng SDKMAN! (`.sdkmanrc`).
 
-**Với service đang chạy**, lệnh `jcmd <pid> Compiler.codecache` cho biết code cache đã dùng bao nhiêu. Nếu gần đầy, tăng giới hạn bằng cờ `-XX:ReservedCodeCacheSize`.
+### 4.3 Thiếu class lúc chạy dù biên dịch thành công (`NoClassDefFoundError`)
 
-### 4.5 Cố định phiên bản JDK cho cả đội bằng toolchain
+- **Triệu chứng:** Build xanh hoàn toàn, service khởi động bình thường nhưng vài giờ sau nổ `NoClassDefFoundError` hoặc `ClassNotFoundException` ở một endpoint ít người dùng.
+- **Nguyên nhân:** Classpath lúc chạy thiếu thư viện có mặt lúc biên dịch (ví dụ khai báo scope `provided` sai hoặc đóng gói thiếu JAR), hoặc khối `static` của class đó đã ném `ExceptionInInitializerError` ở lần nạp đầu tiên.
+- **Cách phát hiện:** Kiểm tra nội dung JAR bằng `jar tf app.jar | grep <ClassName>`, và lội ngược log về **lần lỗi đầu tiên** để kiểm tra có `ExceptionInInitializerError` trước đó không.
+- **Cách sửa:** Đảm bảo Spring Boot đóng gói đúng fat JAR (đúng scope dependency) và sửa nguyên nhân gốc trong khối `static` nếu có.
 
-Lỗi "trên máy tôi chạy được" thường xuất phát từ việc mỗi người cài một JDK khác nhau. Cách khắc phục tuỳ công cụ.
+### 4.4 Dùng image JDK nặng trên production hoặc bỏ quên công cụ chẩn đoán
 
-**Với Gradle**, khai báo **toolchain** trong file build. Gradle sẽ dùng đúng phiên bản JDK đã khai báo, dù máy đang cài phiên bản nào làm mặc định. Gradle tìm JDK có sẵn trên máy; nếu được cấu hình kho tải JDK, nó có thể tự tải về khi thiếu.
+- **Triệu chứng:** Image Docker của mỗi microservice nặng 450–600 MB làm deploy/autoscale chậm; hoặc ngược lại, khi chuyển sang JRE/custom `jlink` rồi xảy ra sự cố treo thread thì vào pod không có `jcmd`/`jstack` để lấy dump.
+- **Nguyên nhân:** Dùng thẳng base image `-jdk` cho stage chạy cuối, hoặc cắt gọn sang `-jre`/`jlink` mà không có kế hoạch debug.
+- **Cách phát hiện:** Kiểm tra `FROM` cuối cùng trong `Dockerfile` và thử chạy kịch bản lấy thread dump trên staging.
+- **Cách sửa:** Áp dụng multi-stage build (JDK build, JRE chạy), đồng thời chuẩn bị ephemeral debug container hoặc giữ module `jdk.jcmd`/`jdk.jfr` nếu dùng `jlink`.
 
-```text
-// build.gradle.kts
-java {
-    toolchain {
-        languageVersion = JavaLanguageVersion.of(21)   // biên dịch, chạy test bằng JDK 21
-    }
-}
-```
-
-**Với Maven**, có ba lựa chọn, giải quyết ba việc khác nhau:
-
-| Cách | Giải quyết việc gì |
-|---|---|
-| `maven.compiler.release` (mục 4.2) | Cố định phiên bản bytecode sinh ra |
-| Plugin `maven-enforcer-plugin`, quy tắc `requireJavaVersion` | Dừng build nếu đang chạy trên JDK sai phiên bản |
-| Maven Toolchains | Chọn một JDK cụ thể trong số các JDK đã cài trên máy |
-
-**Trên máy cá nhân**, công cụ như SDKMAN! giúp cài nhiều JDK và chuyển qua lại, ví dụ `sdk install java 21.0.5-tem` rồi `sdk use java 21.0.5-tem`. Bạn có thể đặt file `.sdkmanrc` trong repo để ghi phiên bản dự án đang dùng; chạy `sdk env` trong thư mục đó sẽ chuyển sang đúng JDK.
-
-Cuối cùng, hãy kiểm tra để phiên bản JDK ở ba nơi khớp nhau: khai báo trong build, Dockerfile (mục 4.3) và pipeline CI.
-
-### 4.6 Runtime gọn hơn với `jlink`
-
-Image `eclipse-temurin:21-jre` chứa gần như toàn bộ thư viện chuẩn, trong khi một service thường chỉ dùng vài module. Bạn có thể đóng gói một runtime chỉ gồm những module cần dùng, qua hai bước: dùng `jdeps` để tìm module cần thiết, rồi dùng `jlink` để ghép chúng lại.
-
-```bash
-# Bước 1: liệt kê module mà ứng dụng cần
-jdeps --ignore-missing-deps --multi-release 21 --print-module-deps \
-      --class-path 'target/lib/*' target/order-service.jar
-# java.base,java.logging,java.naming,java.net.http,java.sql,jdk.unsupported
-
-# Bước 2: ghép runtime chỉ gồm các module đó
-jlink --add-modules java.base,java.logging,java.naming,java.net.http,java.sql,jdk.unsupported \
-      --strip-debug --no-header-files --no-man-pages --compress zip-6 \
-      --output build/jre
-```
-
-Kết quả là thư mục `build/jre`. Bạn chép nó vào một image nền tối giản (ví dụ `debian:bookworm-slim`) để dùng thay image JRE đầy đủ.
-
-Trước khi áp dụng, cần biết ba điều:
-
-1. **`jdeps` không thấy hết các module cần dùng.** Nó phân tích tham chiếu có sẵn trong code. Spring, Hibernate hay driver JDBC lại nạp nhiều class theo tên lúc chạy (reflection), nên `jdeps` có thể bỏ sót. Module thiếu chỉ lộ ra khi đúng đoạn code đó được chạy. Vì vậy bắt buộc phải chạy bộ test tích hợp **trên chính runtime vừa ghép**.
-2. **Runtime ghép không có sẵn công cụ chẩn đoán.** Nếu muốn có `jcmd`, `jfr`, phải thêm module `jdk.jcmd`, `jdk.jfr`. Với production, nên cân nhắc giữ lại chúng.
-3. **Lợi ích có giới hạn**, thường chỉ giảm được vài chục MB. Việc này đáng làm khi bạn có nhiều image hoặc kéo image chậm; không phải service nào cũng cần.
-
-## 5. Bẫy thường gặp và sự cố
-
-Các lỗi dưới đây thường gặp ở tuần đầu làm việc với một dự án Java.
-
-### 5.1 `UnsupportedClassVersionError`
-
-- **Triệu chứng:** ứng dụng không khởi động được. Thông báo lỗi có dạng `class file version 65.0 ... only recognizes class file versions up to 61.0`.
-- **Nguyên nhân:** class được biên dịch cho Java mới hơn JVM đang chạy. Trong thông báo trên, 65 là phiên bản của class (Java 21), còn 61 là mức cao nhất JVM đó hiểu được (Java 17).
-- **Cách phát hiện:** chạy `java -version` trên server để biết phiên bản JVM; chạy `javap -v` trên class file để biết nó được build cho phiên bản nào.
-- **Cách sửa:** chọn một trong hai. Nâng JVM trên server lên, hoặc đặt `maven.compiler.release` bằng phiên bản của server rồi build lại.
-
-### 5.2 `JAVA_HOME` và `PATH` trỏ hai nơi khác nhau
-
-- **Triệu chứng:** `java -version` báo Java 21 nhưng Maven lại đang dùng Java 17; hoặc build trong IDE cho kết quả khác build bằng dòng lệnh.
-- **Nguyên nhân:** máy cài nhiều JDK. Khi gõ lệnh `java`, hệ điều hành tìm theo biến `PATH`. Maven thì chọn JDK theo biến `JAVA_HOME`. Hai biến này có thể trỏ tới hai JDK khác nhau. IDE lại có phần cấu hình JDK riêng.
-- **Cách phát hiện:** chạy `mvn -v`, lệnh này in ra JDK mà Maven đang dùng.
-- **Cách sửa:** cho `JAVA_HOME` và `PATH` cùng trỏ một JDK; dùng công cụ quản lý phiên bản (SDKMAN!) hoặc Maven Toolchains; chọn cùng JDK đó trong IDE.
-
-### 5.3 Thiếu class lúc chạy dù biên dịch được
-
-- **Triệu chứng:** biên dịch thành công, nhưng lúc chạy gặp `NoClassDefFoundError` hoặc `ClassNotFoundException`.
-- **Nguyên nhân:** classpath lúc biên dịch và lúc chạy khác nhau. Thư viện có mặt khi biên dịch nhưng vắng mặt khi chạy, ví dụ vì JAR không đóng gói thư viện đó, hoặc lệnh chạy thiếu `-cp`.
-- **Cách phát hiện:** đọc tên class trong thông báo lỗi, tìm xem nó thuộc thư viện nào, rồi kiểm tra thư viện đó có trong JAR hoặc classpath lúc chạy hay không (`jar tf app.jar` liệt kê nội dung JAR).
-- **Cách sửa:** với Spring Boot, dùng "fat JAR" (JAR đã chứa sẵn mọi thư viện); với cách chạy khác, bổ sung thư viện vào classpath. Bài Bộ nhớ JVM và class loading phân tích sâu hơn hai lỗi này.
-
-:::pitfall Image production dùng JDK đầy đủ
-Chạy production bằng image JDK làm image nặng hơn, lại mang theo trình biên dịch và nhiều công cụ ứng dụng không dùng tới.
-
-Nên build bằng JDK, còn chạy bằng JRE hoặc runtime tạo bằng `jlink`. Đồng thời chuẩn bị sẵn cách gắn công cụ chẩn đoán cho lúc cần.
+:::pitfall Đừng để `maven.compiler.source/target` lọt qua review
+Dùng `source=17` / `target=17` trên máy cài JDK 21 không chặn được việc bạn gọi method mới của JDK 21 (như `SequencedCollection.getFirst()`). Build vẫn xanh, nhưng lên server Java 17 sẽ văng `NoSuchMethodError`. Luôn thay bằng `<maven.compiler.release>17</maven.compiler.release>`.
 :::
 
-## 6. Trade-off, so sánh và khi nào không dùng
+## 5. Trade-off, so sánh và khi nào không dùng
 
-Mục này giúp bạn ra ba quyết định: chọn phiên bản nào, chọn bản phân phối nào, và có cần native image không.
+Không phải bài toán nào cũng phù hợp với mô hình **bytecode + JVM có JIT**:
 
-### 6.1 Chọn phiên bản Java
+| Mô hình thực thi | Khởi động | RAM tiêu thụ | Hiệu năng chạy lâu | Điểm yếu chính | Phù hợp khi |
+|---|---|---|---|---|---|
+| **Mã máy trực tiếp** (C, C++, Go) | Rất nhanh | Thấp | Cao, ổn định | Phải build riêng theo OS/CPU | CLI, proxy hệ thống, tool gọn nhẹ |
+| **Thông dịch thuần** (CPython) | Nhanh | Trung bình | Thấp hơn đáng kể | Tốn CPU khi tính toán nặng | Script tự động hoá, glue code |
+| **Bytecode + JVM + JIT** | Vài giây (có warm-up) | Cao hơn native | **Rất cao** nhờ C2 tối ưu động | Khởi động chậm, tốn RAM cho JVM | **Mặc định cho backend service chạy lâu** |
+| **GraalVM Native Image** | Vài chục ms | Thấp | Tốt (đỉnh thường kém JIT nhẹ) | Build lâu, phải khai báo reflection | Serverless, CLI, workload scale-to-zero |
 
-Với production, hãy dùng bản **LTS**. Các bản LTS gần đây là 8, 11, 17, 21 và 25 (bản 25 phát hành tháng 9/2025). Nếu dùng Spring Boot 3 thì tối thiểu phải là Java 17. Dự án mới nên chọn 21 hoặc 25.
+*(Các mốc thời gian khởi động mang tính minh hoạ quy mô, giá trị thực tế phụ thuộc kích thước ứng dụng.)*
 
-### 6.2 Chọn bản phân phối JDK
+**Chọn bản phân phối JDK và phiên bản cho production:** luôn ưu tiên bản **LTS** và cập nhật bản vá định kỳ (`21.0.x`). Spring Boot 3 yêu cầu tối thiểu Java 17; dự án mới nên chọn **Java 21** hoặc **25**.
 
-Các bản phổ biến đều build từ mã nguồn OpenJDK nên hành vi gần như giống nhau. Điểm cần so sánh là giấy phép và thời gian được hỗ trợ.
-
-| Bản phân phối | Ghi chú |
+| Bản phân phối | Ghi chú lựa chọn |
 |---|---|
-| Eclipse Temurin | Miễn phí, phổ biến trong image Docker |
-| Amazon Corretto | Miễn phí, do Amazon phát hành và hỗ trợ, hay dùng trên AWS |
-| Oracle JDK | Cần đọc kỹ điều khoản giấy phép trước khi dùng cho production |
-| GraalVM | Có thêm Native Image để biên dịch trước ra mã máy |
+| **Eclipse Temurin** | Miễn phí, chuẩn cộng đồng, image Docker phổ biến nhất |
+| **Amazon Corretto** | Miễn phí, AWS phát hành & hỗ trợ dài hạn, hợp hệ thống trên AWS |
+| **Oracle JDK** | Kiểm tra kỹ điều khoản bản quyền trước khi dùng production |
+| **GraalVM** | Chọn khi cần biên dịch AOT sang Native Image |
 
-### 6.3 JVM truyền thống hay native image
+**Khi nào KHÔNG dùng JVM truyền thống:**
+- **Hàm Serverless (AWS Lambda)** cần cold start vài chục mili giây rồi tắt ngay: chương trình chết trước khi JIT kịp làm nóng → cân nhắc GraalVM Native Image hoặc Go/Node.
+- **Công cụ CLI chạy một lần rồi thoát:** phần lớn thời gian người dùng chờ là thời gian khởi động JVM thay vì công việc thật.
 
-**Native image** là cách biên dịch toàn bộ ứng dụng thành file chạy bằng mã máy ngay lúc build. Bảng dưới so sánh với cách chạy trên JVM:
+```text
+Backend service chạy liên tục (Spring Boot)? -> JVM + JIT (LTS 21/25)
+Serverless / CLI cần cold start < 100ms?     -> GraalVM Native Image
+Docker build & chạy chung 1 stage?           -> Multi-stage JDK -> JRE
+Cần cắt thêm 30-50 MB sau JRE?               -> jdeps + jlink (+ test)
+```
 
-| Tiêu chí | JVM + JIT | Native Image |
-|---|---|---|
-| Thời gian khởi động | Vài giây | Vài chục mili giây |
-| Bộ nhớ | Nhiều hơn | Ít hơn |
-| Hiệu năng khi chạy lâu | Rất tốt, vì JIT tối ưu theo cách chương trình thực sự chạy | Tốt, đỉnh thường thấp hơn JIT |
-| Build | Nhanh | Chậm; code dùng reflection phải khai báo thêm cấu hình |
-| Hợp khi | Service chạy lâu | Serverless, CLI, hệ thống tắt hẳn khi không có tải (scale-to-zero) |
+## 6. Checklist áp dụng và Review PR
 
-Các con số về thời gian khởi động chỉ để hình dung quy mô; giá trị thật tuỳ từng ứng dụng.
+- **Build file đã dùng `release` / Gradle toolchain chưa?** Tránh cặp `source`/`target` cũ dễ lọt API của JDK mới hơn.
+- **Phiên bản Java ở `pom.xml`/`build.gradle`, `Dockerfile` và CI pipeline có khớp nhau không?** Chênh lệch một phiên bản là đủ nổ `UnsupportedClassVersionError`.
+- **`Dockerfile` đã tách multi-stage (JDK build, JRE runtime) chưa?** Không đẩy `javac` và mã nguồn vào image production.
+- **Service chạy trên Kubernetes có bị bóp CPU limit quá chặt lúc khởi động không?** Quá ít CPU làm thread biên dịch JIT tranh tài nguyên, kéo dài warm-up và tăng p99 sau mỗi lần deploy.
+- **Nếu dùng `jlink` để cắt module, bộ integration test đã chạy trực tiếp trên custom runtime đó chưa?** Tránh lỗi `NoClassDefFoundError` muộn do reflection.
 
 ## 7. Góc phỏng vấn
 
-Câu hỏi về JDK/JRE/JVM có vẻ đơn giản, nhưng người phỏng vấn nghe xem bạn có hiểu cả chuỗi biên dịch và thực thi không.
+:::interview "JDK, JRE và JVM khác nhau thế nào? Vì sao Java 'viết một lần, chạy mọi nơi'?"
+Trả lời đi từ lõi ra ngoài rồi nối thẳng vào thực tế deploy:
 
-:::interview "JDK, JRE và JVM khác nhau thế nào?"
-**Trả lời theo thứ tự từ trong ra ngoài:**
+1. **JVM** là máy ảo thực thi **bytecode** (lệnh trung gian trong `.class`) trên CPU thật.
+2. **JRE** = JVM + thư viện chuẩn (`java.base`, `java.sql`...), đủ để **chạy** ứng dụng.
+3. **JDK** = JRE + công cụ phát triển (`javac`, `jar`, `javap`, `jcmd`, `jlink`), đủ để **build và chẩn đoán**.
+4. **Viết một lần, chạy mọi nơi:** `javac` sinh ra cùng một bytecode trung lập nền tảng; mỗi hệ điều hành/CPU (Linux x64, macOS ARM...) cài một bản JVM riêng để dịch bytecode đó sang mã máy tương ứng. Trong thực tế: CI/laptop dùng JDK để build, container production dùng JRE (hoặc `jlink`) để gọn nhẹ.
 
-1. JVM là máy ảo chạy bytecode.
-2. JRE gồm JVM và thư viện chuẩn, đủ để **chạy** ứng dụng.
-3. JDK gồm JRE và công cụ phát triển (`javac`, `jar`, `jcmd`), đủ để **build** ứng dụng.
+**Follow-up hay gặp:**
+- *"JIT là gì? Vì sao service Java thường chậm hơn trong vài phút đầu sau khi deploy?"* → Lúc mới khởi động, bytecode chạy qua **interpreter** nên chậm. Khi method được gọi đủ nhiều, **JIT** (C1 rồi C2) biên dịch nóng sang mã máy tối ưu (kèm inline) trên thread nền và lưu vào Code Cache. Quãng thời gian trước khi C2 tối ưu xong gọi là **warm-up**, nên nhiều hệ thống có bước làm nóng hoặc đổ traffic tăng dần.
+- *"Bytecode biên dịch bằng JDK 21 có chạy trên JVM 17 được không? Sửa thế nào?"* → Không, JVM sẽ báo `UnsupportedClassVersionError` vì class file mang major version `65` (Java 21) lớn hơn mức tối đa `61` mà JVM 17 hiểu. Cần nâng JVM lên 21 hoặc cố định `<maven.compiler.release>17</maven.compiler.release>` rồi build lại.
+- *"Khi nào nên cân nhắc GraalVM Native Image thay vì JVM?"* → Khi chạy serverless, CLI hoặc dịch vụ scale-to-zero cần khởi động vài chục mili giây và tốn ít RAM; đánh đổi là thời gian build lâu, phải khai báo metadata cho reflection và hiệu năng đỉnh khi chạy dài thường không linh hoạt bằng JIT.
 
-**Sau đó nối vào thực tế:** CI build bằng JDK, production chạy bằng JRE. Java "viết một lần, chạy mọi nơi" vì bytecode không phụ thuộc nền tảng, còn JVM được build riêng cho từng nền tảng.
-
-**Điểm cộng:** nhắc tới JIT và warm-up; nêu được lỗi `UnsupportedClassVersionError` và vì sao xảy ra.
-
-**Câu trả lời bị trừ điểm:** nói "Java là ngôn ngữ thông dịch" (bỏ sót JIT), hoặc coi JVM là một thư viện.
+**Bị trừ điểm:** nói "Java là ngôn ngữ thông dịch thuần tuý" (bỏ qua JIT), đảo ngược quan hệ bao hàm JDK/JRE/JVM, hoặc coi JVM là một thư viện.
 :::
-
-Câu nối tiếp hay gặp: "JIT là gì, vì sao service Java chậm lúc mới khởi động?", "Bytecode biên dịch cho Java 21 chạy trên Java 17 được không?".
 
 ## Key takeaways
 
-- JVM chạy bytecode; JRE = JVM + thư viện chuẩn; JDK = JRE + công cụ phát triển như `javac`, `jar`, `jcmd`.
-- `javac` sinh bytecode lúc biên dịch; JVM nạp, kiểm tra, thông dịch rồi JIT biên dịch đoạn nóng sang mã máy.
-- "Viết một lần, chạy mọi nơi" vì bytecode trung lập, còn JVM được build riêng cho từng hệ điều hành và CPU.
-- Class file có major version; JVM cũ hơn không chạy được (`UnsupportedClassVersionError`).
-- Build bằng JDK, chạy production bằng JRE; dùng bản LTS (17, 21, 25).
+- JVM chạy bytecode; JRE = JVM + thư viện chuẩn (để chạy); JDK = JRE + công cụ như `javac`, `jar`, `jcmd` (để build và debug).
+- Java chạy đa nền tảng vì bytecode trung lập, còn JVM được build riêng cho từng OS và CPU.
+- `javac` sinh bytecode lúc biên dịch; JVM nạp lười, thông dịch trước rồi JIT (C1/C2) biên dịch mã nóng sang mã máy, tạo giai đoạn warm-up.
+- Class file mang major version (Java 17 = 61, Java 21 = 65); khoá phiên bản bằng `maven.compiler.release` hoặc Gradle toolchain.
+- Dùng bản LTS (17, 21, 25), tách multi-stage Docker (JDK build, JRE chạy) và chỉ dùng Native Image khi cần khởi động cực nhanh.
