@@ -2,271 +2,127 @@
 id: art-spring-data-jpa-performance
 slug: spring-data-jpa-performance
 title: "Hiệu năng Spring Data JPA: LAZY/EAGER, N+1, Open Session in View và phân trang"
-summary: "Vì sao JPA sinh quá nhiều câu SQL, LAZY và EAGER khác nhau ra sao, LazyInitializationException và Open Session in View, xử lý N+1 bằng fetch join, @EntityGraph, batch fetch, và phân trang đúng cách."
+summary: "Chẩn đoán và xử lý tận gốc lỗi hiệu năng JPA: N+1 ẩn trong mapper/Jackson, LAZY/EAGER, tắt Open Session in View, phân trang an toàn không dính OOM với JOIN FETCH, keyset pagination, projection và giám sát production."
 topic: spring
 subtopic: "Data JPA"
 level: advanced
-readTimeMin: 25
+readTimeMin: 24
 tags: [jpa, hibernate, n-plus-one, lazy-loading, open-session-in-view, entitygraph, pagination, projection]
-updatedAt: 2026-11-27
+updatedAt: 2026-12-12
 relatedQuestions: [q-spring-22, q-spring-23, q-spring-24]
 relatedArticles: [spring-data-jpa-basics, spring-transactional, spring-data-jpa-relationships, spring-data-jpa-queries, spring-batch]
 ---
 
-Phần lớn sự cố hiệu năng của service dùng JPA không nằm ở chỗ database chậm. Chúng nằm ở **số lượng và hình dạng** của các câu SQL mà Hibernate sinh ra. Ví dụ: một màn hình chạy 201 câu `SELECT`; một trang danh sách tải cả bảng vào bộ nhớ chỉ để phân trang; một request giữ connection suốt quá trình render JSON.
+Phần lớn sự cố hiệu năng của service Spring Boot không phải do PostgreSQL yếu, mà do **số lượng và hình dạng các câu SQL Hibernate âm thầm sinh ra**: một trang lịch sử 20 đơn hàng bắn 41 câu `SELECT`, một màn hình phân trang tải cả bảng hàng trăm nghìn dòng vào RAM gây OOM, hay một API giữ chặt connection HikariCP suốt lúc Jackson đang serialize JSON. Ở cấp Senior, bạn cần đọc được SQL sinh ra, hiểu cơ chế bên dưới Hibernate và khoá chặn N+1 ngay từ CI thay vì đợi production chậm rồi mới đi mò.
 
-Ở cấp Senior, bạn cần đọc được SQL do JPA sinh ra, hiểu vì sao nó sinh ra như vậy, và chọn đúng công cụ để sửa.
+*(Đã biết khái niệm N+1 và LAZY/EAGER? Bạn có thể lướt nhanh Mục 1 rồi đi thẳng xuống Mục 2–4 để xem sơ đồ OSIV, phân trang `JOIN FETCH`, Keyset/Stream export, test chặn N+1 trong CI và vận hành production.)*
 
-## 1. Tổng quan: hiệu năng JPA là gì và tại sao cần quan tâm
+## 1. Bài toán thực tế và bản chất của hiệu năng JPA
 
-Mục này trả lời hai câu hỏi: vì sao JPA dễ sinh SQL kém hiệu quả, và các vấn đề hiệu năng chia thành những nhóm nào.
+### 1.1 Nỗi đau trong codebase: 41 câu SQL và cảnh báo OOM trên một màn hình
 
-### 1.1 Vấn đề cần giải quyết
+Màn hình "Lịch sử đơn hàng" của **ShopNow** hiển thị 20 đơn gần nhất kèm tên khách hàng và số lượng sản phẩm. Nhìn 20 dòng code rất phổ biến sau — không có dòng nào báo lỗi biên dịch, chạy trên máy dev với 5 đơn vẫn mượt 15 ms:
 
-Màn hình "Lịch sử đơn hàng" của **ShopNow** hiển thị 20 đơn gần nhất, mỗi đơn kèm tên khách hàng và các dòng sản phẩm. Khi lượng đơn tăng, đội gặp bốn hiện tượng:
+```java
+// TRƯỚC KHI SỬA: @ManyToOne mặc định EAGER, trả Entity ra Controller, JOIN FETCH + Pageable
+@Entity
+public class Order {
+    @ManyToOne // mặc định JPA là EAGER!
+    private Customer customer;
 
-- **Quá nhiều câu SQL.** API mất 1,2 giây. Log SQL cho thấy **41 câu `SELECT`** cho một request: 1 câu lấy đơn, 20 câu lấy khách hàng, 20 câu lấy dòng sản phẩm (số liệu minh hoạ).
-- **Sửa một chỗ, chậm chỗ khác.** Đội đổi quan hệ sang `EAGER` để "lấy luôn một lần". Giờ màn hình **chi tiết một đơn** cũng tải mọi dòng, mọi sản phẩm, và mọi đánh giá của từng sản phẩm.
-- **Lỗi khi chuyển sang DTO.** Ở một API khác, việc chuyển entity sang DTO **sau khi** transaction đã kết thúc gây `LazyInitializationException`. Có người đề xuất bật Open Session in View để "hết lỗi".
-- **Bộ nhớ tăng vọt.** Trang quản trị phân trang danh sách đơn kèm dòng sản phẩm bằng `JOIN FETCH` + `Pageable`. Bộ nhớ tăng vọt, và log Hibernate có cảnh báo "applying in memory".
-
-### 1.2 Hiệu năng JPA là gì
-
-Hiệu năng của JPA chủ yếu là bài toán **kiểm soát ba điều: dữ liệu nào được nạp, nạp khi nào, và bằng bao nhiêu câu SQL**. Có ba khái niệm chính:
-
-- **Fetch type:** quan hệ được nạp **ngay** cùng entity (`EAGER`), hay **khi được chạm tới** lần đầu (`LAZY`).
-- **Fetch strategy:** dữ liệu liên quan được nạp **bằng cách nào**: một câu `JOIN`, nhiều câu riêng lẻ, hay theo lô.
-- **Hình dạng kết quả:** nạp **entity đầy đủ** (được theo dõi, nặng), hay chỉ **các cột cần thiết** (projection, DTO).
-
-**Một hình ảnh để dễ nhớ:** hãy nghĩ tới việc đặt món ở nhà hàng.
-
-- **LAZY** là gọi món nào mang món đó, mỗi món một chuyến vào bếp. Gọi 20 món là 20 chuyến. Đây chính là N+1.
-- **EAGER** là bếp mang ra **mọi món có thể ăn kèm**, kể cả món không ai gọi.
-- **Fetch join** là gọi cả bữa trong **một lần**, chỉ những món cần.
-
-Phép so sánh này còn thiếu một điểm: "một chuyến" tới database cũng có cái giá riêng. Kết quả của một câu `JOIN` có thể lặp lại dữ liệu ở rất nhiều dòng (mục 3.4).
-
-```text
- N+1:          SELECT orders ... LIMIT 20                     (1)
-               SELECT customer WHERE id = ?   x 20            (N)
-               SELECT lines    WHERE order_id = ?  x 20       (N)
-
- Fetch join:   SELECT o, c FROM orders o JOIN customer c ...  (1)
- Batch fetch:  SELECT lines WHERE order_id IN (?, ?, ..., ?)  (1 cho mỗi lô)
-```
-
-### 1.3 Dùng để làm gì
-
-Các kỹ thuật trong bài này dùng cho bốn loại màn hình, API hay gặp:
-
-- **Màn hình danh sách** cần dữ liệu từ nhiều bảng.
-- **API chi tiết** cần một entity kèm vài quan hệ.
-- **Phân trang** trên bảng lớn.
-- **Báo cáo và màn hình chỉ đọc** chỉ cần vài cột.
-
-### 1.4 Vì sao cần chọn đúng kỹ thuật (và khi nào không dùng JPA)
-
-| Kỹ thuật | Giải quyết | Nhược điểm |
-|---|---|---|
-| LAZY mặc định cho mọi quan hệ | Không nạp thừa | Dễ sinh N+1 nếu không chủ động nạp |
-| Fetch join (`JOIN FETCH`) | N+1 trong một câu | Nhân bản dòng; không phân trang được khi join collection |
-| `@EntityGraph` | Như fetch join, khai báo trên repository | Cùng giới hạn với collection |
-| Batch fetch (`default_batch_fetch_size`) | N+1 thành vài câu `IN` | Vẫn nhiều hơn một câu |
-| Projection / DTO query | Chỉ lấy cột cần, không theo dõi | Không sửa được qua entity |
-
-**Khi nào bỏ JPA:** với màn hình báo cáo, tổng hợp từ nhiều bảng, hay xuất dữ liệu lớn, SQL trực tiếp (`JdbcClient`, jOOQ) rõ ràng và nhanh hơn.
-
-### 1.5 Bài viết này đi qua những gì
-
-**Nên đọc trước:** [Spring Data JPA cơ bản](spring-data-jpa-basics) và [@Transactional từ A–Z](spring-transactional).
-
-- **Mục 2**: thuật ngữ (fetch type, proxy LAZY, OSIV, cartesian product...).
-- **Mục 3**: LAZY hoạt động thế nào; vì sao N+1 xảy ra; vì sao `JOIN FETCH` + phân trang nguy hiểm.
-- **Mục 4**: sửa màn hình lịch sử đơn của ShopNow bằng nhiều cách; phân trang keyset; projection.
-- **Mục 5–6**: các bẫy; bảng chọn kỹ thuật.
-- **Mục 7**: phát hiện N+1 và đo lường trên production.
-- **Mục 8**: cách trả lời phỏng vấn.
-
-Đọc xong, bạn đọc được log SQL để chỉ ra N+1, chọn được giữa fetch join, entity graph, batch fetch và projection, và phân trang bảng lớn đúng cách.
-
-## 2. Khái niệm nền và thuật ngữ
-
-Bảng dưới định nghĩa các thuật ngữ dùng trong bài.
-
-| Thuật ngữ | Giải thích | Ví dụ |
-|---|---|---|
-| **`FetchType.LAZY`** | Quan hệ được nạp khi chạm tới lần đầu | `order.getLines()` mới chạy SQL |
-| **`FetchType.EAGER`** | Quan hệ luôn được nạp cùng entity | Mặc định của `@ManyToOne`, `@OneToOne` |
-| **LAZY proxy / collection wrapper** | Object đứng thay quan hệ chưa nạp | `Customer$HibernateProxy`, `PersistentBag` |
-| **N+1** | 1 câu lấy danh sách + N câu lấy quan hệ của từng phần tử | 1 + 20 + 20 câu |
-| **Fetch join** | `JOIN FETCH` trong JPQL để nạp quan hệ cùng câu | `select o from Order o join fetch o.customer` |
-| **`@EntityGraph`** | Khai báo các quan hệ cần nạp cho một query | `@EntityGraph(attributePaths = "customer")` |
-| **Batch fetch** | Nạp quan hệ của nhiều entity bằng một câu `IN` | `hibernate.default_batch_fetch_size=50` |
-| **Open Session in View (OSIV)** | Giữ persistence context mở suốt request, tới khi render xong | `spring.jpa.open-in-view=true` (mặc định) |
-| **Projection** | Query chỉ trả các cột cần, vào interface hoặc DTO | `record OrderSummary(Long id, String status)` |
-| **Keyset pagination** | Phân trang bằng điều kiện "sau giá trị cuối" thay vì `OFFSET` | `where created_at < :lastSeen` |
-
-**Mô hình tư duy:** với mỗi use case, hãy hỏi: "**cần những dữ liệu gì, từ bảng nào, bao nhiêu dòng?**". Rồi viết query nạp đúng chừng đó.
-
-Fetch type khai báo trên entity chỉ là **giá trị mặc định**. Mỗi query nên tự quyết định nó cần nạp gì.
-
-## 3. Cơ chế hoạt động
-
-Mục này giải thích bốn hiện tượng ở mục 1.1 từ bên trong Hibernate.
-
-### 3.1 LAZY hoạt động thế nào
-
-Khi nạp `Order` có `@ManyToOne(fetch = LAZY) Customer customer`:
-
-1. Hibernate chạy `SELECT` trên bảng `orders`, và đọc được giá trị cột `customer_id`.
-2. Thay vì nạp `Customer`, Hibernate đặt vào field một **proxy**: một object thuộc class con của `Customer`, chỉ biết mỗi id.
-3. Lần đầu bạn gọi một method lấy dữ liệu trên proxy, ví dụ `order.getCustomer().getName()`, proxy dùng **persistence context hiện tại** để chạy `SELECT` trên bảng `customer`.
-4. Nếu lúc đó persistence context đã đóng (transaction đã kết thúc), bước 3 không làm được, và bạn nhận **`LazyInitializationException`**.
-
-Collection LAZY (`@OneToMany`) hoạt động tương tự. Thay vì proxy, Hibernate dùng một wrapper (`PersistentBag`), và nạp toàn bộ collection khi nó được chạm tới lần đầu.
-
-#### Mặc định của JPA
-
-- `@ManyToOne` và `@OneToOne` mặc định là **EAGER**.
-- `@OneToMany` và `@ManyToMany` mặc định là **LAZY**.
-
-Mặc định EAGER của `@ManyToOne` là nguồn N+1 rất phổ biến. Lý do: EAGER **không** có nghĩa là "nạp bằng `JOIN`". Với query JPQL, Hibernate nạp danh sách trước, rồi chạy thêm câu riêng cho từng quan hệ EAGER chưa có trong persistence context.
-
-#### Ba chi tiết của proxy LAZY
-
-**1. Gọi `getId()` không kích hoạt việc nạp.** Proxy đã biết id, nên `order.getCustomer().getId()` không chạy câu SQL nào. Các getter khác thì có.
-
-**2. Proxy là một class con sinh ra lúc chạy.** Vì vậy `customer.getClass()` trả về một class dạng `Customer$HibernateProxy$...`, không phải `Customer`.
-
-Hệ quả: `equals` viết bằng `getClass() != o.getClass()` sẽ coi proxy và entity thật là khác nhau. Hãy dùng `instanceof` (xem bài Java core, mục equals cho entity). Hai hàm tiện ích hữu ích: `Hibernate.isInitialized(x)` cho biết proxy đã được nạp chưa, `Hibernate.unproxy(x)` lấy object thật bên trong.
-
-**3. Phía không sở hữu của `@OneToOne` không lười được.** Ở phía có `mappedBy`, Hibernate phải biết field là `null` hay có object. Thông tin đó nằm ở bảng bên kia, nên Hibernate luôn phải chạy truy vấn.
-
-Muốn lười thật, bạn cần bật bytecode enhancement, hoặc thiết kế lại thành `@ManyToOne`, hoặc dùng chung khoá chính (`@MapsId`).
-
-### 3.2 Vì sao N+1 xảy ra
-
-Màn hình lịch sử đơn:
-
-```text
-List<Order> orders = repo.findTop20ByCustomerIdOrderByCreatedAtDesc(customerId);   // 1 câu
-for (Order o : orders) {
-    o.getCustomer().getName();      // proxy chưa nạp: 1 câu cho mỗi customer khác nhau
-    o.getLines().size();            // collection chưa nạp: 1 câu cho mỗi đơn
+    @OneToMany(mappedBy = "order") // mặc định LAZY
+    private List<OrderLine> lines = new ArrayList<>();
 }
+
+@GetMapping("/orders")
+public Page<Order> history(@RequestParam Long customerId, Pageable pageable) {
+    // 1. N+1 ẩn khi Jackson gọi o.getLines() trên 20 đơn (chạy nhờ OSIV đang bật!)
+    return orderRepository.findByCustomerId(customerId, pageable);
+}
+
+// 2. Cố "sửa" N+1 bằng JOIN FETCH collection + Pageable -> Hibernate phân trang trên RAM!
+@Query("select o from Order o join fetch o.lines where o.customer.id = :cid")
+Page<Order> findWithLines(@Param("cid") Long customerId, Pageable pageable);
 ```
 
-1. Query đầu tiên trả về 20 đơn: **1 câu**.
-2. Vòng lặp chạm vào `customer` của từng đơn: tối đa **20 câu**. Có thể ít hơn nếu nhiều đơn thuộc cùng một khách, nhờ cache cấp 1.
-3. Vòng lặp chạm vào `lines` của từng đơn: **20 câu**.
+Khi lên production với vài trăm nghìn đơn, bốn vấn đề nổ đồng thời:
 
-Mỗi câu có thể chỉ mất 1–2 ms. Nhưng mỗi câu còn tốn thêm độ trễ mạng tới database, nên tổng thời gian tăng tuyến tính theo số đơn.
+- **41 câu `SELECT` cho 1 request (N+1):** API mất 1,2 giây (số liệu minh hoạ) gồm 1 câu lấy 20 đơn, 20 câu lấy `customer` và 20 câu lấy `lines`.
+- **Đổi sang `EAGER` làm chậm dây chuyền:** sửa quan hệ thành `EAGER` khiến cả màn hình chỉ cần `order.status` cũng kéo theo toàn bộ `lines`, `product` và đánh giá sản phẩm.
+- **`LazyInitializationException` và cái bẫy OSIV:** chuyển sang map DTO ngoài transaction làm nổ lỗi; bật mặc định Open Session in View che được lỗi nhưng lại giữ connection qua cả bước render JSON.
+- **Tăng vọt RAM ở trang quản trị:** `findWithLines` kèm `Pageable` làm Hibernate in cảnh báo `HHH90003004: applying in memory` và kéo toàn bộ bảng vào heap.
 
-N+1 thường không lộ ra khi phát triển với 5 bản ghi. Nó chỉ lộ ra trên production, khi dữ liệu đủ lớn.
+### 1.2 Bản chất và mô hình tư duy
 
-**N+1 hay ẩn ở đâu.** Việc chuyển entity sang JSON (Jackson gọi mọi getter), hay sang DTO bằng mapper, cũng "chạm" vào mọi quan hệ. Vì vậy N+1 hay xảy ra **ngầm** ở những bước này, không nằm trong code bạn nhìn thấy.
+Tối ưu JPA quy về việc kiểm soát đúng **ba trục** cho từng use case: **nạp dữ liệu gì** (Entity đầy đủ hay Projection vài cột), **nạp lúc nào** (`LAZY` hay `EAGER`), và **nạp bằng bao nhiêu câu SQL** (`JOIN FETCH`, `@EntityGraph`, hay batch `IN`).
 
-#### Batch fetch giảm N+1 thế nào
+Hãy coi fetch type khai báo trên `@Entity` chỉ là **giá trị mặc định an toàn (`LAZY`)**; còn nạp cụ thể quan hệ nào là quyền quyết định của **từng query** trong từng use case.
 
-Đây là cơ chế dùng ở mục 4.2. Khi một proxy hoặc collection LAZY cần nạp, Hibernate không chỉ nạp đúng cái đó:
+Khi một quan hệ được đặt `FetchType.LAZY`, Hibernate không nạp dữ liệu từ bảng kia mà đặt vào field một **proxy** (`Customer$HibernateProxy$...` — class con sinh lúc chạy chỉ chứa ID) hoặc wrapper (`PersistentBag` cho collection). Lần đầu code chạm vào một getter dữ liệu (như `order.getCustomer().getName()`), proxy dùng **persistence context đang mở** để bắn câu `SELECT`. Nếu transaction đã đóng, nó ném `LazyInitializationException`.
 
-1. Nó nhìn vào persistence context, gom thêm tối đa `default_batch_fetch_size` proxy hoặc collection **cùng loại** đang chờ nạp.
-2. Nó nạp tất cả bằng **một** câu `WHERE id IN (...)`. Với Hibernate 6.3+ trên PostgreSQL, câu này có dạng `= ANY(mảng)`.
+Ba chi tiết thực chiến của proxy LAZY mà Senior cần thuộc lòng:
 
-Ví dụ: với 20 đơn và kích thước lô là 50, chạm vào `lines` của đơn đầu tiên sẽ nạp luôn `lines` của cả 20 đơn.
+1. **Gọi `getId()` không chạy SQL:** proxy đã giữ sẵn khoá ngoại trong bộ nhớ nên `order.getCustomer().getId()` miễn phí.
+2. **Đừng dùng `getClass() != o.getClass()` trong `equals()`:** proxy có class là `Customer$HibernateProxy`, khác `Customer` thật — hãy dùng `instanceof` (hoặc `Hibernate.unproxy(x)` / `Hibernate.isInitialized(x)` khi cần kiểm tra).
+3. **Phía `mappedBy` của `@OneToOne` không thể `LAZY` mặc định:** Hibernate buộc phải query bảng kia để biết nên gán `null` hay proxy (trừ khi bật bytecode enhancement hoặc chuyển sang `@MapsId` một chiều).
 
-So với join fetch, batch fetch có ba ưu điểm: không nhân dòng, không ảnh hưởng tới phân trang, và tự áp dụng cho mọi chỗ, kể cả N+1 ngầm trong mapper.
+## 2. Xử lý tận gốc N+1: `LAZY` mặc định, `@EntityGraph`, `JOIN FETCH` và Batch Fetch
 
-Đổi lại có hai nhược điểm: vẫn là 2–3 câu thay vì 1, và chỉ gom được những gì **đang có** trong persistence context.
+### 2.1 Vì sao N+1 xảy ra (kể cả khi dùng `EAGER`) và cách gom xuống 3 câu SQL
 
-### 3.3 Open Session in View
+Nhiều dev nghĩ đổi `@ManyToOne` sang `FetchType.EAGER` sẽ hết N+1. Sai hoàn toàn: `EAGER` **không đảm bảo Hibernate dùng `JOIN`**. Khi chạy query JPQL (`select o from Order o where ...`), Hibernate lấy danh sách 20 `Order` trước rồi vẫn bắn thêm các câu `SELECT` riêng lẻ cho từng quan hệ `EAGER` chưa có trong cache cấp 1. Tệ hơn, N+1 rất hay **ẩn trong MapStruct mapper hoặc Jackson** lúc chuyển entity sang JSON.
 
-Spring Boot **mặc định bật** OSIV (`spring.jpa.open-in-view=true`), và in một cảnh báo về nó lúc khởi động. Khi OSIV bật, một request diễn ra như sau:
+So sánh trực tiếp hai luồng SQL trên cùng màn hình 20 đơn hàng trong sơ đồ dưới đây:
 
-1. Một interceptor mở persistence context (`EntityManager`) **ngay từ đầu request**.
-2. Transaction của service kết thúc, nhưng persistence context vẫn mở.
-3. Controller và Jackson chạm vào quan hệ LAZY: vẫn nạp được, không có `LazyInitializationException`.
-4. Persistence context chỉ đóng khi response đã được ghi xong.
-
-OSIV làm lỗi biến mất, nhưng có ba cái giá:
-
-- N+1 vẫn xảy ra, chỉ là bị che đi.
-- Các câu nạp lười chạy **bên ngoài transaction**.
-- Connection có thể bị giữ lâu hơn cần thiết, kể cả trong lúc render JSON.
-
-Vì vậy, bật OSIV để "hết lỗi" không phải là cách sửa.
-
-### 3.4 Vì sao `JOIN FETCH` một collection + phân trang nguy hiểm
-
-Câu `select o from Order o join fetch o.lines` trả về **một dòng SQL cho mỗi cặp (đơn, dòng sản phẩm)**. Một đơn có 5 dòng sản phẩm sẽ xuất hiện 5 lần trong kết quả.
-
-Giả sử áp `LIMIT 20` ngay ở SQL. Bạn nhận về 20 **dòng kết quả**, có thể chỉ tương ứng với 4 đơn, và mỗi đơn còn thiếu dòng sản phẩm.
-
-Vì không thể phân trang đúng ở SQL, Hibernate chọn cách **tải toàn bộ kết quả vào bộ nhớ, rồi mới cắt trang**. Nó in kèm cảnh báo:
-
-```text
-HHH90003004: firstResult/maxResults specified with collection fetch; applying in memory
+```flow
+title: N+1 (41 câu SQL) vs @EntityGraph + default_batch_fetch_size (3 câu SQL)
+actors: OrderService, Hibernate, PostgreSQL
+note: Trước khi sửa: 20 đơn, vòng lặp/mapper chạm vào customer và lines
+OrderService -> PostgreSQL: Câu 1: SELECT * FROM orders ... LIMIT 20
+OrderService -> PostgreSQL: Câu 2..21: SELECT * FROM customers WHERE id = ? (x20 lần) | N+1 trên @ManyToOne.
+OrderService -> PostgreSQL: Câu 22..41: SELECT * FROM order_lines WHERE order_id = ? (x20 lần) | N+1 trên @OneToMany.
+note: Sau khi sửa: @EntityGraph("customer") + default_batch_fetch_size = 50
+OrderService -> Hibernate: findByCustomerId(cid, pageable)
+Hibernate -> PostgreSQL: Câu 1: SELECT o.*, c.* FROM orders o LEFT JOIN customers c ... LIMIT 20
+Hibernate -> PostgreSQL: Câu 2: SELECT count(*) FROM orders WHERE customer_id = ?
+OrderService -> Hibernate: chạm vào order.getLines() của đơn đầu tiên | Gom cả 20 đơn trong persistence context.
+Hibernate -> PostgreSQL: Câu 3: SELECT * FROM order_lines WHERE order_id = ANY(?) | 1 câu duy nhất cho cả trang!
 ```
 
-Hibernate 5 dùng mã cảnh báo `HHH000104` cho cùng hiện tượng.
+Cơ chế **batch fetch** (`hibernate.default_batch_fetch_size: 50`) rất đáng bật toàn cục: khi một proxy hoặc collection LAZY được chạm tới, Hibernate quét persistence context, gom tối đa 50 proxy/collection cùng loại đang chờ nạp và tải tất cả bằng đúng **một câu `IN (...)`** (từ **Hibernate 6.3+** trên PostgreSQL được tối ưu thành `= ANY(array)` giúp tái sử dụng query plan).
 
-Với bảng lớn, đây là nguyên nhân gây `OutOfMemoryError`. Hãy bật `hibernate.query.fail_on_pagination_over_collection_fetch=true` để biến cảnh báo thành lỗi ngay từ lúc phát triển.
+### 2.2 Refactor (After): `LAZY` mọi nơi, `@EntityGraph` + batch fetch và CI test chặn N+1
 
-Lưu ý: join fetch **quan hệ đơn** (`@ManyToOne`, như `customer`) không nhân dòng, nên phân trang bình thường.
-
-### 3.5 Hibernate biến JPQL thành SQL thế nào, và cái giá của nó
-
-Mỗi câu JPQL, kể cả câu Spring Data sinh từ tên method, đi qua ba bước: phân tích cú pháp, đối chiếu với mô hình entity, và dịch sang SQL của dialect.
-
-Hibernate lưu kết quả dịch trong **query plan cache** (mặc định tối đa 2.048 mục, cấu hình bằng `hibernate.query.plan_cache_max_size`). Nhờ vậy, lần thứ hai gặp cùng một câu JPQL, nó không phải dịch lại.
-
-Cache này dùng **chính chuỗi JPQL** làm khoá. Vì vậy, chuỗi sinh ra động sẽ làm cache vô dụng và tốn bộ nhớ. Hai trường hợp hay gặp:
-
-- **Ghép giá trị vào chuỗi**, kiểu `"... where o.status = '" + status + "'"`. Mỗi giá trị sinh ra một chuỗi khác nhau, vừa làm hỏng cache, vừa là lỗ hổng injection. Luôn dùng tham số.
-- **Tham số danh sách trong `IN (:ids)`.** Danh sách 3 phần tử và 4 phần tử được dịch thành hai câu SQL khác nhau (`?, ?, ?` và `?, ?, ?, ?`). Mỗi độ dài chiếm một mục trong cache và một prepared statement ở database. Bật `hibernate.query.in_clause_parameter_padding=true` để Hibernate làm tròn độ dài lên luỹ thừa của 2 (bằng cách lặp lại phần tử cuối), giảm số biến thể.
-
-#### Đo thay vì đoán
-
-Bật `hibernate.generate_statistics=true` để có các con số theo session và toàn cục:
-
-- `prepareStatementCount`: số câu SQL đã chuẩn bị;
-- `entityFetchCount`: số lần nạp lười từng entity riêng lẻ;
-- `collectionFetchCount`: số collection được nạp lười;
-- số lần flush.
-
-`entityFetchCount` và `collectionFetchCount` cao bất thường chính là dấu hiệu của N+1 (dùng trong test ở mục 4.6). Việc thu thống kê có chi phí, nên chỉ bật ở môi trường test và môi trường thử.
-
-## 4. Sử dụng trong thực tế
-
-Các đoạn code dưới đây sửa màn hình lịch sử đơn của ShopNow theo từng hướng, rồi đi qua phân trang bảng lớn, test và xuất dữ liệu.
-
-### 4.1 Đặt LAZY cho mọi quan hệ
-
-Bước đầu tiên: đặt mọi quan hệ là LAZY, để mỗi query tự quyết định nạp gì.
+Bước 1: luôn khai báo `FetchType.LAZY` tường minh cho mọi `@ManyToOne` (ghi đè mặc định `EAGER`):
 
 ```java
 @Entity
+@Table(name = "orders")
 public class Order {
-    @ManyToOne(fetch = FetchType.LAZY)              // ghi đè mặc định EAGER của @ManyToOne
+    @ManyToOne(fetch = FetchType.LAZY) // bắt buộc ghi rõ LAZY
     private Customer customer;
 
-    @OneToMany(mappedBy = "order")                   // mặc định LAZY
+    @OneToMany(mappedBy = "order")     // mặc định đã là LAZY
     private List<OrderLine> lines = new ArrayList<>();
 }
 ```
 
-### 4.2 Nạp quan hệ đơn bằng `@EntityGraph`, collection bằng batch fetch
-
-Màn hình cần phân trang 20 đơn kèm khách hàng và dòng sản phẩm. Cách làm chia hai phần:
-
-- `customer` là quan hệ đơn, không nhân dòng, nên join luôn bằng entity graph.
-- `lines` là collection, nên nạp theo lô bằng batch fetch.
+Bước 2: cho màn hình danh sách có phân trang, dùng `@EntityGraph` nạp quan hệ đơn (`customer`, không nhân dòng) kết hợp `default_batch_fetch_size` nạp collection (`lines`):
 
 ```java
 public interface OrderRepository extends JpaRepository<Order, Long> {
-
-    @EntityGraph(attributePaths = "customer")        // LEFT JOIN customer trong cùng câu
+    @EntityGraph(attributePaths = "customer") // LEFT JOIN customer, an toàn với Pageable
     Page<Order> findByCustomerId(Long customerId, Pageable pageable);
+
+    // Màn hình chi tiết 1 đơn (không phân trang): JOIN FETCH 1 collection + quan hệ đơn
+    @Query("""
+           select distinct o from Order o
+           join fetch o.customer
+           join fetch o.lines l
+           join fetch l.product
+           where o.id = :id
+           """)
+    Optional<Order> findDetail(@Param("id") Long id);
 }
 ```
 
@@ -276,47 +132,76 @@ spring:
     open-in-view: false
     properties:
       hibernate:
-        default_batch_fetch_size: 50                 # nạp lines của tối đa 50 đơn bằng một câu IN
+        default_batch_fetch_size: 50
         query:
           fail_on_pagination_over_collection_fetch: true
 ```
 
-Kết quả cho 20 đơn là ba câu SQL:
+Lưu ý giới hạn của `JOIN FETCH`: **không bao giờ `JOIN FETCH` hai collection (`List`) cùng lúc** (ví dụ `o.lines` và `o.payments`), vì SQL sẽ sinh tích Descartes (cartesian product) nhân chéo số dòng và Hibernate ném `MultipleBagFetchException`. Hãy nạp collection thứ hai bằng một câu truy vấn riêng trong cùng transaction (tận dụng L1 cache) hoặc dùng batch fetch.
 
-1. một câu lấy đơn kèm khách hàng;
-2. một câu `count` cho `Page`;
-3. một câu lấy mọi dòng sản phẩm của 20 đơn (`WHERE order_id IN (...)`).
-
-Từ 41 câu xuống còn 3 câu.
-
-### 4.3 Fetch join cho màn hình chi tiết một đơn
-
-Màn hình chi tiết cần một đơn, kèm mọi dòng sản phẩm, và sản phẩm của từng dòng. Vì không có phân trang, fetch join cả collection là phù hợp:
+Bước 3: N+1 rất dễ quay lại vài tháng sau khi đồng nghiệp thêm một field vào DTO. Hãy khoá chặn nó ngay trong CI bằng integration test kiểm tra `Statistics` của Hibernate (bật `hibernate.generate_statistics=true` **chỉ trong test**, dữ liệu mẫu phải đủ lớn như 20 đơn × 5 dòng để N+1 lộ diện):
 
 ```java
-@Query("""
-       select distinct o from Order o
-       join fetch o.customer
-       join fetch o.lines l
-       join fetch l.product
-       where o.id = :id
-       """)
-Optional<Order> findDetail(@Param("id") Long id);
+@SpringBootTest
+@Import(TestcontainersConfig.class)
+@TestPropertySource(properties = "spring.jpa.properties.hibernate.generate_statistics=true")
+class OrderHistoryQueryIT {
+    @Autowired OrderHistoryService history;
+    @Autowired EntityManagerFactory emf;
+
+    @Test
+    void historyPageExecutesConstantNumberOfQueries() {
+        seedOrders(42L, 20, 5); // 20 đơn, mỗi đơn 5 dòng hàng
+        Statistics stats = emf.unwrap(SessionFactory.class).getStatistics();
+        stats.clear();
+
+        history.page(42L, PageRequest.of(0, 20)); // gọi đúng tầng service trả DTO
+
+        assertThat(stats.getPrepareStatementCount()).isLessThanOrEqualTo(3); // đơn+khách, count, lines
+        assertThat(stats.getEntityFetchCount()).isZero();                    // không N+1 customer
+        assertThat(stats.getCollectionFetchCount()).isLessThanOrEqualTo(1);  // gom 1 lô lines
+    }
+}
 ```
 
-Kết quả: một câu SQL cho cả màn hình.
+## 3. Tắt Open Session in View (OSIV), DTO Projection và xuất dữ liệu lớn
 
-Một giới hạn cần nhớ: đừng join fetch **hai collection cùng lúc**, ví dụ `lines` và `payments`. Kết quả sẽ bị nhân chéo (cartesian product), và với `List` Hibernate báo `MultipleBagFetchException`. Hãy nạp collection thứ hai bằng một câu riêng, hoặc bằng batch fetch.
+### 3.1 Vì sao OSIV là con dao hai lưỡi
 
-### 4.4 Projection cho màn hình chỉ đọc
+Spring Boot mặc định đặt `spring.jpa.open-in-view=true` (và in cảnh báo vàng lúc khởi động). Với OSIV, một interceptor mở `EntityManager` ngay đầu HTTP request và giữ mở suốt cho tới khi response JSON ghi xong. Sơ đồ dưới đây chỉ rõ sự khác biệt giữa bật và tắt OSIV:
 
-Màn hình danh sách chỉ cần mã đơn, trạng thái, tổng tiền và tên khách. Không cần entity, cũng không cần theo dõi thay đổi, nên trả thẳng DTO:
+```flow
+title: Bật OSIV (giữ connection tới lúc render JSON) vs Tắt OSIV (map DTO trong service)
+actors: Controller / Jackson, OSIV Interceptor, OrderService, HikariCP / DB
+note: Khi OSIV = true (mặc định Spring Boot)
+OSIV Interceptor -> HikariCP / DB: mở EntityManager ngay đầu request
+OrderService -> HikariCP / DB: @Transactional chạy xong, COMMIT | EntityManager VẪN MỞ!
+Controller / Jackson -> HikariCP / DB: Jackson gọi order.getLines() | Bắn N+1 NGOÀI transaction, giữ connection!
+OSIV Interceptor -> HikariCP / DB: đóng EntityManager sau khi ghi xong HTTP response
+note: Khi OSIV = false (cách làm chuẩn production)
+OrderService -> HikariCP / DB: @Transactional(readOnly=true) nạp đủ dữ liệu + map sang DTO record
+OrderService -> HikariCP / DB: đóng EntityManager, trả connection ngay lập tức
+Controller / Jackson -> Controller / Jackson: serialize DTO record thuần | 0 câu SQL, không bao giờ LazyInitException.
+```
+
+Tắt OSIV trên dự án mới chỉ tốn 1 dòng cấu hình. Nhưng nếu bạn tiếp quản một dự án legacy đang bật OSIV và sợ tắt một phát nổ `LazyInitializationException` khắp nơi, hãy tắt theo **4 bước an toàn**:
+1. Giữ OSIV tạm thời trên production, nhưng **tắt ở môi trường test/staging** để integration test và QA gom toàn bộ endpoint bị chạm lazy ở Controller/View.
+2. Di chuyển mọi phép chuyển đổi Entity → DTO (MapStruct/factory) vào bên trong method `@Transactional(readOnly = true)` của tầng `@Service`.
+3. Nạp đủ quan hệ cần thiết bằng `@EntityGraph`, `JOIN FETCH`, batch fetch hoặc đổi hẳn sang DTO projection.
+4. Khi staging không còn lỗi `LazyInitializationException`, bật `spring.jpa.open-in-view=false` trên production và theo dõi `hikaricp.connections.usage` giảm rõ rệt.
+
+### 3.2 Projection / DTO query, `readOnly = true` và xuất 2 triệu dòng bằng `Stream`
+
+Khi màn hình chỉ cần đọc 5 cột (không chỉnh sửa nghiệp vụ), nạp cả `@Entity` vào persistence context là lãng phí gấp đôi bộ nhớ (entity + snapshot). Hãy trả thẳng **DTO `record` projection** bằng constructor expression (`select new ...`) hoặc **interface projection** (`interface OrderSummaryView { Long getId(); String getStatus(); }` cho derived query — lưu ý interface projection dùng proxy của Spring Data còn DTO `record` khởi tạo trực tiếp không qua proxy nên nhẹ và sạch hơn):
 
 ```java
-public record OrderSummary(Long id, OrderStatus status, long totalVnd, String customerName, Instant createdAt) {}
+public record OrderSummary(
+    Long id, OrderStatus status, long totalVnd, String customerName, Instant createdAt
+) {}
 
 @Query("""
-       select new com.shopnow.order.OrderSummary(o.id, o.status, o.totalVnd, c.name, o.createdAt)
+       select new com.shopnow.order.OrderSummary(
+              o.id, o.status, o.totalVnd, c.name, o.createdAt)
        from Order o join o.customer c
        where c.id = :customerId
        order by o.createdAt desc
@@ -324,205 +209,216 @@ public record OrderSummary(Long id, OrderStatus status, long totalVnd, String cu
 List<OrderSummary> findSummaries(@Param("customerId") Long customerId, Pageable pageable);
 ```
 
-Kết quả: một câu SQL, chỉ chọn các cột cần thiết; không tạo entity, không có snapshot cho dirty checking.
+Khi bắt buộc phải nạp entity cho luồng chỉ đọc (ví dụ tái sử dụng logic tính toán trên domain entity), luôn gắn `@Transactional(readOnly = true)`: Spring đặt connection chỉ đọc (có thể định tuyến sang read replica) và Hibernate đặt session read-only + `FlushMode.MANUAL` (bỏ hoàn toàn snapshot và dirty checking). Nhớ rằng `readOnly = true` chỉ là **gợi ý tối ưu**, không phải cơ chế khoá quyền ghi tuyệt đối trên mọi JDBC driver/DB.
 
-Spring Data còn hỗ trợ projection bằng interface, ví dụ `interface OrderSummaryView { Long getId(); ... }`, dùng được với query sinh từ tên method.
-
-### 4.5 Phân trang bảng lớn: keyset thay vì offset
-
-`OFFSET 200000 LIMIT 20` buộc database đọc rồi bỏ qua 200.000 dòng. Trang càng sâu, truy vấn càng chậm.
-
-**Keyset pagination** giải quyết bằng cách khác: dùng giá trị của dòng cuối cùng ở trang trước làm điều kiện cho trang sau.
+Với tác vụ **xuất 2 triệu đơn ra CSV**, tuyệt đối không dùng `findAll()` trả `List`. Hãy kết hợp 4 điều kiện: projection (không tích tụ trong persistence context), `Stream<OrderExportRow>`, `HINT_FETCH_SIZE = 1000` và `@Transactional(readOnly = true)` (PostgreSQL JDBC cần cả `fetchSize > 0` lẫn tắt auto-commit mới dùng server-side cursor đọc từng đợt 1.000 dòng):
 
 ```java
-@Query("""
-       select new com.shopnow.order.OrderSummary(o.id, o.status, o.totalVnd, c.name, o.createdAt)
-       from Order o join o.customer c
-       where (o.createdAt < :lastCreatedAt) or (o.createdAt = :lastCreatedAt and o.id < :lastId)
-       order by o.createdAt desc, o.id desc
-       """)
-List<OrderSummary> nextPage(Instant lastCreatedAt, Long lastId, Pageable firstPageOnly);   // truyền PageRequest.ofSize(20)
-```
-
-Điều kiện có hai vế vì nhiều đơn có thể cùng `createdAt`. Vế thứ hai dùng `id` để phân định thứ tự trong trường hợp đó, nên không dòng nào bị lặp hay bỏ sót.
-
-Ưu và nhược của keyset:
-
-- **Ưu:** với index trên `(created_at, id)`, mỗi trang chỉ đọc 20 dòng, dù sâu tới đâu.
-- **Nhược:** không nhảy thẳng tới "trang 500" được; và cần trả về một "con trỏ" (giá trị của dòng cuối) cho client để lấy trang tiếp.
-
-Spring Data 3.1+ có sẵn hỗ trợ cuộn theo keyset, qua `ScrollPosition` và `Window`.
-
-Một lưu ý nữa: `Page` luôn chạy thêm một câu `count(*)`. Khi không cần tổng số, hãy dùng `Slice` hoặc `List`.
-
-### 4.6 Test khẳng định không có N+1
-
-N+1 sẽ quay lại mỗi khi ai đó thêm vào DTO một trường lấy từ quan hệ. Một test dùng thống kê Hibernate (mục 3.5) bắt được điều đó ngay ở CI:
-
-```java
-@SpringBootTest
-@Import(TestcontainersConfig.class)
-@TestPropertySource(properties = "spring.jpa.properties.hibernate.generate_statistics=true")
-class OrderHistoryQueryTest {
-
-    @Autowired OrderHistoryService history;
-    @Autowired EntityManagerFactory emf;
-
-    @Test
-    void historyPageHasNoLazyLoadingPerOrder() {
-        seedOrders(42L, 20, 5);                               // 20 đơn, mỗi đơn 5 dòng hàng
-        Statistics stats = emf.unwrap(SessionFactory.class).getStatistics();
-        stats.clear();
-
-        history.page(42L, PageRequest.of(0, 20));
-
-        assertThat(stats.getPrepareStatementCount()).isLessThanOrEqualTo(3);   // đơn+khách, count, lines theo lô
-        assertThat(stats.getEntityFetchCount()).isZero();                      // không nạp lười từng khách
-        assertThat(stats.getCollectionFetchCount()).isLessThanOrEqualTo(1);    // lines nạp trong một lô
-    }
-}
-```
-
-Các điểm quyết định:
-
-1. **Dữ liệu đủ lớn để N+1 lộ ra:** 20 đơn, mỗi đơn có nhiều dòng hàng. Với chỉ 1 đơn, cách viết N+1 và cách viết đúng cho cùng số câu SQL.
-2. **Gọi đúng tầng mà người dùng chạm vào**, tức service trả về DTO đã chuyển đổi. N+1 thường nằm trong bước chuyển entity sang DTO, không nằm trong repository.
-3. **Ngưỡng là hằng số**, không phụ thuộc số đơn. Chạy lại với 50 đơn phải cho cùng con số.
-4. **Gom các test hiệu năng JPA vào cùng cấu hình.** `TestcontainersConfig` dùng chung (bài Testing, mục 4.5) giúp tận dụng context cache. Property thống kê làm context này khác các test khác, nên hãy gom mọi test hiệu năng JPA lại để chúng dùng chung một context.
-
-### 4.7 Xuất dữ liệu lớn mà không nạp hết vào bộ nhớ
-
-Báo cáo cần xuất 2 triệu đơn ra file CSV. Nếu dùng `findAll()` trả `List`, 2 triệu entity và 2 triệu snapshot sẽ nằm cùng lúc trong heap.
-
-Spring Data cho phép trả về `Stream` để đọc dần từng phần:
-
-```java
-public interface OrderRepository extends JpaRepository<Order, Long> {
-
+public interface OrderExportRepository extends JpaRepository<Order, Long> {
     @QueryHints(@QueryHint(name = org.hibernate.jpa.HibernateHints.HINT_FETCH_SIZE, value = "1000"))
     @Query("select new com.shopnow.order.OrderExportRow(o.id, o.status, o.totalVnd, o.createdAt) from Order o")
     Stream<OrderExportRow> streamForExport();
 }
 
-@Transactional(readOnly = true)                       // Stream cần transaction mở suốt thời gian đọc
+@Transactional(readOnly = true)
 public void exportCsv(Writer out) {
-    try (Stream<OrderExportRow> rows = orders.streamForExport()) {   // phải đóng để giải phóng cursor
+    try (Stream<OrderExportRow> rows = orders.streamForExport()) { // bắt buộc đóng cursor!
         rows.forEach(r -> writeCsvLine(out, r));
     }
 }
 ```
 
-Các điểm quyết định:
+Vì transaction đọc kéo dài vài phút sẽ giữ MVCC snapshot trên PostgreSQL, hãy chạy job xuất dữ liệu lớn trên read replica hoặc ngoài giờ cao điểm (và nếu buộc phải stream entity thay vì DTO, gọi `entityManager.detach(entity)` sau mỗi dòng).
 
-1. **Dùng projection thay vì entity.** DTO không nằm trong persistence context, nên không tích tụ trong bộ nhớ và không có snapshot (mục 4.4). Nếu buộc phải dùng entity, gọi `entityManager.detach(entity)` sau khi xử lý xong từng dòng.
-2. **Cần cả fetch size lẫn transaction.** Fetch size 1.000 cùng transaction `readOnly` (autocommit tắt) khiến driver PostgreSQL dùng cursor và đọc theo từng đợt 1.000 dòng (bài Thực thi truy vấn, mục 4.5). Thiếu một trong hai, driver vẫn đọc hết 2 triệu dòng vào bộ nhớ trước khi trả về dòng đầu tiên.
-3. **Đóng stream bằng `try-with-resources`.** Việc đóng giải phóng cursor và connection. Quên đóng là giữ connection tới hết transaction.
-4. **Transaction dài giữ snapshot trên database** (xem bài MVCC). Việc xuất dữ liệu kéo dài nhiều phút nên chạy trên replica, hoặc ngoài giờ cao điểm.
+## 4. Phân trang không dính OOM, Keyset Pagination và Query Plan Cache
 
-**Kiểm chứng:** chạy export với heap nhỏ (`-Xmx256m`) trên dữ liệu thử 2 triệu dòng. Phiên bản `List` hết bộ nhớ; phiên bản `Stream` chạy xong với mức heap ổn định.
+### 4.1 Vì sao `JOIN FETCH` collection + `Pageable` gây OOM và hai cách sửa chuẩn
+
+Câu `select o from Order o join fetch o.lines` sinh ra một dòng SQL cho mỗi cặp `(order, line)` — một đơn có 5 dòng hàng bị nhân thành 5 dòng kết quả. Nếu PostgreSQL áp `LIMIT 20`, bạn sẽ chỉ nhận về khoảng 4 đơn bị cắt cụt dòng hàng. Vì vậy Hibernate bỏ `LIMIT` khỏi SQL, kéo **toàn bộ kết quả** về JVM rồi mới tự cắt trang trong RAM!
+
+```flow
+title: JOIN FETCH collection + Pageable (OOM) vs Phân trang 2 bước theo ID
+actors: OrderService, Hibernate, PostgreSQL
+note: Cách sai: JOIN FETCH o.lines kèm Pageable (bảng có 500.000 đơn)
+OrderService -> Hibernate: findWithLines(pageable = 0..20)
+Hibernate -> PostgreSQL: SELECT o.*, l.* FROM orders o JOIN order_lines l ... | KHÔNG có LIMIT!
+PostgreSQL --> Hibernate: trả về 2.500.000 dòng qua mạng
+Hibernate -> Hibernate: log HHH90003004 (applying in memory) -> cắt lấy 20 đơn | Nguy cơ OOM!
+note: Cách đúng (2 bước): phân trang ID trước, JOIN FETCH collection theo đúng 20 ID
+OrderService -> PostgreSQL: Câu 1: SELECT o.id FROM orders WHERE ... ORDER BY ... LIMIT 20
+PostgreSQL --> OrderService: danh sách đúng 20 orderId
+OrderService -> PostgreSQL: Câu 2: SELECT o.*, l.* FROM orders o JOIN order_lines l WHERE o.id IN (:20_ids)
+PostgreSQL --> OrderService: chỉ tải đúng ~100 dòng cho 20 đơn đó
+```
+
+Lưu ý cảnh báo của Hibernate là **`HHH90003004`** trên Hibernate 6 (Spring Boot 3) và **`HHH000104`** trên Hibernate 5. Luôn bật `hibernate.query.fail_on_pagination_over_collection_fetch: true` để biến cảnh báo thành exception ngay từ lúc chạy test. (Còn `JOIN FETCH` quan hệ đơn `@ManyToOne` không nhân bản dòng nên phân trang SQL bình thường.)
+
+Để phân trang khi cần collection, chọn một trong hai cách:
+- **Cách 1 (gọn nhất):** dùng `default_batch_fetch_size: 50` như Mục 2.2 (1 câu phân trang `Order`, 1 câu `IN` nạp `lines` cho 20 đơn).
+- **Cách 2 (2 bước tường minh):** bước 1 query `Page<Long> ids = repo.findOrderIds(..., pageable)`, bước 2 `repo.findAllWithLinesByIdIn(ids.getContent())` (nhớ sắp xếp lại kết quả theo đúng thứ tự `ids`).
+
+### 4.2 Phân trang bảng hàng chục triệu dòng: Keyset Pagination và Query Plan Cache
+
+Với bảng lớn, `OFFSET 200000 LIMIT 20` ép PostgreSQL đọc rồi vứt bỏ 200.000 dòng — trang càng sâu càng chậm, chưa kể dữ liệu mới chèn vào giữa chừng làm kết quả bị trùng hoặc bỏ sót dòng.
+
+**Keyset pagination** (cursor-based) dùng giá trị dòng cuối của trang trước làm điều kiện `WHERE`, kèm tie-breaker `id` để xử lý các đơn trùng `createdAt`:
+
+```java
+@Query("""
+       select new com.shopnow.order.OrderSummary(
+              o.id, o.status, o.totalVnd, c.name, o.createdAt)
+       from Order o join o.customer c
+       where c.id = :customerId
+         and (o.createdAt < :lastCreatedAt
+              or (o.createdAt = :lastCreatedAt and o.id < :lastId))
+       order by o.createdAt desc, o.id desc
+       """)
+List<OrderSummary> nextPage(@Param("customerId") Long customerId,
+                            @Param("lastCreatedAt") Instant lastCreatedAt,
+                            @Param("lastId") Long lastId,
+                            Pageable firstPageOnly); // truyền PageRequest.ofSize(20)
+```
+
+Chỉ cần index ghép `CREATE INDEX idx_orders_cust_created_id ON orders (customer_id, created_at DESC, id DESC)`, dù cuộn tới trang thứ 10.000 database cũng chỉ đọc đúng 20 dòng! Từ **Spring Data 3.1+**, bạn còn có thể dùng sẵn API `ScrollPosition` và `Window<T>` cho keyset. Và khi giao diện không cần hiển thị "Tổng 145.200 kết quả", hãy dùng `Slice<T>` thay vì `Page<T>` để bỏ câu `SELECT count(*)`.
+
+**Mẹo nhỏ với Query Plan Cache (Hibernate):** Hibernate cache kết quả dịch JPQL → SQL theo chính chuỗi JPQL (`hibernate.query.plan_cache_max_size`, mặc định **2.048** mục). Khi bạn truyền danh sách có độ dài thay đổi vào `IN (:ids)` (3 phần tử, 4 phần tử, 7 phần tử...), mỗi độ dài sinh một câu SQL khác nhau và nhanh chóng làm đầy plan cache. Hãy bật `hibernate.query.in_clause_parameter_padding=true` để Hibernate làm tròn độ dài `IN` lên luỹ thừa của 2 (bằng cách lặp lại phần tử cuối), giảm mạnh áp lực cache và prepared statement ở database.
 
 ## 5. Bẫy thường gặp và sự cố
 
-Các bẫy dưới đây có điểm chung: không báo lỗi gì, chỉ làm hệ thống chậm đi hoặc tốn bộ nhớ.
+### 5.1 N+1 ẩn trong mapper và Jackson serializer
 
-### 5.1 N+1 ẩn trong mapper và Jackson
+- **Triệu chứng:** API chậm dần tỷ lệ thuận với `pageSize`; trên dev (3 bản ghi) mất 15 ms, lên production (50 bản ghi) mất 2 giây.
+- **Nguyên nhân:** Trả entity ra Controller hoặc dùng MapStruct/mapper duyệt các getter của quan hệ `LAZY`, kích hoạt hàng chục câu `SELECT` ngầm.
+- **Cách phát hiện:** Đếm số câu SQL trên mỗi request bằng `hibernate.generate_statistics=true` (dev/test), xem trace span SQL trong OpenTelemetry, hoặc kiểm tra `pg_stat_statements`.
+- **Cách sửa:** Chuyển sang DTO projection cho màn hình chỉ đọc, hoặc chủ động nạp quan hệ bằng `@EntityGraph` / `JOIN FETCH` / `default_batch_fetch_size` và viết test chặn N+1 trong CI.
 
-- **Triệu chứng:** API chậm dần khi dữ liệu tăng; số câu SQL tỉ lệ với số phần tử trả về.
-- **Nguyên nhân:** mapper hoặc Jackson chạm vào mọi quan hệ LAZY trong lúc chuyển đổi.
-- **Cách phát hiện:** đếm số câu SQL theo request (mục 7); viết test như mục 4.6.
-- **Cách sửa:** nạp đúng dữ liệu cần thiết bằng entity graph, fetch join hay batch fetch; hoặc dùng projection.
+### 5.2 Đổi quan hệ sang `FetchType.EAGER` để "dập" N+1
 
-### 5.2 Đổi sang EAGER để sửa N+1
+- **Triệu chứng:** Toàn bộ các API khác cùng dùng entity `Order` đột ngột chậm đi, bộ nhớ tăng, trong khi query JPQL trên màn hình danh sách vẫn dính N+1.
+- **Nguyên nhân:** `EAGER` áp đặt lên **mọi** use case bất kể có cần hay không, và JPQL không tự động chuyển quan hệ `EAGER` thành `JOIN`.
+- **Cách phát hiện:** Quét codebase tìm `FetchType.EAGER` và mọi `@ManyToOne` / `@OneToOne` bỏ trống thuộc tính `fetch`.
+- **Cách sửa:** Đặt `FetchType.LAZY` toàn bộ trên `@Entity`; chỉ nạp quan hệ theo từng query cụ thể.
 
-- **Triệu chứng:** mọi nơi dùng entity đều chậm hơn, mà query JPQL vẫn còn N+1.
-- **Nguyên nhân:** EAGER áp dụng cho **mọi** use case, và không đảm bảo dữ liệu được nạp bằng `JOIN` (mục 3.1).
-- **Cách phát hiện:** tìm `FetchType.EAGER`, và các `@ManyToOne`/`@OneToOne` không khai báo `fetch` (mặc định EAGER).
-- **Cách sửa:** quay về LAZY; để mỗi query tự quyết định nạp gì.
+### 5.3 Giữ bật Open Session in View để né `LazyInitializationException`
 
-### 5.3 Bật OSIV để tránh `LazyInitializationException`
+- **Triệu chứng:** Hết lỗi `LazyInitializationException`, nhưng p99 API cao, `hikaricp.connections.usage` kéo dài và có các câu `SELECT` chạy ngoài transaction.
+- **Nguyên nhân:** OSIV giữ `EntityManager` mở suốt request, che giấu N+1 ở tầng Controller/Jackson và kéo dài thời gian giữ connection.
+- **Cách phát hiện:** Log khởi động có cảnh báo `spring.jpa.open-in-view is enabled by default`; metric `hikaricp.connections.usage` lớn hơn thời gian chạy thực tế của `@Transactional`.
+- **Cách sửa:** Đặt `spring.jpa.open-in-view=false`, chuyển bước map DTO vào trong `@Service` (`@Transactional(readOnly = true)`), nạp đủ quan hệ trước khi thoát service.
 
-- **Triệu chứng:** hết lỗi, nhưng API chậm hơn, connection bị giữ lâu, và có câu SQL chạy ngoài transaction.
-- **Nguyên nhân:** OSIV che lỗi đi, thay vì nạp đúng dữ liệu bên trong transaction.
-- **Cách phát hiện:** log khởi động có cảnh báo `spring.jpa.open-in-view is enabled by default`; metric `hikaricp.connections.usage` cao.
-- **Cách sửa:** đặt `spring.jpa.open-in-view=false`; chuyển entity sang DTO **ngay trong** service (còn trong transaction), và nạp đủ các quan hệ cần thiết.
+### 5.4 `JOIN FETCH` collection kèm `Pageable` hoặc join fetch 2 collection cùng lúc
 
-### 5.4 `JOIN FETCH` collection với `Pageable`
+- **Triệu chứng:** API danh sách làm RAM pod tăng dựng đứng rồi OOM, log hiện `HHH90003004` (`HHH000104` trên Hibernate 5); hoặc văng `MultipleBagFetchException`.
+- **Nguyên nhân:** Join collection làm nhân bản số dòng SQL khiến Hibernate phải tải toàn bộ kết quả vào bộ nhớ để cắt trang; còn join 2 `List` cùng lúc tạo tích Descartes.
+- **Cách phát hiện:** Bật `hibernate.query.fail_on_pagination_over_collection_fetch=true` để fail ngay khi chạy test; tìm từ khoá `join fetch` đi kèm `Pageable` hoặc xuất hiện 2 lần trên collection trong cùng `@Query`.
+- **Cách sửa:** Dùng `default_batch_fetch_size` hoặc phân trang 2 bước (ID trước, `JOIN FETCH` sau); khi cần 2 collection cho màn hình chi tiết, tách thành 2 câu query riêng trong cùng transaction.
 
-- **Triệu chứng:** bộ nhớ tăng vọt ở trang danh sách; log có cảnh báo `HHH90003004` (hoặc `HHH000104` với Hibernate 5).
-- **Nguyên nhân:** Hibernate phải phân trang trong bộ nhớ (mục 3.4).
-- **Cách phát hiện:** tìm cảnh báo trên trong log; hoặc bật `fail_on_pagination_over_collection_fetch` để lỗi lộ ra ngay khi chạy test.
-- **Cách sửa:** có hai cách:
-  - phân trang theo id trước (lấy danh sách id của trang), rồi nạp entity kèm collection cho đúng các id đó;
-  - hoặc dùng batch fetch cho collection.
-
-:::pitfall Sửa hàng loạt bằng cách nạp entity
-Cập nhật trạng thái 1 triệu đơn bằng `findAll()` rồi `setStatus()` sẽ nạp 1 triệu entity vào persistence context, tạo snapshot cho từng cái, rồi sinh 1 triệu câu `UPDATE`.
-
-Hãy dùng một câu `@Modifying @Query("update Order o set o.status = ... where ...")`, hoặc SQL trực tiếp. Nhớ rằng câu này bỏ qua persistence context: các entity đã nạp từ trước sẽ không được cập nhật theo.
+:::pitfall Sửa hàng loạt 1 triệu bản ghi bằng `findAll()` rồi `setStatus()`
+Nạp 1 triệu entity lên RAM để sửa một cột nghĩa là tạo 1 triệu object, 1 triệu snapshot và bắn 1 triệu câu `UPDATE` rời rạc. Hãy dùng `@Modifying(clearAutomatically = true) @Query("update ...")` chia lô hoặc SQL trực tiếp, và nhớ rằng câu `@Modifying` bỏ qua persistence context nên các entity đã nạp từ trước sẽ không tự cập nhật.
 :::
 
-## 6. Trade-off, so sánh và khi nào không dùng
+## 6. Trade-off và khi nào không dùng
 
-**Chọn kỹ thuật theo use case:**
+**So sánh chiến lược nạp dữ liệu và hình dạng kết quả:**
 
-| Use case | Kỹ thuật |
-|---|---|
-| Danh sách có phân trang, cần quan hệ đơn (`customer`) | `@EntityGraph` hoặc join fetch quan hệ đơn |
-| Danh sách có phân trang, cần collection (`lines`) | Batch fetch, hoặc phân trang id rồi nạp theo id |
-| Chi tiết một entity kèm nhiều quan hệ | Fetch join (tối đa một collection mỗi câu) |
-| Màn hình chỉ đọc, vài cột | Projection / DTO |
-| Báo cáo, tổng hợp | SQL trực tiếp |
-| Cập nhật hàng loạt | `@Modifying` query hoặc SQL |
+| Nhu cầu | Cách kém hiệu quả | Cách đúng (mục tiêu) | Trade-off cần lưu ý |
+|---|---|---|---|
+| **Danh sách phân trang + quan hệ đơn** (`customer`) | Để `EAGER` hoặc gọi getter từng dòng | `@EntityGraph` hoặc `JOIN FETCH` quan hệ đơn | Chỉ áp dụng cho `@ManyToOne` (không nhân dòng) |
+| **Danh sách phân trang + collection** (`lines`) | `JOIN FETCH o.lines` + `Pageable` | `default_batch_fetch_size` hoặc phân trang 2 bước theo ID | Chạy 2–3 câu SQL thay vì 1 nhưng không OOM |
+| **Chi tiết 1 entity + nhiều quan hệ** | Để LAZY tự bắn từng câu | `JOIN FETCH` (tối đa 1 collection/câu) | Nếu cần 2 collection, tách thành 2 câu trong cùng tx |
+| **Màn hình chỉ đọc vài cột** | Load full `@Entity` rồi map DTO | **DTO `record` projection** (`select new ...`) | Không dùng được dirty checking để sửa |
+| **Báo cáo tổng hợp / xuất dữ liệu lớn** | Load `List<Entity>` | `JdbcClient` / Native SQL, hoặc `Stream` + `HINT_FETCH_SIZE` | Tách rõ tầng đọc khỏi mô hình domain JPA |
 
-**Offset hay keyset:**
+**Offset (`Pageable`) hay Keyset Pagination:**
 
-| | Offset (`Pageable`) | Keyset |
+| Tiêu chí | Offset (`Pageable`) | Keyset (Cursor / `Window`) |
 |---|---|---|
-| Nhảy tới trang bất kỳ | Có | Không |
-| Hiệu năng trang sâu | Chậm dần | Ổn định |
-| Ổn định khi có dữ liệu mới chèn vào | Có thể lặp/bỏ sót dòng | Ổn định |
-| Hợp khi | Trang quản trị, bảng nhỏ | Feed, lịch sử dài, API cuộn vô hạn |
+| Nhảy thẳng tới trang số 50 | Có | Không (chỉ đi tiếp / lùi) |
+| Hiệu năng trang sâu | Chậm dần tuyến tính theo `OFFSET` | Ổn định `O(log N)` nhờ index `(created_at, id)` |
+| Ổn định khi có bản ghi mới chèn vào | Có thể lặp hoặc sót dòng | Ổn định tuyệt đối |
+| Phù hợp khi | Back-office ít trang, bảng nhỏ–vừa | Feed, lịch sử đơn dài, API cuộn vô hạn |
+
+**Khi nào KHÔNG dùng JPA:**
+- Báo cáo phân tích, `GROUP BY` phức tạp nhiều tầng, window function → chuyển sang [JdbcClient](spring-jdbc-client) hoặc jOOQ.
+- Cập nhật/di chuyển hàng triệu dòng theo lô → dùng SQL trực tiếp hoặc [Spring Batch](spring-batch).
+
+Cây quyết định nhanh khi tối ưu một màn hình JPA:
+
+```text
+Màn hình chỉ đọc, không cần sửa entity?
+  ├─ Có -> Cần báo cáo/tổng hợp nặng? -> JdbcClient / Native SQL
+  │        Chỉ lấy vài cột danh sách? -> DTO record projection (select new)
+  └─ Không (cần nạp Entity) -> Có phân trang?
+       ├─ Có -> Quan hệ đơn: @EntityGraph / JOIN FETCH
+       │        Collection:  batch fetch hoặc phân trang 2 bước theo ID
+       │        Bảng > vài triệu dòng, cuộn sâu? -> Keyset + Slice
+       └─ Không (chi tiết 1 entity) -> JOIN FETCH (tối đa 1 collection/câu)
+```
 
 ## 7. Vận hành production
 
-N+1 và query kém thường chỉ lộ ra với dữ liệu thật. Vì vậy cần đo, không đoán. Năm công cụ dưới đây bổ sung cho nhau.
+Hiệu năng JPA phải được đo bằng số liệu thực thay vì đoán qua cảm giác:
 
-**Đếm câu SQL theo request, khi phát triển và test.** Bật `hibernate.generate_statistics=true` (chỉ ở môi trường dev/test) để log số câu. Hoặc dùng thư viện đếm câu lệnh trong test, để khẳng định kiểu "API này chạy tối đa 3 câu".
+- **Chẩn đoán từ PostgreSQL bằng `pg_stat_statements`:** sắp xếp theo `calls` và `total_exec_time`. Nếu thấy một câu dạng `select ... from customers where id = $1` có số lần gọi gấp 20–50 lần số request API, đó là chữ ký không thể chối cãi của N+1.
+- **Log câu SQL chậm ngay từ Hibernate:** bật `hibernate.log_slow_query` (đơn vị ms, từ **Hibernate 6.2+**; bản cũ dùng `hibernate.session.events.log.LOG_QUERIES_SLOWER_THAN_MS`) để tự động ghi log các câu vượt ngưỡng (ví dụ `200` ms).
+- **Distributed Tracing (Micrometer Tracing / OpenTelemetry):** khi mỗi câu SQL là một span con dưới HTTP request span, một luồng N+1 sẽ hiện rõ như hình răng lược gồm hàng chục span giống hệt nhau xếp nối tiếp.
+- **Chỉ bật `hibernate.generate_statistics=true` ở dev/test:** thu thống kê tạo overhead đồng bộ trên production nên không bật đại trà; thay vào đó dùng nó trong CI test như Mục 2.2.
+- **Cấu hình production bắt buộc:** `spring.jpa.open-in-view=false`, `hibernate.default_batch_fetch_size=50`, `hibernate.query.fail_on_pagination_over_collection_fetch=true`, `hibernate.query.in_clause_parameter_padding=true`, và đặt alert trên `hikaricp.connections.usage` (p95/p99).
 
-**Log các câu SQL chậm.** Dùng `hibernate.log_slow_query` (Hibernate 6.2+; bản cũ là `hibernate.session.events.log.LOG_QUERIES_SLOWER_THAN_MS`) để log những câu chạy chậm hơn một ngưỡng.
+## 8. Checklist khi Review PR
 
-**Nhìn từ phía database.** `pg_stat_statements` của PostgreSQL cho biết câu nào được chạy nhiều lần nhất. Nếu một câu dạng `select ... from customer where id = $1` đứng đầu về số lần gọi, đó là dấu hiệu rõ của N+1.
+- **Có `@ManyToOne` hoặc `@OneToOne` nào quên khai báo `fetch = FetchType.LAZY` không?** Không duyệt PR để mặc định `EAGER`.
+- **Có `@Query` nào vừa `JOIN FETCH` một collection vừa nhận tham số `Pageable` (hoặc `JOIN FETCH` 2 collection cùng lúc) không?** Bắt buộc sửa trước khi merge.
+- **Controller có trả trực tiếp `@Entity` ra ngoài không?** Phải chuyển sang DTO/record ngay trong tầng `@Service` (`@Transactional(readOnly = true)`).
+- **Màn hình danh sách chỉ đọc có đang nạp toàn bộ `@Entity` thay vì DTO projection không?** Đề xuất đổi sang `select new Record(...)` hoặc interface projection.
+- **API danh sách trên bảng lớn có thật sự cần tổng số bản ghi (`Page`) và nhảy trang (`OFFSET`) không?** Cân nhắc đổi sang `Slice` hoặc keyset pagination.
+- **Endpoint quan trọng có integration test kiểm tra giới hạn số câu SQL (`prepareStatementCount`) với ≥ 20 bản ghi mẫu không?**
 
-**Tracing.** Khi mỗi câu SQL là một span trong trace (Micrometer Tracing, OpenTelemetry), N+1 hiện ra thành hàng chục span giống hệt nhau dưới cùng một request.
+## 9. Góc phỏng vấn
 
-**Tắt OSIV**, và theo dõi `hikaricp.connections.usage`.
+:::interview "LAZY và EAGER khác nhau thế nào? Vì sao gặp `LazyInitializationException` và Open Session in View (OSIV) có vấn đề gì?"
+- **`LAZY`** nạp quan hệ khi chạm vào lần đầu thông qua proxy (`Customer$HibernateProxy`) hoặc collection wrapper (`PersistentBag`), yêu cầu persistence context còn mở. **`EAGER`** luôn nạp cùng entity và là mặc định của `@ManyToOne`/`@OneToOne`.
+- **`LazyInitializationException`** xảy ra khi code (thường là Jackson hoặc mapper ở Controller) chạm vào proxy LAZY sau khi `@Transactional` đã kết thúc và đóng persistence context.
+- **OSIV** (`spring.jpa.open-in-view=true` mặc định của Spring Boot) giữ `EntityManager` mở tới tận lúc ghi xong HTTP response để che lỗi này, nhưng để lại ba hậu quả: N+1 vẫn xảy ra âm thầm, các câu `SELECT` nạp lười chạy ngoài transaction, và connection HikariCP bị giữ lâu hơn qua cả bước serialize JSON.
+- **Cách sửa chuẩn:** đặt `LAZY` ở mọi quan hệ, tắt OSIV, nạp đủ dữ liệu cần thiết trong `@Service` bằng `@EntityGraph`/`JOIN FETCH`/batch fetch và map sang DTO ngay trong transaction.
 
-## 8. Góc phỏng vấn
+**Follow-up hay gặp:**
+- *"Vì sao đổi sang `EAGER` vẫn có thể gây N+1?"* → Vì `EAGER` chỉ quy định thời điểm nạp chứ không bắt buộc Hibernate dùng `JOIN`; với câu query JPQL, Hibernate vẫn tải danh sách entity chính trước rồi bắn thêm N câu `SELECT` riêng cho các quan hệ `EAGER`.
+- *"Tắt OSIV trên dự án đang chạy production thì làm theo lộ trình nào để không gây sự cố?"* → Tắt trước ở môi trường test/staging để phát hiện hết các API đang chạm lazy ở Controller/View → dời bước map DTO vào trong `@Service` (`readOnly = true`) và nạp đủ quan hệ → chạy test hồi quy sạch rồi mới bật `open-in-view=false` lên production.
 
-Câu hỏi về JPA ở cấp Senior thường bắt đầu từ một màn hình chậm, và yêu cầu bạn chẩn đoán.
-
-:::interview "LAZY và EAGER khác nhau thế nào? Vì sao gặp LazyInitializationException và Open Session in View có vấn đề gì?"
-- **LAZY** nạp quan hệ khi được chạm tới, qua proxy hoặc collection wrapper; cần persistence context còn mở.
-- **EAGER** luôn nạp; là mặc định của `@ManyToOne`/`@OneToOne`; và không đảm bảo dùng `JOIN`.
-- **`LazyInitializationException`** xảy ra khi chạm vào proxy sau khi transaction đã đóng.
-- **OSIV** giữ persistence context suốt request để che lỗi. Nhưng N+1 vẫn còn, SQL chạy ngoài transaction, và connection bị giữ lâu hơn.
-
-Cách đúng: LAZY ở mọi nơi; nạp đủ dữ liệu trong service bằng entity graph, fetch join hay batch fetch; chuyển sang DTO ngay trong transaction; tắt OSIV.
+**Bị trừ điểm:** đề xuất sửa `LazyInitializationException` bằng cách đổi sang `EAGER` hoặc giữ bật OSIV, hay trả entity thẳng ra Controller.
 :::
 
-:::interview "Phân trang với JPA: vì sao JOIN FETCH + Pageable nguy hiểm? Phân trang bảng lớn thế nào?"
-- **Vấn đề:** join fetch collection làm nhân dòng, nên không phân trang được ở SQL. Hibernate tải hết vào bộ nhớ rồi mới cắt trang (cảnh báo `HHH90003004`/`HHH000104`).
-- **Cách sửa:** dùng batch fetch; hoặc phân trang theo id trước, rồi nạp collection theo danh sách id. Bật `fail_on_pagination_over_collection_fetch` để phát hiện sớm.
-- **Bảng lớn:** dùng keyset pagination với index phù hợp, thay vì offset sâu; dùng `Slice` khi không cần `count`.
+:::interview "Vì sao `JOIN FETCH` collection + `Pageable` nguy hiểm? Phân trang bảng hàng chục triệu dòng thế nào?"
+- **Vấn đề:** `JOIN FETCH` một `@OneToMany` nhân bản dòng kết quả SQL theo số phần tử con, nên không thể đặt `LIMIT/OFFSET` chính xác ở tầng SQL. Hibernate buộc phải bỏ `LIMIT`, tải **toàn bộ** dữ liệu vào RAM rồi tự cắt trang (cảnh báo `HHH90003004` trên Hibernate 6, `HHH000104` trên Hibernate 5), rất dễ gây `OutOfMemoryError`.
+- **Cách sửa:** bật `hibernate.query.fail_on_pagination_over_collection_fetch=true` để chặn sớm; nạp collection bằng `default_batch_fetch_size` hoặc tách 2 bước (phân trang lấy danh sách ID trước, rồi `JOIN FETCH` theo `WHERE o.id IN :ids`).
+- **Bảng lớn:** thay `OFFSET` sâu (đọc rồi bỏ hàng trăm nghìn dòng, dễ trùng/sót khi có insert mới) bằng **keyset pagination** `(created_at, id) < (:lastCreatedAt, :lastId)` (hoặc `ScrollPosition`/`Window` của Spring Data 3.1+), và đổi `Page` sang `Slice` để bỏ câu `SELECT count(*)`.
 
-Điểm cộng: nhắc tới projection cho màn hình chỉ đọc.
+**Follow-up hay gặp:**
+- *"Vì sao không nên `JOIN FETCH` hai collection cùng lúc?"* → Tạo tích Descartes nhân chéo số dòng giữa 2 bảng con (10 dòng hàng × 5 thanh toán = 50 dòng SQL cho 1 đơn) và với `List` Hibernate ném `MultipleBagFetchException`; cần tách thành 2 câu query riêng trong cùng transaction hoặc dùng batch fetch.
+- *"Keyset pagination cần index thiết kế thế nào?"* → Cần composite index khớp đúng cột lọc và thứ tự sắp xếp của mệnh đề `ORDER BY`, ví dụ `(customer_id, created_at DESC, id DESC)`, để database nhảy thẳng tới con trỏ và chỉ đọc đúng N dòng của trang.
+
+**Bị trừ điểm:** không biết `JOIN FETCH` collection + `Pageable` phân trang trên RAM, hoặc đề xuất dùng `OFFSET` cho trang sâu trên bảng hàng chục triệu dòng.
+:::
+
+:::interview "Khi nào nạp Entity, khi nào dùng Projection/DTO query hay Native SQL? `@Transactional(readOnly = true)` giúp gì?"
+- **Nạp `@Entity`:** khi cần thay đổi dữ liệu tuân theo bất biến nghiệp vụ và tận dụng dirty checking / cascade của aggregate.
+- **Projection / DTO query (`select new Record(...)` hoặc interface projection):** cho màn hình chỉ đọc vài cột — chỉ chọn đúng cột cần, không tạo entity, không đưa vào persistence context và không dính N+1 ngầm.
+- **Native SQL / `JdbcClient`:** cho báo cáo tổng hợp nhiều bảng, window function, CTE, tính năng riêng của PostgreSQL hoặc stream xuất dữ liệu cực lớn.
+- **`@Transactional(readOnly = true)`:** đặt connection chỉ đọc và Hibernate session sang chế độ read-only (`FlushMode.MANUAL`), bỏ qua chụp snapshot và dirty checking để giảm RAM/CPU, đồng thời hỗ trợ định tuyến sang read replica.
+
+**Follow-up hay gặp:**
+- *"Interface projection khác DTO `record` projection thế nào?"* → Interface projection dùng được trực tiếp với derived method name nhưng Spring Data phải tạo proxy động bọc từng dòng kết quả; DTO `record` (`select new ...`) khởi tạo object bất biến thuần không proxy, nhanh và sạch hơn cho `@Query` JPQL.
+- *"`@Modifying` query ảnh hưởng thế nào tới persistence context?"* → Nó chạy thẳng xuống DB và bỏ qua persistence context, nên các entity đã nạp trước đó sẽ bị cũ (stale); cần bật `flushAutomatically = true` và `clearAutomatically = true`, đồng thời nhớ nó bỏ qua `@PreUpdate` và `@Version`.
+
+**Bị trừ điểm:** nạp full `@Entity` cho mọi màn hình danh sách chỉ đọc, hoặc hiểu nhầm `readOnly = true` là khoá cứng chặn mọi lệnh ghi ở mọi DB.
 :::
 
 ## Key takeaways
 
-- Đặt LAZY cho mọi quan hệ (kể cả `@ManyToOne`); mỗi query tự quyết định nạp gì.
-- N+1 thường ẩn trong mapper và Jackson; đếm câu SQL theo request để phát hiện.
-- Quan hệ đơn: `@EntityGraph`/join fetch; collection: batch fetch hoặc fetch join khi không phân trang.
-- Không join fetch collection cùng `Pageable`; Hibernate sẽ phân trang trong bộ nhớ.
-- Tắt Open Session in View; chuyển entity sang DTO trong transaction.
-- Màn hình chỉ đọc dùng projection; bảng lớn dùng keyset pagination.
+- Đặt `FetchType.LAZY` cho mọi quan hệ (đặc biệt `@ManyToOne`/`@OneToOne`); để từng query quyết định dữ liệu cần nạp theo use case.
+- N+1 hay ẩn trong mapper và Jackson; dập bằng `@EntityGraph`, `JOIN FETCH` (tối đa 1 collection), `default_batch_fetch_size` và khoá chặn bằng CI test.
+- Tắt Open Session in View (`open-in-view=false`) và chuyển Entity sang DTO ngay trong `@Service` (`@Transactional(readOnly = true)`).
+- Cấm `JOIN FETCH` collection kèm `Pageable` (phân trang trên RAM gây OOM); bật `fail_on_pagination_over_collection_fetch=true` và dùng batch fetch hoặc phân trang 2 bước theo ID.
+- Dùng DTO `record` projection cho màn hình chỉ đọc, keyset pagination + `Slice` cho bảng lớn, và `Stream` + `HINT_FETCH_SIZE` + transaction cho export hàng triệu dòng.
+- Giám sát production bằng `pg_stat_statements`, `hibernate.log_slow_query`, tracing span SQL và metric `hikaricp.connections.usage`.

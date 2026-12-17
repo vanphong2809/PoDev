@@ -2,279 +2,197 @@
 id: art-spring-batch
 slug: spring-batch
 title: "Spring Batch: xử lý theo chunk, chạy lại job lỗi, skip/retry và partitioning"
-summary: "Xử lý hàng triệu bản ghi bằng Spring Batch: job, step, chunk, JobRepository; chạy lại job lỗi từ đúng chỗ dừng; bỏ qua bản ghi hỏng bằng skip/retry; tăng tốc bằng partitioning và vận hành job trên production."
+summary: "Thiết kế job Spring Batch 5 trên Spring Boot 3 xử lý hàng triệu bản ghi: vòng lặp chunk và JobRepository, restart đúng chỗ dừng, skip/retry không sập hiệu năng, partitioning, test và vận hành production."
 topic: spring
 subtopic: "Spring Batch"
 level: advanced
-readTimeMin: 30
+readTimeMin: 26
 tags: [spring-batch, chunk, job-repository, restart, skip-retry, partitioning]
-updatedAt: 2026-11-27
+updatedAt: 2026-12-12
 relatedQuestions: [q-spring-43, q-spring-44]
 relatedArticles: [spring-transactional, spring-data-jpa-performance, spring-boot-production, spring-application-context-internals]
 ---
 
-Job đối soát giao dịch chạy lúc 1 giờ sáng. Nó xử lý tới bản ghi thứ 7.400.000 trong số 10 triệu thì gặp một dòng CSV sai định dạng, và dừng hẳn. Sáng ra, đội vận hành chỉ còn hai lựa chọn tồi: chạy lại từ đầu mất 4 tiếng, hoặc sửa tay dữ liệu và hy vọng không bản ghi nào bị ghi hai lần.
+Một job đối soát 10 triệu giao dịch chạy từ 1 giờ sáng bỗng chết ở bản ghi thứ 7.400.000 chỉ vì một dòng CSV lệch cột. Sáng ra, team vận hành rơi vào thế tiến thoái lưỡng nan: chạy lại từ đầu mất thêm 4 tiếng trễ báo cáo tài chính, hoặc sửa tay dữ liệu và cầu nguyện không có giao dịch nào bị ghi hai lần. Bài này phân tích cách **Spring Batch 5** trên Spring Boot 3 giải quyết triệt để bài toán xử lý lô lớn: commit theo chunk, lưu vết tiến độ vào `JobRepository` để restart chính xác, skip/retry có chốt an toàn và chia song song bằng partitioning.
 
-Spring Batch tồn tại để giải đúng bài toán này. Nó xử lý khối lượng lớn theo từng phần nhỏ, ghi nhớ đã làm tới đâu, bỏ qua bản ghi hỏng một cách có kiểm soát, và chạy tiếp từ đúng chỗ dừng.
+*(Đã nắm mô hình Job/Step/Chunk cơ bản? Bạn có thể nhảy thẳng sang Mục 2.3 để xem cái giá của skip lúc ghi, Mục 3 cho cấu hình Spring Batch 5 + test restart, và Mục 6 cho vận hành CronJob production.)*
 
-## 1. Tổng quan: Spring Batch là gì và tại sao cần
+## 1. Tổng quan: bài toán và bản chất của Spring Batch
 
-Mục này trả lời ba câu hỏi: xử lý lô (batch) khác xử lý request thế nào, Spring Batch giải quyết những vấn đề gì mà một vòng `for` không giải được, và khi nào không nên dùng nó.
+### 1.1 Vấn đề thực tế trên production
 
-### 1.1 Vấn đề cần giải quyết
+Mỗi đêm, cổng thanh toán gửi cho **ShopNow** một file CSV chứa khoảng 10 triệu giao dịch ngày hôm trước. Hệ thống cần đọc từng dòng, đối chiếu với bảng `payments`, ghi kết quả (`MATCHED`, `AMOUNT_MISMATCH`, `MISSING`) vào bảng `reconciliations` và xuất báo cáo cho đội tài chính trước 8 giờ sáng.
 
-Mỗi đêm, cổng thanh toán gửi cho **ShopNow** một file CSV chứa khoảng 10 triệu giao dịch của ngày hôm trước. Job đối soát phải làm ba việc:
+Phiên bản đầu viết bằng một hàm `@Scheduled` chạy vòng lặp `for` gọi JPA `save()` trong một transaction duy nhất đã gãy trên cả bốn mặt trận:
+- **Transaction khổng lồ:** giữ lock hàng giờ, làm phình WAL của PostgreSQL; chỉ cần lỗi ở bản ghi cuối là rollback toàn bộ 10 triệu dòng.
+- **Commit từng dòng thì quá chậm và mù tiến độ:** đổi sang commit từng bản ghi tốn 10 triệu lần round-trip commit; gặp sự cố giữa chừng không ai biết đã xử lý tới dòng nào.
+- **Một dòng bẩn giết chết cả lô:** không có cơ chế bỏ qua có kiểm soát và lưu lại danh sách dòng hỏng để đối soát tay.
+- **Pod restart làm mất dấu:** Kubernetes di chuyển hoặc OOM-kill pod lúc 3 giờ sáng khiến job biến mất không để lại trạng thái.
 
-1. đọc từng dòng, so với bảng `payments` của ShopNow;
-2. ghi kết quả vào bảng `reconciliations`: khớp, lệch số tiền, thiếu bên ShopNow, hay thiếu bên cổng;
-3. tạo báo cáo cho bộ phận tài chính trước 8 giờ sáng.
+### 1.2 Spring Batch là gì và đứng ở đâu trong hệ thống
 
-Phiên bản đầu là một method `@Scheduled`: đọc file bằng vòng lặp, gọi `save()` cho từng dòng, tất cả trong một transaction lớn. Nó gặp đủ loại sự cố:
+**Spring Batch** là framework chuyên biệt để xây dựng **batch job** — các chương trình xử lý khối lượng dữ liệu lớn không cần tương tác người dùng. Thay vì bắt bạn tự viết cơ chế chia lô và lưu checkpoint đầy lỗi góc cạnh, Spring Batch đóng gói sẵn ba năng lực cốt lõi:
+- **Xử lý theo chunk:** đọc và xử lý từng bản ghi nhưng ghi và commit theo từng nhóm `N` bản ghi (ví dụ 1.000).
+- **`JobRepository`:** bộ bảng metadata trong database lưu chính xác job nào đã chạy với tham số nào, tới step nào, đọc tới bản ghi thứ bao nhiêu — làm nền tảng cho khả năng **restart từ đúng chỗ dừng**.
+- **Chịu lỗi có kiểm soát (`faultTolerant`):** cấu hình skip cho dữ liệu hỏng (có giới hạn trần `skipLimit`), retry cho lỗi tạm thời của hạ tầng, và `SkipListener` ghi vết bản ghi bị bỏ qua.
 
-- **Transaction quá dài.** Transaction kéo dài hàng giờ, giữ khoá và làm phình WAL của PostgreSQL. Lỗi ở dòng cuối cùng làm rollback toàn bộ.
-- **Commit từng dòng thì chậm và mù.** Đổi sang commit từng dòng thì chậm (10 triệu lần commit), và khi lỗi giữa chừng thì không biết đã ghi tới đâu.
-- **Một dòng hỏng dừng cả job.** Không có cách nào nói "bỏ qua dòng này, ghi lại để xem sau".
-- **Mất dấu khi bị khởi động lại.** Pod bị Kubernetes khởi động lại lúc 3 giờ sáng, và job biến mất không để lại dấu vết.
-
-### 1.2 Spring Batch là gì
-
-**Spring Batch** là framework để viết các **job xử lý lô**: chương trình chạy không cần người tương tác, xử lý một khối dữ liệu lớn rồi kết thúc.
-
-Nó cung cấp sẵn ba thứ rất khó tự làm cho đúng:
-
-- **Xử lý theo chunk.** Đọc và xử lý từng bản ghi, nhưng ghi và commit theo nhóm, ví dụ 1.000 bản ghi một lần.
-- **JobRepository.** Đây là các bảng trong database, ghi lại: job nào đã chạy, với tham số nào, tới bước nào, đọc tới bản ghi thứ bao nhiêu. Nhờ đó, job lỗi chạy lại được **từ đúng chỗ dừng**.
-- **Chịu lỗi có kiểm soát.** Bỏ qua (skip) tối đa N bản ghi hỏng, thử lại (retry) khi gặp lỗi tạm thời, kèm listener ghi lại những bản ghi bị bỏ qua.
-
-**Một hình ảnh để dễ nhớ:** một kho hàng cần chuyển 10.000 thùng sang kho mới.
-
-- Không ai bê từng thùng rồi ký biên bản mỗi lần: quá chậm.
-- Cũng không ai chất hết lên một chuyến xe khổng lồ: lật xe là mất tất cả.
-- Người ta xếp mỗi xe 100 thùng (**chunk**). Mỗi xe tới nơi thì ký biên bản (**commit**), và ghi vào sổ "đã chuyển xong xe số 37" (**JobRepository**).
-- Xe số 38 gặp sự cố thì hôm sau tiếp tục từ xe 38.
-- Thùng nào móp méo thì để riêng và ghi vào danh sách (**skip**), không dừng cả kho.
+Vị trí của Spring Batch trong luồng đối soát hằng đêm của ShopNow:
 
 ```text
-  Job: reconcilePaymentsJob (tham số: settlementDate=2026-11-21)
-  ├─ Step 1: importGatewayFile   (chunk: CSV -> bảng staging)
-  ├─ Step 2: reconcile           (chunk: staging + payments -> reconciliations)
-  └─ Step 3: exportReport        (tasklet: sinh file báo cáo, gửi email)
+  Job: reconcilePaymentsJob (param: settlementDate=2026-11-21)
+  ├─ Step 1: importGatewayFile  (chunk: CSV -> bảng staging)
+  ├─ Step 2: reconcile          (chunk: staging + payments -> kết quả)
+  └─ Step 3: exportReport       (tasklet: xuất báo cáo, gửi email)
         │
-        └── JobRepository (BATCH_JOB_INSTANCE, BATCH_JOB_EXECUTION,
+        └─> JobRepository (BATCH_JOB_INSTANCE, BATCH_JOB_EXECUTION,
                            BATCH_STEP_EXECUTION, ..._EXECUTION_CONTEXT)
 ```
 
-### 1.3 Dùng để làm gì
+Các bài toán điển hình phù hợp với Spring Batch: đối soát/quyết toán tài chính với ngân hàng, nạp/xuất dữ liệu lớn giữa hệ thống và data warehouse, migration/mã hoá lại hàng chục triệu dòng, và tính điểm thưởng/báo cáo định kỳ cuối ngày hoặc cuối tháng.
 
-- **Đối soát, quyết toán:** so giao dịch với ngân hàng, cổng thanh toán; tính tiền trả cho người bán.
-- **Nhập, xuất dữ liệu lớn:** nạp file sản phẩm của nhà cung cấp; xuất dữ liệu cho kho dữ liệu phân tích.
-- **Di chuyển, làm sạch dữ liệu:** chuyển dữ liệu sang schema mới, mã hoá lại cột nhạy cảm, xoá dữ liệu quá hạn lưu trữ.
-- **Tính toán định kỳ:** điểm thưởng khách hàng cuối tháng, báo cáo tồn kho, gửi email hàng loạt.
+## 2. Kiến trúc và cơ chế hoạt động
 
-### 1.4 Vì sao chọn Spring Batch (và khi nào không)
+Một batch job đáng tin cậy trên production luôn đứng trên ba trụ cột: **chia nhỏ** (mỗi transaction chỉ ôm 1 chunk), **nhớ được** (vị trí đọc lưu vào `JobRepository` trong *cùng* transaction với dữ liệu), và **làm lại được** (thao tác ghi **idempotent** để chạy lại chunk dở dang không sinh trùng lặp).
 
-| Cách | Ưu điểm | Nhược điểm | Hợp khi |
-|---|---|---|---|
-| Vòng lặp trong `@Scheduled` | Đơn giản, không thêm gì | Không chạy lại từ chỗ dừng, không skip, khó theo dõi | Vài nghìn bản ghi, chạy lại từ đầu cũng được |
-| Một câu SQL `INSERT ... SELECT` | Nhanh nhất, database tự làm | Khó xử lý logic phức tạp, lỗi một dòng là hỏng cả câu | Biến đổi đơn giản trong cùng database |
-| **Spring Batch** | Chunk, restart, skip/retry, metadata, partitioning có sẵn | Thêm bảng metadata, khái niệm cần học | Hàng trăm nghìn tới hàng trăm triệu bản ghi, cần chạy lại an toàn |
-| Spark, Flink | Phân tán trên cụm, dữ liệu cực lớn | Hạ tầng nặng, đội phải biết công cụ mới | Hàng tỉ bản ghi, phân tích dữ liệu |
-
-**Khi nào không nên dùng Spring Batch:**
-
-- **Dữ liệu đến liên tục và cần xử lý trong vài giây**, như sự kiện đơn hàng: dùng xử lý luồng (stream), ví dụ Kafka consumer.
-- **Việc nhỏ chạy vài giây**, chạy lại từ đầu cũng không sao: `@Scheduled` kèm khoá phân tán là đủ.
-
-### 1.5 Bài viết này đi qua những gì
-
-**Nên đọc trước:** [`@Transactional` từ A–Z](spring-transactional), [Hiệu năng Spring Data JPA](spring-data-jpa-performance). Bài dùng Spring Batch 5.x đi kèm Spring Boot 3.x.
-
-- **Mục 2**: thuật ngữ: job, job instance, execution, step, chunk, ItemReader/Processor/Writer, ExecutionContext.
-- **Mục 3**: vòng lặp chunk và transaction; restart dựa vào đâu; skip, retry hoạt động thế nào; partitioning.
-- **Mục 4**: dựng job đối soát của ShopNow từ đầu tới cuối.
-- **Mục 5–7**: các bẫy, trade-off, vận hành trên production.
-- **Mục 8**: cách trả lời phỏng vấn.
-
-Đọc xong, bạn thiết kế được một job xử lý hàng triệu bản ghi có thể chạy lại an toàn, chịu được bản ghi hỏng và chia ra chạy song song.
-
-## 2. Khái niệm nền và thuật ngữ
-
-Bảng dưới gom các thuật ngữ của Spring Batch dùng trong bài.
-
-| Thuật ngữ | Giải thích | Ví dụ |
+| Khái niệm (Spring Batch 5) | Vai trò trong kiến trúc | Ví dụ tại ShopNow |
 |---|---|---|
-| **Job** | Toàn bộ công việc lô, gồm một hoặc nhiều step | `reconcilePaymentsJob` |
-| **JobParameters** | Tham số của một lần chạy; tham số **identifying** xác định job instance | `settlementDate=2026-11-21` |
-| **JobInstance** | Một "lần chạy logic": job + tham số identifying | Đối soát ngày 21/11 |
-| **JobExecution** | Một **lần thử** chạy một job instance; instance có thể có nhiều execution | Lần 1 FAILED, lần 2 COMPLETED |
-| **Step** | Một giai đoạn của job: kiểu chunk hoặc tasklet | `importGatewayFile` |
-| **Chunk** | Nhóm N bản ghi được ghi và commit cùng nhau | `chunk(1000)` |
-| **ItemReader / ItemProcessor / ItemWriter** | Đọc một bản ghi / biến đổi, lọc / ghi một nhóm | `FlatFileItemReader`, `JdbcBatchItemWriter` |
-| **Tasklet** | Step làm một việc đơn lẻ, không theo chunk | Gửi email báo cáo |
-| **ExecutionContext** | Bản đồ key-value được lưu vào JobRepository sau mỗi chunk; dùng để chạy tiếp | `read.count=7400000` |
-| **Skip / Retry** | Bỏ qua bản ghi gây lỗi / thử lại thao tác lỗi tạm thời | `skipLimit(100)`, `retryLimit(3)` |
-| **Partitioning** | Chia dữ liệu thành nhiều phần, mỗi phần do một worker step xử lý song song | 8 partition theo khoảng id |
+| **Job / Step** | Toàn bộ quy trình lô gồm một hoặc nhiều giai đoạn (chunk hoặc tasklet) | `reconcilePaymentsJob` → `reconcileStep` |
+| **`JobParameters`** | Tham số truyền vào; cờ **identifying** quyết định định danh instance | `settlementDate=2026-11-21` (identifying) |
+| **`JobInstance`** | Một lần chạy *logic* duy nhất = `jobName` + các tham số identifying | Đối soát ngày 21/11 |
+| **`JobExecution`** | Một *lần thử* chạy cụ thể của một `JobInstance` (1 instance có nhiều execution) | Lần 1 `FAILED`, lần 2 `COMPLETED` |
+| **`ItemReader` / `Processor` / `Writer`** | Đọc 1 bản ghi / lọc hoặc biến đổi / ghi cả nhóm `Chunk<T>` | `FlatFileItemReader`, `JdbcBatchItemWriter` |
+| **`Tasklet`** | Step làm 1 tác vụ đơn lẻ không theo mô hình chunk | Gửi email báo cáo, dọn file tạm |
+| **`ExecutionContext`** | Map key-value lưu checkpoint vào `JobRepository` sau mỗi chunk | `gatewayFileReader.read.count=7400000` |
+| **Partitioning** | Manager chia dữ liệu thành `N` lát để `N` worker step chạy song song độc lập | 8 worker theo khoảng `id` |
 
-**Mô hình tư duy:** một job lô tốt có ba tính chất.
+### 2.1 Vòng lặp chunk và transaction nguyên tử
 
-1. **Chia nhỏ:** mỗi transaction chỉ ôm một chunk.
-2. **Nhớ được:** sau mỗi chunk, vị trí đọc được lưu trong cùng transaction với dữ liệu. Nhờ vậy dữ liệu và "sổ ghi chép" không bao giờ lệch nhau.
-3. **Làm lại được:** chạy lại một phần không tạo ra bản ghi trùng. Nói cách khác, thao tác ghi phải idempotent.
-
-## 3. Cơ chế hoạt động
-
-Mục này giải thích bốn cơ chế: vòng lặp chunk, cách restart hoạt động, skip và retry, và cách partitioning chia việc.
-
-### 3.1 Vòng lặp chunk và transaction
-
-Với step kiểu chunk, kích thước 1.000, Spring Batch lặp lại chu trình sau cho tới khi reader trả `null` (hết dữ liệu):
+Với một step chunk kích thước 1.000, Spring Batch lặp lại chu trình dưới đây cho tới khi `ItemReader.read()` trả `null` (hết dữ liệu):
 
 ```flow
-title: Một vòng chunk (chunk size = 1000)
-actors: Step, Reader, Processor, Writer
-Step -> Step: mở transaction
-Step -> Reader: read() x 1000 | Đọc từng bản ghi, dừng khi đủ 1000 hoặc hết dữ liệu
-Step -> Processor: process(item) x 1000 | Trả null nghĩa là lọc bỏ bản ghi
-Step -> Writer: write(chunk 1000 item) | Ghi cả nhóm, thường bằng JDBC batch
-Step -> Step: cập nhật ExecutionContext (read.count...) vào JobRepository
-Step -> Step: commit | Dữ liệu và vị trí đọc commit cùng nhau
+title: Một vòng chunk (chunkSize = 1000) với commit nguyên tử
+actors: Step, Reader, Processor, Writer + JobRepo
+Step -> Step: mở transaction (PlatformTransactionManager)
+Step -> Reader: read() lặp tới đủ 1000 bản ghi | Dừng sớm nếu gặp null (hết nguồn).
+Step -> Processor: process(item) cho từng bản ghi | Trả null = lọc bỏ, không tính là skip.
+Step -> Writer + JobRepo: write(Chunk<T>) cả lô 1000 item | Thường dùng JDBC batch insert/upsert.
+Step -> Writer + JobRepo: lưu ExecutionContext (read.count) và số đếm step | Ghi vào BATCH_STEP_EXECUTION_*.
+Step -> Writer + JobRepo: COMMIT transaction | Dữ liệu nghiệp vụ và checkpoint commit CÙNG LÚC.
 ```
 
-Các bước chi tiết:
+Lưu ý hai chi tiết phiên bản: từ **Spring Batch 5** (đi kèm Spring Boot 3), `ItemWriter.write(...)` nhận `Chunk<? extends T>` thay vì `List<? extends T>` ở bản 4. Khi `JobRepository` và bảng nghiệp vụ dùng chung `DataSource`, dữ liệu ghi ra và tiến độ `ExecutionContext` cùng sống hoặc cùng chết trong một transaction duy nhất. Nhờ đó 10 triệu bản ghi với chunk 1.000 trở thành 10.000 transaction ngắn gọn; lỗi ở chunk 7.401 chỉ rollback đúng 1.000 bản ghi đó, 7.400 chunk trước vẫn nằm an toàn trong database.
 
-1. **Mở transaction**, bằng `PlatformTransactionManager` bạn cấu hình cho step.
-2. **Đọc** từng bản ghi cho tới khi đủ `chunkSize`. Reader tự nhớ vị trí hiện tại: dòng thứ mấy của file, hay trang thứ mấy của truy vấn.
-3. **Xử lý** từng bản ghi. Processor trả về `null` nếu muốn lọc bỏ bản ghi, ví dụ giao dịch thử nghiệm.
-4. **Ghi** cả nhóm một lần. Writer nhận `Chunk<T>` (từ Spring Batch 5; bản 4 nhận `List<T>`).
-5. **Lưu trạng thái.** Reader ghi vị trí vào `ExecutionContext` của step. Spring Batch cập nhật bảng `BATCH_STEP_EXECUTION` (số bản ghi đã đọc, đã ghi, đã bỏ qua) và bảng `BATCH_STEP_EXECUTION_CONTEXT`.
-6. **Commit.** Khi JobRepository và dữ liệu nghiệp vụ dùng chung database, bước 4 và bước 5 nằm trong cùng một transaction. Vì vậy hoặc cả hai cùng thành công, hoặc cả hai cùng rollback.
+### 2.2 Cơ chế restart: `JobInstance`, `JobExecution` và điều kiện ổn định
 
-**Hệ quả:** 10 triệu bản ghi với chunk 1.000 là 10.000 transaction ngắn. Lỗi ở chunk thứ 7.401 chỉ làm rollback 1.000 bản ghi của chunk đó. 7.400 chunk trước đã nằm an toàn trong database, và JobRepository biết chính xác điều đó.
-
-### 3.2 Restart dựa vào đâu
-
-Spring Batch phân biệt hai khái niệm: **JobInstance** (một lần chạy logic, ví dụ "đối soát ngày 21/11") và **JobExecution** (một lần thử chạy instance đó). Sơ đồ dưới cho thấy chúng quan hệ thế nào khi chạy lại:
+Khi job chết giữa chừng và bạn kích hoạt lại, Spring Batch quyết định chạy mới hay chạy tiếp dựa trên cặp `(jobName, identifying JobParameters)`:
 
 ```text
- Chạy job với settlementDate=2026-11-21
-   -> JobInstance #15 (reconcilePaymentsJob, 2026-11-21)
-      JobExecution #31: importGatewayFile COMPLETED, reconcile FAILED ở read.count=7.400.000
- Chạy lại với ĐÚNG tham số đó
-   -> vẫn JobInstance #15
-      JobExecution #32: importGatewayFile bỏ qua (đã COMPLETED)
-                        reconcile mở lại reader, nhảy tới bản ghi 7.400.001
-                        -> COMPLETED
- Chạy lần nữa với cùng tham số
-   -> JobInstanceAlreadyCompleteException: instance đã hoàn tất
+Lần 1 (settlementDate=2026-11-21) -> JobInstance #15
+  └─ JobExecution #31: import COMPLETED | reconcile FAILED (read=7.4M)
+Lần 2 (CÙNG settlementDate=2026-11-21) -> vẫn JobInstance #15
+  └─ JobExecution #32: bỏ qua import (đã COMPLETED)
+                       reconcile đọc ExecutionContext -> nhảy tới 7.400.001
+                       -> COMPLETED
+Lần 3 (CÙNG settlementDate=2026-11-21)
+  └─ JobInstanceAlreadyCompleteException (đã xong, chặn chạy trùng!)
 ```
 
-Ba quy tắc then chốt:
+Ba nguyên tắc cần thuộc lòng khi vận hành restart:
+1. **Cùng tham số identifying** thì nối tiếp đúng `JobInstance` cũ; khác tham số sẽ tạo `JobInstance` mới hoàn toàn.
+2. **Step đã `COMPLETED` tự động được bỏ qua** (trừ khi bạn cố ý bật `allowStartIfComplete(true)`). Step `FAILED` mở lại reader với `ExecutionContext` đã lưu để nhảy thẳng tới vị trí kế tiếp.
+3. **Muốn chạy lại một `JobInstance` đã `COMPLETED`** (ví dụ cổng thanh toán gửi lại file đối soát đính chính), bạn phải tạo instance mới bằng cách truyền thêm một tham số identifying khác (như `run.id=2` hoặc `version=2`).
 
-1. **Cùng tham số identifying thì tiếp tục instance cũ.** Tham số khác nghĩa là một instance mới.
-2. **Step đã `COMPLETED` không chạy lại**, trừ khi đặt `allowStartIfComplete(true)`. Step `FAILED` thì mở reader với `ExecutionContext` đã lưu, và đọc tiếp từ vị trí đó.
-3. **Instance đã `COMPLETED` không chạy lại được** với cùng tham số. Muốn chạy lại có chủ đích, hãy thêm một tham số khác (ví dụ `run.id`), tức là tạo một instance mới.
+Để restart không bỏ sót hoặc xử lý trùng bản ghi, nguồn đọc phải có **thứ tự bất biến** giữa hai lần chạy: file CSV đầu vào không được sửa nội dung, và reader phân trang SQL bắt buộc sắp theo khoá duy nhất tăng dần (`ORDER BY id`), không sắp theo `created_at` (dễ trùng timestamp hoặc xê dịch trang khi bảng có dữ liệu ghi thêm).
 
-**Điều kiện để restart đúng:** reader phải **lưu được vị trí**, và vị trí đó phải **còn ý nghĩa** ở lần chạy sau.
+### 2.3 Fault tolerance: Skip, Retry và cái giá của "scan" khi lỗi ghi
 
-- Với file CSV không đổi, "dòng thứ 7.400.001" vẫn là đúng dòng đó.
-- Nhưng với truy vấn `SELECT ... ORDER BY created_at` trên một bảng đang bị ghi thêm, thứ tự có thể khác đi giữa hai lần chạy. Reader phân trang phải sắp theo một khoá duy nhất và ổn định (thường là id), để restart không bỏ sót hay lặp bản ghi.
+Khi bật `faultTolerant()`, Spring Batch xử lý lỗi rất khác nhau ở ba pha:
+- **Pha Read** (ví dụ `FlatFileParseException` do dòng CSV thiếu cột): nếu nằm trong danh sách skip và chưa vượt `skipLimit`, bản ghi bị bỏ qua, gọi `SkipListener.onSkipInRead`, step đọc tiếp.
+- **Pha Process:** nếu gặp exception cấu hình retry, processor thử lại tối đa `retryLimit` lần; hết lượt hoặc gặp exception skip thì bỏ bản ghi và gọi `onSkipInProcess`.
+- **Pha Write (điểm dễ sập hiệu năng nhất):** vì `write(Chunk)` gửi cả lô 1.000 dòng trong một batch, Spring Batch **không biết dòng nào trong 1.000 dòng gây lỗi**. Nó buộc phải rollback cả chunk rồi chuyển sang chế độ **scan** — chạy lại từng bản ghi một với **1.000 transaction riêng lẻ** để khoanh vùng đúng dòng hỏng:
 
-### 3.3 Skip và retry hoạt động thế nào
+```flow
+title: Cái giá của skip khi ghi: rollback chunk và scan từng bản ghi
+actors: Step, TxManager, Writer, SkipListener
+Step -> TxManager: begin TX cho chunk 1000 item
+Step -> Writer: write(1000 item)
+Writer -x Step: DataIntegrityViolationException (skippable) | Không biết dòng nào trong 1000 dòng lỗi!
+Step -> TxManager: ROLLBACK cả chunk 1000 item
+note: Step chuyển sang chế độ scan (chunk size tạm thời = 1)
+Step -> Writer: TX #1: write([item 1]) -> COMMIT | Tốn 1 transaction riêng cho từng item.
+Step -> Writer: ... lặp lại tới item 537
+Writer -x Step: TX #537: item 537 lỗi! -> ROLLBACK
+Step -> SkipListener: onSkipInWrite(item 537, ex) | Ghi vết dòng hỏng và tăng bộ đếm skip.
+Step -> Writer: TX #538..#1000 -> COMMIT từng cái | Cả chunk chậm gấp hàng chục lần bình thường!
+```
 
-Khi bật `faultTolerant()`, step xử lý lỗi khác nhau tuỳ giai đoạn.
+Chính vì cơ chế scan đắt đỏ này, bạn luôn nên **validate dữ liệu ngay ở Processor** (ném exception skip trước khi chạm Writer). Đồng thời giữ **`skipLimit` như một cầu chì an toàn**: bỏ qua 5–50 dòng bẩn là hợp lý, nhưng nếu vượt 500–1.000 dòng thì file đầu vào đang sai cấu trúc toàn cục — job cần `FAILED` ngay để con người kiểm tra thay vì âm thầm bỏ qua hết.
 
-**Lỗi khi đọc** (ví dụ dòng CSV sai định dạng). Nếu exception thuộc loại được skip và chưa vượt `skipLimit`, bản ghi bị bỏ qua, listener `onSkipInRead` được gọi, và step đọc tiếp.
+### 2.4 Song song hoá: Multi-threaded step vs Partitioning
 
-**Lỗi khi xử lý.** Với lỗi được khai báo retry, processor được gọi lại, tối đa `retryLimit` lần. Hết lượt thử, hoặc gặp lỗi thuộc loại skip, thì bản ghi bị bỏ qua.
+Khi một luồng đọc/ghi không kịp khung giờ SLA, có hai cách chạy song song trong cùng JVM:
 
-**Lỗi khi ghi.** Trường hợp này phức tạp hơn. Writer ghi cả nhóm một lần, nên Spring Batch không biết bản ghi nào gây lỗi. Nó làm như sau:
-
-1. rollback cả chunk;
-2. **xử lý lại từng bản ghi một**, mỗi bản ghi một transaction riêng (gọi là scan);
-3. tìm ra bản ghi hỏng, skip nó, và ghi các bản ghi còn lại.
+| Tiêu chí | Multi-threaded step | Partitioning (cục bộ hoặc remote) |
+|---|---|---|
+| Cách hoạt động | 1 step, nhiều thread cùng gọi 1 reader | Manager step chia dữ liệu thành `N` lát; mỗi lát là 1 worker step + reader riêng |
+| Khả năng restart | **Thường mất độ chính xác** (thứ tự thread ngẫu nhiên) | **Giữ nguyên 100%**: mỗi partition có `StepExecution` và `ExecutionContext` riêng |
+| Yêu cầu thiết kế | Reader phải thread-safe (tắt `saveState`) | Cần khoá chia dữ liệu rõ (khoảng `id`, ngày, shard) |
 
 ```text
- write(1000 item) -> lỗi DataIntegrityViolation (skippable)
-   rollback chunk
-   scan: write([item1]) commit, write([item2]) commit, ... write([item537]) lỗi -> skip
-         ... write([item1000]) commit
-   (chunk này chậm hơn rất nhiều so với bình thường)
+           ┌─ worker:partition0 (id 1..1.250.000)         ─┐
+manager ───┼─ worker:partition1 (id 1.250.001..2.500.000) ─┼─> StepExecution
+(grid=8)   │  ...                                          │   & restart riêng
+           └─ worker:partition7 (id 8.750.001..10.000.000) ┘   cho từng lát
 ```
 
-Hai hệ quả thực tế:
+Nếu một máy vẫn không đủ, Spring Batch Integration hỗ trợ **Remote Partitioning** đẩy các partition qua Kafka/RabbitMQ cho nhiều pod worker cùng xử lý. Tuy nhiên, nhớ kiểm tra năng lực database trước: 8 worker đồng nghĩa 8 kết nối cùng ghi song song; nếu PostgreSQL đang chạm trần I/O thì tăng `gridSize` chỉ làm mọi worker cùng chậm lại.
 
-- **Skip khi ghi rất tốn kém.** Nếu bản ghi lỗi xuất hiện thường xuyên, job chậm hẳn đi. Kiểm tra dữ liệu ngay trong processor (trả về `null`, hoặc ném exception được skip **trước** khi tới writer) rẻ hơn nhiều so với để database phát hiện lỗi.
-- **`skipLimit` là chốt an toàn.** Vượt `skipLimit` thì step chuyển sang `FAILED`. 5 dòng hỏng là chuyện bình thường; 50.000 dòng hỏng nghĩa là file sai định dạng, và không nên "bỏ qua cho xong".
+## 3. Triển khai thực tế và kiểm thử
 
-### 3.4 Song song hoá: multi-threaded step và partitioning
+Mục này xây dựng hoàn chỉnh job đối soát `reconcilePaymentsJob` của ShopNow trên **Java 21 + Spring Boot 3.x (Spring Batch 5)**, gồm reader, processor, writer idempotent, step chịu lỗi, partitioning và bài test kiểm chứng restart.
 
-Khi một luồng xử lý không đủ nhanh, có hai cách phổ biến để chạy song song trong cùng một tiến trình:
+### 3.1 Reader `@StepScope`, Processor và Writer JDBC Batch idempotent
 
-| Cách | Cách làm | Restart | Ghi chú |
-|---|---|---|---|
-| **Multi-threaded step** | Một step, nhiều thread cùng đọc từ một reader | Thường mất khả năng restart chính xác | Reader phải thread-safe; thứ tự xử lý không xác định |
-| **Partitioning** | Manager step chia dữ liệu thành N phần, mỗi phần là một worker step riêng có reader riêng | Giữ được, mỗi partition có ExecutionContext riêng | Cần chia dữ liệu theo khoá (khoảng id, ngày, tỉnh) |
-
-```text
-            ┌─ worker:partition0 (id 1..1.250.000)        ─┐
- manager ───┼─ worker:partition1 (id 1.250.001..2.500.000)─┼─> mỗi partition
- (Partitioner│  ...                                        │   là một StepExecution
-  gridSize=8)└─ worker:partition7 (id 8.750.001..10.000.000)┘   riêng, restart riêng
-```
-
-Partitioning còn chạy được trên nhiều tiến trình (remote partitioning, qua message broker với Spring Batch Integration). Nhưng bản cục bộ dùng thread pool đã đủ cho phần lớn nhu cầu.
-
-Lưu ý: giới hạn thực tế thường nằm ở database, không phải CPU. 8 partition là 8 kết nối cùng ghi, và chỉ nhanh hơn khi database còn dư năng lực.
-
-## 4. Sử dụng trong thực tế
-
-Mục này dựng job đối soát của ShopNow theo từng phần: reader, processor, writer, step chịu lỗi, job và cách chạy lại, rồi partitioning.
-
-### 4.1 Reader đọc file CSV của cổng thanh toán
-
-Đoạn code dưới đây khai báo reader cho file CSV. Để ý hai chỗ:
-
-- `@StepScope` cho phép lấy đường dẫn file từ tham số của job;
-- `name(...)` là khoá dùng để lưu vị trí đọc vào ExecutionContext.
+Đầu tiên là `FlatFileItemReader` đọc file CSV. Đặt `@StepScope` để bean được khởi tạo khi step chạy và đọc được `jobParameters['inputFile']`, còn `.name("gatewayFileReader")` là tiền tố khoá lưu `read.count` vào `ExecutionContext`:
 
 ```java
 public record GatewayTxn(String gatewayTxnId, String orderCode, BigDecimal amount, String status) {}
 
 @Bean
-@StepScope   // bean được tạo khi step chạy, đọc được jobParameters
+@StepScope
 FlatFileItemReader<GatewayTxn> gatewayFileReader(
         @Value("#{jobParameters['inputFile']}") String inputFile) {
     return new FlatFileItemReaderBuilder<GatewayTxn>()
-            .name("gatewayFileReader")             // khoá lưu read.count để restart
+            .name("gatewayFileReader")             // khoá lưu vị trí dòng để restart
             .resource(new FileSystemResource(inputFile))
-            .linesToSkip(1)                        // bỏ dòng tiêu đề
+            .linesToSkip(1)                        // bỏ dòng tiêu đề CSV
             .delimited()
             .names("gatewayTxnId", "orderCode", "amount", "status")
-            .targetType(GatewayTxn.class)          // hỗ trợ record
+            .targetType(GatewayTxn.class)          // Spring Batch 5 hỗ trợ trực tiếp Java record
             .build();
 }
 ```
 
-`FlatFileItemReader` mặc định lưu số dòng đã đọc sau mỗi chunk. Khi restart, nó mở lại file và bỏ qua đúng số dòng đó.
+Trước khi chạy job, luôn sao chép file CSV nguồn vào thư mục lưu trữ cố định theo ngày để file không bị ghi đè giữa hai lần restart.
 
-Vì vậy file đầu vào **không được thay đổi** giữa hai lần chạy. Trước khi xử lý, job nên chép file vào một thư mục lưu trữ riêng, với tên cố định theo ngày.
-
-### 4.2 Processor kiểm tra và biến đổi
-
-Processor dưới đây lọc bỏ giao dịch thử nghiệm và kiểm tra dữ liệu trước khi tới writer. Để ý hai cách xử lý khác nhau: trả về `null` để **lọc**, và ném exception nghiệp vụ để **skip**.
+Tiếp theo là `ItemProcessor`: trả về `null` để lọc giao dịch thử nghiệm (không tính vào `skipCount`), và kiểm tra tính hợp lệ sớm trước khi dữ liệu đi tới Writer:
 
 ```java
 @Component
 class ReconcileProcessor implements ItemProcessor<GatewayTxn, Reconciliation> {
-    private final PaymentLookup payments;   // tra bảng payments theo orderCode
+    private final PaymentLookup payments;
 
-    ReconcileProcessor(PaymentLookup payments) { this.payments = payments; }
+    ReconcileProcessor(PaymentLookup payments) {
+        this.payments = payments;
+    }
 
     @Override
     public Reconciliation process(GatewayTxn txn) {
-        if (txn.gatewayTxnId().startsWith("TEST-")) return null;   // lọc, không tính là skip
+        if (txn.gatewayTxnId().startsWith("TEST-")) {
+            return null; // lọc bỏ bình thường, không tăng skip count
+        }
         if (txn.amount() == null || txn.amount().signum() < 0) {
-            throw new InvalidGatewayRecordException(txn.gatewayTxnId());  // sẽ được skip
+            throw new InvalidGatewayRecordException(txn.gatewayTxnId()); // sẽ được skip sớm
         }
         return payments.findByOrderCode(txn.orderCode())
                 .map(p -> p.amount().compareTo(txn.amount()) == 0
@@ -285,16 +203,9 @@ class ReconcileProcessor implements ItemProcessor<GatewayTxn, Reconciliation> {
 }
 ```
 
-Lưu ý về hiệu năng: tra cứu từng bản ghi một (`findByOrderCode`) nghĩa là 10 triệu câu truy vấn. Với khối lượng lớn, có hai cách nhanh hơn:
+*(Lưu ý hiệu năng cho 10 triệu dòng: gọi `findByOrderCode` từng bản ghi tương đương 10 triệu câu SELECT. Ở quy mô lớn, hãy nạp CSV vào bảng `gateway_staging` ở Step 1 rồi đối soát bằng `JOIN` theo từng lô, hoặc tra cứu theo lô `WHERE order_code IN (...)` trong Writer.)*
 
-- nạp file vào một bảng staging ở step trước, rồi đối soát bằng truy vấn `JOIN` theo lô;
-- hoặc trong writer, tra cứu cả chunk một lần (`WHERE order_code IN (...)`).
-
-Ví dụ trên được giữ đơn giản để thấy rõ vai trò của processor.
-
-### 4.3 Writer ghi theo lô và idempotent
-
-Writer dưới đây có hai đặc điểm: dùng JDBC batch thay vì JPA, và dùng `ON CONFLICT` để việc ghi lại cùng một bản ghi không tạo ra dòng trùng. Đặc điểm thứ hai là điều kiện để restart an toàn.
+Tầng ghi dùng `JdbcBatchItemWriter` thay vì JPA `saveAll()` để bỏ chi phí persistence context, kết hợp `ON CONFLICT ... DO UPDATE` để đảm bảo chạy lại chunk dở dang không bao giờ tạo dữ liệu trùng:
 
 ```java
 @Bean
@@ -302,11 +213,11 @@ JdbcBatchItemWriter<Reconciliation> reconciliationWriter(DataSource dataSource) 
     return new JdbcBatchItemWriterBuilder<Reconciliation>()
             .dataSource(dataSource)
             .sql("""
-                 insert into reconciliations
+                 INSERT INTO reconciliations
                    (settlement_date, gateway_txn_id, order_code, result, gateway_amount, shopnow_amount)
-                 values (:date, :txnId, :orderCode, :result, :gatewayAmount, :shopnowAmount)
-                 on conflict (settlement_date, gateway_txn_id) do update
-                   set result = excluded.result, shopnow_amount = excluded.shopnow_amount
+                 VALUES (:date, :txnId, :orderCode, :result, :gatewayAmount, :shopnowAmount)
+                 ON CONFLICT (settlement_date, gateway_txn_id) DO UPDATE
+                   SET result = EXCLUDED.result, shopnow_amount = EXCLUDED.shopnow_amount
                  """)
             .itemSqlParameterSourceProvider(r -> new MapSqlParameterSource()
                     .addValue("date", r.settlementDate())
@@ -319,14 +230,9 @@ JdbcBatchItemWriter<Reconciliation> reconciliationWriter(DataSource dataSource) 
 }
 ```
 
-Vì sao cách viết này tốt:
+### 3.2 Step chịu lỗi, `SkipListener` và cấu hình Job trên Spring Boot 3
 
-- **Nhanh:** `JdbcBatchItemWriter` gửi 1.000 câu `INSERT` trong một lần gọi JDBC batch. Cách này nhanh hơn nhiều so với `saveAll()` của JPA, vốn còn phải đưa từng entity vào persistence context.
-- **Idempotent:** ràng buộc duy nhất `(settlement_date, gateway_txn_id)` cùng `on conflict` khiến việc ghi lại một chunk (khi restart, hay khi scan sau lỗi) không sinh ra dữ liệu trùng.
-
-### 4.4 Step chịu lỗi và listener ghi lại bản ghi bị bỏ qua
-
-Đoạn code dưới đây ghép reader, processor, writer thành một step chunk 1.000. Nó bật skip cho dữ liệu hỏng, và retry cho lỗi tạm thời của database.
+Ghép Reader, Processor, Writer thành `reconcileStep` với `chunk(1000, tx)`, bật `faultTolerant()` cho phép skip tối đa 500 bản ghi hỏng, retry 3 lần lỗi DB tạm thời (`TransientDataAccessException`) và ghi vết dòng lỗi vào bảng `reconciliation_skips`:
 
 ```java
 @Bean
@@ -339,19 +245,15 @@ Step reconcileStep(JobRepository jobRepository, PlatformTransactionManager tx,
             .processor(processor)
             .writer(writer)
             .faultTolerant()
-            .skip(FlatFileParseException.class)          // dòng CSV sai định dạng
-            .skip(InvalidGatewayRecordException.class)   // dữ liệu không hợp lệ
-            .skipLimit(500)                              // quá 500 thì dừng: file có vấn đề
-            .retry(TransientDataAccessException.class)   // deadlock, mất kết nối tạm thời
+            .skip(FlatFileParseException.class)
+            .skip(InvalidGatewayRecordException.class)
+            .skipLimit(500)                              // cầu chì an toàn: quá 500 dòng lỗi -> FAIL
+            .retry(TransientDataAccessException.class)   // deadlock hoặc rớt mạng tạm thời
             .retryLimit(3)
             .listener(skipListener)
             .build();
 }
-```
 
-Listener dưới đây ghi các bản ghi bị bỏ qua vào một bảng riêng, để bộ phận tài chính xử lý tay. Để ý ba method, ứng với ba giai đoạn có thể skip.
-
-```java
 @Component
 class SkippedRecordListener implements SkipListener<GatewayTxn, Reconciliation> {
     private final JdbcClient jdbc;
@@ -362,21 +264,14 @@ class SkippedRecordListener implements SkipListener<GatewayTxn, Reconciliation> 
     @Override public void onSkipInWrite(Reconciliation item, Throwable t) { save("WRITE", item.gatewayTxnId(), t); }
 
     private void save(String phase, String txnId, Throwable t) {
-        jdbc.sql("insert into reconciliation_skips(phase, gateway_txn_id, reason) values (?, ?, ?)")
+        jdbc.sql("INSERT INTO reconciliation_skips(phase, gateway_txn_id, reason) VALUES (?, ?, ?)")
             .params(phase, txnId, String.valueOf(t.getMessage()))
             .update();
     }
 }
 ```
 
-Kết quả:
-
-- Một dòng CSV hỏng không còn dừng cả job. Nó được ghi vào `reconciliation_skips`, và job chạy tiếp.
-- Nếu số dòng hỏng vượt 500, step dừng ở trạng thái `FAILED`. Đội vận hành kiểm tra file, và chạy lại sau khi cổng thanh toán gửi file đúng.
-
-### 4.5 Job, tham số và cách chạy
-
-Job ghép các step theo thứ tự. Tham số `settlementDate` là identifying, nên mỗi ngày đối soát là một job instance riêng.
+Khởi tạo Job và truyền `JobParameters` (`settlementDate` là identifying; `inputFile` đặt `identifying = false` để không tạo instance mới nếu đổi đường dẫn lưu trữ):
 
 ```java
 @Bean
@@ -389,25 +284,19 @@ Job reconcilePaymentsJob(JobRepository jobRepository, Step importStep,
             .build();
 }
 
-// Chạy từ code (ví dụ endpoint quản trị hoặc scheduler)
+// Kích hoạt (chạy lại với CÙNG settlementDate sẽ tự resume từ đúng chunk bị lỗi)
 JobParameters params = new JobParametersBuilder()
-        .addLocalDate("settlementDate", LocalDate.of(2026, 11, 21))          // identifying
-        .addString("inputFile", "/data/settlement/2026-11-21.csv", false)    // không identifying
+        .addLocalDate("settlementDate", LocalDate.of(2026, 11, 21))
+        .addString("inputFile", "/data/settlement/2026-11-21.csv", false)
         .toJobParameters();
 jobLauncher.run(reconcilePaymentsJob, params);
 ```
 
-Ba điều cần biết khi chạy job với Spring Boot 3:
+**Lưu ý đặc thù Spring Boot 3 / Batch 5:** tuyệt đối **không gắn `@EnableBatchProcessing`** nếu bạn muốn dùng auto-configuration của Spring Boot (tự tạo `JobRepository`, `JobLauncher` và tự chạy schema `spring.batch.jdbc.initialize-schema`). Trong Boot 3, gắn `@EnableBatchProcessing` sẽ tắt bỏ hoàn toàn phần auto-configuration mặc định này.
 
-- **Không đặt `@EnableBatchProcessing`.** Boot tự cấu hình `JobRepository`, `JobLauncher`, và tạo bảng metadata (`spring.batch.jdbc.initialize-schema`). Đặt `@EnableBatchProcessing` sẽ tắt phần tự cấu hình này.
-- **Boot mặc định chạy job lúc khởi động** (`spring.batch.job.enabled=true`). Nếu có nhiều job, phải chọn job cần chạy bằng `spring.batch.job.name`.
-- **Trên Kubernetes**, cách phổ biến là chạy mỗi lần đối soát bằng một `CronJob`: container khởi động, chạy job với tham số ngày, rồi thoát với mã lỗi phản ánh kết quả.
+### 3.3 Partitioning theo khoảng `id` và kiểm thử restart
 
-**Chạy lại sau khi `reconcile` thất bại** chỉ cần gọi lại với cùng `settlementDate`. Step `importGatewayFile` đã `COMPLETED` sẽ được bỏ qua, còn `reconcile` đọc tiếp từ dòng ngay sau chunk cuối cùng đã commit.
-
-### 4.6 Partitioning theo khoảng id
-
-Khi đối soát chuyển sang đọc từ bảng staging (đã nạp ở step 1), có thể chia dữ liệu theo khoảng id cho 8 worker chạy song song. Đoạn code dưới đây gồm `Partitioner` (chia khoảng) và manager step (điều phối).
+Khi Step 2 chuyển sang đọc từ bảng `gateway_staging`, bạn chia dải `id` thành 8 partition chạy song song trên một thread pool có giới hạn (không dùng `SimpleAsyncTaskExecutor` không giới hạn trên production):
 
 ```java
 @Component
@@ -417,8 +306,8 @@ class IdRangePartitioner implements Partitioner {
 
     @Override
     public Map<String, ExecutionContext> partition(int gridSize) {
-        long min = jdbc.sql("select min(id) from gateway_staging").query(Long.class).single();
-        long max = jdbc.sql("select max(id) from gateway_staging").query(Long.class).single();
+        long min = jdbc.sql("SELECT MIN(id) FROM gateway_staging").query(Long.class).single();
+        long max = jdbc.sql("SELECT MAX(id) FROM gateway_staging").query(Long.class).single();
         long size = (max - min) / gridSize + 1;
         Map<String, ExecutionContext> result = new HashMap<>();
         for (int i = 0; i < gridSize; i++) {
@@ -432,195 +321,196 @@ class IdRangePartitioner implements Partitioner {
 }
 
 @Bean
-Step reconcileManagerStep(JobRepository repo, IdRangePartitioner partitioner, Step reconcileWorkerStep) {
+Step reconcileManagerStep(JobRepository repo, IdRangePartitioner partitioner,
+                          Step reconcileWorkerStep, TaskExecutor batchTaskExecutor) {
     return new StepBuilder("reconcileManager", repo)
             .partitioner("reconcileWorker", partitioner)
             .step(reconcileWorkerStep)
             .gridSize(8)
-            .taskExecutor(new SimpleAsyncTaskExecutor("reconcile-"))
+            .taskExecutor(batchTaskExecutor) // ThreadPoolTaskExecutor core=8, max=8
             .build();
 }
 ```
 
-Cách các phần phối hợp:
+Worker reader là một bean `@StepScope` `JdbcPagingItemReader` đọc `#{stepExecutionContext['minId']}` và `#{stepExecutionContext['maxId']}`, sắp theo `id` (tự sinh truy vấn keyset `WHERE id > ?`), và nhớ cấu hình HikariCP tối thiểu ≥ `gridSize` + phần dư cho `JobRepository`.
 
-- **Reader của worker** là một bean `@StepScope`, đọc `#{stepExecutionContext['minId']}` và `['maxId']` để biết khoảng id của mình. Nó dùng `JdbcPagingItemReader` sắp theo `id`.
-- **Mỗi partition có `StepExecution` và `ExecutionContext` riêng.** Khi một partition lỗi, lần chạy lại chỉ chạy tiếp đúng partition đó.
+Đừng chờ lên production mới thử restart — viết ngay một integration test với `@SpringBatchTest` cố ý làm hỏng file (hoặc vượt `skipLimit`) ở lần chạy 1 rồi chạy lại cùng tham số ở lần chạy 2:
 
-Hai lưu ý khi dùng thật:
+```java
+@SpringBatchTest
+@SpringBootTest
+class ReconcileJobRestartIT {
+    @Autowired JobLauncherTestUtils jobLauncherTestUtils;
 
-- Nên dùng thread pool có giới hạn, thay cho `SimpleAsyncTaskExecutor`.
-- Connection pool của database phải có ít nhất `gridSize` kết nối, cộng thêm phần dư cho JobRepository.
+    @Test
+    void skipsCorruptRowsAndCompletesWithoutDuplicatesOnRestart() throws Exception {
+        JobParameters params = new JobParametersBuilder()
+                .addLocalDate("settlementDate", LocalDate.of(2026, 11, 21))
+                .addString("inputFile", "src/test/resources/sample-with-2-bad-rows.csv", false)
+                .toJobParameters();
 
-## 5. Bẫy thường gặp và sự cố
+        JobExecution exec = jobLauncherTestUtils.launchJob(params);
 
-Các bẫy dưới đây rất hay gặp khi job đi từ môi trường thử nghiệm với 10.000 bản ghi lên production với 10 triệu bản ghi.
+        assertThat(exec.getExitStatus()).isEqualTo(ExitStatus.COMPLETED);
+        StepExecution step = exec.getStepExecutions().iterator().next();
+        assertThat(step.getSkipCount()).isEqualTo(2);
+    }
+}
+```
 
-### 5.1 Writer không idempotent, chạy lại sinh dữ liệu trùng
+## 4. Bẫy thường gặp và sự cố
 
-- **Triệu chứng:** sau khi restart job, báo cáo tài chính có giao dịch bị đếm hai lần.
-- **Nguyên nhân:** writer dùng `INSERT` thuần. Khi chạy lại, có hai thứ bị làm lại:
-  - chunk đang ghi dở lúc xảy ra lỗi;
-  - các hành động với hệ thống ngoài (gửi email, gọi API) vốn không nằm trong transaction của chunk.
-- **Cách phát hiện:** sau mỗi lần restart, đếm bản ghi trùng theo khoá nghiệp vụ; ở môi trường thử nghiệm, test restart bằng cách cố ý làm lỗi giữa chừng.
-- **Cách sửa:** đặt ràng buộc duy nhất theo khoá nghiệp vụ, kết hợp `ON CONFLICT` hoặc upsert. Hành động ra bên ngoài phải kèm idempotency key, hoặc tách sang một step riêng có đánh dấu "đã gửi".
+### 4.1 Writer không idempotent gây nhân đôi dữ liệu khi restart
 
-:::pitfall Restart chỉ an toàn khi mọi thao tác ghi đều idempotent
-Spring Batch bảo đảm không mất tiến độ, nhưng chunk đang dở lúc sự cố sẽ được xử lý lại.
+- **Triệu chứng:** sau khi restart một job bị lỗi giữa chừng, báo cáo tài chính ghi nhận giao dịch bị đếm trùng 2 lần, hoặc gửi email thanh toán 2 lần cho cùng một người bán.
+- **Nguyên nhân:** writer dùng câu `INSERT` thuần không có ràng buộc duy nhất, hoặc thực hiện side-effect ra hệ thống ngoài (gửi email/API) ngay trong chunk. Khi restart, chunk đang chạy dở ở thời điểm crash sẽ được xử lý lại.
+- **Cách phát hiện:** truy vấn đếm bản ghi trùng theo khoá nghiệp vụ sau mỗi lần restart; viết test cố ý ném lỗi ở chunk thứ 2 rồi chạy lại.
+- **Cách sửa:** luôn tạo unique constraint theo khoá nghiệp vụ kết hợp `ON CONFLICT ... DO UPDATE` (upsert). Mọi lời gọi hệ thống ngoài phải kèm idempotency key hoặc tách thành step riêng có bảng đánh dấu đã gửi.
 
-Nếu writer không chịu được việc ghi lại, chạy lại job đồng nghĩa với nhân đôi dữ liệu.
+:::pitfall Restart của Spring Batch chỉ an toàn khi Writer idempotent
+Spring Batch đảm bảo không mất tiến độ và không chạy lại các chunk đã commit, nhưng chunk đang chạy dở lúc pod crash chắc chắn sẽ chạy lại. Nếu writer không chịu được việc ghi lặp, restart đồng nghĩa với nhân đôi dữ liệu.
 :::
 
-### 5.2 Job "STARTED" mãi sau khi pod bị kill
+### 4.2 Job kẹt trạng thái `STARTED` mãi sau khi pod bị kill
 
-- **Triệu chứng:** chạy lại job báo `JobExecutionAlreadyRunningException` dù không có tiến trình nào đang chạy.
-- **Nguyên nhân:** tiến trình bị giết đột ngột (`kill -9`, OOM, node chết), không kịp cập nhật trạng thái. Bảng `BATCH_JOB_EXECUTION` vẫn ghi `STARTED` và không có `END_TIME`.
-- **Cách phát hiện:** truy vấn bảng `BATCH_JOB_EXECUTION`, tìm execution `STARTED` có `LAST_UPDATED` cũ hơn nhiều so với thời gian chạy một chunk.
-- **Cách sửa:**
-  - đánh dấu execution đó (và step đang chạy) là `FAILED`, đặt `END_TIME`, rồi restart;
-  - nên có công cụ quản trị hoặc script đã kiểm thử sẵn, thay vì sửa tay trong lúc sự cố;
-  - cho pod đủ thời gian tắt êm, để chunk đang chạy kịp kết thúc.
+- **Triệu chứng:** bấm chạy lại job lập tức văng `JobExecutionAlreadyRunningException`, dù kiểm tra cluster không còn pod nào đang chạy.
+- **Nguyên nhân:** pod bị giết đột ngột (`SIGKILL`, OOM-kill, node chết) trước khi Spring Batch kịp cập nhật trạng thái; bảng `BATCH_JOB_EXECUTION` vẫn lưu `STATUS = 'STARTED'` và `END_TIME IS NULL`.
+- **Cách phát hiện:** truy vấn `BATCH_JOB_EXECUTION` tìm dòng có `status = 'STARTED'` nhưng `last_updated` đã đứng yên lâu hơn nhiều lần thời gian chạy một chunk.
+- **Cách sửa:** chuẩn bị sẵn script/endpoint quản trị đã kiểm thử để cập nhật execution và step bị kẹt sang `FAILED` + gán `END_TIME`, sau đó mới chạy lại. Đồng thời cấp `terminationGracePeriodSeconds` đủ lớn để chunk đang dở kịp commit khi tắt êm.
 
-### 5.3 Reader phân trang sắp xếp không ổn định
+### 4.3 Reader phân trang sắp xếp theo cột không duy nhất
 
-- **Triệu chứng:** sau khi restart (hoặc khi chạy partitioning), một số bản ghi bị bỏ sót, số khác bị xử lý hai lần.
-- **Nguyên nhân:** `JdbcPagingItemReader` sắp theo một cột không duy nhất (`created_at`); hoặc dữ liệu nguồn bị sửa trong lúc job chạy, làm các trang bị dịch chuyển.
-- **Cách phát hiện:** so tổng số bản ghi đã đọc với số bản ghi nguồn; kiểm tra khoá sắp xếp của reader.
-- **Cách sửa:** sắp theo một khoá duy nhất, tăng dần (id); đọc từ bảng staging hoặc một snapshot không thay đổi trong lúc chạy. Khi khoá sắp xếp đúng, Spring Batch phân trang theo kiểu keyset (`WHERE id > ?`).
+- **Triệu chứng:** sau khi restart hoặc bật partitioning, tổng số bản ghi xử lý bị thiếu một vài dòng và trùng một vài dòng so với nguồn.
+- **Nguyên nhân:** `JdbcPagingItemReader` cấu hình `sortKeys` bằng cột có thể trùng giá trị (`created_at`) hoặc dữ liệu bảng nguồn tiếp tục thay đổi trong lúc job đang chạy, làm biên các trang bị trượt.
+- **Cách phát hiện:** so sánh `read_count` với tổng số dòng nguồn; kiểm tra `sortKeys` trong cấu hình paging reader.
+- **Cách sửa:** luôn sắp theo khoá duy nhất tăng dần (`id`) để Spring Batch sinh keyset pagination ổn định, và đọc từ bảng staging hoặc snapshot bất biến trong suốt thời gian job chạy.
 
-### 5.4 Chunk quá lớn hoặc quá nhỏ
+### 4.4 Chọn `chunkSize` quá lớn hoặc quá nhỏ
 
-- **Triệu chứng:** có hai thái cực:
-  - chunk 50.000: transaction dài, tốn bộ nhớ, mỗi lần skip khi ghi rất chậm;
-  - chunk 10: job chậm vì quá nhiều lần commit và cập nhật metadata.
-- **Nguyên nhân:** chọn kích thước chunk theo cảm tính.
-- **Cách phát hiện:** metric thời gian mỗi chunk và thông lượng (bản ghi/giây); thời gian commit trên database.
-- **Cách sửa:** bắt đầu trong khoảng 500–2.000, rồi đo và điều chỉnh; giữ mỗi transaction trong vài giây. Khi có nhiều lỗi lúc ghi, giảm chunk, hoặc chuyển việc kiểm tra lên processor.
+- **Triệu chứng:** đặt `chunkSize = 50000` khiến transaction kéo dài nhiều phút, ngốn RAM và mỗi lần skip ở Writer phải scan lại 50.000 transaction đơn; đặt `chunkSize = 10` khiến job chậm rì do chi phí commit và ghi metadata liên tục.
+- **Nguyên nhân:** chọn kích thước chunk theo cảm tính mà không đo.
+- **Cách phát hiện:** theo dõi metric thời gian mỗi chunk (`spring.batch.chunk.write`), số bản ghi/giây và độ trễ commit phía PostgreSQL.
+- **Cách sửa:** bắt đầu ở ngưỡng 500–2.000 sao cho mỗi transaction kết thúc trong vài giây, rồi đo thực tế và tinh chỉnh; kết hợp validate sớm ở processor để tránh write-skip.
 
-### 5.5 Dùng JPA và persistence context phình to
+### 4.5 Dùng JPA reader/writer làm phình persistence context gây OOM
 
-- **Triệu chứng:** job chậm dần theo thời gian, GC hoạt động liên tục, cuối cùng `OutOfMemoryError`.
-- **Nguyên nhân:** reader hoặc writer JPA tích luỹ entity trong persistence context; hoặc processor tải entity bằng repository mà không dọn.
-- **Cách phát hiện:** heap dump có hàng triệu entity; thời gian mỗi chunk tăng dần theo thời gian.
-- **Cách sửa:** với khối lượng lớn, ưu tiên reader/writer JDBC. Nếu dùng JPA, hãy dùng `JpaPagingItemReader`/`JpaItemWriter` (chúng tự flush và clear theo chunk), và tránh truy vấn entity ở ngoài luồng chunk.
+- **Triệu chứng:** 20 phút đầu job chạy nhanh, sau đó mỗi chunk chậm dần đều, GC hoạt động 100% rồi pod chết `OutOfMemoryError`.
+- **Nguyên nhân:** processor gọi Spring Data JPA repository tải hàng triệu entity vào persistence context nhưng không gọi `clear()`, hoặc tự viết reader/writer JPA không dọn bộ nhớ theo chunk.
+- **Cách phát hiện:** biểu đồ thời gian xử lý từng chunk tăng tuyến tính theo thời gian; heap dump chứa hàng triệu Hibernate entity và snapshot dirty checking.
+- **Cách sửa:** với quy mô hàng triệu bản ghi, ưu tiên `JdbcPagingItemReader` và `JdbcBatchItemWriter`. Nếu bắt buộc dùng JPA, phải dùng `JpaPagingItemReader` + `JpaItemWriter` (tự `flush`/`clear` theo chunk) và không gọi query entity ngoài luồng chunk.
 
-## 6. Trade-off, so sánh và khi nào không dùng
+## 5. Trade-off, so sánh và khi nào không dùng
 
-Mục này giúp bạn chọn kiểu step, cách song song và nơi đặt logic.
+Không phải tác vụ chạy nền nào cũng cần đến Spring Batch cùng bộ bảng metadata của nó:
 
-| Quyết định | Lựa chọn | Khi nào |
+| Giải pháp | Ưu điểm | Đánh đổi / Giới hạn | Phù hợp khi |
+|---|---|---|---|
+| Vòng lặp trong `@Scheduled` | Nhẹ, không thêm dependency hay bảng metadata | Không restart đúng chỗ, không skip/retry chuẩn | Vài nghìn bản ghi, lỗi chạy lại từ đầu vẫn ổn |
+| SQL `INSERT ... SELECT` / Stored Proc | Nhanh nhất do chạy thẳng trong engine DB | Khó diễn đạt nghiệp vụ phức tạp, 1 dòng lỗi hỏng cả lệnh | Biến đổi dữ liệu thuần trong cùng 1 DB |
+| **Spring Batch** | Có sẵn chunk, restart, skip/retry, metadata, partitioning | Thêm khái niệm & 6 bảng metadata cần bảo trì | Hàng trăm nghìn – hàng trăm triệu bản ghi cần kiểm soát lỗi & audit |
+| Apache Spark / Flink | Phân tán đa node cho dữ liệu khổng lồ | Chi phí hạ tầng và vận hành cụm riêng rất lớn | Hàng tỉ bản ghi, phân tích dữ liệu lớn |
+
+Lựa chọn kỹ thuật bên trong Spring Batch:
+
+| Quyết định | Phương án | Khi nào chọn |
 |---|---|---|
-| Kiểu step | Chunk | Xử lý từng bản ghi trong khối lớn |
-| | Tasklet | Một việc đơn lẻ: gọi stored procedure, dọn file, gửi email |
-| Reader nguồn database | `JdbcPagingItemReader` | Restart an toàn, thread-safe, dùng được với partitioning |
-| | `JdbcCursorItemReader` | Một luồng, nhanh, nhưng giữ một kết nối và cursor suốt step |
-| Song song | Một luồng | Đủ nhanh, đơn giản nhất |
-| | Partitioning cục bộ | Cần nhanh hơn, dữ liệu chia được theo khoá |
-| | Remote partitioning | Một máy không đủ, chấp nhận thêm message broker |
-| Logic nặng | Trong processor từng bản ghi | Logic phức tạp, khối lượng vừa |
-| | Đẩy xuống SQL theo lô | Khối lượng lớn, logic diễn đạt được bằng SQL |
+| Kiểu Step | **Chunk** / **Tasklet** | Chunk cho dữ liệu lặp lớn; Tasklet cho 1 việc đơn lẻ (nén file, gửi mail) |
+| JDBC Reader | **`JdbcPagingItemReader`** / **`JdbcCursorItemReader`** | Paging: restart chuẩn, thread-safe, dùng với partitioning. Cursor: nhanh cho 1 luồng nhưng giữ 1 connection + cursor suốt cả step |
+| Tối ưu tốc độ | **JDBC batch & SQL theo lô** trước → **Partitioning** sau | Luôn dẹp query N+1 trong processor trước khi chia nhiều thread |
 
-**Spring Batch hay công cụ khác?**
+**Khi nào KHÔNG nên dùng Spring Batch:**
+- **Dữ liệu đến liên tục cần xử lý trong vài giây** (sự kiện đặt hàng, cập nhật tồn kho real-time): hãy dùng stream processing như Kafka consumer thay vì đợi gom lô.
+- **Tác vụ nhỏ chạy vài giây** (xoá token hết hạn, gửi 200 email): dùng `@Scheduled` kèm khoá phân tán (ShedLock) gọn hơn nhiều.
+
+Cây quyết định nhanh:
 
 ```text
-Dữ liệu đến liên tục, cần xử lý trong vài giây? -> stream (Kafka consumer)
-Biến đổi đơn giản trong cùng database?          -> INSERT ... SELECT, stored procedure
-Vài nghìn bản ghi, chạy lại từ đầu cũng được?    -> @Scheduled + khoá phân tán
-Hàng triệu bản ghi, cần restart, skip, báo cáo?  -> Spring Batch
-Hàng tỉ bản ghi, phân tích trên cụm?             -> Spark, Flink
+Dữ liệu đến liên tục, cần xử lý trong vài giây? -> Kafka consumer (stream)
+Biến đổi đơn giản gói gọn trong 1 database?     -> INSERT ... SELECT
+Vài nghìn dòng, chạy lại từ đầu không sao?      -> @Scheduled + ShedLock
+Hàng trăm nghìn - trăm triệu dòng, cần restart? -> Spring Batch 5
+Hàng tỉ dòng, tính toán phân tán đa cụm?        -> Spark / Flink
 ```
 
-Chi phí của Spring Batch là thêm khái niệm cần học và thêm bảng metadata. Đổi lại, bạn có khả năng chạy lại chính xác, và một lịch sử đầy đủ của mọi lần chạy; đây là những thứ rất khó tự làm cho đúng.
+## 6. Vận hành production
 
-## 7. Vận hành production
+### 6.1 Cách chạy trên Kubernetes và thoát đúng exit code
 
-Mục này tập trung vào cách chạy, theo dõi và xử lý sự cố job trên môi trường thật.
+- **Dùng Kubernetes `CronJob` (hoặc Airflow)** thay vì nhét `@Scheduled` vào pod web đang chạy nhiều replica: tách hoàn toàn CPU/RAM/connection pool của batch khỏi luồng phục vụ khách hàng.
+- **Đặt `concurrencyPolicy: Forbid`** trên `CronJob`: `JobRepository` chỉ chặn hai execution đồng thời của *cùng* `JobInstance`, không chặn hai instance khác tham số chạy đè lên nhau.
+- **Tắt chạy ngầm khi web app boot** nếu cùng codebase (`spring.batch.job.enabled=false` ở web, bật ở CronJob kèm `spring.batch.job.name=reconcilePaymentsJob`), và thoát tiến trình bằng `System.exit(SpringApplication.exit(context))` để Kubernetes nhận đúng exit code khác 0 khi job `FAILED`.
 
-**Lên lịch và chạy:**
+### 6.2 Metric Micrometer, truy vấn `JobRepository` và bảo trì metadata
 
-- **Chạy job bằng Kubernetes `CronJob`** (hoặc công cụ điều phối như Airflow), thay vì `@Scheduled` trong một service có nhiều replica. Cách này tránh chạy trùng, và giữ tài nguyên của job tách khỏi service đang phục vụ người dùng.
-- **Đặt `concurrencyPolicy: Forbid` cho `CronJob`.** JobRepository có chặn hai execution đồng thời của cùng một instance, nhưng không chặn hai instance có tham số khác nhau.
-- **Thoát với mã lỗi khác 0 khi job `FAILED`** (`System.exit(SpringApplication.exit(context))`), để hệ thống điều phối biết và cảnh báo.
+Spring Batch 5 tích hợp sẵn Micrometer Observation:
 
-**Metric cần theo dõi** (Spring Batch 5 ghi qua Micrometer):
-
-| Metric | Ý nghĩa | Cảnh báo khi |
+| Metric / Nguồn | Ý nghĩa | Ngưỡng cảnh báo gợi ý |
 |---|---|---|
-| `spring.batch.job` (thời gian, theo trạng thái) | Thời gian mỗi lần chạy job | Vượt khung giờ cho phép (phải xong trước 8 giờ) |
-| `spring.batch.step` | Thời gian từng step | Một step chậm bất thường so với lịch sử |
-| `spring.batch.item.read`, `spring.batch.chunk.write` | Thời gian đọc, ghi | Ghi chậm dần (database, khoá) |
-| Số bản ghi skip (từ `BATCH_STEP_EXECUTION`) | Chất lượng dữ liệu đầu vào | Tăng đột biến so với ngày thường |
-| Execution `STARTED` có `LAST_UPDATED` cũ | Job chết không cập nhật trạng thái | Quá vài lần thời gian một chunk |
+| `spring.batch.job` (theo `status`) | Tổng thời lượng và kết quả chạy job | Trạng thái `FAILED` hoặc vượt khung SLA (trước 8h sáng) |
+| `spring.batch.step` | Thời lượng từng step | Tăng đột biến so với đường nền lịch sử |
+| `spring.batch.item.read` / `spring.batch.chunk.write` | Tốc độ đọc / ghi từng chunk | `chunk.write` tăng dần (dấu hiệu khoá DB hoặc write-skip) |
+| `BATCH_STEP_EXECUTION.*_skip_count` | Số dòng bị bỏ qua | Tăng vọt so với ngày thường (file đối tác đổi format) |
+| Execution `STARTED` có `LAST_UPDATED` quá cũ | Job chết đột ngột chưa đổi trạng thái | Đứng yên quá 3–5 lần thời gian 1 chunk |
 
-**Truy vấn nhanh JobRepository:**
+Câu SQL chẩn đoán nhanh trạng thái các lần chạy gần nhất trong `JobRepository`:
 
 ```sql
-select je.job_execution_id, ji.job_name, je.status, je.start_time, je.end_time,
-       se.step_name, se.read_count, se.write_count, se.read_skip_count,
-       se.process_skip_count, se.write_skip_count, se.rollback_count
-from batch_job_execution je
-join batch_job_instance ji on ji.job_instance_id = je.job_instance_id
-join batch_step_execution se on se.job_execution_id = je.job_execution_id
-where ji.job_name = 'reconcilePaymentsJob'
-order by je.job_execution_id desc, se.step_execution_id
-limit 20;
+SELECT je.job_execution_id, ji.job_name, je.status, je.start_time, je.end_time,
+       se.step_name, se.read_count, se.write_count,
+       se.read_skip_count, se.process_skip_count, se.write_skip_count, se.rollback_count
+FROM batch_job_execution je
+JOIN batch_job_instance ji ON ji.job_instance_id = je.job_instance_id
+JOIN batch_step_execution se ON se.job_execution_id = je.job_execution_id
+WHERE ji.job_name = 'reconcilePaymentsJob'
+ORDER BY je.job_execution_id DESC, se.step_execution_id
+LIMIT 20;
 ```
 
-Kết quả cho biết: lần chạy nào lỗi, lỗi ở step nào, đã đọc bao nhiêu, bỏ qua bao nhiêu, và rollback bao nhiêu lần.
+Đừng quên lên lịch dọn định kỳ các bảng `BATCH_*` (chỉ giữ 90 ngày gần nhất) để metadata không phình to theo năm tháng.
 
-Lưu ý: bảng metadata tăng dần theo thời gian. Cần một job dọn các execution cũ, ví dụ chỉ giữ 90 ngày gần nhất.
+**Case study tối ưu (kịch bản minh hoạ):** ngày sale cao điểm lượng giao dịch vọt lên 25 triệu dòng khiến job đối soát chạy quá 8 giờ sáng (hơn 6 tiếng). Đo metric `spring.batch.step` cho thấy step `reconcile` chiếm 90% thời gian do 25 triệu câu SELECT đơn lẻ từ processor. Đội đổi sang nạp file vào `gateway_staging`, đối soát bằng truy vấn `JOIN` theo lô ngay trong writer và chia 8 partition theo `id` → tổng thời gian giảm xuống dưới 1 giờ, đồng thời lỗi ở 1 partition chỉ phải chạy lại đúng 1/8 dữ liệu.
 
-**Checklist trước khi đưa job lên production:**
+## 7. Checklist áp dụng và Review PR
 
-- Writer idempotent; đã test restart bằng cách cố ý làm lỗi ở giữa.
-- Reader sắp theo khoá duy nhất; dữ liệu nguồn không thay đổi trong lúc chạy (staging, snapshot, file lưu trữ).
-- `skipLimit` có giá trị hợp lý và listener ghi lại bản ghi bị bỏ qua.
-- Pool kết nối đủ cho số partition cộng JobRepository; job không chạy chung tài nguyên với service phục vụ người dùng.
-- Có quy trình đã kiểm thử để đánh dấu execution `STARTED` bị kẹt thành `FAILED`.
-- Cảnh báo khi job chạy quá khung giờ hoặc số skip tăng bất thường.
-
-**Case study (kịch bản minh hoạ):**
-
-- **Hiện tượng:** ngày cao điểm có 25 triệu giao dịch, job đối soát chạy quá 8 giờ sáng.
-- **Đo đạc:** metric cho thấy step `reconcile` chiếm 90% thời gian, và phần lớn trong đó là 25 triệu câu tra cứu `payments` từ processor.
-- **Cách sửa:** nạp file vào bảng staging; đối soát bằng truy vấn `JOIN` theo từng khoảng id ngay trong writer; rồi chia 8 partition.
-- **Kết quả:** thời gian giảm từ hơn 6 giờ xuống dưới 1 giờ (số liệu minh hoạ). Nhờ partition, một lần lỗi giữa chừng chỉ phải chạy lại phần còn dở.
+- **Có gắn thừa `@EnableBatchProcessing` trên Spring Boot 3 không?** Bỏ ngay nếu đang dùng auto-configuration của Boot.
+- **Writer đã idempotent chưa?** Kiểm tra unique constraint + `ON CONFLICT` (hoặc upsert) và bài test chạy lại sau khi lỗi giữa chừng.
+- **Reader có sắp theo khoá duy nhất ổn định và dữ liệu nguồn có bất biến không?** Cấm phân trang theo `created_at` trên bảng đang bị ghi.
+- **Đã validate dữ liệu bẩn ở Processor và đặt `skipLimit` + `SkipListener` chưa?** Tránh để dữ liệu hỏng lọt xuống Writer gây scan chậm cả chunk.
+- **Processor có bị N+1 query không?** Với hàng triệu dòng, cấm gọi `findBy...` từng bản ghi một; dùng staging + `JOIN` hoặc truy vấn lô `IN (...)`.
+- **Nếu dùng Partitioning, thread pool đã có giới hạn và HikariCP đã đủ connection cho `gridSize` + `JobRepository` chưa?**
 
 ## 8. Góc phỏng vấn
 
-Câu hỏi về batch thường kiểm tra xem bạn có hiểu restart và idempotent, hay chỉ biết khai báo reader, writer.
+Phỏng vấn Senior về Spring Batch hiếm khi hỏi thuộc tên class; interviewer sẽ xoáy vào **restart chính xác**, **idempotency**, **cái giá của skip** và **cách đo trước khi tối ưu**.
 
-:::interview "Spring Batch xử lý theo chunk thế nào? Job lỗi giữa chừng thì chạy lại từ đâu?"
-**Câu trả lời tốt:**
+:::interview "Spring Batch xử lý theo chunk thế nào? Khi job lỗi ở bản ghi 7,4 triệu thì chạy lại từ đâu và dựa vào đâu?"
+- **Vòng chunk:** Step mở transaction, đọc và xử lý từng bản ghi cho tới đủ `chunkSize` (trả `null` ở processor để lọc), ghi cả nhóm `Chunk<T>` qua writer, lưu vị trí đọc vào `ExecutionContext` trong `JobRepository`, rồi commit tất cả trong **cùng một transaction**. Nhờ đó dữ liệu và checkpoint luôn đồng bộ, lỗi chỉ rollback đúng chunk hiện tại.
+- **Restart:** `JobInstance` định danh bằng `jobName` + tham số **identifying**. Chạy lại với cùng tham số sẽ tạo một `JobExecution` mới cho đúng instance đó: step đã `COMPLETED` được bỏ qua, step `FAILED` mở lại reader từ vị trí đã lưu trong `ExecutionContext`.
+- **Điều kiện để restart đúng:** nguồn đọc ổn định (file bất biến, paging reader sắp theo khoá duy nhất `id`) và **writer bắt buộc idempotent** (upsert + unique constraint) vì chunk đang chạy dở lúc crash sẽ chạy lại.
 
-- **Chunk:** step mở transaction, đọc và xử lý từng bản ghi cho tới đủ N, ghi cả nhóm, lưu vị trí đọc vào ExecutionContext trong JobRepository, rồi commit. Dữ liệu và vị trí đọc được commit cùng nhau.
-- **Restart:** job instance được xác định bởi tên job và tham số identifying. Chạy lại với cùng tham số tạo một execution mới cho instance đó: bỏ qua các step đã hoàn tất, và mở reader của step lỗi từ vị trí đã lưu.
-- **Điều kiện để đúng:** reader có vị trí ổn định (file không đổi, sắp theo khoá duy nhất), và writer idempotent, vì chunk đang dở lúc lỗi sẽ được xử lý lại.
+**Follow-up hay gặp:**
+- *"Muốn chạy lại một job đã `COMPLETED` thì làm thế nào?"* → Không thể chạy lại cùng `JobInstance` (Spring Batch sẽ ném `JobInstanceAlreadyCompleteException`). Phải truyền thêm một tham số identifying khác (như `run.id=2` hoặc `rerunReason`) để tạo `JobInstance` mới, kết hợp writer idempotent để cập nhật lại dữ liệu an toàn.
+- *"Vì sao paging reader sắp theo `created_at` có thể làm restart bị sót hoặc lặp bản ghi?"* → Vì nhiều bản ghi có thể trùng `created_at` (thứ tự trong trang không xác định) và dữ liệu mới chèn thêm làm dịch chuyển trang; phải sắp theo khoá duy nhất tăng dần như `id` trên bảng staging/snapshot cố định.
 
-**Câu trả lời bị trừ điểm:** "Chạy lại từ đầu", hoặc không nhắc tới idempotent.
+**Bị trừ điểm:** trả lời "chạy lại từ đầu", hoặc giải thích được `JobRepository` nhưng quên điều kiện writer phải idempotent.
 :::
 
-:::interview "Job 10 triệu bản ghi vừa chậm vừa hay dừng vì vài bản ghi lỗi. Bạn xử lý thế nào?"
-**Câu trả lời tốt:**
+:::interview "Job 10 triệu bản ghi vừa chạy chậm vừa hay dừng vì vài dòng CSV lỗi. Bạn xử lý thế nào?"
+- **Chống dừng đột ngột vì dữ liệu bẩn:** bật `faultTolerant()`, cấu hình skip cho các exception dữ liệu hỏng (`FlatFileParseException`, lỗi validate) kèm `skipLimit` làm cầu chì an toàn, retry cho lỗi DB tạm thời (`TransientDataAccessException`), và gắn `SkipListener` lưu các bản ghi bị bỏ qua vào bảng riêng để đối soát tay. Luôn validate sớm ở Processor.
+- **Tăng tốc theo thứ tự đo trước sửa sau:** xem metric `spring.batch.step`, `item.read`, `chunk.write` để định vị nút thắt (thường là N+1 query trong processor hoặc dùng JPA `saveAll()` làm phình persistence context). Chuyển sang `JdbcBatchItemWriter`, nạp bảng staging và đối soát theo lô (`JOIN` / `IN`), chỉnh `chunkSize` (500–2.000), rồi cuối cùng mới chia song song bằng **Partitioning** theo khoảng `id` (đồng thời nâng connection pool và kiểm tra tải DB).
 
-- **Về lỗi:**
-  - bật `faultTolerant`; skip các exception dữ liệu hỏng, với `skipLimit` hợp lý làm chốt an toàn;
-  - retry các lỗi tạm thời của database;
-  - ghi lại bản ghi bị bỏ qua qua `SkipListener`;
-  - kiểm tra dữ liệu ngay trong processor để tránh skip khi ghi, vì skip khi ghi buộc Spring Batch xử lý lại cả chunk từng bản ghi một.
-- **Về tốc độ:**
-  - đo trước xem thời gian nằm ở đâu; thường là tra cứu từng bản ghi, hoặc writer JPA;
-  - chuyển sang JDBC batch và truy vấn theo lô;
-  - sau đó mới partition theo khoảng id, nhớ tăng connection pool và kiểm tra database còn dư năng lực.
+**Follow-up hay gặp:**
+- *"Vì sao skip khi ghi (Write) tốn kém hơn rất nhiều so với skip khi xử lý (Process)?"* → Vì Writer ghi cả chunk 1.000 dòng cùng lúc nên Spring Batch không biết dòng nào lỗi; nó phải rollback cả chunk rồi **scan** lại từng bản ghi một trong 1.000 transaction riêng biệt để tìm đúng dòng hỏng. Skip ở Processor chỉ loại ngay đúng bản ghi đó mà không phải rollback chunk.
+- *"Partitioning khác multi-threaded step ở điểm nào khi cần restart?"* → Multi-threaded step dùng nhiều thread đọc chung một reader (thứ tự không xác định, thường phải tắt `saveState` nên mất khả năng restart chính xác). Partitioning tách thành các worker step độc lập, mỗi partition có `StepExecution` và `ExecutionContext` riêng nên khi 1 partition lỗi chỉ cần restart đúng phần đó.
 
-**Câu trả lời bị trừ điểm:** "Tăng số thread lên" mà không đo, hoặc "bắt Exception rồi bỏ qua".
+**Bị trừ điểm:** đề xuất tăng số thread ngay khi chưa đo nút thắt, hoặc `try-catch (Exception)` nuốt lỗi không giới hạn.
 :::
 
 ## Key takeaways
 
-- Step chunk commit theo nhóm N bản ghi; dữ liệu và vị trí đọc trong JobRepository commit cùng một transaction.
-- Job instance = tên job + tham số identifying; chạy lại cùng tham số sẽ tiếp tục từ step và vị trí đã lưu.
-- Restart chỉ an toàn khi reader có thứ tự ổn định và writer idempotent (upsert, ràng buộc duy nhất).
-- Skip có `skipLimit` làm chốt an toàn; skip khi ghi rất tốn vì phải xử lý lại từng bản ghi, nên kiểm tra sớm ở processor.
-- Partitioning giữ được restart theo từng partition; giới hạn thường là database, không phải CPU.
-- Trên Boot 3 không dùng `@EnableBatchProcessing`; chạy job bằng CronJob, theo dõi thời gian, số skip và execution bị kẹt.
+- Step chunk commit dữ liệu nghiệp vụ và vị trí đọc (`ExecutionContext`) trong cùng một transaction; lỗi chỉ rollback đúng chunk hiện tại.
+- `JobInstance` định danh bởi tên job + tham số identifying; chạy lại đúng tham số sẽ bỏ qua step `COMPLETED` và nối tiếp step `FAILED`.
+- Restart chỉ an toàn khi nguồn đọc bất biến (sắp theo khoá duy nhất `id`) và writer idempotent (`ON CONFLICT` / unique constraint).
+- Validate sớm ở Processor kèm `skipLimit` và `SkipListener`; tránh write-skip vì cơ chế rollback + scan từng bản ghi làm sập tốc độ chunk.
+- Đo metric `spring.batch.*` để bỏ N+1 query và chuyển sang JDBC batch trước khi bật Partitioning (giữ restart độc lập theo từng lát).
+- Trên Spring Boot 3 không gắn `@EnableBatchProcessing`; chạy job bằng K8s `CronJob` (`concurrencyPolicy: Forbid`) và theo dõi execution kẹt `STARTED`.

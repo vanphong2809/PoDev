@@ -2,53 +2,34 @@
 id: art-java-collections-internals
 slug: java-collections-internals
 title: "Collections bên trong: ArrayList, HashMap và ConcurrentHashMap"
-summary: "Collection nào dùng cho bài toán nào, HashMap Java 8+ hoạt động ra sao (hash, bucket, treeify, resize) và ConcurrentHashMap đạt thread-safe thế nào mà vẫn nhanh."
+summary: "Cách chọn đúng Java Collection theo mẫu truy cập, mổ xẻ cơ chế HashMap Java 8+ (spread hash, resize 1-bit, treeify >= 64) và ConcurrentHashMap (CAS, khoá node đầu bucket, tránh check-then-act), kèm kiểm thử và vận hành."
 topic: java
 subtopic: "Collections"
 level: intermediate
-readTimeMin: 35
+readTimeMin: 21
 tags: [collections, arraylist, hashmap, concurrenthashmap, treeify, fail-fast]
-updatedAt: 2026-11-27
+updatedAt: 2026-12-12
 relatedQuestions: [q-java-02, q-java-10, q-java-12]
 relatedArticles: [java-core-essentials, java-memory-model, java-generics, java-comparable-comparator]
 ---
 
-Collection là thứ bạn dùng nhiều nhất trong code Java. Chọn sai hoặc dùng sai có thể làm chương trình chậm hẳn, hoặc làm dữ liệu sai mà không có lỗi nào được báo. Ba ví dụ quen thuộc là truy cập `LinkedList` theo chỉ số, cho nhiều thread dùng chung một `HashMap`, và dùng `ConcurrentHashMap` theo kiểu "kiểm tra trước rồi mới ghi". "HashMap hoạt động thế nào" cũng là câu phỏng vấn Java rất phổ biến, và câu trả lời tốt cần hiểu cơ chế chứ không chỉ thuộc con số.
+Collection xuất hiện ở mọi dòng code Java backend, nhưng chọn sai cấu trúc hoặc dùng sai trong môi trường đa luồng thường tạo ra những lỗi im lặng khó chịu nhất: API chậm dần theo kích thước dữ liệu, hay số liệu đếm thiếu mà không hề ném một exception nào. "HashMap và ConcurrentHashMap hoạt động thế nào" cũng là câu hỏi kinh điển ở vòng phỏng vấn Middle–Senior. Bài này bóc tách cấu trúc bên trong của các collection cốt lõi để bạn chọn đúng ngay lúc thiết kế và xử lý dứt điểm lỗi đồng thời.
 
-## 1. Tổng quan: Collections Framework là gì và tại sao cần hiểu bên trong
+*(Đã rành `ArrayList` và các interface cơ bản? Bạn có thể đi thẳng tới Mục 2.2–2.3 để xem sơ đồ luồng `HashMap` treeify/resize, `ConcurrentHashMap` CAS/bucket lock và các mẫu dùng thực tế ở Mục 3.)*
 
-Mục này đặt bối cảnh: collection giải quyết vấn đề gì, vì sao chỉ biết API là chưa đủ.
+## 1. Tổng quan: bài toán và bản chất của Java Collections Framework
 
-### 1.1 Vấn đề cần giải quyết
+### 1.1 Vấn đề thực tế
 
-Service catalog của **ShopNow** giữ khoảng 500.000 sản phẩm trong bộ nhớ để trả lời nhanh trang danh sách. Ba sự cố xảy ra trong một quý:
+Service catalog của **ShopNow** giữ khoảng 500.000 sản phẩm trong bộ nhớ để phục vụ trang danh sách. Chỉ trong một quý, ba sự cố đều vượt qua được unit test thông thường và nổ trên production:
 
-- Trang "sản phẩm vừa xem" lấy phần tử thứ `i` trong một `LinkedList` bên trong vòng lặp. Danh sách 10.000 phần tử làm API mất **hơn 1 giây**.
-- Bộ đếm lượt xem sản phẩm dùng `HashMap<Sku, Integer>` chung cho 200 thread của Tomcat. Số liệu cuối ngày **thấp hơn thực tế khoảng 7%** (số liệu minh hoạ), không có exception nào.
-- Sau khi đổi sang `ConcurrentHashMap`, số liệu vẫn sai, vì code viết `map.put(sku, map.get(sku) + 1)`.
+- Trang "sản phẩm vừa xem" duyệt `LinkedList` 10.000 phần tử bằng vòng `for` gọi `get(i)` khiến độ phức tạp thành O(n²), kéo API lên **hơn 1 giây**.
+- Bộ đếm lượt xem dùng `HashMap<Sku, Integer>` chia sẻ giữa 200 thread Tomcat khiến số liệu cuối ngày **hụt khoảng 7%** (số liệu minh hoạ) mà log hoàn toàn sạch bóng lỗi.
+- Sau khi đổi sang `ConcurrentHashMap`, số liệu vẫn hụt vì code vẫn giữ kiểu đọc-rồi-ghi tách rời: `map.put(sku, map.getOrDefault(sku, 0) + 1)`.
 
-Cả ba đều là code "chạy được", qua test đơn vị, chỉ sai khi dữ liệu lớn hoặc có tải đồng thời.
+### 1.2 Collections Framework đứng ở đâu và mô hình tư duy
 
-### 1.2 Collections Framework là gì
-
-**Java Collections Framework** là bộ công cụ có sẵn để lưu và lấy một nhóm object. Nó gồm hai lớp:
-
-| Lớp | Ví dụ | Nói lên điều gì |
-|---|---|---|
-| **Interface** | `List`, `Set`, `Map`, `Queue` | Bạn **làm được gì** với nhóm object |
-| **Cài đặt** | `ArrayList`, `HashMap`, `TreeMap` | Việc nào chạy **nhanh**, việc nào **chậm**, tuỳ cấu trúc dữ liệu bên trong |
-
-**Một hình ảnh để dễ nhớ** là ba cách cất đồ:
-
-| Cách cất | Giống | Nhanh ở | Chậm ở |
-|---|---|---|---|
-| Kệ sách đánh số | `ArrayList` | Lấy theo số thứ tự | Chèn vào giữa, vì phải dời cả hàng phía sau |
-| Đoàn tàu nhiều toa | `LinkedList` | Nối thêm toa ở đầu hoặc cuối | Tìm toa thứ 50, vì phải đi qua 49 toa trước |
-| Tủ ngăn kéo có nhãn | `HashMap` | Biết nhãn thì mở đúng ngăn ngay | Muốn xem đồ theo thứ tự |
-
-Cả ba đều "chứa được đồ", nhưng mỗi cách hợp với một kiểu sử dụng. Phép so sánh này không nói lên chi phí bộ nhớ và việc CPU đọc dữ liệu nhanh hay chậm, hai điều sẽ được bàn ở mục 3.
-
-Sơ đồ rút gọn các interface và cài đặt chính:
+**Java Collections Framework** tách rõ hai lớp: **Interface** (`List`, `Set`, `Map`, `Queue`, `Deque`) mô tả *bạn làm được gì*, còn **Cài đặt** (`ArrayList`, `HashMap`, `TreeMap`, `ConcurrentHashMap`) quyết định *thao tác nào nhanh O(1), thao tác nào chậm O(n)* và tốn bao nhiêu heap.
 
 ```text
             Collection                       Map
@@ -59,418 +40,322 @@ Sơ đồ rút gọn các interface và cài đặt chính:
   LinkedList TreeSet  PriorityQueue
 ```
 
-### 1.3 Dùng để làm gì
+Mỗi cài đặt là một sự đánh đổi giữa tốc độ đọc, tốc độ ghi, bộ nhớ và độ an toàn đa luồng. Trước khi `new` một collection, hãy trả lời đúng hai câu hỏi: **thao tác nào chiếm đa số** (truy cập chỉ số, tra cứu theo khoá, truy vấn khoảng, hay lấy đầu/cuối), và **có nhiều thread cùng sửa không**?
 
-- **Danh sách có thứ tự, truy cập theo chỉ số**: dòng trong giỏ hàng (`ArrayList`).
-- **Tra cứu theo khoá**: catalog `Sku → Product` (`HashMap`).
-- **Dữ liệu cần sắp xếp hoặc truy vấn khoảng**: bảng giá theo mốc thời gian (`TreeMap`).
-- **Cache LRU nhỏ**: sản phẩm vừa xem (`LinkedHashMap` với access order).
-- **Chia sẻ giữa nhiều thread**: bộ đếm lượt xem (`ConcurrentHashMap`).
+Các tình huống dùng phổ biến nhất trong dự án Java backend:
+- Danh sách theo thứ tự, duyệt nhiều, truy cập theo chỉ số: `ArrayList`.
+- Tra cứu theo khoá O(1) trung bình: `HashMap` / `HashSet` (lưu ý `HashSet` thực chất bọc một `HashMap` bên trong).
+- Giữ thứ tự chèn hoặc cache LRU đơn luồng nhỏ: `LinkedHashMap`.
+- Dữ liệu có thứ tự và truy vấn khoảng (`floorEntry`, `subMap`): `TreeMap` / `TreeSet`.
+- Hàng đợi / stack một thread: `ArrayDeque`; bài toán Top-K / lịch ưu tiên: `PriorityQueue`.
+- Map chia sẻ giữa nhiều thread: `ConcurrentHashMap`.
 
-### 1.4 Vì sao phải hiểu bên trong (và khi nào không cần collection của JDK)
+*(Nên đọc trước [equals, hashCode và String](java-core-essentials) nếu bạn cần ôn lại hợp đồng `hashCode`/`equals`.)*
 
-| Cài đặt | Mạnh ở | Yếu ở | Hợp khi |
-|---|---|---|---|
-| `ArrayList` | `get(i)` O(1), duyệt nhanh, ít bộ nhớ | Chèn/xoá giữa O(n) | Mặc định cho `List` |
-| `LinkedList` | Thêm/xoá ở đầu/cuối O(1) | `get(i)` O(n), tốn bộ nhớ | Hiếm khi; `ArrayDeque` thường tốt hơn |
-| `HashMap` | `get`/`put` trung bình O(1) | Không thứ tự, không thread-safe | Mặc định cho `Map` |
-| `TreeMap` | Có thứ tự, truy vấn khoảng O(log n) | Chậm hơn `HashMap` | Cần sắp xếp, `floorKey`, `subMap` |
-| `ConcurrentHashMap` | Thread-safe, đọc gần như không khoá | Không cho `null`, thao tác ghép phải dùng API riêng | Chia sẻ giữa thread |
+## 2. Kiến trúc và cơ chế hoạt động
 
-**Khi nào không nên dùng collection của JDK:**
+### 2.1 `ArrayList`, `LinkedList`, `ArrayDeque` và `PriorityQueue`
 
-- Dữ liệu cần **giới hạn kích thước, hết hạn, thống kê hit/miss**: dùng thư viện cache (Caffeine) thay vì tự viết trên `HashMap`.
-- Hàng triệu số nguyên thuỷ trong hot path: boxing `Integer` tốn bộ nhớ; cân nhắc mảng `int[]` hoặc thư viện primitive collection.
+- **`ArrayList`** bọc một mảng `Object[]`. Từ Java 8, constructor không tham số khởi tạo mảng rỗng và chỉ cấp **10 ô** ở lần `add` đầu tiên. Khi hết chỗ, nó tạo mảng mới lớn gấp **~1,5 lần** và copy sang — chi phí lẻ là O(n) nhưng trung bình (**amortized**) `add` cuối vẫn là O(1), còn `get(i)` là O(1). Quan trọng hơn, các tham chiếu nằm **liền kề trên bộ nhớ** nên cực kỳ thân thiện với CPU cache (cache-friendly).
+- **`LinkedList`** là danh sách liên kết đôi: mỗi phần tử bị bọc trong một object `Node` (gồm tham chiếu `item`, `prev`, `next`) nằm rải rác trên heap. `get(i)` phải nhảy từng node từ đầu hoặc cuối (O(n)), khiến vòng `for (int i = 0; i < list.size(); i++) list.get(i)` vọt lên O(n²).
+- **`ArrayDeque`** dùng **mảng vòng** (circular array) với hai con trỏ `head`/`tail`: thêm/xoá ở cả hai đầu đều O(1), không tốn object `Node`, không nhận `null` (vì `poll()` dùng `null` báo rỗng). JDK khuyên dùng `ArrayDeque` thay cho cả `Stack` lẫn `LinkedList` khi làm queue/stack một thread.
+- **`PriorityQueue`** cài đặt **binary min-heap** trên mảng (con của `i` nằm ở `2i + 1` và `2i + 2`): gốc luôn là phần tử nhỏ nhất theo `Comparable`/`Comparator`. `peek()` tốn O(1), `offer()` (sift up) và `poll()` (sift down) tốn O(log n), còn `contains`/`remove(Object)` tốn O(n). Lưu ý: duyệt bằng `for-each` hay stream trả về thứ tự trong mảng heap chứ **không** phải thứ tự sắp xếp — chỉ `poll()` liên tiếp mới lấy ra đúng thứ tự ưu tiên.
 
-### 1.5 Bài viết này đi qua những gì
+### 2.2 `HashMap` trong Java 8+: spread hash, bucket, resize và treeify
 
-**Nên đọc trước:** [Lớp Object, equals/hashCode, String](java-core-essentials) và [Generics](java-generics).
+`HashMap` tổ chức dữ liệu thành mảng các **bucket** (`Node<K,V>[] table`), mỗi bucket chứa một danh sách liên kết ngắn hoặc một **cây đỏ-đen (`TreeNode`)** khi xảy ra va chạm (**collision** — nhiều key rơi cùng một ô).
 
-- **Mục 2**: thuật ngữ (bucket, load factor, treeify, CAS...).
-- **Mục 3**: bên trong `ArrayList`, `HashMap` (put, resize, treeify) và `ConcurrentHashMap`.
-- **Mục 4**: chọn và dùng đúng collection cho catalog, giỏ hàng, bộ đếm của ShopNow.
-- **Mục 5–6**: các bẫy kinh điển và bảng lựa chọn.
-- **Mục 7–8**: theo dõi ở production và cách trả lời phỏng vấn.
-
-Đọc xong, bạn giải thích được từng bước của `HashMap.put`, chọn đúng collection theo mẫu truy cập, và viết bộ đếm đa luồng không mất dữ liệu.
-
-## 2. Khái niệm nền và thuật ngữ
-
-Phần cơ chế dùng các thuật ngữ sau. Đọc bảng trước giúp các bước ở mục 3 dễ theo dõi hơn.
-
-| Thuật ngữ | Giải thích | Ví dụ |
+| Tham số nội bộ | Giá trị mặc định (Java 8+) | Ý nghĩa |
 |---|---|---|
-| **Bucket** | Một ô trong mảng nội bộ của `HashMap`, chứa các entry có cùng vị trí | `table[5]` |
-| **Capacity** | Số bucket của mảng | Mặc định 16 |
-| **Load factor** | Tỉ lệ đầy cho phép trước khi mở rộng | Mặc định 0,75 |
-| **Threshold** | Số entry tối đa trước khi resize = capacity × load factor | 16 × 0,75 = 12 |
-| **Collision** | Hai key khác nhau rơi vào cùng bucket | `"Aa"` và `"BB"` cùng `hashCode` |
-| **Treeify** | Chuyển bucket từ danh sách liên kết sang cây đỏ-đen | Khi một bucket vượt ngưỡng 8 node |
-| **Amortized O(1)** | Trung bình O(1) dù thỉnh thoảng có lần tốn O(n) | `ArrayList.add` khi phải mở rộng mảng |
-| **CAS** | Compare-And-Swap: lệnh CPU ghi giá trị mới chỉ khi giá trị hiện tại đúng như mong đợi | Đặt node vào bucket rỗng |
-| **Fail-fast iterator** | Iterator ném `ConcurrentModificationException` khi collection bị sửa cấu trúc trong lúc duyệt | Iterator của `ArrayList`, `HashMap` |
-| **Weakly consistent iterator** | Iterator không ném lỗi, có thể thấy hoặc không thấy thay đổi xảy ra trong lúc duyệt | Iterator của `ConcurrentHashMap` |
+| `DEFAULT_INITIAL_CAPACITY` | `16` (luôn là luỹ thừa của 2) | Số bucket ban đầu của mảng `table` |
+| `DEFAULT_LOAD_FACTOR` | `0.75f` | Tỉ lệ đầy tối đa trước khi mở rộng |
+| `threshold` | `capacity × loadFactor` (`12`) | Vượt số entry này thì kích hoạt `resize()` |
+| `TREEIFY_THRESHOLD` | `8` | Nối node thứ 9 vào bucket sẽ xét chuyển sang cây đỏ-đen |
+| `MIN_TREEIFY_CAPACITY` | `64` | Mảng nhỏ hơn 64 thì **resize** thay vì tạo cây |
+| `UNTREEIFY_THRESHOLD` | `6` | Khi resize tách cây còn ≤ 6 node thì quay lại linked list |
 
-**Mô hình tư duy:** mỗi collection là một sự **đánh đổi** giữa tốc độ đọc, tốc độ ghi, bộ nhớ và an toàn khi nhiều thread cùng dùng. Vì vậy trước khi chọn, hãy trả lời hai câu hỏi:
+Luồng chạy của `put(key, value)` qua 6 bước:
 
-1. Thao tác nào xảy ra nhiều nhất?
-2. Có bao nhiêu thread cùng đọc, ghi vào nó?
+1. **Trộn bit hash (spread):** `int h = key.hashCode(); int hash = h ^ (h >>> 16);`. Phép XOR trộn 16 bit cao xuống 16 bit thấp để giảm collision khi bảng còn nhỏ (vì bước 2 chỉ lấy các bit thấp). Key `null` có hash bằng `0` (nằm ở bucket 0); `HashMap` cho phép 1 key `null` và nhiều value `null`.
+2. **Tính chỉ số bucket:** `index = (n - 1) & hash`. Vì `n` luôn là **luỹ thừa của 2**, `n - 1` là chuỗi bit `1` liên tiếp nên phép `&` tương đương `hash % n` nhưng nhanh hơn nhiều.
+3. **Bucket rỗng:** tạo `Node` mới đặt thẳng vào `table[index]`.
+4. **Bucket đã có node:** duyệt các node (hoặc tìm trong cây), so `node.hash == hash` trước rồi mới gọi `equals()` (tránh gọi `equals` tốn kém khi hash khác nhau). Trùng key thì ghi đè value; không trùng thì nối node mới vào **cuối** danh sách.
+5. **Kiểm tra treeify:** khi nối node thứ 9 (độ dài bucket vượt `8`), `HashMap` gọi `treeifyBin()`: nếu `table.length < 64` thì chỉ **resize gấp đôi** để phân tán lại node; nếu `table.length >= 64` thì mới chuyển bucket thành **cây đỏ-đen** (chi phí tìm kiếm từ O(n) xuống O(log n), so sánh theo `hash` → `Comparable.compareTo` → tie-breaker `identityHashCode`).
+6. **Kiểm tra threshold:** tăng `size`; nếu `size > threshold` thì gọi `resize()`.
 
-Ký hiệu **O(1)**, **O(log n)**, **O(n)** trong bài cho biết thời gian tăng thế nào khi số phần tử `n` tăng: gần như không đổi, tăng rất chậm, và tăng tỉ lệ thuận với `n`.
+Sơ đồ dưới đây theo dõi chính xác một lời gọi `put()` gặp va chạm và chạm ngưỡng treeify:
 
-## 3. Cơ chế hoạt động
-
-Mục này đi từ cấu trúc đơn giản nhất (`ArrayList`) tới phức tạp nhất (`ConcurrentHashMap`).
-
-### 3.1 ArrayList: mảng tự mở rộng
-
-Bên trong, `ArrayList` là một mảng `Object[]`. Từ Java 8, nếu bạn không chỉ định kích thước thì ban đầu mảng rỗng, tới lần `add` đầu tiên mới được cấp 10 ô.
-
-Chi phí của từng thao tác phụ thuộc vào việc có phải dời hay chép phần tử không:
-
-| Thao tác | Điều xảy ra | Chi phí |
-|---|---|---|
-| `add(x)` khi còn chỗ | Đặt x vào ô trống ở cuối | O(1) |
-| `add(x)` khi hết chỗ | Tạo mảng mới lớn gấp khoảng **1,5 lần**, chép mọi phần tử sang, rồi đặt x | O(n) cho lần đó |
-| `add(0, x)`, `remove(0)` | Dời mọi phần tử phía sau đi một ô | O(n) |
-| `get(i)` | Đọc thẳng ô thứ i | O(1) |
-
-Việc phải chép cả mảng xảy ra hiếm, vì mỗi lần mở rộng lại có thêm nhiều chỗ trống. Tính trung bình, `add` ở cuối vẫn là O(1).
-
-#### Vì sao duyệt `ArrayList` nhanh hơn `LinkedList`
-
-- Trong `ArrayList`, các tham chiếu nằm **liền nhau** trong bộ nhớ. CPU đọc trước được cả đoạn vào cache (gọi là cache-friendly), nên duyệt rất nhanh.
-- Trong `LinkedList`, mỗi phần tử nằm trong một **node** riêng. Các node có thể nằm rải rác trong heap, mỗi node còn giữ thêm hai tham chiếu `prev` và `next`. Kết quả là vừa tốn bộ nhớ hơn, vừa duyệt chậm hơn.
-
-### 3.2 HashMap: từ key tới bucket
-
-`HashMap` trong Java 8+ là một mảng các **bucket** (gọi là `table`). Mỗi bucket chứa các cặp key–value được xếp vào cùng vị trí đó:
-
-```text
-table (capacity = 16)
- [0] -> null
- [1] -> (SKU-1, P1) -> (SKU-17, P17)        danh sách liên kết
- [2] -> null
- ...
- [9] -> TreeNode (cây đỏ-đen, > 8 node)
- ...
-[15] -> (SKU-9, P9)
+```flow
+title: HashMap.put() (Java 8+): va chạm bucket, resize vs treeify
+actors: Caller, HashMap, Bucket table[i], Resize / Treeify
+Caller -> HashMap: put(key, value) | Tính hash = h ^ (h >>> 16) và index = (n - 1) & hash.
+HashMap -> Bucket table[i]: kiểm tra node đầu | Bucket đã có 8 node (va chạm hashCode).
+Bucket table[i] -> Bucket table[i]: duyệt list so hash rồi equals | Không trùng key, nối node thứ 9 vào cuối list.
+Bucket table[i] -> Resize / Treeify: độ dài > TREEIFY_THRESHOLD (8) | Kích hoạt treeifyBin().
+note Resize / Treeify: Nhánh 1: capacity < 64 (ví dụ n = 16 hoặc 32)
+Resize / Treeify -> HashMap: resize gấp đôi bảng (2n) | Không tạo cây; phân tán node bằng 1 bit (hash & oldCap).
+note Resize / Treeify: Nhánh 2: capacity >= 64
+Resize / Treeify -> Bucket table[i]: chuyển linked list sang cây đỏ-đen | Tra cứu bucket đó giảm từ O(n) xuống O(log n).
+HashMap --> Caller: trả về null (thêm mới xong) | Tăng size; nếu size > capacity * 0.75 thì resize.
 ```
 
-Thông thường một bucket rỗng hoặc là một danh sách liên kết ngắn. Khi quá dài, nó được chuyển thành cây (mục 3.3).
+**Tối ưu resize bằng 1 bit của Java 8:** khi nhân đôi capacity từ `oldCap` lên `2 * oldCap`, mỗi entry chỉ có đúng hai đích đến: giữ nguyên `oldIndex` (nếu bit ở vị trí `oldCap` của hash bằng `0`) hoặc nhảy sang `oldIndex + oldCap` (nếu bit đó bằng `1`). Nhờ không đảo ngược danh sách như Java 7, Java 8 loại bỏ lỗi vòng lặp vô hạn CPU 100% khi resize đồng thời — nhưng `HashMap` vẫn **tuyệt đối không thread-safe** (hai thread cùng ghi vào bucket rỗng vẫn làm mất entry, tăng `size` bị mất đếm, hoặc đọc thấy bảng đang resize dở).
 
-#### Các bước của `put(key, value)`
+**Hai ngưỡng 8 và 6 (hysteresis):** khi resize làm cây đỏ-đen tách ra chỉ còn ≤ 6 node (`UNTREEIFY_THRESHOLD`), bucket quay về linked list để tiết kiệm bộ nhớ (`TreeNode` tốn ~64 byte so với `Node` ~32 byte). Khoảng đệm giữa 8 và 6 ngăn bucket chuyển qua lại liên tục khi liên tục thêm/xoá quanh ngưỡng.
 
-**Bước 1. Tính hash và trộn bit.** Lấy `h = key.hashCode()`, rồi tính `hash = h ^ (h >>> 16)`. Phép này trộn các bit cao xuống các bit thấp. Cần làm vậy vì bước 2 chỉ dùng một số bit thấp.
+### 2.3 `ConcurrentHashMap` (Java 8+): lock-free read, CAS và khoá từng bucket
 
-**Bước 2. Tìm bucket.** `index = (capacity - 1) & hash`. **Capacity** (số bucket) luôn là **luỹ thừa của 2**. Nhờ vậy phép `&` này cho kết quả như phép chia lấy dư, nhưng nhanh hơn.
+Ở Java 7, `ConcurrentHashMap` chia map thành 16 **Segment**, mỗi segment giữ một `ReentrantLock`. Từ **Java 8**, kiến trúc Segment bị xoá bỏ hoàn toàn để đưa độ mịn của khoá xuống tận **từng bucket**:
 
-**Bước 3. Bucket đang rỗng:** tạo node mới và đặt vào.
+1. **Đọc (`get`) không dùng khoá:** mảng `table` cùng các field `val`, `next` của `Node` mang ngữ nghĩa `volatile` — đảm bảo visibility theo Java Memory Model mà không cần `synchronized`.
+2. **Ghi vào bucket rỗng bằng CAS (Compare-And-Swap):** lệnh nguyên tử của CPU chỉ đặt `Node` mới nếu ô đó vẫn đang `null`; nếu thread khác nhanh tay hơn, CAS thất bại và vòng lặp thử lại.
+3. **Ghi vào bucket đã có node:** `synchronized` trực tiếp lên **node đầu tiên của bucket đó**. Hai thread ghi vào hai bucket khác nhau chạy song song hoàn toàn.
+4. **Đếm kích thước phân tán (`size()`):** tương tự `LongAdder`, chia bộ đếm ra nhiều ô (`CounterCell`) để tránh tranh chấp trên một biến chung; vì vậy `size()` là giá trị xấp xỉ khi map đang bị sửa liên tục.
+5. **Resize hợp tác (cooperative transfer):** khi đang mở rộng bảng, nhiều thread cùng nhận từng đoạn bucket để chuyển; bucket đã chuyển xong được gắn một `ForwardingNode` chỉ đường cho các thread đọc sang bảng mới.
 
-**Bước 4. Bucket đã có node:** duyệt từng node, so `hash` trước rồi mới gọi `equals`.
+Sơ đồ dưới đây cho thấy 3 thread thao tác đồng thời trên `ConcurrentHashMap` mà không chặn nhau:
 
-- Gặp key bằng nhau thì **ghi đè value**.
-- Không gặp thì nối node mới vào **cuối** danh sách.
-
-**Bước 5. Kiểm tra độ dài bucket.** Ngưỡng là `TREEIFY_THRESHOLD = 8`. Khi nối node thứ 9, tức danh sách **vượt quá 8 node**, `HashMap` xử lý theo capacity:
-
-- capacity **nhỏ hơn 64:** mở rộng bảng (resize), chưa tạo cây;
-- capacity **từ 64 trở lên:** chuyển bucket đó thành cây (**treeify**).
-
-**Bước 6. Cập nhật kích thước.** Với key mới, tăng `size`. Nếu `size` vượt **threshold** (capacity × load factor) thì resize.
-
-`get(key)` lặp lại bước 1 và 2 để tìm đúng bucket, rồi tìm trong bucket đó bằng `hash` và `equals`.
-
-`HashMap` cho phép **một key `null`** (key này luôn nằm ở bucket 0) và nhiều value `null`.
-
-### 3.3 Resize và treeify
-
-Hai cơ chế này giải quyết hai vấn đề khác nhau: **resize** xử lý việc bảng quá đầy, còn **treeify** xử lý việc một bucket quá dài.
-
-#### Resize
-
-Resize tạo bảng mới lớn **gấp đôi** và chia lại các entry vào bảng mới. Java 8 có một cách chia rất gọn: vì capacity tăng đúng gấp đôi, mỗi entry chỉ có thể rơi vào một trong hai chỗ:
-
-- giữ **nguyên vị trí cũ**; hoặc
-- chuyển tới **vị trí cũ + capacity cũ**.
-
-Chỗ nào trong hai chỗ đó được quyết định bởi **một bit** của hash. JDK chỉ cần xem bit này, không phải tính lại từ đầu, và vẫn giữ được thứ tự trước sau giữa các node. Ví dụ:
-
-```text
-capacity 16 -> 32, hash của SKU-17 = ...1 0001
-  bit thứ 5 (giá trị 16) = 1  -> chuyển từ [1] sang [1 + 16] = [17]
-hash của SKU-1  = ...0 0001
-  bit thứ 5 = 0               -> ở lại [1]
+```flow
+title: ConcurrentHashMap (Java 8+): CAS bucket rỗng, khoá node đầu và đọc volatile
+actors: Thread A (put B1), Thread B (put B9), Thread C (get B1), CHM Table
+Thread A (put B1) -> CHM Table: put(SKU-1) vào bucket 1 (đang rỗng) | Dùng CAS đặt node đầu không cần khoá.
+CHM Table --> Thread A (put B1): CAS thành công
+Thread B (put B9) -> CHM Table: put(SKU-9) vào bucket 9 (đã có node) | Lấy synchronized(head của bucket 9).
+Thread C (get B1) -> CHM Table: get(SKU-1) ở bucket 1 | Đọc volatile trực tiếp, không khoá, chạy song song với B.
+CHM Table --> Thread C (get B1): trả về Product
+Thread A (put B1) -> CHM Table: put(SKU-17) vào bucket 1 (trùng bucket) | Lấy synchronized(head của bucket 1), KHÔNG bị B chặn.
+CHM Table --> Thread B (put B9): nhả khoá bucket 9, xong
+CHM Table --> Thread A (put B1): nhả khoá bucket 1, xong
 ```
 
-#### Treeify
+**Vì sao `ConcurrentHashMap` cấm key và value `null`?** Trong map đa luồng, nếu `get(k)` trả `null` mà bạn lại gọi `containsKey(k)` để kiểm tra xem key không tồn tại hay value là `null`, một thread khác có thể sửa dữ liệu ngay giữa hai lời gọi đó. Cấm `null` đảm bảo `get(k) == null` luôn có đúng một nghĩa duy nhất: **key không tồn tại**.
 
-Treeify đề phòng trường hợp xấu: rất nhiều key rơi vào cùng một bucket. Nguyên nhân có thể là `hashCode` viết kém, hoặc có người cố ý gửi lên các key trùng hash để tấn công. Khi đó danh sách trong bucket dài ra, và `get` phải đi qua từng node, tức O(n).
+### 2.4 Iterator fail-fast vs weakly consistent, immutable collections và chi phí bộ nhớ
 
-Chuyển bucket thành **cây đỏ-đen** (một loại cây tìm kiếm tự cân bằng) đưa chi phí về O(log n). Cây được sắp theo hash; khi hash trùng nhau và key implement `Comparable`, cây dùng `compareTo` để phân biệt.
+- **Fail-fast (`ArrayList`, `HashMap`):** giữ bộ đếm `modCount` tăng mỗi khi thêm/xoá phần tử. Iterator so `expectedModCount` mỗi bước `next()`, lệch là ném `ConcurrentModificationException`. Đây chỉ là cơ chế **best-effort** để phát hiện bug sửa cấu trúc khi đang duyệt, **không phải** đồng bộ đa luồng.
+- **Weakly consistent (`ConcurrentHashMap`):** không bao giờ ném `ConcurrentModificationException`; có thể thấy hoặc không thấy các sửa đổi phát sinh trong lúc đang duyệt.
+- **Snapshot (`CopyOnWriteArrayList`):** mọi thao tác ghi tạo bản sao mảng mới, còn iterator duyệt trên bản chụp cố định tại thời điểm tạo — lý tưởng cho danh sách listener (đọc cực nhiều, ghi cực hiếm), rất tệ nếu ghi thường xuyên.
+- **Collection bất biến (`List.of`, `Set.of`, `Map.of` — Java 9+):** tối ưu bộ nhớ (không tạo node cho từng entry, dùng mảng phẳng với open addressing), **cấm `null`** (ngay cả `contains(null)` cũng ném `NullPointerException`), ném `IllegalArgumentException` nếu truyền key/phần tử trùng, và cố tình **xáo ngẫu nhiên thứ tự duyệt** mỗi lần khởi động JVM để chặn test phụ thuộc ngầm vào thứ tự. Phân biệt với `Stream.toList()` (Java 16+, bất biến nhưng **cho phép `null`**) và `Arrays.asList(...)` (kích thước cố định nhưng cho phép `set()` ghi xuyên về mảng gốc).
 
-Chiều ngược lại cũng có: khi resize tách một cây ra và một phần chỉ còn **6 node** trở xuống, phần đó trở lại thành danh sách. Hai ngưỡng khác nhau (8 và 6) tránh cho bucket bị chuyển qua chuyển lại liên tục.
+**Chi phí bộ nhớ thật trên HotSpot 64-bit (Compressed OOPs):** một `HashMap.Node` tốn **32 byte**, một `Long` đóng hộp tốn **24 byte**, mảng bucket ~1,33 × 4 byte/entry. Một `HashMap<Long, Long>` chứa 1 triệu entry tiêu tốn **hơn 80 MB heap** trong khi dữ liệu gốc chỉ 16 MB (số liệu minh hoạ). Nếu giữ hàng triệu số nguyên thuỷ ở đường nóng, hãy cân nhắc mảng nguyên thuỷ hoặc thư viện như **Eclipse Collections** / **fastutil**.
 
-Với `hashCode` tốt, một bucket vượt quá 8 node là chuyện cực hiếm. Vì vậy hãy coi treeify là **lưới an toàn**, không phải cách `HashMap` hoạt động bình thường.
+## 3. Triển khai thực tế và kiểm thử
 
-### 3.4 Vì sao HashMap không an toàn đa luồng
+Mục này sửa trọn ba sự cố ở Mục 1.1 của ShopNow cùng các mẫu dùng collection chuẩn trên Java 21.
 
-`HashMap` không có cơ chế nào ngăn hai thread cùng sửa nó một lúc. Dưới đây là ba tình huống hỏng điển hình:
+### 3.1 Pre-sizing `HashMap` và thay `LinkedList` bằng `LinkedHashMap` / Caffeine
 
-| Tình huống | Hậu quả |
-|---|---|
-| Hai thread cùng `put` vào một bucket rỗng; cả hai thấy bucket rỗng (bước 3) và cùng ghi | Một entry **bị mất** |
-| Hai thread cùng tăng `size` | Có thể mất một lần đếm |
-| Một thread đang resize, thread khác đọc bảng | Thấy bảng ở trạng thái dở dang |
-
-Với Java 7, resize đồng thời còn có thể biến danh sách liên kết trong bucket thành **vòng lặp**, khiến `get` chạy mãi không dừng và CPU lên 100%.
-
-Điều đáng sợ nhất là thường **không có exception nào** báo cho bạn biết.
-
-### 3.5 ConcurrentHashMap trong Java 8+
-
-`ConcurrentHashMap` cũng tổ chức dữ liệu bằng bảng, bucket và cây. Khác biệt nằm ở cách nó cho nhiều thread cùng đọc, ghi an toàn.
-
-#### Năm cơ chế chính
-
-**1. Đọc (`get`) không dùng khoá.** Bảng và các field quan trọng của node được đọc theo ngữ nghĩa `volatile` (bảo đảm thread đọc thấy dữ liệu mới nhất đã ghi xong), nên không bao giờ thấy một node đang ghi dở.
-
-**2. Ghi vào bucket rỗng bằng CAS.** **CAS** (compare-and-swap) là thao tác của CPU: chỉ ghi giá trị mới nếu giá trị hiện tại vẫn đúng như lúc đọc. Nếu thread khác vừa đặt node vào trước, CAS thất bại và thread này thử lại. Không cần khoá.
-
-**3. Ghi vào bucket đã có node thì khoá riêng bucket đó.** Thread dùng `synchronized` trên **node đầu của bucket**. Hai thread ghi vào hai bucket khác nhau không phải chờ nhau.
-
-**4. Đếm kích thước bằng nhiều ô đếm.** Nếu mọi thread cùng cập nhật một biến đếm, chúng sẽ tranh nhau. Thay vào đó, việc đếm được chia ra nhiều ô, theo cách giống `LongAdder`.
-
-**5. Nhiều thread cùng giúp resize.** Mỗi thread nhận chuyển một đoạn bucket sang bảng mới. Bucket đã chuyển xong được đánh dấu bằng một node đặc biệt, để thread đọc biết phải tìm ở bảng mới.
-
-Sơ đồ dưới đây cho thấy ba thread làm việc cùng lúc:
-
-```text
-Thread A put(SKU-1)  ---> bucket 1:  synchronized(node đầu bucket 1)
-Thread B put(SKU-9)  ---> bucket 15: synchronized(node đầu bucket 15)   chạy song song
-Thread C get(SKU-1)  ---> bucket 1:  không khoá, đọc volatile
-```
-
-Java 7 làm khác: map được chia thành các **segment** (mặc định 16), mỗi segment có một `ReentrantLock`. Từ Java 8, segment bị bỏ để khoá ở phạm vi nhỏ hơn, là từng bucket.
-
-#### Vì sao không cho `null`
-
-`ConcurrentHashMap` **không nhận key hay value `null`**. Với map thường, khi `get(k)` trả `null`, bạn có thể gọi thêm `containsKey(k)` để biết là "không có key" hay "value là `null`". Với map đang bị nhiều thread sửa, một thread khác có thể thay đổi dữ liệu **giữa hai lời gọi** đó, nên câu trả lời không đáng tin. Cấm `null` làm cho `get(k) == null` chỉ còn một nghĩa là không có key.
-
-#### Dùng đúng `compute`, `computeIfAbsent`, `merge`
-
-Ba method này thực hiện trọn chuỗi "đọc, tính, ghi" một cách nguyên tử (không thread nào chen vào giữa được). Để làm vậy, chúng chạy hàm của bạn **trong khi đang giữ khoá của bucket**. Điều này dẫn tới ba quy tắc:
-
-1. **Hàm phải ngắn và không chờ đợi.** Nếu gọi database hay HTTP bên trong `computeIfAbsent`, mọi thread muốn ghi vào cùng bucket phải đứng chờ.
-2. **Hàm không được sửa chính map đó.** Với Java 9+, `computeIfAbsent` gọi lồng vào cùng map có thể bị phát hiện và ném `IllegalStateException: Recursive update`. Ở Java 8, tình huống tương tự có thể làm chương trình treo.
-3. **Nên dùng `computeIfAbsent` khi cần tạo giá trị một lần.** Nó bảo đảm với mỗi key đang vắng, hàm tạo giá trị được chạy **tối đa một lần** dù nhiều thread cùng gọi. Nếu tự viết `get` rồi `putIfAbsent`, hai thread có thể cùng tạo giá trị và một bản bị bỏ đi.
-
-### 3.6 Fail-fast và weakly consistent
-
-Phần này trả lời câu hỏi: chuyện gì xảy ra khi bạn đang duyệt một collection mà nó bị sửa?
-
-#### Fail-fast: `ArrayList`, `HashMap`
-
-Hai class này có một bộ đếm tên là `modCount`, tăng lên mỗi khi cấu trúc thay đổi (thêm hoặc xoá phần tử).
-
-1. Khi tạo iterator, iterator ghi nhớ giá trị `modCount` hiện tại.
-2. Mỗi lần gọi `next()`, nó so lại. Nếu `modCount` đã khác, nó ném `ConcurrentModificationException`.
-
-Cơ chế này chỉ **cố gắng phát hiện** (best-effort) để giúp bạn tìm bug. Nó không bảo đảm phát hiện được mọi trường hợp, và không phải cơ chế đồng bộ giữa các thread.
-
-#### Các cách duyệt không ném lỗi
-
-| Collection | Iterator duyệt trên cái gì |
-|---|---|
-| `ConcurrentHashMap` | **Weakly consistent:** không ném `ConcurrentModificationException`; có thể thấy hoặc không thấy những thay đổi xảy ra trong lúc đang duyệt |
-| `CopyOnWriteArrayList` | Một **bản chụp** (snapshot) của mảng tại lúc tạo iterator; không thấy thay đổi nào sau đó |
-
-### 3.7 ArrayDeque và PriorityQueue
-
-Hai cấu trúc này ít được nhắc tới, nhưng thường là lựa chọn đúng hơn `LinkedList`.
-
-#### `ArrayDeque`: hàng đợi hai đầu
-
-**`ArrayDeque`** là một **mảng vòng**. Nó giữ hai chỉ số `head` và `tail` trên một mảng. Thêm hoặc lấy phần tử ở **cả hai đầu** chỉ là dịch chỉ số, nên tốn O(1); khi chỉ số chạm mép mảng, nó quay vòng sang đầu bên kia. Khi hết chỗ, mảng được mở rộng và chép sang, giống `ArrayList`.
-
-So với việc dùng `LinkedList` làm hàng đợi hay ngăn xếp, `ArrayDeque` không phải tạo node cho từng phần tử và các tham chiếu nằm liền nhau. Vì vậy nó nhanh hơn và tốn ít bộ nhớ hơn đáng kể.
-
-Hai giới hạn cần nhớ:
-
-- Không nhận phần tử `null`, vì `null` được `poll()` dùng để báo "hàng đợi rỗng".
-- Không thread-safe.
-
-Tài liệu Java khuyên dùng `ArrayDeque` thay cho class `Stack` cũ.
-
-#### `PriorityQueue`: lấy phần tử nhỏ nhất trước
-
-**`PriorityQueue`** được cài bằng **binary heap** trên một mảng. Binary heap là một cây nhị phân xếp vào mảng: phần tử ở vị trí `i` có hai con ở vị trí `2i + 1` và `2i + 2`. Quy tắc duy nhất là cha luôn nhỏ hơn hoặc bằng con (so theo `Comparable` hoặc `Comparator`). Nhờ vậy phần tử nhỏ nhất luôn nằm ở gốc.
-
-| Thao tác | Cách làm | Chi phí |
-|---|---|---|
-| `offer(x)` | Đặt x vào cuối mảng, rồi **đẩy lên** (sift up): đổi chỗ với cha chừng nào x còn nhỏ hơn cha | O(log n) |
-| `poll()` | Lấy gốc ra, đưa phần tử cuối lên gốc, rồi **đẩy xuống** (sift down) tới đúng chỗ | O(log n) |
-| `peek()` | Chỉ đọc gốc | O(1) |
-| `contains`, `remove(Object)` | Phải dò trong mảng | O(n) |
-
-Một điểm hay bị bỏ qua: khi **duyệt** `PriorityQueue` (for-each, `toString`, stream), bạn nhận thứ tự các phần tử **trong mảng**, không phải thứ tự ưu tiên. Chỉ gọi `poll()` liên tiếp mới lấy ra đúng thứ tự.
-
-### 3.8 Collection bất biến của `List.of`, `Set.of`, `Map.of`
-
-Các method `List.of`, `Set.of`, `Map.of` (Java 9+) trả về những cài đặt riêng của JDK. Chúng không phải là `ArrayList` hay `HashMap` được bọc lại. Bốn điểm khác biệt cần biết:
-
-**1. Tốn ít bộ nhớ.** Với trường hợp một, hai phần tử, JDK dùng class chuyên biệt lưu thẳng phần tử trong field. `Set` và `Map` lớn hơn dùng một mảng phẳng (kỹ thuật open addressing: va chạm thì tìm ô trống kế tiếp), không tạo object node cho từng entry.
-
-**2. Không nhận `null`** ở bất kỳ vị trí nào (phần tử, key, value). Ngay cả `contains(null)` cũng ném `NullPointerException`.
-
-**3. Báo lỗi khi trùng.** `Set.of(...)` có phần tử trùng, hoặc `Map.of(...)` có key trùng, sẽ ném `IllegalArgumentException`. `HashSet` thì chỉ lặng lẽ bỏ qua.
-
-**4. Thứ tự duyệt thay đổi giữa các lần chạy.** Với `Set.of` và `Map.of`, thứ tự duyệt được xáo theo một giá trị ngẫu nhiên (salt) chọn lúc JVM khởi động. Trong một lần chạy thì thứ tự ổn định, nhưng lần chạy sau có thể khác. Một test vô tình phụ thuộc thứ tự này sẽ lúc qua lúc hỏng. Đây là thiết kế có chủ đích, để bạn phát hiện sớm những chỗ phụ thuộc như vậy.
-
-### 3.9 Collection tốn bao nhiêu bộ nhớ
-
-Ước lượng bộ nhớ (HotSpot 64-bit, bật nén con trỏ, rút gọn) giải thích vì sao map lớn ăn heap nhanh hơn dự đoán:
-
-| Thành phần | Kích thước |
-|---|---|
-| Header của mỗi object | 12 byte, làm tròn kích thước object lên bội của 8 |
-| Một tham chiếu | 4 byte |
-| `HashMap.Node` (hash, key, value, next) | 12 + 4 + 4 + 4 + 4 = 28, làm tròn 32 byte |
-| `Long` (key hoặc value đóng hộp) | 24 byte |
-| Mảng bucket | 4 byte mỗi ô, khoảng 1,33 ô cho mỗi entry với load factor 0,75 |
-
-**Ví dụ tính toán** với một `HashMap<Long, Long>` có 1 triệu entry:
-
-- Mỗi entry cần một node (32 byte), một `Long` làm key (24 byte) và một `Long` làm value (24 byte), tổng 80 byte.
-- Cộng thêm vài MB cho mảng bucket, tổng bộ nhớ là **hơn 80 MB**.
-- Trong khi dữ liệu thật chỉ khoảng 16 MB (mỗi entry hai số 8 byte).
-
-Bucket đã chuyển thành cây còn tốn hơn, vì mỗi `TreeNode` khoảng 64 byte.
-
-Với tập dữ liệu số rất lớn, bạn có thể giảm bộ nhớ vài lần bằng thư viện collection cho kiểu nguyên thuỷ (Eclipse Collections, fastutil), hoặc dùng mảng đã sắp xếp rồi tìm kiếm nhị phân.
-
-## 4. Sử dụng trong thực tế
-
-Các ví dụ sau giải quyết đúng ba sự cố ở mục 1.1 và vài nhu cầu thường gặp khác của ShopNow.
-
-### 4.1 Khởi tạo đúng kích thước
-
-Catalog biết trước có khoảng 500.000 sản phẩm. Khởi tạo `HashMap` mặc định (16 bucket) sẽ resize khoảng 16 lần. Đoạn code dưới đây cấp đủ ngay từ đầu:
+Với catalog 500.000 sản phẩm, constructor `new HashMap<>(500_000)` vẫn bị resize giữa chừng vì tham số constructor là **capacity** (làm tròn lên 524.288 → threshold ≈ 393.000). Từ Java 19+, dùng factory `newHashMap` để cấp đủ chỗ ngay từ đầu:
 
 ```java
-// Java 19+: tính sẵn capacity theo số phần tử và load factor 0,75
+// Java 19+: tự tính capacity theo load factor 0.75 để không resize
 Map<Sku, Product> catalog = HashMap.newHashMap(500_000);
 
-// Java cũ hơn: tự tính; "new HashMap<>(500_000)" vẫn resize giữa chừng
-Map<Sku, Product> legacy = new HashMap<>((int) (500_000 / 0.75f) + 1);
+// Java <= 18: tự cộng bù load factor
+Map<Sku, Product> legacyCatalog = new HashMap<>((int) (500_000 / 0.75f) + 1);
 
-var lines = new ArrayList<CartLine>(cart.size());   // ArrayList cũng vậy
+List<CartLine> lines = new ArrayList<>(cart.size());
+lines.removeIf(line -> line.quantity() == 0); // xoá an toàn thay cho remove() trong for-each
 ```
 
-Để ý dòng thứ hai: tham số của constructor `HashMap` là **capacity**, không phải số phần tử. `new HashMap<>(500_000)` làm tròn capacity lên 524.288 nên vẫn resize khi vượt khoảng 393.000 entry (524.288 × 0,75). `newHashMap` (Java 19) tránh nhầm lẫn này.
-
-### 4.2 Danh sách "vừa xem": từ LinkedList sang cấu trúc đúng
-
-Phiên bản chậm: `get(i)` trên `LinkedList` phải đi qua i node mỗi lần, cả vòng lặp thành O(n²).
+Với bài toán "50 sản phẩm vừa xem gần nhất" (đơn luồng theo từng phiên), thay `LinkedList` bằng `LinkedHashMap` bật `accessOrder = true` kết hợp `removeEldestEntry`:
 
 ```java
-List<Sku> viewed = new LinkedList<>(history);
-for (int i = 0; i < viewed.size(); i++) {
-    render(viewed.get(i));                 // mỗi lần get(i) là O(i)
-}
-```
-
-Nhu cầu thật là "giữ 50 sản phẩm xem gần nhất, không trùng, mới nhất ở cuối". `LinkedHashMap` với **access order** làm đúng việc này và tự loại phần tử cũ nhất:
-
-```java
-class RecentlyViewed extends LinkedHashMap<Sku, Product> {
+final class RecentlyViewed extends LinkedHashMap<Sku, Product> {
     private static final int MAX = 50;
-    RecentlyViewed() { super(64, 0.75f, true); }        // true = access order
+
+    RecentlyViewed() {
+        super(64, 0.75f, true); // true = accessOrder: get/put đẩy entry xuống cuối
+    }
 
     @Override
     protected boolean removeEldestEntry(Map.Entry<Sku, Product> eldest) {
-        return size() > MAX;                             // vượt 50 thì bỏ cái cũ nhất
+        return size() > MAX;    // tự đuổi phần tử lâu không xem nhất
     }
 }
 ```
 
-Hai phần trong đoạn code làm nên hành vi này:
-
-- Tham số `true` trong `super(...)` bật **access order**: mỗi lần `get` hoặc `put`, sản phẩm đó được chuyển xuống cuối. Vì vậy duyệt map sẽ đi từ sản phẩm lâu chưa xem nhất tới sản phẩm vừa xem.
-- `removeEldestEntry` được gọi sau mỗi lần thêm. Trả `true` thì phần tử cũ nhất bị loại.
-
-Class này không thread-safe. Nếu mỗi phiên người dùng giữ một bản riêng và không có hai thread cùng dùng một bản thì không sao.
-
-### 4.3 Bộ đếm lượt xem đa luồng
-
-Đây là sự cố thứ ba ở mục 1.1. Phiên bản dưới đây đã dùng `ConcurrentHashMap` nhưng vẫn sai. Lý do: đọc và ghi là **hai bước tách rời**. Hai thread có thể cùng đọc được 41, rồi cùng ghi 42, và một lượt xem bị mất.
+Lưu ý `RecentlyViewed` **không thread-safe** (ngay cả `get()` cũng thay đổi thứ tự liên kết bên trong). Khi cần **cache dùng chung giữa nhiều thread** có giới hạn kích thước, TTL và thống kê hit/miss, đừng tự bọc `Collections.synchronizedMap(new LinkedHashMap<>(...))` (vì khoá toàn cục ngay cả khi đọc) — hãy dùng **Caffeine** (thuật toán Window TinyLFU):
 
 ```java
-Map<Sku, Long> views = new ConcurrentHashMap<>();
-views.put(sku, views.getOrDefault(sku, 0L) + 1);      // check-then-act: mất cập nhật
+LoadingCache<Sku, Product> productCache = Caffeine.newBuilder()
+        .maximumSize(100_000)                    // bắt buộc đặt trần chống leak heap
+        .expireAfterWrite(Duration.ofMinutes(5))
+        .recordStats()
+        .build(sku -> productRepository.findBySku(sku)); // chỉ load 1 lần/key khi miss
 ```
 
-Phiên bản đúng gộp hai bước thành một thao tác nguyên tử do chính map cung cấp. `merge` có nghĩa là: nếu key chưa có thì đặt giá trị `1`, nếu có rồi thì cộng thêm bằng `Long::sum`:
+Trong Spring Boot, khai báo `spring.cache.caffeine.spec=maximumSize=100000,expireAfterWrite=5m` cùng `@Cacheable("products")`.
+
+### 3.2 Bộ đếm đa luồng đúng trên `ConcurrentHashMap` (Before → After) và unit test
+
+Sửa lỗi mất 7% lượt xem ở Mục 1.1: `get` rồi `put` là hai bước tách rời (check-then-act) nên hai thread cùng đọc `41` rồi cùng ghi `42`. Phải gộp thành một thao tác nguyên tử bằng `merge`, hoặc dùng `LongAdder` làm value khi có vài SKU cực nóng để tránh tranh chấp khoá bucket:
 
 ```java
-views.merge(sku, 1L, Long::sum);                       // nguyên tử cho từng key
-```
-
-Cách trên đã đúng. Nhưng nếu vài sản phẩm "hot" nhận hàng nghìn lượt mỗi giây, nhiều thread sẽ tranh nhau khoá của cùng một bucket. Khi đó có thể dùng `LongAdder` làm value. `LongAdder` là bộ đếm chia thành nhiều ô, để các thread cộng vào những ô khác nhau:
-
-```java
-Map<Sku, LongAdder> views = new ConcurrentHashMap<>();
-
-void onView(Sku sku) {
-    views.computeIfAbsent(sku, k -> new LongAdder()).increment();
+// TRƯỚC (SAI dù đã dùng ConcurrentHashMap): check-then-act mất cập nhật
+void recordViewBroken(Map<Sku, Long> views, Sku sku) {
+    views.put(sku, views.getOrDefault(sku, 0L) + 1);
 }
 
-long count(Sku sku) {
-    LongAdder a = views.get(sku);
-    return a == null ? 0 : a.sum();
+// SAU 1 (ĐÚNG, gọn cho tải thông thường): nguyên tử theo từng key
+void recordViewAtomic(Map<Sku, Long> views, Sku sku) {
+    views.merge(sku, 1L, Long::sum);
 }
-```
 
-`computeIfAbsent` chủ yếu tốn khoá ở lần đầu, khi cần tạo `LongAdder` cho sản phẩm. Các lần sau key đã có sẵn, việc tăng đếm diễn ra trong `LongAdder` với rất ít tranh chấp. Đổi lại, `sum()` gọi trong lúc đang có thread cộng thì chỉ cho con số gần đúng tại thời điểm đó, đủ tốt cho thống kê lượt xem.
+// SAU 2 (TỐI ƯU cho SKU siêu nóng): giảm tranh chấp khoá bucket bằng LongAdder
+final class ProductViewCounter {
+    private final ConcurrentHashMap<Sku, LongAdder> views = new ConcurrentHashMap<>();
 
-### 4.4 Xoá phần tử trong lúc duyệt
+    void onView(Sku sku) {
+        views.computeIfAbsent(sku, k -> new LongAdder()).increment();
+    }
 
-Phiên bản sai ném `ConcurrentModificationException`:
-
-```java
-for (CartLine line : lines) {
-    if (line.quantity() == 0) lines.remove(line);       // sửa list trong for-each
+    long count(Sku sku) {
+        LongAdder adder = views.get(sku);
+        return adder == null ? 0L : adder.sum();
+    }
 }
 ```
 
-Phiên bản đúng:
+Viết unit test JUnit chạy song song 8 thread để tái hiện ngay bug mất đếm ở bản `Broken` và chứng minh bản `LongAdder` chính xác tuyệt đối:
 
 ```java
-lines.removeIf(line -> line.quantity() == 0);            // Java 8+
+@Test
+void concurrentViewCounterDoesNotLoseUpdates() throws Exception {
+    var counter = new ProductViewCounter();
+    var sku = new Sku("PHONE-X");
+    int threads = 8;
+    int perThread = 50_000;
+    var start = new CountDownLatch(1);
+    var done = new CountDownLatch(threads);
+
+    try (var pool = Executors.newFixedThreadPool(threads)) {
+        for (int i = 0; i < threads; i++) {
+            pool.execute(() -> {
+                try {
+                    start.await();
+                    for (int j = 0; j < perThread; j++) counter.onView(sku);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                } finally {
+                    done.countDown();
+                }
+            });
+        }
+        start.countDown();
+        done.await();
+    }
+    assertThat(counter.count(sku)).isEqualTo((long) threads * perThread);
+}
 ```
 
-`removeIf` lo phần duyệt và xoá một cách an toàn. Với `ArrayList`, nó còn dời các phần tử còn lại chỉ trong một lượt, nên nhanh hơn xoá từng phần tử.
+### 3.3 Truy vấn khoảng với `TreeMap` và Top-K với `PriorityQueue`
 
-### 4.5 Truy vấn khoảng với TreeMap
-
-Bảng giá khuyến mãi theo mốc thời gian: "giá áp dụng tại thời điểm t là mốc gần nhất ≤ t". `TreeMap` trả lời trong O(log n):
+Khi cần tìm mức giá hiệu lực tại thời điểm `t` (mốc gần nhất `<= t`), `TreeMap.floorEntry(t)` giải quyết trong O(log n) thay vì quét toàn bộ map:
 
 ```java
 NavigableMap<Instant, Money> priceTimeline = new TreeMap<>();
-priceTimeline.put(Instant.parse("2026-11-11T00:00:00Z"), new Money(199_000, "VND"));
-priceTimeline.put(Instant.parse("2026-11-12T00:00:00Z"), new Money(249_000, "VND"));
+priceTimeline.put(Instant.parse("2026-11-11T00:00:00Z"), Money.vnd(199_000));
+priceTimeline.put(Instant.parse("2026-11-12T00:00:00Z"), Money.vnd(249_000));
 
-Money priceAt(Instant t) {
-    var entry = priceTimeline.floorEntry(t);            // mốc lớn nhất <= t
+Money priceAt(Instant t, Money basePrice) {
+    var entry = priceTimeline.floorEntry(t); // mốc lớn nhất <= t
     return entry == null ? basePrice : entry.getValue();
 }
 ```
 
-Với `HashMap` bạn sẽ phải duyệt toàn bộ key để tìm mốc gần nhất.
+Còn khi tìm Top-10 sản phẩm bán chạy nhất trong 5 triệu dòng doanh thu mà không nạp cả 5 triệu object vào RAM, giữ một **min-heap** (`PriorityQueue`) kích thước `k` — độ phức tạp chỉ O(n log k) và bộ nhớ O(k):
 
-### 4.6 Đo bộ nhớ thật của collection
+```java
+List<ProductSales> topK(Iterable<ProductSales> all, int k) {
+    var cmp = Comparator.comparingLong(ProductSales::revenueVnd)
+                        .thenComparing(ProductSales::sku); // tie-breaker ổn định
+    PriorityQueue<ProductSales> minHeap = new PriorityQueue<>(k, cmp);
+    for (ProductSales s : all) {
+        if (minHeap.size() < k) {
+            minHeap.offer(s);
+        } else if (cmp.compare(s, minHeap.peek()) > 0) {
+            minHeap.poll();  // loại phần tử nhỏ nhất trong top hiện tại
+            minHeap.offer(s);
+        }
+    }
+    List<ProductSales> result = new ArrayList<>(minHeap);
+    result.sort(cmp.reversed()); // bắt buộc sort lại vì duyệt heap không theo thứ tự
+    return result;
+}
+```
 
-Ước lượng ở mục 3.9 nên được kiểm chứng bằng số đo thật. Với một service đang chạy, lệnh dưới đây in bảng thống kê: mỗi class có bao nhiêu object và chiếm bao nhiêu byte trong heap.
+## 4. Bẫy thường gặp và sự cố
+
+### 4.1 Dùng chung `HashMap` trong Spring singleton bean
+
+- **Triệu chứng:** Số liệu hụt ngẫu nhiên, entry biến mất không rõ nguyên nhân, không có exception trên log (ở Java 7 còn có thể treo CPU 100% vì vòng lặp vô hạn lúc resize).
+- **Nguyên nhân:** Bean `@Service`/`@Component` mặc định là singleton nên hàng trăm thread Tomcat cùng gọi `put()` trên cùng một `HashMap` không đồng bộ.
+- **Cách phát hiện:** Review các field kiểu `Map`/`List`/`Set` mutable trong bean Spring; kiểm tra bằng stress test đa luồng.
+- **Cách sửa:** Chuyển sang `ConcurrentHashMap`; nếu map chỉ dựng một lần lúc startup rồi chỉ đọc, khoá bất biến bằng `Map.copyOf(...)`.
+
+### 4.2 Check-then-act và gọi chậm / đệ quy trong `ConcurrentHashMap`
+
+- **Triệu chứng:** Đã dùng `ConcurrentHashMap` nhưng bộ đếm vẫn mất cập nhật, tài nguyên bị khởi tạo hai lần, hoặc nhiều thread bị `BLOCKED` hàng loạt; tệ hơn là ném `IllegalStateException: Recursive update` (Java 9+) hay treo cứng (Java 8).
+- **Nguyên nhân:** Tách riêng `containsKey`/`get` và `put` tạo khe hở race condition; ngược lại, đặt lời gọi DB/HTTP chậm hoặc gọi đệ quy sửa lại chính map đó vào trong `computeIfAbsent` sẽ giữ chặt khoá của bucket đó (mục 2.3).
+- **Cách phát hiện:** Tìm các đoạn `if (!map.containsKey(k)) map.put(...)`; chụp thread dump thấy nhiều thread `BLOCKED` trong `ConcurrentHashMap.computeIfAbsent` hoặc `putVal`.
+- **Cách sửa:** Dùng `merge`, `compute`, `computeIfAbsent` cho thao tác ghép ngắn trong bộ nhớ; không thực hiện I/O blocking hoặc sửa đệ quy chính map bên trong lambda của `compute*`.
+
+### 4.3 `ConcurrentModificationException` và nhầm hành vi collection không sửa được
+
+- **Triệu chứng:** Ném `ConcurrentModificationException` khi xoá phần tử trong `for-each`, hoặc `UnsupportedOperationException` / `NullPointerException` ở dịch vụ gọi xuống hàm trả về list.
+- **Nguyên nhân:** Sửa trực tiếp `List`/`Map` thường trong khi duyệt qua fail-fast iterator; hoặc nhầm hành vi giữa `List.of()` (không sửa, cấm `null`), `Stream.toList()` (không sửa, cho `null`) và `Arrays.asList()` (không `add`/`remove`, cho `set()`).
+- **Cách phát hiện:** Stack trace có `ImmutableCollections` hoặc `ArrayList$Itr.checkForComodification`.
+- **Cách sửa:** Xoá khi duyệt bằng `removeIf()` hoặc `iterator.remove()`. Khi nhận collection từ API bên ngoài cần sửa đổi, chủ động sao chép `new ArrayList<>(input)`.
+
+### 4.4 Key `HashMap` mutable hoặc `hashCode()` kém
+
+- **Triệu chứng:** Đã `put(key, val)` nhưng `get(key)` trả `null` (memory leak vì không xoá được); hoặc CPU profiling cho thấy phần lớn thời gian nằm trong `HashMap$TreeNode.find` / `equals`.
+- **Nguyên nhân:** Đổi field tham gia `hashCode()` sau khi đã đưa key vào map (key nằm ở bucket cũ nhưng `get()` tìm ở bucket mới), hoặc `hashCode()` trả hằng số / độ phân tán kém khiến mọi key dồn vào vài bucket.
+- **Cách phát hiện:** Profile CPU bằng async-profiler / JFR; kiểm tra độ phân tán `hashCode` trên tập key thực tế; rà các entity JPA có field mutable làm key map.
+- **Cách sửa:** Luôn dùng object bất biến (Java `record` hoặc `String`/`UUID`/`Long`) làm key `HashMap`; cài đặt `hashCode` bằng `Objects.hash` trên đủ các field định danh.
+
+:::pitfall Tự viết cache bằng `ConcurrentHashMap` không giới hạn kích thước
+Một `static final Map<String, Object> CACHE = new ConcurrentHashMap<>()` chỉ thêm mà không có cơ chế đuổi (eviction) hay TTL chính là một vụ memory leak chậm chắc chắn dẫn tới `OutOfMemoryError: Java heap space`. Luôn dùng **Caffeine** với `maximumSize` và `expireAfterWrite`.
+:::
+
+## 5. Trade-off, so sánh và khi nào không dùng
+
+**So sánh ba lựa chọn Map đa luồng:**
+
+| Tiêu chí | `Hashtable` | `Collections.synchronizedMap` | `ConcurrentHashMap` (Java 8+) |
+|---|---|---|---|
+| **Cơ chế khoá** | `synchronized` toàn map | Một mutex chung toàn map | Đọc không khoá (`volatile`); ghi CAS + khoá node đầu bucket |
+| **Duyệt (Iterator)** | Fail-fast | Phải tự bọc `synchronized (map)` | Weakly consistent, không cần khoá |
+| **`null` key / value** | Cấm | Tuỳ map gốc | Cấm (tránh mơ hồ với `containsKey`) |
+| **Thao tác ghép nguyên tử** | Không | Không | `merge`, `compute`, `computeIfAbsent`, `putIfAbsent` |
+| **Khuyến nghị** | Bỏ hẳn (legacy) | Chỉ khi bọc nhanh map đặc thù | **Mặc định** cho mọi map đa luồng |
+
+**Khi nào KHÔNG nên dùng collection chuẩn của JDK:**
+
+- **Cần cache có giới hạn, TTL, hit-rate metrics:** dùng **Caffeine** thay vì tự ghép `LinkedHashMap` + lock hay `ConcurrentHashMap`.
+- **Giữ hàng triệu số nguyên thuỷ (`long`, `int`) trên hot path:** chi phí boxing + `HashMap.Node` gấp 5× dữ liệu thật; dùng mảng `long[]` sắp xếp + binary search hoặc thư viện primitive collection (`fastutil`, Eclipse Collections).
+
+Cây quyết định nhanh khi chọn collection trong dự án Java:
+
+```text
+Cần lưu gì?
+├─ Danh sách theo thứ tự
+│  ├─ 1 thread / đọc nhiều       -> ArrayList (tránh LinkedList)
+│  └─ Nhiều thread, ghi cực hiếm -> CopyOnWriteArrayList
+├─ Queue / Stack 1 thread        -> ArrayDeque (Top-K -> PriorityQueue)
+└─ Tra cứu theo khoá (Map / Set)
+   ├─ Key là enum                -> EnumMap / EnumSet
+   ├─ Cần sort / truy vấn khoảng -> TreeMap / TreeSet
+   ├─ Giữ thứ tự chèn / LRU nhỏ  -> LinkedHashMap
+   ├─ Đa luồng (không cần TTL)   -> ConcurrentHashMap
+   ├─ Đa luồng + giới hạn + TTL  -> Caffeine
+   └─ Mặc định 1 thread          -> HashMap (HashMap.newHashMap(n))
+```
+
+## 6. Vận hành production
+
+Collection hiếm khi tự ném lỗi, nhưng lại là đối tượng chiếm heap nhiều nhất khi sự cố xảy ra. Đo trực tiếp bộ nhớ trên JVM đang chạy bằng `jcmd`:
 
 ```bash
 jcmd <pid> GC.class_histogram | head -8
@@ -485,207 +370,61 @@ jcmd <pid> GC.class_histogram | head -8
    4:        512044       40963520  com.shopnow.catalog.Product
 ```
 
-Cách đọc kết quả minh hoạ này:
+*(Lưu ý: `GC.class_histogram` kích hoạt một đợt Full GC trước khi đếm nên tránh chạy lặp lại lúc cao điểm; ở môi trường test dùng thư viện OpenJDK **JOL** `GraphLayout.parseInstance(map).toFootprint()` để đo chính xác.)*
 
-- Khoảng 14 triệu `HashMap$Node` đi cùng 14 triệu `Long` gợi ý có một hoặc vài map rất lớn dùng `Long`.
-- `[Ljava.util.HashMap$Node;` là các mảng bucket (dấu `[` nghĩa là mảng).
-- Ba dòng đầu cộng lại hơn 900 MB, tức phần cấu trúc, trong khi bản thân các object `Product` chỉ khoảng 40 MB.
-
-Lưu ý lệnh này buộc JVM chạy một lần GC toàn bộ trước khi đếm (để chỉ đếm object còn sống), nên đừng chạy lặp lại trên service đang chịu tải cao.
-
-Trong test hoặc khi thử nghiệm thiết kế, thư viện **JOL** (Java Object Layout của OpenJDK) đo chính xác một cấu trúc:
-
-```java
-Map<Long, Long> m = new HashMap<>();
-for (long i = 0; i < 1_000_000; i++) m.put(i, i);
-System.out.println(GraphLayout.parseInstance(m).toFootprint());   // liệt kê theo class và tổng byte
-```
-
-### 4.7 Cache có giới hạn dùng chung giữa các thread
-
-`RecentlyViewed` ở mục 4.2 không thread-safe. Một cache sản phẩm dùng chung cho mọi request cần đủ bốn điều:
-
-- giới hạn kích thước;
-- tự hết hạn theo thời gian;
-- an toàn khi nhiều thread cùng dùng;
-- việc đọc không phải chờ một khoá chung.
-
-Bọc `LinkedHashMap` bằng `Collections.synchronizedMap` thì an toàn, nhưng mọi lần đọc đều phải tranh một khoá duy nhất. Không thể bỏ khoá khi đọc, vì với access order, `get` cũng làm thay đổi cấu trúc bên trong. Thư viện **Caffeine** được làm ra cho đúng bài toán này:
-
-```java
-LoadingCache<Sku, Product> productCache = Caffeine.newBuilder()
-        .maximumSize(100_000)                              // giới hạn số phần tử
-        .expireAfterWrite(Duration.ofMinutes(5))           // dữ liệu không cũ quá 5 phút
-        .recordStats()                                     // đếm hit/miss để theo dõi
-        .build(sku -> productRepository.findBySku(sku));   // tải khi thiếu, một lần cho mỗi key
-
-Product p = productCache.get(Sku.of("PHONE-X"));
-```
-
-Bốn điểm cần hiểu:
-
-**1. Luôn đặt `maximumSize`.** Một map dùng làm cache mà không giới hạn chính là một kiểu rò rỉ bộ nhớ từ từ. Khi đầy, Caffeine chọn phần tử để loại bằng thuật toán Window TinyLFU. Thuật toán này xét cả việc phần tử được dùng **thường xuyên** tới đâu, không chỉ xét phần tử nào **vừa được dùng** như LRU.
-
-**2. Mỗi key được tải một lần.** Khi nhiều thread cùng hỏi một key chưa có, hàm tải chỉ chạy một lần, giống `computeIfAbsent` ở mục 3.5. Nhờ vậy tránh được cảnh 100 request cùng truy vấn database cho một sản phẩm vừa hết hạn.
-
-**3. Hàm tải chậm vẫn có giá.** Các thread hỏi **cùng key** phải chờ hàm tải chạy xong. Nó không khoá toàn bộ cache, nhưng truy vấn chậm sẽ làm chậm các request đang cần key đó.
-
-**4. Dùng cùng Spring.** Với `spring-boot-starter-cache` và Caffeine, bạn dùng được `@Cacheable("products")`, cấu hình bằng `spring.cache.caffeine.spec=maximumSize=100000,expireAfterWrite=5m`.
-
-Theo dõi `productCache.stats().hitRate()` (hoặc metric `cache.gets` qua Micrometer): tỉ lệ hit thấp nghĩa là kích thước quá nhỏ so với tập dữ liệu nóng, hoặc thời gian hết hạn quá ngắn.
-
-### 4.8 Top 10 sản phẩm bán chạy bằng heap kích thước cố định
-
-Một job thống kê duyệt 5 triệu dòng doanh thu (đã gộp theo sản phẩm) để tìm 10 sản phẩm doanh thu cao nhất. Nếu sắp xếp cả 5 triệu phần tử, bạn phải giữ tất cả trong bộ nhớ và tốn O(n log n). Cách tốt hơn là giữ một **min-heap** chỉ 10 phần tử, tức một `PriorityQueue` có phần tử nhỏ nhất nằm ở gốc. Chi phí khi đó là O(n log 10):
-
-```java
-List<ProductSales> topK(Iterable<ProductSales> all, int k) {
-    PriorityQueue<ProductSales> heap =
-            new PriorityQueue<>(k, Comparator.comparingLong(ProductSales::revenueVnd));   // nhỏ nhất ở gốc
-    for (ProductSales s : all) {
-        if (heap.size() < k) {
-            heap.offer(s);
-        } else if (s.revenueVnd() > heap.peek().revenueVnd()) {
-            heap.poll();                                    // bỏ phần tử nhỏ nhất trong top hiện tại
-            heap.offer(s);
-        }
-    }
-    List<ProductSales> result = new ArrayList<>(heap);
-    result.sort(Comparator.comparingLong(ProductSales::revenueVnd).reversed());   // duyệt heap không theo thứ tự (mục 3.7)
-    return result;
-}
-```
-
-Các điểm quyết định:
-
-1. **Min-heap, không phải max-heap**: gốc là phần tử **nhỏ nhất trong top hiện tại**, tức ngưỡng mà phần tử mới phải vượt qua. So với gốc là O(1); chỉ khi vượt mới tốn O(log k).
-2. **Bộ nhớ O(k)** bất kể số dòng đầu vào, nên đọc dữ liệu theo dòng (stream từ database với `fetchSize`) mà không cần nạp hết.
-3. **Sắp xếp lại ở cuối**: chuyển heap sang list rồi sort, vì thứ tự duyệt của heap không phải thứ tự ưu tiên.
-4. Khi hai sản phẩm bằng doanh thu, thêm tiêu chí phụ vào `Comparator` (ví dụ `thenComparing(ProductSales::sku)`) để kết quả ổn định giữa các lần chạy.
-
-Kiểm chứng: test so sánh kết quả của `topK` với cách đơn giản (sort toàn bộ rồi lấy 10) trên vài nghìn bộ dữ liệu ngẫu nhiên; hai cách phải luôn ra cùng danh sách.
-
-## 5. Bẫy thường gặp và sự cố
-
-Các bẫy dưới đây không gây lỗi biên dịch và thường qua được test đơn vị.
-
-### 5.1 `HashMap` dùng chung giữa nhiều thread
-
-- **Triệu chứng:** số liệu bị thiếu, entry biến mất; với Java 7 còn có thể CPU 100% vì vòng lặp vô hạn.
-- **Nguyên nhân:** `HashMap` không tự đồng bộ (mục 3.4).
-- **Cách phát hiện:** tìm các field kiểu `Map` trong bean singleton của Spring (service, controller) bị nhiều thread sửa, mà không phải `ConcurrentHashMap` và cũng không được bảo vệ bằng khoá.
-- **Cách sửa:** dùng `ConcurrentHashMap`. Nếu dữ liệu chỉ cần tạo một lần rồi đọc, dùng bản bất biến, ví dụ `Map.copyOf`.
-
-### 5.2 Check-then-act trên `ConcurrentHashMap`
-
-- **Triệu chứng:** giống mục 1.1: đã dùng map thread-safe mà vẫn mất cập nhật, hoặc một thứ bị khởi tạo hai lần.
-- **Nguyên nhân:** **check-then-act** nghĩa là "kiểm tra rồi mới hành động". Riêng từng lời gọi `get`, `put`, `containsKey` là nguyên tử, nhưng **cả chuỗi** nhiều lời gọi thì không, thread khác có thể chen vào giữa.
-- **Cách phát hiện:** tìm trong code những chỗ gọi `containsKey` hoặc `get` rồi gọi `put` trên cùng một map.
-- **Cách sửa:** dùng một method làm trọn chuỗi đó: `merge`, `compute`, `computeIfAbsent`, `putIfAbsent`.
-
-:::pitfall Sửa map bên trong computeIfAbsent
-Hàm truyền vào `computeIfAbsent` của `ConcurrentHashMap` không được sửa **chính map đó**, ví dụ khi tính cache theo kiểu đệ quy. Java 8 có thể treo; Java 9+ thường ném `IllegalStateException: Recursive update`.
-
-Hàm này cũng nên chạy thật ngắn, vì nó chạy trong lúc đang giữ khoá của bucket.
-:::
-
-### 5.3 Collection không sửa được
-
-- **Triệu chứng:** `UnsupportedOperationException` khi gọi `add`; `NullPointerException` khi gọi `contains(null)`.
-- **Nguyên nhân:** có nhiều loại danh sách trông giống `ArrayList` nhưng hành vi khác:
-
-| Cách tạo | `set` | `add`, `remove` | Chấp nhận `null` |
-|---|---|---|---|
-| `List.of(...)`, `Map.of(...)` (Java 9+) | Không | Không | Không |
-| `stream.toList()` (Java 16+) | Không | Không | **Có** |
-| `Arrays.asList(...)` | Được (ghi xuyên vào mảng gốc) | Không, vì kích thước cố định | Có |
-
-- **Cách phát hiện:** xem danh sách được tạo ở đâu; stack trace có các class như `ImmutableCollections`.
-- **Cách sửa:** nếu cần sửa, tạo bản sao bằng `new ArrayList<>(...)`. Với dữ liệu service trả ra, nên coi collection không sửa được là mặc định.
-
-### 5.4 `hashCode` tệ
-
-- **Triệu chứng:** một `HashMap` lớn chậm bất thường; profile cho thấy nhiều thời gian nằm trong `TreeNode.find` hoặc `equals`.
-- **Nguyên nhân:** `hashCode` trả về một hằng số, hoặc chỉ có rất ít giá trị khác nhau (ví dụ chỉ tính từ mã danh mục). Nhiều key bị dồn vào vài bucket.
-- **Cách phát hiện:** profile CPU; hoặc thử tính hash cho một tập key thật rồi đếm xem có bao nhiêu giá trị khác nhau.
-- **Cách sửa:** dùng `record`, hoặc `Objects.hash` trên đủ các field dùng để phân biệt object.
-
-## 6. Trade-off, so sánh và khi nào không dùng
-
-Bảng dưới tóm tắt cách chọn theo mẫu truy cập. Khi phân vân, bắt đầu với `ArrayList` và `HashMap`, chỉ đổi khi có lý do đo được.
-
-| Nhu cầu | Chọn | Tránh |
+| Công cụ chẩn đoán | Dấu hiệu cần chú ý | Nguyên nhân thường gặp |
 |---|---|---|
-| Danh sách, truy cập theo chỉ số, duyệt | `ArrayList` | `LinkedList` |
-| Hàng đợi / stack một thread | `ArrayDeque` | `Stack`, `LinkedList` |
-| Tra cứu theo khoá | `HashMap` | `Hashtable` |
-| Giữ thứ tự chèn hoặc LRU nhỏ | `LinkedHashMap` | Tự ghép `HashMap` + `List` |
-| Sắp xếp, truy vấn khoảng | `TreeMap` / `TreeSet` | Sắp xếp lại mỗi lần đọc |
-| Ưu tiên (top-K, lịch hẹn) | `PriorityQueue` | Sắp xếp toàn bộ list |
-| Key là enum | `EnumMap` / `EnumSet` | `HashMap<Enum, ...>` |
-| Map dùng chung nhiều thread | `ConcurrentHashMap` | `Hashtable`, `Collections.synchronizedMap` |
-| List đọc rất nhiều, ghi rất hiếm, nhiều thread (danh sách listener) | `CopyOnWriteArrayList` | Dùng cho list ghi thường xuyên |
-| Cache có giới hạn, TTL | Caffeine | `ConcurrentHashMap` tự viết |
+| Heap dump (Eclipse MAT → Dominator Tree) | Một `HashMap`/`ConcurrentHashMap` ôm hàng trăm MB | Cache tự viết không có `maximumSize` / TTL |
+| CPU Profiler (async-profiler / JFR) | Nóng ở `HashMap.resize` | Map lớn không pre-size bằng `HashMap.newHashMap(n)` |
+| CPU Profiler | Nóng ở `TreeNode.find`, `equals`, `hashCode` | `hashCode()` kém gây collision nặng hoặc `equals()` quá nặng |
+| Thread dump (`jcmd Thread.print`) | Nhiều thread `BLOCKED` trong `ConcurrentHashMap.computeIfAbsent` | Hot key bị dồn hoặc lambda bên trong đang gọi DB/HTTP |
 
-**So sánh ba lựa chọn map đồng bộ:**
+## 7. Checklist khi Review PR
 
-| | `Hashtable` | `Collections.synchronizedMap` | `ConcurrentHashMap` |
-|---|---|---|---|
-| Khoá | Mọi phương thức `synchronized` trên cả map | Một mutex chung cho cả map | Khoá theo bucket, đọc không khoá |
-| Duyệt | Fail-fast | Phải tự `synchronized(map)` khi duyệt | Weakly consistent, không cần khoá |
-| `null` | Không | Theo map gốc | Không |
-| Thao tác ghép nguyên tử | Không có API | Không có API | `merge`, `compute`... |
-| Hiện trạng | Lớp cũ, không dùng | Khi cần bọc nhanh map có sẵn | Lựa chọn mặc định |
-
-## 7. Vận hành production
-
-Collection hiếm khi tự nó gây sự cố, nhưng thường là thứ chiếm nhiều bộ nhớ nhất trong **heap dump** (bản chụp toàn bộ heap). Tuỳ công cụ đang dùng, hãy để ý các dấu hiệu sau:
-
-| Công cụ | Dấu hiệu | Thường có nghĩa là |
-|---|---|---|
-| Heap dump, mở bằng Eclipse MAT, mục "Dominator tree" | Một `HashMap` hoặc `ConcurrentHashMap` giữ hàng trăm MB | Cache không có giới hạn |
-| Profile CPU | Nhiều thời gian trong `HashMap.resize` | Nên khởi tạo map đúng kích thước từ đầu |
-| Profile CPU | Nhiều thời gian trong `equals`, `hashCode` | Key kém, hoặc `equals` quá nặng |
-| Thread dump | Nhiều thread `BLOCKED` trong `ConcurrentHashMap.putVal` hoặc `computeIfAbsent` | Một key bị truy cập dồn dập, hoặc hàm bên trong `compute` chạy chậm |
-
-Khi ước lượng bộ nhớ, nhớ rằng mỗi entry `HashMap` tốn khoảng 32 byte cho node khi bật nén con trỏ (tốn hơn khi không bật), chưa kể key và value (số liệu minh hoạ).
-
-Khi cache cần giới hạn kích thước, tự hết hạn và có số liệu tỉ lệ hit, hãy thay cache tự viết bằng Caffeine.
+- **Có `HashMap`/`ArrayList` nào là field của Spring singleton bean bị ghi từ nhiều request không?** Nếu có, đổi sang `ConcurrentHashMap` hoặc cấu trúc bất biến.
+- **Có đoạn `if (!map.containsKey(k)) map.put(...)` hay `map.put(k, map.get(k) + 1)` trên `ConcurrentHashMap` không?** Yêu cầu thay bằng `computeIfAbsent` / `merge` / `LongAdder`.
+- **Lambda truyền vào `ConcurrentHashMap.computeIfAbsent` có gọi I/O hoặc sửa chính map đó không?** Cả hai đều gây nghẽn bucket lock hoặc `Recursive update`.
+- **Map/List biết trước kích thước lớn (hàng chục nghìn phần tử) đã được pre-size bằng `HashMap.newHashMap(n)` chưa?**
+- **Có dùng `LinkedList` với `get(i)`, hay tự viết `Map` làm cache không giới hạn kích thước không?** Đề nghị đổi sang `ArrayList`/`ArrayDeque` hoặc **Caffeine**.
 
 ## 8. Góc phỏng vấn
 
-`HashMap` và `ConcurrentHashMap` là hai câu hỏi collection kinh điển nhất. Người phỏng vấn muốn nghe cơ chế theo từng bước và hiểu vì sao có từng con số.
+:::interview "`HashMap` hoạt động thế nào trong Java 8+? Khi nào bucket chuyển sang cây đỏ-đen?"
+Trả lời bám đúng luồng `put(k, v)`:
+1. Tính `hash = h ^ (h >>> 16)` để trộn bit cao xuống bit thấp, giảm va chạm khi bảng nhỏ.
+2. Chọn bucket bằng `(n - 1) & hash` (`n` là capacity, luôn là luỹ thừa của 2, mặc định `16`).
+3. Bucket rỗng thì chèn luôn; có node thì so `hash` trước rồi `equals()`, trùng thì ghi đè value, không thì nối vào cuối danh sách.
+4. **Treeify:** khi một bucket vượt `TREEIFY_THRESHOLD = 8` (nối node thứ 9), nếu `capacity < MIN_TREEIFY_CAPACITY (64)` thì `HashMap` **resize gấp đôi** thay vì tạo cây; chỉ khi `capacity >= 64` mới chuyển bucket đó thành **cây đỏ-đen** (O(log n)). Khi resize tách cây còn ≤ `6` node (`UNTREEIFY_THRESHOLD`) thì đổi lại thành linked list.
+5. **Resize:** khi `size > capacity × 0.75`, capacity tăng gấp đôi; mỗi node hoặc giữ nguyên vị trí cũ hoặc nhảy sang `oldIndex + oldCap` dựa trên đúng 1 bit của hash.
 
-:::interview "HashMap hoạt động thế nào trong Java 8+?"
-**Trả lời theo đúng thứ tự của `put`:**
+**Follow-up hay gặp:**
+- *"Vì sao capacity của `HashMap` luôn là luỹ thừa của 2?"* → Hai lý do: giúp phép tính bucket `(n - 1) & hash` thay cho phép chia `%` cực nhanh, và khi resize gấp đôi chỉ cần kiểm tra đúng 1 bit (`hash & oldCap`) để chia lại node mà không phải tính lại hash.
+- *"Nếu key có `hashCode()` trả hằng số và không implement `Comparable`, cây đỏ-đen cứu được đến đâu?"* → Cây đỏ-đen vẫn giữ được O(log n) nhờ tie-breaker nội bộ (`tieBreakOrder` dùng tên class và `System.identityHashCode`), nhưng vẫn chậm hơn nhiều so với O(1) do phải duyệt cây và gọi `equals`.
 
-1. Trộn hash: `h ^ (h >>> 16)`.
-2. Chọn bucket: `(n - 1) & hash`.
-3. So `hash` rồi `equals`; trùng thì ghi đè, không thì nối vào cuối.
-4. Chuyển thành cây khi bucket vượt 8 node **và** capacity từ 64 trở lên; trở lại danh sách khi resize tách cây còn từ 6 node trở xuống.
-5. Resize gấp đôi khi số phần tử vượt capacity × 0,75; mỗi entry ở lại chỗ cũ hoặc dời thêm `oldCap` ô.
-
-**Kết thúc bằng:** `HashMap` không thread-safe; khi chia sẻ giữa các thread thì dùng `ConcurrentHashMap`.
-
-**Câu trả lời bị trừ điểm:** quên điều kiện capacity từ 64 trở lên, hoặc nói `HashMap` luôn là O(1).
+**Bị trừ điểm:** chỉ nhắc ngưỡng 8 node mà quên điều kiện `capacity >= 64`; hoặc khẳng định `HashMap` luôn là O(1) trong mọi trường hợp.
 :::
 
-:::interview "ConcurrentHashMap khác Hashtable thế nào?"
-**Khác biệt chính:**
+:::interview "`ConcurrentHashMap` (Java 8+) đạt thread-safe thế nào? Phân biệt fail-fast và weakly consistent iterator?"
+Khác với `Hashtable` và `Collections.synchronizedMap` khoá toàn bộ map trên một mutex duy nhất, **`ConcurrentHashMap` Java 8+** (bỏ cơ chế 16 `Segment` của Java 7) dùng:
+- **Đọc (`get`) không khoá** nhờ ngữ nghĩa `volatile` trên bảng và các field của node.
+- **Ghi vào bucket rỗng bằng CAS** (không khoá); **ghi vào bucket có node thì `synchronized` trên đúng node đầu của bucket đó** nên các thread ghi khác bucket chạy song song.
+- **Đếm `size()` phân tán** qua nhiều `CounterCell` (như `LongAdder`), và **nhiều thread cùng giúp resize**.
+- **Cấm `null`** cho cả key và value để `get(k) == null` luôn có nghĩa duy nhất "không có key", tránh race với `containsKey`.
 
-- `Hashtable` khoá **cả map** cho mọi thao tác.
-- `ConcurrentHashMap` (Java 8+) đọc không khoá; ghi vào bucket rỗng bằng CAS, ghi vào bucket đã có node thì `synchronized` trên node đầu; nhiều thread cùng giúp resize.
+**Iterator:** `ArrayList`/`HashMap` là **fail-fast** (kiểm tra `modCount` để sớm báo lỗi `ConcurrentModificationException` khi bị sửa lúc duyệt, chỉ là best-effort chứ không phải thread-safe); `ConcurrentHashMap` là **weakly consistent** (không ném lỗi, có thể thấy một phần cập nhật đồng thời); `CopyOnWriteArrayList` duyệt trên **snapshot**.
 
-**Giải thích thêm về `null`:** không cho `null`, để `get` trả `null` chỉ có một nghĩa.
+**Follow-up hay gặp:**
+- *"Dùng `ConcurrentHashMap` rồi viết `if (!map.containsKey(k)) map.put(k, v)` có an toàn không?"* → Không, vì đó là thao tác ghép check-then-act; phải dùng `putIfAbsent`, `computeIfAbsent` hoặc `merge`. Lưu ý không gọi I/O nặng trong `computeIfAbsent` vì hàm chạy khi đang giữ khoá bucket.
+- *"`size()` của `ConcurrentHashMap` có chính xác tuyệt đối không?"* → Chỉ chính xác tại trạng thái tĩnh; khi nhiều thread đang cập nhật đồng thời, nó cộng dồn các ô đếm phân tán nên là giá trị ước lượng (tương tự `mappingCount()` cho kiểu `long`).
 
-**Điểm cộng:** chỉ ra bẫy check-then-act và cách dùng `merge`, `compute`; nhắc rằng Java 7 dùng Segment.
+**Bị trừ điểm:** nói `ConcurrentHashMap` Java 8 vẫn dùng `Segment` + `ReentrantLock`; hoặc gọi fail-fast là cơ chế đảm bảo an toàn đa luồng.
 :::
 
 ## Key takeaways
 
-- `ArrayList` là mặc định cho List; `LinkedList` hiếm khi đúng, `get(i)` của nó là O(n).
-- `HashMap`: bucket = `(n-1) & hash`, resize khi vượt 0,75 capacity, treeify khi bucket vượt 8 node và capacity ≥ 64.
-- Khởi tạo map đúng kích thước bằng `HashMap.newHashMap(n)` (Java 19+); tham số constructor là capacity.
-- `ConcurrentHashMap` đọc không khoá, ghi khoá theo bucket; không cho `null`.
-- Map thread-safe vẫn sai nếu check-then-act; dùng `merge`, `compute`, `computeIfAbsent`.
-- Xoá khi duyệt bằng `removeIf` hoặc iterator, không sửa collection trong for-each.
+- `ArrayList` là mặc định cho `List` (cache-friendly, `get(i)` O(1)); `LinkedList` hiếm khi phù hợp, còn queue/stack một thread nên dùng `ArrayDeque`.
+- `HashMap` Java 8+: bucket = `(n - 1) & (h ^ (h >>> 16))`, resize khi vượt `0.75 × capacity`, chỉ treeify khi bucket > 8 node **và** `capacity >= 64`.
+- Pre-size map lớn bằng `HashMap.newHashMap(expectedSize)` (Java 19+) vì constructor `new HashMap<>(n)` nhận capacity chứ không phải số phần tử.
+- `ConcurrentHashMap` Java 8+ đọc không khoá (`volatile`), ghi bằng CAS hoặc `synchronized` node đầu bucket, cấm `null`, và có iterator weakly consistent.
+- Thao tác ghép trên `ConcurrentHashMap` phải dùng `merge`/`computeIfAbsent` (hoặc `LongAdder` cho hot key); tuyệt đối không làm I/O trong `compute*`.
+- Dùng Caffeine cho cache có giới hạn/TTL; xoá phần tử khi duyệt bằng `removeIf()` và dùng object bất biến (`record`) làm key `HashMap`.

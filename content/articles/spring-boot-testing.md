@@ -2,250 +2,105 @@
 id: art-spring-boot-testing
 slug: spring-boot-testing
 title: "Kiểm thử Spring Boot: unit test, slice test, @SpringBootTest và Testcontainers"
-summary: "Chọn đúng loại test cho từng tầng: unit test không cần Spring, @WebMvcTest và @DataJpaTest cho từng lát, @SpringBootTest cho cả ứng dụng, @MockitoBean, cache context và Testcontainers thay H2."
+summary: "Cách xây bộ test Spring Boot 3 vừa nhanh vừa bắt được lỗi thật: chọn đúng unit test, @WebMvcTest, @DataJpaTest, tối ưu context caching với @MockitoBean, chạy PostgreSQL thật bằng Testcontainers @ServiceConnection và checklist review PR."
 topic: spring
 subtopic: "Testing"
 level: intermediate
 readTimeMin: 22
 tags: [spring-boot, testing, webmvctest, datajpatest, springboottest, testcontainers, mockito]
-updatedAt: 2026-11-27
+updatedAt: 2026-12-12
 relatedQuestions: [q-spring-16, q-spring-17, q-spring-18]
 relatedArticles: [spring-mvc-rest-basics, spring-data-jpa-basics]
 ---
 
-Một bộ test tốt cho service Spring Boot phải đạt hai mục tiêu: **bắt được lỗi thật**, và **chạy đủ nhanh** để lập trình viên chịu chạy thường xuyên. Hai mục tiêu này kéo nhau theo hai hướng ngược nhau, vì test càng gần thực tế thì càng chậm.
+Một bộ test tệ trên dự án Spring Boot luôn rơi vào một trong hai thái cực: chạy mất 20 phút khiến cả team lờ đi không chạy trước khi push, hoặc chạy vèo 30 giây toàn màu xanh trên H2 nhưng vừa lên production đã nổ lỗi SQL. Chọn sai loại test và vô tình phá vỡ **context cache** là hai nguyên nhân phổ biến nhất. Bài này cho bạn thấy cách kết hợp unit test, slice test, `@SpringBootTest` và Testcontainers `@ServiceConnection` để bộ test vừa nhanh vừa đáng tin.
 
-Spring Boot cung cấp nhiều kiểu test, mỗi kiểu cho một tầng. Chọn sai kiểu là lý do phổ biến khiến bộ test mất 20 phút để chạy, hoặc lúc nào cũng xanh mà production vẫn lỗi.
+*(Đã phân biệt được `@WebMvcTest` và `@DataJpaTest`? Bạn có thể nhảy thẳng sang Mục 2.3 để xem luồng Testcontainers `@ServiceConnection` và Mục 3 để tối ưu context cache và đo `missCount`.)*
 
-## 1. Tổng quan: kiểm thử ứng dụng Spring Boot là gì và tại sao cần chọn đúng loại test
+## 1. Bài toán thực tế và bản chất của kiểm thử Spring Boot
 
-Mục này trả lời ba câu hỏi: có những loại test nào, mỗi loại kiểm tra điều gì, và vì sao không thể dùng một loại cho mọi thứ.
+### 1.1 Nỗi đau trong codebase thực tế
 
-### 1.1 Vấn đề cần giải quyết
-
-Bộ test của order service ở **ShopNow** gặp ba vấn đề:
-
-- **Quá chậm.** Mọi test đều dùng `@SpringBootTest`. 400 test chạy mất **18 phút**, nên lập trình viên bỏ qua test khi push.
-- **Xanh trong test, đỏ trên production.** Test repository chạy trên **H2**, một database trong bộ nhớ. Hai lỗi đã lọt qua:
-  - một câu query dùng cú pháp `jsonb` của PostgreSQL chạy tốt trong test, nhưng **lỗi trên production**;
-  - một câu khác chạy được trên H2, nhưng trả kết quả sai trên PostgreSQL, vì hai database so sánh chữ hoa, chữ thường khác nhau.
-- **Spring khởi động lại liên tục.** Gần như mỗi class test có một bộ `@MockBean` khác nhau. Log cho thấy Spring **khởi động context mới** cho gần như mọi class test.
-
-### 1.2 Kiểm thử Spring Boot là gì
-
-Test cho một ứng dụng Spring Boot chia thành ba nhóm, theo **phần ứng dụng được khởi động**:
-
-- **Unit test:** test một class bằng cách tự `new` nó, các phụ thuộc là object giả (mock). Không khởi động Spring. Chạy trong vài mili giây.
-- **Slice test:** khởi động **một lát** của ứng dụng, tức chỉ các bean liên quan tới một tầng. Hai slice hay dùng nhất:
-  - `@WebMvcTest`: controller, JSON, validation, xử lý lỗi;
-  - `@DataJpaTest`: repository, JPA, database.
-- **Integration test:** `@SpringBootTest` khởi động **toàn bộ** ứng dụng, có thể kèm server thật và database thật (chạy bằng **Testcontainers**).
-
-**Một hình ảnh để dễ nhớ:** hãy nghĩ tới việc kiểm tra một chiếc xe.
-
-- Unit test là kiểm tra từng linh kiện trên bàn: bugi, má phanh.
-- Slice test là kiểm tra cả hệ thống phanh gắn trên một khung thử.
-- Integration test là chạy thử cả chiếc xe trên đường.
-
-Không ai chạy cả xe ra đường chỉ để kiểm tra một con bugi. Nhưng cũng không ai giao xe khi chưa chạy thử lần nào.
-
-Phép so sánh còn thiếu một điểm: Spring **tái sử dụng "khung thử"** (gọi là context cache) giữa các test có cùng cấu hình. Vì vậy cách bạn viết test quyết định bộ test chạy nhanh hay chậm.
-
-```text
-        ít, chậm, sát thực tế
-              /\
-             /  \     @SpringBootTest + Testcontainers
-            /----\
-           /      \   @WebMvcTest, @DataJpaTest (slice)
-          /--------\
-         /          \  Unit test (không Spring)
-        /------------\
-        nhiều, nhanh
-```
-
-### 1.3 Dùng để làm gì
-
-- **Unit test:** logic nghiệp vụ trong service, như tính giá, áp voucher, chuyển trạng thái đơn.
-- **`@WebMvcTest`:** hợp đồng API, gồm URL, mã HTTP, JSON, validation, định dạng lỗi.
-- **`@DataJpaTest`:** query của repository, ánh xạ entity, ràng buộc của database.
-- **`@SpringBootTest`:** các luồng xuyên tầng quan trọng (đặt hàng từ API tới database), cấu hình, bảo mật.
-
-### 1.4 Vì sao cần nhiều loại test (và khi nào không cần)
-
-| Loại | Tốc độ | Bắt được | Không bắt được |
-|---|---|---|---|
-| Unit test | Mili giây | Lỗi logic nghiệp vụ | Lỗi cấu hình Spring, SQL, JSON |
-| `@WebMvcTest` | Vài trăm ms (sau khi context đã có) | Mapping, JSON, validation, lỗi HTTP | Logic thật của service, database |
-| `@DataJpaTest` + database thật | Giây | Query, ánh xạ, ràng buộc | API, bảo mật |
-| `@SpringBootTest` | Giây tới hàng chục giây | Lỗi khi ghép các tầng, cấu hình | Rẻ nhất để viết nhiều |
-
-**Khi nào không cần test có Spring:** class không phụ thuộc Spring, như class tính phí giao hàng hay kiểm tra voucher, chỉ cần unit test thuần JUnit.
-
-### 1.5 Bài viết này đi qua những gì
-
-**Nên đọc trước:** [REST API với Spring MVC](spring-mvc-rest-basics) và [Spring Data JPA cơ bản](spring-data-jpa-basics).
-
-- **Mục 2**: thuật ngữ (slice, mock, context cache, Testcontainers...).
-- **Mục 3**: mỗi loại test khởi động những gì; context cache hoạt động thế nào.
-- **Mục 4**: viết bốn loại test cho luồng đặt hàng của ShopNow.
-- **Mục 5–6**: các bẫy làm test chậm hoặc vô dụng; phân bổ test.
-- **Mục 7**: cách trả lời phỏng vấn.
-
-Đọc xong, bạn chọn đúng loại test cho từng tầng, viết test repository trên PostgreSQL thật, và giữ bộ test chạy nhanh.
-
-## 2. Khái niệm nền và thuật ngữ
-
-Bảng dưới định nghĩa các thuật ngữ dùng trong bài.
-
-| Thuật ngữ | Giải thích | Ví dụ |
-|---|---|---|
-| **Mock** | Object giả lập hành vi, kiểm tra được đã gọi gì | `mock(PaymentClient.class)` |
-| **Slice test** | Test chỉ khởi động các bean của một tầng | `@WebMvcTest(OrderController.class)` |
-| **`MockMvc`** | Gửi request giả vào Spring MVC mà không mở cổng mạng | `mockMvc.perform(post("/orders"))` |
-| **`@MockitoBean`** | Thay một bean trong context test bằng mock (Spring Framework 6.2+; thay cho `@MockBean` đã deprecated từ Boot 3.4) | `@MockitoBean OrderService orders` |
-| **Context cache** | Spring giữ lại `ApplicationContext` đã tạo để dùng lại cho test cùng cấu hình | Nhiều class test dùng chung một context |
-| **Testcontainers** | Thư viện chạy database/hệ thống thật trong Docker cho test | PostgreSQL 16 trong container |
-| **`@ServiceConnection`** | Boot 3.1+: tự lấy thông tin kết nối từ container cho test | Không cần tự đặt `spring.datasource.url` |
-| **Test fixture** | Dữ liệu chuẩn bị cho test | Một khách hàng, hai sản phẩm |
-
-**Mô hình tư duy:** mỗi test trả lời **một câu hỏi**. Loại câu hỏi quyết định loại test:
-
-- "Logic tính giá có đúng không?": unit test.
-- "API có trả 400 khi số lượng âm không?": `@WebMvcTest`.
-- "Query lọc đơn theo trạng thái có đúng trên PostgreSQL không?": `@DataJpaTest`.
-
-Nguyên tắc: chọn loại test **nhẹ nhất** mà vẫn trả lời được câu hỏi.
-
-## 3. Cơ chế hoạt động
-
-Mục này giải thích mỗi annotation test khởi động những gì, và vì sao context cache quyết định tốc độ bộ test.
-
-### 3.1 Mỗi loại test khởi động gì
-
-| Annotation | Bean được tạo | Không tạo | Database |
-|---|---|---|---|
-| (không có) | Không gì cả | Mọi thứ | Không |
-| `@WebMvcTest(OrderController.class)` | Controller chỉ định, `@ControllerAdvice`, converter JSON, filter, validation, `MockMvc` | `@Service`, `@Repository` | Không |
-| `@DataJpaTest` | Repository, `EntityManager`, `DataSource`, JPA | Controller, service | Mặc định thay bằng database nhúng; mỗi test chạy trong transaction và rollback |
-| `@SpringBootTest` | Toàn bộ ứng dụng | (không gì bị bỏ) | Theo cấu hình |
-
-Từ bảng này rút ra hai hệ quả trực tiếp:
-
-- `@WebMvcTest` không tạo `OrderService`, nên test phải tự cung cấp nó, thường bằng `@MockitoBean`.
-- `@DataJpaTest` mặc định thay `DataSource` bằng database nhúng (H2). Muốn dùng PostgreSQL thật, bạn phải tắt việc thay thế này (mục 4.3).
-
-#### Một slice test được dựng thế nào
-
-Lấy `@WebMvcTest` làm ví dụ. Rút gọn, Spring làm ba việc:
-
-1. **Tắt auto-configuration thông thường**, rồi chỉ nạp các auto-configuration liên quan tới MVC: Jackson, validation, `MockMvc`, và Spring Security nếu có. Danh sách này nằm trong một file `.imports` riêng của từng slice.
-2. **Lọc component scan.** Spring vẫn quét từ class `@SpringBootApplication`, nhưng chỉ giữ lại các loại bean thuộc tầng web: `@Controller`, `@ControllerAdvice`, `Filter`, `WebMvcConfigurer`, `Converter`... Các `@Service`, `@Repository`, `@Component` thường bị bỏ qua.
-3. **Tìm cấu hình** bằng cách đi **ngược lên các package cha** của class test, cho tới khi gặp class có `@SpringBootConfiguration`.
-
-**Hệ quả thực tế:** mọi annotation đặt trên **class chính** của ứng dụng (`@EnableScheduling`, `@EnableJpaAuditing`, `@ComponentScan` tuỳ biến) đều bị áp vào **mọi** slice.
-
-Ví dụ, `@EnableJpaAuditing` đặt trên class chính làm `@WebMvcTest` thất bại, vì slice web không có JPA. Cách tránh: đặt các annotation `@EnableXxx` vào một class `@Configuration` riêng, không đặt trên class chính.
-
-Ngoài ra, `@DataJpaTest` còn được đánh dấu `@Transactional`: mỗi test tự rollback ở cuối. Mục 3.4 nói về mặt trái của điều này.
-
-### 3.2 Context cache
-
-Khởi động một `ApplicationContext` đầy đủ tốn từ vài giây tới hàng chục giây. Để không phải làm lại việc này, Spring TestContext giữ các context đã tạo trong một cache, mặc định tối đa 32 context. Mỗi context được lưu theo một **khoá**, tính từ cấu hình của nó:
-
-1. Class test A chạy, cần context với cấu hình X. Cache chưa có, nên Spring tạo mới (chậm) và đưa vào cache.
-2. Class test B có **cùng** cấu hình X. Spring dùng lại context trong cache (nhanh).
-3. Class test C có cấu hình khác: thêm một `@MockitoBean` khác, một `@TestPropertySource` khác, hoặc một profile khác. Khoá khác, nên Spring tạo context mới.
-
-```text
- Class A: @SpringBootTest                          -> context #1 (tạo mới, 12 s)
- Class B: @SpringBootTest                          -> context #1 (dùng lại, 0 s)
- Class C: @SpringBootTest + @MockitoBean PaymentClient -> context #2 (tạo mới, 12 s)
- Class D: @SpringBootTest + @MockitoBean InventoryClient -> context #3 (tạo mới, 12 s)
-```
-
-Như sơ đồ cho thấy, mỗi tổ hợp mock khác nhau tốn thêm một lần khởi động ứng dụng. Đây chính là vấn đề thứ ba ở mục 1.1.
-
-**Khoá của cache gồm những gì?** Mọi thứ có thể làm hai context khác nhau:
-
-- các class cấu hình;
-- profile đang bật;
-- property đặt riêng cho test (`@TestPropertySource`, `properties = ...`);
-- các `@MockitoBean` và `@MockitoSpyBean`;
-- các `@DynamicPropertySource`;
-- loại môi trường web.
-
-Chỉ cần khác **bất kỳ** thành phần nào, Spring tạo một context mới.
-
-**Hai cơ chế khác cũng ảnh hưởng tới cache.**
-
-`@DirtiesContext` đánh dấu context đã "bẩn" sau một test, buộc Spring đóng nó và tạo lại cho test tiếp theo. Annotation này hay bị dùng nhầm trên nhiều class, thường để chữa lỗi dữ liệu dùng chung bị rò giữa các test. Đó là một nguồn phổ biến khiến bộ test chậm gấp nhiều lần.
-
-**Giới hạn kích thước** của cache là `spring.test.context.cache.maxSize`, mặc định 32. Vượt giới hạn, context ít được dùng nhất gần đây bị đóng. Lưu ý mỗi context đang mở vẫn giữ mọi thứ nó đã khởi động: thread pool, kết nối database, cổng server. 32 context mở cùng lúc có thể dùng hết số connection của database test.
-
-Bật log `logging.level.org.springframework.test.context.cache=DEBUG` để xem thống kê cache sau mỗi class test (cách đọc ở mục 4.6).
-
-### 3.3 Vì sao H2 không đủ
-
-H2 có chế độ giả lập PostgreSQL, nhưng chỉ giả lập **phần cú pháp phổ biến**. Rất nhiều thứ không được giả lập:
-
-- kiểu dữ liệu riêng như `jsonb`, mảng;
-- các hàm của PostgreSQL;
-- cách so sánh chuỗi;
-- cơ chế khoá và isolation level;
-- hành vi của index.
-
-Vì vậy, test xanh trên H2 chỉ chứng minh một điều: code chạy được **trên H2**.
-
-**Testcontainers** giải quyết vấn đề này bằng cách chạy đúng phiên bản PostgreSQL của production, trong Docker, cho mỗi lần chạy test.
-
-#### Testcontainers làm gì khi test bắt đầu
-
-Rút gọn, có năm bước:
-
-1. **Kết nối tới Docker** (Docker Desktop, Colima, hoặc Docker trên máy CI), và kéo image về nếu chưa có.
-2. **Khởi động container** với một cổng ngẫu nhiên trên máy, để các bộ test chạy song song không giẫm lên nhau.
-3. **Chờ container sẵn sàng**, theo chiến lược riêng của từng loại. Với PostgreSQL, nó không chỉ chờ cổng mở, mà chờ dòng log báo database đã nhận kết nối. Dòng log này xuất hiện hai lần do quá trình khởi tạo của PostgreSQL.
-4. **Cung cấp thông tin kết nối.** Với `@ServiceConnection` (Spring Boot 3.1+), Boot tạo một bean mô tả kết nối tới container: URL, user, mật khẩu, kèm cổng ngẫu nhiên thật. Bean này **thắng** các thuộc tính `spring.datasource.*` trong file cấu hình.
-5. **Dọn dẹp.** Một container phụ tên **Ryuk** theo dõi tiến trình test. Khi tiến trình kết thúc, kể cả khi bị giết đột ngột, Ryuk dọn mọi container đã tạo.
-
-**Lưu ý về `static`:** field `@Container` khai báo **`static`** sống suốt cả class test. Nếu không `static`, container được khởi động lại cho **mỗi** method test, rất chậm. Muốn dùng chung một container cho nhiều class, xem mục 4.5.
-
-### 3.4 Transaction trong test: tiện nhưng có thể che lỗi
-
-Test có `@Transactional` (hoặc dùng `@DataJpaTest`) chạy bên trong một transaction do framework test mở, và transaction này bị **rollback** ở cuối test. Nhờ vậy dữ liệu không rò từ test này sang test khác.
-
-Tiện là vậy, nhưng có ba mặt trái.
-
-**1. Lazy loading "chạy được" trong test, nhưng lỗi trên production.** Transaction của test vẫn đang mở, nên sau khi gọi service, bạn vẫn truy cập được các quan hệ lazy. Trên production, transaction của service đã đóng, và chính đoạn code đó ném `LazyInitializationException`.
-
-**2. Không bao giờ commit.** Vì vậy những thứ chỉ xảy ra lúc commit không được kiểm tra:
-
-- ràng buộc deferrable của database;
-- listener `@TransactionalEventListener(phase = AFTER_COMMIT)`;
-- lần flush cuối cùng của Hibernate. Nhiều lỗi vi phạm ràng buộc chỉ lộ ra khi flush.
-
-Cách khắc phục: gọi `entityManager.flush()` trong test, hoặc viết test không có `@Transactional`.
-
-**3. Không áp dụng cho code chạy ở thread khác.** Với `@SpringBootTest(webEnvironment = RANDOM_PORT)`, request đi qua một server thật, chạy trên thread khác, nằm ngoài transaction của test. Dữ liệu do request tạo ra **được commit thật**, và không bị rollback.
-
-Test kiểu này phải tự dọn dữ liệu, ví dụ xoá bảng trước mỗi test, thay vì dựa vào `@Transactional`.
-
-## 4. Sử dụng trong thực tế
-
-Các ví dụ dưới đây test luồng đặt hàng của ShopNow ở bốn tầng.
-
-### 4.1 Unit test cho service
-
-Đoạn code dưới đây test logic áp voucher mà không khởi động Spring. Service được tạo bằng `new`, với các phụ thuộc là mock.
+Bộ test của `order-service` ở **ShopNow** có 400 test case nhưng mất tới **18 phút** trên CI, trong khi lỗi SQL vẫn lọt ra production. Mở một class test điển hình trong repo là thấy ngay nguyên nhân:
 
 ```java
-class OrderServiceTest {
-    OrderRepository orders = mock(OrderRepository.class);
-    VoucherService vouchers = mock(VoucherService.class);
-    OrderService service = new OrderService(orders, vouchers);
+// TRƯỚC KHI TỐI ƯU: 3 lỗi làm bộ test vừa chậm vừa cho cảm giác an toàn giả
+@SpringBootTest                             // Lỗi 1: dựng cả ứng dụng chỉ để test công thức trừ voucher!
+@DirtiesContext                             // Lỗi 2: huỷ sạch ApplicationContext sau mỗi class test
+class VoucherDiscountTest {
+    @Autowired OrderService orderService;
+    @MockitoBean OrderRepository orders;    // Lỗi 3: mỗi class 1 tổ hợp mock khác nhau -> phá context cache
+    @MockitoBean VoucherService vouchers;
+    @MockitoBean EmailClient emailClient;
 
     @Test
-    void applies_voucher_discount() {
+    void appliesVoucherDiscount() {
+        when(vouchers.discountFor("SALE10", 500_000L)).thenReturn(50_000L);
+        when(orders.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        Order order = orderService.placeOrder(requestWith(500_000L, "SALE10"));
+        assertThat(order.totalVnd()).isEqualTo(450_000L);
+    }
+}
+```
+
+Cùng lúc đó, toàn bộ test repository lại chạy trên **H2** (database trong bộ nhớ): một câu query dùng kiểu `jsonb` của PostgreSQL qua mặt CI ngon lành rồi nổ lỗi cú pháp trên production; câu khác trả kết quả sai vì H2 và PostgreSQL so sánh chuỗi hoa/thường (collation) khác nhau. Log CI in ra dòng `Started OrderServiceApplication in 12.4 seconds` tới hơn 20 lần trong một lần build.
+
+### 1.2 Bản chất và mô hình tư duy
+
+Mọi test trong Spring Boot đều được phân loại theo **độ lớn của phần ứng dụng bị khởi động**:
+- **Unit test:** tự `new` class cần test với phụ thuộc là **mock** (object giả lập hành vi), không khởi động Spring, chạy trong vài mili giây.
+- **Slice test:** chỉ khởi động **một lát (slice)** gồm các bean của đúng một tầng, phổ biến nhất là `@WebMvcTest` (tầng HTTP/MVC) và `@DataJpaTest` (tầng JPA/repository).
+- **Integration test (`@SpringBootTest`):** dựng toàn bộ `ApplicationContext`, có thể mở server thật và kết nối database thật trong Docker qua **Testcontainers**.
+
+**Nguyên tắc cốt lõi:** mỗi bài test trả lời **đúng một câu hỏi** — hãy chọn loại test **nhẹ nhất** mà vẫn trả lời trung thực câu hỏi đó.
+
+```text
+          ít, chậm, sát production
+                    /\
+                   /  \     @SpringBootTest + Testcontainers
+                  /----\    (luồng xuyên tầng, bảo mật, transaction)
+                 /      \   @WebMvcTest, @DataJpaTest (slice test)
+                /--------\  (hợp đồng HTTP / query PostgreSQL thật)
+               /          \ Unit test thuần JUnit (không Spring)
+              /------------\(logic nghiệp vụ, tính giá, trạng thái)
+          nhiều, chạy mili giây
+```
+
+Bảng tóm tắt phạm vi khởi động của 4 mức test trong Spring Boot 3.4+:
+
+| Loại test | Bean được Spring tạo | Không được tạo | Database |
+|---|---|---|---|
+| **Unit test** (không annotation Spring) | Không có (không dựng context) | Mọi thứ | Không |
+| **`@WebMvcTest(OrderController.class)`** | Controller chỉ định, `@ControllerAdvice`, Jackson, filter, validation, `MockMvc` | `@Service`, `@Repository`, `@Component` thường | Không |
+| **`@DataJpaTest`** | Repository, `EntityManager`, `DataSource`, JPA | Controller, `@Service` | Mặc định bị thay bằng H2; mỗi test chạy trong `@Transactional` và rollback |
+| **`@SpringBootTest`** | Toàn bộ ứng dụng | Không bỏ gì | Theo cấu hình (ưu tiên Testcontainers) |
+
+## 2. Unit test và Slice test: cắt gọn phạm vi khởi động
+
+Mục này đi qua cách tách phần lớn test ra khỏi `@SpringBootTest`, giải thích cơ chế dựng slice bên trong Spring và cách thay H2 bằng PostgreSQL thật với `@ServiceConnection`.
+
+### 2.1 Cơ chế dựng Slice test và bẫy đặt `@EnableXxx` trên class main
+
+Khi bạn gắn `@WebMvcTest(OrderController.class)`, Spring TestContext thực hiện ba bước:
+1. **Tắt auto-configuration chung**, chỉ nạp danh sách auto-configuration thuộc tầng web (Jackson, Bean Validation, `MockMvc`, Spring Security nếu có trên classpath) từ file `.imports` riêng của slice.
+2. **Lọc component scan:** quét từ class `@SpringBootApplication`, nhưng chỉ giữ `@Controller`, `@ControllerAdvice`, `Filter`, `WebMvcConfigurer`, `Converter` — bỏ qua `@Service` và `@Repository`.
+3. **Tìm cấu hình gốc:** đi ngược lên các package cha của class test cho tới khi gặp class gắn `@SpringBootConfiguration`.
+
+Bởi bước 3 luôn nạp class main của ứng dụng, mọi annotation bạn đặt trực tiếp trên class `@SpringBootApplication` (như `@EnableJpaAuditing`, `@EnableScheduling`) đều bị kéo vào **mọi** slice test. Ví dụ: đặt `@EnableJpaAuditing` lên class main sẽ làm `@WebMvcTest` chết ngay lúc khởi động vì slice web không có JPA bean. Cách tránh rất đơn giản: luôn tách các `@EnableXxx` sang một class `@Configuration` riêng (`JpaAuditingConfig`).
+
+### 2.2 Refactor Unit test và `@WebMvcTest`
+
+Đoạn `VoucherDiscountTest` ở Mục 1.1 chỉ hỏi đúng một câu: *"Logic áp mã giảm giá của `OrderService` có tính ra 450.000 đ không?"* — không hề cần Spring. Nhờ `OrderService` dùng constructor injection, bạn tạo thẳng bằng `new` và test chạy dưới 5 ms:
+
+```java
+// SAU KHI SỬA: Unit test thuần JUnit + Mockito, 0 giây khởi động Spring
+class OrderServiceTest {
+    private final OrderRepository orders = mock(OrderRepository.class);
+    private final VoucherService vouchers = mock(VoucherService.class);
+    private final OrderService service = new OrderService(orders, vouchers);
+
+    @Test
+    void appliesVoucherDiscount() {
         when(vouchers.discountFor("SALE10", 500_000L)).thenReturn(50_000L);
         when(orders.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
@@ -256,33 +111,31 @@ class OrderServiceTest {
 }
 ```
 
-Test này chạy trong vài mili giây. Đây là nơi bạn nên viết phần lớn test cho nghiệp vụ.
-
-Để ý dòng tạo service: nó chỉ làm được vì `OrderService` dùng constructor injection. Đây là một lý do nữa khiến constructor injection quan trọng.
-
-### 4.2 `@WebMvcTest` cho hợp đồng API
-
-Đoạn code dưới đây kiểm tra hai hành vi của API: trả 400 kèm danh sách lỗi khi số lượng âm, và trả 201 khi dữ liệu hợp lệ.
+Còn câu hỏi *"API có trả 400 đúng format lỗi khi số lượng âm, và trả 201 + header `Location` khi hợp lệ không?"* thuộc về `@WebMvcTest` kết hợp **`MockMvc`** (gửi request HTTP giả trực tiếp qua `DispatcherServlet` mà không mở cổng mạng) và **`@MockitoBean`** (Spring Framework 6.2+ / Spring Boot 3.4+, thay thế cho `@MockBean` đã bị deprecated):
 
 ```java
 @WebMvcTest(OrderController.class)
 class OrderControllerTest {
     @Autowired MockMvc mvc;
-    @MockitoBean OrderService orders;                       // controller cần service: dùng mock
+    @MockitoBean OrderService orders; // slice web không tạo @Service nên phải mock
 
     @Test
-    void rejects_negative_quantity() throws Exception {
-        mvc.perform(post("/orders").contentType(APPLICATION_JSON).content("""
-                {"customerId": 1, "lines": [{"sku": "SKU-1", "quantity": -5}]}
-                """))
+    void rejectsNegativeQuantity() throws Exception {
+        mvc.perform(post("/orders")
+                .contentType(APPLICATION_JSON)
+                .content("""
+                    {"customerId": 1, "lines": [{"sku": "SKU-1", "quantity": -5}]}
+                    """))
            .andExpect(status().isBadRequest())
            .andExpect(jsonPath("$.errors[0].field").value("lines[0].quantity"));
-        verifyNoInteractions(orders);                       // không gọi tới service
+
+        verifyNoInteractions(orders); // validation chặn từ tầng web, không chạm service
     }
 
     @Test
-    void creates_order() throws Exception {
+    void createsOrderAndReturnsLocationHeader() throws Exception {
         when(orders.placeOrder(any())).thenReturn(sampleOrder("ORD-1"));
+
         mvc.perform(post("/orders").contentType(APPLICATION_JSON).content(validJson()))
            .andExpect(status().isCreated())
            .andExpect(header().string("Location", "/orders/ORD-1"));
@@ -290,14 +143,28 @@ class OrderControllerTest {
 }
 ```
 
-Test này kiểm tra đúng những gì controller chịu trách nhiệm: mapping URL, validation, mã HTTP, định dạng lỗi. Logic đặt hàng thật không được kiểm tra ở đây; đó là việc của unit test ở mục 4.1.
+### 2.3 `@DataJpaTest` trên PostgreSQL thật với Testcontainers `@ServiceConnection`
 
-### 4.3 `@DataJpaTest` trên PostgreSQL thật
+H2 có chế độ giả lập PostgreSQL (`MODE=PostgreSQL`), nhưng chỉ mô phỏng cú pháp cơ bản. Nó không giả lập được kiểu `jsonb`, mảng, `ON CONFLICT`, window function nâng cao, collation so sánh chuỗi, cách xử lý `NULL` trong unique index, migration Flyway/Liquibase viết cho PostgreSQL, cũng như hành vi khoá dòng và isolation level. Test xanh trên H2 chỉ chứng minh code chạy được trên H2.
 
-Đoạn code dưới đây chạy test repository trên PostgreSQL 16 trong Docker. Để ý hai dòng:
+**Testcontainers** chạy đúng image Docker PostgreSQL của production cho mỗi lần test. Từ Spring Boot 3.1, **`@ServiceConnection`** tự động đọc JDBC URL, cổng ngẫu nhiên, username và password từ container rồi ghi đè `spring.datasource.*` — thay thế hoàn toàn đoạn `@DynamicPropertySource` rườm rà trước đây.
 
-- `replace = NONE`: bảo Spring đừng thay database bằng H2.
-- `@ServiceConnection`: Boot 3.1+ tự cấu hình kết nối tới container.
+Sơ đồ dưới đây minh hoạ vòng đời khởi động và dọn dẹp một bài test repository dùng Testcontainers `@ServiceConnection`:
+
+```flow
+title: Vòng đời @DataJpaTest + Testcontainers @ServiceConnection
+actors: JUnit 5, Spring Boot Test, Docker / Postgres, Ryuk
+JUnit 5 -> Docker / Postgres: khởi tạo field static @Container | Chạy 1 lần cho cả class, cấp cổng host ngẫu nhiên.
+JUnit 5 -> Ryuk: khởi động container giám sát dọn dẹp | Đảm bảo dọn container kể cả khi JVM bị kill đột ngột.
+Docker / Postgres --> JUnit 5: log báo sẵn sàng nhận kết nối | Postgres khởi tạo xong (đợi log ready lần thứ 2).
+JUnit 5 -> Spring Boot Test: dựng slice @DataJpaTest | replace=NONE giữ nguyên DataSource thật.
+Spring Boot Test -> Docker / Postgres: @ServiceConnection tự tiêm URL/port thật | Thắng cấu hình spring.datasource.*.
+Spring Boot Test -> Docker / Postgres: chạy migration Flyway + từng @Test trong TX | Mỗi @Test rollback ở cuối.
+JUnit 5 -> Ryuk: kết thúc bộ test
+Ryuk -> Docker / Postgres: dừng và xoá container
+```
+
+Code `@DataJpaTest` hoàn chỉnh trên PostgreSQL 16 (nhớ hai điểm bắt buộc: `replace = NONE` để chặn Boot tự thay bằng H2, và từ khoá **`static`** trên field `@Container` để container không bị khởi động lại sau mỗi method test):
 
 ```java
 @DataJpaTest
@@ -310,58 +177,61 @@ class OrderRepositoryTest {
     static PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:16-alpine");
 
     @Autowired OrderRepository orders;
+    @Autowired TestEntityManager em;
 
     @Test
-    void finds_paid_orders_of_customer() {
+    void findsPaidOrdersOfCustomer() {
         orders.save(paidOrder(1L));
         orders.save(newOrder(1L));
+        em.flush(); // ép Hibernate ghi SQL xuống Postgres ngay để bắt lỗi constraint
+        em.clear(); // xoá cache cấp 1 để query đọc thật từ DB
 
         assertThat(orders.findByCustomerIdAndStatus(1L, OrderStatus.PAID)).hasSize(1);
     }
 }
 ```
 
-Ba điều xảy ra khi chạy class test này:
+**Lưu ý quan trọng về `@Transactional` trong `@DataJpaTest`:** mỗi method test chạy bên trong một transaction và tự **rollback** ở cuối nên dữ liệu không rò giữa các test. Tuy nhiên chính sự tiện lợi này che đi ba loại lỗi:
+1. **Lazy loading xanh giả:** transaction test vẫn mở sau khi gọi service, nên truy cập collection lazy chạy ngon trong test nhưng lên production lại văng `LazyInitializationException`.
+2. **Không bao giờ commit:** lỗi vi phạm ràng buộc `DEFERRABLE`, listener `@TransactionalEventListener(phase = AFTER_COMMIT)` hay lần flush cuối cùng của Hibernate không hề chạy. Luôn gọi `em.flush()` + `em.clear()` trong `@DataJpaTest`, và test luồng `AFTER_COMMIT` trên test không gắn `@Transactional`.
+3. **Không rollback được cho thread khác:** với `@SpringBootTest(webEnvironment = RANDOM_PORT)`, request đi qua Tomcat chạy trên thread riêng ngoài transaction test nên dữ liệu được commit thật vào DB.
 
-- Container được khởi động một lần cho cả class, vì field là `static`.
-- Nếu project dùng Flyway hoặc Liquibase, schema được tạo bằng chính các migration đó, giống hệt production.
-- Mỗi test chạy trong transaction và rollback ở cuối, nên dữ liệu không rò sang test khác.
+## 3. Context Caching và `@SpringBootTest`: làm chủ tốc độ toàn bộ bộ test
 
-### 4.4 `@SpringBootTest` cho luồng xuyên tầng
+Dù đã đẩy phần lớn test về unit và slice test, một hệ thống thật vẫn cần vài chục `@SpringBootTest` để kiểm tra luồng xuyên tầng (Security filter → Controller → Service → Transaction → PostgreSQL). Mục này giải thích vì sao các bài test này hay khiến CI chậm lên hàng chục phút và cách giữ bộ test chạy dưới vài phút.
 
-Một số ít test nên chạy cả ứng dụng với server thật. Mục đích là bắt những lỗi chỉ lộ ra khi ghép các tầng lại: bảo mật, transaction, serialization.
+### 3.1 Cơ chế Context Cache: vì sao mỗi tổ hợp `@MockitoBean` đốt thêm 12 giây
 
-```java
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-@Testcontainers
-class PlaceOrderFlowIT {
-    @Container @ServiceConnection
-    static PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:16-alpine");
+Khởi động một `ApplicationContext` đầy đủ tốn từ 5 đến 15 giây. Để không phải khởi động lại cho mỗi class test, **Spring TestContext Framework** giữ các context đã dựng trong một **Context Cache** (mặc định `spring.test.context.cache.maxSize = 32`).
 
-    @Autowired TestRestTemplate http;
-    @MockitoBean PaymentClient payment;          // hệ thống ngoài duy nhất được giả lập
+Khoá (key) tra cứu cache được tính từ **toàn bộ cấu hình ảnh hưởng đến context**:
+- Các class cấu hình (`@ContextConfiguration`, `@Import`, `@SpringBootTest(classes = ...)`)
+- Active profiles (`@ActiveProfiles`)
+- Thuộc tính ghi đè (`@TestPropertySource`, `properties = ...`, `@DynamicPropertySource`)
+- Danh sách **`@MockitoBean`** và **`@MockitoSpyBean`**
+- Kiểu `webEnvironment` (`MOCK`, `RANDOM_PORT`...)
 
-    @Test
-    void places_order_end_to_end() {
-        when(payment.charge(any(), anyLong())).thenReturn(PaymentResult.ok());
-        var res = http.postForEntity("/orders", validRequest(), OrderResponse.class);
-        assertThat(res.getStatusCode()).isEqualTo(HttpStatus.CREATED);
-    }
-}
+Chỉ cần **một** thành phần khác nhau, Spring coi là cache miss và dựng hẳn một context mới. Tệ hơn, **`@DirtiesContext`** ép đóng và xoá sạch context khỏi cache ngay sau khi class chạy xong. Sơ đồ dưới đây cho thấy vì sao 4 class test của ShopNow lại tốn tới 3 lần khởi động Spring:
+
+```flow
+title: Context Cache: Hit (0s) vs Miss (12s) khi khác @MockitoBean hoặc dùng @DirtiesContext
+actors: JUnit Runner, ContextCache (max 32), Spring Boot, Postgres Container
+JUnit Runner -> ContextCache (max 32): chạy OrderFlowIT (key = Base + MockPayment)
+ContextCache (max 32) --> Spring Boot: MISS -> khởi động Context #1 (12 giây) | Tạo mới và lưu vào cache.
+JUnit Runner -> ContextCache (max 32): chạy RefundFlowIT (cùng key = Base + MockPayment)
+ContextCache (max 32) --> JUnit Runner: HIT Context #1 (0 giây) | Tái sử dụng tức thì!
+JUnit Runner -> ContextCache (max 32): chạy InventoryIT (thêm @MockitoBean EmailClient)
+ContextCache (max 32) --> Spring Boot: MISS -> khác tập mock, dựng Context #2 (12 giây) | Phá cache!
+JUnit Runner -> ContextCache (max 32): chạy PromoIT (gắn @DirtiesContext)
+ContextCache (max 32) -> Spring Boot: đóng và huỷ Context #1 | Buộc các class sau phải dựng lại từ đầu.
+note: Giữ 32 context mở cùng lúc cũng giữ luôn 32 HikariCP pool -> dễ làm cạn connection Postgres test!
 ```
 
-Để ý chỉ có `PaymentClient` bị mock, vì đó là hệ thống bên ngoài. Mọi thứ còn lại, kể cả database, đều chạy thật.
+### 3.2 Chuẩn hoá Base Integration Test, dùng chung 1 container và đo `missCount`
 
-Để các class integration test dùng chung một context, hãy đặt cấu hình chung (container, mock của hệ thống ngoài) vào một **class cơ sở** hoặc một `@TestConfiguration` dùng chung. Đừng để mỗi class có một bộ mock khác nhau.
+Nếu mỗi class integration test tự khai báo `@Container static PostgreSQLContainer<?>` riêng và tự thêm `@MockitoBean` riêng, bạn chịu thiệt hại kép: vừa tốn thời gian khởi động container nhiều lần, vừa sinh hàng chục `ApplicationContext` khác nhau.
 
-### 4.5 Một container PostgreSQL dùng chung cho mọi class test
-
-Nếu mỗi class test tự khai báo container, có hai vấn đề:
-
-- mỗi class khởi động một PostgreSQL riêng, tốn vài giây mỗi lần;
-- mỗi class có cấu hình `@ServiceConnection` riêng, nên không dùng chung được context trong cache.
-
-Cách tốt hơn là gom container vào một cấu hình test dùng chung:
+Giải pháp chuẩn trên Spring Boot 3.1+ là gom container vào một `@TestConfiguration` dùng chung và gom các mock ranh giới hệ thống ngoài vào một class cơ sở duy nhất:
 
 ```java
 @TestConfiguration(proxyBeanMethods = false)
@@ -370,159 +240,198 @@ public class TestcontainersConfig {
     @Bean
     @ServiceConnection
     PostgreSQLContainer<?> postgres() {
-        return new PostgreSQLContainer<>("postgres:16-alpine");   // cùng phiên bản với production
+        // Dùng đúng phiên bản PostgreSQL của production
+        return new PostgreSQLContainer<>("postgres:16-alpine");
     }
 }
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Import(TestcontainersConfig.class)
-class PlaceOrderFlowIT { ... }
+public abstract class AbstractIntegrationTest {
+    @Autowired protected TestRestTemplate http;
+    @Autowired protected JdbcClient jdbc;
+    @MockitoBean protected PaymentClient paymentClient; // chỉ mock hệ thống bên ngoài!
 
-@SpringBootTest
-@Import(TestcontainersConfig.class)
-class RefundFlowIT { ... }
+    @BeforeEach
+    void resetDatabase() {
+        // RANDOM_PORT chạy trên thread Tomcat -> không tự rollback -> chủ động dọn bảng
+        jdbc.sql("TRUNCATE TABLE order_lines, orders RESTART IDENTITY CASCADE").update();
+    }
+}
 ```
 
-Các điểm quyết định:
+Mọi class integration test kế thừa `AbstractIntegrationTest` (`PlaceOrderFlowIT`, `RefundFlowIT`, `CancelOrderFlowIT`...) đều có **cùng khoá context** → chia sẻ đúng **1 `ApplicationContext`** và **1 container PostgreSQL** cho toàn bộ bộ test:
 
-1. **Container là một bean.** Spring khởi động nó cùng với context, và dừng nó khi context đóng. Mọi class cùng dùng `@Import(TestcontainersConfig.class)` (và giống nhau ở các cấu hình khác) chia sẻ **một** context trong cache, nên chia sẻ luôn container.
-2. **Thống nhất cấu hình mock cho mọi integration test.** Đặt `@MockitoBean PaymentClient` vào một class cơ sở trừu tượng mà các class integration test kế thừa. Đừng để mỗi class mock một thứ khác nhau (lý do ở mục 3.2).
-3. **Dùng lại khi chạy ứng dụng trên máy dev.** Một class `main` trong thư mục test có thể chạy ứng dụng thật với PostgreSQL trong container, không cần cài database:
+```java
+class PlaceOrderFlowIT extends AbstractIntegrationTest {
+    @Test
+    void placesOrderEndToEnd() {
+        when(paymentClient.charge(any(), anyLong())).thenReturn(PaymentResult.ok());
+
+        var res = http.postForEntity("/orders", validRequest(), OrderResponse.class);
+
+        assertThat(res.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+    }
+}
+```
+
+Một điểm cộng rất tiện của `TestcontainersConfig` ở Boot 3.1+: bạn có thể tái sử dụng đúng cấu hình container này để chạy ứng dụng trên máy dev mà không cần cài PostgreSQL cục bộ:
 
 ```java
 public class TestOrderServiceApplication {
     public static void main(String[] args) {
         SpringApplication.from(OrderServiceApplication::main)
-                         .with(TestcontainersConfig.class)
-                         .run(args);
+                .with(TestcontainersConfig.class)
+                .run(args);
     }
 }
 ```
 
-4. **Cẩn thận với dữ liệu dùng chung.** Vì các class dùng chung container và schema, mỗi test phải tự tạo dữ liệu riêng (ví dụ khách hàng với id ngẫu nhiên), hoặc dọn bảng trong `@BeforeEach`. Đừng giả định database lúc nào cũng trống.
-
-### 4.6 Đo số context mà bộ test tạo ra
-
-Bộ test của ShopNow mất 9 phút. Trước khi tối ưu từng test, hãy đếm xem bộ test tạo ra bao nhiêu context. Bật log của context cache:
+**Đo xem bộ test đang tạo bao nhiêu context** trước khi tối ưu mò — bật mức `DEBUG` cho package context cache trong `src/test/resources/application.yml`:
 
 ```yaml
-# src/test/resources/application.yml (hoặc logback-test.xml tương đương)
 logging:
   level:
     org.springframework.test.context.cache: DEBUG
 ```
 
-Cuối mỗi class test, log in thống kê dạng:
+Sau mỗi class test, log in thống kê rõ ràng:
 
 ```text
-Spring test ApplicationContext cache statistics: [DefaultContextCache@6f2e1024 size = 14, maxSize = 32,
-  parentContextCount = 0, hitCount = 211, missCount = 14]
+DefaultContextCache size = 14, maxSize = 32,
+  hitCount = 211, missCount = 14
 ```
 
-Cách đọc dòng thống kê:
+Đọc nhanh: `missCount = 14` nghĩa là Spring đã phải khởi động lại toàn bộ ứng dụng 14 lần (14 × 12 s ≈ gần 3 phút chỉ để boot!). Sau khi gom mock về `AbstractIntegrationTest`, gỡ `@DirtiesContext` và chuyển test controller/repo về slice, `missCount` ở ShopNow giảm từ 14 xuống 4 và thời gian chạy bộ test tụt từ 9 phút còn 3 phút (số liệu minh hoạ). Nên gắn luôn bước kiểm tra log trên CI để cảnh báo ngay nếu có PR mới làm tăng `missCount`.
 
-- `hitCount = 211`: 211 lần Spring dùng lại được context có sẵn.
-- `missCount = 14`: 14 lần phải tạo context mới, tức ứng dụng đã khởi động 14 lần. Mỗi lần khoảng 12 giây, vậy gần 3 phút chỉ để khởi động.
-
-Bước tiếp theo là tìm những class gây ra từng context mới. Log DEBUG ghi kèm cấu hình của mỗi context khi tạo. Sau đó gom lại theo bốn hướng:
-
-1. Gộp các `@MockitoBean` rải rác vào một class cơ sở chung (mục 4.5, điểm 2).
-2. Bỏ những `@DirtiesContext` không cần thiết; thay bằng việc dọn dữ liệu bằng SQL trong `@BeforeEach`.
-3. Chuyển các test chỉ kiểm tra controller sang `@WebMvcTest`, và các test chỉ kiểm tra repository sang `@DataJpaTest`. Các slice nhỏ khởi động nhanh hơn nhiều.
-4. Chuyển logic nghiệp vụ thuần sang unit test không có Spring (mục 4.1).
-
-Sau khi gom, `missCount` còn 4, và bộ test còn khoảng 3 phút (số liệu minh hoạ).
-
-Để bộ test không chậm dần trở lại, hãy thêm một bước kiểm tra trong CI, cảnh báo khi số context vượt ngưỡng mà đội đã thống nhất.
-
-## 5. Bẫy thường gặp và sự cố
-
-Các bẫy dưới đây làm bộ test chậm hoặc cho cảm giác an toàn giả.
-
-### 5.1 `@SpringBootTest` cho mọi thứ
-
-- **Triệu chứng:** bộ test chạy mất hàng chục phút.
-- **Nguyên nhân:** khởi động cả ứng dụng chỉ để test logic thuần, hoặc chỉ để test một controller.
-- **Cách phát hiện:** đếm số class có `@SpringBootTest` và so với tổng số class test; xem thời gian chạy của từng class trong báo cáo test.
-- **Cách sửa:** chuyển phần lớn sang unit test và slice test; chỉ giữ `@SpringBootTest` cho vài luồng quan trọng.
-
-### 5.2 Quá nhiều tổ hợp mock
-
-- **Triệu chứng:** log test có nhiều dòng khởi động Spring; bộ test chậm dần mỗi khi thêm class.
-- **Nguyên nhân:** mỗi tổ hợp `@MockitoBean` khác nhau tạo ra một context mới.
-- **Cách phát hiện:** đếm số lần banner Spring hoặc dòng "Started ... in" xuất hiện trong log test; hoặc xem `missCount` như mục 4.6.
-- **Cách sửa:** chuẩn hoá cấu hình test vào một class cơ sở dùng chung; chỉ mock hệ thống bên ngoài.
-
-### 5.3 Test repository trên H2
-
-- **Triệu chứng:** test xanh, nhưng production lỗi SQL hoặc cho kết quả khác.
-- **Nguyên nhân:** H2 khác PostgreSQL ở kiểu dữ liệu, hàm, cách so sánh chuỗi.
-- **Cách phát hiện:** tìm dependency `h2` ở scope test, hoặc `@DataJpaTest` không có `replace = NONE`.
-- **Cách sửa:** dùng Testcontainers với đúng phiên bản database của production.
-
-### 5.4 Test phụ thuộc thứ tự hoặc dữ liệu còn sót
-
-- **Triệu chứng:** test chạy riêng thì xanh, chạy cả bộ thì đỏ, hoặc ngược lại.
-- **Nguyên nhân:** `@SpringBootTest` không tự rollback như `@DataJpaTest`, nên dữ liệu của test trước vẫn còn trong database.
-- **Cách phát hiện:** chạy bộ test với thứ tự ngẫu nhiên (JUnit 5 hỗ trợ `MethodOrderer.Random`); test nào đổi kết quả là test phụ thuộc thứ tự.
-- **Cách sửa:** mỗi test tự tạo và tự dọn dữ liệu của mình; dùng id ngẫu nhiên; không dựa vào thứ tự chạy.
-
-:::pitfall Mock quá nhiều làm test vô nghĩa
-Mock cả repository, mapper và service phụ trong một test service khiến test chỉ còn kiểm tra "method A có gọi method B không". Test vẫn xanh kể cả khi logic sai.
-
-Chỉ mock ở ranh giới với hệ thống bên ngoài, như cổng thanh toán hay API đối tác. Những gì chạy thật được (mapper, logic thuần, database qua Testcontainers) thì để chạy thật.
+:::tip Mẹo tăng tốc khi code local với Testcontainers
+Bật `testcontainers.reuse.enable=true` trong `~/.testcontainers.properties` kết hợp `.withReuse(true)` ở môi trường dev giúp container PostgreSQL được giữ sống giữa các lần bấm Run trên IDE, giảm thời gian chạy 1 test đơn từ ~4 giây xuống dưới 1 giây. Không bật reuse trên CI để đảm bảo môi trường sạch tuyệt đối.
 :::
 
-## 6. Trade-off, so sánh và khi nào không dùng
+## 4. Bẫy thường gặp và over-engineering
 
-**Chọn loại test theo câu hỏi cần trả lời:**
+Các lỗi dưới đây không làm test bị đỏ ngay lúc mới viết, nhưng sẽ âm thầm giết chết tốc độ CI hoặc che giấu bug cho tới lúc lên production.
 
-| Câu hỏi | Loại test |
-|---|---|
-| Logic nghiệp vụ có đúng không? | Unit test |
-| API có đúng URL, mã HTTP, JSON, validation không? | `@WebMvcTest` |
-| Query và ánh xạ entity có đúng trên database thật không? | `@DataJpaTest` + Testcontainers |
-| Các tầng ghép với nhau có chạy không (bảo mật, transaction, cấu hình)? | `@SpringBootTest` (ít) |
-| Gọi API đối tác có đúng hợp đồng không? | WireMock hoặc contract test |
+### 4.1 Gắn `@SpringBootTest` cho mọi class test
 
-**Phân bổ gợi ý** cho một service nghiệp vụ:
+- **Triệu chứng:** bộ test 300–400 case chạy mất 15–20 phút; dev lười chạy test local, chỉ đẩy lên CI chờ kết quả.
+- **Nguyên nhân:** dùng `@SpringBootTest` cả cho logic tính toán thuần hay test validation controller chỉ vì "tiện autowire".
+- **Cách phát hiện:** thống kê số class gắn `@SpringBootTest` so với tổng số class test và xếp hạng thời gian chạy trong báo cáo Surefire/Gradle.
+- **Cách sửa:** chuyển logic nghiệp vụ sang unit test thuần JUnit (dùng constructor injection), chuyển test HTTP sang `@WebMvcTest`, test query sang `@DataJpaTest`; chỉ giữ `@SpringBootTest` cho các luồng xuyên tầng chính.
 
-- đa số là unit test;
-- một lớp slice test cho mỗi controller và mỗi repository;
-- vài chục integration test cho các luồng chính.
+### 4.2 Mỗi class một bộ `@MockitoBean` hoặc lạm dụng `@DirtiesContext`
 
-Tỉ lệ chính xác không quan trọng bằng nguyên tắc: một test chậm phải đáng giá với loại lỗi mà nó bắt được.
+- **Triệu chứng:** log CI xuất hiện hàng chục dòng `Started ...Application in X seconds`; thời gian build tăng tuyến tính mỗi khi thêm tính năng mới, đôi lúc còn nổ lỗi `too many connections` trên Postgres test.
+- **Nguyên nhân:** mỗi tổ hợp `@MockitoBean`, `@TestPropertySource` hay profile khác nhau tạo một cache key mới (mỗi context giữ riêng HikariCP pool); `@DirtiesContext` huỷ context sau mỗi class.
+- **Cách phát hiện:** bật `logging.level.org.springframework.test.context.cache: DEBUG` xem `missCount`, hoặc grep `@DirtiesContext` và `@MockitoBean` trong thư mục `src/test`.
+- **Cách sửa:** gom toàn bộ cấu hình chung và mock hệ thống ngoài vào 1 `AbstractIntegrationTest` duy nhất; thay `@DirtiesContext` bằng dọn bảng SQL (`TRUNCATE`) hoặc sinh ID dữ liệu ngẫu nhiên trong `@BeforeEach`.
+
+### 4.3 Test repository trên H2 hoặc quên `replace = NONE`
+
+- **Triệu chứng:** CI xanh 100%, nhưng deploy production nổ lỗi cú pháp SQL (`jsonb`, `ON CONFLICT`), lỗi migration Flyway hoặc query lọc sai kết quả.
+- **Nguyên nhân:** H2 chỉ giả lập một phần nhỏ cú pháp PostgreSQL; hoặc có cài Testcontainers nhưng quên `@AutoConfigureTestDatabase(replace = Replace.NONE)` khiến `@DataJpaTest` vẫn âm thầm thay `DataSource` bằng H2.
+- **Cách phát hiện:** tìm dependency `com.h2database:h2` trong `pom.xml`/`build.gradle` và kiểm tra log khởi động test xem Hibernate dialect có đang là `H2Dialect` thay vì `PostgreSQLDialect` không.
+- **Cách sửa:** gỡ H2 khỏi dependency test, dùng Testcontainers với đúng phiên bản image Postgres của production kèm `@ServiceConnection` và `replace = Replace.NONE`.
+
+### 4.4 Test phụ thuộc thứ tự chạy hoặc bị `@Transactional` che lỗi
+
+- **Triệu chứng:** chạy riêng từng test thì xanh, chạy cả bộ thì đỏ chập chờn (flaky); hoặc test xanh nhưng production dính `LazyInitializationException` hay listener `@TransactionalEventListener(AFTER_COMMIT)` không chạy.
+- **Nguyên nhân:** `@SpringBootTest(webEnvironment = RANDOM_PORT)` chạy request trên thread server nên không tự rollback (dữ liệu test trước rò sang test sau); ngược lại, `@Transactional` trên test giữ session mở suốt hàm test và luôn rollback nên không bao giờ kiểm chứng pha commit/flush.
+- **Cách phát hiện:** chạy bộ test với `@TestMethodOrder(MethodOrderer.Random.class)` để lộ test dính dữ liệu cũ; kiểm tra các test có gọi `em.flush()`/`em.clear()` trước khi assert không.
+- **Cách sửa:** với `RANDOM_PORT`, chủ động `TRUNCATE` trong `@BeforeEach` hoặc cô lập dữ liệu theo ID ngẫu nhiên; với `@DataJpaTest`, luôn `flush()` + `clear()`; với luồng `AFTER_COMMIT`, viết integration test không gắn `@Transactional`.
+
+:::pitfall Mock quá nhiều làm bài test mất hoàn toàn giá trị
+Nếu một `@SpringBootTest` hay unit test mock sạch cả `OrderRepository`, `OrderMapper` lẫn 3 service phụ nội bộ, bài test đó chỉ còn kiểm tra *"method A có gọi method B đúng thứ tự mock không"*. Khi refactor tên method thì test đỏ hàng loạt, còn khi logic SQL hay mapping sai thì test vẫn xanh. Chỉ mock ở **ranh giới hệ thống bên ngoài** (cổng thanh toán, API đối tác, email); mọi thành phần nội bộ và database chạy thật được thì cứ để chạy thật.
+:::
+
+## 5. Trade-off và khi nào không dùng
+
+Mỗi tầng test là một sự đánh đổi giữa **tốc độ phản hồi** và **độ trung thực với production**:
+
+| Mục tiêu kiểm tra | Loại test phù hợp | Tốc độ | Đánh đổi / Lưu ý |
+|---|---|---|---|
+| Logic nghiệp vụ (tính giá, voucher, state) | **Unit test** (JUnit + Mockito) | Mili giây | Không bắt được lỗi annotation Spring, JSON, SQL |
+| Hợp đồng HTTP (URL, status, JSON, `@Valid`, lỗi) | **`@WebMvcTest`** + `MockMvc` | Vài trăm ms | Phải mock `@Service`; không kiểm tra DB |
+| Query JPA/native SQL, mapping entity, migration | **`@DataJpaTest`** + Testcontainers | Vài giây | Không kiểm tra tầng web/security; nhớ `replace = NONE` |
+| Luồng xuyên tầng (Security, TX, serialization) | **`@SpringBootTest`** + Testcontainers | 5–15 giây (context đầu) | Chậm nhất; phải giữ ít và dùng chung 1 context |
+| Hợp đồng gọi API đối tác bên ngoài | **WireMock** / Contract test | Vài trăm ms | Cần cập nhật stub khi đối tác đổi schema |
+
+**Khi nào KHÔNG nên dựng Spring context hay Testcontainers:**
+- **Logic nghiệp vụ thuần không phụ thuộc Spring** (tính phí ship, kiểm tra điều kiện voucher, domain model): viết unit test JUnit thuần, tuyệt đối không gắn `@SpringBootTest`.
+- **Môi trường CI bị khoá không có Docker daemon:** Testcontainers yêu cầu Docker trên runner (hoặc Testcontainers Cloud / remote Docker host). Cần chuẩn bị hạ tầng CI có Docker trước khi chuyển toàn bộ repo khỏi H2.
+
+Cây quyết định nhanh chọn loại test cho PR của bạn:
+
+```text
+Câu hỏi bài test cần trả lời là gì?
+├─ Công thức, nhánh nghiệp vụ, state machine?     -> Unit test (new + mock)
+├─ URL, status 400/201, JSON, @Valid, Advice?     -> @WebMvcTest + MockMvc
+├─ Query JPA/SQL, index, constraint, Flyway?      -> @DataJpaTest + Testcontainers
+├─ Gọi HTTP đối tác (timeout, 5xx, parse JSON)?   -> WireMock
+└─ Ghép đủ Security + Controller + TX + Postgres? -> @SpringBootTest (kế thừa Base)
+```
+
+## 6. Checklist khi Review PR
+
+Rà nhanh 6 điểm sau mỗi khi review PR có thêm test trong dự án Spring Boot:
+
+- **Có class nào dùng `@SpringBootTest` chỉ để test logic thuần hoặc test 1 controller không?** Nếu có, yêu cầu hạ xuống unit test hoặc `@WebMvcTest`.
+- **PR có thêm `@MockitoBean` hay `@TestPropertySource` riêng lẻ trên class `@SpringBootTest` không?** Mỗi tổ hợp mới sẽ làm tăng `missCount` thêm 1 lần boot context — hãy dùng chung `AbstractIntegrationTest`.
+- **PR có thêm `@DirtiesContext` không?** Gần như luôn là dấu hiệu né tránh dọn dữ liệu đúng cách; yêu cầu thay bằng `TRUNCATE` / random ID.
+- **Test repository có chạy trên H2 hay quên `@AutoConfigureTestDatabase(replace = NONE)` không?** Mọi query PostgreSQL phải chạy trên Testcontainers đúng phiên bản production.
+- **Field `@Container` đã có từ khoá `static` (hoặc khai báo `@Bean @ServiceConnection` trong `@TestConfiguration`) chưa?** Thiếu `static` khiến Docker khởi động lại container cho từng `@Test` method.
+- **Có bị bẫy `@Transactional` che lỗi không?** Kiểm tra `em.flush()` + `em.clear()` trong `@DataJpaTest`, và đảm bảo không kỳ vọng `@Transactional` tự rollback khi dùng `RANDOM_PORT`.
 
 ## 7. Góc phỏng vấn
 
-Câu hỏi về testing cho người phỏng vấn biết bạn đã từng duy trì một bộ test lớn hay chưa.
+Phỏng vấn Spring Boot Testing ở mức Middle–Senior tập trung vào việc bạn đã từng vận hành và tối ưu một bộ test thực tế lớn hay chưa, chứ không chỉ hỏi cú pháp annotation.
 
-:::interview "@SpringBootTest khác @WebMvcTest, @DataJpaTest thế nào?"
-- **`@SpringBootTest`** khởi động toàn bộ ứng dụng, có thể kèm server thật.
-- **`@WebMvcTest`** chỉ khởi động tầng MVC: controller, advice, converter, validation, `MockMvc`. Service phải mock.
-- **`@DataJpaTest`** chỉ khởi động tầng JPA; mặc định dùng database nhúng và rollback sau mỗi test.
+:::interview "`@SpringBootTest` khác `@WebMvcTest` và `@DataJpaTest` thế nào? Bạn phân bổ các loại test trong dự án ra sao?"
+- **`@SpringBootTest`** khởi động toàn bộ `ApplicationContext` (có thể mở server thật qua `RANDOM_PORT`), dùng cho số ít luồng xuyên tầng quan trọng (Security + Controller + Transaction + DB).
+- **`@WebMvcTest`** là slice test chỉ dựng tầng MVC (controller chỉ định, `@ControllerAdvice`, Jackson, validation, `MockMvc`); không tạo `@Service`/`@Repository` nên phải mock service bằng `@MockitoBean`.
+- **`@DataJpaTest`** là slice test chỉ dựng tầng JPA/repository; mặc định thay `DataSource` bằng H2 và bọc mỗi test trong `@Transactional` rồi rollback ở cuối.
+- **Phân bổ thực tế:** chọn loại nhẹ nhất trả lời được câu hỏi — đa số là unit test thuần JUnit cho nghiệp vụ, mỗi controller/repository có slice test tương ứng, và vài chục `@SpringBootTest` cho các luồng xương sống.
 
-Nguyên tắc chọn: loại nhẹ nhất mà trả lời được câu hỏi của test. Logic nghiệp vụ thì dùng unit test, không cần Spring.
+**Follow-up hay gặp:**
+- *"`@DataJpaTest` mặc định dùng database nào? Đổi sang PostgreSQL thật thế nào?"* → Mặc định thay `DataSource` bằng database nhúng (H2). Để chạy PostgreSQL thật, thêm `@AutoConfigureTestDatabase(replace = Replace.NONE)` kết hợp Testcontainers `@ServiceConnection` (Spring Boot 3.1+).
+- *"Slice test giúp bộ test nhanh hơn như thế nào?"* → Nó tắt phần lớn auto-configuration và lọc component scan chỉ giữ bean của đúng 1 tầng, nên context gọn nhẹ hơn nhiều, khởi động nhanh hơn và vẫn được Spring lưu vào context cache. Lưu ý tránh đặt `@EnableJpaAuditing` trên class main vì sẽ làm vỡ `@WebMvcTest`.
 
-Điểm cộng: nhắc `replace = NONE` khi muốn dùng database thật.
+**Bị trừ điểm:** dùng `@SpringBootTest` cho cả logic thuần, hoặc không biết `@DataJpaTest` mặc định thay database bằng H2.
 :::
 
-:::interview "Vì sao bộ test Spring chạy chậm và làm sao tăng tốc?"
-- **Nguyên nhân:** mỗi cấu hình context khác nhau (tổ hợp `@MockitoBean`, property, profile) buộc Spring khởi động một context mới. Cache chỉ dùng lại context khi cấu hình giống hệt nhau.
-- **Cách tăng tốc:**
-  - chuyển logic nghiệp vụ sang unit test;
-  - dùng slice test cho controller và repository;
-  - chuẩn hoá cấu hình integration test vào một class cơ sở;
-  - chỉ mock hệ thống bên ngoài;
-  - dùng chung một container Testcontainers.
+:::interview "Vì sao bộ test Spring Boot chạy ngày càng chậm và bạn tối ưu bằng cách nào? Vai trò của `@MockitoBean` trong việc này là gì?"
+`@MockitoBean` (Spring Framework 6.2+, thay `@MockBean` đã deprecated từ Boot 3.4) thay một bean thật trong `ApplicationContext` bằng mock Mockito. Spring lưu các context đã tạo trong **Context Cache** (mặc định tối đa 32 context) theo một khoá cấu hình; chỉ cần hai class test có **tổ hợp `@MockitoBean` khác nhau**, Spring buộc phải khởi động hẳn một context mới (tốn 5–15 giây mỗi lần).
 
-Điểm cộng: giải thích được vì sao Testcontainers tốt hơn H2.
+**Cách điều tra và tăng tốc:**
+1. Bật `logging.level.org.springframework.test.context.cache: DEBUG` để đo `missCount`.
+2. Đẩy toàn bộ logic thuần sang unit test không Spring và tách test controller/repo về `@WebMvcTest`/`@DataJpaTest`.
+3. Gom cấu hình `@SpringBootTest`, container Testcontainers (`@TestConfiguration`) và chỉ các `@MockitoBean` của **hệ thống ngoài** vào một `AbstractIntegrationTest` duy nhất để chia sẻ 1 context.
+4. Gỡ bỏ `@DirtiesContext` và thay bằng dọn dữ liệu tường minh (`TRUNCATE`) trong `@BeforeEach`.
+
+**Follow-up hay gặp:**
+- *"Khoá của context cache gồm những thành phần nào?"* → Các class cấu hình (`@Import`, `classes`), `@ActiveProfiles`, property ghi đè (`@TestPropertySource`, `@DynamicPropertySource`), danh sách `@MockitoBean`/`@MockitoSpyBean`, và loại `webEnvironment`.
+- *"Vì sao nên tránh `@DirtiesContext`?"* → Nó buộc đóng và xoá context khỏi cache sau khi chạy, triệt tiêu hoàn toàn lợi ích của context caching; phần lớn trường hợp dùng nó chỉ để che giấu lỗi dữ liệu bẩn chưa được dọn sạch giữa các test.
+
+**Bị trừ điểm:** mỗi class test khai báo một bộ `@MockitoBean` riêng lẻ, hoặc mock luôn cả repository và mapper trong integration test làm test vô nghĩa.
+:::
+
+:::interview "Testcontainers là gì? Vì sao test repository với PostgreSQL thật tốt hơn dùng H2?"
+**Testcontainers** khởi chạy đúng hệ thống thật (PostgreSQL, Kafka, Redis) trong Docker container cho mỗi lần chạy test và tự dọn dẹp bằng container phụ Ryuk khi kết thúc.
+
+H2 dù có chế độ tương thích vẫn khác PostgreSQL ở nhiều điểm chí mạng: kiểu dữ liệu riêng (`jsonb`, mảng), cú pháp `ON CONFLICT`, window function nâng cao, collation so sánh chuỗi, cách xử lý `NULL` trong unique index, cơ chế khoá/isolation và các file migration Flyway/Liquibase viết cho PostgreSQL. Test xanh trên H2 vẫn hoàn toàn có thể lỗi trên production.
+
+**Follow-up hay gặp:**
+- *"`@ServiceConnection` (Spring Boot 3.1+) thay thế cách cấu hình nào trước đây?"* → Thay thế `@DynamicPropertySource` nơi bạn phải tự viết boilerplate đăng ký `spring.datasource.url`, `username`, `password` từ cổng ngẫu nhiên của container.
+- *"Làm sao để nhiều class test dùng chung một container PostgreSQL?"* → Khai báo container như một `@Bean @ServiceConnection` bên trong `@TestConfiguration(proxyBeanMethods = false)` rồi `@Import` vào class cơ sở `AbstractIntegrationTest`; mọi class kế thừa sẽ chia sẻ cùng một context và cùng một container duy nhất.
+
+**Bị trừ điểm:** tin rằng chế độ `MODE=PostgreSQL` của H2 là đủ cho production, hoặc quên từ khoá `static` trên `@Container` khiến container khởi động lại sau từng method test.
 :::
 
 ## Key takeaways
 
-- Chọn loại test nhẹ nhất trả lời được câu hỏi: unit test, rồi slice test, cuối cùng mới `@SpringBootTest`.
-- `@WebMvcTest` kiểm tra hợp đồng API; `@DataJpaTest` kiểm tra query và ánh xạ.
-- Mỗi tổ hợp `@MockitoBean` khác nhau là một context mới; chuẩn hoá cấu hình để dùng chung context.
-- Test repository trên database thật bằng Testcontainers, không dùng H2 thay PostgreSQL.
-- Chỉ mock ranh giới với hệ thống ngoài; mock quá nhiều làm test vô nghĩa.
+- Chọn loại test nhẹ nhất trả lời được câu hỏi: unit test cho nghiệp vụ, `@WebMvcTest`/`@DataJpaTest` cho từng tầng, số ít `@SpringBootTest` cho luồng xuyên tầng.
+- Tách `@EnableJpaAuditing`, `@EnableScheduling` ra class `@Configuration` riêng thay vì đặt trên class main để không làm vỡ `@WebMvcTest`.
+- Mỗi tổ hợp `@MockitoBean` (Boot 3.4+), profile hay property khác nhau tạo một context mới; chuẩn hoá vào `AbstractIntegrationTest` và tránh `@DirtiesContext`.
+- Bật `logging.level.org.springframework.test.context.cache: DEBUG` để đo `missCount` và phát hiện các class đang phá vỡ context cache.
+- Thay H2 bằng Testcontainers đúng phiên bản PostgreSQL production kèm `@ServiceConnection` (Boot 3.1+) và `replace = NONE` cho `@DataJpaTest`.
+- Nhớ `em.flush()` + `em.clear()` trong `@DataJpaTest` và chủ động `TRUNCATE` bảng khi chạy `@SpringBootTest(RANDOM_PORT)` vì request không tự rollback.

@@ -2,332 +2,267 @@
 id: art-spring-cache-abstraction
 slug: spring-cache-abstraction
 title: "Cache trong Spring: @Cacheable, @CacheEvict, Caffeine và những bẫy của proxy"
-summary: "@Cacheable hoạt động qua proxy ra sao, key được sinh thế nào, chọn Caffeine hay Redis, đặt TTL và giới hạn, xoá cache khi dữ liệu đổi, chống dồn request, và các bẫy trùng key, self-invocation."
+summary: "Cách dùng Spring Cache an toàn trên Java 21 / Spring Boot 3: cơ chế proxy, sinh key, chọn Caffeine hay Redis, đồng bộ evict với transaction, chống stampede, unit/integration test và checklist review PR."
 topic: spring
 subtopic: "Spring Boot"
 level: basic
-readTimeMin: 30
+readTimeMin: 20
 tags: [cache, cacheable, cache-evict, caffeine, spring-cache, ttl]
-updatedAt: 2026-11-28
+updatedAt: 2026-12-12
 relatedQuestions: [q-spring-55, q-spring-56]
 relatedArticles: [spring-aop-proxy, spring-bean-scope-lifecycle]
 ---
 
-Trang chi tiết sản phẩm được mở hàng trăm lần mỗi giây, trong khi giá và mô tả chỉ đổi vài lần mỗi ngày. Đọc database cho mỗi lần mở là lãng phí. Spring cho phép thêm cache chỉ bằng một annotation `@Cacheable`, và chính sự dễ dàng đó gây ra nhiều lỗi khó thấy: cache không bao giờ hết hạn, hai method dùng chung key ném `ClassCastException`, sửa object trả về là sửa luôn dữ liệu trong cache. Bài này giải thích Spring Cache hoạt động thế nào và cách dùng nó an toàn.
+Gắn một dòng `@Cacheable` lên method Spring tốn chưa tới 10 giây, nhưng chính sự tiện lợi đó lại tạo ra loạt sự cố khó chịu nhất trên production: sửa giá xong hàng giờ sau trang sản phẩm vẫn hiện giá cũ, API tồn kho bỗng văng `ClassCastException`, hay một đoạn code tính nháp vô tình đổi luôn giá gốc của mọi người dùng. Bài này đi thẳng từ các đoạn code gây bug quen thuộc tới cách cấu hình Caffeine/Redis, xoá cache đúng thời điểm commit và viết test đi qua proxy thật.
 
-## 1. Tổng quan: Spring Cache là gì và tại sao cần
+*(Đã rành cơ chế proxy của `@Cacheable`? Bạn có thể lướt nhanh Mục 1–2 và đi thẳng xuống Mục 3 để xem đồng bộ `@CacheEvict` với transaction, chuyển sang Redis, đo hit ratio và Checklist Review PR.)*
 
-Mục này trả lời: cache giải quyết vấn đề gì, Spring Cache abstraction là gì, và khi nào không nên thêm cache.
+## 1. Bài toán thực tế và bản chất của Spring Cache
 
-### 1.1 Vấn đề cần giải quyết
+### 1.1 Nỗi đau trong codebase thực tế
 
-Trang sản phẩm của **ShopNow** gọi `ProductService.getProduct(id)`, mỗi lần chạy 3 câu SQL (sản phẩm, biến thể, danh mục), tổng khoảng 15 ms. Ngày thường không sao. Khi một sản phẩm lên trang chủ trong đợt khuyến mãi, nó nhận 800 lượt xem mỗi giây: 2.400 câu SQL mỗi giây chỉ cho một sản phẩm có dữ liệu không đổi, connection pool 20 connection bị chiếm gần hết, các API khác chậm theo.
+Trang sản phẩm của **ShopNow** gọi `ProductService.getProduct(id)`, mỗi lần chạy 3 câu SQL (sản phẩm, biến thể, danh mục), tốn khoảng 15 ms. Khi sản phẩm lên banner flash sale với 800 lượt xem/giây, riêng endpoint này đã dội 2.400 truy vấn/giây xuống PostgreSQL, ăn gần cạn connection pool 20 kết nối.
 
-Đội thêm `@Cacheable` và gặp ba lỗi tiếp theo:
+Đội liền thêm `spring-boot-starter-cache` và gắn nhanh `@Cacheable` như sau:
 
-- Admin sửa giá từ 199.000 lên 249.000 đồng, nhưng trang sản phẩm vẫn hiện giá cũ suốt nhiều giờ, cho tới khi khởi động lại service.
-- Một method mới `getStock(id)` cũng dùng `@Cacheable("products")`; ngay sau deploy, API tồn kho ném `ClassCastException: Product cannot be cast to Stock`.
-- Một bạn gọi `getProduct(id)` trong code tính khuyến mãi rồi gán `product.setPrice(0)` trên object nhận được để tính thử. Từ lúc đó trang sản phẩm hiện giá 0 đồng.
+```java
+// TRƯỚC KHI SỬA: 3 lỗi production nằm gọn trong 20 dòng code
+@Service
+public class ProductService {
+    private final ProductRepository products;
+    private final StockRepository stocks;
 
-### 1.2 Spring Cache là gì
+    // Lỗi 1: Không thêm Caffeine/Redis -> Spring dùng ConcurrentHashMap sống mãi, không TTL
+    // Lỗi 3: Trả về entity JPA mutable; caller gọi setPrice(0) làm hỏng dữ liệu trong cache
+    @Cacheable("products")
+    public Product getProduct(long id) {
+        return products.findWithVariants(id).orElseThrow();
+    }
 
-**Cache** là nơi lưu tạm kết quả của một thao tác tốn kém để lần sau dùng lại, thay vì tính lại. Đổi lại, dữ liệu trong cache có thể **cũ** so với nguồn gốc.
-
-**Spring Cache abstraction** là lớp trừu tượng của Spring cho phép thêm cache vào method bằng annotation, **không** ràng buộc với một thư viện cache cụ thể. Bạn viết `@Cacheable("products")`; bên dưới có thể là Caffeine (cache trong bộ nhớ JVM), Redis (cache dùng chung giữa các instance), hay một `ConcurrentHashMap` đơn giản. Đổi thư viện chỉ cần đổi cấu hình.
-
-Cơ chế cốt lõi: Spring bọc bean bằng **proxy**. Khi method có `@Cacheable` được gọi, proxy tính **key** từ tham số, tra cache; có thì trả luôn (method không chạy), không có thì gọi method thật rồi lưu kết quả.
-
-**Một hình ảnh để dễ nhớ.** Hãy nghĩ tới cô lễ tân ở quầy thông tin của trung tâm thương mại. Lần đầu khách hỏi "cửa hàng X ở tầng mấy", cô gọi điện lên phòng quản lý (method thật, tốn thời gian) rồi ghi câu trả lời vào sổ tay (cache). Những khách sau hỏi cùng câu, cô đọc sổ tay trả lời ngay. Cô ghi theo **câu hỏi** (key), nên hai câu hỏi khác nhau mà cô ghi chung một dòng thì sẽ trả lời nhầm.
-
-Phép so sánh đúng ở chỗ "hỏi lần đầu thì tra nguồn, lần sau đọc sổ". Nó thiếu hai điểm quan trọng: khi cửa hàng X chuyển tầng, phải có ai đó **gạch dòng cũ trong sổ** (evict), nếu không cô sẽ trả lời sai mãi; và cô chỉ đọc sổ khi khách hỏi **cô** (qua proxy), còn đồng nghiệp tự hỏi nhau trong phòng (gọi qua `this`) thì không dùng sổ.
-
-**Vị trí trong hệ thống.**
-
-```text
- Controller ──▶ [Proxy của ProductService] ──hit──▶ trả kết quả từ cache
-                      │ miss                         ▲
-                      ▼                              │ lưu
-                ProductService.getProduct() ──▶ Database
-                      │
-               CacheManager ──▶ Caffeine (trong JVM)  hoặc  Redis (dùng chung)
+    // Lỗi 2: Dùng chung tên cache "products" và cùng tham số id -> trùng key, văng ClassCastException!
+    @Cacheable("products")
+    public Stock getStock(long id) {
+        return stocks.findByProductId(id).orElseThrow();
+    }
+}
 ```
 
-### 1.3 Dùng để làm gì
+Ngay sau khi lên production, cả ba lỗi lần lượt phát nổ:
+- **Giá cũ sống tới lúc restart pod:** không có **TTL** (*time to live* — thời gian hết hạn) và thiếu `@CacheEvict` trên luồng admin sửa giá; sản phẩm tăng từ 199.000 lên 249.000 đồng nhưng khách vẫn thấy giá cũ nhiều giờ liền, đồng thời heap tăng dần theo số lượng SKU.
+- **`ClassCastException` ngay trên API tồn kho:** `getProduct(42)` lưu `Product` vào key `42` của cache `"products"`; lát sau `getStock(42)` đọc ra đúng object `Product` đó và ép kiểu sang `Stock`.
+- **Giá sản phẩm biến thành 0 đồng cho mọi khách hàng:** một đoạn code tính thử khuyến mãi gọi `getProduct(42)` rồi gọi `product.setPriceVnd(0)` lên object nhận được, vô tình sửa thẳng bản gốc đang nằm trong bộ nhớ cache.
 
-- **Dữ liệu đọc nhiều, đổi ít:** chi tiết sản phẩm, danh mục, cấu hình phí vận chuyển, bảng tỉnh thành.
-- **Kết quả tính toán tốn kém:** giá sau khi áp nhiều quy tắc khuyến mãi, cây danh mục dựng từ nhiều bảng.
-- **Gọi API bên ngoài chậm hoặc tính phí theo lượt:** tỉ giá ngoại tệ, thông tin địa chỉ từ dịch vụ bản đồ.
-- **Giảm tải đột biến:** một sản phẩm nóng nhận hàng trăm lượt mỗi giây.
+### 1.2 Bản chất và mô hình tư duy
 
-### 1.4 Vì sao chọn Spring Cache (và khi nào không)
+**Spring Cache abstraction** tách hoàn toàn logic nghiệp vụ khỏi thư viện lưu trữ bên dưới. Bạn khai báo ý định bằng annotation (`@Cacheable`, `@CachePut`, `@CacheEvict`), còn thực tế lưu bằng **Caffeine** (trong bộ nhớ JVM), **Redis** (dùng chung qua mạng) hay `ConcurrentHashMap` được quyết định qua **`CacheManager`** (thành phần quản lý các vùng cache có tên).
 
-| Cách | Ưu | Nhược | Hợp khi |
+Cơ chế cốt lõi giống hệt `@Transactional`: bật `@EnableCaching` khiến Spring đăng ký `CacheInterceptor` và bọc bean bằng **proxy** (xem [Spring AOP và proxy](spring-aop-proxy)). Mọi lời gọi từ bean bên ngoài đi qua proxy đều tuân theo mô hình **cache-aside** (đọc cache trước; **cache hit** thì trả ngay, **cache miss** thì gọi method thật rồi lưu kết quả).
+
+| Annotation | Hành vi của proxy | Method thật có chạy? | Ghi chú thực chiến |
 |---|---|---|---|
-| Tự viết `Map` trong service | Không cần gì thêm | Không giới hạn kích thước, không hết hạn, không đa luồng đúng nếu dùng `HashMap` | Gần như không bao giờ |
-| **Spring Cache + Caffeine** | Annotation gọn, nhanh nhất (trong JVM), có giới hạn kích thước và TTL | Mỗi instance một bản, không đồng bộ giữa các pod | Dữ liệu chấp nhận cũ vài phút, đọc rất nhiều |
-| Spring Cache + Redis | Dùng chung giữa các instance, sống qua lần khởi động lại | Mỗi lần đọc đi qua mạng (~0,5–1 ms), cần vận hành Redis, phải serialize | Nhiều instance cần thấy cùng một dữ liệu, dữ liệu lớn |
-| Gọi thẳng API của Caffeine/Redis | Kiểm soát đầy đủ (load theo lô, refresh nền) | Code dài hơn, lặp lại | Logic cache phức tạp mà annotation không diễn đạt được |
+| `@Cacheable` | Hit trả ngay; miss chạy method rồi lưu | Chỉ khi miss | Hỗ trợ `condition`, `unless = "#result == null"`, `sync = true` |
+| `@CachePut` | Chạy method rồi ghi đè kết quả vào cache | Luôn luôn | Hữu ích khi hàm ghi trả đúng DTO cần cache |
+| `@CacheEvict` | Xoá 1 key (hoặc `allEntries = true` xoá cả vùng) | Luôn luôn | Mặc định xoá **sau** khi method chạy xong không ném lỗi |
+| `@Caching` | Gom nhiều `@Cacheable`/`@CachePut`/`@CacheEvict` | Theo từng rule | Dùng khi một thao tác ghi làm cũ nhiều vùng cache khác nhau |
 
-**Khi nào không nên thêm cache:**
-
-- **Dữ liệu phải luôn mới nhất:** tồn kho khi đặt hàng, số dư ví, trạng thái thanh toán. Đọc từ cache cũ ở đây là bán vượt hoặc trừ tiền sai.
-- **Truy vấn đã đủ nhanh hoặc ít gọi:** cache thêm một nơi có thể sai mà không đổi được gì đáng kể. Đo trước, cache sau.
-- **Dữ liệu theo từng người dùng, mỗi người xem ít lần:** tỉ lệ trúng cache thấp, tốn bộ nhớ mà không giảm tải.
-
-### 1.5 Bài viết này đi qua những gì
-
-**Nên đọc trước:** [IoC và Dependency Injection](spring-ioc-di) (bean). Bài [Spring AOP và proxy](spring-aop-proxy) giúp hiểu sâu mục 3.1, nhưng không bắt buộc.
-
-- **Mục 2**: thuật ngữ và mô hình tư duy "key, giá trị, vòng đời".
-- **Mục 3**: proxy xử lý `@Cacheable`, `@CachePut`, `@CacheEvict` thế nào; key được sinh ra sao; `CacheManager` nào được chọn; giá trị được lưu theo tham chiếu hay bản sao; `sync` chống dồn request ra sao.
-- **Mục 4**: cache chi tiết sản phẩm với Caffeine có TTL, xoá cache khi admin sửa giá, cấu hình nhiều cache, chuyển sang Redis, đo tỉ lệ trúng, test.
-- **Mục 5–6**: các bẫy và bảng lựa chọn.
-- **Mục 7**: cách trả lời phỏng vấn.
-
-Đọc xong, bạn thêm được cache có giới hạn và hết hạn, xoá đúng lúc dữ liệu đổi, và tránh được ba lỗi của ShopNow.
-
-## 2. Khái niệm nền và thuật ngữ
-
-Mục này gom thuật ngữ của Spring Cache và đưa ra mô hình tư duy về key, giá trị và vòng đời của một mục trong cache.
-
-| Thuật ngữ | Giải thích | Ví dụ |
-|---|---|---|
-| **Cache hit / miss** | Tìm thấy / không tìm thấy giá trị trong cache | Hit: không gọi database |
-| **Hit ratio** | Tỉ lệ lượt đọc trúng cache | 95% |
-| **`CacheManager`** | Thành phần quản lý các cache có tên | `CaffeineCacheManager`, `RedisCacheManager` |
-| **Cache name** | Tên một vùng cache, mỗi vùng là một map riêng | `"products"`, `"categories"` |
-| **Key** | Khoá tra cứu trong một cache, mặc định sinh từ tham số method | `42` cho `getProduct(42)` |
-| **TTL** (time to live) | Thời gian một mục được giữ trước khi tự hết hạn | 10 phút |
-| **Eviction** | Loại bỏ mục khỏi cache: do hết hạn, do đầy, hoặc do bạn chủ động xoá | `@CacheEvict` |
-| **Cache-aside** | Mẫu "đọc cache, thiếu thì đọc nguồn rồi ghi cache"; chính là cách `@Cacheable` làm | |
-| **Cache stampede** | Nhiều request cùng miss một key và cùng đổ về database | Ngay sau khi mục nóng hết hạn |
-| **SpEL** | Ngôn ngữ biểu thức của Spring, dùng trong `key`, `condition`, `unless` | `key = "#id"`, `unless = "#result == null"` |
-
-**Bốn annotation chính:**
-
-| Annotation | Làm gì | Method thật có chạy không |
-|---|---|---|
-| `@Cacheable` | Có trong cache thì trả luôn; không có thì chạy method và lưu kết quả | Chỉ khi miss |
-| `@CachePut` | Luôn chạy method và ghi đè kết quả vào cache | Luôn luôn |
-| `@CacheEvict` | Xoá một key (hoặc cả cache với `allEntries = true`) | Luôn luôn |
-| `@Caching` | Gom nhiều annotation trên trên một method | Theo từng annotation |
-
-**Mô hình tư duy: mỗi mục cache có ba câu hỏi.**
+Để không bao giờ lặp lại ba lỗi của ShopNow, mỗi khi định gắn `@Cacheable`, hãy trả lời đủ ba câu hỏi sau:
 
 ```text
- 1. Key là gì?            sinh từ tham số; hai thứ khác nhau không được trùng key
- 2. Giá trị là gì?        tham chiếu tới object (Caffeine) hay bản sao đã serialize (Redis)
- 3. Khi nào hết hiệu lực? TTL, giới hạn kích thước, hoặc @CacheEvict khi dữ liệu nguồn đổi
-        │
-        └─ Ba lỗi của ShopNow: (3) không có TTL/evict, (1) trùng key, (2) sửa tham chiếu
++-------------------------------------------------------------------+
+| 1. KEY là gì?      -> Tách cacheName theo loại; key tường minh    |
+| 2. GIÁ TRỊ là gì?  -> Tham chiếu (Caffeine) hay bản sao (Redis)?  |
+| 3. KHI NÀO HẾT HẠN?-> maximumSize + TTL + @CacheEvict khi ghi     |
++-------------------------------------------------------------------+
+   Ba lỗi ShopNow = (1) trùng key, (2) sửa tham chiếu, (3) quên TTL
 ```
 
-## 3. Cơ chế hoạt động
+## 2. Proxy, sinh key và Caffeine: từ code lỗi tới thiết kế an toàn
 
-Mục này đi qua năm cơ chế: proxy xử lý các annotation cache thế nào, key được sinh ra sao, Spring Boot chọn `CacheManager` nào, giá trị được lưu ra sao, và `sync = true` chống dồn request thế nào.
+Mục này giải thích vì sao ba lỗi ở Mục 1.1 xảy ra bên trong Spring, cách thay thế bằng Caffeine có giới hạn kích thước/TTL cùng Java `record` bất biến, và cách viết test kiểm chứng proxy thật.
 
-### 3.1 Proxy xử lý `@Cacheable`
+### 2.1 Cơ chế Proxy, `SimpleKeyGenerator` và `CacheManager` mặc định
 
-`@EnableCaching` khiến Spring đăng ký một interceptor (`CacheInterceptor`) và bọc mọi bean có annotation cache bằng proxy, cùng cơ chế với `@Transactional`. Sơ đồ dưới đây theo hai lượt xem cùng một sản phẩm của ShopNow, rồi một lần admin sửa giá.
+Sơ đồ dưới đây theo dấu hai lượt xem liên tiếp sản phẩm `42` và một lần admin cập nhật giá:
 
 ```flow
-title: @Cacheable và @CacheEvict qua proxy
-actors: Controller, Proxy (CacheInterceptor), Caffeine cache, ProductService + DB
-Controller -> Proxy (CacheInterceptor): getProduct(42) | Lượt xem đầu tiên.
-Proxy (CacheInterceptor) -> Caffeine cache: get("products", key=42) | Key mặc định chính là tham số duy nhất.
-Caffeine cache --> Proxy (CacheInterceptor): miss
-Proxy (CacheInterceptor) -> ProductService + DB: gọi method thật, 3 câu SQL | Khoảng 15 ms.
-Proxy (CacheInterceptor) -> Caffeine cache: put(42, product) | Lưu tham chiếu tới object, TTL 10 phút.
-Controller -> Proxy (CacheInterceptor): getProduct(42) | Lượt xem thứ hai.
-Proxy (CacheInterceptor) -> Caffeine cache: get(42)
-Caffeine cache --> Controller: product (hit) | Method thật không chạy, không có SQL.
-Controller -> Proxy (CacheInterceptor): updatePrice(42, 249000) có @CacheEvict | Admin sửa giá.
-Proxy (CacheInterceptor) -> ProductService + DB: UPDATE products ...
-Proxy (CacheInterceptor) -> Caffeine cache: evict(42) | Mặc định xoá SAU khi method chạy xong không lỗi.
+title: Luồng @Cacheable (miss -> hit) và @CacheEvict qua proxy
+actors: Controller, CacheProxy, Caffeine, ProductService + DB
+Controller -> CacheProxy: getProduct(42) | Lượt xem đầu tiên.
+CacheProxy -> Caffeine: get("products", key=42) | SimpleKeyGenerator lấy đúng tham số 42.
+Caffeine --> CacheProxy: miss
+CacheProxy -> ProductService + DB: gọi method thật (3 câu SQL) | Tốn khoảng 15 ms.
+CacheProxy -> Caffeine: put(42, ProductView) | Lưu tham chiếu bất biến, TTL 10 phút.
+Controller -> CacheProxy: getProduct(42) | Lượt xem thứ hai.
+CacheProxy -> Caffeine: get("products", key=42)
+Caffeine --> Controller: ProductView (hit) | Không chạy method thật, 0 câu SQL.
+Controller -> CacheProxy: updatePrice(42, 249000) | Method gắn @CacheEvict.
+CacheProxy -> ProductService + DB: UPDATE products SET price = 249000
+CacheProxy -> Caffeine: evict("products", 42) | Xoá sau khi method thành công.
 ```
 
-Các bước của `CacheInterceptor` cho `@Cacheable` (rút gọn):
+Bên trong `CacheInterceptor`, một lời gọi `@Cacheable` chạy đúng 6 bước:
+1. Đánh giá **SpEL** (*Spring Expression Language*) ở `condition` (nếu khai báo) trên tham số đầu vào; nếu `false` thì bỏ qua cache hoàn toàn.
+2. Sinh key. Không chỉ định `key`, Spring dùng `SimpleKeyGenerator`: không tham số → `SimpleKey.EMPTY`; 1 tham số → chính tham số đó (`42`); nhiều tham số → `SimpleKey(p1, p2)`. **Key mặc định không chứa tên method** — đó là lý do `getProduct(42)` và `getStock(42)` dùng chung `"products"` va thẳng vào nhau. Nếu tham số là object tự định nghĩa nhưng quên override `equals`/`hashCode`, mỗi lần gọi sinh một key mới và tỉ lệ trúng cache bằng 0.
+3. Tra cache. Nếu hit, trả kết quả ngay (với kiểu trả về `Optional`, Spring tự bọc lại giá trị đã lưu thành `Optional`).
+4. Nếu miss, gọi method thật. Nếu method ném exception, không lưu gì vào cache.
+5. Đánh giá `unless` trên giá trị trả về (`#result`); nếu `true` thì không lưu. Từ Spring Framework 6.1, `@Cacheable` hỗ trợ cả `CompletableFuture`, `Mono`, `Flux` — Spring chỉ lưu giá trị khi tác vụ bất đồng bộ hoàn thành chứ không lưu object future.
+6. Lưu kết quả vào cache. Mặc định `CaffeineCacheManager` và `ConcurrentMapCacheManager` **có lưu cả `null`** (tốt khi muốn chặn truy vấn lặp lại cho ID không tồn tại, nhưng nguy hiểm nếu `null` là kết quả tạm do lỗi gọi dịch vụ ngoài — khi đó thêm `unless = "#result == null"`).
 
-1. Đọc metadata của method: tên cache, cách sinh key, `condition`, `unless`, `sync`.
-2. Đánh giá `condition` (nếu có) trên tham số; sai thì bỏ qua cache, gọi thẳng method.
-3. Sinh key (mục 3.2).
-4. Tra từng cache theo tên. **Hit:** trả giá trị, xong. Với kiểu trả về `Optional`, Spring bọc lại giá trị đã lưu thành `Optional`.
-5. **Miss:** gọi method thật.
-6. Đánh giá `unless` trên kết quả (`#result`); đúng thì **không** lưu.
-7. Lưu kết quả vào cache với key đó.
+Khi viết SpEL bằng tên tham số (`key = "#id"` hoặc `key = "#productId + ':' + #currency"`), bytecode cần cờ biên dịch `-parameters` (đã bật sẵn trong `spring-boot-starter-parent`); nếu dự án cấu hình build riêng không có cờ này, bạn có thể dùng chỉ số `#p0` / `#a0`.
 
-Với `@CacheEvict`, mặc định việc xoá diễn ra **sau** khi method chạy xong mà không ném exception; `beforeInvocation = true` cho xoá trước (kể cả khi method lỗi).
+Một cái bẫy âm thầm khác là cách Spring Boot tự chọn **`CacheManager`** theo thứ tự dò classpath (rút gọn): `JCache` → `Hazelcast` → `Couchbase` → `Infinispan` → **Redis** → **Caffeine** → `Cache2k` → **Simple**:
 
-Vì đi qua proxy, cache có cùng giới hạn với `@Transactional`: **gọi qua `this` không đi qua cache**. Đã chạy thử: gọi `getProduct` hai lần qua một method khác trong cùng service, method thật chạy cả hai lần. Method `private`, `final` cũng không được bọc.
-
-**Kiểu trả về bất đồng bộ.** Từ Spring Framework 6.1, `@Cacheable` hỗ trợ method trả `CompletableFuture`, `Mono`, `Flux`: Spring lưu giá trị khi future hoàn thành, không lưu chính object future.
-
-**Hệ quả thực tế:** đặt `@Cacheable` trên method public của bean được gọi từ bean khác, và dùng `@CacheEvict`/`@CachePut` trên mọi đường ghi dữ liệu nguồn.
-
-### 3.2 Key được sinh ra thế nào
-
-Không ghi `key`, Spring dùng `SimpleKeyGenerator`:
-
-| Tham số method | Key |
-|---|---|
-| Không có tham số | `SimpleKey.EMPTY` |
-| Một tham số | Chính tham số đó (`42`) |
-| Nhiều tham số | `SimpleKey(42, "vi")` so sánh theo mọi phần tử |
-
-Hai điều suy ra từ bảng này:
-
-1. **Key không chứa tên method.** Hai method cùng tên cache và cùng tham số `42` sẽ đọc ghi **cùng một mục**. Đó là lỗi thứ hai của ShopNow: `getProduct(42)` lưu `Product`, rồi `getStock(42)` (cùng cache `"products"`) đọc ra `Product` và Spring ép kiểu sang `Stock`. Đã chạy thử: `ClassCastException: Product cannot be cast to Stock`.
-2. **Key dựa vào `equals`/`hashCode` của tham số.** Tham số là object tự viết không override `equals`/`hashCode` thì mỗi lần gọi là một key mới, cache không bao giờ trúng và chỉ phình to.
-
-Ghi key tường minh bằng SpEL khi cần:
-
-```text
-@Cacheable(cacheNames = "products", key = "#id")                     // chỉ dùng id
-@Cacheable(cacheNames = "prices", key = "#productId + ':' + #currency") // ghép nhiều tham số
-@Cacheable(cacheNames = "search", key = "#query.normalized()")       // gọi method trên tham số
-```
-
-Tham chiếu tham số bằng tên (`#id`) cần tên tham số có trong bytecode (cờ `-parameters`, mặc định với `spring-boot-starter-parent`); cách viết `#p0`, `#a0` dùng chỉ số, không phụ thuộc cờ đó.
-
-**Hệ quả thực tế:** mỗi loại dữ liệu một tên cache riêng (`products`, `stocks`), và key chỉ gồm những tham số thực sự ảnh hưởng tới kết quả.
-
-### 3.3 Spring Boot chọn `CacheManager` nào
-
-Có `@EnableCaching` mà không tự khai báo `CacheManager`, Spring Boot dò theo thứ tự các thư viện có trên classpath (rút gọn): JCache (JSR-107), Hazelcast, Couchbase, Infinispan, **Redis**, **Caffeine**, Cache2k, cuối cùng là **Simple**. Thuộc tính `spring.cache.type` ép chọn một loại cụ thể.
-
-Ba trường hợp hay gặp:
-
-| Trên classpath | `CacheManager` | Giới hạn kích thước, TTL |
+| Thư viện trên classpath | `CacheManager` Boot tự tạo | Giới hạn kích thước & TTL |
 |---|---|---|
-| Không có thư viện cache nào | `ConcurrentMapCacheManager` (Simple) | **Không có**: mục sống mãi, cache phình mãi |
-| `caffeine` | `CaffeineCacheManager` (đã kiểm tra trên Boot 3.4.9) | Có, qua `spring.cache.caffeine.spec` |
-| `spring-boot-starter-data-redis` | `RedisCacheManager` | TTL qua `spring.cache.redis.time-to-live` |
+| Chỉ có `spring-boot-starter-cache` | `ConcurrentMapCacheManager` (Simple) | **Không có**: sống mãi tới khi restart, dễ OOM |
+| Thêm `com.github.ben-manes.caffeine:caffeine` | `CaffeineCacheManager` | Có, cấu hình qua `spring.cache.caffeine.spec` |
+| Thêm `spring-boot-starter-data-redis` | `RedisCacheManager` | Có TTL qua `spring.cache.redis.time-to-live` |
 
-Trường hợp đầu là nguồn gốc của lỗi thứ nhất ở ShopNow: dự án ban đầu chỉ có `spring-boot-starter-cache`, Spring Boot dùng `ConcurrentHashMap`. Mục không bao giờ hết hạn; không có `@CacheEvict` nên giá cũ sống tới lần khởi động lại; và trên một service có nhiều sản phẩm, map phình tới khi heap đầy.
+Nếu dự án có sẵn Redis cho mục đích khác (ví dụ rate limit) nhưng bạn muốn dùng Caffeine làm cache cục bộ, Boot vẫn sẽ ưu tiên chọn Redis trừ khi bạn chốt cứng `spring.cache.type: caffeine`.
 
-Có cả Redis lẫn Caffeine trên classpath (ví dụ Redis dùng cho việc khác) thì Redis được chọn trước. Ghi rõ `spring.cache.type` để không phụ thuộc thứ tự dò.
+### 2.2 Refactor với Caffeine, DTO bất biến và kiểm chứng bằng test
 
-**Hệ quả thực tế:** không bao giờ để Spring Boot rơi về `Simple` trên production. Thêm Caffeine hoặc Redis, cấu hình TTL và giới hạn kích thước, và ghi rõ `spring.cache.type`.
-
-### 3.4 Giá trị được lưu theo tham chiếu hay bản sao
-
-Đây là khác biệt lớn nhất giữa cache trong JVM và cache qua mạng:
-
-- **Caffeine, ConcurrentMap:** lưu **tham chiếu** tới object. Lần đọc sau trả về **đúng object đó**. Ai sửa object nhận được là sửa luôn bản trong cache, và mọi request sau thấy thay đổi. Đã chạy thử: lấy `Product` từ cache, gán `price = 0`, lần đọc tiếp theo trả về giá 0. Đó là lỗi thứ ba của ShopNow.
-- **Redis:** lưu **bản sao đã serialize** (JSON hoặc Java serialization). Mỗi lần đọc tạo object mới; sửa object không ảnh hưởng cache. Đổi lại, mỗi lần đọc tốn thời gian deserialize, và class phải serialize được.
-
-Cách an toàn cho cả hai: **chỉ cache object bất biến**. Record với field là kiểu bất biến (`String`, `long`, `List.copyOf(...)`) là lựa chọn tự nhiên.
-
-**`null` cũng được lưu.** Mặc định `CaffeineCacheManager` và `ConcurrentMapCacheManager` cho phép lưu `null` (đã chạy thử: method trả `null` chỉ chạy một lần cho hai lần gọi). Điều này có lợi khi "không tồn tại" là câu trả lời ổn định (chống truy vấn lặp lại cho id không có), nhưng có hại khi `null` là kết quả tạm thời (dịch vụ ngoài đang lỗi). Dùng `unless = "#result == null"` để không lưu `null` khi cần.
-
-**Hệ quả thực tế:** DTO trả về từ method `@Cacheable` phải bất biến; nếu buộc phải dùng object mutable (entity JPA), chép sang record trước khi trả về, và đừng bao giờ cache entity đang được quản lý.
-
-### 3.5 `sync = true` và cache stampede
-
-Khi mục của một sản phẩm nóng hết hạn, 800 request trong giây đó cùng miss và cùng gọi method thật: 800 lần 3 câu SQL cùng lúc. Đây gọi là **cache stampede**.
-
-`@Cacheable(sync = true)` yêu cầu cache provider chỉ cho **một** thread tính giá trị cho một key, các thread khác chờ kết quả đó:
-
-1. Thread đầu tiên miss, provider đánh dấu key đang được tính (với Caffeine: `cache.get(key, mappingFunction)`, Caffeine tự khoá theo key).
-2. Các thread sau cùng key chờ, không gọi method.
-3. Thread đầu tính xong, lưu; mọi thread đang chờ nhận cùng giá trị.
-
-Đã chạy thử: 10 thread gọi cùng lúc method `sync = true` mất 200 ms, method thật chỉ chạy **một lần**.
-
-Giới hạn:
-
-- Chỉ dùng được với **một** tên cache, và không đi cùng `unless`.
-- Khoá chỉ có tác dụng **trong một JVM**. Với 10 instance, vẫn có tới 10 lời gọi tới database. Với Redis, chống stampede giữa nhiều instance cần cơ chế riêng (khoá phân tán, làm mới trước khi hết hạn).
-- Thread chờ bị chặn suốt thời gian tính; nếu method thật chậm 5 giây, mọi request cùng key chờ 5 giây.
-
-**Hệ quả thực tế:** bật `sync = true` cho dữ liệu nóng và tốn kém; kết hợp với TTL có độ lệch ngẫu nhiên hoặc làm mới nền (`refreshAfterWrite` của Caffeine, dùng qua API trực tiếp) khi tải rất cao.
-
-## 4. Sử dụng trong thực tế
-
-Mục này sửa ba lỗi của ShopNow ở mục 1.1 và thêm các tình huống hay gặp. Code dùng Java 21, Spring Boot 3.4 với `spring-boot-starter-cache` và `com.github.ben-manes.caffeine:caffeine`; các hành vi đã chạy thử.
-
-### 4.1 Cache chi tiết sản phẩm với Caffeine, có giới hạn và TTL
-
-Bối cảnh: lỗi thứ nhất. Thay cache mặc định không giới hạn bằng Caffeine có giới hạn kích thước và thời gian sống.
-
-```xml
-<dependency>
-  <groupId>org.springframework.boot</groupId>
-  <artifactId>spring-boot-starter-cache</artifactId>
-</dependency>
-<dependency>
-  <groupId>com.github.ben-manes.caffeine</groupId>
-  <artifactId>caffeine</artifactId>
-</dependency>
-```
+Để xử lý triệt để cả ba lỗi ban đầu của ShopNow: thêm dependency `caffeine`, khoá chặt `spring.cache.type`, đặt giới hạn bộ nhớ + TTL + `recordStats`, tách tên cache theo từng miền dữ liệu, và chỉ cache Java 21 `record` bất biến.
 
 ```yaml
 spring:
   cache:
-    type: caffeine                                  # không phụ thuộc thứ tự dò classpath
+    type: caffeine                          # chốt cứng provider, không phụ thuộc thứ tự dò
     cache-names: products, categories
     caffeine:
       spec: maximumSize=10000,expireAfterWrite=10m,recordStats
 ```
 
-```java
-import org.springframework.cache.annotation.EnableCaching;
-import org.springframework.context.annotation.Configuration;
+Kích hoạt caching và tách `ProductView` bất biến (bảo vệ cả danh sách bên trong bằng `List.copyOf` để caller không thể `add`/`clear` làm hỏng dữ liệu dùng chung trong Caffeine):
 
+```java
 @Configuration
 @EnableCaching
 class CacheConfig {}
-```
-
-```java
-import java.util.List;
-import org.springframework.cache.annotation.Cacheable;
-import org.springframework.stereotype.Service;
 
 public record ProductView(long id, String name, long priceVnd, List<String> variantSkus) {
-    public ProductView { variantSkus = List.copyOf(variantSkus); }   // bất biến: an toàn khi dùng chung
+    public ProductView {
+        variantSkus = List.copyOf(variantSkus); // bất biến hoàn toàn, an toàn khi lưu tham chiếu
+    }
 }
 
 @Service
 public class ProductQueryService {
     private final ProductRepository repository;
 
-    public ProductQueryService(ProductRepository repository) { this.repository = repository; }
+    public ProductQueryService(ProductRepository repository) {
+        this.repository = repository;
+    }
 
     @Cacheable(cacheNames = "products", key = "#id", sync = true)
     public ProductView getProduct(long id) {
-        Product p = repository.findWithVariants(id).orElseThrow(() -> new ProductNotFoundException(id));
-        return new ProductView(p.getId(), p.getName(), p.getPriceVnd(),
-                p.getVariants().stream().map(Variant::getSku).toList());
+        Product p = repository.findWithVariants(id)
+                .orElseThrow(() -> new ProductNotFoundException(id));
+        return new ProductView(
+                p.getId(), p.getName(), p.getPriceVnd(),
+                p.getVariants().stream().map(Variant::getSku).toList()
+        );
     }
 }
 ```
 
-Các quyết định:
+Ước lượng bộ nhớ trước khi chọn `maximumSize`: 10.000 bản ghi `ProductView` × ~2 KB ≈ 20 MB heap (số liệu minh hoạ; luôn đo lại bằng heap dump khi cache object lớn). Khi đầy, Caffeine dùng thuật toán W-TinyLFU để đẩy bớt các mục ít dùng nhất.
 
-- **`maximumSize=10000`**: giới hạn số mục; Caffeine loại mục ít dùng nhất (thuật toán W-TinyLFU) khi đầy. Ước lượng bộ nhớ: 10.000 mục × khoảng 2 KB mỗi `ProductView` ≈ 20 MB (số liệu minh hoạ); đo kích thước thật bằng heap dump trước khi đặt con số lớn hơn.
-- **`expireAfterWrite=10m`**: giới hạn độ cũ tối đa. Kể cả khi quên evict ở đâu đó, dữ liệu sai không sống quá 10 phút.
-- **`recordStats`**: bật thống kê để Actuator xuất metric (mục 4.5).
-- **`ProductView` là record bất biến**, không phải entity: sửa lỗi thứ ba. Constructor gọn `List.copyOf` bảo đảm list bên trong cũng không sửa được.
-- **`sync = true`**: sản phẩm nóng hết hạn không làm hàng trăm request cùng xuống database.
-- **Exception không được cache**: `ProductNotFoundException` ném ra thì không có gì được lưu, lần sau method lại chạy.
-
-**Cách kiểm chứng:** bật log SQL (`logging.level.org.hibernate.SQL=DEBUG`), gọi API sản phẩm hai lần, lần thứ hai không có SQL; đợi quá TTL (hoặc dùng `Ticker` giả trong test với API Caffeine) để thấy SQL quay lại.
-
-### 4.2 Xoá cache khi admin sửa sản phẩm
-
-Bối cảnh: tiếp lỗi thứ nhất. TTL giới hạn độ cũ, nhưng admin sửa giá muốn thấy ngay. Mọi đường ghi dữ liệu nguồn phải xoá (hoặc cập nhật) mục cache tương ứng.
+Khi mỗi loại dữ liệu cần một TTL khác nhau (tồn kho hiển thị chỉ được cũ tối đa 30 giây, cây danh mục cũ 1 giờ cũng ổn), dùng `registerCustomCache` (Spring 5.2.8+) để đăng ký tường minh từng vùng cache và tách tên `stockDisplay` khỏi `products`:
 
 ```java
-import org.springframework.cache.annotation.CacheEvict;
-import org.springframework.cache.annotation.Caching;
-import org.springframework.transaction.annotation.Transactional;
+@Bean
+CacheManager cacheManager() {
+    CaffeineCacheManager manager = new CaffeineCacheManager();
+    manager.registerCustomCache("products", Caffeine.newBuilder()
+            .maximumSize(10_000).expireAfterWrite(Duration.ofMinutes(10)).recordStats().build());
+    manager.registerCustomCache("stockDisplay", Caffeine.newBuilder()
+            .maximumSize(50_000).expireAfterWrite(Duration.ofSeconds(30)).recordStats().build());
+    manager.registerCustomCache("categoryTree", Caffeine.newBuilder()
+            .maximumSize(10).expireAfterWrite(Duration.ofHours(1)).recordStats().build());
+    manager.setAllowNullValues(false); // ép method trả Optional hoặc ném lỗi thay vì cache null
+    return manager;
+}
+```
+
+Lưu ý: ngay khi bạn tự khai báo bean `CacheManager`, cấu hình `spring.cache.caffeine.spec` trong YAML sẽ lùi lại và toàn bộ cấu hình nằm trong code Java này.
+
+Unit test thuần (`new ProductQueryService(...)`) không bao giờ đi qua proxy nên không bắt được lỗi quên `@EnableCaching`, self-invocation hay sai key. Luôn viết ít nhất một test tích hợp có Spring context:
+
+```java
+@SpringBootTest
+class ProductCacheTest {
+    @Autowired ProductQueryService query;
+    @Autowired ProductAdminService admin;
+    @Autowired CacheManager cacheManager;
+    @MockitoBean ProductRepository repository; // Spring Boot 3.4+, thay cho @MockBean
+
+    @BeforeEach
+    void clearCaches() {
+        cacheManager.getCacheNames().forEach(n -> cacheManager.getCache(n).clear());
+    }
+
+    @Test
+    void secondReadHitsCacheAndUpdatePriceEvicts() {
+        when(repository.findWithVariants(42L)).thenReturn(Optional.of(sampleProduct(42, 199_000)));
+        when(repository.findById(42L)).thenReturn(Optional.of(sampleProduct(42, 199_000)));
+
+        query.getProduct(42);
+        query.getProduct(42);
+        verify(repository, times(1)).findWithVariants(42L); // lần 2 hit cache
+
+        admin.updatePrice(42, 249_000);
+        query.getProduct(42);
+        verify(repository, times(2)).findWithVariants(42L); // sau evict phải đọc lại DB
+    }
+}
+```
+
+Nhớ dọn sạch cache trong `@BeforeEach` vì Spring TestContext dùng lại cùng một `ApplicationContext` giữa các test method.
+
+## 3. Xoá cache đúng lúc commit, nhiều instance và chống stampede
+
+Cấu hình được Caffeine chạy mượt trên 1 máy mới đi được nửa đường. Khi chạy 6 pod trên production với giao dịch database đồng thời, ba bài toán khó nhất sẽ xuất hiện: khoảng hở giữa evict và commit, đồng bộ giữa các pod, và cache stampede lúc hết hạn.
+
+### 3.1 Đồng bộ `@CacheEvict` với `@Transactional` và bài toán 6 pod
+
+Khi một method vừa gắn `@Transactional` vừa gắn `@CacheEvict`, hai interceptor cùng bọc method đó. Nếu `@CacheEvict` chạy xong **trước** khi transaction kịp commit xuống database, một request đọc đến đúng mili giây kẽ hở đó sẽ bị miss cache, đọc phải giá cũ chưa commit từ DB, rồi ghi ngược giá cũ lại vào cache suốt 10 phút:
+
+```flow
+title: Bẫy race condition khi @CacheEvict chạy trước DB commit
+actors: Admin request, Cache, Database, User request
+Admin request -> Database: BEGIN; UPDATE price = 249.000 | Chưa commit.
+Admin request -> Cache: evict("products", 42) | Advisor cache chạy trước commit!
+User request -> Cache: get("products", 42) | Đến đúng khoảng hở trước commit.
+Cache --> User request: miss
+User request -> Database: SELECT price FROM products WHERE id = 42
+Database --> User request: 199.000 (giá cũ) | Transaction của Admin chưa commit.
+User request -> Cache: put(42, 199.000) | Giá cũ bị ghi ngược vào cache thêm 10 phút!
+Admin request -> Database: COMMIT | DB đã là 249.000 nhưng cache giữ 199.000.
+note: Sửa bằng TransactionAwareCacheManagerProxy hoặc @TransactionalEventListener(AFTER_COMMIT)
+```
+
+Cách bịt kín khoảng hở này trong Spring rất gọn: hoặc bọc `CacheManager` bằng `TransactionAwareCacheManagerProxy` (mọi thao tác `put`/`evict` nằm trong transaction đang mở được tự động hoãn tới **sau khi commit** thành công), hoặc bắn domain event rồi evict trong `@TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)`:
+
+```java
+@Bean
+CacheManager cacheManager() {
+    CaffeineCacheManager caffeine = new CaffeineCacheManager("products", "categories");
+    caffeine.setCaffeine(Caffeine.newBuilder()
+            .maximumSize(10_000).expireAfterWrite(Duration.ofMinutes(10)).recordStats());
+    return new TransactionAwareCacheManagerProxy(caffeine); // hoãn evict tới sau commit
+}
 
 @Service
 public class ProductAdminService {
+    private final ProductRepository repository;
+
+    public ProductAdminService(ProductRepository repository) {
+        this.repository = repository;
+    }
 
     @Transactional
-    @CacheEvict(cacheNames = "products", key = "#id")          // xoá sau khi method chạy xong không lỗi
+    @CacheEvict(cacheNames = "products", key = "#id") // chỉ xoá nếu method xong không lỗi
     public void updatePrice(long id, long newPriceVnd) {
         Product p = repository.findById(id).orElseThrow();
         p.setPriceVnd(newPriceVnd);
@@ -336,80 +271,24 @@ public class ProductAdminService {
     @Transactional
     @Caching(evict = {
         @CacheEvict(cacheNames = "products", key = "#id"),
-        @CacheEvict(cacheNames = "categories", allEntries = true)   // cây danh mục có đếm số sản phẩm
+        @CacheEvict(cacheNames = "categories", allEntries = true)
     })
-    public void moveToCategory(long id, long categoryId) { ... }
+    public void moveToCategory(long id, long categoryId) {
+        // ...
+    }
 }
 ```
 
-**Thứ tự giữa evict và commit.** Hai proxy (`@Transactional` và cache) cùng bọc method. Thứ tự mặc định phụ thuộc thứ tự của các advisor; nếu cache evict chạy **trước** khi transaction commit, có một khoảng hở nhỏ: request khác đọc database (vẫn thấy giá cũ vì chưa commit), lưu lại giá cũ vào cache, và giá cũ sống thêm 10 phút. Hai cách bịt khoảng hở:
+Với `@CacheEvict`, tuỳ chọn `beforeInvocation = true` ép xoá cache ngay trước khi chạy method (kể cả khi method sau đó ném exception) — chỉ dùng khi bạn chấp nhận miss thêm 1 lần để tránh giữ dữ liệu nghi ngờ bẩn.
 
-- Bọc `CacheManager` bằng `TransactionAwareCacheManagerProxy`: thao tác put/evict trong transaction được hoãn tới **sau khi commit**.
-- Xoá cache trong `@TransactionalEventListener(phase = AFTER_COMMIT)` thay vì bằng annotation trên method ghi.
+**Còn bài toán 6 pod chạy Caffeine?** Caffeine nằm trong từng JVM, nên `@CacheEvict` trên pod 1 không hề xoá bộ nhớ của 5 pod còn lại. Bạn có ba hướng giải quyết theo mức độ tăng dần:
+1. **Chấp nhận độ cũ ngắn bằng TTL** (ví dụ đặt TTL 1 phút cho dữ liệu nhạy cảm như giá).
+2. **Phát sự kiện invalidation** ("sản phẩm 42 đã đổi") qua Kafka hoặc Redis pub/sub để mọi pod nghe và tự gọi `cache.evict(42)`.
+3. **Chuyển sang cache tập trung bằng Redis** để `@CacheEvict` có hiệu lực tức thì trên toàn cụm.
 
-```java
-import org.springframework.cache.CacheManager;
-import org.springframework.cache.caffeine.CaffeineCacheManager;
-import org.springframework.cache.transaction.TransactionAwareCacheManagerProxy;
-import org.springframework.context.annotation.Bean;
-import com.github.benmanes.caffeine.cache.Caffeine;
-import java.time.Duration;
+### 3.2 Chuyển sang Redis, chống cache stampede và đo hit ratio
 
-@Bean
-CacheManager cacheManager() {
-    CaffeineCacheManager caffeine = new CaffeineCacheManager("products", "categories");
-    caffeine.setCaffeine(Caffeine.newBuilder().maximumSize(10_000).expireAfterWrite(Duration.ofMinutes(10)).recordStats());
-    return new TransactionAwareCacheManagerProxy(caffeine);   // put/evict chạy sau khi commit
-}
-```
-
-Khi tự khai báo bean `CacheManager`, cấu hình `spring.cache.caffeine.spec` không còn áp dụng; cấu hình nằm hết trong code như trên.
-
-**Nhiều instance.** Caffeine là cache **trong từng JVM**. ShopNow chạy 6 pod; `@CacheEvict` chỉ xoá mục ở pod nhận request sửa giá, 5 pod còn lại vẫn trả giá cũ tới khi hết TTL. Ba cách xử lý, từ đơn giản tới phức tạp:
-
-1. Chấp nhận độ cũ tối đa bằng TTL (đặt TTL ngắn, ví dụ 1 phút, cho dữ liệu nhạy như giá).
-2. Phát sự kiện "sản phẩm 42 đã đổi" qua Kafka hoặc Redis pub/sub, mỗi pod nghe và tự evict.
-3. Dùng cache dùng chung (Redis, mục 4.4).
-
-**Cách kiểm chứng:** test tích hợp: gọi `getProduct(42)`, gọi `updatePrice(42, ...)`, gọi lại `getProduct(42)` và khẳng định giá mới; kiểm tra thêm trường hợp `updatePrice` ném exception thì cache **không** bị xoá (vì evict chạy sau khi method thành công).
-
-### 4.3 Mỗi loại dữ liệu một cache, TTL riêng
-
-Bối cảnh: lỗi thứ hai và nhu cầu mới. Tồn kho hiển thị trên trang sản phẩm chỉ chấp nhận cũ 30 giây, cây danh mục cũ 1 giờ cũng được.
-
-```java
-import com.github.benmanes.caffeine.cache.Caffeine;
-import java.time.Duration;
-import org.springframework.cache.CacheManager;
-import org.springframework.cache.caffeine.CaffeineCacheManager;
-import org.springframework.context.annotation.Bean;
-
-@Bean
-CacheManager cacheManager() {
-    CaffeineCacheManager manager = new CaffeineCacheManager();
-    manager.registerCustomCache("products",
-            Caffeine.newBuilder().maximumSize(10_000).expireAfterWrite(Duration.ofMinutes(10)).recordStats().build());
-    manager.registerCustomCache("stockDisplay",
-            Caffeine.newBuilder().maximumSize(50_000).expireAfterWrite(Duration.ofSeconds(30)).recordStats().build());
-    manager.registerCustomCache("categoryTree",
-            Caffeine.newBuilder().maximumSize(10).expireAfterWrite(Duration.ofHours(1)).recordStats().build());
-    manager.setAllowNullValues(false);              // không lưu null ở bất kỳ cache nào
-    return manager;
-}
-```
-
-```java
-@Cacheable(cacheNames = "stockDisplay", key = "#productId")      // tên cache riêng: không đụng "products"
-public StockView getStockForDisplay(long productId) { ... }
-```
-
-`registerCustomCache` (Spring 5.2.8+) cho mỗi cache cấu hình riêng. Cache `stockDisplay` chỉ dùng để **hiển thị** "còn hàng / sắp hết"; khi đặt hàng, tồn kho luôn được kiểm tra trực tiếp trên database bằng câu `UPDATE` có điều kiện (xem bài JdbcClient), không qua cache.
-
-`setAllowNullValues(false)` khiến Spring ném exception nếu method `@Cacheable` trả `null`. Đây là lựa chọn có chủ đích: method tra cứu nên trả `Optional` hoặc ném "không tìm thấy" thay vì `null`.
-
-### 4.4 Chuyển sang Redis khi cần cache dùng chung
-
-Bối cảnh: dữ liệu giá cần mọi pod thấy giống nhau ngay sau khi sửa. Thay Caffeine bằng Redis mà không đổi code service.
+Nhờ lớp abstraction, chuyển từ Caffeine sang Redis không phải sửa một dòng code nào trong `ProductQueryService` hay `ProductAdminService`:
 
 ```yaml
 spring:
@@ -417,7 +296,7 @@ spring:
     type: redis
     redis:
       time-to-live: 10m
-      key-prefix: "shopnow:cache:"
+      key-prefix: "shopnow:cache:v1:"
       cache-null-values: false
   data:
     redis:
@@ -425,201 +304,181 @@ spring:
       port: 6379
 ```
 
-```java
-import java.time.Duration;
-import org.springframework.boot.autoconfigure.cache.RedisCacheManagerBuilderCustomizer;
-import org.springframework.context.annotation.Bean;
-import org.springframework.data.redis.cache.RedisCacheConfiguration;
-import org.springframework.data.redis.serializer.GenericJackson2JsonRedisSerializer;
-import org.springframework.data.redis.serializer.RedisSerializationContext.SerializationPair;
-
-@Bean
-RedisCacheManagerBuilderCustomizer redisCacheCustomizer() {
-    RedisCacheConfiguration json = RedisCacheConfiguration.defaultCacheConfig()
-            .serializeValuesWith(SerializationPair.fromSerializer(new GenericJackson2JsonRedisSerializer()));
-    return builder -> builder
-            .cacheDefaults(json.entryTtl(Duration.ofMinutes(10)))
-            .withCacheConfiguration("stockDisplay", json.entryTtl(Duration.ofSeconds(30)));
-}
-```
-
-Các điểm khác với Caffeine:
-
-- **Serialize:** mặc định Redis cache dùng Java serialization (class phải implement `Serializable`, dữ liệu khó đọc khi debug). JSON dễ đọc hơn; `GenericJackson2JsonRedisSerializer` lưu kèm tên class để đọc lại đúng kiểu, nên đổi tên hoặc package của DTO sẽ làm dữ liệu cũ trong cache không đọc được: xoá cache khi deploy thay đổi như vậy, hoặc đổi `key-prefix`.
-- **Bản sao:** mỗi lần đọc là object mới, không còn bẫy sửa tham chiếu, nhưng mỗi lần đọc tốn đi về mạng.
-- **`@CacheEvict` có tác dụng cho mọi pod**, vì chỉ có một cache.
-- **`sync = true`** vẫn chỉ khoá trong JVM.
-- **Redis lỗi:** mặc định exception từ cache làm request lỗi theo. Khai báo `CacheErrorHandler` (implement `CachingConfigurer.errorHandler()`) để log rồi coi như miss, giúp ứng dụng vẫn chạy (chậm hơn) khi Redis có sự cố.
-
-Chủ đề Redis có bài chi tiết về Spring Data Redis và các chiến lược cache với Redis.
-
-### 4.5 Đo tỉ lệ trúng cache
-
-Bối cảnh: đội muốn biết cache có thật sự giúp không, và TTL 10 phút có hợp lý không.
-
-Với `recordStats` (Caffeine) và Actuator, Spring Boot tự đăng ký metric cho mọi cache mà `CacheManager` biết lúc khởi động:
-
-```text
-cache.gets{cache="products", result="hit"}     số lần trúng
-cache.gets{cache="products", result="miss"}    số lần trượt
-cache.evictions{cache="products"}              số mục bị loại do đầy
-cache.size{cache="products"}                   số mục hiện có
-```
-
-Tỉ lệ trúng = hit / (hit + miss). Đọc kết quả:
-
-| Quan sát | Ý nghĩa | Hành động |
-|---|---|---|
-| Hit ratio cao (> 90%), database giảm tải rõ | Cache đang hiệu quả | Giữ nguyên |
-| Hit ratio thấp, `size` luôn chạm `maximumSize`, evictions cao | Cache quá nhỏ so với tập dữ liệu nóng | Tăng `maximumSize` nếu bộ nhớ cho phép |
-| Hit ratio thấp, `size` nhỏ | Key quá đa dạng (key chứa tham số thừa) hoặc TTL quá ngắn | Rà lại key, tăng TTL |
-| Hit ratio gần 0 | Key không bao giờ trùng (tham số thiếu `equals`/`hashCode`), hoặc gọi qua `this` | Sửa key hoặc cách gọi |
-
-Cache được tạo động (không khai báo tên trước, Spring tạo khi lần đầu dùng) không được đăng ký metric tự động; khai báo `cache-names` hoặc `registerCustomCache` để chắc chắn có metric.
-
-### 4.6 Test hành vi cache
-
-Bối cảnh: lỗi cache (trùng key, quên evict) không hiện trong test unit thông thường vì test không đi qua proxy.
+Mặc định Spring Data Redis dùng Java serialization (đòi `Serializable`, khó đọc khi debug). Hãy chuyển sang JSON và cấu hình thêm `CacheErrorHandler` để nếu Redis trục trặc, ứng dụng chỉ log cảnh báo và coi như cache miss (đọc DB chậm hơn chút) thay vì làm 500 toàn bộ API:
 
 ```java
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.Mockito.*;
-import java.util.Optional;
-import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
+@Configuration
+@EnableCaching
+class RedisCacheConfig implements CachingConfigurer {
+    @Bean
+    RedisCacheManagerBuilderCustomizer redisCacheCustomizer() {
+        RedisCacheConfiguration json = RedisCacheConfiguration.defaultCacheConfig()
+                .serializeValuesWith(SerializationPair.fromSerializer(
+                        new GenericJackson2JsonRedisSerializer()));
+        return builder -> builder
+                .cacheDefaults(json.entryTtl(Duration.ofMinutes(10)))
+                .withCacheConfiguration("stockDisplay", json.entryTtl(Duration.ofSeconds(30)));
+    }
 
-@SpringBootTest
-class ProductCacheTest {
-    @Autowired ProductQueryService query;
-    @Autowired ProductAdminService admin;
-    @MockitoBean ProductRepository repository;               // Spring Boot 3.4+: thay cho @MockBean
-
-    @Test
-    void second_read_hits_cache_and_update_evicts() {
-        when(repository.findWithVariants(42L)).thenReturn(Optional.of(product(42, 199_000)));
-        when(repository.findById(42L)).thenReturn(Optional.of(product(42, 199_000)));
-
-        query.getProduct(42);
-        query.getProduct(42);
-        verify(repository, times(1)).findWithVariants(42L);   // lần hai trúng cache
-
-        admin.updatePrice(42, 249_000);
-        query.getProduct(42);
-        verify(repository, times(2)).findWithVariants(42L);   // sau evict phải đọc lại
+    @Override
+    public CacheErrorHandler errorHandler() {
+        return new SimpleCacheErrorHandler() {
+            @Override
+            public void handleCacheGetError(RuntimeException e, Cache cache, Object key) {
+                log.warn("Redis cache get lỗi, fallback sang DB: key={}", key, e);
+            }
+        };
     }
 }
 ```
 
-Test này đi qua proxy thật nên bắt được: quên `@EnableCaching`, gọi qua `this`, key sai, thiếu evict. Giữa các test, cache vẫn giữ dữ liệu (cùng context); dọn bằng `cacheManager.getCacheNames().forEach(n -> cacheManager.getCache(n).clear())` trong `@BeforeEach` để các test không ảnh hưởng nhau.
+Hai lưu ý thực chiến với Redis:
+- **Khác biệt bản sao vs tham chiếu:** Redis lưu bản sao đã serialize nên mỗi lần đọc tạo object mới (không còn bẫy sửa tham chiếu), nhưng mỗi lần đọc tốn 1 chuyến đi về mạng (~0,5–1 ms).
+- **Bẫy đổi tên class DTO:** `GenericJackson2JsonRedisSerializer` ghi kèm tên class đầy đủ vào JSON; nếu bạn refactor đổi package hoặc tên `ProductView`, dữ liệu cũ trong Redis sẽ lỗi deserialize. Cách an toàn là tăng phiên bản `key-prefix` (`v1:` → `v2:`) mỗi khi đổi cấu trúc DTO.
 
-## 5. Bẫy thường gặp và sự cố
+**Chống cache stampede với `sync = true`:** khi mục cache của sản phẩm hot hết hạn, 800 request trong cùng 1 giây cùng miss và dội 800 truy vấn đồng thời vào database. Bật `@Cacheable(cacheNames = "products", key = "#id", sync = true)` khiến Caffeine/provider khoá theo key: chỉ **1 thread** chạy method thật, các thread còn lại cùng key đứng chờ kết quả đó rồi dùng chung.
 
-Các bẫy dưới đây đều qua được compiler; phần lớn chỉ lộ ra trên production khi có dữ liệu và tải thật.
+Ba giới hạn của `sync = true` cần nhớ rõ:
+- Chỉ dùng được với **một** `cacheName` và **không** kết hợp được với `unless`.
+- Khoá chỉ có tác dụng **trong nội bộ 1 JVM** (10 pod vẫn có tối đa 10 lời gọi xuống DB); muốn chống stampede liên pod cần TTL lệch ngẫu nhiên (jitter), làm mới nền (`refreshAfterWrite` dùng API Caffeine trực tiếp) hoặc khoá phân tán trên Redis.
+- Nếu method thật bị treo 5 giây, mọi thread cùng key cũng bị chặn 5 giây.
 
-### 5.1 Cache không giới hạn, không hết hạn
+**Đo hiệu quả thực tế qua Actuator:** khi bật `recordStats` (Caffeine) và khai báo trước `cache-names` (hoặc `registerCustomCache`, vì cache tạo động lúc runtime sẽ không tự đăng ký metric), Micrometer tự xuất `cache.gets{cache="products", result="hit|miss"}`, `cache.evictions` và `cache.size`:
 
-- **Triệu chứng:** dữ liệu cũ hiển thị nhiều giờ; heap tăng dần theo thời gian chạy; khởi động lại thì hết.
-- **Nguyên nhân:** không có thư viện cache trên classpath nên Spring Boot dùng `ConcurrentMapCacheManager`; hoặc Caffeine không có `maximumSize`/`expireAfterWrite` (mục 3.3).
-- **Cách phát hiện:** log khởi động hoặc endpoint `/actuator/caches` cho thấy loại `CacheManager`; heap dump có `ConcurrentHashMap` lớn trong `ConcurrentMapCache`.
-- **Cách sửa:** thêm Caffeine hoặc Redis, ghi rõ `spring.cache.type`, luôn đặt giới hạn kích thước và TTL.
+| Quan sát trên Grafana | Chẩn đoán nhanh | Hành động |
+|---|---|---|
+| Hit ratio > 90%, tải DB giảm mạnh | Cache đang phát huy đúng tác dụng | Giữ nguyên |
+| Hit ratio thấp, `size` kịch trần `maximumSize`, `evictions` cao | Tập dữ liệu nóng lớn hơn sức chứa cache | Tăng `maximumSize` (kiểm tra heap) |
+| Hit ratio thấp nhưng `size` rất nhỏ | Key quá phân mảnh (chứa tham số thừa) hoặc TTL quá ngắn | Rà lại SpEL key, tăng TTL |
+| Hit ratio gần 0% | Tham số thiếu `equals`/`hashCode`, hoặc gọi qua `this` | Sửa tham số thành `record`, kiểm tra proxy |
 
-### 5.2 Hai method dùng chung tên cache và key
-
-- **Triệu chứng:** `ClassCastException` ngay sau khi thêm một method `@Cacheable` mới; hoặc tệ hơn, trả nhầm dữ liệu cùng kiểu (giá sản phẩm A cho sản phẩm B).
-- **Nguyên nhân:** key mặc định không chứa tên method; hai method cùng cache và cùng tham số dùng chung một mục (mục 3.2, đã chạy thử).
-- **Cách phát hiện:** grep `@Cacheable("` và tìm tên cache lặp lại trên các method khác nhau.
-- **Cách sửa:** mỗi loại dữ liệu một tên cache; nếu buộc dùng chung, đưa phần phân biệt vào key (`key = "'stock:' + #id"`).
-
-### 5.3 Sửa object lấy từ cache
-
-- **Triệu chứng:** dữ liệu "tự thay đổi" cho mọi người dùng sau một request cụ thể; chỉ xảy ra với Caffeine, không với Redis.
-- **Nguyên nhân:** cache trong JVM lưu tham chiếu; sửa object trả về là sửa bản trong cache (mục 3.4, đã chạy thử).
-- **Cách phát hiện:** review chỗ gọi method `@Cacheable` có setter hoặc sửa collection trên kết quả; chuyển tạm sang Redis mà lỗi biến mất là dấu hiệu rõ.
-- **Cách sửa:** cache record bất biến; không cache entity JPA; cần sửa thì chép ra bản mới.
-
-### 5.4 `@Cacheable` không có tác dụng
-
-- **Triệu chứng:** database vẫn nhận truy vấn mỗi lần gọi; metric cache bằng 0.
-- **Nguyên nhân:** thiếu `@EnableCaching`; gọi qua `this` từ method khác trong cùng class (đã chạy thử); method `private`/`final`; object không phải bean; tham số không có `equals`/`hashCode` nên key không bao giờ trùng.
-- **Cách phát hiện:** test tích hợp như mục 4.6; metric `cache.gets` không tăng nghĩa là không đi qua proxy.
-- **Cách sửa:** gọi từ bean khác; dùng record làm tham số phức tạp; kiểm tra cấu hình.
-
-:::pitfall Cache dữ liệu dùng cho quyết định ghi
-Đọc tồn kho, số dư hay hạn mức từ cache để quyết định có cho đặt hàng hay không là bán vượt chờ ngày xảy ra. Cache chỉ dành cho hiển thị và dữ liệu chấp nhận cũ; mọi quyết định ghi phải kiểm tra trên nguồn dữ liệu thật, trong transaction.
+:::tip Đừng đoán cache đang chạy — luôn nhìn metric `cache.gets`
+Nếu sau khi deploy thấy `cache.gets` đứng yên bằng 0 hoặc luôn toàn `miss`, 90% là rơi vào lỗi self-invocation, thiếu `@EnableCaching`, hoặc key không trùng do thiếu `equals`/`hashCode`.
 :::
 
-## 6. Trade-off, so sánh và khi nào không dùng
+## 4. Bẫy thường gặp và over-engineering
 
-Mục này tóm lại các lựa chọn khi thêm cache vào service Spring.
+Các lỗi dưới đây đều biên dịch xanh rờn và qua mặt unit test thông thường, nhưng gây sự cố ngay khi lên tải thật.
 
-**Caffeine hay Redis:**
+### 4.1 Để mặc định `ConcurrentMapCacheManager` không giới hạn, không TTL
+
+- **Triệu chứng:** dữ liệu cũ hiển thị hàng giờ liền cho tới khi restart pod; heap JVM tăng đều theo thời gian rồi dính `OutOfMemoryError`.
+- **Nguyên nhân:** chỉ thêm `spring-boot-starter-cache` mà không có Caffeine/Redis trên classpath (hoặc cấu hình Caffeine quên `maximumSize` và `expireAfterWrite`).
+- **Cách phát hiện:** kiểm tra loại `CacheManager` qua `/actuator/caches` hoặc log khởi động; heap dump thấy `ConcurrentHashMap` phình to bên trong `ConcurrentMapCache`.
+- **Cách sửa:** thêm Caffeine hoặc Redis, chốt cứng `spring.cache.type`, luôn khai báo đủ `maximumSize` và `expireAfterWrite` / `time-to-live`.
+
+### 4.2 Hai method dùng chung tên cache gây `ClassCastException`
+
+- **Triệu chứng:** `ClassCastException` xuất hiện ngay sau khi thêm một method `@Cacheable` mới, hoặc tệ hơn là trả nhầm dữ liệu cùng kiểu (ví dụ trả giá sản phẩm A cho màn hình khác).
+- **Nguyên nhân:** `SimpleKeyGenerator` chỉ dùng giá trị tham số làm key và không gắn tên method; hai method dùng chung `"products"` và cùng tham số `42` ghi đè đúng cùng một entry.
+- **Cách phát hiện:** tìm toàn bộ `@Cacheable(` trong repo và kiểm tra xem có tên cache nào bị chia sẻ giữa hai method trả về kiểu hoặc ngữ nghĩa khác nhau không.
+- **Cách sửa:** mỗi loại dữ liệu một `cacheNames` riêng (`products`, `stockDisplay`); nếu buộc dùng chung, thêm tiền tố phân biệt vào `key = "'stock:' + #id"`.
+
+### 4.3 Sửa object lấy từ Caffeine làm nhiễm bẩn cache
+
+- **Triệu chứng:** một sản phẩm bỗng hiển thị sai giá/trạng thái cho toàn bộ người dùng sau một request cụ thể; lỗi biến mất nếu chuyển tạm sang Redis.
+- **Nguyên nhân:** Caffeine lưu tham chiếu tới object trong heap; bất kỳ caller nào gọi setter hoặc sửa `List` bên trong kết quả đều đang sửa thẳng bản trong cache.
+- **Cách phát hiện:** rà các method `@Cacheable` đang trả về entity JPA hoặc POJO có setter/collection mutable.
+- **Cách sửa:** chỉ cache Java `record` bất biến có `List.copyOf(...)`; tuyệt đối không cache entity JPA đang được Hibernate quản lý (vừa mutable vừa dính lazy proxy/session đã đóng).
+
+### 4.4 `@Cacheable` bị bỏ qua im lặng (self-invocation, `private`/`final`, thiếu `equals`)
+
+- **Triệu chứng:** gọi API hai lần liên tiếp nhưng log SQL vẫn in ra hai lần, hoặc `cache.gets` bằng 0 dù code đã gắn `@Cacheable`.
+- **Nguyên nhân:** thiếu `@EnableCaching`; gọi method `@Cacheable` qua `this` từ method khác trong cùng class (bỏ qua proxy); đặt annotation lên method `private`/`final`; tạo object bằng `new` thay vì lấy bean Spring; hoặc tham số object phức tạp không override `equals`/`hashCode`.
+- **Cách phát hiện:** viết `@SpringBootTest` mock repository và dùng `verify(..., times(1))` như Mục 2.2; kiểm tra metric `cache.gets`.
+- **Cách sửa:** tách method cần cache sang bean khác (như `ProductQueryService`), đảm bảo method là `public` không `final`, dùng `record` cho tham số truy vấn.
+
+:::pitfall Không bao giờ cache dữ liệu dùng cho quyết định ghi
+Đọc tồn kho, số dư ví hay hạn mức tín dụng từ cache để quyết định có cho đặt hàng/trừ tiền hay không là mở cửa cho lỗi bán vượt (overselling) và âm số dư. Cache chỉ dùng để hiển thị (`stockDisplay` trên trang chi tiết); mọi quyết định ghi bắt buộc kiểm tra trên nguồn dữ liệu gốc trong transaction database.
+:::
+
+## 5. Trade-off và khi nào không dùng
+
+Thêm cache tức là chấp nhận đánh đổi **tính tươi mới (consistency)** để lấy **độ trễ thấp và giảm tải DB**. Bảng dưới giúp bạn chọn đúng provider và chiến lược làm mới:
 
 | Tiêu chí | Caffeine (trong JVM) | Redis (qua mạng) |
 |---|---|---|
-| Độ trễ đọc | Vài trăm nano giây | Khoảng 0,5–1 ms (một lần đi về mạng) |
-| Dùng chung giữa các instance | Không, mỗi pod một bản | Có |
-| Sống qua lần khởi động lại | Không | Có |
-| Giá trị lưu | Tham chiếu (phải bất biến) | Bản sao serialize |
-| Vận hành | Không có gì thêm | Một hệ thống cần theo dõi, có thể lỗi |
-| Chọn khi | Dữ liệu chấp nhận cũ theo TTL, đọc cực nhiều | Cần nhất quán giữa các pod, dữ liệu lớn |
+| Độ trễ đọc | Vài trăm nano giây | Khoảng 0,5–1 ms (1 vòng mạng) |
+| Đồng bộ giữa nhiều pod | Không — mỗi pod 1 bản riêng | Có — 1 nguồn cache chung |
+| Sống qua lần restart pod | Không | Có |
+| Dữ liệu lưu trữ | Tham chiếu (bắt buộc bất biến) | Bản sao serialize (JSON/binary) |
+| Chi phí vận hành | Bằng 0 | Cần vận hành cụm Redis, xử lý fallback |
+| Nên chọn khi | Đọc cực nhiều, chịu được cũ vài phút | Nhiều pod cần thấy ngay khi sửa, tập dữ liệu lớn |
 
-Hai tầng (Caffeine phía trước Redis) là lựa chọn của hệ thống lớn, nhưng cần cơ chế invalidation cho cả hai tầng; chỉ làm khi đo được một tầng không đủ.
+*(Mô hình 2 tầng Caffeine + Redis chỉ nên dùng khi đã đo thấy Redis một tầng không chịu nổi độ trễ hoặc băng thông, vì bạn phải giải thêm bài toán invalidation đồng thời cho cả hai tầng.)*
 
-**Chiến lược giữ dữ liệu mới:**
-
-| Cách | Độ cũ tối đa | Độ phức tạp |
+| Chiến lược giữ dữ liệu mới | Độ cũ tối đa | Độ phức tạp |
 |---|---|---|
-| Chỉ TTL | Bằng TTL | Thấp |
-| TTL + `@CacheEvict` trên đường ghi | Gần 0 với cache dùng chung; bằng TTL ở các pod khác nếu là cache cục bộ | Thấp |
-| TTL + sự kiện invalidation tới mọi pod | Gần 0 | Trung bình |
-| `@CachePut` cập nhật trực tiếp | Gần 0 | Dễ sai nếu method ghi không trả đúng giá trị cần cache |
+| Chỉ dùng TTL | Bằng TTL | Thấp nhất |
+| TTL + `@CacheEvict` trên đường ghi | Gần 0 (Redis); bằng TTL ở pod khác (Caffeine) | Thấp |
+| TTL + sự kiện invalidation (Kafka/PubSub) | Gần 0 trên mọi pod | Trung bình |
+| `@CachePut` ghi đè trực tiếp | Gần 0 | Dễ lệch nếu hàm ghi không trả đúng DTO của hàm đọc |
 
-**Cây quyết định nhanh:**
+**Khi nào KHÔNG nên thêm cache:**
+- Dữ liệu dùng để ra quyết định ghi (tồn kho khi trừ kho, số dư ví, trạng thái thanh toán).
+- Truy vấn đã đủ nhanh (vài ms) hoặc tần suất gọi thấp: thêm cache chỉ thêm chỗ có thể lệch dữ liệu mà không đổi được gì đáng kể. Hãy đo trước rồi mới cache.
+- Dữ liệu riêng theo từng người dùng và hiếm khi lặp lại (tỉ lệ hit rất thấp, chỉ tốn RAM vô ích).
+
+Cây quyết định nhanh trước khi gắn `@Cacheable`:
 
 ```text
-Có nên cache kết quả method này?
-├─ Dùng cho quyết định ghi (tồn kho, số dư)?      → KHÔNG cache
-├─ Đã đủ nhanh hoặc ít gọi?                         → không cần
-└─ Đọc nhiều, đổi ít, chấp nhận cũ một chút
-    ├─ Một instance hoặc chấp nhận cũ theo TTL     → Caffeine + maximumSize + expireAfterWrite
-    └─ Nhiều instance cần thấy ngay khi đổi        → Redis (hoặc Caffeine + sự kiện invalidation)
-   Luôn: tên cache riêng, key tường minh, giá trị bất biến,
-         @CacheEvict trên mọi đường ghi, sync=true cho key nóng, metric hit ratio
+Method này dùng cho quyết định ghi (tồn kho, số dư)?  -> KHÔNG cache
+Truy vấn đã nhanh hoặc ít người gọi?                  -> KHÔNG cache
+Đọc nhiều, đổi ít, chấp nhận độ cũ nhất định:
+  ├─ 1 pod hoặc chịu được cũ theo TTL ngắn           -> Caffeine
+  └─ Nhiều pod cần thấy thay đổi ngay                -> Redis
+     (hoặc Caffeine + Kafka/Redis pub-sub invalidation)
+Luôn kèm: cacheName riêng, key rõ, record bất biến, TTL + maxSize,
+          @CacheEvict sau commit, sync=true cho key nóng, metric hit
 ```
+
+## 6. Checklist khi Review PR
+
+Dùng nhanh 6 điểm sau mỗi khi review PR có đụng tới `@Cacheable` hoặc `@CacheEvict`:
+
+- **Đã chốt `spring.cache.type` cùng `maximumSize` và TTL chưa?** Tuyệt đối không để rơi về `ConcurrentMapCacheManager` mặc định.
+- **Tên cache và key có tách biệt hoàn toàn không?** Không dùng chung một `cacheName` cho hai method khác kiểu trả về; key tường minh và tham số phức tạp phải có `equals`/`hashCode` (ưu tiên `record`).
+- **Giá trị trả về có bất biến không?** Cấm cache entity JPA hoặc POJO mutable khi dùng Caffeine; kiểm tra `List.copyOf` với collection.
+- **Có lỗi self-invocation hay evict trước commit không?** Method `@Cacheable` phải được gọi từ bean khác; nếu `@CacheEvict` đi cùng `@Transactional`, cần `TransactionAwareCacheManagerProxy` hoặc `@TransactionalEventListener(AFTER_COMMIT)`.
+- **Đường ghi có đủ `@CacheEvict` và tính tới trường hợp nhiều pod chưa?** Nếu chạy Caffeine trên nhiều pod, xác nhận nghiệp vụ chấp nhận độ cũ bằng TTL hay cần chuyển Redis/event.
+- **Đã có integration test kiểm tra hit/evict qua proxy và metric `recordStats` chưa?** Với Redis, kiểm tra xem đã có `CacheErrorHandler` và JSON serializer thay cho Java serialization chưa.
 
 ## 7. Góc phỏng vấn
 
-Câu hỏi về Spring Cache thường kiểm tra bạn có hiểu nó dựa trên proxy, và có biết những chỗ cache làm hỏng tính đúng đắn.
+Phỏng vấn về Spring Cache không dừng ở thuộc tên 4 annotation; interviewer muốn kiểm tra bạn có hiểu cơ chế proxy, biết điểm chết về nhất quán dữ liệu và xử lý được bài toán nhiều instance hay không.
 
-:::interview "@Cacheable hoạt động thế nào? Vì sao có lúc nó không có tác dụng?"
-**Ý chính:**
+:::interview "`@Cacheable` hoạt động thế nào? Key được sinh ra sao và vì sao có lúc cache không có tác dụng?"
+`@EnableCaching` đăng ký `CacheInterceptor` bọc bean bằng proxy. Khi gọi method từ bên ngoài, proxy đánh giá `condition`, sinh key (mặc định qua `SimpleKeyGenerator`), rồi tra `CacheManager`: hit thì trả luôn, miss thì chạy method thật, kiểm tra `unless` và lưu kết quả.
 
-1. `@EnableCaching` đăng ký `CacheInterceptor`; bean có annotation cache được bọc proxy. Proxy sinh key từ tham số (mặc định `SimpleKeyGenerator`), tra cache; hit thì trả luôn, miss thì gọi method và lưu kết quả (trừ khi `unless` đúng).
-2. Không có tác dụng khi: thiếu `@EnableCaching`; gọi qua `this`; method `private`/`final`; object không phải bean; key không bao giờ trùng vì tham số thiếu `equals`/`hashCode`.
-3. `@CacheEvict` xoá sau khi method thành công; `@CachePut` luôn chạy method và ghi đè.
+Key mặc định **không chứa tên method** (0 tham số → `SimpleKey.EMPTY`, 1 tham số → chính nó, nhiều tham số → `SimpleKey`), nên hai method chung tên cache và cùng tham số sẽ đè nhau gây `ClassCastException`.
 
-**Điểm cộng:** key mặc định không chứa tên method nên hai method cùng cache trùng key; Spring Boot rơi về `ConcurrentMapCacheManager` không giới hạn nếu thiếu thư viện cache; `sync = true` chống stampede trong một JVM.
+Cache bị bỏ qua khi: thiếu `@EnableCaching`, gọi qua `this` (self-invocation), method `private`/`final`, object tạo bằng `new`, hoặc tham số thiếu `equals`/`hashCode`. Ngoài ra, thiếu thư viện cache trên classpath khiến Boot dùng `ConcurrentMapCacheManager` không TTL, không giới hạn kích thước.
 
-**Câu trả lời bị trừ điểm:** "Spring tự biết khi nào dữ liệu thay đổi và tự xoá cache".
+**Follow-up hay gặp:**
+- *"`sync = true` giải quyết vấn đề gì và có giới hạn nào?"* → Chống cache stampede bằng cách khoá theo key để chỉ 1 thread tính toán khi miss, các thread khác chờ kết quả. Giới hạn: chỉ dùng được với 1 `cacheName`, không đi kèm `unless`, và khoá chỉ có hiệu lực **trong cùng 1 JVM** (không chặn stampede giữa nhiều pod).
+- *"Vì sao không nên cache entity JPA?"* → Hai lý do: entity JPA là mutable (với Caffeine, caller sửa field là sửa luôn bản trong cache) và gắn với persistence context (quan hệ lazy sẽ ném `LazyInitializationException` khi đọc ra ngoài transaction). Luôn ánh xạ sang `record` bất biến.
+
+**Bị trừ điểm:** nói "Spring tự biết khi nào DB đổi để tự xoá cache", hoặc bỏ qua việc đặt TTL và `maximumSize`.
 :::
 
-:::interview "Cache trong JVM (Caffeine) và Redis khác nhau thế nào? Chạy 6 instance thì giữ dữ liệu nhất quán ra sao?"
-**Trả lời:**
+:::interview "Chọn Caffeine hay Redis cho Spring Cache? Chạy 6 instance thì giữ dữ liệu nhất quán và chống stampede thế nào?"
+- **Caffeine** nằm trong JVM: đọc tính bằng nano giây, không tốn hạ tầng, nhưng mỗi pod giữ 1 bản riêng, lưu tham chiếu (phải bất biến) và mất sạch khi restart. **Redis** dùng chung giữa mọi pod, lưu bản sao đã serialize (JSON), sống qua restart nhưng mỗi lần đọc tốn 1 chuyến đi về mạng (~0,5–1 ms) và cần `CacheErrorHandler` để fallback khi Redis lỗi.
+- **Nhất quán trên 6 pod với Caffeine:** `@CacheEvict` chỉ xoá ở đúng pod nhận request ghi. Ba phương án: chấp nhận độ cũ bằng TTL ngắn; bắn sự kiện invalidation qua Kafka/Redis pub/sub để 6 pod cùng evict; hoặc chuyển sang Redis để `@CacheEvict` tác dụng toàn cụm.
+- **Bịt khoảng hở evict trước commit:** bọc `CacheManager` bằng `TransactionAwareCacheManagerProxy` hoặc xoá cache trong `@TransactionalEventListener(phase = AFTER_COMMIT)`.
+- **Stampede liên pod:** `sync = true` chỉ khoá nội bộ JVM; tải lớn cần kết hợp jitter cho TTL, `refreshAfterWrite` (Caffeine) hoặc khoá phân tán trên Redis.
 
-- Caffeine nhanh nhất, nhưng mỗi instance một bản, lưu tham chiếu (giá trị phải bất biến), mất khi khởi động lại. Redis dùng chung, lưu bản sao serialize, tốn một lần đi về mạng mỗi lần đọc.
-- Với 6 instance và Caffeine, `@CacheEvict` chỉ xoá ở instance nhận request ghi. Lựa chọn: chấp nhận độ cũ bằng TTL ngắn; phát sự kiện invalidation (Kafka, Redis pub/sub) cho mọi instance; hoặc dùng Redis.
-- Bịt khoảng hở evict trước commit bằng `TransactionAwareCacheManagerProxy` hoặc evict trong `@TransactionalEventListener(AFTER_COMMIT)`.
+**Follow-up hay gặp:**
+- *"Mô hình 2 tầng Caffeine trước Redis có lợi gì và khó ở đâu?"* → Lợi: vừa đạt tốc độ nano giây cho hot key, vừa có tầng dùng chung chống tải DB khi restart pod. Khó: phải đồng bộ invalidation tới cả Redis lẫn Caffeine của mọi pod (thường qua Redis pub/sub hoặc Kafka), tăng mạnh độ phức tạp vận hành nên chỉ làm khi đã đo 1 tầng không đủ.
+- *"Metric cho thấy hit ratio thấp trong khi `cache.size` rất nhỏ — bạn nghi ngờ gì?"* → Thường không phải do cache đầy, mà do key quá phân mảnh (chứa tham số không cần thiết như timestamp/requestId), TTL quá ngắn, tham số không override `equals`/`hashCode`, hoặc lời gọi không đi qua proxy (self-invocation).
 
-**Câu trả lời bị trừ điểm:** chọn Redis "vì nhanh hơn" (nó chậm hơn cache trong JVM), hoặc không nhắc tới vấn đề nhiều instance.
+**Bị trừ điểm:** chọn Redis với lý do "nhanh hơn cache trong RAM", hoặc quên bài toán 5 pod còn lại vẫn giữ giá cũ khi dùng Caffeine.
 :::
 
 ## Key takeaways
 
-- `@Cacheable` hoạt động qua proxy: gọi qua `this`, method `private`/`final` hay object tự `new` không được cache.
-- Key mặc định chỉ từ tham số, không có tên method; mỗi loại dữ liệu dùng một tên cache riêng.
-- Thiếu thư viện cache, Spring Boot dùng map không giới hạn; luôn dùng Caffeine/Redis với `maximumSize` và TTL.
-- Caffeine lưu tham chiếu: chỉ cache record bất biến, không cache entity JPA.
-- Đặt `@CacheEvict` trên mọi đường ghi; nhiều instance cần TTL ngắn, sự kiện invalidation hoặc Redis.
-- Không dùng cache cho quyết định ghi như tồn kho, số dư; đo hit ratio bằng metric `cache.gets`.
+- `@Cacheable` chạy qua AOP proxy: gọi qua `this`, method `private`/`final` hay object tự `new` sẽ bỏ qua cache hoàn toàn.
+- Key mặc định không gồm tên method; tách `cacheNames` theo từng loại dữ liệu và khai báo `key` tường minh để tránh `ClassCastException`.
+- Đừng để Boot rơi về `ConcurrentMapCacheManager`; chốt `spring.cache.type` (Caffeine/Redis) kèm `maximumSize`, TTL và `recordStats`.
+- Caffeine lưu tham chiếu nên chỉ cache Java `record` bất biến, tuyệt đối không cache entity JPA hay dùng cache cho quyết định ghi (tồn kho, số dư).
+- Hoãn `@CacheEvict` tới sau commit bằng `TransactionAwareCacheManagerProxy` hoặc `AFTER_COMMIT`; trên nhiều pod chọn TTL ngắn, event invalidation hoặc Redis.
+- Dùng `sync = true` để chống stampede trong 1 JVM, thêm `CacheErrorHandler` khi dùng Redis và luôn kiểm chứng cache bằng integration test đi qua proxy thật.

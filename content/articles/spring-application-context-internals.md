@@ -2,267 +2,166 @@
 id: art-spring-application-context-internals
 slug: spring-application-context-internals
 title: "Bên trong ApplicationContext: BeanDefinition, post-processor, refresh() và phụ thuộc vòng"
-summary: "Container Spring khởi động ra sao: BeanDefinition, các bước của refresh(), BeanFactoryPostProcessor và BeanPostProcessor, chỗ proxy được tạo, cache ba tầng cho phụ thuộc vòng và cách chẩn đoán lỗi khởi động."
+summary: "Mổ xẻ ApplicationContext.refresh(): pha bản vẽ BeanDefinition/BFPP vs pha sản xuất BPP, vì sao tạo bean sớm làm mất @Transactional, cache ba tầng giải phụ thuộc vòng, viết BPP an toàn và chẩn đoán startup production."
 topic: spring
 subtopic: "IoC/DI"
 level: advanced
-readTimeMin: 28
+readTimeMin: 22
 tags: [application-context, bean-definition, bean-post-processor, bean-factory-post-processor, circular-dependency, spring-internals]
-updatedAt: 2026-11-27
+updatedAt: 2026-12-12
 relatedQuestions: [q-spring-41, q-spring-42]
 relatedArticles: [spring-ioc-di, spring-bean-scope-lifecycle, spring-aop-proxy, spring-boot-autoconfiguration, spring-batch, spring-boot-3-migration]
 ---
 
-Bốn lỗi sau trông như không liên quan gì tới nhau:
+Bốn lỗi sau trông như chẳng liên quan gì nhau: `@Transactional` bỗng ngừng chạy trên một bean sau khi thêm thư viện nội bộ, `@Value` trả về nguyên chuỗi `${...}`, log khởi động có dòng INFO *"is not eligible for getting processed by all BeanPostProcessors"*, và ứng dụng vỡ startup vì vòng phụ thuộc khi nâng lên Spring Boot 2.6+. Thực tế, cả bốn đều bắt nguồn từ một gốc duy nhất: **thứ tự thực thi của `ApplicationContext.refresh()`**. Bài này mở hộp đen container để bạn chẩn đoán chính xác lỗi khởi động, giải thích cơ chế cache ba tầng và tự viết post-processor không làm gãy proxy của các bean khác.
 
-- `@Transactional` không chạy trên một bean;
-- `@Value` trả về nguyên chuỗi `${...}`;
-- log khởi động báo "Bean is not eligible for getting processed by all BeanPostProcessors";
-- ứng dụng không khởi động vì "The dependencies of some of the beans form a cycle".
+*(Đã nắm tổng quan vòng đời bean? Bạn có thể lướt nhanh Mục 1 và tập trung vào Mục 2–4 để xem 10 bước `refresh()`, bẫy tạo bean sớm, cache ba tầng, test với `ApplicationContextRunner` và chẩn đoán startup production.)*
 
-Thực ra cả bốn có chung một gốc: **thứ tự** mà container Spring làm việc khi khởi động. Bài này mở "hộp đen" `ApplicationContext`, để bạn đọc hiểu được những lỗi đó, và tự viết phần mở rộng cho container một cách an toàn.
+## 1. Tổng quan: bài toán và bản chất của `ApplicationContext`
 
-## 1. Tổng quan: bên trong ApplicationContext là gì và tại sao cần biết
+### 1.1 Vấn đề thực tế khi viết thư viện dùng chung
 
-Mục này trả lời hai câu hỏi: container làm những gì trong khoảng từ lúc gọi `SpringApplication.run()` tới lúc ứng dụng nhận request, và vì sao một Senior cần hiểu điều đó.
+Đội nền tảng của **ShopNow** xây một starter dùng chung cho 30 microservice với hai tính năng: annotation `@AuditedAction` tự ghi audit log quanh method service, và tự động đăng ký động danh sách bean `PaymentGateway` từ cấu hình `shopnow.payment.gateways.*` (mỗi service có số cổng khác nhau).
 
-### 1.1 Vấn đề cần giải quyết
+Phiên bản đầu tiên gây ra chuỗi sự cố trên staging và production:
 
-Đội nền tảng của **ShopNow** xây thư viện dùng chung cho 30 service. Thư viện có hai tính năng:
+- `@AuditedAction` không hề kích hoạt trên một số service đã bọc proxy.
+- Nghiêm trọng hơn, chỉ cần thêm thư viện mới, `@Transactional` trên `OrderRepositoryAdapter` ở một service bất ngờ mất tác dụng — mỗi câu SQL chạy một transaction rời rạc, để lại dữ liệu đơn hàng nửa vời khi có lỗi giữa chừng.
+- Một service khác vừa nâng từ Spring Boot 2.5 lên 2.6+ lập tức không khởi động được vì vòng phụ thuộc ẩn giữa `OrderService` và `PaymentService`.
 
-- **Annotation `@AuditedAction`**, đặt trên method service để ghi audit log "ai làm gì, lúc nào".
-- **Tự đăng ký bean `PaymentGateway`**, mỗi bean cho một cổng thanh toán khai báo trong cấu hình (`shopnow.payment.gateways.vnpay`, `.momo`...). Số cổng khác nhau tuỳ service.
+Tất cả bắt nguồn từ việc kéo bean nghiệp vụ lên khởi tạo sai pha trong quá trình khởi động container.
 
-Phiên bản đầu của thư viện gặp lỗi liên tiếp:
+### 1.2 `ApplicationContext` là gì và mô hình hai pha
 
-- `@AuditedAction` không chạy trên một số bean.
-- Ở một service, sau khi thêm thư viện, `@Transactional` của `OrderRepositoryAdapter` cũng ngừng hoạt động.
-- Một service khác không khởi động được, với lỗi phụ thuộc vòng, sau khi nâng Spring Boot từ 2.5 lên 2.6.
+**`ApplicationContext`** là IoC container hoàn chỉnh của Spring: nó bọc **`BeanFactory`** (nhân cốt lõi lưu trữ và tạo bean, mặc định là `DefaultListableBeanFactory`) đồng thời bổ sung quản lý sự kiện, `Environment`, i18n và chuỗi vòng đời. Gần như toàn bộ quá trình dựng container chạy trong đúng một method: **`AbstractApplicationContext.refresh()`**.
 
-Đội mất nhiều ngày đọc mã nguồn Spring mới hiểu ra nguyên nhân chung: họ đã tạo bean sai thời điểm.
-
-### 1.2 ApplicationContext là gì
-
-**`ApplicationContext`** là container của Spring. Nó làm các việc sau:
-
-- đọc cấu hình;
-- ghi nhận "công thức" tạo từng bean;
-- tạo bean theo đúng thứ tự phụ thuộc, và tiêm phụ thuộc;
-- bọc proxy khi cần (transaction, AOP);
-- phát sự kiện, và quản lý vòng đời bean cho tới khi ứng dụng tắt.
-
-Phần lớn công việc này diễn ra trong một method duy nhất: **`refresh()`**.
-
-**Một hình ảnh để dễ nhớ:** hãy nghĩ tới một nhà máy lắp ráp ô tô, làm việc theo ba giai đoạn.
-
-1. **Thu thập bản vẽ.** Phòng kỹ thuật thu thập mọi **bản vẽ** (BeanDefinition), và có thể sửa bản vẽ trước khi sản xuất (BeanFactoryPostProcessor).
-2. **Dựng trạm kiểm định.** Dây chuyền dựng các **trạm kiểm định** (BeanPostProcessor).
-3. **Lắp xe.** Từng chiếc xe (bean) được lắp, rồi đi qua mọi trạm kiểm định. Mỗi trạm có thể gắn thêm phụ kiện, hoặc thay hẳn chiếc xe bằng một bản bọc ngoài (proxy).
-
-Phép so sánh đúng ở điểm then chốt nhất: trạm kiểm định không thể kiểm tra những chiếc xe đã được lắp **trước khi** trạm được dựng.
+Để không bao giờ lạc trong hàng trăm class nội bộ của Spring, hãy giữ vững **mô hình tư duy hai pha tách bạch**:
 
 ```text
-  Nguồn cấu hình            ApplicationContext
-  @Configuration  ──┐   ┌──────────────────────────────────────┐
-  @ComponentScan  ──┼──>│ 1. BeanDefinition (bản vẽ)            │
-  AutoConfiguration ┘   │ 2. BeanFactoryPostProcessor sửa bản vẽ│
-                        │ 3. BeanPostProcessor (trạm kiểm định) │
-                        │ 4. Tạo singleton, qua mọi trạm        │──> bean / proxy
-                        │ 5. Khởi động web server, sự kiện      │
-                        └──────────────────────────────────────┘
+  @Configuration / @ComponentScan / AutoConfiguration
+                         |
+                         v
+  +----------------------------------------------------+
+  | PHA 1 - BẢN VẼ (chưa có bean nghiệp vụ nào)        |
+  |  1. Đăng ký BeanDefinition vào registry            |
+  |  2. BeanFactoryPostProcessor (BFPP) sửa bản vẽ     |
+  +----------------------------------------------------+
+                         |
+                         v
+  +----------------------------------------------------+
+  | PHA 2 - SẢN XUẤT (tạo bean qua dây chuyền BPP)     |
+  |  3. Khởi tạo & xếp thứ tự BeanPostProcessor (BPP)  |
+  |  4. Tạo singleton -> đi qua mọi BPP (bọc proxy)    |
+  |  5. SmartLifecycle start (mở cổng Tomcat), events  |
+  +----------------------------------------------------+
 ```
 
-### 1.3 Dùng để làm gì
+Mọi lỗi khởi động khó hiểu nhất trong Spring đều có chung một công thức: **một thứ lẽ ra thuộc Pha 2 (tạo bean nghiệp vụ) bị vô tình kéo lên làm ở Pha 1 hoặc ngay giữa bước 3**, khi các dây chuyền kiểm định (**`BeanPostProcessor`**) chưa kịp dựng xong. Hiểu cơ chế này giúp bạn đọc hiểu Spring Boot, Spring Data, Spring Security, chẩn đoán lỗi startup và viết extension an toàn.
 
-Hiểu container giúp bạn:
+## 2. Kiến trúc và cơ chế hoạt động
 
-- **Chẩn đoán lỗi khởi động:** thiếu bean, trùng bean, phụ thuộc vòng, khởi động chậm.
-- **Giải thích vì sao annotation không có tác dụng:** proxy không được tạo, hoặc bean bị tạo quá sớm.
-- **Viết phần mở rộng cho container:** đăng ký bean động theo cấu hình, xử lý annotation riêng, bọc bean bằng proxy.
-- **Đọc hiểu auto-configuration và các thư viện:** Spring Boot, Spring Data, Spring Security đều được xây trên chính các điểm mở rộng này.
+Bảng dưới gom các điểm mở rộng lõi và cờ cấu hình mặc định cần nắm trước khi đi sâu vào từng bước của `refresh()`:
 
-### 1.4 Vì sao dùng điểm mở rộng của container (và khi nào không)
-
-| Cách mở rộng | Làm được gì | Rủi ro | Hợp khi |
-|---|---|---|---|
-| `@Bean`, `@Conditional` | Khai báo bean cố định, bật theo điều kiện | Thấp | Đa số nhu cầu |
-| Aspect (`@Aspect`) | Chen logic quanh method | Trung bình (self-invocation) | Cross-cutting concern theo annotation |
-| `BeanPostProcessor` | Xử lý, bọc mọi bean sau khi tạo | Cao: sai thời điểm làm hỏng proxy của bean khác | Thư viện cần xử lý annotation riêng |
-| `BeanDefinitionRegistryPostProcessor` | Thêm, sửa bản vẽ trước khi tạo bean | Cao: dễ tạo bean sớm | Số bean phụ thuộc cấu hình lúc chạy |
-
-**Khi nào không nên tự viết post-processor:**
-
-- **Logic chỉ áp dụng cho vài bean:** dùng `@Bean` hoặc một decorator viết tường minh.
-- **Nhu cầu chỉ là "chạy code lúc khởi động":** dùng `ApplicationRunner`, hoặc lắng nghe `ApplicationReadyEvent`. Không cần can thiệp vào quá trình tạo bean.
-
-### 1.5 Bài viết này đi qua những gì
-
-**Nên đọc trước:** [IoC và Dependency Injection](spring-ioc-di), [Bean scope và vòng đời bean](spring-bean-scope-lifecycle), [Spring AOP và proxy](spring-aop-proxy). Nên biết [auto-configuration](spring-boot-autoconfiguration) ở mức khái niệm.
-
-- **Mục 2**: thuật ngữ: BeanDefinition, BeanFactory, các loại post-processor, early reference.
-- **Mục 3**: các bước của `refresh()`, vòng đời tạo một bean, chỗ proxy được tạo, cache ba tầng cho phụ thuộc vòng.
-- **Mục 4**: viết `BeanPostProcessor` cho `@AuditedAction`, đăng ký bean động cho cổng thanh toán, xử lý phụ thuộc vòng.
-- **Mục 5–7**: các bẫy, trade-off, chẩn đoán khởi động trên production.
-- **Mục 8**: cách trả lời phỏng vấn.
-
-Đọc xong, bạn giải thích được thứ tự container làm việc và tự viết phần mở rộng không làm hỏng các bean khác.
-
-## 2. Khái niệm nền và thuật ngữ
-
-Bảng dưới gom các thuật ngữ dùng trong bài.
-
-| Thuật ngữ | Giải thích | Ví dụ |
+| Thành phần / Thuộc tính | Vai trò / Mặc định | Thời điểm hoạt động |
 |---|---|---|
-| **BeanDefinition** | Bản mô tả một bean: class, scope, phụ thuộc, factory method, lazy hay không | Định nghĩa của `orderService` |
-| **BeanDefinitionRegistry** | Nơi lưu các BeanDefinition theo tên | `DefaultListableBeanFactory` |
-| **BeanFactory** | Phần lõi tạo và giữ bean; `ApplicationContext` bọc nó và thêm sự kiện, i18n, môi trường | `getBean("orderService")` |
-| **BeanFactoryPostProcessor** (BFPP) | Chạy **sau khi** có BeanDefinition, **trước khi** tạo bean thường; sửa bản vẽ | `PropertySourcesPlaceholderConfigurer` thay `${...}` |
-| **BeanDefinitionRegistryPostProcessor** | Loại BFPP được **thêm** BeanDefinition mới | `ConfigurationClassPostProcessor` xử lý `@Configuration` |
-| **BeanPostProcessor** (BPP) | Chạy với **từng bean** sau khi tạo; có thể trả về object khác (proxy) | Tạo proxy cho `@Transactional` |
-| **Aware interface** | Callback để bean nhận đối tượng của container | `ApplicationContextAware`, `BeanNameAware` |
-| **Early reference** | Tham chiếu tới bean đang tạo dở, dùng để giải phụ thuộc vòng | `getEarlyBeanReference` |
-| **Cache ba tầng** | Ba map lưu singleton hoàn chỉnh, singleton sớm, và factory sinh tham chiếu sớm | `singletonObjects`, `earlySingletonObjects`, `singletonFactories` |
-| **`proxyBeanMethods`** | Thuộc tính của `@Configuration`: có bọc class cấu hình bằng CGLIB để `@Bean` gọi nhau trả cùng instance | `@Configuration(proxyBeanMethods = false)` |
+| **`BeanDefinition`** | Bản vẽ mô tả bean (class, scope, lazy, factory method, phụ thuộc) | Pha 1 (lưu trong `BeanDefinitionRegistry`) |
+| **`BeanDefinitionRegistryPostProcessor`** | Loại BFPP được **thêm mới** `BeanDefinition` (ví dụ `ConfigurationClassPostProcessor`) | Bước 4 của `refresh()` |
+| **`BeanFactoryPostProcessor` (BFPP)** | Chỉnh sửa `BeanDefinition` trước khi tạo bean (ví dụ thay `${...}`) | Bước 4 của `refresh()` |
+| **`BeanPostProcessor` (BPP)** | Can thiệp từng instance bean trước/sau init; có thể trả về **proxy** | Đăng ký ở bước 5, chạy ở bước 9 |
+| `spring.main.allow-circular-references` | `false` (từ Spring Boot 2.6+) | Cấm vòng phụ thuộc kể cả với field injection |
+| `spring.main.allow-bean-definition-overriding` | `false` (từ Spring Boot 2.1+) | Chặn hai `BeanDefinition` trùng tên âm thầm ghi đè |
+| `spring.main.lazy-initialization` | `false` | Khởi tạo singleton eager ngay lúc startup |
 
-**Mô hình tư duy:** container làm việc theo hai pha tách bạch.
+### 2.1 Mười bước của `AbstractApplicationContext.refresh()`
 
-1. **Pha bản vẽ:** thu thập và chỉnh sửa BeanDefinition. Lúc này chưa có bean nghiệp vụ nào tồn tại.
-2. **Pha sản xuất:** tạo bean theo bản vẽ; mỗi bean đi qua dây chuyền BeanPostProcessor.
+Sau khi `SpringApplication.run()` chuẩn bị `Environment` và tạo `ApplicationContext` phù hợp (servlet hoặc reactive), `refresh()` chạy tuần tự 10 bước:
 
-Gần như mọi lỗi khó hiểu đều có cùng một dạng: một thứ đáng lẽ thuộc pha sau lại bị kéo lên làm ở pha trước.
+1. **`prepareRefresh()`:** thiết lập trạng thái, kiểm tra các property bắt buộc.
+2. **`obtainFreshBeanFactory()`:** lấy `DefaultListableBeanFactory` — lúc này mới chỉ chứa class chính và vài processor hạ tầng.
+3. **`prepareBeanFactory()`:** đăng ký bean lõi của container (`Environment`) và các BPP xử lý **Aware interface** (`ApplicationContextAware`, `BeanNameAware`).
+4. **`invokeBeanFactoryPostProcessors()`:** trung tâm của Pha 1. `ConfigurationClassPostProcessor` chạy `@ComponentScan`, xử lý `@Configuration`, `@Import` và auto-configuration để đăng ký toàn bộ `BeanDefinition`; tiếp đó các BFPP khác như `PropertySourcesPlaceholderConfigurer` thay placeholder `${...}`.
+5. **`registerBeanPostProcessors()`:** khởi tạo **instance** của toàn bộ BPP và xếp thứ tự: `PriorityOrdered` → `Ordered` → phần còn lại.
+6. **`initMessageSource()`, `initApplicationEventMulticaster()`:** dựng hạ tầng i18n và phát sự kiện.
+7. **`onRefresh()`:** Spring Boot tạo web server nhúng (Tomcat) nhưng chưa mở cổng nhận traffic.
+8. **`registerListeners()`:** đăng ký các `ApplicationListener`.
+9. **`finishBeanFactoryInitialization()`:** bước tốn thời gian nhất — khởi tạo toàn bộ singleton không `@Lazy`, đưa từng bean qua chuỗi BPP.
+10. **`finishRefresh()`:** gọi `start()` trên các bean `SmartLifecycle` (Tomcat bắt đầu mở cổng nhận request), phát `ContextRefreshedEvent`. Tiếp sau đó Spring Boot chạy `ApplicationRunner` / `CommandLineRunner` và phát `ApplicationReadyEvent`.
 
-## 3. Cơ chế hoạt động
+### 2.2 Vòng đời tạo bean trong `doCreateBean()` và vị trí tạo proxy
 
-Mục này đi theo trình tự khởi động: các bước của `refresh()`, vòng đời tạo một bean, chỗ proxy được gắn vào, và cách container giải phụ thuộc vòng.
-
-### 3.1 Các bước của `refresh()`
-
-`SpringApplication.run()` làm ba việc trước: chuẩn bị môi trường (đọc `application.yml`, biến môi trường, profile), tạo đúng loại `ApplicationContext` (servlet hay reactive), rồi gọi `refresh()`.
-
-Các bước chính của `AbstractApplicationContext.refresh()`:
-
-1. **`prepareRefresh()`:** đặt trạng thái, kiểm tra các thuộc tính bắt buộc.
-2. **`obtainFreshBeanFactory()`:** lấy `DefaultListableBeanFactory`. Lúc này mới chỉ có vài BeanDefinition được đăng ký sẵn: class chính của ứng dụng và các processor hạ tầng.
-3. **`prepareBeanFactory()`:** đăng ký các bean của chính container, như `Environment`, và các BPP xử lý Aware interface.
-4. **`invokeBeanFactoryPostProcessors()`:** bước quan trọng nhất của pha bản vẽ.
-   - `ConfigurationClassPostProcessor` đọc class `@SpringBootApplication`, chạy `@ComponentScan`, xử lý `@Import`, nạp các auto-configuration, và đăng ký **toàn bộ** BeanDefinition.
-   - Sau đó các BFPP khác chạy, ví dụ BFPP thay placeholder `${...}` bằng giá trị thật.
-5. **`registerBeanPostProcessors()`:** tạo **instance** của mọi BPP, rồi xếp thứ tự: `PriorityOrdered` trước, rồi `Ordered`, rồi phần còn lại.
-6. **`initMessageSource()`, `initApplicationEventMulticaster()`:** dựng hạ tầng i18n và sự kiện.
-7. **`onRefresh()`:** Spring Boot tạo web server nhúng (Tomcat) ở bước này, nhưng chưa nhận request.
-8. **`registerListeners()`:** gắn các listener.
-9. **`finishBeanFactoryInitialization()`:** tạo mọi singleton không lazy; mỗi bean đi qua vòng đời ở mục 3.2. Đây thường là bước tốn thời gian nhất.
-10. **`finishRefresh()`:** gọi `start()` của các bean `SmartLifecycle` (Spring Boot bắt đầu nhận request ở đây), rồi phát `ContextRefreshedEvent`. Sau đó Boot chạy các `ApplicationRunner`/`CommandLineRunner` và phát `ApplicationReadyEvent`.
-
-**Hệ quả thực tế:** BeanDefinition của bạn có ở bước 4, BPP có ở bước 5, bean nghiệp vụ có ở bước 9.
-
-Bean nào bị tạo **trước bước 5** sẽ không được các BPP xử lý. Nghĩa là nó không có proxy transaction, không có `@Async`, không có `@AuditedAction`.
-
-### 3.2 Vòng đời tạo một bean
-
-Khi container cần bean `orderService`, `AbstractAutowireCapableBeanFactory.doCreateBean()` thực hiện:
+Ở bước 9, mỗi singleton đi qua `AbstractAutowireCapableBeanFactory.doCreateBean()`:
 
 ```text
- 1. Khởi tạo instance (constructor, có thể tiêm phụ thuộc qua constructor)
+ 1. Khởi tạo instance (constructor + constructor injection)
  2. [singleton] đăng ký factory sinh early reference vào cache tầng 3
- 3. populateBean: tiêm field/setter (@Autowired, @Value)
+ 3. populateBean: tiêm field / setter (@Autowired, @Value)
  4. initializeBean:
-    4a. Aware callback: BeanNameAware, BeanFactoryAware...
-    4b. BPP.postProcessBeforeInitialization  (ví dụ: @PostConstruct chạy ở đây)
+    4a. Aware callbacks (BeanNameAware, BeanFactoryAware...)
+    4b. BPP.postProcessBeforeInitialization  (@PostConstruct ở đây)
     4c. InitializingBean.afterPropertiesSet(), init-method
-    4d. BPP.postProcessAfterInitialization   (proxy AOP được tạo ở đây)
- 5. Đưa object CUỐI CÙNG (có thể là proxy) vào cache tầng 1
+    4d. BPP.postProcessAfterInitialization   (tạo proxy AOP ở đây)
+ 5. Đưa instance CUỐI CÙNG (có thể là proxy) vào cache tầng 1
 ```
 
-Hai chi tiết quan trọng từ sơ đồ:
+Proxy cho `@Transactional`, `@Cacheable` và `@Aspect` được tạo ở bước **4d** bởi `AnnotationAwareAspectJAutoProxyCreator` (lớp con của `AbstractAutoProxyCreator`). Điều này dẫn tới hai điểm phải nhớ:
 
-- **`@PostConstruct` chạy ở bước 4b, trước khi proxy được tạo ở 4d.** Vì vậy gọi method `@Transactional` của chính bean bên trong `@PostConstruct` sẽ không có transaction (xem [bean scope và vòng đời](spring-bean-scope-lifecycle)).
-- **Thứ được tiêm vào bean khác là kết quả của bước 4d.** Nếu một BPP trả về proxy, mọi nơi đều nhận proxy, không nhận object gốc.
+- **`@PostConstruct` chạy ở 4b trước khi có proxy ở 4d** (xem [Bean scope và vòng đời](spring-bean-scope-lifecycle)).
+- **BPP bạn tự viết có thể nhận vào một proxy chứ không phải bean gốc:** nếu gọi `bean.getClass().getMethods()` trên JDK dynamic proxy, bạn sẽ không thấy annotation trên class thật. Phải dùng `AopUtils.getTargetClass(bean)` hoặc `AopProxyUtils.ultimateTargetClass(bean)`.
 
-### 3.3 Proxy được tạo ở đâu
+### 2.3 Vì sao bean bị tạo quá sớm và mất `@Transactional`
 
-Các tính năng `@Transactional`, `@Async`, `@Cacheable`, `@Validated` và aspect tự viết đều được thực hiện bởi BPP.
-
-Với AOP, BPP đó là một lớp con của `AbstractAutoProxyCreator`; Spring Boot đăng ký `AnnotationAwareAspectJAutoProxyCreator`. Trong `postProcessAfterInitialization`, nó hỏi mọi advisor: "bean này có method nào cần chặn không?". Nếu có, nó bọc bean bằng JDK dynamic proxy hoặc CGLIB.
-
-Sơ đồ dưới cho thấy một bean đi qua chuỗi BPP:
-
-```text
- OrderService (object gốc)
-   -> AsyncAnnotationBeanPostProcessor     : không có @Async, trả nguyên
-   -> AnnotationAwareAspectJAutoProxyCreator: có @Transactional -> trả PROXY
-   -> AuditedActionPostProcessor (của bạn) : nhận PROXY, không phải object gốc
-```
-
-Hệ quả: BPP do bạn viết có thể nhận vào một **proxy**, không phải object gốc.
-
-Nếu đọc annotation bằng `bean.getClass().getMethods()` trên một proxy JDK, bạn sẽ không thấy annotation của class gốc. Phải dùng `AopUtils.getTargetClass(bean)` hoặc `AopProxyUtils.ultimateTargetClass(bean)` để lấy class thật.
-
-### 3.4 Vì sao bean bị tạo quá sớm
-
-Ở bước 5, để có instance của một BPP, container phải tạo nó, và tạo luôn **mọi phụ thuộc** của nó.
-
-Giả sử `AuditedActionPostProcessor` tiêm `AuditRepository`. Khi đó `AuditRepository` cùng toàn bộ cây phụ thuộc của nó (DataSource, EntityManagerFactory...) bị tạo ngay ở bước 5. Lúc ấy phần lớn BPP khác **chưa được đăng ký**, nên những bean này vĩnh viễn thiếu proxy.
-
-Spring có báo điều này, nhưng chỉ bằng một dòng log mức INFO:
-
-```text
-Bean 'auditRepository' of type [...] is not eligible for getting processed by all
-BeanPostProcessors (for example: not eligible for auto-proxying)
-```
-
-Với BFPP, tình huống còn nặng hơn. BFPP chạy ở bước 4, khi cả placeholder `${...}` có thể chưa được thay.
-
-Đó là lý do method `@Bean` trả về một BFPP phải là `static`. Với method `static`, container gọi được nó mà không cần tạo instance của class `@Configuration` chứa nó, nên cũng không kéo theo các `@Value` của class đó.
-
-### 3.5 Cache ba tầng và phụ thuộc vòng
-
-**Phụ thuộc vòng** (circular dependency) xảy ra khi A cần B, và B lại cần A.
-
-Với bean singleton dùng **field hoặc setter injection**, container có thể giải được vòng này nhờ cache ba tầng của `DefaultSingletonBeanRegistry`:
-
-| Tầng | Map | Chứa gì |
-|---|---|---|
-| 1 | `singletonObjects` | Bean đã hoàn chỉnh (sau bước 4d) |
-| 2 | `earlySingletonObjects` | Tham chiếu sớm đã sinh ra cho bean đang tạo dở |
-| 3 | `singletonFactories` | Factory có thể sinh tham chiếu sớm, gọi qua `getEarlyBeanReference` |
+Ở bước 5 (`registerBeanPostProcessors`), container phải tạo instance cho từng BPP, đồng nghĩa với việc khởi tạo luôn **mọi dependency trong constructor của BPP đó**. Sơ đồ dưới đây tái hiện chính xác sự cố mất transaction ở Mục 1.1:
 
 ```flow
-title: Giải vòng A -> B -> A với field injection
-actors: Container, BeanA, BeanB
-Container -> BeanA: new A() | Bước 1, chưa tiêm field
-Container -> Container: tầng 3 += factory sinh early reference của A
-Container -> BeanA: populateBean: cần B
-Container -> BeanB: new B(), populateBean: cần A
-Container -> Container: tìm A: tầng 1 không có, gọi factory ở tầng 3 | Có thể trả proxy sớm nếu A cần AOP
-Container --> BeanB: tiêm early reference của A, đưa vào tầng 2
-Container -> BeanB: initializeBean, B hoàn chỉnh -> tầng 1
-Container --> BeanA: tiêm B, initializeBean, A hoàn chỉnh -> tầng 1
+title: BPP tiêm trực tiếp bean nghiệp vụ kéo cả cây JPA tạo sớm và mất proxy
+actors: refresh(), AuditedActionBPP, OrderRepoAdapter, AutoProxyCreator
+refresh() -> AuditedActionBPP: bước 5: khởi tạo BPP trước AutoProxyCreator | AutoProxyCreator chưa được đăng ký vào chuỗi BPP!
+AuditedActionBPP -> OrderRepoAdapter: cần AuditRepository -> kéo theo JPA & OrderRepoAdapter | Bị ép tạo ngay ở bước 5.
+OrderRepoAdapter -> OrderRepoAdapter: initializeBean() chạy không qua AutoProxyCreator
+OrderRepoAdapter --> refresh(): lưu bản GỐC (không proxy) vào singletonObjects | Ghi log INFO "is not eligible for getting processed...".
+refresh() -> AutoProxyCreator: bước 5 (sau đó): giờ mới đăng ký AutoProxyCreator
+refresh() -> OrderRepoAdapter: bước 9: đã có sẵn trong cache, bỏ qua | OrderRepoAdapter vĩnh viễn không có @Transactional!
+note refresh(): Cách đúng: BPP khai báo @Bean static và nhận dependency lười qua ObjectProvider
 ```
 
-**Vì sao cần tầng 3**, thay vì đưa thẳng object thô vào cache?
+Với BFPP ở bước 4 còn nghiêm trọng hơn: nếu method `@Bean` trả về BFPP **không phải `static`**, container buộc phải tạo instance của class `@Configuration` chứa nó ngay ở bước 4, khi các BPP xử lý `@Value` và `@Autowired` chưa tồn tại — khiến `@Value("${...}")` trong class cấu hình đó trả về `null` hoặc nguyên chuỗi placeholder.
 
-Nếu A cần proxy (ví dụ có `@Transactional`), thì B phải nhận **proxy** của A, không phải object thô. Factory ở tầng 3 gọi `getEarlyBeanReference` của các BPP có khả năng tạo proxy sớm, để B nhận đúng proxy.
+### 2.4 Cache ba tầng giải phụ thuộc vòng và giới hạn
 
-Nhưng nếu có một BPP khác bọc A thêm một lần nữa ở bước 4d (và BPP đó không hỗ trợ tham chiếu sớm), thì A cuối cùng sẽ khác với thứ B đã nhận. Khi đó Spring báo lỗi `BeanCurrentlyInCreationException`, kèm thông báo "has been injected into other beans in its raw version".
+Khi A cần B và B cần A (**circular dependency**), `DefaultSingletonBeanRegistry` giải vòng cho singleton dùng **field hoặc setter injection** bằng **cache ba tầng**:
 
-**Hai giới hạn của cơ chế này:**
+| Tầng | Map nội bộ | Vai trò |
+|---|---|---|
+| Tầng 1 | `singletonObjects` | Singleton đã hoàn chỉnh sau bước 4d |
+| Tầng 2 | `earlySingletonObjects` | **Early reference** (tham chiếu sớm) đã sinh ra cho bean đang tạo dở |
+| Tầng 3 | `singletonFactories` | `ObjectFactory` tạo tham chiếu sớm, đi qua `getEarlyBeanReference` |
 
-- **Constructor injection không giải được vòng.** Để gọi `new A(b)`, cần B đã hoàn chỉnh; mà B lại cần A. Lúc đó chưa có instance nào để làm tham chiếu sớm.
-- **Prototype không giải được vòng**, vì không có cache cho bean prototype.
+```flow
+title: Cache ba tầng giải phụ thuộc vòng A -> B -> A với field injection
+actors: Container, BeanA, BeanB, AutoProxyCreator
+Container -> BeanA: 1. new BeanA() | Đã có object thô, chưa tiêm field.
+Container -> Container: 2. tầng 3 += factory gọi getEarlyBeanReference(A)
+Container -> BeanA: 3. populateBean() -> cần BeanB
+Container -> BeanB: 4. new BeanB(), populateBean() -> cần BeanA
+Container -> AutoProxyCreator: 5. gọi factory tầng 3 -> getEarlyBeanReference(A) | Nếu A có @Transactional, tạo proxy sớm ngay lúc này!
+AutoProxyCreator --> Container: 6. trả proxy sớm của A -> đưa vào tầng 2
+Container --> BeanB: 7. tiêm proxy sớm của A vào B -> B hoàn chỉnh vào tầng 1
+Container --> BeanA: 8. tiêm B vào A -> A hoàn chỉnh vào tầng 1
+note Container: Constructor injection (new A(b)) và prototype KHÔNG có instance sớm -> không giải được
+```
 
-Từ **Spring Boot 2.6**, phụ thuộc vòng bị **cấm mặc định** (`spring.main.allow-circular-references=false`), kể cả khi container giải được. Lý do: vòng phụ thuộc thường là dấu hiệu thiết kế sai. Đây chính là lỗi đội ShopNow gặp khi nâng cấp.
+Lý do Spring phải có **tầng 3 (`singletonFactories`)** thay vì đẩy thẳng object thô vào tầng 2 là vì **AOP proxy**: nếu A có `@Transactional`, B bắt buộc phải nhận **proxy của A**, không phải object thô. Nếu một BPP tự viết không hỗ trợ `getEarlyBeanReference` lại bọc A thêm lần nữa ở bước 4d, bean cuối cùng sẽ khác bản đã tiêm cho B và Spring ném ngay `BeanCurrentlyInCreationException` (*"has been injected into other beans in its raw version"*).
 
-## 4. Sử dụng trong thực tế
+Vì vòng phụ thuộc là dấu hiệu thiết kế gắn chặt và dễ sinh lỗi proxy khó hiểu, từ **Spring Boot 2.6+** thuộc tính `spring.main.allow-circular-references` mặc định là `false`.
 
-Mục này cài đặt hai tính năng của thư viện ShopNow cho đúng, xử lý một phụ thuộc vòng, rồi chỉ cách xem container đã làm gì lúc khởi động.
+## 3. Triển khai thực tế và kiểm thử
 
-### 4.1 `BeanPostProcessor` cho `@AuditedAction`, phiên bản sai
+### 3.1 `BeanPostProcessor` cho `@AuditedAction`: từ bản gây lỗi tới bản an toàn
 
-Đoạn code dưới đây là phiên bản đầu tiên của đội. Để ý field `AuditRepository` được tiêm qua constructor của BPP.
+Phiên bản đầu gây mất `@Transactional` vì tiêm trực tiếp `AuditRepository` và đọc annotation trên `bean.getClass()` (bị che nếu là JDK proxy):
 
 ```java
-// SAI: kéo AuditRepository và cả cây JPA lên tạo ở bước registerBeanPostProcessors
+// TRƯỚC KHI SỬA: tạo AuditRepository sớm ở bước 5 và bỏ lỡ annotation trên JDK proxy
 @Component
 public class AuditedActionPostProcessor implements BeanPostProcessor {
     private final AuditRepository auditRepository;
@@ -273,7 +172,7 @@ public class AuditedActionPostProcessor implements BeanPostProcessor {
 
     @Override
     public Object postProcessAfterInitialization(Object bean, String name) {
-        if (hasAuditedMethod(bean.getClass())) {           // sai thêm: proxy JDK che annotation
+        if (hasAuditedMethod(bean.getClass())) {
             return wrapWithAuditProxy(bean, auditRepository);
         }
         return bean;
@@ -281,22 +180,12 @@ public class AuditedActionPostProcessor implements BeanPostProcessor {
 }
 ```
 
-Đoạn code có hai lỗi:
-
-1. **Tạo bean quá sớm.** `AuditRepository`, `EntityManagerFactory`, `DataSource`, và mọi bean chúng phụ thuộc, bị tạo trước khi BPP của transaction được đăng ký. Ở service có `OrderRepositoryAdapter` nằm trong cây phụ thuộc đó, `@Transactional` mất tác dụng. Đây đúng là lỗi thứ hai ở mục 1.1.
-2. **Đọc annotation trên proxy.** `bean.getClass()` có thể là một proxy JDK, nên không thấy annotation của class gốc (mục 3.3).
-
-### 4.2 `BeanPostProcessor` cho `@AuditedAction`, phiên bản đúng
-
-Phiên bản dưới đây sửa ba điểm:
-
-- lấy phụ thuộc một cách **lười** qua `ObjectProvider`;
-- khai báo BPP bằng method `@Bean static`;
-- đọc annotation trên class gốc, không phải trên proxy.
+Phiên bản an toàn dùng `ObjectProvider<AuditWriter>` (chỉ khởi tạo `AuditWriter` ở lần gọi runtime đầu tiên), khai báo `@Bean static` và luôn soi class gốc qua `AopUtils.getTargetClass(bean)`:
 
 ```java
+// SAU KHI SỬA: không tạo bean sớm, đọc đúng annotation trên class gốc
 public class AuditedActionPostProcessor implements BeanPostProcessor {
-    private final ObjectProvider<AuditWriter> auditWriter;   // chưa tạo AuditWriter lúc này
+    private final ObjectProvider<AuditWriter> auditWriter;
 
     public AuditedActionPostProcessor(ObjectProvider<AuditWriter> auditWriter) {
         this.auditWriter = auditWriter;
@@ -304,17 +193,20 @@ public class AuditedActionPostProcessor implements BeanPostProcessor {
 
     @Override
     public Object postProcessAfterInitialization(Object bean, String beanName) {
-        Class<?> target = AopUtils.getTargetClass(bean);     // class gốc, kể cả khi bean là proxy
+        Class<?> target = AopUtils.getTargetClass(bean);
         boolean audited = Arrays.stream(target.getMethods())
                 .anyMatch(m -> AnnotatedElementUtils.hasAnnotation(m, AuditedAction.class));
-        if (!audited) return bean;
-
+        if (!audited) {
+            return bean;
+        }
         ProxyFactory pf = new ProxyFactory(bean);
         pf.addAdvice((MethodInterceptor) inv -> {
             Object result = inv.proceed();
-            Method m = AopUtils.getMostSpecificMethod(inv.getMethod(), target);
-            AuditedAction a = AnnotatedElementUtils.findMergedAnnotation(m, AuditedAction.class);
-            if (a != null) auditWriter.getObject().write(a.value(), beanName);  // lấy lúc chạy
+            Method method = AopUtils.getMostSpecificMethod(inv.getMethod(), target);
+            AuditedAction ann = AnnotatedElementUtils.findMergedAnnotation(method, AuditedAction.class);
+            if (ann != null) {
+                auditWriter.getObject().write(ann.value(), beanName);
+            }
             return result;
         });
         return pf.getProxy();
@@ -324,38 +216,33 @@ public class AuditedActionPostProcessor implements BeanPostProcessor {
 @AutoConfiguration
 class AuditAutoConfiguration {
     @Bean
-    static AuditedActionPostProcessor auditedActionPostProcessor(ObjectProvider<AuditWriter> w) {
-        return new AuditedActionPostProcessor(w);
+    static AuditedActionPostProcessor auditedActionPostProcessor(ObjectProvider<AuditWriter> writer) {
+        return new AuditedActionPostProcessor(writer);
     }
 }
 ```
 
-Vì sao cách này đúng:
+Trong dự án thật, bạn còn có lựa chọn sạch hơn nữa để tránh bọc hai lớp proxy: khai báo một `Advisor` (gồm `Pointcut` theo `@AuditedAction` + `MethodInterceptor`) làm `@Bean` và để `AnnotationAwareAspectJAutoProxyCreator` sẵn có tự gộp chung vào proxy duy nhất của bean.
 
-- **`ObjectProvider` chỉ là một "lời hứa".** `AuditWriter` chỉ được tạo lần đầu khi một method có `@AuditedAction` thật sự chạy. Lúc đó mọi BPP đều đã sẵn sàng.
-- **Method `static`** giúp container tạo BPP mà không phải tạo instance của `AuditAutoConfiguration`.
+### 3.2 Đăng ký bean động theo cấu hình bằng `BeanDefinitionRegistryPostProcessor`
 
-Trong thực tế, còn một cách gọn hơn: khai báo một `Advisor` (gồm pointcut theo annotation và advice) dưới dạng bean, rồi để `AnnotationAwareAspectJAutoProxyCreator` có sẵn lo phần tạo proxy. Cách này tránh việc bọc proxy hai lần. Ví dụ trên được viết tường minh để bạn thấy rõ cơ chế.
-
-### 4.3 Đăng ký bean động theo cấu hình
-
-Mỗi service khai báo số cổng thanh toán khác nhau, nên không thể viết sẵn từng `@Bean`. Đoạn code dưới đây dùng `BeanDefinitionRegistryPostProcessor` để thêm một BeanDefinition cho mỗi cổng.
-
-Để ý cách đọc cấu hình bằng `Binder` thay vì `@Value`. Ở pha bản vẽ, `@Value` chưa hoạt động (mục 3.4).
+Khi số lượng bean `PaymentGateway` phụ thuộc cấu hình từng service, dùng `BeanDefinitionRegistryPostProcessor` kết hợp `Binder` (vì `@Value` chưa chạy ở pha bản vẽ):
 
 ```java
-public class PaymentGatewayRegistrar implements BeanDefinitionRegistryPostProcessor,
-                                                 EnvironmentAware {
+public class PaymentGatewayRegistrar implements BeanDefinitionRegistryPostProcessor, EnvironmentAware {
     private Environment environment;
 
     @Override
-    public void setEnvironment(Environment environment) { this.environment = environment; }
+    public void setEnvironment(Environment environment) {
+        this.environment = environment;
+    }
 
     @Override
     public void postProcessBeanDefinitionRegistry(BeanDefinitionRegistry registry) {
         Map<String, GatewayProps> gateways = Binder.get(environment)
                 .bind("shopnow.payment.gateways", Bindable.mapOf(String.class, GatewayProps.class))
                 .orElse(Map.of());
+
         gateways.forEach((name, props) -> {
             var def = BeanDefinitionBuilder
                     .genericBeanDefinition(PaymentGateway.class, () -> new PaymentGateway(name, props))
@@ -365,40 +252,26 @@ public class PaymentGatewayRegistrar implements BeanDefinitionRegistryPostProces
     }
 
     @Override
-    public void postProcessBeanFactory(ConfigurableListableBeanFactory bf) { }
+    public void postProcessBeanFactory(ConfigurableListableBeanFactory beanFactory) {}
 }
 ```
 
-Kết quả: với cấu hình có `vnpay` và `momo`, container có thêm hai bean `vnpayPaymentGateway` và `momoPaymentGateway`. Nơi nào tiêm `List<PaymentGateway>` hoặc `Map<String, PaymentGateway>` sẽ nhận đủ cả hai.
+Nhớ đăng ký `PaymentGatewayRegistrar` bằng method **`@Bean static`** trong auto-configuration. Karena registrar chỉ đăng ký bản vẽ `BeanDefinition` mà không gọi `getBean()`, nó hoàn toàn không gây tạo bean sớm; các service tiêm `List<PaymentGateway>` hay `Map<String, PaymentGateway>` sẽ nhận đủ mọi cổng cấu hình.
 
-Ba lưu ý:
+### 3.3 Gỡ phụ thuộc vòng khi nâng cấp Spring Boot 2.6+
 
-- Registrar chỉ thao tác trên **bản vẽ**, không tạo bean nào, nên không gây hiệu ứng "tạo quá sớm".
-- Đăng ký registrar bằng method `@Bean static` trong auto-configuration, giống mục 4.2.
-- Với nhu cầu đơn giản hơn, như chọn một trong vài cài đặt cố định, `@ConditionalOnProperty` là đủ.
-
-### 4.4 Gỡ phụ thuộc vòng sau khi nâng cấp lên Boot 2.6+
-
-Lỗi ở service thanh toán khi nâng cấp:
+Khi nâng cấp lên Boot 2.6+, lỗi vòng phụ thuộc được vẽ rõ trong log:
 
 ```text
 The dependencies of some of the beans in the application context form a cycle:
-┌─────┐
++-----+
 |  orderService defined in file [.../OrderService.class]
-↑     ↓
+^     v
 |  paymentService defined in file [.../PaymentService.class]
-└─────┘
++-----+
 ```
 
-Nguồn gốc vòng: `OrderService` gọi `PaymentService.charge()`, còn `PaymentService` gọi ngược lại `OrderService.markPaid()` khi thanh toán xong.
-
-Có ba cách sửa, theo thứ tự ưu tiên:
-
-1. **Sửa thiết kế.** `PaymentService` phát sự kiện `PaymentCompleted`, còn `OrderService` lắng nghe sự kiện đó. Không còn phụ thuộc ngược.
-2. **Tách phần dùng chung** ra một bean thứ ba (ví dụ `OrderStatusUpdater`), mà cả hai cùng phụ thuộc vào.
-3. **Phá vòng tạm thời** bằng `@Lazy` ở một điểm tiêm. Container tiêm một proxy lười; bean thật chỉ được lấy ở lần gọi đầu tiên.
-
-Đoạn code dưới đây là cách 1. Đây thường cũng là cách đúng về mặt nghiệp vụ.
+Thứ tự ưu tiên khi gỡ vòng: (1) **phá vòng bằng thiết kế** — phát sự kiện `PaymentCompleted` thay vì gọi ngược; (2) **tách phần dùng chung** ra bean thứ ba (`OrderStatusUpdater`); (3) gắn **`@Lazy`** ở một điểm tiêm (tạo proxy lười, chỉ lấy bean thật ở lần gọi đầu tiên) như giải pháp tạm thời.
 
 ```java
 @Service
@@ -407,34 +280,54 @@ class PaymentService {
     private final ApplicationEventPublisher events;
 
     PaymentService(PaymentGateway gateway, ApplicationEventPublisher events) {
-        this.gateway = gateway; this.events = events;
+        this.gateway = gateway;
+        this.events = events;
     }
 
     @Transactional
     public void charge(String orderId, BigDecimal amount) {
         gateway.charge(orderId, amount);
-        events.publishEvent(new PaymentCompleted(orderId));   // không cần biết OrderService
+        events.publishEvent(new PaymentCompleted(orderId)); // cắt phụ thuộc ngược về OrderService
     }
 }
 
 @Service
 class OrderService {
     @EventListener
-    void on(PaymentCompleted e) { markPaid(e.orderId()); }
-    // ...
+    void on(PaymentCompleted event) {
+        markPaid(event.orderId());
+    }
 }
 ```
 
-Đừng bật lại `spring.main.allow-circular-references=true` như một cách sửa lâu dài. Vòng phụ thuộc vẫn còn đó, chỉ bị che đi, và sẽ hỏng ngay khi ai đó chuyển sang constructor injection.
+### 3.4 Khoá chặn lỗi tạo sớm bằng `ApplicationContextRunner` và đo startup
 
-### 4.5 Xem container đã làm gì lúc khởi động
+Đưa bài test sau vào CI của thư viện nội bộ để đảm bảo BPP không bao giờ tước mất proxy `@Transactional` của bean nghiệp vụ:
 
-Spring Boot ghi lại từng bước khởi động nếu bạn cung cấp một `BufferingApplicationStartup`. Đoạn code dưới đây bật tính năng này, rồi đọc kết quả qua endpoint `startup` của Actuator.
+```java
+class AuditAutoConfigurationTest {
+    private final ApplicationContextRunner runner = new ApplicationContextRunner()
+            .withConfiguration(AutoConfigurations.of(
+                    TransactionAutoConfiguration.class,
+                    AuditAutoConfiguration.class))
+            .withUserConfiguration(SampleTransactionalService.class);
+
+    @Test
+    void doesNotBreakTransactionalProxyOnBusinessBeans() {
+        runner.run(ctx -> {
+            SampleTransactionalService service = ctx.getBean(SampleTransactionalService.class);
+            assertThat(AopUtils.isAopProxy(service)).isTrue();
+        });
+    }
+}
+```
+
+Để điều tra bean nào kéo dài thời gian `refresh()`, gắn `BufferingApplicationStartup` và truy vấn `/actuator/startup` (chỉ bật ở môi trường test/staging để tránh giữ buffer trên RAM production):
 
 ```java
 public static void main(String[] args) {
     SpringApplication app = new SpringApplication(OrderServiceApplication.class);
-    app.setApplicationStartup(new BufferingApplicationStartup(4096));   // giữ tối đa 4096 bước
+    app.setApplicationStartup(new BufferingApplicationStartup(4096));
     app.run(args);
 }
 ```
@@ -443,154 +336,138 @@ public static void main(String[] args) {
 # management.endpoints.web.exposure.include=startup
 curl -s -X POST localhost:8081/actuator/startup \
   | jq '[.timeline.events[] | select(.startupStep.name=="spring.beans.instantiate")
-        | {bean: (.startupStep.tags[] | select(.key=="beanName").value), ms: (.duration)}]
-        | sort_by(.ms) | reverse | .[:10]'
+        | {bean: (.startupStep.tags[] | select(.key=="beanName").value), dur: .duration}]
+        | .[:10]'
 ```
 
-Kết quả là danh sách 10 bean tạo lâu nhất. Danh sách này thường chỉ ra thủ phạm ngay, ví dụ một bean gọi API ngoài trong constructor, hay một cache nạp toàn bộ bảng khi khởi động.
+## 4. Bẫy thường gặp và sự cố
 
-Lưu ý: `duration` có dạng ISO-8601 (như `PT0.512S`). Script trên chỉ minh hoạ cách lọc; bạn có thể cần chuyển đổi giá trị này trước khi sắp xếp.
+### 4.1 BPP kéo bean nghiệp vụ lên tạo sớm làm mất `@Transactional`
 
-## 5. Bẫy thường gặp và sự cố
+- **Triệu chứng:** Sau khi nâng cấp hoặc thêm starter nội bộ, `@Transactional`, `@Async`, `@Cacheable` ngừng chạy trên một số bean; log startup xuất hiện dòng INFO `"is not eligible for getting processed by all BeanPostProcessors"`.
+- **Nguyên nhân:** BPP (hoặc bean nó phụ thuộc) tiêm trực tiếp repository/service nghiệp vụ, kéo cả cây phụ thuộc lên tạo ở bước 5 trước khi `AnnotationAwareAspectJAutoProxyCreator` được đăng ký.
+- **Cách phát hiện:** Tìm chuỗi `not eligible for getting processed` trong log khởi động và kiểm tra `AopUtils.isAopProxy(bean)` trong integration test.
+- **Cách sửa:** Chuyển dependency của BPP sang `ObjectProvider<T>`, khai báo bằng `@Bean static`, hoặc chuyển sang khai báo `Advisor` dùng chung auto-proxy sẵn có.
 
-Các bẫy dưới đây hay gặp ở thư viện dùng chung và ở service lớn có nhiều cấu hình.
-
-### 5.1 BPP kéo bean khác lên tạo sớm
-
-- **Triệu chứng:** sau khi thêm thư viện, `@Transactional`, `@Async`, `@Cacheable` ngừng chạy trên một số bean; log INFO có dòng "is not eligible for getting processed by all BeanPostProcessors".
-- **Nguyên nhân:** BPP (hoặc một bean mà BPP phụ thuộc) tiêm trực tiếp bean nghiệp vụ. Cả cây phụ thuộc vì thế bị tạo ở bước `registerBeanPostProcessors`.
-- **Cách phát hiện:** tìm dòng log "not eligible" lúc khởi động, xem tên bean, rồi lần ngược chuỗi phụ thuộc; trong test, kiểm tra `AopUtils.isAopProxy(bean)`.
-- **Cách sửa:** BPP chỉ phụ thuộc qua `ObjectProvider` hoặc lấy bean lười; khai báo BPP bằng `@Bean static`; tách BPP ra một class cấu hình riêng không có phụ thuộc.
-
-:::pitfall Coi dòng log INFO "not eligible" là vô hại
-Đây là log mức INFO, nên thường bị bỏ qua. Nhưng ý nghĩa của nó rất nghiêm trọng: bean đó **không bao giờ** được bọc proxy.
-
-Nếu bean đó có `@Transactional`, mọi thao tác ghi của nó đều chạy mà không có transaction.
+:::pitfall Đừng bỏ qua dòng log mức INFO `"not eligible for getting processed"`
+Vì chỉ in ở mức `INFO`, dòng cảnh báo này rất hay bị lọc bỏ khi review log. Nhưng thực chất nó đang báo một sự cố nghiêm trọng: bean bị nhắc tên sẽ **không bao giờ được bọc proxy**, đồng nghĩa mọi `@Transactional` trên bean đó đều vô hiệu trên production.
 :::
 
-### 5.2 `@Value` trả về nguyên chuỗi `${...}` hoặc `null`
+### 4.2 `@Bean` trả BFPP không phải `static` làm hỏng `@Value`
 
-- **Triệu chứng:** field `@Value("${shopnow.audit.enabled}")` trong class cấu hình có giá trị `null` hoặc chuỗi chưa thay thế.
-- **Nguyên nhân:** class `@Configuration` đó khai báo một BFPP bằng method `@Bean` **không static**. Để gọi method này, container phải tạo instance của class cấu hình ngay ở bước 4, trước khi các BPP xử lý `@Value`/`@Autowired` sẵn sàng. Spring có cảnh báo: "@Bean method ... is non-static and returns an object assignable to Spring's BeanFactoryPostProcessor interface".
-- **Cách phát hiện:** cảnh báo trên trong log khởi động; giá trị sai chỉ ở class đó.
-- **Cách sửa:** đổi method trả về BFPP thành `static`; bên trong BFPP, đọc cấu hình bằng `Environment` hoặc `Binder`.
+- **Triệu chứng:** Field `@Value("${shopnow.audit.enabled}")` trong class `@Configuration` nhận về `null` hoặc nguyên chuỗi `"${shopnow.audit.enabled}"`.
+- **Nguyên nhân:** Class `@Configuration` khai báo method `@Bean` (không `static`) trả về một `BeanFactoryPostProcessor`. Container buộc phải tạo instance của class cấu hình ngay ở bước 4 trước khi BPP xử lý `@Value` sẵn sàng.
+- **Cách phát hiện:** Log startup có cảnh báo `@Bean method ... is non-static and returns an object assignable to Spring's BeanFactoryPostProcessor interface`.
+- **Cách sửa:** Đổi method trả BFPP/BPP thành `static`; nếu cần đọc property trong BFPP, dùng `Environment` + `Binder`.
 
-### 5.3 Phụ thuộc vòng bị che bởi field injection
+### 4.3 Phụ thuộc vòng ẩn bị che bởi field injection
 
-- **Triệu chứng:** sau khi chuyển sang constructor injection hoặc nâng lên Boot 2.6+, ứng dụng không khởi động vì vòng phụ thuộc mà trước đó "vẫn chạy".
-- **Nguyên nhân:** field injection cho phép container giải vòng bằng tham chiếu sớm, nên vòng đã tồn tại từ lâu mà không ai biết.
-- **Cách phát hiện:** thông báo lỗi khởi động vẽ sẵn vòng phụ thuộc; các công cụ kiểm tra kiến trúc (ArchUnit, Spring Modulith) phát hiện được phụ thuộc vòng giữa các package.
-- **Cách sửa:** sửa thiết kế bằng sự kiện hoặc tách bean như mục 4.4; `@Lazy` chỉ là giải pháp tạm.
+- **Triệu chứng:** Dự án chạy bình thường nhiều năm bỗng vỡ startup ngay khi nâng lên Spring Boot 2.6+ hoặc khi refactor sang constructor injection.
+- **Nguyên nhân:** Field injection cho phép cache ba tầng âm thầm giải vòng bằng tham chiếu sớm, che giấu vòng phụ thuộc trong thời gian dài.
+- **Cách phát hiện:** Đọc sơ đồ vòng trong thông báo lỗi của `FailureAnalyzer`, hoặc dùng ArchUnit / Spring Modulith phát hiện phụ thuộc vòng giữa các package trong CI.
+- **Cách sửa:** Phá vòng bằng `ApplicationEventPublisher` hoặc tách bean thứ ba; chỉ dùng `@Lazy` làm cầu nối ngắn hạn và không bật `allow-circular-references=true`.
 
-### 5.4 Gọi method `@Bean` trong `@Configuration(proxyBeanMethods = false)`
+### 4.4 Gọi trực tiếp method `@Bean` trong `@Configuration(proxyBeanMethods = false)`
 
-- **Triệu chứng:** có hai instance của cùng một bean (ví dụ hai pool kết nối), hoặc bean "singleton" không giống nhau giữa các nơi dùng.
-- **Nguyên nhân:** với `proxyBeanMethods = false` (mặc định trong auto-configuration của Boot, và khi dùng `@Component`), class cấu hình không được bọc CGLIB. Gọi trực tiếp `dataSource()` từ một method `@Bean` khác chỉ là một lời gọi hàm Java thường, nên tạo ra object mới.
-- **Cách phát hiện:** heap dump hoặc log thấy hai instance; metric pool kết nối có hai pool.
-- **Cách sửa:** nhận phụ thuộc qua tham số của method `@Bean` (`@Bean JdbcTemplate jdbc(DataSource ds)`) thay vì gọi method khác; cách này đúng với cả hai chế độ.
+- **Triệu chứng:** Ứng dụng vô tình tạo hai connection pool HikariCP hoặc hai instance của cùng một bean singleton.
+- **Nguyên nhân:** Ở chế độ lite (`proxyBeanMethods = false`, mặc định trên `@AutoConfiguration`, hoặc trong class `@Component`), không có proxy CGLIB chặn lời gọi giữa các method `@Bean`, nên gọi `dataSource()` trực tiếp thực chất gọi lại hàm `new`.
+- **Cách phát hiện:** Kiểm tra `/actuator/beans`, metric HikariCP thấy xuất hiện hai pool hoặc soi heap dump.
+- **Cách sửa:** Luôn nhận bean phụ thuộc qua tham số của method `@Bean` (`@Bean JdbcTemplate jdbc(DataSource ds)`) thay vì gọi trực tiếp method khác.
 
-### 5.5 Logic nặng trong constructor hoặc `@PostConstruct`
+### 4.5 Gọi API ngoài hoặc nạp dữ liệu nặng trong constructor / `@PostConstruct`
 
-- **Triệu chứng:** khởi động mất hàng phút; Kubernetes giết pod vì startup probe hết giờ; khởi động thất bại khi một API ngoài đang lỗi.
-- **Nguyên nhân:** ngay trong pha tạo bean (bước 9), một bean gọi API ngoài, nạp toàn bộ bảng vào cache, hoặc chờ kết nối tới hệ thống khác. Việc đó chặn toàn bộ quá trình khởi động.
-- **Cách phát hiện:** dùng `/actuator/startup`, hoặc log thời gian khởi tạo của từng bean.
-- **Cách sửa:** chuyển việc nạp dữ liệu sang `ApplicationReadyEvent` hoặc chạy nền; dùng lazy loading; khi có thể, đừng để việc khởi động phụ thuộc vào hệ thống bên ngoài.
+- **Triệu chứng:** Bước `finishBeanFactoryInitialization` kéo dài hàng phút, Kubernetes kill pod do hết thời gian startup probe, hoặc service không thể lên khi một API đối tác đang sập.
+- **Nguyên nhân:** Logic I/O nặng chạy ngay ở bước 9 của `refresh()` chặn tuần tự toàn bộ chuỗi tạo bean.
+- **Cách phát hiện:** Dùng `/actuator/startup` tìm top bean tốn thời gian nhất ở bước `spring.beans.instantiate`.
+- **Cách sửa:** Đẩy warm-up cache sang `@EventListener(ApplicationReadyEvent.class)` hoặc nạp lazy; tách hoàn toàn sự sống còn lúc startup khỏi các dịch vụ bên ngoài không thiết yếu.
 
-## 6. Trade-off, so sánh và khi nào không dùng
+## 5. Trade-off, so sánh và khi nào không dùng
 
-Mục này so sánh các điểm mở rộng của container để bạn chọn cái ít rủi ro nhất cho nhu cầu.
+**So sánh `BeanFactoryPostProcessor` và `BeanPostProcessor`:**
 
-| Nhu cầu | Điểm mở rộng phù hợp | Tránh |
+| Tiêu chí | `BeanFactoryPostProcessor` (BFPP) | `BeanPostProcessor` (BPP) |
 |---|---|---|
-| Bean cố định, bật theo điều kiện | `@Bean` + `@Conditional...` | BFPP |
-| Số bean phụ thuộc cấu hình | `BeanDefinitionRegistryPostProcessor` (static) hoặc `ImportBeanDefinitionRegistrar` | Tạo bean thủ công trong `@PostConstruct` |
-| Chen logic quanh method theo annotation | Advisor/`@Aspect` dùng auto-proxy sẵn có | BPP tự tạo proxy (dễ bọc hai lần) |
-| Sửa, kiểm tra bean sau khi tạo | `BeanPostProcessor` không phụ thuộc bean khác | BPP tiêm repository, service |
-| Chạy code sau khi ứng dụng sẵn sàng | `ApplicationRunner`, `ApplicationReadyEvent` | Code nặng trong `@PostConstruct` |
-| Tuỳ biến bean của Boot | `...Customizer` (ví dụ `RestClientCustomizer`) | Thay hẳn bean của Boot |
+| Thời điểm chạy | Bước 4 của `refresh()` (Pha bản vẽ) | Bước 9, với từng bean (Pha sản xuất) |
+| Đối tượng thao tác | `BeanDefinition` (chưa có instance) | Instance bean thật (có thể trả proxy) |
+| Ví dụ built-in | `ConfigurationClassPostProcessor`, `PropertySourcesPlaceholderConfigurer` | `AnnotationAwareAspectJAutoProxyCreator`, `CommonAnnotationBeanPostProcessor` |
+| Rủi ro lớn nhất | Gọi `getBean()` bên trong gây tạo bean sớm | Tiêm trực tiếp bean nghiệp vụ làm chúng mất proxy |
 
-**BeanFactoryPostProcessor hay BeanPostProcessor?**
+**Khi nào KHÔNG nên tự viết post-processor:**
 
-| Tiêu chí | BeanFactoryPostProcessor | BeanPostProcessor |
+- **Ứng dụng nghiệp vụ thông thường:** 95% nhu cầu giải quyết gọn bằng `@Bean`, `@ConditionalOnProperty`, `...Customizer` hoặc `@Aspect` dùng chung auto-proxy sẵn có; tự viết BPP dễ vô tình bọc hai lớp proxy hoặc phá transaction.
+- **Chỉ cần chạy code lúc ứng dụng vừa lên:** dùng `ApplicationRunner` hoặc `@EventListener(ApplicationReadyEvent.class)`, không can thiệp vào quy trình tạo bean.
+
+```text
+Cần khai báo bean cố định theo cấu hình?    -> @Bean + @Conditional...
+Cần chỉnh bean do Spring Boot tạo sẵn?      -> ...Customizer (ví dụ RestClientCustomizer)
+Cần chèn logic quanh method theo annotation? -> @Aspect / Advisor (dùng auto-proxy)
+Số lượng bean sinh động theo map cấu hình?  -> BeanDefinitionRegistryPostProcessor (static)
+Cần can thiệp/kiểm tra mọi bean (platform)? -> BeanPostProcessor (static + ObjectProvider)
+Cần chạy việc sau khi app đã sẵn sàng?      -> ApplicationReadyEvent / ApplicationRunner
+```
+
+## 6. Vận hành production
+
+### 6.1 Công cụ chẩn đoán lỗi khởi động và metric cần theo dõi
+
+| Tình huống production | Công cụ / Metric | Cách đọc nhanh |
 |---|---|---|
-| Chạy lúc nào | Bước 4, trước khi tạo bean thường | Bước 9, với từng bean khi tạo |
-| Làm việc với | BeanDefinition (bản vẽ) | Instance bean |
-| Ví dụ trong Spring | `ConfigurationClassPostProcessor`, thay `${...}` | Tạo proxy AOP, `@Autowired`, `@PostConstruct` |
-| Rủi ro chính | Gọi `getBean()` bên trong làm bean tạo quá sớm | Phụ thuộc bean khác làm chúng mất proxy |
+| Pod không lên được, stack trace dài | Khối `APPLICATION FAILED TO START` của `FailureAnalyzer` | Đọc `Description` + `Action` trước khi cuộn stack trace |
+| Không rõ vì sao bean có hoặc mất | `--debug` hoặc `/actuator/conditions` | Soi `Positive matches` / `Negative matches` |
+| Muốn kiểm tra đồ thị phụ thuộc bean | `/actuator/beans` (cổng quản trị nội bộ) | Xem tên bean, scope và mảng `dependencies` |
+| Startup tăng từ 12s lên 45s qua các release | Metric `application.started.time`, `application.ready.time` | Đặt alert khi `application.ready.time` vượt ngưỡng SLO startup |
+| Tìm đích danh bean chậm lúc startup | `BufferingApplicationStartup` + `/actuator/startup` | Chỉ bật trên staging/canary để tránh giữ bộ đệm trên production |
 
-Phần lớn ứng dụng nghiệp vụ không bao giờ cần viết post-processor. Chúng dành cho đội nền tảng khi xây thư viện dùng chung.
+### 6.2 Case study thực tế: mất `@Transactional` sau khi nâng thư viện nội bộ
 
-Nếu bạn thấy mình đang viết post-processor trong một service nghiệp vụ, hãy dừng lại và kiểm tra xem `@Bean`, `@Conditional` hay một aspect có đủ không.
+- **Hiện tượng (kịch bản minh hoạ):** Sau khi nâng thư viện audit v1.2, service đặt hàng tăng tỷ lệ đơn bị lệch trạng thái khi gặp lỗi trừ kho giữa chừng, nhưng không có lỗi startup nào.
+- **Truy vết:** Kiểm tra bean đang chạy thấy `OrderRepositoryAdapter` không còn là CGLIB proxy. Đối chiếu log startup phát hiện dòng INFO `Bean 'orderRepositoryAdapter' ... is not eligible for getting processed by all BeanPostProcessors` xuất hiện đúng từ bản v1.2 vì BPP mới tiêm trực tiếp `AuditRepository`.
+- **Khắc phục triệt để:** Chuyển BPP sang nhận `ObjectProvider<AuditWriter>` với `@Bean static`, bổ sung test `assertThat(AopUtils.isAopProxy(...)).isTrue()` vào bộ test của starter, và cấu hình bước CI fail build nếu log startup của service mẫu chứa chuỗi `not eligible for getting processed`.
 
-## 7. Vận hành production
+## 7. Checklist áp dụng và Review PR cho thư viện dùng chung
 
-Mục này tập trung vào những gì bạn theo dõi và làm khi container khởi động chậm hoặc thất bại trên môi trường thật.
-
-**Chẩn đoán lỗi khởi động:**
-
-| Dấu hiệu | Công cụ | Ý nghĩa |
-|---|---|---|
-| Ứng dụng không khởi động, lỗi dài | Đọc phần `APPLICATION FAILED TO START` của `FailureAnalyzer` | Boot tóm tắt nguyên nhân và gợi ý cách sửa |
-| Không rõ vì sao bean có hoặc không có | `--debug` hoặc `/actuator/conditions` | Báo cáo điều kiện của auto-configuration |
-| Không rõ bean nào tồn tại, phụ thuộc gì | `/actuator/beans` | Danh sách bean, scope, phụ thuộc |
-| Khởi động chậm | `/actuator/startup` với `BufferingApplicationStartup` | Thời gian từng bước, từng bean |
-| Khởi động chậm, cần so sánh nhiều lần | Metric `application.started.time`, `application.ready.time` | Theo dõi xu hướng qua các bản phát hành |
-
-**Cấu hình đáng biết:**
-
-| Thuộc tính | Mặc định | Ý nghĩa |
-|---|---|---|
-| `spring.main.allow-circular-references` | `false` (Boot 2.6+) | Cho phép phụ thuộc vòng; chỉ bật tạm khi nâng cấp |
-| `spring.main.lazy-initialization` | `false` | Tạo bean khi dùng lần đầu: khởi động nhanh hơn nhưng lỗi cấu hình lộ ra muộn, request đầu chậm |
-| `spring.main.allow-bean-definition-overriding` | `false` (Boot 2.1+) | Cho phép hai BeanDefinition cùng tên ghi đè nhau |
-
-**Checklist cho thư viện dùng chung có post-processor:**
-
-- BPP và BFPP khai báo bằng `@Bean static`, không có phụ thuộc trực tiếp vào bean nghiệp vụ.
-- Có test bằng `ApplicationContextRunner` kiểm tra bean nghiệp vụ vẫn là proxy (`AopUtils.isAopProxy`) khi thư viện được bật.
-- Có test khởi động với Boot phiên bản thấp nhất và cao nhất được hỗ trợ.
-- Không có dòng log "not eligible for getting processed by all BeanPostProcessors" trong log khởi động của service mẫu; nên biến nó thành bước kiểm tra tự động trong CI.
-
-**Case study (kịch bản minh hoạ):**
-
-- **Hiện tượng:** sau khi nâng phiên bản thư viện audit, tỉ lệ đơn hàng có dữ liệu không nhất quán tăng nhẹ ở một service.
-- **Truy vết:** `OrderRepositoryAdapter` không còn là proxy. BPP mới của thư viện tiêm `AuditRepository`, kéo theo `EntityManagerFactory` và adapter bị tạo sớm.
-- **Hậu quả:** mỗi lời gọi repository chạy trong transaction riêng, thay vì transaction chung của service. Lỗi xảy ra giữa chừng để lại dữ liệu nửa vời.
-- **Cách sửa:** đổi phụ thuộc của BPP sang `ObjectProvider`; thêm test `isAopProxy`; thêm quy tắc CI chặn log "not eligible".
+- **Mọi method `@Bean` trả về BFPP / BDRPP / BPP đã khai báo `static` chưa?** Thiếu `static` sẽ tạo sớm class `@Configuration` và làm hỏng `@Value`.
+- **BPP có tiêm trực tiếp repository hay service nghiệp vụ không?** Phải đổi sang `ObjectProvider<T>` hoặc tách thành `Advisor` dùng auto-proxy có sẵn.
+- **BPP có đọc annotation trên `AopUtils.getTargetClass(bean)` thay vì `bean.getClass()` không?** Tránh bỏ sót annotation khi bean đã là JDK proxy.
+- **Starter có bài test `ApplicationContextRunner` khẳng định bean nghiệp vụ vẫn là AOP proxy không?**
+- **CI của service mẫu có quét log startup để chặn chuỗi `is not eligible for getting processed by all BeanPostProcessors` không?**
+- **PR có lén bật `spring.main.allow-circular-references=true` hoặc `allow-bean-definition-overriding=true` không?** Từ chối và xử lý tận gốc.
 
 ## 8. Góc phỏng vấn
 
-Câu hỏi về container là nơi phân biệt người dùng Spring theo thói quen với người hiểu Spring.
+:::interview "`ApplicationContext.refresh()` làm những bước gì? `BeanFactoryPostProcessor` khác `BeanPostProcessor` thế nào?"
+Trả lời rõ theo **hai pha**:
 
-:::interview "`ApplicationContext.refresh()` làm những bước gì? BeanFactoryPostProcessor khác BeanPostProcessor ra sao?"
-**Câu trả lời tốt:** `refresh()` có hai pha.
+1. **Pha bản vẽ:** sau `prepareRefresh`, `obtainFreshBeanFactory`, `prepareBeanFactory`, bước `invokeBeanFactoryPostProcessors` chạy `ConfigurationClassPostProcessor` để quét `@ComponentScan`, xử lý `@Configuration`, `@Import` và auto-configuration nhằm đăng ký toàn bộ `BeanDefinition`, rồi các BFPP khác sửa bản vẽ (ví dụ thay `${...}`). Sau đó `registerBeanPostProcessors` khởi tạo và xếp thứ tự các BPP (`PriorityOrdered` → `Ordered` → còn lại).
+2. **Pha sản xuất:** dựng message source, event multicaster, `onRefresh` (Boot tạo Tomcat), rồi `finishBeanFactoryInitialization` khởi tạo mọi singleton không lazy: constructor → tiêm phụ thuộc → Aware → BPP before (`@PostConstruct`) → init → BPP after (**tạo proxy AOP**). Cuối cùng `finishRefresh` chạy `SmartLifecycle.start()` mở cổng nhận request, phát `ContextRefreshedEvent`, chạy `ApplicationRunner` và phát `ApplicationReadyEvent`.
 
-1. **Pha bản vẽ.** `ConfigurationClassPostProcessor` (một BeanDefinitionRegistryPostProcessor) quét component, xử lý `@Configuration`, `@Import` và auto-configuration để đăng ký BeanDefinition. Các BFPP khác sửa bản vẽ, ví dụ thay `${...}`. Sau đó container tạo và xếp thứ tự các BeanPostProcessor.
-2. **Pha sản xuất.** Container tạo các singleton không lazy. Mỗi bean đi qua: constructor, tiêm phụ thuộc, Aware, BPP before (có `@PostConstruct`), init, BPP after (tạo proxy AOP).
+**Khác biệt cốt lõi:** BFPP làm việc trên **bản vẽ `BeanDefinition`** trước khi có bean; BPP làm việc trên **từng instance bean** và có thể trả về proxy thay thế. Bean bị tạo trước bước `registerBeanPostProcessors` sẽ vĩnh viễn mất proxy (`@Transactional`, `@Async`) kèm log INFO `"not eligible for getting processed"`.
 
-Cuối cùng, container khởi động lifecycle; Boot mở cổng nhận request và phát sự kiện.
+**Follow-up hay gặp:**
+- *"Vì sao method `@Bean` trả về `BeanFactoryPostProcessor` phải là `static`?"* → Để container gọi được method đó ở bước 4 mà không phải khởi tạo sớm instance của class `@Configuration` chứa nó; nếu không static, class cấu hình bị tạo trước khi các BPP sẵn sàng nên `@Value`/`@Autowired` trong đó sẽ bị hỏng.
+- *"Làm sao biết chính xác bean nào làm ứng dụng khởi động chậm?"* → Gắn `BufferingApplicationStartup` vào `SpringApplication`, mở endpoint `/actuator/startup` ở môi trường kiểm tra và lọc các bước `spring.beans.instantiate` theo `duration` giảm dần, kết hợp theo dõi metric `application.ready.time`.
 
-So sánh: BFPP làm việc với bản vẽ, trước khi có bean; BPP làm việc với từng instance, và có thể trả về proxy. Bean tạo trước khi BPP được đăng ký sẽ không có proxy.
-
-**Câu trả lời bị trừ điểm:** "Spring đọc annotation rồi tạo object", không phân biệt được hai loại post-processor.
+**Bị trừ điểm:** không phân biệt được BFPP với BPP, hoặc xem dòng log INFO `"not eligible for getting processed"` là cảnh báo vô hại.
 :::
 
-:::interview "Spring giải phụ thuộc vòng thế nào? Vì sao Boot 2.6+ cấm mặc định?"
-**Câu trả lời tốt:**
+:::interview "Spring giải phụ thuộc vòng tròn thế nào (cache ba tầng)? Vì sao Spring Boot 2.6+ cấm mặc định và constructor injection không giải được?"
+- **Cache ba tầng của `DefaultSingletonBeanRegistry`:** (1) `singletonObjects` lưu bean hoàn chỉnh, (2) `earlySingletonObjects` lưu tham chiếu sớm đã tạo, (3) `singletonFactories` lưu factory sinh tham chiếu sớm qua `getEarlyBeanReference`.
+- **Luồng giải vòng với field/setter injection:** tạo A → đẩy factory của A vào tầng 3 → tiêm phụ thuộc của A nên tạo B → B cần A, container gọi factory ở tầng 3 (tạo **proxy sớm** nếu A có `@Transactional`) đưa vào tầng 2 và tiêm cho B → B hoàn chỉnh vào tầng 1 → tiêm B vào A, A hoàn chỉnh vào tầng 1.
+- **Vì sao constructor injection và prototype không giải được:** `new A(b)` yêu cầu B hoàn chỉnh trước khi A kịp có instance để đưa vào tầng 3; còn bean prototype không dùng singleton cache.
+- **Vì sao Boot 2.6+ cấm mặc định (`allow-circular-references=false`):** phụ thuộc vòng là mùi thiết kế gắn chặt và dễ nổ lỗi `BeanCurrentlyInCreationException` (*"injected in its raw version"*) khi có proxy. Cách sửa đúng là phát sự kiện (`ApplicationEvent`) hoặc tách bean thứ ba; `@Lazy` chỉ là phương án tạm.
 
-- **Cơ chế:** với singleton dùng field hoặc setter injection, container tạo A, đặt vào cache tầng 3 một factory sinh tham chiếu sớm, rồi mới tiêm phụ thuộc. Khi B cần A, container lấy tham chiếu sớm qua `getEarlyBeanReference` (để B nhận đúng proxy nếu A cần AOP) và đưa vào tầng 2. Khi A hoàn chỉnh, nó vào tầng 1.
-- **Giới hạn:** constructor injection và prototype không giải được, vì không có instance nào để làm tham chiếu sớm.
-- **Vì sao Boot 2.6 cấm mặc định:** vòng phụ thuộc thường là dấu hiệu thiết kế sai, và dễ gây ra lỗi proxy khó hiểu.
-- **Cách sửa:** dùng sự kiện, hoặc tách ra một bean thứ ba; `@Lazy` chỉ là giải pháp tạm.
+**Follow-up hay gặp:**
+- *"Vì sao cần cache tầng 3 thay vì lưu thẳng object thô vào tầng 2?"* → Nếu A cần proxy AOP (`@Transactional`), B phải nhận đúng proxy chứ không phải object thô; tầng 3 cho phép trì hoãn việc gọi `getEarlyBeanReference` chỉ khi thực sự phát sinh vòng phụ thuộc, tránh tạo proxy sớm một cách không cần thiết cho mọi bean bình thường.
+- *"`@Lazy` phá vòng phụ thuộc bằng cơ chế gì?"* → Khi đặt `@Lazy` ở một tham số constructor, Spring không đi khởi tạo bean thật ngay mà tiêm một proxy lười; bean thật chỉ được lấy từ container ở lần gọi method đầu tiên, nên chuỗi khởi tạo không còn bị khoá chéo.
 
-**Câu trả lời bị trừ điểm:** "Bật `allow-circular-references=true`", hoặc "đổi sang field injection để chạy được".
+**Bị trừ điểm:** đề xuất bật `spring.main.allow-circular-references=true` hoặc chuyển từ constructor injection về field injection để ứng dụng khởi động được.
 :::
 
 ## Key takeaways
 
-- `refresh()` có pha bản vẽ (BeanDefinition, BFPP) và pha sản xuất (tạo bean qua chuỗi BPP); proxy AOP tạo ở BPP after-initialization.
-- Bean tạo trước khi BPP được đăng ký không bao giờ có proxy; log "not eligible for getting processed" là dấu hiệu nguy hiểm.
-- BPP và BFPP khai báo bằng `@Bean static` và lấy phụ thuộc qua `ObjectProvider`, không tiêm bean nghiệp vụ trực tiếp.
-- `@PostConstruct` chạy trước khi proxy được tạo; BPP có thể nhận proxy nên đọc annotation trên class gốc.
-- Cache ba tầng giải vòng cho singleton dùng field injection; constructor injection không giải được; Boot 2.6+ cấm mặc định.
-- Chẩn đoán khởi động bằng FailureAnalyzer, `/actuator/conditions`, `/actuator/beans`, `/actuator/startup`.
+- `refresh()` tách rõ pha bản vẽ (`BeanDefinition`, BFPP) và pha sản xuất (tạo singleton qua chuỗi BPP); proxy AOP sinh ra ở `postProcessAfterInitialization`.
+- Bean bị kéo lên tạo trước bước `registerBeanPostProcessors` sẽ vĩnh viễn mất proxy; dòng log INFO `"not eligible for getting processed"` là cảnh báo lỗi thật.
+- Luôn khai báo BFPP/BPP bằng `@Bean static`, lấy dependency qua `ObjectProvider`, và đọc annotation trên `AopUtils.getTargetClass(bean)`.
+- Cache ba tầng (`singletonObjects`, `earlySingletonObjects`, `singletonFactories`) chỉ giải vòng cho singleton dùng field/setter; constructor injection không giải được.
+- Spring Boot 2.6+ cấm vòng phụ thuộc mặc định; hãy gỡ bằng event hoặc tách bean thứ ba thay vì bật lại `allow-circular-references=true`.
+- Chẩn đoán lỗi và tốc độ khởi động trên production bằng `FailureAnalyzer`, `/actuator/conditions`, `/actuator/startup` và metric `application.ready.time`.

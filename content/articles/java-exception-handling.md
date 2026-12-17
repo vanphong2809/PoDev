@@ -2,574 +2,349 @@
 id: art-java-exception-handling
 slug: java-exception-handling
 title: "Exception trong Java: checked, unchecked, try-with-resources và thiết kế lỗi cho service"
-summary: "Exception lan truyền thế nào, checked khác unchecked ra sao, try-with-resources giải quyết gì, và cách thiết kế exception nghiệp vụ, xử lý tập trung, rollback đúng trong Spring."
+summary: "Cơ chế lan truyền exception, try-with-resources với suppressed exception, bẫy rollback @Transactional/UnexpectedRollbackException, thiết kế BusinessException + ProblemDetail trong Spring Boot 3 và checklist review PR."
 topic: java
 subtopic: "Java Core"
 level: basic
-readTimeMin: 27
+readTimeMin: 19
 tags: [exception, checked, unchecked, try-with-resources, controlleradvice, transactional]
-updatedAt: 2026-11-27
+updatedAt: 2026-12-12
 relatedQuestions: [q-java-09, q-java-29]
 relatedArticles: [java-core-essentials, java-thread-basics, java-io-files]
 ---
 
-Exception là cách Java báo rằng "có chuyện không ổn". Cách bạn xử lý exception quyết định service sẽ trả về lỗi rõ ràng, hay âm thầm làm sai dữ liệu. Những lỗi quen thuộc như nuốt mất exception, mất stack trace gốc, hay transaction không rollback thường xuất phát từ việc chưa hiểu exception đi từ nơi phát sinh tới nơi xử lý như thế nào. Khi phỏng vấn, "checked khác unchecked ra sao" thường là câu cho Junior, còn "thiết kế exception cho một service" hay dành cho Middle và Senior.
+Một khối `catch` viết ẩu hay một checked exception đặt nhầm chỗ trong method `@Transactional` có thể âm thầm trừ tiền khách dù đơn đã hết hàng, làm mất sạch stack trace gốc, hoặc biến một lỗi đơn giản thành 5 cụm log trùng nhau. Bài này đi từ cơ chế lan truyền exception và **try-with-resources** tới cách thiết kế cây exception, xử lý rollback đúng và chuẩn hoá phản hồi lỗi **`ProblemDetail`** trong Spring Boot 3.
 
-## 1. Tổng quan: exception là gì và tại sao cần xử lý đúng
+*(Đã phân biệt rõ checked và unchecked? Bạn có thể lướt nhanh Mục 1 rồi đi thẳng xuống Mục 2–3 để xem sơ đồ `suppressed exception`, luồng `@Transactional`/`UnexpectedRollbackException`, xử lý lỗi async và Checklist review PR.)*
 
-Mục này trả lời: exception giải quyết vấn đề gì, các loại exception khác nhau ở đâu, và vì sao xử lý sai gây lỗi dữ liệu.
+## 1. Bài toán thực tế và bản chất Exception trong Java
 
-### 1.1 Vấn đề cần giải quyết
+### 1.1 Nỗi đau trong luồng đặt hàng ShopNow
 
-Bốn sự cố trong luồng đặt hàng của **ShopNow**:
-
-- `placeOrder()` ném một checked exception khi hết hàng, nhưng tiền vẫn bị trừ vì transaction **không rollback**.
-- Một đoạn `catch (Exception e) {}` nuốt lỗi kết nối database. API trả "đặt hàng thành công" nhưng **không có đơn nào được lưu**.
-- Cùng một lỗi thanh toán xuất hiện **5 lần** trong log vì mỗi tầng đều log rồi ném lại; khi điều tra, không ai biết lần nào là gốc.
-- Người dùng nhận HTTP 500 kèm **cả stack trace** trong body, lộ tên class và cấu trúc bên trong hệ thống.
-
-### 1.2 Exception là gì
-
-**Exception** là một object mô tả một tình huống bất thường. Có hai hành động gắn với nó:
-
-- **Ném** (`throw`): xảy ra ở nơi **phát hiện** lỗi.
-- **Bắt** (`catch`): xảy ra ở nơi **biết cách xử lý** lỗi.
-
-Hai nơi này thường khác nhau. Khi một exception được ném, method hiện tại dừng ngay. Exception đi ngược lên qua các method đã gọi nó, cho tới khi gặp một khối `catch` phù hợp.
-
-**Một hình ảnh để dễ nhớ** là cách báo sự cố trong siêu thị:
-
-| Trong siêu thị | Trong Java |
-|---|---|
-| Nhân viên quầy phát hiện hàng hỏng | Ném exception |
-| Không tự xử lý được nên báo trưởng ca, trưởng ca báo quản lý | Exception đi ngược lên các method gọi |
-| Người có thẩm quyền giải quyết | Khối `catch` bắt exception |
-| Mọi người đều lờ đi, hàng hỏng vẫn được bán | **Nuốt exception**: bắt rồi không làm gì |
-
-Phép so sánh này sai ở một điểm: trong Java, việc "báo lên cấp trên" diễn ra tự động. Việc của bạn là quyết định chỗ nào sẽ xử lý.
-
-#### Hai nhóm exception
-
-Mọi thứ ném được đều kế thừa từ `Throwable`:
-
-```text
-              Throwable
-             /         \
-         Error        Exception
-   (OOM, StackOverflow)   /        \
-                 IOException     RuntimeException
-                 SQLException    IllegalArgumentException
-                 (checked)       NullPointerException
-                                 (unchecked)
-```
-
-Java chia chúng thành hai nhóm, khác nhau ở việc **compiler yêu cầu gì**:
-
-| Nhóm | Gồm những class nào | Compiler yêu cầu gì |
-|---|---|---|
-| **Checked** | `Exception` và các class con, trừ `RuntimeException` và con của nó | Bắt buộc `catch`, hoặc khai báo `throws` để chuyển trách nhiệm cho nơi gọi |
-| **Unchecked** | `RuntimeException`, `Error` và các class con | Không yêu cầu gì |
-
-Riêng `Error` (như `OutOfMemoryError`, `StackOverflowError`) báo lỗi nghiêm trọng của JVM. Ứng dụng thường không nên bắt nó.
-
-### 1.3 Dùng để làm gì
-
-Trong một service, exception đảm nhận năm việc:
-
-- **Báo lỗi nghiệp vụ:** hết hàng, voucher hết hạn, đơn đã bị huỷ.
-- **Báo lỗi lập trình:** tham số `null`, trạng thái không hợp lệ.
-- **Báo lỗi hạ tầng:** mất kết nối database, quá thời gian chờ khi gọi cổng thanh toán.
-- **Điều khiển transaction:** trong Spring, exception ảnh hưởng tới việc transaction được commit (lưu lại) hay rollback (huỷ bỏ).
-- **Quyết định response của API:** mỗi loại lỗi được chuyển thành một mã HTTP và một thông báo rõ ràng.
-
-### 1.4 Vì sao dùng exception (và khi nào không)
-
-| Cách báo lỗi | Ưu điểm | Nhược điểm | Hợp khi |
-|---|---|---|---|
-| Trả mã lỗi / `null` | Đơn giản | Dễ quên kiểm tra, lỗi lan âm thầm | Không nên dùng cho lỗi thật |
-| `Optional` | Rõ ràng "có thể không có" | Không mang thông tin lỗi | Tìm kiếm không thấy là bình thường |
-| **Exception** | Không thể bỏ qua, mang đủ ngữ cảnh và stack trace | Tạo exception tốn chi phí, dễ lạm dụng | Lỗi thật sự, vi phạm quy tắc |
-
-**Khi nào không nên dùng exception:**
-
-- Kết quả "không tìm thấy" là bình thường (tìm sản phẩm theo mã): trả `Optional`.
-- Điều khiển luồng thông thường (dùng exception thay cho `if` để thoát vòng lặp): chậm và khó đọc.
-
-### 1.5 Bài viết này đi qua những gì
-
-**Nên đọc trước:** [OOP trong Java](java-oop-fundamentals) (kế thừa, overriding).
-
-- **Mục 2**: thuật ngữ (stack trace, cause, suppressed, `finally`...).
-- **Mục 3**: exception lan truyền thế nào, `finally` và try-with-resources chạy khi nào, Spring rollback dựa vào đâu.
-- **Mục 4**: thiết kế cây exception, xử lý tập trung bằng `@RestControllerAdvice` cho ShopNow.
-- **Mục 5–6**: các bẫy kinh điển; checked hay unchecked.
-- **Mục 7**: cách trả lời phỏng vấn.
-
-Đọc xong, bạn phân biệt được hai loại exception, đóng tài nguyên an toàn, và thiết kế được cách báo lỗi nhất quán cho một service Spring.
-
-## 2. Khái niệm nền và thuật ngữ
-
-Bảng dưới định nghĩa các thuật ngữ dùng trong cơ chế và code.
-
-| Thuật ngữ | Giải thích | Ví dụ |
-|---|---|---|
-| **Throwable** | Gốc của mọi thứ ném được | `Exception`, `Error` |
-| **Error** | Lỗi nghiêm trọng của JVM, ứng dụng không nên bắt | `OutOfMemoryError` |
-| **Stack trace** | Danh sách lời gọi tại thời điểm tạo exception | `at OrderService.placeOrder(OrderService.java:42)` |
-| **Propagation** | Exception đi ngược lên chuỗi lời gọi cho tới khi bị bắt | Từ repository lên controller |
-| **Cause (chaining)** | Exception gốc được bọc bên trong exception mới | `new OrderException("...", e)` |
-| **`finally`** | Khối luôn chạy dù có exception hay không | Đóng file, nhả khoá |
-| **try-with-resources** | Cú pháp tự đóng tài nguyên `AutoCloseable` (Java 7+) | `try (var in = ...)` |
-| **Suppressed exception** | Exception phụ (thường từ `close()`) được gắn vào exception chính | `e.getSuppressed()` |
-| **Rollback rule** | Quy tắc Spring quyết định rollback transaction với exception nào | Mặc định: unchecked và `Error` |
-| **ProblemDetail** | Định dạng JSON chuẩn cho lỗi HTTP (RFC 9457), có sẵn trong Spring 6 | `{"type":..., "title":..., "status":409}` |
-
-**Mô hình tư duy:** với mỗi exception, hỏi hai câu: "**ai có thể làm gì đó khác đi khi gặp lỗi này?**" và "**ai sẽ ghi log nó?**". Chỉ bắt exception ở tầng có câu trả lời cho câu đầu; chỉ log ở **một** tầng (thường là tầng ngoài cùng).
-
-## 3. Cơ chế hoạt động
-
-Mục này đi theo đường đi của một exception trong luồng đặt hàng.
-
-### 3.1 Exception lan truyền thế nào
-
-Giả sử method `InventoryClient.reserve()` phát hiện hết hàng và ném `OutOfStockException`. Sáu bước diễn ra:
-
-1. JVM tạo object exception. **Stack trace** (danh sách các lời gọi dẫn tới đây) được ghi lại ngay lúc `new`.
-2. Method `reserve()` dừng ngay tại dòng `throw`; các dòng phía sau không chạy.
-3. JVM tìm khối `catch` phù hợp trong method hiện tại. Nếu không có, nó quay về method đã gọi (`OrderService.placeOrder()`) và tìm tiếp, cứ thế đi ngược lên.
-4. Trên đường đi lên, mọi khối `finally` gặp phải **đều được chạy**.
-5. Khi gặp một `catch` phù hợp (đúng kiểu của exception hoặc kiểu cha của nó), khối đó chạy. Sau đó chương trình chạy tiếp ở phía sau cấu trúc `try` đó.
-6. Nếu không nơi nào bắt, thread kết thúc vì exception. Riêng trong Spring MVC, framework chặn exception ở tầng ngoài cùng và chuyển nó thành HTTP response.
-
-```text
- Controller.create()        <-- @RestControllerAdvice bắt ở đây, trả HTTP 409
-    OrderService.placeOrder()   (finally chạy, transaction rollback)
-       InventoryClient.reserve()
-          throw new OutOfStockException(sku)   <-- ném ở đây
-```
-
-Một điều cần biết: việc phân loại checked hay unchecked ở mục 1.2 **chỉ là quy tắc của compiler**. Lúc chạy, JVM đối xử với hai loại hoàn toàn giống nhau. Compiler bắt bạn xử lý checked exception để buộc nơi gọi phải nghĩ tới lỗi đó.
-
-#### Khối `try` có làm chậm chương trình không
-
-Khi không có lỗi thì gần như **không**. Compiler không chèn lệnh kiểm tra nào vào luồng chạy bình thường. Thay vào đó, nó tạo cho method một **bảng exception**. Mỗi dòng trong bảng có nội dung: "trong đoạn từ lệnh X tới lệnh Y, nếu có exception kiểu Z thì nhảy tới lệnh W".
-
-JVM chỉ tra bảng này khi exception thật sự được ném (bước 3 ở trên). Nếu bảng không có dòng nào khớp, JVM rời method hiện tại và tra bảng của method gọi.
-
-Vì vậy bọc code trong `try` không làm chậm đường chạy thành công. Phần tốn chi phí là **tạo** và **ném** exception (mục 3.4).
-
-#### Exception không ai bắt trong thread chạy nền
-
-Ở bước 6, kết cục phụ thuộc vào việc bạn chạy code bằng cách nào:
-
-| Cách chạy code | Điều xảy ra khi không ai bắt exception |
-|---|---|
-| Thread tự tạo (`new Thread(...)`) | `UncaughtExceptionHandler` của thread được gọi; mặc định nó in stack trace ra `System.err`. Thread chết |
-| `executor.execute(task)` | Giống trên; thread pool tạo thread mới để thay |
-| `executor.submit(task)`, `CompletableFuture.supplyAsync` | Exception được **cất vào** `Future`. Không in gì cả; chỉ lộ ra khi có người gọi `get()` hoặc `join()` |
-
-Dòng cuối cùng gây ra loại lỗi "job không chạy mà chẳng thấy báo gì": task được nộp bằng `submit` bị ném exception, không ai gọi `get()`, nên không có một dòng log nào (mục 4.5).
-
-### 3.2 `finally` và try-with-resources
-
-#### `finally` chạy khi nào
-
-Khối `finally` chạy sau `try`, dù `try` kết thúc bình thường, kết thúc bằng `return`, hay ném exception.
-
-Có một cái bẫy: nếu bên trong `finally` có `return`, hoặc `finally` ném một exception khác, thì kết quả của `try` **bị thay thế**. Exception đang đi lên lúc đó biến mất, không để lại dấu vết.
-
-`finally` chỉ **không** chạy được trong vài tình huống đặc biệt: code gọi `System.exit()`; tiến trình JVM bị giết đột ngột (`kill -9`, hoặc container bị hệ điều hành giết vì hết bộ nhớ); hoặc luồng chạy không bao giờ ra khỏi `try`. Vì vậy đừng dựa vào `finally` cho những việc **bắt buộc** phải xảy ra, như ghi nhận một khoản thanh toán. Những việc đó cần transaction hoặc mẫu outbox (ghi việc cần làm vào database rồi xử lý sau).
-
-#### try-with-resources làm gì
-
-**try-with-resources** là cú pháp tự đóng **tài nguyên** như file, kết nối, kết quả truy vấn. Compiler sinh code thực hiện các bước sau:
-
-1. Mở các tài nguyên theo thứ tự khai báo.
-2. Chạy phần thân `try`.
-3. Đóng các tài nguyên theo **thứ tự ngược lại**, kể cả khi có exception.
-4. Nếu phần thân ném exception A, rồi `close()` lại ném exception B, thì A vẫn là exception chính. B được đính kèm vào A (gọi là **suppressed exception**, thêm bằng `addSuppressed`). Lỗi gốc không bị che mất.
-
-Đoạn code sau viết tay lại (đã rút gọn) những gì compiler làm với một tài nguyên:
+Đoạn code dưới đây gom đúng bốn lỗi xử lý exception từng gây sự cố thật trong luồng đặt hàng **ShopNow**:
 
 ```java
-var writer = Files.newBufferedWriter(path);
-Throwable primary = null;
-try {
-    writer.write("...");
-} catch (Throwable t) {
-    primary = t;
-    throw t;
-} finally {
-    if (primary != null) {
-        try { writer.close(); } catch (Throwable closeError) { primary.addSuppressed(closeError); }
-    } else {
-        writer.close();
-    }
-}
-```
-
-Điểm mấu chốt nằm ở biến `primary`. Nó ghi nhớ rằng đã có lỗi, để lỗi từ `close()` được đính kèm thay vì đè lên.
-
-Nếu bạn tự viết đơn giản là `finally { writer.close(); }`, bạn mắc đúng cái bẫy ở trên: khi `close()` ném exception, exception gốc từ `write` biến mất.
-
-#### Điều kiện sử dụng
-
-- Tài nguyên phải implement interface `AutoCloseable`.
-- Từ Java 9, nếu biến đã được khai báo từ trước và không bị gán lại (là `final` hoặc "effectively final"), bạn có thể viết ngắn `try (writer) { ... }`.
-
-### 3.3 Spring rollback dựa vào exception
-
-Spring thực hiện `@Transactional` bằng một **proxy**: một object đứng bọc bên ngoài method thật. Khi có lời gọi:
-
-1. Proxy mở transaction rồi gọi method thật.
-2. Nếu method trả về bình thường, proxy **commit**.
-3. Nếu method ném exception, proxy xem **rollback rule** để quyết định.
-
-Rollback rule mặc định như sau:
-
-| Method ném ra | Proxy làm gì |
-|---|---|
-| `RuntimeException` hoặc `Error` | **Rollback** |
-| Checked exception | Vẫn **commit** |
-
-Dòng thứ hai thường gây bất ngờ. Mặc định này theo quy ước có từ thời EJB: checked exception được xem là một kết quả nghiệp vụ đã lường trước, nơi gọi sẽ xử lý. Đây chính là sự cố "hết hàng nhưng tiền vẫn bị trừ" ở mục 1.1.
-
-Cũng cần lưu ý: nếu bạn **bắt** exception ngay trong method `@Transactional` và không ném lại, proxy không biết đã có lỗi, và vẫn commit.
-
-#### Lỗi `UnexpectedRollbackException`
-
-Đây là tình huống khó hiểu nhất khi exception gặp transaction:
-
-1. `OrderService.placeOrder()` có `@Transactional`. Nó gọi `VoucherService.apply()`, method này cũng có `@Transactional`. Mặc định là `REQUIRED`, nghĩa là `apply()` **dùng chung** transaction đang có, không mở transaction mới.
-2. `apply()` ném `VoucherExpiredException`. Khi exception đi qua proxy của `apply()`, proxy này không tự rollback được vì transaction không phải do nó mở. Thay vào đó, nó **đánh dấu cả transaction là rollback-only** (chỉ được phép rollback).
-3. `placeOrder()` bắt exception, với ý định "voucher hết hạn thì cứ đặt hàng không dùng voucher", rồi trả về bình thường.
-4. Proxy của `placeOrder()` định commit, nhưng thấy dấu rollback-only. Nó rollback và ném `UnexpectedRollbackException`.
-
-Kết quả là đơn hàng **không được tạo**, dù người viết code tưởng đã xử lý xong lỗi.
-
-Có ba cách sửa, chọn theo ý định:
-
-| Cách sửa | Khi nào hợp |
-|---|---|
-| Kiểm tra voucher **trước**, không dùng exception cho trường hợp đoán trước được | Voucher hết hạn là chuyện bình thường |
-| Cho `apply()` chạy trong transaction riêng (`REQUIRES_NEW`) | Việc của `apply()` độc lập với đơn hàng. Lưu ý cách này chiếm thêm một kết nối database |
-| Khai báo `noRollbackFor = VoucherExpiredException.class` trên `apply()` | Exception này không làm dữ liệu sai |
-
-Cách các transaction lồng nhau hoạt động (propagation) được giải thích kỹ ở bài `@Transactional` từ A–Z.
-
-### 3.4 Tạo exception tốn gì
-
-Phần tốn kém nhất của một exception là **ghi stack trace**. Mỗi lần bạn `new` một exception, JVM thu thập toàn bộ chuỗi lời gọi hiện tại (method `fillInStackTrace`). Trong ứng dụng Spring, chuỗi này thường rất dài. Nếu việc đó xảy ra hàng nghìn lần mỗi giây, chi phí trở nên đáng kể. Đây là lý do không dùng exception để điều khiển luồng xử lý bình thường.
-
-Ngoài chi phí, có ba hành vi của JVM ảnh hưởng tới thông tin bạn đọc được từ exception.
-
-#### Bạn có thể chủ động tắt stack trace
-
-`Throwable` có một constructor `protected` với tham số `writableStackTrace`. Truyền `false` thì JVM bỏ qua việc ghi stack trace.
-
-Cách này hợp với exception nghiệp vụ được ném rất thường xuyên, mà stack trace không cho thêm thông tin gì, ví dụ lỗi "voucher không hợp lệ" từ một API công khai chuyên để kiểm tra voucher. Đổi lại, khi cần điều tra bạn không biết exception được ném từ đâu.
-
-#### JVM có thể tự bỏ stack trace
-
-HotSpot có một tối ưu áp dụng cho vài exception do chính JVM ném ra, như `NullPointerException`, `ArithmeticException`, `ArrayIndexOutOfBoundsException`, `ClassCastException`. Nếu cùng một chỗ trong code (đã được JIT biên dịch) ném loại lỗi này quá nhiều lần, HotSpot chuyển sang ném một object tạo sẵn **không có stack trace**. Tối ưu này bật mặc định (`-XX:+OmitStackTraceInFastThrow`).
-
-Triệu chứng là log production chỉ còn một dòng `java.lang.NullPointerException` trơ trọi. Có hai cách lấy lại thông tin:
-
-- tìm lần xuất hiện **sớm nhất** trong log, khi đó stack trace vẫn đầy đủ;
-- hoặc tắt tối ưu bằng `-XX:-OmitStackTraceInFastThrow`.
-
-#### Thông báo `NullPointerException` chi tiết
-
-Từ Java 14 (bật mặc định từ Java 15), thông báo NPE chỉ rõ cái gì bị `null`. Ví dụ: `Cannot invoke "Promotion.getDiscountPercent()" because "order.promotion" is null`. Thường chỉ cần đọc dòng này là biết nguyên nhân, không phải chạy lại để dò.
-
-## 4. Sử dụng trong thực tế
-
-Các đoạn code dưới đây sửa bốn sự cố của ShopNow.
-
-### 4.1 Cây exception nghiệp vụ
-
-Đội ShopNow tạo một class cha chung cho mọi lỗi nghiệp vụ. Class này là unchecked, và mang một **mã lỗi** để API trả về theo một kiểu thống nhất. Mỗi lỗi cụ thể là một class con:
-
-```java
-public abstract class BusinessException extends RuntimeException {   // unchecked: Spring rollback
-    private final String errorCode;
-
-    protected BusinessException(String errorCode, String message) {
-        super(message);
-        this.errorCode = errorCode;
-    }
-    public String errorCode() { return errorCode; }
-}
-
-public class OutOfStockException extends BusinessException {
-    public OutOfStockException(Sku sku) {
-        super("OUT_OF_STOCK", "Sản phẩm " + sku.value() + " đã hết hàng");
-    }
-}
-
-public class VoucherExpiredException extends BusinessException {
-    public VoucherExpiredException(String code) {
-        super("VOUCHER_EXPIRED", "Voucher " + code + " đã hết hạn");
-    }
-}
-```
-
-Thiết kế này mang lại hai điều, nhờ `BusinessException` kế thừa `RuntimeException`:
-
-- `placeOrder()` không phải khai báo `throws`.
-- Theo rollback rule mặc định, transaction tự rollback khi các lỗi này xảy ra. Sự cố tiền bị trừ được giải quyết.
-
-Nếu thư viện cũ buộc bạn phải giữ một checked exception, hãy khai báo rõ `@Transactional(rollbackFor = LegacyStockException.class)`.
-
-### 4.2 Bọc lỗi hạ tầng, giữ nguyên nguyên nhân
-
-Tầng nghiệp vụ không nên phải hiểu lỗi kỹ thuật của tầng dưới, như `IOException` từ thư viện gọi HTTP. Ta **bọc** lỗi đó trong một exception mang ý nghĩa với tầng trên. Hãy để ý tham số thứ hai, `e`:
-
-```java
-public PaymentResult charge(Order order) {
+// TRƯỚC KHI SỬA: 4 lỗi kinh điển trong cùng một luồng đặt hàng
+@Transactional
+public OrderId placeOrder(Order cmd) throws LegacyStockException {
+    walletService.debit(cmd.customerId(), cmd.totalVnd());
+    inventoryClient.reserve(cmd.sku()); // ném checked exception -> tiền KHÔNG rollback!
     try {
-        return httpClient.post("/charge", toRequest(order));
-    } catch (IOException e) {
-        throw new PaymentGatewayException("Không gọi được cổng thanh toán cho đơn " + order.id(), e);
+        orderRepository.save(cmd);
+    } catch (Exception e) {
+        // 1) Nuốt lỗi -> API trả 200 OK dù không lưu được đơn!
     }
+    return cmd.id();
+}
+
+// Ở tầng ngoài: log rồi ném lại (một lỗi nổ 5 cụm log) và đánh mất cause gốc
+catch (IOException e) {
+    log.error("Lỗi gọi cổng thanh toán", e);
+    throw new PaymentGatewayException(e.getMessage()); // mất stack trace gốc!
 }
 ```
 
-Tham số `e` được lưu làm **cause** (nguyên nhân) của exception mới, nên stack trace gốc không bị mất. Khi đọc log, bạn thấy cả hai tầng thông tin:
+Cộng thêm việc không có bộ xử lý lỗi tập trung ở tầng API, người dùng còn nhận HTTP 500 kèm nguyên stack trace làm lộ tên class và cấu trúc nội bộ.
 
-- dòng đầu cho biết **việc gì** thất bại (thanh toán đơn nào);
-- phần `Caused by: java.net.SocketTimeoutException` cho biết **vì sao** (quá thời gian chờ ở tầng mạng).
+### 1.2 Cây `Throwable`, Checked vs Unchecked và mô hình tư duy
 
-### 4.3 Xử lý tập trung, log một lần
+Mọi thứ ném được (`throw`) đều kế thừa từ `Throwable`:
 
-Thay vì mỗi tầng tự `catch` rồi ghi log, ta để exception đi lên tới **một nơi duy nhất**. Trong Spring, nơi đó là class có `@RestControllerAdvice`, chuyên xử lý exception cho mọi controller. Đoạn code dưới đây trả lỗi theo định dạng `ProblemDetail` (có từ Spring 6, Spring Boot 3) và không để lộ stack trace ra ngoài:
-
-```java
-@RestControllerAdvice
-public class ApiExceptionHandler {
-    private static final Logger log = LoggerFactory.getLogger(ApiExceptionHandler.class);
-
-    @ExceptionHandler(BusinessException.class)
-    ProblemDetail handleBusiness(BusinessException e) {
-        ProblemDetail pd = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, e.getMessage());
-        pd.setProperty("errorCode", e.errorCode());
-        return pd;                                           // lỗi nghiệp vụ: không cần stack trace
-    }
-
-    @ExceptionHandler(Exception.class)
-    ProblemDetail handleUnexpected(Exception e) {
-        log.error("Lỗi không mong đợi", e);                  // log MỘT lần, đủ stack trace và cause
-        return ProblemDetail.forStatusAndDetail(HttpStatus.INTERNAL_SERVER_ERROR,
-                "Có lỗi xảy ra, vui lòng thử lại sau");     // không lộ chi tiết nội bộ ra client
-    }
-}
+```text
+                Throwable
+               /         \
+           Error         Exception
+   (OOM, StackOverflow)   /        \
+                 IOException      RuntimeException
+                 SQLException     IllegalArgumentException
+                  (checked)       NullPointerException
+                                  (unchecked)
 ```
 
-Hai method xử lý hai loại lỗi theo hai cách khác nhau:
+Phân biệt hai nhóm chỉ nằm ở **yêu cầu của compiler lúc biên dịch** (lúc chạy, JVM xử lý cả hai giống hệt nhau):
+- **Checked exception** (con của `Exception`, trừ `RuntimeException`): compiler bắt buộc bạn `catch` hoặc khai báo `throws` để đẩy trách nhiệm lên nơi gọi.
+- **Unchecked exception** (`RuntimeException`, `Error` và các lớp con): compiler không ép khai báo. Riêng **`Error`** (`OutOfMemoryError`, `StackOverflowError`) là lỗi nghiêm trọng của JVM — ứng dụng không nên bắt mà để tiến trình dừng và được khởi động lại.
 
-| Loại lỗi | Có ghi log kèm stack trace? | Client nhận gì |
-|---|---|---|
-| Lỗi nghiệp vụ (`BusinessException`) | Không, vì đây là tình huống đã lường trước | Mã 409, thông báo lỗi và `errorCode` |
-| Mọi lỗi khác | Có, ghi **một lần**, đủ stack trace và cause | Mã 500 và một câu chung chung |
+**Mô hình tư duy trước khi viết `catch`:** luôn hỏi hai câu — *"Tầng này có cách xử lý khác thật sự (retry, fallback) không?"* và *"Ai là người ghi log lỗi này?"*. Chỉ bắt ở tầng biết cách xử lý khác, và chỉ ghi log lỗi ở **đúng một tầng** ngoài cùng.
 
-Cách tổ chức này giải quyết cùng lúc hai sự cố "một lỗi bị log 5 lần" và "lộ stack trace cho người dùng": các tầng bên trong chỉ ném, còn tầng ngoài cùng quyết định ghi log gì và trả gì cho client.
+## 2. Cơ chế lan truyền, `try-with-resources` và chi phí tạo Exception
 
-Có một điểm cần cẩn thận khi dùng thật. Method bắt `Exception.class` cũng có thể bắt luôn những lỗi của Spring MVC vốn phải trả mã 4xx, như request sai định dạng, và biến chúng thành 500. Cách thường dùng là cho class advice kế thừa `ResponseEntityExceptionHandler`, class này đã xử lý sẵn các lỗi chuẩn của Spring MVC. Nếu dùng Spring Security, cũng cần kiểm tra các lỗi phân quyền không bị biến thành 500.
+### 2.1 Lan truyền exception, exception table và chi phí stack trace
 
-### 4.4 Đóng tài nguyên bằng try-with-resources
+Khi dòng `throw new OutOfStockException(sku)` chạy:
+1. JVM tạo object exception và chụp **stack trace** (toàn bộ chuỗi lời gọi qua `fillInStackTrace()`).
+2. Method hiện tại dừng ngay lập tức.
+3. JVM tra **exception table** của method để tìm khối `catch` khớp kiểu; không thấy thì rút khỏi frame hiện tại và đi ngược lên method đã gọi.
+4. Mọi khối `finally` gặp trên đường đi lên đều được thực thi.
+5. Gặp `catch` khớp thì chạy khối đó; nếu đi tới đỉnh mà không ai bắt thì thread dừng (trong Spring MVC, tầng DispatcherServlet/advice chặn lại để trả HTTP response).
 
-Xét chức năng xuất báo cáo đơn hàng ra file. Có hai tài nguyên phải được đóng là file đang ghi và kết quả truy vấn, kể cả khi có lỗi giữa chừng. Khai báo cả hai trong ngoặc của `try`:
+**Hai sự thật về hiệu năng thường bị hiểu nhầm:**
+- **Bọc `try` không làm chậm nhánh chạy thành công:** compiler không chèn lệnh `if` vào luồng bình thường mà ghi bảng tra cứu ngoại lệ riêng; JVM chỉ tra bảng khi thực sự có `throw`.
+- **Tạo exception mới là phần tốn kém:** chụp stack trace trong Spring có hàng chục tầng proxy rất đắt CPU, nên **không bao giờ dùng exception để điều khiển luồng bình thường**. Nếu một exception nghiệp vụ nổ hàng nghìn lần/giây và không cần stack trace, bạn có thể tắt nó bằng constructor `super(msg, null, false, false)` (`writableStackTrace = false`).
+- **Tối ưu ngầm của HotSpot (`-XX:+OmitStackTraceInFastThrow`):** bật mặc định — nếu một chỗ code đã JIT biên dịch ném `NullPointerException`, `ArithmeticException`, `ArrayIndexOutOfBoundsException` hay `ClassCastException` quá nhiều lần, JVM sẽ ném một object dựng sẵn **không có stack trace**. Khi thấy log chỉ có một dòng `java.lang.NullPointerException` trơ trọi, hãy lội về **lần lỗi sớm nhất** trong log hoặc tắt cờ bằng `-XX:-OmitStackTraceInFastThrow`. Ngoài ra, từ **Java 14/15** thông báo NPE chi tiết chỉ rõ chính xác biến nào bị `null`.
+
+### 2.2 `try-with-resources` và `suppressed exception` (Before → After)
+
+Đóng file hay kết nối thủ công trong `finally` chứa một cái bẫy chết người: nếu thân `try` ném `IOException` và lệnh `writer.close()` trong `finally` cũng ném lỗi, **lỗi từ `close()` sẽ đè mất lỗi gốc**. (Tương tự, đặt `return` trong `finally` cũng nuốt luôn exception đang đi lên.)
+
+**`try-with-resources`** (Java 7+, hỗ trợ biến `final` hoặc effectively final từ Java 9) giải quyết triệt để cho mọi tài nguyên cài `AutoCloseable`: đóng ngược thứ tự khai báo và giữ nguyên lỗi chính, đồng thời đính lỗi `close()` vào danh sách **suppressed exception** (`getSuppressed()`):
+
+```flow
+title: try-with-resources giữ lỗi gốc và gắn lỗi close() vào suppressed
+actors: ReportExporter, BufferedWriter, ResultSet, Caller
+ReportExporter -> BufferedWriter: mở tài nguyên #1 (Files.newBufferedWriter)
+ReportExporter -> ResultSet: mở tài nguyên #2 (statement.executeQuery)
+ReportExporter -x BufferedWriter: writer.write() lỗi (ví dụ hết đĩa -> IOException A) | Lưu A làm lỗi chính (primary).
+ReportExporter -> ResultSet: tự đóng #2 trước (ngược thứ tự mở): rs.close()
+ReportExporter -> BufferedWriter: tự đóng #1 sau: writer.close()
+BufferedWriter -x ReportExporter: close() cũng ném IOException B | Compiler bọc catch(closeError) -> A.addSuppressed(B).
+ReportExporter -x Caller: ném IOException A (kèm B trong A.getSuppressed()) | Không bao giờ làm mất nguyên nhân gốc!
+note: Nếu tự viết finally { writer.close(); }, lỗi B sẽ đè mất hoàn toàn lỗi A
+```
 
 ```java
+// SAU KHI SỬA: tự đóng ngược thứ tự (rs trước, writer sau), giữ nguyên lỗi gốc + suppressed
 try (var writer = Files.newBufferedWriter(path);
      var rs = statement.executeQuery(sql)) {
     while (rs.next()) {
         writer.write(rs.getString("id"));
         writer.newLine();
     }
-} catch (IOException | SQLException e) {                    // multi-catch, Java 7+
+} catch (IOException | SQLException e) { // multi-catch (Java 7+)
     throw new ReportException("Không xuất được báo cáo " + path, e);
 }
 ```
 
-Bạn không phải viết dòng `close()` nào:
+Lưu ý: khối `finally` (và `try-with-resources`) sẽ **không** chạy nếu tiến trình gọi `System.exit()` hoặc bị OS giết đột ngột (`SIGKILL` / OOMKiller). Không bao giờ dựa vào `finally` cho thao tác bắt buộc phải hoàn tất như ghi nhận thanh toán — hãy dùng DB transaction hoặc Transactional Outbox.
 
-- `rs` được đóng trước, rồi tới `writer`, tức ngược với thứ tự khai báo.
-- Nếu cả `write` và `close` đều lỗi, lỗi của `write` là lỗi chính. Lỗi của `close` được giữ trong `getSuppressed()`.
-- Cú pháp `catch (IOException | SQLException e)` gọi là **multi-catch**: một khối xử lý chung cho hai loại lỗi.
+## 3. Thiết kế Exception cho Spring Boot Service và `@Transactional`
 
-### 4.5 Exception trong code bất đồng bộ
+### 3.1 Quy tắc rollback và bẫy `UnexpectedRollbackException`
 
-Để API trả về nhanh, ShopNow gửi email xác nhận trong một thread chạy nền. Với phiên bản dưới đây, khi máy chủ email từ chối, lỗi biến mất hoàn toàn (xem bảng về thread chạy nền ở mục 3.1):
+Spring thực thi `@Transactional` qua một **proxy** bọc quanh method:
+- Method ném **`RuntimeException` hoặc `Error`** → proxy **rollback**.
+- Method ném **checked exception** → proxy mặc định vẫn **commit** (trừ khi khai báo `@Transactional(rollbackFor = ...)`).
+- Bạn `catch` exception ngay trong method `@Transactional` mà không ném lại → proxy thấy method trả về bình thường nên **commit**.
 
-```java
-executor.submit(() -> emailClient.sendConfirmation(order));     // exception cất trong Future, không ai đọc
+Sơ đồ dưới đây cho thấy luồng chuẩn khi dùng unchecked `BusinessException` đi cùng bẫy **`UnexpectedRollbackException`** khi hai method `@Transactional` lồng nhau (`Propagation.REQUIRED`):
+
+```flow
+title: Exception qua @Transactional proxy và @RestControllerAdvice
+actors: ControllerAdvice, OrderProxy (@Transactional), OrderService, VoucherProxy (@Transactional)
+ControllerAdvice -> OrderProxy (@Transactional): POST /api/orders -> mở TX #1
+OrderProxy (@Transactional) -> OrderService: placeOrder()
+OrderService -> VoucherProxy (@Transactional): applyVoucher() (dùng chung TX #1)
+VoucherProxy (@Transactional) -x OrderService: ném VoucherExpiredException (unchecked) | VoucherProxy đánh dấu TX #1 là rollback-only!
+OrderService -> OrderService: catch VoucherExpiredException rồi chạy tiếp! | Tưởng đã xử lý xong để tạo đơn không voucher.
+OrderService --> OrderProxy (@Transactional): trả OrderId bình thường
+OrderProxy (@Transactional) -x ControllerAdvice: commit TX #1 -> UnexpectedRollbackException! | TX đã bị đánh dấu rollback-only nên huỷ toàn bộ đơn.
+ControllerAdvice --> ControllerAdvice: log 1 lần và trả ProblemDetail HTTP 500
+note: Nếu placeOrder() không nuốt mà để OutOfStockException đi qua, TX #1 rollback sạch và trả 409 Conflict
 ```
 
-Có hai cách sửa, tuỳ bạn có cần dùng kết quả gửi email hay không:
+Ba cách xử lý đúng khi muốn "voucher hết hạn vẫn cho đặt đơn": *(1) kiểm tra điều kiện trước (không dùng exception cho tình huống bình thường)*, *(2) tách `apply()` sang `REQUIRES_NEW` (lưu ý tốn thêm 1 connection DB)*, hoặc *(3) khai báo `noRollbackFor = VoucherExpiredException.class`* trên `apply()` (xem sâu hơn ở bài [`@Transactional` từ A–Z](spring-transactional)).
+
+### 3.2 Cây `BusinessException`, bọc `cause` và `@RestControllerAdvice`
+
+Xây cây exception nghiệp vụ kế thừa `RuntimeException` kèm `errorCode` ổn định để Spring tự rollback và API trả lỗi nhất quán:
 
 ```java
-// Không cần kết quả: xử lý lỗi ngay trong task
-executor.execute(() -> {
-    try {
-        emailClient.sendConfirmation(order);
-    } catch (Exception e) {
-        log.warn("Gửi email xác nhận thất bại cho đơn {}", order.id(), e);
-        retryQueue.add(order.id());                              // quyết định rõ việc gì xảy ra tiếp
+public abstract class BusinessException extends RuntimeException {
+    private final String errorCode;
+
+    protected BusinessException(String errorCode, String message) {
+        super(message);
+        this.errorCode = errorCode;
     }
-});
 
-// Có chuỗi xử lý tiếp: CompletableFuture với nhánh lỗi tường minh
-CompletableFuture
-        .supplyAsync(() -> emailClient.sendConfirmation(order), executor)
-        .whenComplete((receipt, error) -> {
-            if (error != null) {
-                Throwable cause = (error instanceof CompletionException ce) ? ce.getCause() : error;
-                log.warn("Gửi email thất bại cho đơn {}", order.id(), cause);
-            }
-        });
+    public String errorCode() {
+        return errorCode;
+    }
+}
+
+public class OutOfStockException extends BusinessException {
+    public OutOfStockException(String sku) {
+        super("OUT_OF_STOCK", "Sản phẩm " + sku + " đã hết hàng");
+    }
+}
 ```
 
-Bốn điểm cần làm đúng:
-
-**1. Lấy lỗi gốc ra khỏi lớp bọc.** Khi exception đi qua các bước của `CompletableFuture`, nó thường bị bọc trong `CompletionException`. Gọi `getCause()` để lấy lỗi thật.
-
-**2. Chọn method xử lý theo ý định.** Các method này khác nhau ở trạng thái của future sau đó:
-
-| Method | Sau khi xử lý |
-|---|---|
-| `whenComplete` | Chỉ quan sát; future kết quả **vẫn ở trạng thái lỗi** |
-| `exceptionally`, `handle` | Thay lỗi bằng một giá trị; các bước sau tiếp tục như bình thường |
-
-**3. Nhớ trường hợp `@Async`.** Với method `@Async` của Spring trả về `void`, exception được chuyển tới `AsyncUncaughtExceptionHandler`. Mặc định handler này chỉ ghi log mức ERROR. Muốn làm thêm việc gì thì cấu hình handler riêng.
-
-**4. Việc bắt buộc phải xảy ra thì đừng chỉ giữ trong bộ nhớ.** Email xác nhận đơn là một ví dụ: nếu pod chết, task đang chờ trong bộ nhớ mất theo. Cách an toàn hơn là mẫu **outbox**: ghi yêu cầu gửi email vào một bảng, trong cùng transaction với đơn hàng, rồi một job đọc bảng đó để gửi và thử lại khi lỗi (xem bài Khoá trong database, mục job queue).
-
-### 4.6 Test lỗi và phản hồi lỗi của API
-
-Cách API báo lỗi cũng là một phần cam kết với client, nên cần được test kỹ như trường hợp thành công. Đoạn code dưới đây kiểm tra ở ba tầng: service ném đúng exception; lớp bọc lỗi giữ lại nguyên nhân; và API trả đúng định dạng mà không lộ thông tin nội bộ.
+Khi gọi tầng hạ tầng (HTTP, DB, file), bọc lỗi kỹ thuật thành exception mang nghĩa nghiệp vụ và **luôn truyền `e` làm tham số `cause`** để giữ nguyên phần `Caused by:` trong stack trace:
 
 ```java
-// 1. Tầng service: đúng loại exception, đúng thông tin
-assertThatThrownBy(() -> orderService.placeOrder(cartWithSoldOutItem))
-        .isInstanceOf(OutOfStockException.class)
-        .hasMessageContaining("PHONE-X")
-        .extracting("errorCode").isEqualTo("OUT_OF_STOCK");
-
-// 2. Tầng bọc lỗi: cause được giữ lại
-assertThatThrownBy(() -> gateway.charge(order))
-        .isInstanceOf(PaymentGatewayException.class)
-        .hasCauseInstanceOf(SocketTimeoutException.class);
-
-// 3. Tầng web: định dạng ProblemDetail, không lộ chi tiết nội bộ
-mockMvc.perform(post("/api/orders").contentType(APPLICATION_JSON).content(soldOutCartJson))
-        .andExpect(status().isConflict())
-        .andExpect(jsonPath("$.errorCode").value("OUT_OF_STOCK"))
-        .andExpect(jsonPath("$.trace").doesNotExist());
+public PaymentResult charge(Order order) {
+    try {
+        return httpClient.post("/charge", toRequest(order));
+    } catch (IOException e) {
+        throw new PaymentGatewayException("Lỗi gọi cổng thanh toán cho đơn " + order.id(), e);
+    }
+}
 ```
 
-Nên thêm một test tích hợp cho sự cố "tiền vẫn bị trừ" ở mục 1.1:
+Tập trung chuyển đổi sang chuẩn **RFC 9457 `ProblemDetail`** (Spring 6 / Spring Boot 3) tại `@RestControllerAdvice`. Cho class kế thừa `ResponseEntityExceptionHandler` để các lỗi chuẩn 4xx của Spring MVC (như `@Valid` validation fail, sai JSON) không bị khối `@ExceptionHandler(Exception.class)` nuốt thành 500 (và đảm bảo Spring Security vẫn trả 401/403 đúng):
 
-1. Cố ý gây lỗi ở bước cuối của `placeOrder()`.
-2. Kiểm tra số dư ví **không đổi**.
+```java
+@RestControllerAdvice
+public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
+    private static final Logger log = LoggerFactory.getLogger(ApiExceptionHandler.class);
 
-Nếu sau này có người đổi một exception nghiệp vụ thành checked mà quên `rollbackFor`, test này sẽ hỏng ngay.
+    @ExceptionHandler(BusinessException.class)
+    ProblemDetail handleBusiness(BusinessException e) {
+        ProblemDetail pd = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, e.getMessage());
+        pd.setProperty("errorCode", e.errorCode());
+        return pd; // lỗi nghiệp vụ đã lường trước: không log mức ERROR kèm stack trace
+    }
 
-## 5. Bẫy thường gặp và sự cố
+    @ExceptionHandler(Exception.class)
+    ProblemDetail handleUnexpected(Exception e) {
+        log.error("Lỗi hệ thống không mong đợi", e); // log ĐÚNG 1 LẦN đủ cause và stack trace
+        return ProblemDetail.forStatusAndDetail(
+            HttpStatus.INTERNAL_SERVER_ERROR,
+            "Có lỗi xảy ra, vui lòng thử lại sau"    // không lộ stack trace ra client
+        );
+    }
+}
+```
 
-Các bẫy dưới đây đều biên dịch được và gây hậu quả lúc chạy.
+### 3.3 Exception trong code bất đồng bộ và bộ Test 3 tầng
 
-### 5.1 Nuốt exception
+Trong thread chạy nền, `executor.submit(() -> ...)` **cất exception vào trong `Future`** và hoàn toàn im lặng nếu không ai gọi `get()` — nguyên nhân phổ biến của lỗi "job chết mà không có dòng log nào". Hãy xử lý lỗi tường minh hoặc dùng `CompletableFuture` kèm gỡ bọc `CompletionException`:
 
-- **Triệu chứng:** API báo đặt hàng "thành công" nhưng database không có đơn, log không có dòng nào về lỗi.
-- **Nguyên nhân:** code viết `catch (Exception e) {}`, hoặc chỉ gọi `e.printStackTrace()` rồi chạy tiếp như không có gì.
-- **Cách phát hiện:** bật quy tắc "empty catch block" trong công cụ phân tích code như Sonar; khi review, xem kỹ mọi chỗ `catch (Exception`.
-- **Cách sửa:** chọn một trong hai. Hoặc xử lý thật sự (thử lại, dùng giá trị thay thế có chủ đích), hoặc bọc lại và ném tiếp, kèm cause.
+```java
+CompletableFuture
+    .supplyAsync(() -> emailClient.sendConfirmation(order), executor)
+    .whenComplete((receipt, error) -> {
+        if (error != null) {
+            Throwable cause = (error instanceof CompletionException ce) ? ce.getCause() : error;
+            log.warn("Gửi email thất bại cho đơn {}", order.id(), cause);
+        }
+    });
+```
 
-### 5.2 Log rồi ném lại
+Phân biệt nhanh: `whenComplete` chỉ quan sát (future vẫn ở trạng thái lỗi), còn `exceptionally`/`handle` biến lỗi thành giá trị thay thế để chuỗi chạy tiếp. Với `@Async` trả `void` trong Spring, lỗi đi qua `AsyncUncaughtExceptionHandler` (mặc định chỉ log ERROR). Và với tác vụ không được phép mất khi pod tắt (email xác nhận, đối soát), hãy ghi vào bảng **Transactional Outbox** trong cùng transaction đặt hàng thay vì chỉ đẩy vào thread pool trong RAM.
 
-- **Triệu chứng:** một lỗi xuất hiện nhiều lần trong log, với các stack trace gần giống nhau.
-- **Nguyên nhân:** mỗi tầng đều bắt exception, gọi `log.error`, rồi ném lại.
-- **Cách phát hiện:** tìm trong code các khối `catch` vừa ghi log vừa `throw`.
-- **Cách sửa:** ở mỗi chỗ chỉ chọn **một** việc: hoặc xử lý và ghi log, hoặc ném tiếp mà không ghi. Việc ghi log tập trung ở `@RestControllerAdvice`, hoặc ở điểm bắt đầu của job chạy nền.
+Cuối cùng, khoá chặt hợp đồng báo lỗi bằng test ở cả 3 tầng (kèm 1 integration test cố ý gây lỗi bước cuối `placeOrder()` để khẳng định số dư ví được rollback nguyên vẹn):
 
-### 5.3 Mất nguyên nhân gốc
+```java
+// 1. Tầng service: đúng loại exception và errorCode
+assertThatThrownBy(() -> orderService.placeOrder(soldOutCart))
+    .isInstanceOf(OutOfStockException.class)
+    .extracting("errorCode").isEqualTo("OUT_OF_STOCK");
 
-- **Triệu chứng:** log chỉ ghi "Không gọi được cổng thanh toán", không biết do quá thời gian chờ hay do sai chứng chỉ.
-- **Nguyên nhân:** viết `throw new PaymentGatewayException(e.getMessage())`, tức chỉ chép thông báo mà không truyền `e` làm cause.
-- **Cách phát hiện:** stack trace trong log không có phần `Caused by` ở chỗ lẽ ra phải có.
-- **Cách sửa:** luôn dùng constructor có tham số `cause` và truyền `e` vào đó.
+// 2. Tầng bọc lỗi: giữ nguyên cause gốc
+assertThatThrownBy(() -> gateway.charge(order))
+    .isInstanceOf(PaymentGatewayException.class)
+    .hasCauseInstanceOf(SocketTimeoutException.class);
 
-### 5.4 `return` trong `finally`
+// 3. Tầng web: trả ProblemDetail 409 và không lộ stack trace
+mockMvc.perform(post("/api/orders").contentType(APPLICATION_JSON).content(soldOutCartJson))
+    .andExpect(status().isConflict())
+    .andExpect(jsonPath("$.errorCode").value("OUT_OF_STOCK"))
+    .andExpect(jsonPath("$.trace").doesNotExist());
+```
 
-- **Triệu chứng:** đáng lẽ có exception, nhưng method lại trả về một giá trị như bình thường.
-- **Nguyên nhân:** lệnh `return` trong `finally` thay thế exception đang đi lên.
-- **Cách phát hiện:** compiler với tuỳ chọn `-Xlint:finally`, hoặc công cụ phân tích code, sẽ cảnh báo.
-- **Cách sửa:** chỉ dùng `finally` để dọn dẹp; với việc đóng tài nguyên, ưu tiên try-with-resources.
+## 4. Bẫy thường gặp và over-engineering
 
-:::pitfall Bắt InterruptedException rồi bỏ qua
-**Interrupt** là tín hiệu "hãy dừng lại" gửi tới một thread. Khối `catch (InterruptedException e) {}` làm mất tín hiệu này, nên thread có thể không chịu dừng khi service tắt.
+### 4.1 Nuốt exception (`catch` rỗng hoặc chỉ `printStackTrace()`)
 
-Nếu bạn không tự xử lý được, hãy gọi `Thread.currentThread().interrupt()` để khôi phục cờ interrupt, rồi kết thúc công việc. Bài Thread cơ bản giải thích kỹ cơ chế này.
+- **Triệu chứng:** API trả 200 OK nhưng dữ liệu không lưu xuống DB, log hệ thống sạch bóng không có dấu vết lỗi.
+- **Nguyên nhân:** Viết `catch (Exception e) {}`, hoặc dùng `e.printStackTrace()` ghi thẳng ra `System.err` ngoài hệ thống log tập trung, hoặc nộp task bằng `executor.submit()` mà không đọc `Future`.
+- **Cách phát hiện:** Bật rule SonarQube *"empty catch blocks"* và rà mọi chỗ `catch (Exception` hoặc `executor.submit` khi review.
+- **Cách sửa:** Hoặc xử lý có chủ đích (retry, fallback có log rõ), hoặc bọc lại kèm `cause` rồi ném tiếp; không giữ `catch` rỗng.
+
+### 4.2 Log rồi ném lại ở nhiều tầng và đánh mất `cause` gốc
+
+- **Triệu chứng:** Một sự cố timeout tạo ra 4–5 stack trace trùng nhau trên Kibana; hoặc log chỉ hiện `"Lỗi gọi cổng thanh toán"` mà không có dòng `Caused by:`.
+- **Nguyên nhân:** Cả Repository, Service và Controller đều gọi `log.error` trước khi `throw`; và lúc bọc exception chỉ truyền `e.getMessage()` thay vì truyền object `e`.
+- **Cách phát hiện:** Tìm các khối `catch` vừa có `log.error` vừa có `throw`; tìm constructor custom exception không nhận `Throwable cause`.
+- **Cách sửa:** Ở mỗi tầng chọn đúng một việc (hoặc xử lý + log, hoặc bọc kèm `e` rồi ném tiếp không log); dồn việc ghi log lỗi hệ thống về `@RestControllerAdvice` hoặc điểm đầu của job nền.
+
+### 4.3 `return` hoặc `throw` đè trong `finally`
+
+- **Triệu chứng:** Method lẽ ra phải báo lỗi nhưng lại trả về giá trị thành công; hoặc lỗi `IOException` lúc ghi file biến mất, chỉ thấy lỗi phụ lúc đóng stream.
+- **Nguyên nhân:** Đặt `return` trong `finally` hoặc đóng tài nguyên thủ công bằng `finally { writer.close(); }`.
+- **Cách phát hiện:** Bật cờ compiler `-Xlint:finally` hoặc cảnh báo SonarQube; kiểm tra mọi khối `finally` có đóng stream thủ công không.
+- **Cách sửa:** Chỉ dùng `finally` để dọn dẹp không ném lỗi và không `return`; luôn dùng `try-with-resources` cho mọi `AutoCloseable`.
+
+### 4.4 Dùng exception điều khiển luồng bình thường hoặc tạo quá nhiều checked exception
+
+- **Triệu chứng:** CPU tăng vọt khi tìm sản phẩm không thấy hoặc kiểm tra voucher sai vì ném exception liên tục; code Stream/lambda ngập `try-catch` lồng nhau chỉ để bọc checked exception.
+- **Nguyên nhân:** Ném `NotFoundException` cho truy vấn mà "không thấy" là chuyện thường, hoặc thiết kế mọi lỗi nghiệp vụ là checked exception.
+- **Cách phát hiện:** Flamegraph cho thấy `Throwable.fillInStackTrace` chiếm nhiều CPU; nhiều khối `try-catch` vô nghĩa trong lambda.
+- **Cách sửa:** Dùng `Optional` cho kết quả có thể vắng mặt, dùng `if` kiểm tra điều kiện bình thường, và dùng unchecked `BusinessException` cho lỗi nghiệp vụ.
+
+:::pitfall Tuyệt đối không nuốt `InterruptedException`
+**Interrupt** là tín hiệu yêu cầu thread dừng sạch (ví dụ khi pod tắt theo `SIGTERM`). Nếu bạn viết `catch (InterruptedException e) {}` rồi bỏ qua, tín hiệu dừng bị mất và thread treo mãi khiến shutdown thất bại. Khi bắt `InterruptedException` mà không ném tiếp, **bắt buộc** gọi `Thread.currentThread().interrupt()` để khôi phục cờ interrupt rồi thoát sớm (xem [Thread cơ bản](java-thread-basics)).
 :::
 
-## 6. Trade-off, so sánh và khi nào không dùng
+## 5. Trade-off và khi nào không dùng
 
-Mục này trả lời hai câu hỏi thiết kế: nên dùng loại exception nào, và nên bắt ở tầng nào.
+**Chọn cơ chế báo kết quả bất thường:**
 
-### 6.1 Checked hay unchecked
+| Cơ chế | Ưu điểm | Đánh đổi | Phù hợp khi |
+|---|---|---|---|
+| **Trả mã lỗi / `null`** | Không tốn chi phí stack trace | Dễ quên kiểm tra, lỗi lan âm thầm thành NPE | Tránh dùng cho lỗi thật |
+| **`Optional<T>`** | Rõ ràng "có thể không có", nhẹ | Không mang mã lỗi hay chi tiết lý do | Tìm kiếm không thấy là bình thường (`findBySku`) |
+| **Unchecked Exception** | Không thể bỏ qua, Spring tự rollback, sạch trong Stream | Tốn chi phí `fillInStackTrace` nếu nổ liên tục | **Mặc định** cho lỗi nghiệp vụ & lỗi hạ tầng đã bọc |
+| **Checked Exception** | Ép nơi gọi xử lý ngay lúc biên dịch | Phá chữ ký Stream/lambda, Spring không tự rollback | Lỗi cục bộ nơi gọi gần nhất khôi phục được ngay |
 
-| Tình huống | Gợi ý |
+**Phân vai xử lý exception theo tầng trong Spring Boot:**
+
+| Tầng | Trách nhiệm |
 |---|---|
-| Lỗi nghiệp vụ (hết hàng, đơn sai trạng thái) | Unchecked, xử lý tập trung ở `@RestControllerAdvice` |
-| Lỗi lập trình (tham số sai, `null`) | Unchecked có sẵn: `IllegalArgumentException`, `IllegalStateException` |
-| Lỗi mà nơi gọi gần nhất có thể khắc phục (thiếu một file cấu hình không bắt buộc) | Checked có thể hợp lý |
-| Code dùng lambda hoặc Stream | Tránh checked: các interface như `Function` không khai báo `throws`, nên lambda phải tự `try`/`catch` bên trong |
-| Lỗi nghiêm trọng của JVM (`Error`) | Không bắt; để tiến trình dừng và được khởi động lại |
+| **Repository / HTTP Client** | Bọc lỗi hạ tầng (`IOException`, `SQLException`) thành exception rõ nghĩa, **giữ `cause`** |
+| **Service** | Ném `BusinessException` (unchecked); chỉ `catch` khi thực sự retry hoặc fallback |
+| **`@RestControllerAdvice`** | Chuyển sang `ProblemDetail` (4xx/5xx), giấu stack trace, **log lỗi hệ thống đúng 1 lần** |
 
-Phần lớn framework hiện nay, như Spring và Hibernate, dùng unchecked. Điều đó không có nghĩa checked là sai. Nhưng checked chỉ đáng dùng khi nơi gọi thật sự làm được điều gì đó ngoài việc ném tiếp.
+```text
+"Không tìm thấy" là kết quả bình thường? -> trả Optional<T>
+Lỗi lập trình (null, tham số sai)?       -> IllegalArgument/State
+Lỗi nghiệp vụ trong Spring?              -> unchecked BusinessException
+Tài nguyên AutoCloseable (file, JDBC)?   -> try-with-resources
+Task nền chạy bằng Executor?             -> catch/CompletableFuture/Outbox
+```
 
-### 6.2 Bắt exception ở tầng nào
+## 6. Checklist khi Review PR
 
-| Tầng | Nên làm |
-|---|---|
-| Repository hoặc client gọi ra ngoài | Bọc lỗi kỹ thuật thành exception có ý nghĩa, giữ cause |
-| Service | Ném exception nghiệp vụ; chỉ bắt khi có cách xử lý khác (thử lại, phương án dự phòng) |
-| Controller advice | Chuyển thành HTTP response; ghi log lỗi không mong đợi đúng một lần |
+- **Có method `@Transactional` nào ném checked exception mà thiếu `rollbackFor`, hoặc tự `catch` lỗi rồi không ném lại không?** Rủi ro lớn nhất làm lệch dữ liệu tiền và đơn hàng.
+- **Có chỗ nào `throw new CustomException(e.getMessage())` làm mất `cause`, hay vừa `log.error` vừa `throw` không?** Bắt buộc truyền `e` và bỏ log thừa ở tầng giữa.
+- **Mọi file, `InputStream`, `ResultSet`, `Connection` đã nằm trong `try-with-resources` chưa?** Không chấp nhận đóng thủ công trong `finally`.
+- **`@RestControllerAdvice` có kế thừa `ResponseEntityExceptionHandler` và đảm bảo không lộ stack trace trong response JSON chưa?** Kiểm tra bằng test `MockMvc` (`$.trace` không tồn tại).
+- **Có chỗ nào nuốt `InterruptedException` hay gọi `executor.submit(...)` mà bỏ quên `Future` không?** Yêu cầu khôi phục `Thread.currentThread().interrupt()` và gắn nhánh xử lý lỗi tường minh.
 
 ## 7. Góc phỏng vấn
 
-Câu Junior hỏi định nghĩa; câu Middle hỏi bạn thiết kế việc xử lý lỗi cho cả service ra sao.
+:::interview "Checked và unchecked exception khác nhau thế nào? `try-with-resources` giải quyết vấn đề gì?"
+- **Checked exception** (con của `Exception` nhưng không phải `RuntimeException`, như `IOException`) bị **compiler** bắt buộc phải `catch` hoặc khai báo `throws`. **Unchecked exception** (`RuntimeException`, `Error`) không bị ép. Lưu ý đây chỉ là luật lúc biên dịch; lúc chạy JVM đối xử cả hai như nhau.
+- **`try-with-resources`** (Java 7+) tự động đóng mọi tài nguyên cài `AutoCloseable` theo **thứ tự ngược với lúc mở**, kể cả khi có exception. Quan trọng nhất: nếu cả thân `try` và `close()` cùng ném lỗi, nó **giữ lỗi chính** và gắn lỗi của `close()` vào `getSuppressed()` thay vì để `close()` đè mất lỗi gốc như khi viết `finally` thủ công.
 
-:::interview "Checked và unchecked exception khác nhau thế nào?"
-**Khác biệt:**
+**Follow-up hay gặp:**
+- *"Spring `@Transactional` có rollback khi gặp checked exception không? Xử lý thế nào?"* → Không, mặc định Spring chỉ rollback với `RuntimeException` và `Error`; checked exception vẫn **commit**. Để sửa: dùng unchecked exception cho lỗi nghiệp vụ, hoặc khai báo tường minh `@Transactional(rollbackFor = ...)` nếu phải giữ checked exception từ thư viện cũ.
+- *"Vì sao nhiều framework hiện đại (Spring, Hibernate) chuyển sang dùng unchecked exception?"* → Vì phần lớn lỗi hạ tầng (mất DB, timeout mạng) không thể khắc phục tại chỗ gọi trực tiếp; dùng checked buộc hàng loạt tầng trung gian phải khai báo `throws` thừa, phá vỡ tính đóng gói và không tương thích trực tiếp với functional interface (`Function`, `Predicate`) trong Java Stream/lambda.
 
-- **Checked** (con của `Exception` nhưng không phải `RuntimeException`): compiler bắt buộc `catch` hoặc khai báo `throws`.
-- **Unchecked** (`RuntimeException`, `Error` và con của chúng): compiler không bắt buộc.
-
-**Điểm cần nhấn mạnh:** đây chỉ là quy tắc lúc biên dịch; lúc chạy JVM đối xử như nhau.
-
-**Nối với thực tế:** mặc định Spring không rollback khi gặp checked exception. Vì vậy lỗi nghiệp vụ nên là unchecked và được xử lý tập trung.
-
-**Câu trả lời bị trừ điểm:** nói "checked là lỗi nghiêm trọng hơn".
+**Bị trừ điểm:** nói "checked exception nghiêm trọng hơn unchecked", quên quy tắc rollback mặc định của Spring, hoặc chỉ nói `try-with-resources` "cho ngắn code" mà quên `suppressed exception`.
 :::
 
-:::interview "Bạn thiết kế exception cho một service Spring thế nào?"
-**Trình bày theo năm ý:**
+:::interview "Bạn thiết kế xử lý exception cho một Spring Boot service như thế nào?"
+Trình bày gọn theo 5 trục thực chiến:
 
-1. Một class cha unchecked cho lỗi nghiệp vụ, có mã lỗi.
-2. Lỗi hạ tầng được bọc lại và luôn giữ cause.
-3. `@RestControllerAdvice` chuyển exception thành `ProblemDetail`, không lộ stack trace.
-4. Mỗi lỗi chỉ ghi log một lần, ở tầng ngoài cùng.
-5. Rollback: dùng unchecked hoặc khai báo `rollbackFor`; không nuốt exception trong method `@Transactional`.
+1. **Cây `BusinessException` unchecked có `errorCode`:** mỗi lỗi nghiệp vụ là một lớp con (`OutOfStockException`, `VoucherExpiredException`), giúp `@Transactional` tự rollback và API thống nhất mã lỗi.
+2. **Bọc lỗi hạ tầng giữ `cause`:** ở tầng client/repository, bọc `IOException`/`SQLException` thành exception rõ ngữ cảnh và luôn truyền `e` để giữ `Caused by:`.
+3. **Xử lý tập trung tại `@RestControllerAdvice`:** kế thừa `ResponseEntityExceptionHandler`, trả chuẩn RFC 9457 `ProblemDetail` (`409`/`422` cho lỗi nghiệp vụ, `400` cho `@Valid`, `500` kèm câu thông báo chung cho lỗi không mong đợi — tuyệt đối không lộ stack trace).
+4. **Log đúng một lần:** các tầng trong chỉ ném; tầng ngoài cùng (hoặc entry point của job/consumer) log một lần duy nhất cho lỗi 5xx.
+5. **Tránh bẫy transaction & hiệu năng:** không nuốt lỗi trong `@Transactional`, cẩn thận `UnexpectedRollbackException` với `REQUIRED` lồng nhau, không dùng exception để điều khiển luồng thường (do chi phí `fillInStackTrace`).
 
-**Điểm cộng:** nhắc tới chi phí tạo exception, và không dùng exception cho luồng xử lý bình thường.
+**Follow-up hay gặp:**
+- *"Nếu một method `@Transactional` gọi một method `@Transactional` khác (mặc định `REQUIRED`), bên trong ném unchecked exception rồi bên ngoài `catch` lại thì chuyện gì xảy ra?"* → Proxy bên trong đã đánh dấu transaction dùng chung là **rollback-only**. Khi method ngoài trả về bình thường và proxy ngoài cố commit, Spring sẽ rollback toàn bộ và ném **`UnexpectedRollbackException`**. Cần kiểm tra điều kiện trước, hoặc dùng `REQUIRES_NEW` / `noRollbackFor` tuỳ nghiệp vụ.
+- *"Làm sao trả lỗi validation (`@Valid`) cùng định dạng `ProblemDetail`?"* → Cho `@RestControllerAdvice` kế thừa `ResponseEntityExceptionHandler` (từ Spring Boot 3 đã mặc định trả `ProblemDetail` cho `MethodArgumentNotValidException`), và override `handleMethodArgumentNotValid` để gắn thêm danh sách lỗi từng field vào `pd.setProperty("errors", ...)`.
+
+**Bị trừ điểm:** để mỗi tầng tự `log.error` rồi `throw`, trả stack trace ra response, hoặc bọc exception mà chỉ truyền `e.getMessage()` làm mất `cause`.
 :::
 
 ## Key takeaways
 
-- Exception dừng method hiện tại và đi ngược lên chuỗi lời gọi tới `catch` phù hợp; `finally` luôn chạy.
-- Checked/unchecked chỉ là quy tắc của compiler; Spring mặc định chỉ rollback với unchecked và `Error`.
-- Bọc lỗi luôn truyền cause; không nuốt exception; không `return` trong `finally`.
-- Dùng try-with-resources để đóng tài nguyên; lỗi từ `close()` nằm trong suppressed.
-- Xử lý tập trung bằng `@RestControllerAdvice`, log một lần, không lộ stack trace cho client.
+- Checked vs unchecked chỉ là quy tắc của compiler; Spring `@Transactional` mặc định chỉ rollback với unchecked exception và `Error`.
+- Dùng `try-with-resources` cho mọi `AutoCloseable` để đóng ngược thứ tự và giữ lỗi chính cùng `suppressed exception`; không `return` trong `finally`.
+- Thiết kế cây `BusinessException` unchecked có `errorCode`, bọc lỗi hạ tầng luôn truyền `cause`, và không dùng exception cho luồng bình thường.
+- Xử lý tập trung qua `@RestControllerAdvice` kế thừa `ResponseEntityExceptionHandler`, trả `ProblemDetail`, log lỗi hệ thống đúng 1 lần và giấu stack trace.
+- Không nuốt exception (đặc biệt `InterruptedException` và `executor.submit()`); tránh `UnexpectedRollbackException` khi catch lỗi transaction lồng nhau.

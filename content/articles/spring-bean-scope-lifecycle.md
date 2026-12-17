@@ -2,499 +2,439 @@
 id: art-spring-bean-scope-lifecycle
 slug: spring-bean-scope-lifecycle
 title: "Bean scope và vòng đời bean: singleton, prototype, @PostConstruct và thread-safety"
-summary: "Spring tạo bao nhiêu instance của một bean và khi nào, bean đi qua những bước nào từ lúc tạo tới lúc huỷ, vì sao bean singleton phải stateless, và bẫy tiêm prototype vào singleton."
+summary: "Cơ chế bean scope và vòng đời 8 bước trong Spring Boot 3: vì sao singleton không tự thread-safe, bẫy prototype bị đóng băng, lý do @Transactional vô hiệu trong @PostConstruct, @RequestScope và graceful shutdown K8s."
 topic: spring
 subtopic: "IoC/DI"
 level: basic
-readTimeMin: 23
+readTimeMin: 18
 tags: [spring, bean-scope, singleton, prototype, lifecycle, postconstruct, thread-safety]
-updatedAt: 2026-11-27
+updatedAt: 2026-12-12
 relatedQuestions: [q-spring-04, q-spring-05]
 relatedArticles: [spring-ioc-di, spring-aop-proxy, spring-application-context-internals, spring-cache-abstraction]
 ---
 
-Mỗi bean trong Spring có hai đặc điểm quan trọng. **Scope** quyết định có bao nhiêu instance của bean và mỗi instance sống bao lâu. **Vòng đời** quyết định bean được tạo, khởi tạo, bọc proxy và huỷ theo thứ tự nào.
+Mọi `@Service` trong Spring mặc định là **singleton** — nghĩa là hàng trăm thread HTTP đang gọi song song vào đúng một instance duy nhất. Chỉ cần một field không `final` giữ dữ liệu tạm của request, bug trộn dữ liệu giữa khách hàng sẽ nổ dưới tải cao mà không một unit test đơn luồng nào bắt được. Hiểu rõ **scope** (có bao nhiêu instance và sống bao lâu) cùng **vòng đời bean** (chính xác thời điểm proxy được tạo ra) giúp bạn tránh cả lỗi thread-safety, lỗi prototype bị đóng băng lẫn bẫy `@Transactional` không chạy trong `@PostConstruct`.
 
-Hai điều này đứng sau một bug rất phổ biến: lưu dữ liệu của request vào field của bean singleton, khiến dữ liệu của người dùng này lọt sang người dùng khác. Chúng cũng giải thích vì sao `@Transactional` không có tác dụng trong `@PostConstruct`.
+*(Đã nắm định nghĩa singleton/prototype? Bạn có thể nhảy thẳng tới Mục 2–3 để xem thứ tự 8 bước vòng đời qua `BeanPostProcessor`, cách lấy prototype đúng bằng `ObjectProvider`, `@RequestScope` và cấu hình graceful shutdown trên Kubernetes.)*
 
-## 1. Tổng quan: bean scope và vòng đời là gì và tại sao cần
+## 1. Tổng quan: bài toán và bản chất của bean scope và vòng đời
 
-Mục này trả lời ba câu hỏi: Spring giữ bao nhiêu bản của mỗi bean, các bản đó sống bao lâu, và điều đó ảnh hưởng gì tới code của bạn.
+### 1.1 Vấn đề thực tế trên production
 
-### 1.1 Vấn đề cần giải quyết
+Order service của **ShopNow** từng gặp liên tiếp ba sự cố khó hiểu — tất cả đều xanh rờn khi test một luồng trên máy dev nhưng vỡ ngay trên môi trường thật:
 
-Order service của **ShopNow** gặp ba lỗi, cả ba đều bắt nguồn từ scope và vòng đời bean:
+- **Khách A thanh toán nhầm giỏ hàng của khách B:** `CheckoutService` lưu giỏ hàng vào field `private Cart currentCart`. Khi có hơn 50 request/giây (số liệu minh hoạ), hai thread ghi đè cùng một field trên heap và trừ sai tiền khách hàng.
+- **Báo cáo hôm sau dính dữ liệu hôm trước:** `ReportBuilder` được gắn `@Scope("prototype")` với kỳ vọng mỗi lần chạy tạo bản mới, nhưng vì bị tiêm thẳng vào `ReportService` (singleton), danh sách dòng báo cáo cứ phình mãi qua từng ngày.
+- **Dữ liệu warm-up không bao giờ lưu xuống DB:** method nạp dữ liệu ban đầu đặt `@Transactional` nhưng được gọi từ `@PostConstruct`; không có ngoại lệ nào nổ ra, chỉ có database hoàn toàn trống vì transaction chưa từng được mở.
 
-- **Khách thanh toán nhầm giỏ hàng.** `CheckoutService` lưu giỏ hàng đang xử lý vào field `private Cart currentCart`. Khi tải cao, thỉnh thoảng một khách **thanh toán giỏ hàng của người khác**.
-- **Báo cáo bị lẫn dữ liệu cũ.** `ReportBuilder` được khai báo là prototype với ý định "mỗi lần dùng một bản mới". Nhưng khi tiêm vào một service singleton, mọi lần dùng **vẫn là cùng một instance**, nên dữ liệu của báo cáo trước dồn vào báo cáo sau.
-- **Dữ liệu khởi tạo không được ghi.** Đoạn khởi tạo cache gọi một method `@Transactional` bên trong `@PostConstruct`. Dữ liệu **không được ghi** vì transaction không hề được mở.
+### 1.2 Bean scope và vòng đời là gì, đứng ở đâu trong hệ thống
 
-### 1.2 Bean scope và vòng đời là gì
-
-**Scope** của bean quy định **số lượng instance** và **thời gian sống** của chúng. Ba nhóm scope hay gặp:
-
-- **singleton** (mặc định): chỉ có **một** instance cho cả `ApplicationContext`. Nó được tạo lúc khởi động, sống tới khi ứng dụng tắt, và được **mọi thread** dùng chung.
-- **prototype**: mỗi lần container được yêu cầu cung cấp bean này, nó tạo **một instance mới**.
-- **request**, **session** (chỉ có trong ứng dụng web): một instance cho mỗi HTTP request, hoặc cho mỗi HTTP session.
-
-**Vòng đời** (lifecycle) là chuỗi bước container thực hiện với một bean: tạo object, tiêm phụ thuộc, gọi các hàm khởi tạo, bọc proxy nếu cần, và cuối cùng gọi hàm dọn dẹp khi ứng dụng tắt.
-
-**Một hình ảnh để dễ nhớ:** hãy nghĩ tới đồ dùng trong văn phòng.
-
-- **Máy in chung là singleton.** Cả phòng dùng một chiếc. Vì ai cũng in qua nó, không ai được để giấy tờ riêng lại trong khay.
-- **Cốc giấy là prototype.** Lấy cái nào cũng là cái mới.
-- **Thẻ khách là request scope.** Phát khi khách vào, thu lại khi khách về.
-
-Phép so sánh này sai ở một điểm quan trọng. Máy in thật chỉ in cho một người tại một thời điểm. Còn bean singleton có thể đang được **nhiều người dùng cùng lúc**, vì nhiều thread gọi vào nó song song.
+**Bean scope** quyết định container tạo bao nhiêu instance cho một định nghĩa bean và giữ chúng sống trong bao lâu. **Vòng đời bean (bean lifecycle)** là trình tự cố định container chạy từ lúc gọi constructor, tiêm phụ thuộc, chạy **init callback** (`@PostConstruct`), bọc proxy AOP cho tới khi gọi **destroy callback** (`@PreDestroy`) lúc tắt ứng dụng.
 
 ```text
- singleton:  Thread A ─┐
-             Thread B ─┼──> [ CheckoutService #1 ]   (một instance, dùng chung)
-             Thread C ─┘
+ singleton:  Thread A -+
+             Thread B -+--> [ CheckoutService #1 ]  (1 bản dùng chung)
+             Thread C -+
 
- prototype:  getBean() -> [ReportBuilder #1]   getBean() -> [ReportBuilder #2] ...
+ prototype:  getObject() -> [ReportBuilder #1]
+             getObject() -> [ReportBuilder #2]
 
- request:    Request 1 -> [RequestContext #1]   Request 2 -> [RequestContext #2]
+ request:    HTTP Req 1  -> [RequestContext #1]
+             HTTP Req 2  -> [RequestContext #2]
 ```
 
-### 1.3 Dùng để làm gì
+Trong thực tế, mỗi cơ chế phục vụ đúng một nhóm nhu cầu:
 
-- **singleton:** service, repository, client, cấu hình. Đây là phần lớn bean trong ứng dụng; chúng không giữ trạng thái của request.
-- **prototype:** object có trạng thái và chỉ dùng một lần, như builder hay object tích luỹ dữ liệu.
-- **request:** thông tin gắn với một request (tenant, người dùng hiện tại) khi bạn không muốn truyền nó qua mọi method.
-- **Các bước vòng đời:** nạp cache lúc khởi động, mở và đóng kết nối tới hệ thống ngoài, đăng ký và huỷ đăng ký listener.
+- **`singleton` (mặc định):** mọi `@Service`, `@Repository`, HTTP client, cấu hình — **stateless** (không giữ trạng thái thay đổi theo request) để tạo một lần, ít tốn bộ nhớ và tái sử dụng nhanh.
+- **`prototype`:** object **stateful** dùng một lần rồi bỏ nhưng vẫn cần Spring tiêm phụ thuộc (ví dụ `ReportBuilder` có cần `TaxFormatter`).
+- **`request` / `session`:** ngữ cảnh gắn với một HTTP request hoặc session (như `tenantId`, cửa hàng đang thao tác) khi truyền qua hàng chục tầng method quá rườm rà.
+- **Lifecycle callback:** mở/đóng tài nguyên, xả buffer khi tắt pod êm trên Kubernetes, hoặc warm-up cache đúng thời điểm.
 
-### 1.4 Vì sao singleton là mặc định (và khi nào không dùng)
+## 2. Kiến trúc và cơ chế hoạt động
 
-| Scope | Ưu điểm | Nhược điểm | Hợp khi |
+Để không bao giờ đoán mò hành vi của bean, bảng dưới tổng hợp đủ 6 scope có sẵn cùng các mốc mặc định quan trọng trong Spring Boot 3.x:
+
+| Scope / Tham số | Quy mô instance / Mặc định | Bị huỷ khi nào | Điểm cần chú ý |
 |---|---|---|---|
-| **singleton** | Tạo một lần, nhanh, ít bộ nhớ | Mọi thread dùng chung: phải stateless hoặc thread-safe | Service, repository, client |
-| prototype | Mỗi lần một bản, trạng thái riêng | Container không lo việc huỷ; tiêm vào singleton chỉ tạo một lần | Object có trạng thái, dùng một lần |
-| request / session | Tự gắn với request/session | Cần proxy, chỉ có trong ứng dụng web | Ngữ cảnh người dùng |
+| `singleton` | **Mặc định** — 1 instance / `ApplicationContext` | Context đóng | Dùng chung mọi thread, bắt buộc stateless hoặc thread-safe |
+| `prototype` | Instance mới mỗi lần hỏi container | **Không bao giờ** (container không theo dõi) | Tự đóng tài nguyên; tiêm thẳng vào singleton sẽ bị đóng băng |
+| `request` | 1 instance / HTTP request (web only) | HTTP request kết thúc | Cần **scoped proxy** khi tiêm vào singleton |
+| `session` | 1 instance / HTTP session (web only) | Session hết hạn | Tránh dùng nếu chạy nhiều pod mà không có session tập trung |
+| `application` | 1 instance / `ServletContext` | Ứng dụng web dừng | Gần giống singleton nhưng chia sẻ cấp ServletContext |
+| `websocket` | 1 instance / phiên WebSocket | Phiên đóng | Dùng kèm Spring WebSocket / STOMP |
+| `spring.main.lazy-initialization` | `false` | — | Bật `true` giảm thời gian startup nhưng đẩy lỗi cấu hình sang request đầu |
+| `server.shutdown` | `graceful` (mặc định từ Boot 3.4) | — | Chờ request đang chạy tối đa `timeout-per-shutdown-phase` (mặc định `30s`) |
 
-**Thường bạn không cần bean có trạng thái.** Thay vì dùng bean prototype hay request scope, cách đơn giản hơn thường là:
+### 2.1 Vòng đời 8 bước của bean và vị trí proxy ra đời
 
-- truyền dữ liệu qua tham số method; hoặc
-- tạo object thường bằng `new`. Một `Cart` hay một `ReportData` không cần là bean.
+Khi `ApplicationContext` khởi tạo một bean singleton (xem sâu hơn ở [Bên trong ApplicationContext](spring-application-context-internals)), container luôn đi theo đúng 8 bước:
 
-### 1.5 Bài viết này đi qua những gì
+1. **Instantiate:** gọi constructor (constructor injection diễn ra ngay tại đây).
+2. **Populate:** tiêm các phụ thuộc còn lại qua setter, field `@Autowired`, `@Value`.
+3. **Aware callbacks:** gọi `BeanNameAware`, `ApplicationContextAware` nếu bean implement.
+4. **`BeanPostProcessor.postProcessBeforeInitialization`:** các bộ xử lý tiền khởi tạo chạy (`@PostConstruct` được kích hoạt ngay ở giao đoạn này bởi `CommonAnnotationBeanPostProcessor`).
+5. **Init callbacks:** chạy theo thứ tự `@PostConstruct` → `InitializingBean.afterPropertiesSet()` → `initMethod` trong `@Bean`.
+6. **`BeanPostProcessor.postProcessAfterInitialization`:** đây là bước Spring **bọc bean bằng proxy** cho `@Transactional`, `@Async`, `@Cacheable` và AOP.
+7. **Sẵn sàng (Ready):** bean (hoặc proxy của nó) được lưu vào singleton cache và tiêm cho các bean khác.
+8. **Shutdown:** khi context đóng, chạy theo thứ tự `@PreDestroy` → `DisposableBean.destroy()` → `destroyMethod` (ngược thứ tự phụ thuộc: bean phụ thuộc bị huỷ **trước** để trong `@PreDestroy` của `OrderService` vẫn còn dùng được `DataSource`).
 
-**Nên đọc trước:** [IoC và Dependency Injection](spring-ioc-di) và [Thread cơ bản](java-thread-basics). Bài Thread giúp hiểu vì sao singleton bị dùng chung giữa các thread.
+Sơ đồ dưới đây cho thấy rõ vì sao gọi method `@Transactional` bên trong `@PostConstruct` bị vô hiệu:
 
-- **Mục 2:** thuật ngữ (stateless, `BeanPostProcessor`, init/destroy callback...).
-- **Mục 3:** các bước trong vòng đời bean; vì sao singleton phải stateless; vì sao tiêm prototype vào singleton chỉ tạo một lần.
-- **Mục 4:** sửa ba lỗi của ShopNow; tắt ứng dụng êm khi deploy; dùng bean request scope.
-- **Mục 5–6:** các bẫy hay gặp; cách chọn scope.
-- **Mục 7:** cách trả lời phỏng vấn.
-
-Đọc xong, bạn viết được bean singleton an toàn đa luồng, dùng đúng `@PostConstruct`/`@PreDestroy`, và lấy được instance prototype mới mỗi lần cần.
-
-## 2. Khái niệm nền và thuật ngữ
-
-Bảng dưới định nghĩa các thuật ngữ dùng trong phần cơ chế.
-
-| Thuật ngữ | Giải thích | Ví dụ |
-|---|---|---|
-| **Stateless bean** | Bean không giữ trong field dữ liệu thay đổi theo request | `OrderService` chỉ có field `final` là các bean khác |
-| **Stateful bean** | Bean giữ dữ liệu thay đổi được trong field | `ReportBuilder` tích luỹ các dòng báo cáo |
-| **Init callback** | Hàm chạy sau khi bean đã được tiêm đủ phụ thuộc | `@PostConstruct void loadCache()` |
-| **Destroy callback** | Hàm chạy khi context đóng | `@PreDestroy void close()` |
-| **`BeanPostProcessor`** | Thành phần của Spring can thiệp vào mỗi bean, trước và sau khởi tạo | Bộ tạo proxy cho `@Transactional` |
-| **Proxy** | Object bọc bên ngoài bean, thêm hành vi rồi gọi bean thật | Proxy mở transaction |
-| **Scoped proxy** | Proxy đứng thay bean request/session; mỗi lần gọi, nó chuyển tới instance của request hiện tại | Tiêm bean request scope vào singleton |
-| **`ObjectProvider`** | "Nhà cung cấp" bean; mỗi lần gọi `getObject()` thì hỏi lại container | Lấy prototype mới mỗi lần |
-
-**Mô hình tư duy:** với mỗi field của một bean singleton, hãy hỏi: "**nếu hai request chạy cùng lúc, chúng có cùng đọc và ghi field này không?**".
-
-Nếu câu trả lời là có, và field đó thay đổi được, thì đó là một lỗi đang chờ xảy ra.
-
-## 3. Cơ chế hoạt động
-
-Mục này đi qua các bước của một bean singleton từ lúc khởi động tới lúc tắt. Sau đó giải thích chuyện gì xảy ra khi trộn các scope với nhau.
-
-### 3.1 Vòng đời của một bean singleton
-
-Khi order service khởi động, bean `ProductCatalog` đi qua tám bước:
-
-1. **Tạo object.** Container gọi constructor. Constructor injection diễn ra ở bước này.
-2. **Tiêm phụ thuộc còn lại.** Container gán các setter, các field có `@Autowired` hoặc `@Value`.
-3. **Aware callback.** Nếu bean implement `BeanNameAware`, `ApplicationContextAware`..., container đưa thông tin tương ứng (tên bean, context) vào.
-4. **`BeanPostProcessor` chạy phần "trước khởi tạo".**
-5. **Init callback.** Lần lượt: `@PostConstruct`, rồi `InitializingBean.afterPropertiesSet()`, rồi `initMethod` khai báo trong `@Bean` (nếu có).
-6. **`BeanPostProcessor` chạy phần "sau khởi tạo".** Đây là lúc Spring **bọc bean bằng proxy** cho `@Transactional`, `@Async`, `@Cacheable`, AOP.
-7. **Sẵn sàng.** Bean (hoặc proxy của nó) được tiêm vào các bean khác.
-8. **Khi context đóng** (ứng dụng tắt): lần lượt `@PreDestroy`, rồi `DisposableBean.destroy()`, rồi `destroyMethod`.
-
-```text
- constructor -> tiêm phụ thuộc -> Aware -> BPP.before
-     -> @PostConstruct -> afterPropertiesSet -> initMethod
-     -> BPP.after (tạo proxy)  -> SẴN SÀNG
-     ...
- tắt ứng dụng -> @PreDestroy -> destroy() -> destroyMethod
+```flow
+title: Vòng đời bean qua BeanPostProcessor: vì sao @PostConstruct chưa có proxy
+actors: Container, ProductCatalog (gốc), BeanPostProcessor, ProductCatalog (Proxy)
+Container -> ProductCatalog (gốc): 1. new ProductCatalog(repo) | Tiêm phụ thuộc qua constructor.
+Container -> BeanPostProcessor: 2. postProcessBeforeInitialization
+BeanPostProcessor -> ProductCatalog (gốc): 3. gọi @PostConstruct init() | Proxy CHƯA tồn tại!
+ProductCatalog (gốc) -x ProductCatalog (gốc): this.loadTransactional() | Gọi thẳng bean gốc -> không mở transaction.
+Container -> BeanPostProcessor: 4. postProcessAfterInitialization | AutoProxyCreator kiểm tra @Transactional.
+BeanPostProcessor --> ProductCatalog (Proxy): 5. tạo proxy bọc ProductCatalog (gốc)
+Container -> Container: 6. lưu Proxy vào singleton cache | Mọi bean khác đều nhận Proxy.
+note Container: Khi tắt app (SIGTERM): chạy @PreDestroy -> destroy() -> destroyMethod
 ```
 
-**Điểm quan trọng nhất của sơ đồ:** `@PostConstruct` chạy ở bước 5, **trước** khi proxy được tạo ở bước 6.
+Với bean **`prototype`**, container vẫn chạy đủ bước 1–7 mỗi lần được hỏi, nhưng **dừng lại và buông tay** — bước 8 (`@PreDestroy`) không bao giờ được container gọi vì container không lưu tham chiếu tới hàng nghìn bản prototype đã tạo.
 
-Vì vậy, bên trong `@PostConstruct`, `this` là object thật, chưa được bọc proxy. Gọi một method `@Transactional` của chính nó sẽ không có transaction. Đó chính là lỗi thứ ba ở mục 1.1.
+### 2.2 Vì sao bean singleton không tự thread-safe
 
-**Với bean prototype:** container chạy bước 1–7 mỗi lần tạo instance, nhưng **không** gọi destroy callback ở bước 8. Sau khi giao object cho bạn, container không theo dõi nó nữa.
+Tomcat cấp mỗi HTTP request một thread riêng, nhưng tất cả thread đó cùng gọi vào đúng **một** instance `CheckoutService` nằm trên heap (xem [Thread cơ bản](java-thread-basics)). Biến cục bộ và tham số method nằm trên **stack riêng** của từng thread nên an toàn tuyệt đối; ngược lại, mọi field có thể ghi của bean singleton đều bị đua tranh (race condition).
 
-### 3.2 Những chi tiết ảnh hưởng tới khởi động và tắt
-
-Bốn chi tiết dưới đây ít khi được nhắc, nhưng quyết định hành vi thật của ứng dụng.
-
-**Singleton được tạo một lần và lưu lại.** Container giữ một bộ nhớ đệm, về bản chất là một map từ tên bean tới object. Mọi lần tiêm sau đó đều lấy từ map này.
-
-Bạn có thể hoãn việc tạo bean bằng `@Lazy` trên bean, hoặc `spring.main.lazy-initialization=true` cho cả ứng dụng. Bean chỉ được tạo khi lần đầu có ai cần. Lợi ích là khởi động nhanh hơn. Cái giá là lỗi cấu hình chỉ lộ ra khi request đầu tiên chạm tới bean đó.
-
-**Thứ tự huỷ ngược với thứ tự phụ thuộc.** Bean phụ thuộc vào bean khác sẽ bị huỷ **trước**. Ví dụ `OrderService` dùng `DataSource`, nên `OrderService` bị huỷ trước. Nhờ vậy, trong `@PreDestroy` của `OrderService` bạn vẫn dùng được database.
-
-**Ai kích hoạt việc huỷ.** Spring Boot đăng ký một shutdown hook với JVM. Khi tiến trình nhận tín hiệu `SIGTERM` (Kubernetes gửi tín hiệu này khi xoá pod), hook đóng context và bước 8 chạy.
-
-Ngược lại, nếu tiến trình bị `kill -9` hoặc container bị OOMKilled, **không bước dọn dẹp nào chạy**.
-
-**Tắt theo pha.** Trước khi huỷ bean, các thành phần có vòng đời riêng (implement `SmartLifecycle`) được dừng theo từng pha:
-
-1. Web server ngừng nhận request mới và chờ các request đang xử lý hoàn tất trong một khoảng thời gian. Cơ chế này gọi là **graceful shutdown**, bật mặc định từ Spring Boot 3.4.
-2. Listener của message broker (Kafka, RabbitMQ) dừng.
-3. Cuối cùng mới tới việc huỷ các bean thường.
-
-Mỗi pha có thời gian chờ tối đa là `spring.lifecycle.timeout-per-shutdown-phase`, mặc định 30 giây. Mục 4.4 dùng các bước này để tắt ứng dụng êm khi deploy.
-
-### 3.3 Vì sao singleton phải stateless
-
-Tomcat xử lý mỗi request trên một thread riêng. Nhưng mọi thread đều gọi vào **cùng một** instance `CheckoutService`. Field của instance đó nằm trên heap, nên các thread dùng chung nó.
-
-Sơ đồ dưới cho thấy hai khách thanh toán gần như cùng lúc:
-
-```text
- Thời gian  Thread A (khách An)            Thread B (khách Bình)      field currentCart
- t1         currentCart = cartAn                                      cartAn
- t2                                        currentCart = cartBinh     cartBinh
- t3         charge(currentCart)  -> trừ tiền cho cartBinh !!
+```flow
+title: Race condition trên bean singleton giữ field mutable currentCart
+actors: Thread A (khách An), CheckoutService #1, Thread B (khách Bình)
+Thread A (khách An) -> CheckoutService #1: checkout(cartAn)
+CheckoutService #1 -> CheckoutService #1: this.currentCart = cartAn | Field trên heap đổi thành cartAn.
+Thread B (khách Bình) -> CheckoutService #1: checkout(cartBinh)
+CheckoutService #1 -> CheckoutService #1: this.currentCart = cartBinh | Ghi đè mất cartAn của Thread A!
+Thread A (khách An) -> CheckoutService #1: payment.charge(this.currentCart) | Đọc nhầm cartBinh!
+CheckoutService #1 -x Thread A (khách An): Trừ tiền khách An theo giỏ hàng của khách Bình
+note CheckoutService #1: Quy tắc: field của singleton chỉ chứa dependency final hoặc cấu trúc thread-safe
 ```
 
-Ở thời điểm t3, thread A đọc field `currentCart`, nhưng giá trị đã bị thread B ghi đè. Khách An bị trừ tiền theo giỏ hàng của Bình.
+Hãy giữ câu hỏi kiểm tra trong đầu với mọi field của `@Service`: *"Nếu hai request chạy đồng thời, chúng có cùng đọc và ghi field này không?"* Nếu có, đừng chỉ dè chừng field dữ liệu nghiệp vụ mà hãy soi cả các helper object không thread-safe như `SimpleDateFormat` hay `StringBuilder`.
 
-Còn biến cục bộ và tham số method thì an toàn, vì chúng nằm trên **stack riêng** của từng thread. Chỉ những field thay đổi được của bean singleton mới gây ra lỗi này.
+### 2.3 Prototype trong singleton và cơ chế Scoped Proxy của `@RequestScope`
 
-### 3.4 Tiêm prototype vào singleton
+- **Prototype trong singleton:** khi `ReportService` (singleton) khai báo constructor `ReportService(ReportBuilder builder)`, container chỉ hỏi lấy `ReportBuilder` **đúng một lần** lúc khởi tạo `ReportService`. Từ đó về sau `ReportService` giữ nguyên một bản duy nhất. Prototype có nghĩa là *"mỗi lần container được hỏi sẽ tạo bản mới"*, nên bạn phải tiêm `ObjectProvider<ReportBuilder>` (hoặc dùng `@Lookup`) để hỏi lại container mỗi lần chạy.
+- **Scoped proxy cho `@RequestScope` / `@SessionScope`:** lúc khởi động ứng dụng chưa hề có HTTP request nào. Khi bạn dùng `@RequestScope` (tương đương `@Scope(value = "request", proxyMode = ScopedProxyMode.TARGET_CLASS)`), Spring tiêm vào singleton một **scoped proxy** (CGLIB hoặc JDK proxy). Mỗi khi request tới, `DispatcherServlet` gắn request vào `ThreadLocal` qua `RequestContextHolder`; lời gọi vào scoped proxy sẽ tra đúng bean của thread hiện tại (chưa có thì tạo mới và huỷ kèm `@PreDestroy` khi request kết thúc).
 
-`ReportService` là singleton. Constructor của nó nhận một `ReportBuilder`, vốn là prototype.
+Điểm chết người của scoped proxy: nó phụ thuộc hoàn toàn vào `ThreadLocal` của thread xử lý HTTP request. Nếu truyền bean `@RequestScope` sang `@Async`, `CompletableFuture.supplyAsync` hay `@Scheduled`, bạn sẽ nhận ngay `IllegalStateException: No thread-bound request found`.
 
-Việc tiêm chỉ xảy ra **một lần**, lúc tạo `ReportService`. Container tạo một `ReportBuilder` mới cho lần tiêm đó. Sau đó `ReportService` giữ đúng instance ấy mãi mãi.
+### 2.4 Tắt ứng dụng theo pha (`SmartLifecycle`) và tín hiệu JVM
 
-Nói cách khác, prototype nghĩa là "mỗi lần **container được hỏi** thì tạo mới", chứ không phải "mỗi lần bạn dùng thì tạo mới". Muốn có bản mới mỗi lần dùng, bạn phải **hỏi lại container** mỗi lần. Có hai cách: `ObjectProvider<ReportBuilder>` hoặc `@Lookup`. Ví dụ ở mục 4.2.
+Spring Boot đăng ký một JVM shutdown hook. Khi nhận **`SIGTERM`** (tín hiệu chuẩn Kubernetes gửi khi rolling deploy), container chạy tắt theo pha thông qua `SmartLifecycle`:
 
-#### Scoped proxy cho bean request/session
+1. Web server (Tomcat) ngừng nhận request mới và chờ các request đang dở chạy xong (tối đa `spring.lifecycle.timeout-per-shutdown-phase`, mặc định 30 giây).
+2. Listener của Kafka/RabbitMQ dừng nhận message mới và xử lý nốt lô đang chạy.
+3. Cuối cùng mới chạy bước 8 (`@PreDestroy`) theo thứ tự ngược phụ thuộc.
 
-Bean request scope tiêm vào singleton gặp đúng vấn đề này: singleton được tạo lúc khởi động, khi chưa có request nào. Spring giải quyết bằng cách tiêm một **scoped proxy**: một object đứng thay, mỗi lần được gọi thì đi tìm instance của request hiện tại.
+Nếu pod bị `SIGKILL` (`kill -9`) hoặc `OOMKilled`, JVM chết ngay lập tức và không có `@PreDestroy` nào kịp chạy.
 
-Scoped proxy hoạt động như sau (rút gọn):
+## 3. Triển khai thực tế và kiểm thử
 
-1. **Lúc khởi động**, thay vì bean thật, container tiêm vào `CheckoutService` một object proxy. Proxy này là class con sinh bằng CGLIB, hoặc proxy theo interface.
-2. **Khi một request tới**, `DispatcherServlet` gắn thông tin của request vào **thread hiện tại**, qua `RequestContextHolder`. Bên dưới, `RequestContextHolder` dùng một `ThreadLocal`.
-3. **Mỗi lần code gọi method trên proxy**, proxy hỏi container: "bean `requestContext` của request đang gắn với thread này là object nào?". Nếu chưa có, container tạo mới và lưu vào thuộc tính của request.
-4. **Khi request kết thúc**, các bean request scope bị huỷ (có gọi `@PreDestroy`).
+### 3.1 Biến singleton stateful thành stateless (Before → After)
 
-**Hệ quả:** scoped proxy dựa vào **thread** đang xử lý request. Nếu bạn gọi bean request scope từ một thread khác, nó không tìm được request nào.
-
-Điều này xảy ra với method `@Async`, `CompletableFuture.supplyAsync`, hay job `@Scheduled`. Lỗi thường gặp là `IllegalStateException: No thread-bound request found`, hoặc thông báo scope chưa được kích hoạt.
-
-Cách xử lý: trước khi chuyển sang luồng khác, **chép dữ liệu cần dùng** ra khỏi bean request scope và truyền nó qua tham số.
-
-### 3.5 Các scope có sẵn
-
-| Scope | Một instance cho | Bị huỷ khi | Ghi chú |
-|---|---|---|---|
-| `singleton` (mặc định) | Mỗi container | Context đóng | Phải thread-safe |
-| `prototype` | Mỗi lần container được hỏi | Không bao giờ (container không theo dõi) | Tự dọn tài nguyên nếu có |
-| `request` | Mỗi HTTP request | Request kết thúc | Chỉ trong ứng dụng web; cần scoped proxy khi tiêm vào singleton |
-| `session` | Mỗi HTTP session | Session hết hạn | Nên tránh khi chạy nhiều instance mà không có session dùng chung |
-| `application` | Mỗi `ServletContext` | Ứng dụng web dừng | Gần giống singleton |
-| `websocket` | Mỗi phiên WebSocket | Phiên đóng | Dùng với Spring WebSocket/STOMP |
-
-Bạn cũng có thể đăng ký scope tự định nghĩa. Spring có sẵn `SimpleThreadScope` nhưng không bật mặc định. Tuy vậy nhu cầu thực tế rất hiếm; phần lớn trường hợp, truyền dữ liệu qua tham số rõ ràng hơn một scope tuỳ biến.
-
-## 4. Sử dụng trong thực tế
-
-Các đoạn code dưới đây sửa ba lỗi của ShopNow, rồi đi qua hai tình huống thực tế: tắt ứng dụng khi deploy và dùng bean request scope.
-
-### 4.1 Singleton stateless
-
-Phiên bản lỗi giữ trạng thái của request trong field. Để ý dòng có comment:
+Phiên bản lỗi lưu giỏ hàng vào field:
 
 ```java
+// TRƯỚC KHI SỬA: lưu dữ liệu request vào field của bean singleton
 @Service
 public class CheckoutService {
-    private Cart currentCart;                         // dùng chung giữa mọi request!
+    private final PaymentClient payment;
+    private Cart currentCart; // NGUY HIỂM: mọi thread ghi đè lên cùng một ô nhớ
+
+    public CheckoutService(PaymentClient payment) {
+        this.payment = payment;
+    }
 
     public Receipt checkout(Cart cart) {
         this.currentCart = cart;
-        validate();
-        return payment.charge(currentCart);
+        validateCurrentCart();
+        return payment.charge(this.currentCart);
     }
 }
 ```
 
-Phiên bản đúng truyền dữ liệu qua tham số. Field chỉ còn là các bean `final`, không đổi sau khi tạo:
+Phiên bản an toàn đa luồng chỉ giữ dependency `final` và đẩy toàn bộ dữ liệu request qua tham số (nằm trên thread stack):
 
 ```java
+// SAU KHI SỬA: stateless hoàn toàn, an toàn với mọi số lượng thread đồng thời
 @Service
 public class CheckoutService {
-    private final PaymentClient payment;              // phụ thuộc, không đổi sau khi tạo
+    private final PaymentClient payment;
 
-    public CheckoutService(PaymentClient payment) { this.payment = payment; }
+    public CheckoutService(PaymentClient payment) {
+        this.payment = payment;
+    }
 
     public Receipt checkout(Cart cart) {
-        validate(cart);                               // dữ liệu đi theo tham số, nằm trên stack
+        validate(cart);
         return payment.charge(cart);
     }
 }
 ```
 
-Giờ mỗi thread có biến `cart` riêng trên stack của nó, nên không thể lẫn giỏ hàng.
+Nếu một singleton thực sự cần trạng thái chia sẻ (ví dụ bộ đếm hoặc local cache), hãy dùng kiểu thread-safe như `AtomicLong`, `ConcurrentHashMap`, Caffeine, hoặc `DateTimeFormatter` (bất biến, thay cho `SimpleDateFormat`).
 
-Nếu bean singleton thật sự cần trạng thái dùng chung (bộ đếm, cache), hãy dùng cấu trúc thread-safe như `AtomicLong`, `ConcurrentHashMap`, hoặc một thư viện cache.
+### 3.2 Lấy bản prototype mới mỗi lần bằng `ObjectProvider`
 
-### 4.2 Lấy prototype mới mỗi lần
-
-Đoạn code dưới đây dùng `ObjectProvider` để hỏi container một `ReportBuilder` mới cho mỗi báo cáo. Để ý dòng `builders.getObject()`:
+`ReportService` nhận `ObjectProvider<ReportBuilder>` thay vì tiêm trực tiếp `ReportBuilder`:
 
 ```java
 @Component
-@Scope("prototype")
+@Scope(ConfigurableBeanFactory.SCOPE_PROTOTYPE)
 public class ReportBuilder {
-    private final List<String> lines = new ArrayList<>();     // trạng thái riêng của mỗi báo cáo
-    public ReportBuilder add(String line) { lines.add(line); return this; }
-    public Report build() { return new Report(List.copyOf(lines)); }
+    private final List<String> lines = new ArrayList<>();
+
+    public ReportBuilder add(String line) {
+        lines.add(line);
+        return this;
+    }
+
+    public Report build() {
+        return new Report(List.copyOf(lines));
+    }
 }
 
 @Service
 public class ReportService {
     private final ObjectProvider<ReportBuilder> builders;
 
-    public ReportService(ObjectProvider<ReportBuilder> builders) { this.builders = builders; }
+    public ReportService(ObjectProvider<ReportBuilder> builders) {
+        this.builders = builders;
+    }
 
     public Report daily(List<Order> orders) {
-        ReportBuilder b = builders.getObject();               // instance mới mỗi lần gọi
-        orders.forEach(o -> b.add(o.id() + "," + o.total()));
-        return b.build();
+        ReportBuilder builder = builders.getObject(); // hỏi container -> instance mới tinh
+        orders.forEach(o -> builder.add(o.id() + "," + o.total()));
+        return builder.build();
     }
 }
 ```
 
-`ReportService` không giữ `ReportBuilder` mà giữ "nhà cung cấp" của nó. Mỗi lần gọi `daily`, nó hỏi container và nhận một builder mới tinh.
+Đừng quên kiểm tra lại: nếu `ReportBuilder` không cần Spring tiêm thêm dependency nào, cứ viết thẳng `new ReportBuilder()` trong `daily()` sẽ đơn giản, nhanh và dễ đọc hơn nhiều.
 
-Trước khi viết như trên, hãy tự hỏi: `ReportBuilder` có cần là bean không? Nếu nó không cần phụ thuộc nào từ container, viết `new ReportBuilder()` đơn giản hơn nhiều.
+### 3.3 Warm-up cache ở `ApplicationReadyEvent` thay vì `@PostConstruct`
 
-### 4.3 Khởi tạo và dọn dẹp
-
-Mỗi loại việc nên đặt ở đúng chỗ:
-
-- `@PostConstruct` hợp cho việc chuẩn bị nhẹ, không cần transaction.
-- `@PreDestroy` hợp cho việc dọn dẹp.
-- Việc cần ứng dụng sẵn sàng hoàn toàn (có proxy, có transaction) nên chạy trong listener của `ApplicationReadyEvent`.
-
-Đoạn code dưới đây nạp cache sản phẩm theo cách thứ ba:
+Đặt logic cần proxy/transaction hoặc gọi DB nặng vào `@EventListener(ApplicationReadyEvent.class)` — thời điểm mọi bean và proxy đã hoàn tất khởi tạo:
 
 ```java
 @Component
 public class ProductCatalog {
+    private static final Logger log = LoggerFactory.getLogger(ProductCatalog.class);
     private final ProductRepository repo;
-    private volatile Map<Sku, Product> cache = Map.of();
+    private volatile Map<String, Product> cache = Map.of();
 
-    public ProductCatalog(ProductRepository repo) { this.repo = repo; }
+    public ProductCatalog(ProductRepository repo) {
+        this.repo = repo;
+    }
 
-    @EventListener(ApplicationReadyEvent.class)        // sau khi mọi bean và proxy đã sẵn sàng
+    @PostConstruct
+    void init() {
+        log.info("ProductCatalog đã tiêm đủ dependency (chưa có proxy)");
+    }
+
+    @EventListener(ApplicationReadyEvent.class)
     public void warmUp() {
         cache = repo.findAllActive().stream()
-                    .collect(Collectors.toUnmodifiableMap(Product::sku, p -> p));
+                .collect(Collectors.toUnmodifiableMap(Product::sku, p -> p));
     }
 
     @PreDestroy
     public void shutdown() {
-        log.info("Đóng catalog, {} sản phẩm trong cache", cache.size());
+        log.info("Đóng ProductCatalog với {} sản phẩm trong cache", cache.size());
     }
 }
 ```
 
-Lúc `warmUp` chạy, mọi proxy đã được tạo. Lời gọi tới `repo` đi qua proxy của repository nên có transaction như bình thường.
+Field `cache` dùng `volatile` kết hợp `Map` bất biến (`toUnmodifiableMap`): mọi thread đọc đồng thời chỉ thấy map cũ hoặc map mới hoàn chỉnh, không bao giờ đọc phải map đang nạp dở.
 
-Field `cache` được khai báo `volatile` và gán bằng một map mới không đổi được. Nhờ vậy các thread đang đọc luôn thấy hoặc map cũ, hoặc map mới đầy đủ, không bao giờ thấy map đang nạp dở.
+### 3.4 Bean `@RequestScope` và kiểm thử scope bằng `ApplicationContextRunner`
 
-### 4.4 Tắt ứng dụng êm khi rolling deploy
+`@RequestScope` đã kèm sẵn `proxyMode = TARGET_CLASS`, cho phép tiêm thẳng vào bean singleton như `AuditService`:
 
-Mỗi lần deploy, Kubernetes xoá pod cũ. Nếu ứng dụng tắt ngay lập tức, các request đang xử lý (đặt hàng, thanh toán) bị cắt ngang và khách nhận lỗi 502.
+```java
+@Component
+@RequestScope
+public class RequestContext {
+    private String requestId;
+    private Long storeId;
 
-Cấu hình dưới đây giúp các bước tắt ở mục 3.2 chạy đúng. Phía Spring Boot:
+    // getter/setter được OncePerRequestFilter gán ở đầu request
+}
 
-```yaml
-server:
-  shutdown: graceful                       # mặc định từ Spring Boot 3.4; ghi rõ cho bản cũ hơn
-spring:
-  lifecycle:
-    timeout-per-shutdown-phase: 20s        # chờ request đang chạy tối đa 20 giây
+@Service
+public class AuditService {
+    private final RequestContext ctx; // thực chất là scoped proxy CGLIB
+
+    public AuditService(RequestContext ctx) {
+        this.ctx = ctx;
+    }
+
+    public void record(String action) {
+        log.info("[{}] store={} action={}", ctx.getRequestId(), ctx.getStoreId(), action);
+    }
+}
 ```
 
-Phía Kubernetes:
+Trước khi gọi sang method `@Async`, bạn phải chép `ctx.getStoreId()` ra biến cục bộ rồi truyền qua tham số. Lưu ý thêm: Spring Security đã giữ thông tin người dùng trong `SecurityContextHolder`, còn `requestId` nên đặt ở MDC / Micrometer Tracing — chỉ dùng `@RequestScope` cho ngữ cảnh nghiệp vụ riêng (như cửa hàng đang chọn của nhà bán).
+
+Đoạn test dưới đây xác nhận `ObjectProvider` thật sự trả về hai instance `ReportBuilder` tách biệt (chạy trong vài chục mili giây):
+
+```java
+class ScopeBehaviorTest {
+    private final ApplicationContextRunner runner = new ApplicationContextRunner()
+            .withUserConfiguration(ReportBuilder.class, ReportService.class);
+
+    @Test
+    void prototypeViaObjectProviderReturnsDistinctInstances() {
+        runner.run(ctx -> {
+            ObjectProvider<ReportBuilder> provider = ctx.getBeanProvider(ReportBuilder.class);
+            ReportBuilder first = provider.getObject();
+            ReportBuilder second = provider.getObject();
+
+            assertThat(first).isNotSameAs(second);
+        });
+    }
+}
+```
+
+### 3.5 Cấu hình Graceful Shutdown đồng bộ giữa Spring Boot và Kubernetes
+
+Để không rớt request 502 khi rolling deploy, đồng bộ hai mốc thời gian giữa ứng dụng và Kubernetes Deployment:
+
+```yaml
+# application.yml
+server:
+  shutdown: graceful                    # mặc định từ Spring Boot 3.4
+spring:
+  lifecycle:
+    timeout-per-shutdown-phase: 20s     # tối đa chờ request đang dở hoàn tất
+```
 
 ```yaml
 # Kubernetes Deployment (trích)
 spec:
-  terminationGracePeriodSeconds: 45        # lớn hơn tổng thời gian tắt của ứng dụng
+  terminationGracePeriodSeconds: 45     # phải lớn hơn preStop + timeout-per-shutdown-phase
   containers:
     - name: order-service
       lifecycle:
         preStop:
           exec:
-            command: ["sh", "-c", "sleep 10"]   # chờ endpoint của pod được gỡ khỏi Service trước
+            command: ["sh", "-c", "sleep 10"] # chờ kube-proxy gỡ pod khỏi Service
 ```
 
-Trình tự khi pod bị xoá:
+**Cách kiểm chứng:** chạy load test liên tục trong lúc `kubectl rollout restart deployment/order-service`; tỷ lệ lỗi `5xx` phải bằng `0`. Nếu vẫn có `502`, kiểm tra lại `preStop` (traffic mới vẫn dội vào khi Tomcat đã đóng) hoặc `terminationGracePeriodSeconds` quá ngắn khiến pod ăn `SIGKILL`.
 
-1. Kubernetes đánh dấu pod là đang kết thúc, và **bắt đầu** gỡ pod khỏi danh sách endpoint của Service. Thông tin này cần vài giây để lan tới mọi node.
-2. Cùng lúc đó, `preStop` chạy. Lệnh `sleep 10` giữ ứng dụng tiếp tục phục vụ trong lúc traffic mới dần ngừng đổ về.
-3. Hết `preStop`, container nhận `SIGTERM`. Shutdown hook của Spring Boot bắt đầu: web server ngừng nhận kết nối mới và chờ các request đang chạy, tối đa 20 giây.
-4. Các pha tiếp theo dừng listener, rồi huỷ bean (`@PreDestroy` theo thứ tự ở mục 3.2).
-5. Nếu tổng thời gian vượt `terminationGracePeriodSeconds` (45 giây), Kubernetes gửi `SIGKILL` và tiến trình bị dừng ngay.
+## 4. Bẫy thường gặp và sự cố
 
-**Kiểm chứng:** chạy load test liên tục trong lúc rolling deploy. Số lỗi 5xx trong lúc deploy phải bằng 0.
+### 4.1 Field mutable hoặc object không thread-safe trong bean singleton
 
-Nếu vẫn còn lỗi, hai nguyên nhân hay gặp là:
+- **Triệu chứng:** Dữ liệu khách hàng bị trộn lẫn hoặc ngày tháng bị parse sai ngẫu nhiên, chỉ xảy ra khi có nhiều request đồng thời.
+- **Nguyên nhân:** Bean singleton chứa field không `final` (như `currentCart`, `List` tích luỹ) hoặc chứa field `final` nhưng bản thân object không thread-safe (`SimpleDateFormat`, `StringBuilder`).
+- **Cách phát hiện:** Review toàn bộ field của `@Service`/`@Controller`/`@Component`; chạy load test đa luồng hoặc bật rule kiểm tra tĩnh (SonarQube / SpotBugs).
+- **Cách sửa:** Chuyển dữ liệu request sang tham số method; thay `SimpleDateFormat` bằng `DateTimeFormatter`; dùng `AtomicLong`/`ConcurrentHashMap` nếu bắt buộc chia sẻ state.
 
-- thiếu bước `preStop`, nên request mới vẫn tới sau khi server đã ngừng nhận;
-- `terminationGracePeriodSeconds` quá ngắn, nên pod bị giết trước khi xử lý xong.
+### 4.2 Bean prototype bị "đóng băng" trong singleton và rò rỉ tài nguyên
 
-### 4.5 Bean request scope cho ngữ cảnh của request
+- **Triệu chứng:** Bean gắn `@Scope("prototype")` vẫn lưu lại dữ liệu của lần chạy trước; hoặc tài nguyên mở bên trong bean prototype không bao giờ đóng.
+- **Nguyên nhân:** Tiêm thẳng kiểu prototype vào constructor của bean singleton nên chỉ tạo đúng một lần lúc khởi động; đồng thời Spring không quản lý và không gọi `@PreDestroy` cho prototype.
+- **Cách phát hiện:** Tìm mọi class `@Scope("prototype")` và kiểm tra điểm tiêm; viết unit test kiểm tra `assertThat(first).isNotSameAs(second)`.
+- **Cách sửa:** Tiêm `ObjectProvider<T>` (hoặc `@Lookup`) để gọi `getObject()` mỗi lần dùng, tự đóng tài nguyên (ví dụ `AutoCloseable` với `try-with-resources`), hoặc bỏ annotation bean và dùng `new`.
 
-Nhiều tầng của ShopNow cần biết **người dùng hiện tại** và **mã request**, ví dụ để ghi audit hay kiểm tra quyền. Truyền hai giá trị này qua mọi tham số thì rườm rà. Một bean request scope có thể giữ chúng:
+### 4.3 Gọi `@Transactional` / `@Async` trong `@PostConstruct` hoặc làm việc nặng lúc khởi động
 
-```java
-@Component
-@RequestScope                                         // = @Scope(value = "request", proxyMode = TARGET_CLASS)
-public class RequestContext {
-    private String requestId;
-    private Long customerId;
+- **Triệu chứng:** Thao tác ghi DB trong `@PostConstruct` không có transaction; hoặc pod mất 60 giây để khởi động và bị Kubernetes liveness/startup probe khởi động lại liên tục.
+- **Nguyên nhân:** `@PostConstruct` chạy ở bước 5 **trước** khi proxy được tạo ở bước 6, và chạy tuần tự chặn toàn bộ quá trình khởi động context.
+- **Cách phát hiện:** Bật `logging.level.org.springframework.transaction.interceptor=TRACE` thấy không có transaction mở; kiểm tra `/actuator/startup` thấy thời gian khởi tạo bean kéo dài.
+- **Cách sửa:** Chuyển việc cần proxy hoặc cần nạp dữ liệu lớn sang `@EventListener(ApplicationReadyEvent.class)` (hoặc nạp lazy theo nhu cầu).
 
-    // getter/setter; được filter đặt giá trị ở đầu mỗi request
-}
-
-@Service
-public class AuditService {
-    private final RequestContext ctx;                 // thực chất là scoped proxy (mục 3.4)
-
-    public AuditService(RequestContext ctx) { this.ctx = ctx; }
-
-    public void record(String action) {
-        log.info("[{}] customer={} action={}", ctx.getRequestId(), ctx.getCustomerId(), action);
-    }
-}
-```
-
-`AuditService` là singleton, nhưng mỗi lần gọi `ctx.getCustomerId()`, scoped proxy chuyển lời gọi tới `RequestContext` của request đang chạy.
-
-Khi dùng cách này, cần nhớ bốn điều:
-
-1. **`@RequestScope` đã kèm sẵn `proxyMode`**, nên tiêm thẳng vào singleton được. Nếu bạn dùng `@Scope("request")` mà quên `proxyMode`, ứng dụng không khởi động được: lúc tạo singleton chưa có request nào để lấy bean.
-2. **Không dùng trong luồng bất đồng bộ.** Ví dụ, gửi email sau khi đặt hàng chạy bằng `@Async` phải nhận `customerId` qua tham số. Bạn chép giá trị ra từ `RequestContext` trước khi gọi method `@Async`.
-3. **Không chứa dữ liệu lớn.** Mỗi request tạo một instance. Với hàng nghìn request mỗi giây, object nặng làm tăng áp lực lên GC.
-4. **Cân nhắc công cụ có sẵn.** Spring Security đã giữ người dùng hiện tại trong `SecurityContextHolder`. Mã request thường nằm trong MDC của hệ thống log, hoặc trong trace context của Micrometer Tracing. Bean request scope hợp hơn cho dữ liệu nghiệp vụ riêng, ví dụ cửa hàng mà người bán đang thao tác.
-
-**Kiểm chứng** bằng hai test:
-
-- Test `@WebMvcTest` gửi hai request liên tiếp với hai `customerId` khác nhau, rồi khẳng định log audit của mỗi request mang đúng `customerId` của nó.
-- Test thứ hai gọi `AuditService.record` từ một thread không có request, và khẳng định nó ném lỗi rõ ràng thay vì ghi dữ liệu của request khác.
-
-## 5. Bẫy thường gặp và sự cố
-
-Các bẫy dưới đây có điểm chung: chúng **không lộ ra trong test chạy một thread**. Bạn chỉ thấy chúng dưới tải thật hoặc khi đọc kỹ code.
-
-### 5.1 Field có trạng thái trong bean singleton
-
-- **Triệu chứng:** dữ liệu của người dùng này xuất hiện ở người dùng khác, và chỉ xảy ra khi tải cao.
-- **Nguyên nhân:** bean singleton có field thay đổi được. Ngoài các field rõ ràng như `currentCart`, cần để ý cả những object không thread-safe dùng làm field: `SimpleDateFormat`, `StringBuilder`, `List` dùng làm bộ đệm.
-- **Cách phát hiện:** review mọi field không `final` trong các class `@Service`, `@Component`, `@Controller`. Công cụ phân tích tĩnh cũng có thể cảnh báo field thay đổi được trong bean singleton.
-- **Cách sửa:** truyền dữ liệu qua tham số; dùng object bất biến; nếu thật sự cần dùng chung thì dùng cấu trúc thread-safe.
-
-### 5.2 Prototype bị "đóng băng" trong singleton
-
-- **Triệu chứng:** bean prototype mang theo dữ liệu của lần dùng trước.
-- **Nguyên nhân:** prototype được tiêm thẳng vào singleton, nên chỉ được tạo một lần lúc khởi động.
-- **Cách phát hiện:** tìm các bean `@Scope("prototype")` và xem chúng được tiêm vào đâu. Nếu nơi nhận là singleton và nhận trực tiếp kiểu đó (không qua `ObjectProvider`), bạn đã tìm ra lỗi.
-- **Cách sửa:** dùng `ObjectProvider` hoặc `@Lookup`; hoặc bỏ hẳn việc làm nó thành bean và dùng `new`.
-
-### 5.3 Dùng tính năng của proxy trong `@PostConstruct`
-
-- **Triệu chứng:** `@Transactional`, `@Async`, `@Cacheable` không có tác dụng khi được gọi từ `@PostConstruct`.
-- **Nguyên nhân:** proxy được tạo **sau** init callback (bước 6 so với bước 5 ở mục 3.1). Lời gọi qua `this` không đi qua proxy.
-- **Cách phát hiện:** bật log DEBUG cho `org.springframework.transaction` và xem có dòng mở transaction khi method chạy hay không.
-- **Cách sửa:** dời logic sang `@EventListener(ApplicationReadyEvent.class)`, hoặc gọi qua một bean khác (khi đó lời gọi đi qua proxy của bean kia).
-
-:::pitfall Việc nặng trong @PostConstruct làm chậm khởi động
-`@PostConstruct` chạy tuần tự trong lúc context khởi động. Nếu bạn nạp 500.000 sản phẩm ở đây, ứng dụng mất hàng chục giây mới nhận được request.
-
-Tệ hơn, health check của Kubernetes có thể giết pod trước khi nó kịp sẵn sàng. Hãy nạp cache sau khi ứng dụng đã sẵn sàng, hoặc nạp dần khi có người cần (lazy).
+:::pitfall Không nạp 500.000 dòng từ DB trong `@PostConstruct`
+`@PostConstruct` chạy nối tiếp ngay trong `refresh()`. Nếu một bean mất 40 giây nạp cache hoặc gọi API đối tác đang chập chờn, toàn bộ pod không thể sẵn sàng và bị Kubernetes kill lặp đi lặp lại trong vòng lặp CrashLoopBackOff. Giữ `@PostConstruct` siêu nhẹ, chỉ kiểm tra invariant cục bộ.
 :::
 
-## 6. Trade-off, so sánh và khi nào không dùng
+### 4.4 Truy cập bean `@RequestScope` từ thread `@Async` hoặc `@Scheduled`
 
-Mục này tóm lại cách chọn scope và chọn chỗ đặt logic khởi tạo.
+- **Triệu chứng:** Ném `IllegalStateException: No thread-bound request found` khi job nền hoặc tác vụ bất đồng bộ gọi vào service có tiêm `@RequestScope`.
+- **Nguyên nhân:** Scoped proxy tra bean theo `RequestContextHolder` (`ThreadLocal` của thread HTTP); thread pool của `@Async`/`@Scheduled` không có HTTP request gắn kèm.
+- **Cách phát hiện:** Stack trace có `RequestContextHolder.currentRequestAttributes()` và tên thread bắt đầu bằng `task-` hoặc `scheduling-`.
+- **Cách sửa:** Trích dữ liệu cần thiết từ `RequestContext` ở thread HTTP trước rồi truyền qua tham số vào method `@Async`; tách logic dùng chung cho `@Scheduled` ra khỏi bean phụ thuộc `@RequestScope`.
 
-**Chọn scope:**
+## 5. Trade-off, so sánh và khi nào không dùng
+
+**So sánh thời điểm khởi tạo và dọn dẹp bean:**
+
+| Vị trí | Thời điểm chạy | Đã có proxy chưa? | Phù hợp cho |
+|---|---|---|---|
+| **Constructor** | Bước 1 (tạo object) | Chưa | Gán dependency `final`, validate tham số đầu vào |
+| **`@PostConstruct`** | Bước 5 (sau tiêm phụ thuộc) | **Chưa** | Chuẩn bị nhẹ trong bộ nhớ, không cần `@Transactional` |
+| **`ApplicationReadyEvent`** | Sau khi toàn bộ app sẵn sàng | **Có** | Warm-up cache từ DB, gọi hệ thống ngoài, thao tác cần transaction |
+| **`@PreDestroy`** | Khi context đóng (`SIGTERM`) | — | Đóng kết nối, xả buffer (không chạy với prototype hoặc `SIGKILL`) |
+
+**Khi nào KHÔNG nên dùng scope đặc biệt (`prototype`, `request`, `session`):**
+
+- **Object không cần Spring tiêm dependency:** đừng biến `Cart`, `ReportData`, `OrderBuilder` thành `@Scope("prototype")` làm tăng độ phức tạp và tốn chi phí qua container; cứ dùng `new` bình thường.
+- **Ứng dụng chạy nhiều pod sau load balancer:** tránh dùng `@SessionScope` lưu trạng thái trong RAM từng pod trừ khi đã có Spring Session (Redis), vì request tiếp theo rơi sang pod khác sẽ mất dữ liệu.
+- **Dữ liệu chỉ cần ở 1–2 method:** truyền thẳng qua tham số dễ đọc, dễ test và tránh rủi ro `No thread-bound request found` khi gọi từ `@Async` hơn `@RequestScope`.
 
 ```text
 Bean có giữ dữ liệu thay đổi theo request không?
-  không -> singleton (mặc định)
-  có    -> Dữ liệu có thể đi theo tham số method không?
-             có    -> singleton + truyền tham số
-             không -> Gắn với HTTP request/session?
-                        có    -> request/session scope (có scoped proxy)
-                        không -> prototype + ObjectProvider, hoặc object thường bằng new
+  ├─ Không -> singleton (mặc định, giữ stateless)
+  └─ Có
+      ├─ Truyền được qua tham số method?      -> singleton + tham số
+      ├─ Không cần Spring tiêm dependency?    -> tạo object thường bằng new
+      ├─ Gắn với HTTP request (nhiều tầng)?   -> @RequestScope (scoped proxy)
+      └─ Stateful + cần DI từ container?      -> prototype + ObjectProvider
 ```
 
-**Chọn cách khởi tạo:**
+## 6. Checklist áp dụng và Review PR
 
-| Cách | Chạy khi | Dùng cho |
-|---|---|---|
-| Constructor | Lúc tạo bean | Gán phụ thuộc, kiểm tra tham số |
-| `@PostConstruct` | Sau khi tiêm, trước khi có proxy | Chuẩn bị nhẹ, không cần transaction |
-| `@EventListener(ApplicationReadyEvent.class)` | Khi cả ứng dụng đã sẵn sàng | Nạp cache, gọi hệ thống ngoài |
-| `@PreDestroy` | Khi context đóng | Đóng tài nguyên, xả buffer |
+- **Mọi field trong `@Service`, `@Controller`, `@Component` có phải `private final` không?** Bất kỳ field không `final` nào trên singleton đều phải kiểm tra kỹ về thread-safety.
+- **Có dùng object không thread-safe (`SimpleDateFormat`, `StringBuilder`, `ArrayList`) làm field singleton không?** Thay ngay bằng `DateTimeFormatter` hoặc biến cục bộ trong method.
+- **Bean `@Scope("prototype")` có đang bị tiêm trực tiếp vào bean singleton không?** Phải đi qua `ObjectProvider<T>` / `@Lookup`, và kiểm tra xem có tài nguyên nào cần tự đóng không.
+- **`@PostConstruct` có gọi method `@Transactional` / `@Async` hay truy vấn DB nặng không?** Dời sang `@EventListener(ApplicationReadyEvent.class)`.
+- **Bean `@RequestScope` có bị gọi từ luồng `@Async` hoặc `@Scheduled` không?** Phải trích giá trị ra tham số trước khi đổi thread.
+- **Dịch vụ trên Kubernetes đã đồng bộ `server.shutdown=graceful`, `timeout-per-shutdown-phase`, `preStop` và `terminationGracePeriodSeconds` chưa?**
 
 ## 7. Góc phỏng vấn
 
-Hai câu hay gặp nhất của chủ đề này là "bean singleton có thread-safe không" và "vòng đời bean diễn ra thế nào".
-
 :::interview "Bean scope có những loại nào? Bean singleton có thread-safe không?"
-- **Các scope:** singleton (mặc định, một instance cho cả context), prototype (mới mỗi lần hỏi container), request và session (cho ứng dụng web).
-- **Singleton không tự thread-safe.** Spring chỉ bảo đảm có một instance; mọi thread dùng chung instance đó.
-- **Bean an toàn khi stateless:** field chỉ là các bean `final`, dữ liệu của request đi qua tham số.
+- **Các scope chính:** `singleton` (mặc định, một instance cho cả `ApplicationContext`), `prototype` (tạo instance mới mỗi lần container được hỏi), `request` và `session` (theo vòng đời HTTP request/session, chỉ có trong ứng dụng web), ngoài ra còn `application` và `websocket`.
+- **Singleton KHÔNG tự thread-safe:** Spring chỉ đảm bảo có duy nhất một instance trong container, và mọi thread xử lý HTTP request đều gọi song song vào chính instance đó.
+- **Cách viết singleton an toàn:** giữ bean **stateless** — mọi field đều `final` (chỉ chứa dependency), dữ liệu của request đi qua tham số method (nằm trên stack riêng từng thread). Nếu bắt buộc chia sẻ state thì dùng `AtomicLong`, `ConcurrentHashMap` hoặc Caffeine, và tránh `SimpleDateFormat`/`StringBuilder` làm field.
 
-Điểm cộng: nhắc bẫy tiêm prototype vào singleton và cách sửa bằng `ObjectProvider`.
+**Follow-up hay gặp:**
+- *"Tiêm bean prototype vào bean singleton thì chuyện gì xảy ra?"* → Việc tiêm chỉ diễn ra một lần lúc tạo singleton nên bean prototype bị "đóng băng" thành một bản duy nhất. Phải tiêm `ObjectProvider<T>` (gọi `getObject()` mỗi lần) hoặc dùng `@Lookup`. Ngoài ra container không gọi `@PreDestroy` cho prototype nên bạn phải tự dọn tài nguyên.
+- *"Bean `@RequestScope` tiêm vào singleton hoạt động nhờ đâu, và có bẫy gì?"* → Nhờ **scoped proxy** (`proxyMode = TARGET_CLASS`): proxy tra instance của request hiện tại qua `RequestContextHolder` (`ThreadLocal`). Bẫy lớn nhất là gọi từ `@Async` hoặc `@Scheduled` sẽ ném `IllegalStateException: No thread-bound request found`.
 
-Bị trừ điểm: trả lời "singleton thì thread-safe".
+**Bị trừ điểm:** trả lời "bean singleton của Spring là thread-safe", hoặc nhầm prototype tự tạo mới ở mỗi lời gọi method khi đã tiêm thẳng vào singleton.
 :::
 
-:::interview "Vòng đời của một bean diễn ra thế nào?"
-Theo thứ tự:
+:::interview "Vòng đời một bean trong Spring diễn ra theo thứ tự nào? Vì sao `@Transactional` không có tác dụng trong `@PostConstruct`?"
+Thứ tự 8 bước của bean singleton:
 
-1. Tạo object và tiêm phụ thuộc.
-2. Aware callback.
-3. `BeanPostProcessor` phần trước khởi tạo.
-4. `@PostConstruct`, `afterPropertiesSet`, `initMethod`.
-5. `BeanPostProcessor` phần sau khởi tạo: tạo proxy.
-6. Sẵn sàng. Khi tắt: `@PreDestroy`, `destroy`, `destroyMethod`.
+1. Gọi constructor (constructor injection).
+2. Tiêm phụ thuộc còn lại (setter, field `@Autowired`, `@Value`).
+3. Aware callbacks (`BeanNameAware`, `ApplicationContextAware`...).
+4. `BeanPostProcessor.postProcessBeforeInitialization`.
+5. Init callbacks: `@PostConstruct` → `InitializingBean.afterPropertiesSet()` → `initMethod`.
+6. `BeanPostProcessor.postProcessAfterInitialization`: **đây là lúc bọc proxy** cho `@Transactional`, `@Async`, `@Cacheable`, AOP.
+7. Bean (hoặc proxy) sẵn sàng và được tiêm vào nơi khác.
+8. Khi context đóng (`SIGTERM`): `@PreDestroy` → `DisposableBean.destroy()` → `destroyMethod` (không chạy cho bean `prototype`).
 
-Bean prototype không được gọi destroy callback.
+**Vì sao `@Transactional` vô hiệu trong `@PostConstruct`:** `@PostConstruct` chạy ở bước 5, **trước** khi proxy được tạo ở bước 6. Bên trong `@PostConstruct`, `this` là bean gốc chưa bọc proxy nên không có interceptor nào mở transaction.
 
-Điểm cộng: giải thích được vì sao `@Transactional` không có tác dụng trong `@PostConstruct` (proxy chưa tồn tại ở bước 4).
+**Follow-up hay gặp:**
+- *"Vậy việc cần transaction hoặc nạp cache từ DB lúc khởi động nên đặt ở đâu?"* → Đặt trong `@EventListener(ApplicationReadyEvent.class)` (khi mọi bean và proxy đã sẵn sàng, web server đã lên) hoặc tách ra gọi qua một bean khác đã có proxy; giữ `@PostConstruct` nhẹ để Kubernetes không giết pod vì quá thời gian startup probe.
+- *"`BeanPostProcessor` dùng để làm gì? Cho ví dụ."* → Can thiệp vào từng bean trước và sau pha khởi tạo, và có thể thay bean gốc bằng proxy. Ví dụ thực tế: `CommonAnnotationBeanPostProcessor` chạy `@PostConstruct`, `AnnotationAwareAspectJAutoProxyCreator` tạo proxy AOP/`@Transactional`.
+
+**Bị trừ điểm:** không biết proxy được tạo **sau** init callback, hoặc khuyên nạp toàn bộ cache từ DB ngay trong `@PostConstruct`.
 :::
 
 ## Key takeaways
 
-- Singleton là mặc định: một instance cho cả context, dùng chung bởi mọi thread.
-- Bean singleton phải stateless: dữ liệu của request đi qua tham số, không lưu vào field.
-- Tiêm prototype vào singleton chỉ tạo một lần; dùng `ObjectProvider` để lấy bản mới.
-- Proxy (`@Transactional`, `@Async`) được tạo sau `@PostConstruct`; việc cần proxy chạy ở `ApplicationReadyEvent`.
-- Container không gọi destroy callback cho bean prototype.
+- Bean `singleton` là mặc định và dùng chung cho mọi thread nên không tự thread-safe; hãy giữ bean stateless với field `final` và dữ liệu qua tham số.
+- Tiêm bean `prototype` trực tiếp vào singleton chỉ tạo đúng 1 bản lúc khởi động; dùng `ObjectProvider.getObject()` hoặc `new` nếu không cần DI.
+- Proxy cho `@Transactional`/`@Async` được tạo ở `BeanPostProcessor` **sau** `@PostConstruct`; việc cần proxy hoặc nạp DB nặng hãy đặt ở `ApplicationReadyEvent`.
+- Bean `@RequestScope` hoạt động nhờ scoped proxy gắn `ThreadLocal`, nên phải trích dữ liệu ra tham số trước khi chuyển sang `@Async` hay `@Scheduled`.
+- Container không gọi `@PreDestroy` cho bean prototype; trên Kubernetes cần đồng bộ `server.shutdown=graceful`, `preStop` và `terminationGracePeriodSeconds`.
