@@ -2,7 +2,7 @@
 id: art-spring-multi-tenancy
 slug: spring-multi-tenancy
 title: "Multi-tenant SaaS với Spring Boot: tách dữ liệu theo tenant, Hibernate, RLS và rò rỉ"
-summary: "Kiến trúc multi-tenant SaaS trên Spring Boot 3, Hibernate 6 và PostgreSQL: chọn silo/bridge/pool hay mô hình lai, phòng thủ hai lớp (@TenantId + RLS FORCE), chặn rò rỉ qua thread/cache/async và vận hành ở quy mô nghìn tenant."
+summary: "Multi-tenant SaaS trên Spring Boot 3, Hibernate 6 và PostgreSQL: chọn silo/bridge/pool hay mô hình lai, phòng thủ hai lớp (@TenantId + RLS FORCE), chặn rò rỉ qua thread/cache/async, vận hành nghìn tenant."
 topic: spring
 subtopic: "Data JPA"
 level: expert
