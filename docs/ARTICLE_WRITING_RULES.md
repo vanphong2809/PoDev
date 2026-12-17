@@ -25,11 +25,12 @@ Mọi bài viết vẫn đi từ **"tại sao cần"** tới **"làm thế nào"
 Sáu quy tắc dẫn dắt cốt lõi:
 
 1. **Vào thẳng nỗi đau thực tế ngay từ 3 dòng đầu.** Tránh mở bài sách giáo khoa. Với bài về thiết kế/code (Loại B), **khuyến khích đưa 10–15 dòng code "xấu / gây bug"** ngay ở Mục 1 để người đọc nhận ra vấn đề trong 5 giây.
-2. **Giải thích thuật ngữ ngay lúc dùng.** Lần đầu xuất hiện thuật ngữ chuyên ngành, **in đậm** và giải thích ngay trong câu theo ngôn ngữ đi làm. Chỉ tạo bảng thuật ngữ riêng khi bài có hệ thống khái niệm hoàn toàn mới (như OAuth2, Kafka internals, K8s).
-3. **Không lặp nội dung giữa đầu bài và cuối bài.** Đầu bài chỉ chốt *Vấn đề* + *Bản chất & Mental Model*. Bảng so sánh chi tiết và "khi nào không dùng" chỉ viết **một lần duy nhất, đủ sâu** ở mục Trade-off sau khi người đọc đã hiểu cơ chế.
-4. **Không cần mục "Bài viết này đi qua những gì".** Client đã tự sinh Mục lục (TOC) từ `##`/`###`. Thay vào đó, có thể thêm 1 dòng *"Đọc nhanh cho người đã có nền"* ngay dưới Lead (nếu cần).
-5. **Sơ đồ trước hoặc song hành cùng code.** Luồng giao tiếp theo thời gian dùng ` ```flow ` (sơ đồ động); sơ đồ cấu trúc dùng ` ```text `.
-6. **Mỗi khối code đều có ngữ cảnh.** Câu dẫn ngắn trước code (chỉ rõ cần để ý điểm gì) và giải thích sắc gọn sau code (kết quả, bẫy Spring/JVM, lý do chọn phương án này thay vì phương án khác).
+2. **Luôn làm rõ "chủ thể là gì, lưu trữ ra sao, hoạt động thế nào" trước khi đi chuyên sâu.** Không bao giờ nhảy thẳng vào cách dùng, tham số hay trường hợp biên khi chưa giải phẫu xong bản chất vật lý/cốt lõi của chủ thể kèm **sơ đồ mô hình hoá trực quan** (ví dụ: viết về Index B-Tree phải vẽ rõ dữ liệu trên đĩa nằm ở các page 8 KB ra sao, B+Tree có Root/Branch/Leaf lưu những gì, khi `INSERT` đánh index thì chuyện gì xảy ra và khi `SELECT` tìm dữ liệu đi qua từng tầng thế nào — rồi mới sang composite index hay tuning). Mọi mục lớn (H2) mở đầu bằng 1–2 câu nói rõ chủ thể của mục đó là gì và giải quyết câu hỏi nào.
+3. **Giải thích thuật ngữ ngay lúc dùng.** Lần đầu xuất hiện thuật ngữ chuyên ngành, **in đậm** và giải thích ngay trong câu theo ngôn ngữ đi làm. Chỉ tạo bảng thuật ngữ riêng khi bài có hệ thống khái niệm hoàn toàn mới (như OAuth2, Kafka internals, K8s).
+4. **Không lặp nội dung giữa đầu bài và cuối bài.** Đầu bài chỉ chốt *Vấn đề* + *Bản chất & Mô hình lưu trữ/vận hành cốt lõi*. Bảng so sánh chi tiết và "khi nào không dùng" chỉ viết **một lần duy nhất, đủ sâu** ở mục Trade-off sau khi người đọc đã hiểu cơ chế.
+5. **Không cần mục "Bài viết này đi qua những gì".** Client đã tự sinh Mục lục (TOC) từ `##`/`###`. Thay vào đó, có thể thêm 1 dòng *"Đọc nhanh cho người đã có nền"* ngay dưới Lead (nếu cần).
+6. **Mô hình hoá trước, code sau.** Mọi cấu trúc lưu trữ (memory layout, disk page, cây B-Tree, ring buffer) phải có sơ đồ ` ```text ` cụ thể có dữ liệu mẫu thật; mọi luồng chạy theo thời gian dùng ` ```flow ` (sơ đồ động).
+7. **Mỗi khối code đều có ngữ cảnh.** Câu dẫn ngắn trước code (chỉ rõ cần để ý điểm gì) và giải thích sắc gọn sau code (kết quả, bẫy Spring/JVM, lý do chọn phương án này thay vì phương án khác).
 
 ---
 
@@ -312,7 +313,8 @@ Triệu chứng / Nguyên nhân / Cách phát hiện / Cách sửa
 
 **Chiều sâu thực chiến**
 
-- [ ] Có ít nhất 1 sơ đồ `flow` (với bài có luồng tương tác) và/hoặc sơ đồ `text` rộng ≤ 70 ký tự.
+- [ ] Mỗi mục lớn làm rõ **chủ thể là gì, lưu trữ/cấu tạo ra sao và vận hành thế nào** bằng mô hình trực quan có dữ liệu mẫu trước khi đi vào tham số nâng cao hay edge case.
+- [ ] Có ít nhất 1 sơ đồ `flow` (với bài có luồng tương tác) và sơ đồ cấu trúc `text` rộng ≤ 70 ký tự minh hoạ mô hình cốt lõi.
 - [ ] Có phiên bản Before → After cho các phần refactor/lỗi phổ biến, kèm góc nhìn Testing hoặc cách kiểm chứng.
 - [ ] Mỗi bẫy có đủ 4 phần: Triệu chứng → Nguyên nhân → Cách phát hiện → Cách sửa.
 - [ ] Có mục Checklist áp dụng / Review PR (hoặc Checklist vận hành với Loại C).
