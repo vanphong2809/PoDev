@@ -2,7 +2,7 @@
 id: art-java-lmax-disruptor
 slug: java-lmax-disruptor
 title: "LMAX Disruptor: ring buffer, sequence và trao đổi dữ liệu giữa thread độ trễ thấp"
-summary: "LMAX Disruptor 4.x thay hàng đợi có khoá bằng ring buffer cấp phát sẵn và sequence: SINGLE/MULTI producer, batching, wait strategy, chống false sharing, engine single-writer và chẩn đoán treo production."
+summary: "LMAX Disruptor 4.x thay hàng đợi có khoá bằng ring buffer cấp phát sẵn và sequence: SINGLE/MULTI producer, batching, wait strategy, chống false sharing, engine single-writer và chẩn đoán khi treo."
 topic: java
 subtopic: "Concurrency/JMM"
 level: advanced

@@ -2,7 +2,7 @@
 id: art-spring-boot-testing
 slug: spring-boot-testing
 title: "Kiểm thử Spring Boot: unit test, slice test, @SpringBootTest và Testcontainers"
-summary: "Xây bộ test Spring Boot 3 nhanh và bắt lỗi thật: chọn đúng unit test, @WebMvcTest, @DataJpaTest, tối ưu context caching với @MockitoBean và chạy PostgreSQL thật bằng Testcontainers @ServiceConnection."
+summary: "Bộ test Spring Boot 3 vừa nhanh vừa bắt được lỗi thật: chọn đúng unit test, @WebMvcTest, @DataJpaTest, tối ưu context caching với @MockitoBean, PostgreSQL thật qua Testcontainers @ServiceConnection, checklist PR."
 topic: spring
 subtopic: "Testing"
 level: intermediate

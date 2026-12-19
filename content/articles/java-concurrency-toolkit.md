@@ -2,7 +2,7 @@
 id: art-java-concurrency-toolkit
 slug: java-concurrency-toolkit
 title: "Concurrency toolkit trong Java: thread pool, CompletableFuture và lock"
-summary: "Dùng java.util.concurrent thực chiến trong Spring Boot: thiết kế ThreadPoolExecutor có backpressure, ghép CompletableFuture đúng executor có timeout/fallback và tránh deadlock bằng thứ tự khoá hoặc tryLock."
+summary: "Dùng java.util.concurrent thực chiến trong Spring Boot: ThreadPoolExecutor có backpressure, CompletableFuture đúng executor kèm timeout/fallback, tránh deadlock bằng thứ tự khoá hoặc tryLock, checklist review PR."
 topic: java
 subtopic: "Concurrency/JMM"
 level: intermediate
