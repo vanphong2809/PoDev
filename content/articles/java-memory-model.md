@@ -2,7 +2,7 @@
 id: art-java-memory-model
 slug: java-memory-model
 title: "Java Memory Model: happens-before, volatile, synchronized và Atomic"
-summary: "Làm chủ Java Memory Model (JLS 17): vì sao code chạy đúng trên x86 lại vỡ trên ARM, quy tắc happens-before, volatile vs synchronized vs Atomic/LongAdder, vì sao DCL cần volatile, false sharing và kiểm chứng bằng jcstress."
+summary: "Làm chủ Java Memory Model (JLS 17): vì sao code chạy đúng trên x86 lại vỡ trên ARM, happens-before, volatile vs synchronized vs Atomic/LongAdder, vì sao DCL cần volatile, false sharing và kiểm chứng bằng jcstress."
 topic: java
 subtopic: "Concurrency/JMM"
 level: advanced

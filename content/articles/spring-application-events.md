@@ -2,7 +2,7 @@
 id: art-spring-application-events
 slug: spring-application-events
 title: "Sự kiện trong Spring: ApplicationEventPublisher, @EventListener và @TransactionalEventListener"
-summary: "Tách tác vụ phụ bằng Spring Events chuẩn Java 21 / Boot 3: @EventListener đồng bộ vs @TransactionalEventListener (AFTER_COMMIT), bắt buộc REQUIRES_NEW từ Spring 6.1+, @Async có giới hạn, test và khi nào chuyển sang Outbox."
+summary: "Tách tác vụ phụ với Spring Events (Java 21/Boot 3): @EventListener đồng bộ vs @TransactionalEventListener (AFTER_COMMIT), bắt buộc REQUIRES_NEW từ Spring 6.1+, @Async có giới hạn, test và khi nào dùng Outbox."
 topic: spring
 subtopic: "Core"
 level: basic
