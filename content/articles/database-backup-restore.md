@@ -2,490 +2,363 @@
 id: art-database-backup-restore
 slug: database-backup-restore
 title: "Backup và khôi phục PostgreSQL: pg_dump, base backup, WAL và PITR"
-summary: "Backup logic với pg_dump và backup vật lý với pg_basebackup cộng WAL archive; khôi phục về một thời điểm trước sự cố (PITR); RPO, RTO, diễn tập khôi phục. Quy trình đã chạy thật trên PostgreSQL 17."
+summary: "Phân biệt Logical Backup (pg_dump/pg_restore) với Physical Backup (pg_basebackup + WAL archiving), giải phẫu PITR khôi phục trước thời điểm xoá nhầm, RPO/RTO trên trục thời gian và diễn tập restore."
 topic: database
 subtopic: "Operations"
 level: basic
-readTimeMin: 29
+readTimeMin: 27
 tags: [database, backup, restore, pitr, wal, pg-dump, postgresql]
-updatedAt: 2026-12-06
+updatedAt: 2026-12-19
 relatedQuestions: [q-database-47, q-database-48]
 relatedArticles: [database-replication, database-transactions-acid, database-users-permissions]
 ---
 
-Backup chỉ có giá trị ở lần khôi phục, và phần lớn đội chỉ biết backup của mình có dùng được không vào đúng ngày tệ nhất. Một lệnh `DELETE` thiếu `WHERE` lúc 14:05 không được replica cứu (replica chép luôn lệnh xoá trong vài mili giây); thứ cứu được là khả năng đưa database về **14:04**. Bài này đi qua hai loại backup của PostgreSQL, cơ chế WAL cho phép khôi phục về một thời điểm bất kỳ (PITR), và cách đặt mục tiêu RPO, RTO cho ShopNow. Toàn bộ quy trình, kể cả một lần khôi phục **sai** đáng nhớ, đã chạy thật trên PostgreSQL 17 trong Docker.
+Một câu lệnh `DELETE FROM orders` thiếu `WHERE` chạy nhầm lúc 14:05 sẽ lập tức được nhân bản sang toàn bộ Read Replica chỉ sau vài mili giây — lúc đó failover không cứu được bạn. Thứ duy nhất kéo hệ thống về đúng trạng thái lúc **14:04** là một hệ thống **Backup + WAL Archive (PITR)** được thiết lập đúng và đã từng được khôi phục thử. Bởi vì một bản sao lưu chưa từng chạy restore thành công thực chất chỉ là một giả định, không phải là backup.
 
-## 1. Tổng quan: backup và khôi phục là gì
+*(Đã rành sự khác nhau giữa `pg_dump` và `pg_basebackup`? Bạn có thể lướt nhanh Mục 1–2.1 rồi nhảy sang Mục 2.2–4 để xem mô hình PITR từng bước, bài học khôi phục sai trên PostgreSQL 17, kịch bản lấy lại đúng dòng bị xoá và các bẫy vận hành.)*
 
-Mục này trả lời: backup bảo vệ trước những sự cố nào, có những loại nào, và các con số cần đặt ra trước khi chọn công cụ.
+## 1. Tổng quan: vì sao Replica không phải Backup, và mục tiêu RPO / RTO
 
-### 1.1 Vấn đề cần giải quyết
+Mục này đặt rõ bối cảnh những sự cố mất dữ liệu phổ biến nhất trong thực tế, chốt ranh giới giữa Replication và Backup, và giải thích hai thước đo bắt buộc **RPO** và **RTO** trên trục thời gian trước khi chọn công cụ.
 
-**ShopNow** từng tin rằng "có replica là an toàn", cho tới các sự cố sau:
+### 1.1 Vấn đề thực tế trên ShopNow
 
-- **Xoá nhầm dữ liệu.** Một script dọn dữ liệu chạy `DELETE FROM orders WHERE created_at < ...` với điều kiện sai, xoá 1.400 đơn của tháng hiện tại. Replica nhận và áp dụng lệnh xoá ngay lập tức; failover sang replica không giúp gì.
-- **Backup hằng đêm không khôi phục được.** Khi cần, đội phát hiện file `pg_dump` ba tuần gần nhất có kích thước 0 byte vì ổ đĩa đích đầy; job không báo lỗi.
-- **Khôi phục mất quá lâu.** Bản dump 200 GB khôi phục tuần tự mất 9 tiếng; trong thời gian đó cửa hàng đóng cửa.
-- **Mất dữ liệu cả ngày.** Backup duy nhất là bản dump lúc 2 giờ sáng; sự cố lúc 17 giờ làm mất 15 tiếng đơn hàng.
-- **WAL archive âm thầm thất bại.** `archive_command` lỗi quyền ghi; WAL dồn lại trong `pg_wal` tới khi đầy đĩa và database dừng.
-- **Khôi phục thiếu quyền và cài đặt.** Bản dump của một database khôi phục xong nhưng ứng dụng không đăng nhập được, vì role và quyền nằm ở cấp cluster, không có trong dump.
+Đội vận hành **ShopNow** từng yên tâm vì "đã có 2 Read Replica rồi", cho tới khi gặp liền năm sự cố:
 
-### 1.2 Backup là gì, các loại backup
+1. **Xoá nhầm dữ liệu thật:** Lúc 14:05, một script dọn dữ liệu chạy `DELETE FROM orders WHERE created_at < ...` sai điều kiện ngày, xoá mất **1.400 đơn hàng** của tháng hiện tại. Cả hai Replica áp dụng lệnh xoá tức thì.
+2. **Bản backup 0 byte suốt ba tuần:** Tới lúc cần khôi phục mới phát hiện ổ đĩa lưu dump đã đầy từ ba tuần trước; file `pg_dump` hằng đêm đều nặng 0 byte mà cron job không gửi cảnh báo.
+3. **Mất 15 tiếng đơn hàng và mất 9 tiếng restore:** Backup duy nhất là bản `pg_dump` lúc 2 giờ sáng; sự cố xảy ra lúc 17 giờ làm mất 15 tiếng giao dịch, và khôi phục bản dump 200 GB tuần tự tốn tới 9 tiếng đóng cửa hệ thống.
+4. **WAL archive chết âm thầm:** `archive_command` lỗi quyền ghi thư mục; các file WAL ùn ứ trong `pg_wal` tới khi đầy cứng ổ đĩa làm database sập ngang.
+5. **Restore xong dữ liệu nhưng Spring Boot không kết nối được:** Bản `pg_dump` chỉ xuất 1 database, không hề chứa user/role và phân quyền ở cấp cluster.
 
-**Backup** là bản sao dữ liệu đủ để **dựng lại** database ở một trạng thái đã biết, **độc lập** với hệ thống đang chạy (khác máy, khác vùng, khác tài khoản). PostgreSQL có hai họ:
+### 1.2 RPO, RTO trên trục thời gian và vị trí của Backup trong hệ thống
 
-| | Backup logic (`pg_dump`) | Backup vật lý (`pg_basebackup` + WAL) |
-|---|---|---|
-| Nội dung | Lệnh SQL / dữ liệu để dựng lại đối tượng | Bản sao file dữ liệu của cả cluster |
-| Phạm vi | Một database, một bảng, một schema | Cả cluster (mọi database) |
-| Khôi phục về | Đúng thời điểm chạy dump | **Bất kỳ thời điểm nào** có WAL (PITR) |
-| Khác phiên bản | Khôi phục được sang phiên bản mới hơn | Cùng phiên bản chính |
-| Tốc độ với dữ liệu lớn | Chậm (phải tạo lại index) | Nhanh (chép file) |
-
-**Replica không phải backup.** Replica chép mọi thay đổi, kể cả thay đổi sai, gần như ngay lập tức. Nó bảo vệ trước **hỏng máy**, không bảo vệ trước **lỗi của con người hoặc ứng dụng**.
-
-**Một hình ảnh để dễ nhớ.** Hãy nghĩ tới việc giữ một cuốn sổ cái kế toán. Backup logic giống bản photo toàn bộ sổ vào cuối ngày: đọc được ở bất cứ đâu, nhưng chỉ phản ánh cuối ngày. Backup vật lý cộng WAL giống bản photo đầu tháng cộng **cuốn nhật ký ghi từng bút toán theo giờ**: lấy bản photo đầu tháng rồi chép lại từng bút toán tới đúng 14:04, bạn có sổ cái lúc 14:04. Replica giống một nhân viên chép theo sổ cái theo thời gian thực: viết sai ở sổ chính thì sổ chép cũng sai ngay.
-
-Phép so sánh đúng ở chỗ: PITR là "bản chụp cơ sở + nhật ký thay đổi". Nó thiếu một điểm: nhật ký (WAL) chỉ có ích nếu **liền mạch** từ bản chụp tới thời điểm cần; mất một đoạn WAL là không đi qua được đoạn đó.
-
-**Vị trí trong hệ thống.**
+**Backup** là bản sao dữ liệu **độc lập** với cụm đang chạy (khác máy, khác vùng địa lý, khác tài khoản cloud) đủ để dựng lại database về một trạng thái sạch đã biết. Trước khi chọn công cụ backup nào, đội kỹ thuật và nghiệp vụ phải thống nhất hai con số trên trục thời gian:
 
 ```text
- PostgreSQL primary ──WAL stream──▶ Replica           (sẵn sàng cao: hỏng máy → failover; KHÔNG chống xoá nhầm)
-        │
-        ├── archive_command ──▶ Kho WAL (S3 / máy khác)      mỗi đoạn WAL 16 MB, liên tục
-        ├── pg_basebackup hằng ngày ──▶ Kho backup           bản chụp vật lý cả cluster
-        └── pg_dump hằng ngày (tuỳ chọn) ──▶ Kho backup      từng database, khôi phục từng bảng, chuyển phiên bản
- Khôi phục PITR = base backup gần nhất trước thời điểm T + phát lại WAL từ đó tới T
+  [Backup/WAL cuối]    [Sự cố 14:05]          [Hệ thống lên lại]
+  -------|-------------------|------------------------|-------> t
+         |<------ RPO ------>|<-------- RTO --------->|
+         (Dữ liệu tối đa       (Thời gian ngừng tối đa
+          chấp nhận mất)        chấp nhận được)
 ```
 
-### 1.3 Dùng để làm gì
+- **RPO (*Recovery Point Objective*):** Lượng dữ liệu gần nhất tối đa chấp nhận mất. RPO quyết định **tần suất sao lưu**: `pg_dump` mỗi đêm cho RPO tới 24 giờ; lưu trữ WAL liên tục với `archive_timeout = 60` giây cho RPO chỉ khoảng 1 phút.
+- **RTO (*Recovery Time Objective*):** Thời gian tối đa để khôi phục dịch vụ chạy lại. RTO quyết định **cách sao lưu và kiến trúc khôi phục**: `pg_dump` 200 GB phải chèn dòng và dựng lại toàn bộ B-Tree index nên tốn hàng giờ; bản chụp vật lý kết hợp backup tăng dần (*incremental*) và lưu bản sao gần vùng chạy giúp kéo RTO xuống nhanh hơn nhiều.
 
-- **Khôi phục sau lỗi con người hoặc ứng dụng**: xoá nhầm, migration hỏng, bug ghi sai dữ liệu.
-- **Khôi phục sau mất toàn bộ hệ thống**: mất vùng, mất tài khoản cloud, ransomware.
-- **Lấy lại một phần dữ liệu**: khôi phục sang máy khác rồi chép lại những dòng bị xoá.
-- **Tạo môi trường mới**: dựng staging từ dữ liệu production (đã ẩn danh).
-- **Tuân thủ**: giữ dữ liệu theo yêu cầu pháp lý trong thời gian quy định.
-
-### 1.4 RPO và RTO: đặt mục tiêu trước khi chọn công cụ
-
-| Mục tiêu | Câu hỏi | Ví dụ ShopNow |
-|---|---|---|
-| **RPO** (Recovery Point Objective) | Chấp nhận mất tối đa bao nhiêu dữ liệu? | 5 phút đơn hàng |
-| **RTO** (Recovery Time Objective) | Chấp nhận ngừng dịch vụ tối đa bao lâu? | 1 giờ |
-
-RPO quyết định **tần suất** backup: dump hằng đêm cho RPO tới 24 giờ; WAL archive liên tục với `archive_timeout = 60s` cho RPO khoảng 1 phút. RTO quyết định **cách** khôi phục: dump 200 GB mất nhiều giờ; base backup vật lý cộng WAL thường nhanh hơn nhiều, và có sẵn replica trễ (delayed replica) còn nhanh hơn nữa.
-
-**Khi nào backup đơn giản là đủ:** database nhỏ (vài GB), dữ liệu có thể tạo lại, chấp nhận mất một ngày: `pg_dump` hằng đêm, có kiểm tra khôi phục, là đủ. Dịch vụ cloud quản lý (RDS, Cloud SQL) đã làm PITR sẵn; việc của đội là biết cách dùng và diễn tập.
-
-### 1.5 Bài viết này đi qua những gì
-
-**Nên đọc trước:** [Transaction và ACID](database-transactions-acid) (phần WAL và durability). Bài [Replication](database-replication) giải thích vì sao replica không thay được backup.
-
-- **Mục 2**: thuật ngữ và mô hình "bản chụp + nhật ký".
-- **Mục 3**: WAL, `pg_dump` và `pg_restore`, `pg_basebackup`, WAL archive, khôi phục PITR từng bước, lần khôi phục sai, giữ backup và kiểm tra.
-- **Mục 4**: phương án backup của ShopNow, xử lý sự cố xoá nhầm, khôi phục một bảng, giám sát, diễn tập, MySQL.
-- **Mục 5–6**: các bẫy và lựa chọn.
-- **Mục 7**: cách trả lời phỏng vấn.
-
-## 2. Khái niệm nền và thuật ngữ
-
-Mục này gom thuật ngữ và mô hình tư duy nền.
-
-| Thuật ngữ | Giải thích | Ví dụ |
-|---|---|---|
-| **WAL** | Write-Ahead Log: nhật ký mọi thay đổi, ghi trước khi sửa file dữ liệu | File 16 MB trong `pg_wal` |
-| **WAL segment** | Một file WAL, mặc định 16 MB | `000000010000000000000005` |
-| **WAL archive** | Bản sao các WAL segment đã đầy, chép ra kho riêng | `archive_command` |
-| **Base backup** | Bản chụp vật lý cả cluster, điểm xuất phát của PITR | `pg_basebackup` |
-| **PITR** | Point-In-Time Recovery: khôi phục về một thời điểm cụ thể | Về 14:04 |
-| **recovery target** | Điểm dừng phát lại WAL | `recovery_target_time` |
-| **Timeline** | Nhánh lịch sử mới sau mỗi lần khôi phục và promote | Timeline 2 |
-| **Logical dump** | Xuất đối tượng và dữ liệu dạng SQL hoặc định dạng riêng | `pg_dump -Fc` |
-| **RPO / RTO** | Lượng dữ liệu tối đa được mất / thời gian ngừng tối đa | 5 phút / 1 giờ |
-
-**Mô hình tư duy: một backup chưa từng được khôi phục thử là một giả định, không phải một backup.**
+Nhìn vào sơ đồ vị trí dưới đây để thấy rõ vai trò tách biệt của **Replica** và **Backup**:
 
 ```text
- Backup có ích = (bản chụp cơ sở) + (WAL liền mạch tới thời điểm cần) + (quy trình khôi phục đã diễn tập)
- Thiếu bản chụp      → không có điểm xuất phát
- Thiếu một đoạn WAL  → chỉ khôi phục được tới trước chỗ thiếu
- Chưa diễn tập       → không biết RTO thật, không biết backup có hỏng không
- Thêm: lưu ở nơi khác (khác vùng, khác tài khoản), mã hoá, có thời hạn giữ
+  [Primary DB] ==WAL stream==> [Replica]     (Chống hỏng máy;
+       |                                      KHÔNG chống xoá nhầm!)
+       |-- archive_command --> [Kho WAL S3]  (Từng file WAL 16 MB)
+       |-- pg_basebackup ----> [Kho Backup]  (Chụp vật lý cả cụm)
+       +-- pg_dump (tuỳ) ----> [Kho Backup]  (SQL 1 DB / 1 bảng)
+
+  PITR = Base Backup gần nhất trước T + Phát lại WAL tới đúng mốc T
 ```
 
-## 3. Cơ chế hoạt động
+## 2. Giải phẫu hai họ Backup: Logical vs Physical và mô hình PITR
 
-Mục này đi qua từng thành phần với quy trình đã chạy trên PostgreSQL 17 (image `postgres:17` trong Docker).
+Mục này giải phẫu cách dữ liệu được đóng gói và khôi phục trong hai họ backup của PostgreSQL (**Logical** bằng `pg_dump`/`pg_restore` và **Physical** bằng `pg_basebackup` + WAL archiving), sau đó đi sâu từng bước cơ chế **PITR** trên kết quả thực nghiệm thật từ PostgreSQL 17.
 
-### 3.1 WAL: nền tảng của khôi phục
+### 2.1 Logical Backup (`pg_dump` / `pg_restore`): lưu gì và giới hạn ở đâu
 
-Mọi thay đổi trong PostgreSQL được ghi vào **WAL** trước, rồi mới sửa trang dữ liệu trong bộ nhớ; trang được ghi xuống file dữ liệu sau, ở checkpoint. Khi commit, PostgreSQL chỉ cần đảm bảo bản ghi WAL đã xuống đĩa. Nếu server sập, lúc khởi động lại nó phát lại WAL từ checkpoint gần nhất để đưa file dữ liệu về trạng thái nhất quán (crash recovery).
+**Logical Backup** đọc dữ liệu thông qua giao diện SQL bình thường ở một **snapshot nhất quán** (không chặn người dùng đang ghi vào bảng) rồi xuất cấu trúc bảng, ràng buộc và các dòng dữ liệu ra file.
 
-PITR dùng đúng cơ chế đó, kéo dài ra: lấy một bản chụp file dữ liệu (base backup) rồi phát lại WAL từ thời điểm chụp tới thời điểm mong muốn. Điều kiện: phải giữ **mọi** WAL segment từ lúc chụp. Mặc định PostgreSQL tái sử dụng hoặc xoá WAL sau checkpoint, nên cần **WAL archiving** để chép từng segment ra kho riêng trước khi bị xoá.
-
-`wal_level` phải là `replica` (mặc định) hoặc `logical`; `minimal` không đủ thông tin để PITR.
-
-**Hệ quả thực tế:** PITR = base backup + WAL archive liền mạch; không có archive thì chỉ khôi phục được về đúng lúc chụp.
-
-### 3.2 pg_dump và pg_restore
-
-`pg_dump` xuất một database thành bản dump nhất quán (dùng một snapshot, không chặn ghi):
-
-```bash
-pg_dump -h db -U backup -d shop -Fc -f shop_2026-12-06.dump        # định dạng custom, nén
-pg_dump -h db -U backup -d shop -Fd -j 4 -f shop_dir/               # định dạng thư mục, 4 luồng
-pg_dumpall -h db -U postgres --globals-only -f globals.sql          # role, tablespace: cấp cluster
+```text
+  [ Logical (pg_dump) ]            [ Physical (pg_basebackup) ]
+  +----------------------------+   +------------------------------+
+  | CREATE TABLE orders (...); |   | File nhị phân cả cluster     |
+  | COPY orders FROM stdin;    |   | $PGDATA/base/ (page 8 KB)    |
+  |   101, 42, 'PAID', 500000  |   | $PGDATA/global/ (mọi Role!)  |
+  | CREATE INDEX idx_...;      |   | + backup_manifest (checksum) |
+  +----------------------------+   +------------------------------+
+  -> 1 DB, thiếu Role cluster      -> Cả cụm, cùng major version
+  -> Restore phải tạo lại Index    -> Chép file + phát WAL (PITR!)
 ```
 
-Định dạng custom (`-Fc`) hoặc thư mục (`-Fd`) cho phép khôi phục **chọn lọc** và **song song**. Đã chạy: bản dump `-Fc` của database thử nghiệm (2.199 byte); `pg_restore -l` liệt kê mục lục gồm `TABLE`, `TABLE DATA`, `CONSTRAINT`; `pg_restore -j 2 -d restored_db` khôi phục vào database mới với hai luồng.
+Những điểm cốt lõi cần nắm về `pg_dump` và `pg_restore`:
+- **Chọn định dạng `-Fc` (custom nén) hoặc `-Fd` (thư mục):** Cho phép xem mục lục (`pg_restore -l`), khôi phục **chọn lọc đúng 1 bảng** (`-t orders`), và chạy **song song nhiều luồng** (`-j 8`). Tránh dùng định dạng plain SQL (`.sql`) cho database trung bình trở lên.
+- **Khôi phục được sang phiên bản chính mới hơn:** Ví dụ dump từ PostgreSQL 14 và nạp sang PostgreSQL 17 hoàn toàn bình thường.
+- **Hai giới hạn cứng:**
+  1. **Chỉ phản ánh đúng khoảnh khắc chạy lệnh:** Nếu `pg_dump` chạy *sau* sự cố xoá nhầm 1.400 đơn, bản dump chỉ còn 100 đơn — không có cách nào quay ngược về 14:04.
+  2. **Không chứa Role, User và Tablespace cấp cluster:** Bạn bắt buộc chạy kèm `pg_dumpall --globals-only` để xuất riêng file phân quyền, nếu không ứng dụng sẽ không đăng nhập được sau khi restore. Ngoài ra, với database hàng trăm GB, `pg_restore` rất chậm vì phải chèn lại từng dòng và **xây lại toàn bộ cây B-Tree index** từ đầu.
 
-```bash
-pg_restore -l shop.dump > toc.txt                                  # xem mục lục
-pg_restore -d shop_restore -j 8 shop.dump                          # khôi phục song song
-pg_restore -d shop_restore -t orders --data-only shop.dump         # chỉ dữ liệu một bảng
-```
+### 2.2 Physical Backup (`pg_basebackup`) và chuỗi WAL Archive
 
-Hai giới hạn quan trọng:
+Mọi thay đổi trong PostgreSQL đều được ghi tuần tự vào **WAL** (*Write-Ahead Log* — gồm các file **WAL segment** mặc định **16 MB** nằm trong thư mục `pg_wal`, xem bài [Transaction và ACID](database-transactions-acid)) trước khi sửa file dữ liệu. Mặc định PostgreSQL sẽ xoá hoặc tái sử dụng các file WAL cũ sau mỗi checkpoint.
 
-- **Dump chỉ phản ánh đúng thời điểm chạy.** Đã thử: bản dump chạy **sau** sự cố xoá chứa đúng 100 dòng còn lại; không có cách nào lấy lại 1.400 dòng đã xoá từ nó. RPO của dump hằng đêm là tới 24 giờ.
-- **Role và quyền không nằm trong dump của một database.** Phải dump riêng bằng `pg_dumpall --globals-only`: sự cố "khôi phục thiếu quyền".
+Để khôi phục về bất kỳ giây nào trong quá khứ, bạn cần ghép đúng hai mảnh:
 
-Khôi phục dump lớn chậm vì phải chèn lại dữ liệu và **tạo lại mọi index**; `-j` giúp song song hoá theo bảng và index.
-
-**Hệ quả thực tế:** `pg_dump` hợp cho database nhỏ, khôi phục từng bảng, chuyển phiên bản chính; luôn dump kèm globals.
-
-### 3.3 Bật WAL archive
-
-Cấu hình trong `postgresql.conf` (đổi `archive_mode` cần khởi động lại):
+1. **Bản chụp nền vật lý (`pg_basebackup`):** Chép trực tiếp các file page 8 KB của **toàn bộ cluster** (bao gồm mọi database, mọi role, mọi cấu hình) trong khi database vẫn nhận ghi bình thường. Cờ `-X stream` đính kèm các đoạn WAL phát sinh trong lúc đang chụp để bản backup tự đủ khả năng khởi động về trạng thái nhất quán, và file `backup_manifest` chứa checksum mọi file để xác minh toàn vẹn bằng `pg_verifybackup`. Từ **PostgreSQL 17+**, bạn còn có **Incremental Backup** (`pg_basebackup --incremental` kết hợp `summarize_wal = on`, ghép lại bằng `pg_combinebackup`) chỉ chép các block đã thay đổi kể từ lần chụp trước — rút ngắn mạnh cả dung lượng lẫn thời gian backup cho DB lớn.
+2. **Lưu trữ WAL liên tục (WAL Archiving):** Cấu hình trong `postgresql.conf` (`wal_level = replica`, `archive_mode = on`) để mỗi khi một segment 16 MB đầy (hoặc chạm ngưỡng **`archive_timeout = 60` giây** khi hệ thống ít ghi), PostgreSQL tự động gọi `archive_command` đẩy bản sao file WAL ra kho ngoài (S3, máy chủ riêng) *trước khi* cho phép xoá segment đó trong `pg_wal`:
 
 ```ini
+# postgresql.conf (đổi archive_mode cần restart PostgreSQL)
 wal_level = replica
 archive_mode = on
-archive_command = 'test ! -f /archive/%f && cp %p /archive/%f'
-archive_timeout = 60          # ép chuyển segment mỗi 60 giây dù chưa đầy (thí nghiệm dùng 10)
+archive_command = 'test ! -f /archive/%f && cp %p /archive/%f' # KHÔNG ghi đè file đã có
+archive_timeout = 60                                           # giới hạn RPO ~1 phút khi tải thấp
 ```
 
-- `%p` là đường dẫn file WAL, `%f` là tên file. `test ! -f` không ghi đè file đã có: một nguyên tắc an toàn quan trọng.
-- `archive_command` phải trả mã 0 **chỉ khi** file đã được lưu an toàn; trả lỗi thì PostgreSQL giữ segment và thử lại.
-- `archive_timeout` giới hạn RPO khi tải thấp: không có nó, segment 16 MB có thể mất hàng giờ mới đầy. Đổi lại, mỗi lần chuyển tạo một file 16 MB (phần lớn trống, nén rất tốt).
+Trong thực tế production, đừng tự viết script `cp` mà hãy dùng công cụ chuyên dụng như **pgBackRest**, **WAL-G** hoặc **Barman**: chúng tự động nén, mã hoá, đẩy lên S3, thử lại khi lỗi mạng và dọn vòng đời WAL khớp với từng bản base backup.
 
-Trong thí nghiệm, thư mục archive sau vài phút có các file `000000010000000000000001` tới `...05`, mỗi file 16.777.216 byte, cùng file `...03.00000028.backup` đánh dấu điểm base backup. View `pg_stat_archiver` cho `archived_count`, `failed_count`, `last_failed_wal`: lần chạy thử có `failed_count = 1` ở segment đầu tiên do quyền thư mục chưa đúng, PostgreSQL tự thử lại thành công sau khi sửa. Nếu lỗi kéo dài, WAL dồn trong `pg_wal` tới đầy đĩa: sự cố "archive âm thầm thất bại".
+### 2.3 Cơ chế PITR (Point-in-Time Recovery), Timeline và bài học khôi phục sai
 
-Thực tế không dùng `cp` mà dùng công cụ chuyên dụng: **pgBackRest**, **WAL-G**, **Barman**; chúng nén, mã hoá, đẩy lên S3, kiểm tra toàn vẹn, quản lý thời hạn giữ.
-
-**Hệ quả thực tế:** bật archive và giám sát `failed_count` ngay từ ngày đầu; dùng công cụ chuyên dụng thay vì script tự viết.
-
-### 3.4 Base backup với pg_basebackup
-
-```bash
-pg_basebackup -h db -U replicator -D /backup/base -Ft -z -X stream -c fast -P
-```
-
-- `-Ft -z`: định dạng tar nén. `-X stream`: đồng thời stream WAL cần thiết trong lúc chụp, để bản backup tự đủ để khởi động.
-- `-c fast`: yêu cầu checkpoint ngay thay vì chờ.
-
-Đã chạy: kết quả gồm `base.tar.gz` (3,09 MB), `pg_wal.tar.gz` và `backup_manifest` (danh sách file kèm checksum; `pg_verifybackup` dùng nó để kiểm tra bản backup không hỏng). Base backup chụp **cả cluster** khi database vẫn đang nhận ghi: file dữ liệu có thể không nhất quán tại một thời điểm, và chính WAL đi kèm sẽ sửa điều đó khi khôi phục.
-
-PostgreSQL 17 có thêm **backup tăng dần** (`pg_basebackup --incremental` dựa trên manifest của lần trước, cần `summarize_wal = on`), ghép lại bằng `pg_combinebackup`: giảm thời gian và dung lượng cho database lớn.
-
-**Hệ quả thực tế:** base backup định kỳ (hằng ngày hoặc hằng tuần) giới hạn lượng WAL phải phát lại khi khôi phục, tức giới hạn RTO.
-
-### 3.5 Khôi phục về một thời điểm (PITR)
-
-Kịch bản đã chạy: bảng có 1.500 đơn; ghi lại thời điểm T; sau đó một lệnh `DELETE ... WHERE id > 100` xoá 1.400 dòng, còn 100. Mục tiêu: dựng database về **T**, trước lệnh xoá.
-
-Các bước trên một máy (container) mới, không đụng vào primary:
-
-```bash
-# 1. Giải nén base backup vào thư mục dữ liệu trống
-tar -xzf base.tar.gz   -C $PGDATA
-tar -xzf pg_wal.tar.gz -C $PGDATA/pg_wal
-
-# 2. Cấu hình khôi phục (postgresql.auto.conf hoặc postgresql.conf)
-cat >> $PGDATA/postgresql.auto.conf <<EOF
-restore_command = 'cp /pitr/archive/%f %p'
-recovery_target_time = '2026-12-06 06:26:30.871676+00'
-recovery_target_action = 'promote'
-EOF
-
-# 3. Báo cho PostgreSQL rằng đây là khôi phục từ archive
-touch $PGDATA/recovery.signal
-
-# 4. Khởi động
-pg_ctl -D $PGDATA start
-```
-
-Log khi khởi động (rút gọn từ lần chạy thật):
+**PITR** hoạt động bằng cách đặt bản **Base Backup** lên một máy chủ mới rồi ra lệnh cho PostgreSQL phát lại lần lượt chuỗi **WAL Archive** liên tiếp cho tới đúng mốc dừng bạn chỉ định (`recovery_target_time`), và dừng ngay trước giao dịch phá hoại:
 
 ```text
-LOG:  starting backup recovery with redo LSN 0/3000028 ... on timeline ID 1
-LOG:  restored log file "000000010000000000000003" from archive
-LOG:  starting point-in-time recovery to 2026-12-06 06:26:30.871676+00
-LOG:  restored log file "000000010000000000000004" from archive
-LOG:  consistent recovery state reached at 0/3000120
-LOG:  restored log file "000000010000000000000005" from archive
-LOG:  recovery stopping before commit of transaction 741, time 2026-12-06 06:26:32.960672+00
-LOG:  archive recovery complete
+  Base Backup (00:00)
+       |
+       v  Phát lại chuỗi WAL liền mạch từ kho Archive:
+  [WAL ..03] -> [WAL ..04] -> [WAL ..05: T=14:04 | tx 741 DELETE]
+                                            ^
+                                  DỪNG TẠI ĐÂY (1.500 đơn)
+                                            |
+                                            v
+                              Promote -> Timeline 2 (nhận ghi mới)
 ```
 
-PostgreSQL phát lại WAL từ base backup, và dừng **trước commit của transaction 741**, chính là lệnh `DELETE`, vì nó commit sau T. Truy vấn trên máy khôi phục: **1.500 dòng**. Sau `promote`, máy chuyển sang **timeline 2** (log có dòng tìm file `00000002.history`) và nhận ghi; các WAL của timeline mới không lẫn với timeline cũ.
+*Chú ý điều kiện bắt buộc:* Chuỗi WAL từ bản Base Backup tới mốc `T` phải **liền mạch 100%**; nếu hổng dù chỉ 1 segment WAL ở giữa (ví dụ thiếu `...04`), quá trình khôi phục buộc phải dừng lại trước chỗ hổng đó.
 
-Các loại điểm dừng khác: `recovery_target_xid` (theo id transaction), `recovery_target_lsn`, `recovery_target_name` (điểm đặt trước bằng `pg_create_restore_point('before_migration_42')`, rất hữu ích trước migration rủi ro). `recovery_target_inclusive = false` dừng ngay trước transaction ở đúng điểm đó.
-
-**Hệ quả thực tế:** PITR khôi phục ra một máy **mới**; chọn điểm dừng chính xác, kiểm tra dữ liệu, rồi mới quyết định chuyển ứng dụng sang hay chỉ chép lại phần dữ liệu bị mất.
-
-### 3.6 Lần khôi phục sai: phát lại tới cuối WAL
-
-Lần chạy đầu tiên của thí nghiệm **thất bại**, và đó là bài học đáng giá nhất. Thời điểm T được lưu vào file và đọc lại bằng script shell; giá trị `2026-12-06 06:26:30.871676+00` chứa dấu cách, và do cách trích dẫn sai, `recovery_target_time` không được đặt đúng. PostgreSQL không báo lỗi: nó phát lại WAL **tới cuối archive**, bao gồm cả lệnh xoá. Kết quả: database khôi phục chỉ có **100 dòng**, giống hệt trạng thái sau sự cố.
-
-Sửa bằng cách đặt giá trị trong dấu nháy đơn đúng cú pháp và truyền qua biến môi trường thay vì ghép chuỗi trong script; lần chạy thứ hai cho log "starting point-in-time recovery to ..." và 1.500 dòng.
-
-Ba quy tắc rút ra:
-
-1. **Kiểm tra log có dòng `starting point-in-time recovery to <thời điểm>`**. Không có dòng này nghĩa là không có điểm dừng, và khôi phục sẽ đi tới cuối WAL.
-2. **Luôn khôi phục ra máy mới** và kiểm tra dữ liệu trước khi làm gì khác. Nếu khôi phục đè lên máy duy nhất, lần sai đầu tiên có thể đã là lần cuối.
-3. **Ghi thời điểm có múi giờ tường minh** (`+00` hoặc `+07`). Thời điểm không múi giờ được hiểu theo `TimeZone` của máy khôi phục, có thể khác máy gốc.
-
-**Hệ quả thực tế:** khôi phục là quy trình có thể sai theo những cách im lặng; viết runbook, diễn tập, và đọc log.
-
-### 3.7 Giữ backup và kiểm tra
-
-**Nguyên tắc 3-2-1**: 3 bản sao dữ liệu, trên 2 loại lưu trữ, 1 bản ở nơi khác (khác vùng, khác tài khoản cloud). Thêm vào đó, kho backup nên **không thể sửa xoá** trong thời hạn giữ (S3 Object Lock), để kẻ tấn công chiếm được tài khoản production không xoá được backup.
-
-**Thời hạn giữ**: base backup và WAL đủ cho cửa sổ PITR mong muốn (ví dụ 14 ngày); bản dump hằng tháng giữ lâu hơn cho tuân thủ. Xoá WAL cũ phải xoá theo base backup (không xoá WAL mà base backup còn cần); công cụ như pgBackRest làm việc này tự động.
-
-**Kiểm tra**: kích thước và checksum (`pg_verifybackup`), và quan trọng nhất là **khôi phục thử định kỳ** ra máy riêng, chạy truy vấn kiểm tra số dòng, thời điểm dữ liệu mới nhất. Bản dump 0 byte ba tuần liền ở mục 1.1 sẽ bị phát hiện ngay ở lần khôi phục thử đầu tiên.
-
-Sơ đồ dưới đây theo lần khôi phục PITR đã chạy, từ base backup tới điểm dừng trước lệnh xoá.
+Sơ đồ luồng dưới đây mô phỏng lại chính xác thí nghiệm PITR đã chạy thật trên PostgreSQL 17 (bảng 1.500 đơn hàng, lệnh `DELETE ... WHERE id > 100` xoá 1.400 đơn thành 100 đơn ở transaction `741`):
 
 ```flow
-title: Khôi phục PITR về thời điểm T trước lệnh DELETE nhầm
-actors: Kỹ sư vận hành, Máy khôi phục, Kho WAL, Kho backup
-Kỹ sư vận hành -> Kho backup: lấy base backup gần nhất trước T
-Kỹ sư vận hành -> Máy khôi phục: giải nén, đặt restore_command, recovery_target_time = T, tạo recovery.signal
-Máy khôi phục -> Kho WAL: restore_command lấy segment ...03, ...04, ...05 theo thứ tự
-Máy khôi phục -> Máy khôi phục: phát lại WAL, đạt trạng thái nhất quán | Log ghi starting point-in-time recovery to T.
-Máy khôi phục -> Máy khôi phục: gặp commit của transaction 741 (lệnh DELETE) sau T, dừng trước nó
-Máy khôi phục --> Kỹ sư vận hành: promote sang timeline 2, bảng có 1.500 dòng
-Kỹ sư vận hành -> Máy khôi phục: kiểm tra dữ liệu, chép 1.400 dòng bị xoá về primary hoặc chuyển ứng dụng sang
-note: Thiếu recovery_target_time, máy khôi phục phát lại tới cuối WAL và chỉ còn 100 dòng như sau sự cố
+title: Khôi phục PITR ra máy mới về mốc T ngay trước lệnh DELETE nhầm
+actors: Kỹ sư vận hành, Kho Backup/WAL, Máy khôi phục
+Kỹ sư vận hành -> Kho Backup/WAL: Tải Base Backup gần nhất trước mốc T | Không bao giờ thao tác đè lên Primary đang chạy!
+Kỹ sư vận hành -> Máy khôi phục: Giải nén base.tar.gz, đặt restore_command & recovery_target_time = T | Tạo thêm file rỗng recovery.signal.
+Máy khôi phục -> Kho Backup/WAL: Gọi restore_command kéo lần lượt WAL ...03, ...04, ...05
+Máy khôi phục -> Máy khôi phục: Phát lại WAL, log ghi "starting point-in-time recovery to T" | Đạt trạng thái nhất quán (consistent state).
+Máy khôi phục -> Máy khôi phục: Gặp commit của tx 741 (DELETE) sau mốc T -> DỪNG trước tx 741! | Khôi phục xong còn nguyên vẹn 1.500 đơn.
+Máy khôi phục --> Kỹ sư vận hành: Tự promote sang Timeline 2 (00000002.history) | Tách nhánh lịch sử, không lẫn WAL với Timeline 1 cũ.
+note: Chép riêng 1.400 đơn đã mất từ Máy khôi phục về Primary, KHÔNG trỏ cả app sang máy mới!
 ```
 
-**Hệ quả thực tế:** backup lưu ở nơi khác, không sửa xoá được, có thời hạn giữ rõ ràng, và được khôi phục thử định kỳ.
+Ngoài mốc thời gian `recovery_target_time`, PostgreSQL hỗ trợ dừng chính xác theo ID transaction (`recovery_target_xid`), theo LSN (`recovery_target_lsn`), hoặc **theo tên điểm khôi phục đặt trước** (`recovery_target_name` tạo bằng `pg_create_restore_point('before_migration_42')` — cực hữu ích ngay trước các lần migration rủi ro!). Cờ `recovery_target_inclusive = false` đảm bảo dừng ngay *trước* giao dịch chạm đúng mốc mục tiêu.
 
-## 4. Sử dụng trong thực tế
+:::pitfall Bài học khôi phục sai có thật trên PostgreSQL 17: phát lại âm thầm tới cuối WAL
+Trong lần chạy thử nghiệm đầu tiên, giá trị thời điểm `'2026-12-06 06:26:30+00'` chứa dấu cách bị lỗi trích dẫn trong shell script khiến tham số `recovery_target_time` không được nạp hợp lệ. Điều đáng sợ là PostgreSQL **không hề báo lỗi dừng lại** — nó âm thầm phát lại WAL tới tận cuối kho archive, áp dụng luôn cả lệnh `DELETE`, và máy khôi phục chỉ còn 100 dòng y hệt sau sự cố!
 
-Mục này dựng phương án backup cho ShopNow và đi qua các tình huống khôi phục.
+Ba quy tắc sắt rút ra cho mọi runbook khôi phục:
+1. **Bắt buộc soi log tìm đúng dòng `starting point-in-time recovery to <thời điểm>`**; thiếu dòng này nghĩa là PostgreSQL đang chạy tới tận cuối WAL.
+2. **Luôn khôi phục ra một máy / container MỚI hoàn toàn** để kiểm tra dữ liệu trước, tuyệt đối không khôi phục đè lên máy duy nhất.
+3. **Luôn ghi múi giờ tường minh (`+00` hoặc `+07`)** để không bị lệch múi giờ `TimeZone` giữa máy gốc và máy khôi phục.
+:::
 
-### 4.1 Phương án backup của ShopNow
+## 3. Triển khai thực tế và diễn tập khôi phục định kỳ
 
-Bối cảnh: database đơn hàng 200 GB, RPO 5 phút, RTO 1 giờ, cửa sổ PITR 14 ngày.
+Mục này gom toàn bộ câu lệnh thực chiến cho cả `pg_dump` lẫn PITR, quy trình xử lý sự cố xoá nhầm mà không làm mất đơn hàng mới, giám sát `pg_stat_archiver` và quy trình diễn tập đo RTO thật.
 
-| Thành phần | Cấu hình | Phục vụ |
-|---|---|---|
-| WAL archive | pgBackRest đẩy lên S3 (vùng khác), `archive_timeout = 60` | RPO khoảng 1 phút |
-| Full backup | Chủ nhật hằng tuần | Điểm xuất phát |
-| Incremental / differential | Hằng ngày | Giảm WAL phải phát lại, giảm RTO |
-| Giữ | 14 ngày PITR; bản full hằng tháng giữ 12 tháng | Cửa sổ khôi phục, tuân thủ |
-| `pg_dump` | Hằng đêm, chỉ các bảng cấu hình nhỏ | Khôi phục nhanh một bảng |
-| `pg_dumpall --globals-only` | Hằng đêm | Role, quyền |
-| Bảo vệ | Mã hoá phía client, S3 Object Lock 14 ngày, tài khoản AWS riêng | Chống xoá, ransomware |
-| Replica | Một replica đồng bộ cho failover; một replica trễ 1 giờ | Hỏng máy; xoá nhầm phát hiện nhanh |
+### 3.1 Bộ lệnh chuẩn: `pg_dump`, `pg_basebackup`, Restore Point và PITR
 
-Replica trễ (`recovery_min_apply_delay = '1h'`) là "lưới an toàn nhanh": nếu phát hiện xoá nhầm trong vòng một giờ, dừng áp dụng WAL trên replica đó (`pg_wal_replay_pause()`), đọc lại dữ liệu trước sự cố mà không cần khôi phục từ backup. Nó không thay được backup (cùng vùng, cùng tài khoản).
-
-### 4.2 Xử lý sự cố xoá nhầm
-
-Bối cảnh: 14:05, script xoá nhầm 1.400 đơn; phát hiện lúc 14:20.
-
-1. **Dừng nguồn gây hại**: tắt job, thu hồi quyền của script.
-2. **Xác định thời điểm**: tìm trong log ứng dụng hoặc log PostgreSQL (`log_min_duration_statement`, `log_statement = 'mod'` nếu bật) thời điểm lệnh `DELETE` commit; hoặc dùng `pg_waldump` trên WAL để tìm transaction xoá.
-3. **Khôi phục PITR ra máy mới** về thời điểm ngay trước lệnh xoá, như mục 3.5; xác nhận log có dòng "starting point-in-time recovery to".
-4. **Quyết định**: thường **không** chuyển toàn bộ ứng dụng sang máy khôi phục, vì sẽ mất các đơn hợp lệ từ 14:05 tới giờ. Thay vào đó, chép riêng các dòng bị xoá về primary:
+**1. Sao lưu và khôi phục Logical (`pg_dump` + `globals` + `pg_restore`):**
 
 ```bash
-# Trên máy khôi phục: xuất đúng những dòng bị xoá
-psql -h restore-db -d shop -c "\copy (SELECT * FROM orders WHERE id IN (...danh sách...)) TO 'lost_orders.csv' CSV HEADER"
-# Trên primary: nạp vào bảng tạm, kiểm tra, rồi chèn lại
-psql -h primary -d shop -c "\copy orders_recovered FROM 'lost_orders.csv' CSV HEADER"
-psql -h primary -d shop -c "INSERT INTO orders SELECT * FROM orders_recovered ON CONFLICT (id) DO NOTHING"
+# Backup định dạng custom nén (-Fc) hoặc thư mục song song 4 luồng (-Fd -j 4)
+pg_dump -h db -U backup -d shop -Fc -f shop_2026-12-19.dump
+pg_dumpall -h db -U postgres --globals-only -f globals.sql   # role & quyền cấp cluster
+
+# Xem mục lục và khôi phục song song 8 luồng (hoặc chỉ khôi phục 1 bảng shipping_rates)
+pg_restore -l shop_2026-12-19.dump | grep shipping_rates
+pg_restore -h restore-db -d shop_tmp -j 8 shop_2026-12-19.dump
+pg_restore -h restore-db -d shop_tmp -t shipping_rates shop_2026-12-19.dump
 ```
 
-5. **Hậu kiểm**: các bảng con (`order_items`, `payments`) có bị xoá theo `ON DELETE CASCADE` không; chép lại cùng lúc.
-
-Lưu ý `postgres_fdw` có thể nối trực tiếp máy khôi phục với primary để `INSERT ... SELECT` mà không qua file.
-
-### 4.3 Khôi phục một bảng từ pg_dump
-
-Bối cảnh: bảng cấu hình `shipping_rates` bị ghi đè sai bởi một màn hình quản trị.
+**2. Chụp Physical Base Backup và tạo điểm khôi phục có tên trước Migration rủi ro:**
 
 ```bash
-pg_restore -l nightly_config.dump | grep shipping_rates
-createdb -h restore-db shop_tmp
-pg_restore -h restore-db -d shop_tmp -t shipping_rates nightly_config.dump
-psql -h restore-db -d shop_tmp -c "SELECT count(*), max(updated_at) FROM shipping_rates"
+# Chụp base backup kèm WAL phát sinh (-X stream) và checkpoint ngay (-c fast)
+pg_basebackup -h db -U replicator -D /backup/base -Ft -z -X stream -c fast -P
+# Kiểm tra toàn vẹn file checksum bằng backup_manifest (với định dạng plain -Fp)
+pg_verifybackup /backup/base_plain
 ```
-
-So sánh với dữ liệu hiện tại, rồi cập nhật lại những dòng cần thiết trên primary trong một transaction. Với bảng nhỏ ít thay đổi, cách này nhanh hơn nhiều so với PITR cả cluster.
-
-### 4.4 Giám sát backup
-
-Bối cảnh: phát hiện sớm backup và archive hỏng.
 
 ```sql
--- Archive có đang chạy không?
-SELECT archived_count, failed_count, last_archived_wal, last_archived_time,
-       last_failed_wal, last_failed_time,
+-- Đặt mốc đặt tên ngay trước khi chạy một migration hoặc script rủi ro:
+SELECT pg_create_restore_point('before_orders_migration_2026_12_19');
+SELECT pg_switch_wal();   -- đẩy ngay segment hiện tại ra kho archive
+```
+
+**3. Thực hiện PITR ra máy mới về đúng thời điểm trước sự cố:**
+
+```bash
+# 1. Giải nén base backup vào thư mục dữ liệu trống $PGDATA
+tar -xzf base.tar.gz   -C "$PGDATA"
+tar -xzf pg_wal.tar.gz -C "$PGDATA/pg_wal"
+
+# 2. Ghi cấu hình khôi phục (có múi giờ tường minh!) và tạo cờ recovery.signal
+cat >> "$PGDATA/postgresql.auto.conf" <<'EOF'
+restore_command = 'cp /pitr/archive/%f %p'
+recovery_target_time = '2026-12-19 14:04:55+07'
+recovery_target_action = 'promote'
+EOF
+touch "$PGDATA/recovery.signal"
+
+# 3. Khởi động và soi ngay log xác nhận dòng "starting point-in-time recovery to ..."
+pg_ctl -D "$PGDATA" start
+```
+
+### 3.2 Xử lý sự cố xoá nhầm 1.400 đơn và đối chiếu MySQL 8.4
+
+Khi sự cố xoá nhầm xảy ra lúc 14:05 và bạn phát hiện lúc 14:20, quy trình chuẩn trên production gồm 5 bước:
+
+1. **Chặn nguồn gây hại:** Tắt cron job hoặc thu hồi quyền của script chạy nhầm.
+2. **Tìm chính xác thời điểm commit lệnh `DELETE`:** Tra log ứng dụng, log PostgreSQL (`log_statement = 'mod'`), hoặc dùng công cụ `pg_waldump` đọc trực tiếp file WAL tìm transaction xoá.
+3. **Dựng PITR ra máy mới** về mốc 14:04:55+07 (như bước 3 ở Mục 3.1) và xác minh bảng `orders` còn đủ 1.500 đơn.
+4. **Trích riêng các dòng bị xoá chép về Primary:** Tuyệt đối **không** chuyển cả hệ thống sang máy PITR vì bạn sẽ làm mất sạch toàn bộ đơn hàng hợp lệ khách đặt từ 14:05 đến 14:20! Dùng `\copy` (hoặc `postgres_fdw`) để đưa đúng các dòng mất về:
+
+```bash
+# Xuất đúng các đơn bị xoá từ máy khôi phục
+psql -h restore-db -d shop -c "\copy (SELECT * FROM orders WHERE id BETWEEN 101 AND 1500) TO 'lost_orders.csv' CSV HEADER"
+# Nạp vào bảng tạm trên Primary rồi chèn lại an toàn (kèm bảng con nếu có ON DELETE CASCADE!)
+psql -h primary -d shop -c "\copy orders_recovered FROM 'lost_orders.csv' CSV HEADER"
+psql -h primary -d shop -c "INSERT INTO orders SELECT * FROM orders_recovered ON CONFLICT (id) DO NOTHING;"
+```
+
+5. **Bổ sung lưới an toàn nhanh bằng Replica trễ:** Cấu hình thêm một Read Replica với `recovery_min_apply_delay = '1h'`. Nếu phát hiện xoá nhầm trong vòng 1 giờ, chỉ cần gọi `SELECT pg_wal_replay_pause();` trên replica đó rồi trích thẳng dữ liệu ra mà không cần chờ tải hàng trăm GB từ S3! *(Lưu ý: Replica trễ không thay được backup vì thường nằm cùng cụm/tài khoản cloud.)*
+
+*(Đối chiếu nhanh cho team có dịch vụ chạy **MySQL 8.4**: `mysqldump --single-transaction` hoặc MySQL Shell `util.dumpInstance()` tương đương `pg_dump`; **Percona XtraBackup** hoặc `CLONE` plugin tương đương `pg_basebackup`; và **Binary Log (`binlog`)** chạy qua `mysqlbinlog --stop-datetime=...` tương đương WAL archive + PITR.)*
+
+### 3.3 Giám sát Archive và Diễn tập Restore tự động định kỳ
+
+Giám sát hai câu SQL này liên tục bằng Prometheus/Grafana để không bao giờ chết vì lỗi archive âm thầm:
+
+```sql
+-- 1. Kiểm tra trạng thái WAL archiving (alert ngay khi failed_count tăng hoặc quá hạn)
+SELECT archived_count, failed_count, last_archived_wal, last_failed_wal,
        now() - last_archived_time AS since_last_archive
 FROM pg_stat_archiver;
 
--- WAL có đang dồn lại không?
-SELECT count(*) AS wal_files, pg_size_pretty(sum(size)) AS wal_size FROM pg_ls_waldir();
+-- 2. Kiểm tra WAL có đang dồn ứ trong thư mục pg_wal không
+SELECT count(*) AS wal_files, pg_size_pretty(sum(size)) AS wal_size
+FROM pg_ls_waldir();
 ```
 
-Cảnh báo khi: `since_last_archive` vượt 2 lần `archive_timeout`; `failed_count` tăng; dung lượng `pg_wal` tăng liên tục; backup hằng ngày không hoàn tất đúng giờ; kích thước backup giảm bất thường (dấu hiệu bản 0 byte). pgBackRest có lệnh `check` và `info` cho các kiểm tra này.
+**Chính sách lưu trữ 3-2-1 và Diễn tập khôi phục:**
+- Tuân thủ nguyên tắc **3-2-1**: 3 bản sao, trên 2 phương tiện/kho lưu trữ, tối thiểu 1 bản nằm ở **vùng địa lý (region) và tài khoản cloud khác**, bật **mã hoá** và **S3 Object Lock** (chống sửa/xoá trong cửa sổ giữ 14 ngày để ransomware hoặc kẻ chiếm quyền tài khoản production không xoá được backup).
+- **Diễn tập tự động hằng tháng:** Một pipeline tự động dựng máy tạm, chạy PITR về mốc "1 giờ trước", kiểm tra `SELECT count(*), max(created_at)` khớp với Primary và chạy `pg_amcheck` phát hiện hỏng page dữ liệu, ghi lại **RTO đo được thực tế** rồi huỷ máy tạm. Ở lần diễn tập đầu tiên của ShopNow, đội mới tá hoả thấy RTO thật mất tới **3 giờ** thay vì mục tiêu 1 giờ do băng thông tải từ region khác chậm — và kịp điều chỉnh (giữ thêm 1 bản sao gần cùng region) *trước khi* sự cố thật xảy ra.
 
-### 4.5 Diễn tập khôi phục
+## 4. Bẫy thường gặp và sự cố
 
-Bối cảnh: biết RTO thật trước khi cần.
+Năm lỗi dưới đây hầu như không gây ảnh hưởng gì trong ngày thường — chúng chỉ phát nổ vào đúng ngày bạn cần cứu dữ liệu nhất.
 
-Mỗi tháng, một job tự động:
+### 4.1 Coi Read Replica là Backup
 
-1. Khôi phục PITR backup mới nhất về "1 giờ trước" ra một máy tạm.
-2. Chạy truy vấn kiểm tra: số đơn hàng gần với primary tại thời điểm đó, `max(created_at)` đúng khoảng thời gian, các bảng chính có dữ liệu, `pg_amcheck` không báo lỗi trang.
-3. Ghi lại thời gian từng bước: tải backup, phát lại WAL, kiểm tra.
-4. Huỷ máy tạm; báo kết quả lên kênh vận hành.
+- **Triệu chứng:** Ai đó chạy `DELETE` thiếu `WHERE` hoặc `DROP TABLE`, đội vận hành định failover sang Replica thì thấy Replica cũng trống trơn.
+- **Nguyên nhân:** Streaming Replication sao chép mọi thay đổi ở mức WAL sang Replica chỉ trong vài mili giây, bất kể lệnh đó đúng hay sai.
+- **Cách phát hiện:** Đặt câu hỏi kiểm tra: *"Nếu bây giờ chạy nhầm `TRUNCATE orders`, bao lâu nữa lấy lại được dữ liệu 5 phút trước?"*
+- **Cách sửa:** Triển khai `pg_basebackup` (qua pgBackRest/WAL-G) + WAL Archive liên tục; cân nhắc bổ sung 1 Replica trễ 1 giờ để cứu nhanh các lỗi phát hiện sớm.
 
-Mỗi quý, diễn tập có người: một kỹ sư chưa từng làm, theo runbook, khôi phục trong giới hạn RTO. Runbook được sửa sau mỗi lần diễn tập. Lần ShopNow diễn tập đầu tiên mất 3 giờ thay vì 1 giờ dự tính, vì tải backup từ vùng khác chậm hơn dự kiến; phương án được sửa (giữ thêm một bản sao gần) trước khi có sự cố thật.
+### 4.2 Backup chạy "xanh" mỗi đêm nhưng chưa từng khôi phục thử
 
-### 4.6 MySQL tương đương
+- **Triệu chứng:** Tới ngày xảy ra sự cố, file `.dump` nặng 0 byte, bị hỏng nén, hổng 1 file WAL ở giữa, hoặc restore mất 8 tiếng vượt xa RTO cam kết.
+- **Nguyên nhân:** Cron job không bắt mã lỗi đường ống (pipe) hoặc không có bước xác minh nội dung sau khi ghi.
+- **Cách phát hiện:** Kiểm tra kích thước file backup, chạy `pg_verifybackup`, và chạy job restore thử định kỳ.
+- **Cách sửa:** Thiết lập pipeline khôi phục tự động hằng tháng kèm kiểm tra số dòng/`pg_amcheck` và đo RTO thật; thêm alert khi kích thước bản backup giảm bất thường > 20%.
 
-Bối cảnh: một số dịch vụ của ShopNow chạy MySQL.
+### 4.3 WAL Archive thất bại âm thầm làm đầy đĩa Primary
 
-| PostgreSQL | MySQL 8.4 |
-|---|---|
-| `pg_dump` | `mysqldump --single-transaction` hoặc MySQL Shell `util.dumpInstance()` (song song) |
-| `pg_basebackup` | Percona XtraBackup, MySQL Enterprise Backup, hoặc `CLONE` plugin |
-| WAL archive | Binary log (`binlog`), giữ bằng `binlog_expire_logs_seconds`, sao lưu bằng `mysqlbinlog --read-from-remote-server --raw` |
-| PITR | Khôi phục backup vật lý, rồi `mysqlbinlog --stop-datetime=... binlog.* \| mysql` |
+- **Triệu chứng:** Thư mục `pg_wal` trên Primary tăng liên tục cho tới khi ổ đĩa đầy 100% và PostgreSQL crash cứng.
+- **Nguyên nhân:** `archive_command` bị lỗi quyền, hết hạn credentials S3 hoặc đứt mạng; PostgreSQL giữ nguyên mọi WAL segment chưa archive thành công để tránh mất chuỗi PITR.
+- **Cách phát hiện:** `pg_stat_archiver.failed_count` tăng liên tục, `since_last_archive` vượt quá `2 × archive_timeout`, `pg_ls_waldir()` phình to bất thường.
+- **Cách sửa:** Gắn alert trực tiếp lên `pg_stat_archiver.failed_count` và dung lượng `pg_wal`; dùng pgBackRest/WAL-G thay vì lệnh shell `cp` tự chế.
 
-Nguyên tắc giống hệt: bản chụp cộng nhật ký thay đổi liền mạch, khôi phục ra máy mới, diễn tập định kỳ.
+### 4.4 Khôi phục PITR thiếu hoặc sai cú pháp `recovery_target_time`
 
-### 4.7 Trước một thay đổi rủi ro
+- **Triệu chứng:** Dựng xong máy khôi phục PITR nhưng mở bảng lên vẫn thấy dữ liệu đã bị xoá y hệt trên Primary.
+- **Nguyên nhân:** Tham số `recovery_target_time` bị thiếu nháy đơn hoặc đặt sai file nên PostgreSQL âm thầm phát lại tới hết chuỗi WAL hiện có.
+- **Cách phát hiện:** Soi file log PostgreSQL lúc khởi động không thấy dòng `starting point-in-time recovery to ...`.
+- **Cách sửa:** Luôn khôi phục ra máy mới, ghi múi giờ tường minh (`+00` / `+07`), đọc kỹ log xác nhận điểm dừng trước khi xử lý dữ liệu.
 
-Bối cảnh: tối nay đội chạy migration đổi kiểu cột và backfill trên bảng `orders`; nếu hỏng, cần quay lại nhanh và chính xác.
+### 4.5 Khôi phục từ `pg_dump` nhưng quên `globals` và cấu hình cụm
 
-Trước khi bắt đầu:
+- **Triệu chứng:** Nạp xong toàn bộ 100 GB dữ liệu từ `pg_dump` vào server mới, bật Spring Boot lên thì báo `FATAL: role "order_svc" does not exist` hoặc `permission denied`.
+- **Nguyên nhân:** `pg_dump` chỉ xuất bên trong 1 database; Role, User, mật khẩu và Tablespace nằm ở cấp cluster.
+- **Cách phát hiện:** Diễn tập khôi phục từ đầu lên một container PostgreSQL hoàn toàn trống.
+- **Cách sửa:** Chạy kèm `pg_dumpall --globals-only -f globals.sql` trong mọi lịch trình Logical Backup và lưu cấu hình server (`postgresql.conf`, `pg_hba.conf`) trong mã nguồn IaC.
 
-```sql
-SELECT pg_create_restore_point('before_orders_migration_2026_12_06');
-SELECT pg_switch_wal();          -- đẩy segment hiện tại ra archive ngay
-```
-
-Nếu migration ghi sai dữ liệu, khôi phục ra máy mới với `recovery_target_name = 'before_orders_migration_2026_12_06'` thay vì phải đoán thời điểm. Kèm theo:
-
-- Kiểm tra backup gần nhất đã hoàn tất và archive không có lỗi (`pg_stat_archiver`) **trước** khi bắt đầu, không phải sau.
-- Với bảng nhỏ, chép thêm một bản `CREATE TABLE orders_backup_20261206 AS TABLE orders` để so sánh và hoàn tác nhanh nhất; xoá bảng này sau vài ngày.
-- Trên dịch vụ quản lý (RDS, Cloud SQL), tạo snapshot thủ công có tên trước thay đổi; snapshot tự động có thể không trùng thời điểm cần.
-
-Điểm khôi phục có tên biến câu hỏi "lúc đó là mấy giờ mấy phút mấy giây" thành một cái tên đã ghi sẵn trong runbook.
-
-## 5. Bẫy thường gặp và sự cố
-
-Các bẫy dưới đây đều chỉ lộ ra vào lúc cần khôi phục.
-
-### 5.1 Coi replica là backup
-
-- **Triệu chứng:** xoá nhầm hoặc ghi sai dữ liệu, replica sai theo ngay lập tức.
-- **Nguyên nhân:** replica chép mọi thay đổi, kể cả thay đổi sai (mục 1.2).
-- **Cách phát hiện:** hỏi "nếu chạy `DELETE` thiếu `WHERE` lúc này, khôi phục bằng gì?".
-- **Cách sửa:** base backup + WAL archive; thêm replica trễ cho phát hiện nhanh.
-
-### 5.2 Backup chưa từng khôi phục thử
-
-- **Triệu chứng:** đến lúc cần mới thấy backup rỗng, hỏng, thiếu WAL, hoặc khôi phục mất gấp ba RTO.
-- **Nguyên nhân:** job backup "thành công" nhưng không ai kiểm tra kết quả.
-- **Cách phát hiện:** diễn tập khôi phục.
-- **Cách sửa:** khôi phục tự động hằng tháng có kiểm tra dữ liệu (mục 4.5).
-
-### 5.3 Archive thất bại âm thầm
-
-- **Triệu chứng:** `pg_wal` phình to, cuối cùng đầy đĩa và database dừng; cửa sổ PITR có lỗ hổng.
-- **Nguyên nhân:** `archive_command` lỗi (quyền, mạng, kho đầy) và không ai giám sát (mục 3.3).
-- **Cách phát hiện:** `pg_stat_archiver.failed_count`, dung lượng `pg_wal`.
-- **Cách sửa:** cảnh báo trên các chỉ số này; công cụ chuyên dụng có thử lại và báo lỗi.
-
-### 5.4 Khôi phục không có điểm dừng
-
-- **Triệu chứng:** khôi phục xong dữ liệu vẫn ở trạng thái sau sự cố.
-- **Nguyên nhân:** `recovery_target_time` không được đặt hoặc sai cú pháp; PostgreSQL phát lại tới cuối WAL (mục 3.6).
-- **Cách phát hiện:** log không có dòng `starting point-in-time recovery to`.
-- **Cách sửa:** đọc log; khôi phục ra máy mới; ghi thời điểm có múi giờ, trích dẫn đúng.
-
-### 5.5 Thiếu globals và cấu hình
-
-- **Triệu chứng:** dữ liệu khôi phục xong nhưng ứng dụng không đăng nhập được, thiếu quyền, thiếu extension.
-- **Nguyên nhân:** `pg_dump` một database không chứa role, quyền cấp cluster, cấu hình server.
-- **Cách phát hiện:** diễn tập khôi phục từ đầu trên máy trống.
-- **Cách sửa:** `pg_dumpall --globals-only`; lưu cấu hình server trong mã nguồn (IaC).
-
-:::pitfall Backup nằm cùng chỗ với database
-Backup lưu trên cùng máy, cùng vùng, hoặc cùng tài khoản cloud với database sẽ mất cùng lúc với database khi có sự cố vùng, xoá nhầm tài khoản, hoặc kẻ tấn công chiếm quyền. Lưu ít nhất một bản ở vùng khác, tài khoản khác, với khoá chống sửa xoá trong thời hạn giữ.
+:::pitfall Lưu Backup chung máy, chung vùng hoặc chung tài khoản cloud với Production
+Nếu file backup nằm ngay trên ổ đĩa thứ hai của máy database, hoặc chung một tài khoản AWS với hạ tầng production, một sự cố mất vùng (region outage), thao tác xoá nhầm account, hay tấn công ransomware chiếm quyền admin sẽ quét sạch **cả database lẫn toàn bộ backup cùng lúc**. Luôn đẩy ít nhất 1 bản sang tài khoản cloud tách biệt ở region khác và bật cơ chế chống xoá (S3 Object Lock).
 :::
 
-## 6. Trade-off, so sánh và khi nào không dùng
+## 5. Trade-off, so sánh và khi nào không dùng
 
-Mục này so sánh các lựa chọn.
+Mỗi chiến lược backup đánh đổi giữa **RPO**, **RTO**, **chi phí lưu trữ** và **độ phức tạp vận hành**:
 
-| Cách | RPO | RTO với dữ liệu lớn | Khôi phục từng bảng | Ghi chú |
+| Phương án | RPO đạt được | RTO với DB lớn (> 100 GB) | Khôi phục lẻ 1 bảng | Phù hợp nhất khi |
 |---|---|---|---|---|
-| `pg_dump` hằng đêm | Tới 24 giờ | Chậm (tạo lại index) | Dễ | Database nhỏ, chuyển phiên bản |
-| Base backup + WAL archive | Khoảng `archive_timeout` | Trung bình | Phải khôi phục cả cluster ra máy khác | Mặc định cho production |
-| + incremental | Như trên | Nhanh hơn | Như trên | Database lớn |
-| Replica trễ | Phút | Rất nhanh trong cửa sổ trễ | Đọc trực tiếp | Bổ sung, không thay backup |
-| Dịch vụ quản lý (RDS, Cloud SQL) | Vài phút | Phụ thuộc kích thước | Khôi phục ra instance mới | Vẫn phải diễn tập |
+| **`pg_dump` hằng đêm (+ globals)** | Tới 24 giờ | Chậm (nhiều giờ dựng lại index) | Rất dễ (`pg_restore -t`) | DB nhỏ (< vài chục GB), dữ liệu chấp nhận mất 1 ngày, nâng cấp major version |
+| **`pg_basebackup` + WAL Archive (pgBackRest)** | ~`archive_timeout` (vài chục giây–1 phút) | Trung bình (phụ thuộc kích thước & lượng WAL) | Phải dựng PITR cả cluster ra máy tạm | **Tiêu chuẩn mặc định** cho mọi hệ thống production OLTP |
+| **+ Incremental / Differential (PG 17 / pgBackRest)** | ~1 phút | Nhanh hơn rõ rệt | Dựng ra máy tạm | Database lớn (vài trăm GB – hàng TB) cần RTO chặt |
+| **Delayed Replica (`1h`)** | Theo giây | Rất nhanh (vài phút trong cửa sổ 1h) | Đọc trực tiếp sau khi pause replay | Lớp bổ sung cứu nhanh lỗi xoá nhầm (KHÔNG thay thế Backup) |
+| **Cloud Managed (RDS / Cloud SQL)** | Vài phút (tự động WAL) | Phụ thuộc kích thước snapshot | Dựng ra instance mới rồi copy | Đội nhỏ không muốn tự quản trị hạ tầng backup (nhưng **vẫn phải diễn tập!**) |
 
-**Cây quyết định nhanh:**
+**Khi nào `pg_dump` đơn giản là đủ (không cần tự dựng pgBackRest + PITR phức tạp):**
+- Database nội bộ hoặc môi trường staging nhỏ (< 10 GB), nghiệp vụ chấp nhận mất tối đa dữ liệu trong ngày (RPO 24 giờ).
+- Hệ thống đã chạy trên dịch vụ Cloud Managed (AWS RDS, Google Cloud SQL) có sẵn PITR tự động — lúc đó bạn chỉ cần bật backup retention dài ngày, bật cross-region copy và dùng thêm `pg_dump` khi cần xuất nhanh từng bảng hoặc chuyển đổi phiên bản.
+
+Cây quyết định nhanh khi thiết kế chiến lược Backup cho dự án:
 
 ```text
-Thiết kế backup cho một database?
-├─ Đặt RPO và RTO cùng đội nghiệp vụ trước
-├─ Database nhỏ, chấp nhận mất một ngày?   → pg_dump hằng đêm + globals + khôi phục thử
-├─ RPO tính bằng phút?                     → WAL archive liên tục (archive_timeout) + base backup định kỳ
-├─ Database lớn, RTO chặt?                 → incremental backup, kho backup gần, replica trễ cho xoá nhầm
-├─ Lưu ở đâu?                              → khác vùng, khác tài khoản, mã hoá, chống sửa xoá (3-2-1)
-└─ Luôn: giám sát archive, diễn tập khôi phục định kỳ, runbook có bước kiểm tra log và dữ liệu
+Thiết kế Backup cho database mới?
+  |-- Bước 1: Chốt RPO và RTO với nghiệp vụ trước!
+  |-- DB nhỏ (< 20 GB) & chấp nhận RPO 24h?
+  |     -> pg_dump (-Fc) đêm + --globals-only + test restore
+  +-- RPO tính bằng phút (OLTP / tài chính / đơn hàng)?
+        |-- Cloud Managed? -> Bật PITR + Cross-Region + diễn tập
+        +-- Tự vận hành?   -> pgBackRest/WAL-G (Full + Incremental
+                              + WAL Archive archive_timeout=60s)
+                              + S3 Object Lock (account/region riêng)
+                              + Delayed Replica 1h (DB lớn, RTO gấp)
 ```
+
+## 6. Checklist áp dụng và Review chiến lược Backup
+
+Dùng 6 điểm kiểm tra này trước khi đưa một hệ thống PostgreSQL mới lên production:
+
+- **Đã chốt RPO và RTO thành văn bản chưa?** Kiểm tra `archive_timeout` và chu kỳ full/incremental backup có đáp ứng đúng con số đã cam kết không.
+- **Có tách biệt nơi lưu backup theo nguyên tắc 3-2-1 không?** Xác nhận có ít nhất 1 bản ở tài khoản cloud / region khác, có mã hoá và bật chống xoá (Object Lock).
+- **Đã bật alert cho `pg_stat_archiver.failed_count`, `since_last_archive` và dung lượng `pg_wal` chưa?** Tuyệt đối không để `archive_command` lỗi âm thầm làm đầy đĩa Primary.
+- **Nếu dùng `pg_dump`, đã sao lưu kèm `pg_dumpall --globals-only` chưa?** Đảm bảo không thiếu role và phân quyền khi khôi phục lên máy trống.
+- **Runbook khôi phục đã có bước tạo `pg_create_restore_point` trước migration rủi ro và bước kiểm tra log `starting point-in-time recovery to` chưa?**
+- **Đã có lịch diễn tập khôi phục tự động định kỳ (hằng tháng) và đo RTO thật chưa?**
 
 ## 7. Góc phỏng vấn
 
-Câu hỏi backup thường kiểm tra bạn có phân biệt sẵn sàng cao với khôi phục dữ liệu, và có hiểu PITR không.
+:::interview "Hệ thống đã có 2 Read Replica rồi, còn cần Backup không? Nếu có người chạy nhầm `DELETE` thiếu `WHERE` lúc 14:05 thì khôi phục thế nào?"
+Trả lời đi thẳng vào bản chất phân biệt High Availability với Backup, rồi trình bày quy trình PITR thực chiến:
 
-:::interview "Database có replica rồi, còn cần backup không? Một lệnh DELETE nhầm thì khôi phục thế nào?"
-**Cấu trúc câu trả lời:**
+1. **Replica KHÔNG thay được Backup:** Streaming Replication sao chép mọi bản ghi WAL sang Replica chỉ trong vài mili giây — kể cả câu `DELETE` hay `DROP TABLE` nhầm. Replica chống **hỏng phần cứng**, còn Backup chống **lỗi con người, bug ứng dụng và thảm hoạ toàn cục**.
+2. **Cơ chế khôi phục bằng PITR:** Kết hợp bản **Base Backup** gần nhất trước sự cố + chuỗi **WAL Archive** liên tục. Dựng lên một **máy chủ mới** (không đè lên Primary), cấu hình `restore_command`, `recovery_target_time = '14:04:55+07'` (có múi giờ tường minh), tạo `recovery.signal` rồi khởi động. PostgreSQL phát lại WAL và dừng ngay trước commit của transaction xoá, rồi promote lên **Timeline mới**.
+3. **Cách đưa dữ liệu về Primary không làm mất giao dịch mới:** Không chuyển cả ứng dụng sang máy PITR (vì sẽ mất sạch các đơn hàng hợp lệ phát sinh sau 14:05). Thay vào đó, trích riêng các dòng bị xoá (và bảng con bị `ON DELETE CASCADE`) từ máy khôi phục rồi chèn lại về Primary bằng `\copy` hoặc `postgres_fdw`.
+4. **Kiểm chứng bắt buộc:** Soi log xác nhận có dòng `starting point-in-time recovery to ...` (thiếu dòng này là PostgreSQL đã chạy tới cuối WAL và xoá luôn dữ liệu).
 
-1. Replica bảo vệ trước hỏng máy, không trước lỗi người dùng: lệnh xoá được chép sang replica trong vài mili giây.
-2. Cần base backup + WAL archive liên tục; khôi phục PITR ra máy mới với `recovery_target_time` ngay trước lệnh xoá. PostgreSQL phát lại WAL và dừng trước commit của transaction xoá.
-3. Thường không chuyển cả ứng dụng sang máy khôi phục (mất dữ liệu hợp lệ sau sự cố) mà chép riêng các dòng bị xoá về primary.
-4. Kiểm tra log có dòng "starting point-in-time recovery to"; thiếu nó, khôi phục chạy tới cuối WAL.
+**Follow-up hay gặp:**
+- *"Replica trễ (`recovery_min_apply_delay = '1h'`) giúp ích gì và vì sao nó vẫn không thay được Backup?"* → Nếu phát hiện xoá nhầm trong vòng 1 giờ, bạn chỉ cần gọi `pg_wal_replay_pause()` trên replica trễ và đọc thẳng dữ liệu trước sự cố trong vài phút (rút ngắn RTO cực mạnh). Tuy nhiên nó vẫn không thay được backup vì chỉ cứu được trong cửa sổ 1 giờ và thường nằm cùng vùng/tài khoản cloud với Primary.
+- *"Timeline trong PostgreSQL là gì và xuất hiện khi nào?"* → Timeline là số định danh nhánh lịch sử WAL, tăng lên (1 → 2) mỗi khi bạn hoàn tất khôi phục PITR hoặc promote một Replica. Nhờ gắn số Timeline vào tên file WAL và file `.history`, WAL mới phát sinh sau khi khôi phục không bao giờ ghi đè hay lẫn lộn với nhánh WAL cũ.
 
-**Điểm cộng:** replica trễ cho phát hiện nhanh; RPO/RTO; nguyên tắc 3-2-1; diễn tập khôi phục.
-
-**Câu trả lời bị trừ điểm:** "failover sang replica".
+**Bị trừ điểm:** Trả lời "failover sang Replica để chữa lệnh xoá nhầm", hoặc khuyên chuyển thẳng toàn bộ traffic ứng dụng sang máy khôi phục PITR mà không xét dữ liệu phát sinh sau thời điểm sự cố.
 :::
 
-:::interview "pg_dump và pg_basebackup khác nhau thế nào? RPO và RTO là gì?"
-**Trả lời:** `pg_dump` là backup logic của một database tại đúng thời điểm chạy: khôi phục được từng bảng, sang phiên bản mới hơn, nhưng chậm với dữ liệu lớn (tạo lại index) và RPO bằng chu kỳ dump; không chứa role (cần `pg_dumpall --globals-only`). `pg_basebackup` là bản chụp vật lý cả cluster; kết hợp WAL archive cho phép khôi phục về bất kỳ thời điểm nào trong cửa sổ giữ WAL. RPO là lượng dữ liệu tối đa được mất, quyết định tần suất (archive_timeout); RTO là thời gian ngừng tối đa, quyết định cách khôi phục (incremental, kho gần) và phải đo bằng diễn tập.
+:::interview "`pg_dump` và `pg_basebackup` khác nhau thế nào? RPO và RTO ảnh hưởng ra sao đến thiết kế Backup?"
+- **Logical Backup (`pg_dump` / `pg_restore`):** Xuất cấu trúc và dữ liệu của **1 database** tại đúng khoảnh khắc chạy lệnh (nhờ snapshot, không chặn ghi). Ưu điểm: khôi phục lẻ từng bảng (`-t`), chạy song song (`-j`), khôi phục được sang major version mới hơn. Nhược điểm: không hỗ trợ PITR (RPO = chu kỳ chạy dump), không bao gồm Role cấp cluster (phải chạy kèm `pg_dumpall --globals-only`), và restore rất chậm với DB hàng trăm GB vì phải xây lại toàn bộ index.
+- **Physical Backup (`pg_basebackup` + WAL Archive):** Chụp thẳng file page vật lý của **toàn bộ cluster** (gồm mọi DB và Role; từ PG 17+ hỗ trợ `--incremental`). Bắt buộc cùng major version, nhưng kết hợp với chuỗi WAL Archive cho phép **PITR về bất kỳ giây nào**, và khôi phục dữ liệu lớn nhanh hơn nhiều (thực tế dùng pgBackRest / WAL-G).
+- **RPO & RTO:** **RPO** (lượng dữ liệu tối đa chấp nhận mất) quyết định **tần suất sao lưu** (dump đêm → RPO 24h; WAL archive với `archive_timeout = 60s` → RPO ~1 phút). **RTO** (thời gian tối đa dựng lại hệ thống) quyết định **phương pháp khôi phục** (incremental backup, vị trí kho backup, delayed replica) và chỉ có ý nghĩa khi được đo bằng **diễn tập khôi phục định kỳ**.
 
-**Câu trả lời bị trừ điểm:** "dump hằng ngày là đủ" mà không nói RPO nghiệp vụ chấp nhận được.
+**Follow-up hay gặp:**
+- *"Giám sát WAL Archive thế nào để không bị mất chuỗi PITR hay đầy đĩa âm thầm?"* → Đặt alert trên view `pg_stat_archiver` (cảnh báo ngay khi `failed_count` tăng hoặc `now() - last_archived_time > 2 * archive_timeout`) và theo dõi dung lượng thư mục `pg_wal` qua `pg_ls_waldir()`.
+- *"Vì sao nói một bản backup chưa từng khôi phục thử chỉ là một giả định?"* → Cron job có thể ghi file 0 byte khi đầy đĩa, hổng 1 segment WAL giữa chừng, thiếu file `globals.sql`, hoặc tốc độ tải từ S3 khác region làm RTO thực tế gấp 3 lần con số trên giấy — tất cả chỉ lộ ra khi diễn tập restore lên một máy trống hoàn toàn.
+
+**Bị trừ điểm:** Khẳng định "`pg_dump` hằng ngày là đủ cho mọi production" mà không hỏi yêu cầu RPO/RTO của nghiệp vụ, hoặc quên mất `pg_dump` không chứa Role cấp cluster.
 :::
 
 ## Key takeaways
 
-- Replica không phải backup: lệnh xoá nhầm được chép sang ngay; cần base backup cộng WAL archive liên tục.
-- PITR phát lại WAL từ base backup tới thời điểm chọn và dừng trước commit của lệnh sai: khôi phục thử lấy lại đủ 1.500 dòng.
-- Thiếu recovery_target_time, khôi phục chạy tới cuối WAL và chỉ còn 100 dòng; luôn kiểm tra log và khôi phục ra máy mới.
-- pg_dump chỉ phản ánh đúng lúc chạy và không chứa role; hợp cho database nhỏ, từng bảng, chuyển phiên bản.
-- Đặt RPO, RTO trước; giám sát pg_stat_archiver; lưu backup khác vùng, khác tài khoản, chống sửa xoá.
-- Backup chưa từng khôi phục thử chỉ là giả định: diễn tập tự động hằng tháng và đo RTO thật.
+- Read Replica bảo vệ khỏi hỏng phần cứng, KHÔNG phải Backup: lệnh `DELETE` nhầm được nhân bản trong vài ms và chỉ có Backup + WAL Archive (PITR) mới cứu được.
+- Logical Backup (`pg_dump`) hợp cho DB nhỏ, khôi phục từng bảng hoặc nâng version, nhưng không có PITR, restore DB lớn chậm và phải kèm `--globals-only`.
+- Physical Backup (`pg_basebackup` + WAL Archive qua pgBackRest/WAL-G) chụp cả cluster và cho phép PITR về bất kỳ mốc thời gian hoặc restore point đặt tên nào.
+- Chạy PITR: luôn khôi phục ra máy mới, ghi rõ múi giờ, soi log dòng `starting point-in-time recovery to`, và trích riêng dòng mất về Primary thay vì đổi app.
+- RPO quyết định tần suất (`archive_timeout`), RTO quyết định cách khôi phục (incremental backup, delayed replica); luôn tuân thủ 3-2-1 kèm S3 Object Lock.
+- Giám sát `pg_stat_archiver` và dung lượng `pg_wal` để tránh archive chết âm thầm, đồng thời diễn tập restore tự động hằng tháng để đo RTO thật.

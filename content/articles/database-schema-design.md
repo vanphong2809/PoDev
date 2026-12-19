@@ -2,597 +2,535 @@
 id: art-database-schema-design
 slug: database-schema-design
 title: "Thiết kế schema cơ bản: khoá, quan hệ, chuẩn hoá và ràng buộc"
-summary: "Từ yêu cầu tới bảng: thực thể và quan hệ 1-1, 1-nhiều, nhiều-nhiều; khoá chính, khoá ngoại và index đi kèm; chuẩn hoá tới 3NF và khi nào phi chuẩn hoá; CHECK, UNIQUE, xoá mềm; số đo thật trên PostgreSQL 17."
+summary: "Chuyển yêu cầu nghiệp vụ thành bảng chuẩn thực chiến: thiết kế quan hệ 1-1/1-N/N-N qua bảng nối, surrogate vs natural key, chuẩn hoá 3NF vs snapshot và phi chuẩn hoá, ràng buộc CHECK/UNIQUE/FK, xoá mềm và index cho FK."
 topic: database
 subtopic: "Data modeling"
 level: basic
-readTimeMin: 30
+readTimeMin: 33
 tags: [database, schema-design, normalization, foreign-key, constraints, postgresql]
-updatedAt: 2026-12-06
+updatedAt: 2026-12-19
 relatedQuestions: [q-database-41, q-database-42]
 relatedArticles: [database-relational-basics, database-data-types, database-index-basics, database-zero-downtime-migration]
 ---
 
-Schema là hợp đồng dài hạn nhất của một hệ thống: code ứng dụng được viết lại vài năm một lần, nhưng bảng `orders` tạo ngày đầu thường còn đó sau mười năm. Một schema tốt làm cho dữ liệu sai **không thể** được ghi vào, truy vấn phổ biến đơn giản, và thay đổi về sau ít đau. Một schema tồi buộc mọi đoạn code phải nhớ những quy tắc mà database lẽ ra tự giữ được. Bài này đi từ yêu cầu của ShopNow tới các bảng cụ thể: xác định thực thể và quan hệ, chọn khoá, chuẩn hoá, đặt ràng buộc, và các quyết định hay gặp như xoá mềm hay lưu giá tại thời điểm mua. Các số đo đã chạy trên PostgreSQL 17.
+Code Java có thể được refactor hoặc viết lại mỗi hai ba năm, nhưng bảng `orders` bạn tạo hôm nay thường sống cùng công ty suốt một thập kỷ. Một schema tốt làm cho dữ liệu sai **không thể** chui vào ổ đĩa, truy vấn hàng ngày gọn nhẹ và lịch sử hoá đơn luôn đúng bất chấp giá sản phẩm thay đổi về sau. Ngược lại, một schema thiết kế vội sẽ buộc hàng chục service Java phải tự nhớ những quy tắc lẽ ra database hoàn toàn có thể tự bảo vệ.
 
-## 1. Tổng quan: thiết kế schema là gì và vì sao quan trọng
+*(Đã rành quan hệ 1-N và 3NF? Bạn có thể lướt nhanh Mục 1–2 rồi tập trung vào Mục 2.3 về cú sốc thiếu index FK trên PostgreSQL, Mục 3.2 về phân biệt ảnh chụp với phi chuẩn hoá, Mục 4.2 về bẫy xoá mềm với `UNIQUE`, và Mục 5 để lấy bộ test CI kiểm tra schema tự động.)*
 
-Mục này trả lời: thiết kế schema gồm những quyết định nào, sai ở đâu thì gây sự cố gì, và quy trình chung.
+## 1. Tổng quan: thiết kế schema là gì và cái giá khi làm vội
 
-### 1.1 Vấn đề cần giải quyết
+Mục này đặt ra 7 sự cố điển hình từ một thiết kế bảng rộng thiếu suy xét và chốt mô hình tư duy nền tảng trước khi vẽ bảng và đặt ràng buộc.
 
-Phiên bản đầu của **ShopNow** được dựng nhanh với vài bảng "rộng", và sau hai năm gặp các vấn đề:
+### 1.1 Bảy sự cố thật khi dựng bảng vội tại ShopNow
 
-- **Đổi địa chỉ khách làm sai lịch sử đơn.** Bảng `orders` chỉ lưu `customer_id`; địa chỉ giao hàng đọc từ bảng `customers`. Khi khách chuyển nhà, mọi đơn cũ "được giao" tới địa chỉ mới trên hoá đơn in lại.
-- **Giá sản phẩm thay đổi làm sai doanh thu quá khứ.** Doanh thu tính bằng `order_items.qty × products.price` hiện tại.
-- **Tên danh mục lệch nhau.** Tên danh mục được chép vào từng dòng sản phẩm; đổi tên "Điện thoại" thành "Điện thoại & Máy tính bảng" ở một nơi, nơi khác vẫn tên cũ.
-- **Dòng đơn hàng mồ côi.** Không có khoá ngoại; một script dọn dữ liệu xoá đơn nhưng để lại `order_items` trỏ tới đơn không tồn tại.
-- **Xoá khách hàng mất 7 giây và khoá bảng.** Khi thêm khoá ngoại, không ai tạo index trên cột khoá ngoại ở bảng con.
-- **Không đăng ký lại được email đã xoá.** Xoá mềm bằng cột `deleted_at`, nhưng `email UNIQUE` vẫn chặn email của tài khoản đã xoá.
-- **Danh sách tag lưu dạng chuỗi.** Cột `tags = 'sale,new,hot'`; tìm sản phẩm theo tag phải dùng `LIKE '%sale%'`, và tag "wholesale" cũng khớp.
+Phiên bản đầu của **ShopNow** dựng nhanh với vài bảng "rộng" cho kịp deadline ra mắt. Sau hai năm chạy production, đội backend lần lượt phải đi dọn 7 hệ quả nặng nề:
 
-### 1.2 Thiết kế schema là gì
+- **Đổi địa chỉ khách làm biến dạng hoá đơn cũ:** Bảng `orders` không lưu địa chỉ giao mà đọc qua `customer_id → customers.address`. Khi khách chuyển nhà, in lại hoá đơn năm ngoái lại ra địa chỉ mới.
+- **Tăng giá sản phẩm làm nhảy doanh thu năm trước:** Báo cáo tính doanh thu bằng `order_items.qty × products.price` hiện tại, khiến mỗi đợt điều chỉnh giá là sổ sách quá khứ lệch sạch.
+- **Tên danh mục hiển thị hai nơi khác nhau:** Cột `category_name` bị chép thẳng vào từng dòng `products`; đổi tên ở một nhóm sản phẩm nhưng sót nhóm khác.
+- **Dòng đơn hàng mồ côi:** Không khai báo `FOREIGN KEY`; một script dọn dữ liệu xoá nhầm vài đơn test nhưng bỏ lại hàng loạt `order_items` trỏ vào khoảng không.
+- **Xoá khách hàng treo 7 giây và giữ khoá lâu:** Đã bổ sung khoá ngoại nhưng quên tạo index trên cột FK ở bảng con `orders`.
+- **Khách xoá tài khoản không đăng ký lại được:** Dùng xoá mềm (`deleted_at`) nhưng ràng buộc `UNIQUE(email)` vẫn tính cả các dòng đã xoá.
+- **Tìm sản phẩm theo tag vừa chậm vừa khớp nhầm:** Cột `tags = 'sale,new,hot'` buộc truy vấn dùng `LIKE '%sale%'` — quét sạch cả bảng và lôi luôn các sản phẩm mang tag `'wholesale'`.
 
-**Thiết kế schema** là chuyển yêu cầu nghiệp vụ thành **bảng, cột, khoá và ràng buộc**, sao cho:
+### 1.2 Quy trình thiết kế và mô hình tư duy "mỗi sự thật một chỗ"
 
-1. Mỗi sự thật được lưu **ở đúng một chỗ** (tránh lệch dữ liệu).
-2. Dữ liệu sai bị **database từ chối** (khoá, ràng buộc, kiểu).
-3. Các truy vấn quan trọng **đơn giản và nhanh** (quan hệ rõ, index phù hợp).
-4. Lịch sử được giữ **đúng như lúc xảy ra** khi nghiệp vụ cần.
-
-**Một hình ảnh để dễ nhớ.** Hãy nghĩ tới hệ thống sổ sách của một cửa hàng giấy. Có một sổ khách hàng (mỗi khách một trang), một sổ sản phẩm, và các hoá đơn. Trên hoá đơn, bạn ghi số trang của khách trong sổ khách (khoá ngoại) thay vì chép lại toàn bộ thông tin; nhưng địa chỉ giao và giá bán thì ghi thẳng lên hoá đơn, vì hoá đơn phải phản ánh đúng lúc bán, kể cả khi sổ khách hay bảng giá thay đổi sau đó.
-
-Phép so sánh đúng ở chỗ: tham chiếu thay vì chép, trừ khi cần "ảnh chụp" tại một thời điểm. Nó thiếu một điểm: sổ giấy không tự kiểm tra; database thì có thể từ chối hoá đơn ghi số trang khách không tồn tại, nếu bạn khai báo khoá ngoại.
-
-**Vị trí trong vòng đời phát triển.**
+**Thiết kế schema** là bước dịch bài toán nghiệp vụ sang tập hợp **bảng, cột, khoá và ràng buộc** đi theo chuỗi:
 
 ```text
- Yêu cầu nghiệp vụ  →  Thực thể & quan hệ  →  Bảng, cột, khoá  →  Ràng buộc & index  →  Migration  →  Vận hành
- "khách đặt nhiều      Customer 1─n Order     orders(id, customer_id  FK + index,          Flyway /       đổi schema
-  đơn, mỗi đơn         Order 1─n OrderItem    REFERENCES customers)   CHECK, UNIQUE         Liquibase      không downtime
-  nhiều sản phẩm"      Product n─n Tag
- Sai ở bước đầu (thiếu thực thể, quan hệ sai) đắt nhất để sửa về sau
+Yêu cầu nghiệp vụ -> Thực thể & Quan hệ -> Bảng, Cột, Khoá
+                                                |
+Vận hành & Migrate <- Index & Kiểm chứng <- Ràng buộc (FK/CHECK/UQ)
 ```
 
-### 1.3 Dùng để làm gì
+Sai ở bước đặt thực thể và chọn quan hệ là loại sai đắt giá nhất vì mọi API, report và migration về sau đều xây chồng lên nó. Trước khi gõ bất kỳ dòng `CREATE TABLE` nào, hãy giữ đúng **mô hình tư duy 3 loại sự thật**:
 
-Một schema được thiết kế cẩn thận:
+```text
+1. Sự thật HIỆN TẠI (email khách, tên danh mục)
+   --> Lưu ĐÚNG 1 CHỖ (3NF), các bảng khác tham chiếu bằng FK.
 
-- **Giữ toàn vẹn dữ liệu** mà không phụ thuộc vào từng đoạn code (khoá ngoại, `NOT NULL`, `CHECK`, `UNIQUE`).
-- **Tránh dị thường khi cập nhật**: đổi một sự thật ở một chỗ.
-- **Giữ lịch sử đúng**: giá, địa chỉ, tên tại thời điểm giao dịch.
-- **Làm truy vấn dễ viết**: quan hệ rõ ràng, tên nhất quán.
-- **Làm thay đổi về sau rẻ hơn**: bảng nhỏ, mỗi bảng một trách nhiệm.
+2. Sự thật LỊCH SỬ tại thời điểm giao dịch (giá lúc mua, địa chỉ giao)
+   --> Chép thành ẢNH CHỤP (snapshot) vào đơn; KHÔNG cập nhật lại.
 
-### 1.4 Quy trình chung
+3. Số liệu DẪN XUẤT để đọc nhanh (orders.total_vnd, orders_count)
+   --> Phi chuẩn hoá có chủ đích, BẮT BUỘC đi kèm đồng bộ + đối soát.
+```
 
-| Bước | Câu hỏi | Kết quả |
+## 2. Thiết kế quan hệ (1-1, 1-N, N-N) và chọn Khoá
+
+Mục này giải phẫu cách ánh xạ ba kiểu quan hệ cơ bản thành bảng vật lý có dữ liệu mẫu, lý do chọn surrogate key đi kèm `UNIQUE` trên natural key, và cái giá khổng lồ khi quên index cho khoá ngoại trên PostgreSQL.
+
+### 2.1 Mô hình 1-1, 1-N và bảng nối N-N bằng dữ liệu thật
+
+Hãy quan sát chính xác cách 3 loại quan hệ được bố trí cột khoá chính (PK) và khoá ngoại (FK):
+
+```text
+(A) QUAN HỆ 1-1: 1 khách có tối đa 1 hồ sơ thuế (PK kiêm FK)
+[customers]                     [customer_tax_profiles]
++----+----------+               +-------------+------------+
+| id | email    | <-------------| customer_id | tax_code   |
++----+----------+  (1 -- 0..1)  +-------------+------------+
+| 42 | an@x.vn  |               |          42 | 0109887766 |
++----+----------+               +-------------+------------+
+
+(B) QUAN HỆ 1-N: 1 khách có nhiều đơn (FK luôn đặt ở phía NHIỀU)
+[customers]                     [orders]
++----+----------+               +------+-------------+--------+
+| id | email    | <----+        | id   | customer_id | status |
++----+----------+      | (1--N) +------+-------------+--------+
+| 42 | an@x.vn  |      +--------| 1001 |          42 | PAID   |
++----+----------+      +--------| 1002 |          42 | PLACED |
+                                +------+-------------+--------+
+
+(C) QUAN HỆ N-N: Sản phẩm <-> Tag (BẮT BUỘC dùng bảng nối)
+[products]        [product_tags] (PK ghép)      [tags]
++----+-------+    +------------+--------+       +----+------+
+| id | name  |    | product_id | tag_id |       | id | name |
++----+-------+    +------------+--------+       +----+------+
+| 10 | Áo S  |<---|         10 |      1 |------>|  1 | sale |
+| 11 | Quần  |<---|         10 |      2 |------>|  2 | new  |
++----+-------+    |         11 |      1 |       +----+------+
+                  +------------+--------+
+```
+
+Cách áp dụng từng loại trong thực tế:
+
+- **Quan hệ một-nhiều (1-N):** Phổ biến nhất. Nguyên tắc bất biến là **đặt cột FK ở bảng phía "nhiều"** (`orders.customer_id REFERENCES customers(id)`).
+- **Quan hệ nhiều-nhiều (N-N):** Không thể đặt FK ở bất kỳ bảng đơn lẻ nào; bắt buộc tách ra một **bảng nối** (*junction table*) như `product_tags(product_id, tag_id)` với khoá chính ghép `PRIMARY KEY (product_id, tag_id)` để vừa định danh vừa chặn gắn trùng một tag lên cùng sản phẩm, kèm thêm một index phụ trên `(tag_id)` để tra ngược "tất cả sản phẩm có tag `sale`". Khi mối quan hệ bản thân nó có thêm thuộc tính riêng (số lượng, giá lúc mua), bảng nối trở thành thực thể giao dịch thực thụ — chính là `order_items` nối `orders` và `products`! *(Lưu ý: PostgreSQL có hỗ trợ cột mảng `text[]` kèm GIN index nếu tag chỉ là nhãn phẳng đơn giản không có thuộc tính riêng; nhưng khi cần quản lý tên hiển thị, slug hay đếm sản phẩm theo tag thì bảng nối vẫn chuẩn và dễ bảo trì hơn).*
+- **Quan hệ một-một (1-1):** Dùng chính PK của bảng phụ làm FK trỏ về bảng chính (`customer_id BIGINT PRIMARY KEY REFERENCES customers(id)`), hoặc đặt FK kèm `UNIQUE`. Đừng tách 1-1 tràn lan; chỉ tách khi phần cột đó **quá lớn/ít đọc** (tránh làm nặng bảng chính), **nhạy cảm cần phân quyền riêng** (hồ sơ thuế, CCCD), hoặc **rất thưa** (chỉ 5% khách hàng doanh nghiệp mới có).
+
+### 2.2 Surrogate Key vs Natural Key: vì sao vẫn phải giữ `UNIQUE`
+
+Khi chọn khoá chính cho một bảng như `products` hay `customers`, bạn luôn đứng trước hai lựa chọn: **khoá tự nhiên** (*natural key* — thuộc tính có nghĩa nghiệp vụ như `email`, `sku`, số CCCD) hoặc **khoá thay thế** (*surrogate key* — mã vô nghĩa do hệ thống sinh như `BIGINT GENERATED ALWAYS AS IDENTITY` hay `UUIDv7`).
+
+| Tiêu chí | Surrogate Key (`bigint identity`) | Natural Key (`email`, `sku`) |
 |---|---|---|
-| 1. Thực thể | Hệ thống quản lý những "thứ" gì? | Customer, Product, Order, OrderItem, Category, Tag |
-| 2. Quan hệ | Mỗi cặp thực thể liên hệ thế nào (1-1, 1-n, n-n)? | Order 1-n OrderItem; Product n-n Tag |
-| 3. Thuộc tính | Mỗi thực thể có thông tin gì, kiểu gì, bắt buộc không? | Cột, kiểu, `NOT NULL` |
-| 4. Khoá | Cái gì định danh một dòng? Có khoá tự nhiên duy nhất nào không? | PK, `UNIQUE` |
-| 5. Chuẩn hoá | Có sự thật nào bị lặp lại? | Tách bảng |
-| 6. Ràng buộc | Quy tắc nào database phải giữ? | FK, `CHECK`, `UNIQUE` |
-| 7. Truy vấn | Truy vấn nào chạy nhiều nhất? | Index, cân nhắc phi chuẩn hoá |
+| Tính bất biến | Không bao giờ thay đổi suốt đời dòng | Có thể đổi (khách đổi email, đổi quy chuẩn mã SKU) |
+| Kích thước ở bảng con & Index | Cố định **8 byte**, cực gọn | Thường là chuỗi 20–50 byte, phình mọi bảng con và index |
+| Chi phí khi giá trị nghiệp vụ đổi | `UPDATE` đúng 1 dòng ở bảng gốc | Phải `ON UPDATE CASCADE` lan sang hàng triệu dòng bảng con |
+| Chống trùng lặp nghiệp vụ | **Không** (tự tăng luôn sinh số mới) | Có (vì bản thân là PK) |
 
-**Khi nào không cần làm quá kỹ:** prototype, công cụ nội bộ ngắn hạn, dữ liệu log chỉ ghi thêm. Nhưng khoá chính, khoá ngoại và kiểu dữ liệu đúng vẫn rẻ và nên có.
+**Công thức chuẩn cho hầu hết bảng nghiệp vụ:** Dùng **Surrogate Key (`bigint identity`) làm `PRIMARY KEY`**, đồng thời **bắt buộc đặt ràng buộc `UNIQUE` lên Natural Key (`sku`, `email`)**. Riêng các bảng nối thuần như `product_tags` thì dùng luôn **khoá chính ghép** `(product_id, tag_id)`.
 
-### 1.5 Bài viết này đi qua những gì
+:::pitfall Surrogate Key không hề chống được trùng lặp nghiệp vụ
+Có `id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY` không ngăn được người dùng bấm "Lưu" hai lần tạo ra hai dòng sản phẩm giống hệt nhau về `sku`, hoặc hai tài khoản trùng `email`. Luôn khai báo `UNIQUE` cho khoá tự nhiên; kiểm tra "đã tồn tại chưa" trong Java không chịu nổi hai request đến cùng lúc.
+:::
 
-**Nên đọc trước:** [Mô hình quan hệ và SQL cốt lõi](database-relational-basics), [Chọn kiểu dữ liệu](database-data-types).
+### 2.3 Khoá ngoại, hành vi `ON DELETE` và cú sốc thiếu Index trên PostgreSQL
 
-- **Mục 2**: thuật ngữ và mô hình "mỗi sự thật một chỗ".
-- **Mục 3**: các loại quan hệ, khoá chính và khoá tự nhiên, khoá ngoại và index, chuẩn hoá tới 3NF, phi chuẩn hoá và dữ liệu "ảnh chụp", ràng buộc, xoá mềm.
-- **Mục 4**: schema đơn hàng của ShopNow, quy ước đặt tên, thêm ràng buộc vào bảng đang chạy, kiểm tra schema định kỳ.
-- **Mục 5–6**: các bẫy và lựa chọn.
-- **Mục 7**: cách trả lời phỏng vấn.
+Khoá ngoại kiểm tra toàn vẹn ở **cả hai chiều**:
+1. **Chiều ghi bảng con:** Khi `INSERT`/`UPDATE` vào `orders`, database tra index PK của `customers` (luôn có sẵn) để đảm bảo `customer_id` tồn tại.
+2. **Chiều xoá/sửa bảng cha:** Khi `DELETE FROM customers WHERE id = 42`, PostgreSQL chạy trigger nội bộ quay sang hỏi bảng con `orders`: *"Còn đơn nào trỏ tới khách 42 không?"* Nếu còn, nó xử lý theo tuỳ chọn `ON DELETE`:
 
-## 2. Khái niệm nền và thuật ngữ
-
-Mục này gom các thuật ngữ và đưa ra mô hình tư duy nền.
-
-| Thuật ngữ | Giải thích | Ví dụ |
+| Tuỳ chọn `ON DELETE` | Hành vi khi xoá dòng cha | Khi nào dùng |
 |---|---|---|
-| **Thực thể** | Một "thứ" hệ thống quản lý, thường thành một bảng | Customer, Order |
-| **Khoá chính (PK)** | Cột định danh duy nhất mỗi dòng, không NULL | `orders.id` |
-| **Khoá tự nhiên** | Thuộc tính nghiệp vụ vốn duy nhất | Email, mã SKU |
-| **Khoá thay thế (surrogate)** | Khoá vô nghĩa nghiệp vụ, do hệ thống sinh | `bigint identity` |
-| **Khoá ngoại (FK)** | Cột tham chiếu PK của bảng khác, database kiểm tra tồn tại | `order_items.order_id` |
-| **Bảng nối** | Bảng thể hiện quan hệ nhiều-nhiều | `product_tags(product_id, tag_id)` |
-| **Chuẩn hoá** | Tách bảng để mỗi sự thật lưu một chỗ | 1NF, 2NF, 3NF |
-| **Phi chuẩn hoá** | Cố ý lặp dữ liệu để đọc nhanh hoặc giữ lịch sử | `orders.items_count` |
-| **Dị thường cập nhật** | Sửa một sự thật phải sửa nhiều chỗ, dễ lệch | Tên danh mục chép ở mọi sản phẩm |
-| **Xoá mềm** | Đánh dấu đã xoá thay vì xoá dòng | `deleted_at timestamptz` |
+| `NO ACTION` / `RESTRICT` *(mặc định)* | Từ chối lệnh xoá nếu vẫn còn dòng con | Dữ liệu độc lập, quan trọng (`customers`, `products`) |
+| `CASCADE` | Tự động xoá sạch mọi dòng con liên quan | Con chỉ là một phần của cha (`order_items` theo `orders`, `product_tags` theo `products`) |
+| `SET NULL` | Gán cột FK ở bảng con thành `NULL` | Tham chiếu tuỳ chọn (`assigned_staff_id` khi nhân viên nghỉ việc) |
 
-**Mô hình tư duy: mỗi sự thật một chỗ, trừ khi sự thật đó là "giá trị tại một thời điểm".**
+Hết sức cẩn thận với `ON DELETE CASCADE`: nếu nối chuỗi `CASCADE` qua nhiều tầng (`customers → orders → order_items → payments`), một lệnh xoá nhầm một khách hàng có thể quét sạch cả lịch sử tài chính.
+
+Và đây là **cú sốc hiệu năng kinh điển trên PostgreSQL**: khác với MySQL InnoDB tự tạo index cho mọi cột FK, PostgreSQL **không tự tạo index cho cột khoá ngoại ở bảng con**. Sơ đồ luồng dưới đây và số đo thực tế trên PostgreSQL 17 (bảng con `ord` 1 triệu dòng, xoá 200 khách hàng không có đơn nào) cho thấy hậu quả ngay lập tức:
+
+```flow
+title: Luồng DELETE khách hàng kích hoạt kiểm tra FK trên bảng orders (1 triệu dòng)
+actors: App, PostgreSQL, Bảng customers, Bảng orders
+App -> PostgreSQL: DELETE FROM customers WHERE id = 42
+PostgreSQL -> Bảng customers: Tra PK và đánh dấu xoá khách id = 42
+PostgreSQL -> Bảng orders: Kiểm tra còn đơn nào có customer_id = 42 không? | Trigger FK chạy cho TỪNG dòng cha bị xoá.
+Bảng orders --> PostgreSQL: Không có index -> Seq Scan cả 1 triệu dòng! | Mất ~36 ms/khách; xoá 200 khách mất 7.248 ms và giữ lock.
+Bảng orders --> PostgreSQL: Có index (customer_id) -> Index Scan tức thì | Xoá 200 khách chỉ tốn đúng 2 ms (nhanh hơn 3.600 lần!).
+PostgreSQL --> App: Báo lỗi 23503 nếu còn đơn (NO ACTION), hoặc hoàn tất xoá
+```
+
+Đánh index trên cột khoá ngoại ở PostgreSQL mang lại lợi ích kép: vừa triệt tiêu thảm hoạ quét toàn bảng khi xoá dòng cha, vừa tăng tốc ngay truy vấn phổ biến nhất của quan hệ 1-N (*"lấy danh sách đơn hàng của khách 42"*).
+
+## 3. Chuẩn hoá 3NF, dữ liệu ảnh chụp và phi chuẩn hoá có chủ đích
+
+Mục này giúp bạn phân biệt rạch ròi ba khái niệm rất dễ trộn lẫn trong đầu dev: khi nào cần tách bảng tới 3NF, khi nào bắt buộc phải sao chép dữ liệu để bảo vệ lịch sử, và khi nào mới được phép phi chuẩn hoá vì tốc độ đọc.
+
+### 3.1 Chuẩn hoá 1NF, 2NF, 3NF qua đúng các lỗi của ShopNow
+
+**Chuẩn hoá** (*Normalization*) triệt tiêu dữ liệu lặp để mỗi khi sửa một sự thật, bạn chỉ phải chạy `UPDATE` đúng một dòng duy nhất:
 
 ```text
- Sự thật hiện tại (tên danh mục, email khách)         → lưu một chỗ, nơi khác tham chiếu bằng khoá ngoại
- Sự thật tại thời điểm giao dịch (giá lúc mua,        → chép vào bản ghi giao dịch: đây KHÔNG phải trùng lặp,
-   địa chỉ giao của đơn này)                            vì nó là một sự thật khác ("giá của dòng đơn này")
- Số liệu dẫn xuất để đọc nhanh (tổng tiền đơn,        → phi chuẩn hoá có chủ đích, kèm cơ chế giữ đồng bộ
-   số đơn của khách)
+1NF — Mỗi ô một giá trị nguyên tử, không lưu danh sách / cột lặp:
+  SAI : products(id, name, tags = 'sale,new,hot') | phone1, phone2
+  ĐÚNG: product_tags(product_id, tag_id)          | customer_phones
+
+2NF — Mọi cột không khoá phụ thuộc TOÀN BỘ khoá chính ghép:
+  SAI : order_items(order_id, product_id, qty, current_product_name)
+        -> current_product_name chỉ phụ thuộc product_id (1 phần PK)
+  ĐÚNG: Chuyển tên sản phẩm hiện tại về bảng products
+
+3NF — Không phụ thuộc bắc cầu (cột không khoá -> cột không khoá):
+  SAI : products(id, name, category_id, category_name)
+        -> category_name phụ thuộc category_id, không phụ thuộc id SP
+  ĐÚNG: Tách categories(id, name); products chỉ giữ FK category_id
 ```
 
-## 3. Cơ chế hoạt động
+Sau khi tách lên 3NF, sự cố "tên danh mục lệch nhau" biến mất hoàn toàn: đổi `"Điện thoại"` thành `"Điện thoại & Máy tính bảng"` chỉ còn là một câu `UPDATE categories SET name = ... WHERE id = 5` đúng một dòng.
 
-Mục này đi qua các quyết định cốt lõi: quan hệ, khoá, khoá ngoại, chuẩn hoá, phi chuẩn hoá, ràng buộc và xoá mềm.
+### 3.2 Phân biệt trùng lặp với dữ liệu "ảnh chụp" (Snapshot) và phi chuẩn hoá
 
-### 3.1 Ba loại quan hệ
+Đây là ranh giới phân tách dev Junior với Senior khi thiết kế schema:
 
-**Một-nhiều (1-n)**, phổ biến nhất: một khách có nhiều đơn, một đơn thuộc một khách. Khoá ngoại đặt ở **phía "nhiều"**:
+1. **Dữ liệu ảnh chụp (Snapshot) KHÔNG phải vi phạm chuẩn hoá:**
+   - `order_items.unit_price` và `order_items.product_name` mang nghĩa *"giá và tên món hàng tại thời điểm khách bấm đặt"*, hoàn toàn khác với `products.price_vnd` (*"giá đang bán hôm nay"*).
+   - `orders.shipping_address` là *"nơi shipper giao đơn 1001"*, khác với địa chỉ mới khách vừa đổi tháng này.
+   - Bắt buộc **chép giá trị tại thời điểm tạo đơn** và **không bao giờ** cập nhật ngược khi bảng `products` hay `customers` thay đổi. Hãy ghi chú trực tiếp bằng `COMMENT ON COLUMN` trong migration để đồng nghiệp sau này không "tối ưu nhầm" thành tham chiếu!
+2. **Phi chuẩn hoá có chủ đích (Denormalization) để tăng tốc đọc:**
+   - Là việc cố ý lưu sẵn các **số liệu dẫn xuất** như `orders.total_vnd` (tổng của `order_items`), `customers.orders_count` hay `products.rating_avg` để tránh phải `JOIN` và tính `SUM` lại mỗi lần mở màn hình danh sách đơn hàng.
+   - **Cái giá đi kèm:** Mọi cột phi chuẩn hoá là một **cam kết giữ đồng bộ**. Bạn chỉ được phi chuẩn hoá sau khi đã thử tối ưu index mà truy vấn vẫn đo thấy chậm, và bắt buộc phải chốt rõ cơ chế cập nhật (trong **cùng một transaction**, qua trigger, hoặc job nền) kèm một truy vấn đối soát định kỳ phát hiện lệch.
+
+## 4. Ràng buộc tầng Database và bài toán Xoá mềm
+
+Mục này giải thích cách mã hoá các luật nghiệp vụ liên cột bằng `CHECK` và xử lý cái bẫy kinh điển giữa xoá mềm (`deleted_at`) với ràng buộc `UNIQUE`.
+
+### 4.1 `NOT NULL`, `CHECK` liên cột và giới hạn cần biết
+
+Ràng buộc `CHECK` không chỉ kiểm tra một cột đơn lẻ (`qty > 0`, `status IN (...)`), mà còn diễn đạt cực gọn các **quy tắc liên cột** trên cùng một dòng. Ví dụ: *"nếu đơn hàng đã sang trạng thái `PAID`, `SHIPPED` hoặc `DELIVERED` thì cột `paid_at` tuyệt đối không được để trống"*:
 
 ```sql
-CREATE TABLE orders (
-    id          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    customer_id bigint NOT NULL REFERENCES customers(id)
-);
-```
-
-**Nhiều-nhiều (n-n)**: một sản phẩm có nhiều tag, một tag gắn nhiều sản phẩm. Không đặt được khoá ngoại ở bảng nào trong hai bảng, nên cần **bảng nối**:
-
-```sql
-CREATE TABLE product_tags (
-    product_id bigint NOT NULL REFERENCES products(id) ON DELETE CASCADE,
-    tag_id     bigint NOT NULL REFERENCES tags(id),
-    PRIMARY KEY (product_id, tag_id)          -- chặn gắn trùng một tag
-);
-CREATE INDEX ON product_tags (tag_id);        -- tìm sản phẩm theo tag
-```
-
-Đây là cách sửa sự cố "tag lưu dạng chuỗi": thay vì `LIKE '%sale%'` (quét toàn bảng, khớp nhầm "wholesale"), truy vấn `JOIN product_tags ... WHERE tag_id = ?` dùng index và chính xác. Lưu danh sách dạng chuỗi phân tách bằng dấu phẩy vi phạm 1NF (mục 3.4). PostgreSQL có kiểu mảng (`text[]`) với index GIN, hợp cho danh sách nhãn đơn giản không cần thuộc tính riêng; khi tag có tên hiển thị, mô tả, hoặc cần đếm sản phẩm theo tag, bảng nối vẫn rõ hơn.
-
-Bảng nối thường có thêm thuộc tính của chính quan hệ: `order_items` là bảng nối giữa `orders` và `products`, mang `qty` và `unit_price`.
-
-**Một-một (1-1)**: một khách có tối đa một hồ sơ thuế. Đặt khoá ngoại kèm `UNIQUE` (hoặc dùng chính PK làm FK):
-
-```sql
-CREATE TABLE customer_tax_profiles (
-    customer_id bigint PRIMARY KEY REFERENCES customers(id),
-    tax_code    varchar(20) NOT NULL
-);
-```
-
-Tách 1-1 hợp lý khi phần dữ liệu đó ít dùng, lớn, nhạy cảm (phân quyền riêng), hoặc chỉ một phần nhỏ dòng có.
-
-**Hệ quả thực tế:** quan hệ n-n luôn là một bảng nối; khoá ngoại đặt ở phía "nhiều".
-
-### 3.2 Khoá chính: khoá thay thế hay khoá tự nhiên
-
-| | Khoá thay thế (`bigint identity`) | Khoá tự nhiên (email, SKU) |
-|---|---|---|
-| Ổn định | Không bao giờ đổi | Có thể đổi (khách đổi email, SKU đổi định dạng) |
-| Kích thước | 8 byte | Thường lớn hơn (chuỗi) |
-| Ý nghĩa | Không | Có, dễ đọc |
-| Khoá ngoại trỏ tới | Gọn | Mỗi bảng con chép chuỗi; đổi giá trị phải cập nhật lan truyền |
-
-Khuyến nghị phổ biến: **khoá chính là khoá thay thế**, và khoá tự nhiên vẫn được bảo vệ bằng ràng buộc `UNIQUE`:
-
-```sql
-CREATE TABLE products (
-    id   bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    sku  varchar(20) NOT NULL UNIQUE,      -- khoá tự nhiên, vẫn duy nhất
-    name text NOT NULL
-);
-```
-
-Thiếu `UNIQUE` trên khoá tự nhiên là lỗi phổ biến: hai sản phẩm cùng SKU được tạo do người dùng bấm "Lưu" hai lần. Khoá thay thế không chống được trùng lặp nghiệp vụ; chỉ ràng buộc trên khoá tự nhiên mới chống được.
-
-Bảng nối thường dùng **khoá ghép** từ hai khoá ngoại (`PRIMARY KEY (product_id, tag_id)`). Chọn kiểu khoá (bigint, UUID) ở bài [Chọn kiểu dữ liệu](database-data-types).
-
-**Hệ quả thực tế:** PK là khoá thay thế, khoá tự nhiên có `UNIQUE`; bảng nối dùng khoá ghép.
-
-### 3.3 Khoá ngoại và index đi kèm
-
-Khoá ngoại đảm bảo `order_items.order_id` luôn trỏ tới một đơn tồn tại. Database kiểm tra ở **cả hai phía**:
-
-- **Ghi bảng con**: chèn `order_items` với `order_id` không tồn tại bị từ chối.
-- **Xoá/sửa bảng cha**: xoá một đơn còn dòng con bị từ chối (mặc định `NO ACTION`), hoặc xử lý theo `ON DELETE`. Đã thử: xoá khách còn đơn báo `violates foreign key constraint ... is still referenced from table "orders"`.
-
-Các lựa chọn `ON DELETE`:
-
-| Tuỳ chọn | Khi xoá cha | Dùng khi |
-|---|---|---|
-| `NO ACTION` / `RESTRICT` (mặc định) | Từ chối nếu còn con | Dữ liệu quan trọng: khách còn đơn |
-| `CASCADE` | Xoá luôn các con | Con là một phần của cha: dòng đơn của đơn, tag của sản phẩm |
-| `SET NULL` | Đặt FK của con thành NULL | Quan hệ tuỳ chọn: người phụ trách bị xoá |
-
-`CASCADE` tiện nhưng nguy hiểm khi lan nhiều tầng: xoá một khách có thể xoá đơn, dòng đơn, thanh toán. Chỉ dùng khi con thật sự không có ý nghĩa nếu thiếu cha.
-
-**Index trên cột khoá ngoại.** PostgreSQL **tự tạo index cho PK và UNIQUE, nhưng không tự tạo index cho cột khoá ngoại** ở bảng con (MySQL InnoDB thì tự tạo). Khi xoá một dòng cha, database phải tìm các dòng con trỏ tới nó; không có index thì mỗi lần xoá là một lần quét toàn bảng con. Đã đo trên PostgreSQL 17, bảng `ord` 1 triệu dòng trỏ tới `cust`, xoá 200 khách không có đơn:
-
-```text
-không có index trên ord(customer_id):  DELETE 200 dòng cust  →  7.248 ms
-có index trên ord(customer_id):        DELETE 200 dòng cust  →      2 ms
-```
-
-Chênh nhau hơn 3.600 lần, và trong suốt 7 giây đó transaction giữ khoá trên các dòng đã xoá. Đó là sự cố "xoá khách hàng mất 7 giây". Index này còn phục vụ truy vấn phổ biến nhất của quan hệ 1-n: "các đơn của khách X".
-
-**Hệ quả thực tế:** mọi cột khoá ngoại trong PostgreSQL đều cần index (trừ khi bảng con rất nhỏ); kiểm tra định kỳ (mục 4.5).
-
-### 3.4 Chuẩn hoá tới 3NF
-
-Chuẩn hoá là quy trình tách bảng để loại bỏ dữ liệu lặp và dị thường. Ba dạng chuẩn đầu đủ cho hầu hết hệ thống giao dịch:
-
-**1NF: mỗi ô một giá trị nguyên tử, không nhóm lặp.**
-
-```text
- Vi phạm:  products(id, name, tags = 'sale,new,hot')      phone1, phone2, phone3
- Sửa:      product_tags(product_id, tag_id)                customer_phones(customer_id, phone)
-```
-
-**2NF: mọi cột không khoá phụ thuộc vào toàn bộ khoá chính** (chỉ liên quan khi khoá ghép).
-
-```text
- Vi phạm:  order_items(order_id, product_id, qty, product_name)
-           product_name chỉ phụ thuộc product_id, không phụ thuộc cả (order_id, product_id)
- Sửa:      product_name về bảng products
-```
-
-**3NF: cột không khoá không phụ thuộc vào cột không khoá khác** (không phụ thuộc bắc cầu).
-
-```text
- Vi phạm:  products(id, name, category_id, category_name)
-           category_name phụ thuộc category_id, không phụ thuộc trực tiếp id sản phẩm
- Sửa:      categories(id, name); products chỉ giữ category_id
-```
-
-Đó là sự cố "tên danh mục lệch nhau": `category_name` được chép vào mọi sản phẩm, đổi tên ở một nơi để lại các bản cũ. Sau khi chuẩn hoá, đổi tên là một câu `UPDATE categories` một dòng.
-
-Một câu dễ nhớ cho 3NF: mỗi cột không khoá mô tả "khoá, toàn bộ khoá, và không gì khác ngoài khoá".
-
-**Hệ quả thực tế:** thiết kế tới 3NF làm mặc định; mỗi lần thấy cùng một sự thật xuất hiện ở hai bảng, hỏi "đây là trùng lặp hay là ảnh chụp tại thời điểm?" (mục 3.5).
-
-### 3.5 Phi chuẩn hoá có chủ đích và dữ liệu "ảnh chụp"
-
-Không phải mọi dữ liệu lặp đều là vi phạm chuẩn hoá.
-
-**Dữ liệu ảnh chụp tại thời điểm giao dịch** là một sự thật **khác**:
-
-- `order_items.unit_price` là "giá của dòng đơn này lúc mua", khác với `products.price` là "giá đang bán". Sự cố "giá thay đổi làm sai doanh thu quá khứ" đến từ việc coi hai thứ này là một.
-- `orders.shipping_address` là "địa chỉ giao của đơn này", khác với địa chỉ hiện tại của khách. Sự cố "đổi địa chỉ làm sai lịch sử đơn" đến từ việc chỉ tham chiếu.
-
-Những cột này **phải** được chép vào bản ghi giao dịch, và không bao giờ cập nhật theo bảng gốc.
-
-**Phi chuẩn hoá để đọc nhanh** là cố ý lặp số liệu dẫn xuất:
-
-- `orders.total_vnd` (tổng của các dòng đơn), `customers.orders_count`, `products.rating_avg`.
-
-Mỗi cột như vậy là một **cam kết giữ đồng bộ**: cập nhật trong cùng transaction với dữ liệu gốc, trigger, hoặc job tính lại định kỳ, kèm kiểm tra đối soát. Chỉ phi chuẩn hoá khi đã đo được truy vấn gốc chậm và quan trọng; ưu tiên index, materialized view hoặc cache trước.
-
-**Hệ quả thực tế:** giá, địa chỉ, tên tại thời điểm giao dịch luôn chép vào bản ghi giao dịch; số liệu dẫn xuất chỉ phi chuẩn hoá khi có lý do đo được và có cơ chế đồng bộ.
-
-### 3.6 Ràng buộc: NOT NULL, CHECK, UNIQUE
-
-Ràng buộc biến quy tắc nghiệp vụ thành thứ database tự kiểm tra cho mọi đường ghi:
-
-```sql
-CREATE TABLE order_items (
-    order_id    bigint NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
-    line_no     smallint NOT NULL,
-    product_id  bigint NOT NULL REFERENCES products(id),
-    qty         int NOT NULL CHECK (qty > 0),
-    unit_price  numeric(14,0) NOT NULL CHECK (unit_price >= 0),
-    PRIMARY KEY (order_id, line_no)
-);
-
 ALTER TABLE orders ADD CONSTRAINT orders_status_chk
     CHECK (status IN ('PLACED', 'PAID', 'SHIPPED', 'DELIVERED', 'CANCELLED'));
+
 ALTER TABLE orders ADD CONSTRAINT orders_paid_at_chk
     CHECK (status NOT IN ('PAID', 'SHIPPED', 'DELIVERED') OR paid_at IS NOT NULL);
 ```
 
-Đã thử: chèn `status = 'paid'` (chữ thường) bị từ chối với `violates check constraint "orders_status_chk"`, vì so sánh chuỗi phân biệt hoa thường. Ràng buộc thứ hai thể hiện quy tắc liên cột: đơn đã thanh toán phải có thời điểm thanh toán.
+Thử chèn `status = 'paid'` (chữ thường) hoặc `status = 'PAID'` kèm `paid_at = NULL` trên PostgreSQL 17 sẽ bị từ chối ngay với thông báo chỉ đích danh tên constraint (`violates check constraint "orders_paid_at_chk"`).
 
-Giới hạn của `CHECK`: chỉ xem được **dòng hiện tại**, không truy vấn bảng khác (quy tắc liên bảng dùng khoá ngoại, trigger, hoặc ràng buộc `EXCLUDE` của PostgreSQL cho khoảng thời gian không chồng nhau). `CHECK` chấp nhận NULL (UNKNOWN), nên cột bắt buộc cần thêm `NOT NULL`, như bài [NULL trong SQL](database-null-semantics).
+Hai giới hạn kỹ thuật của `CHECK` bạn cần nhớ:
+- `CHECK` chỉ nhìn thấy **các cột trên chính dòng hiện tại** (không chạy subquery sang bảng khác — luật liên bảng phải dùng `FOREIGN KEY`, trigger, hoặc ràng buộc `EXCLUDE` của PostgreSQL cho bài toán chống chồng lấn khung giờ đặt phòng/khuyến mãi).
+- `CHECK` **chấp nhận `NULL`** (vì biểu thức trả về `UNKNOWN`, không phải `FALSE`), nên mọi cột bắt buộc luôn phải khai báo song song `NOT NULL`.
 
-Đặt tên ràng buộc tường minh (`orders_status_chk`) để thông báo lỗi dễ hiểu và ứng dụng có thể ánh xạ lỗi sang thông điệp cho người dùng.
+### 4.2 Xoá mềm (`deleted_at`) và bẫy chặn `UNIQUE`
 
-**Hệ quả thực tế:** mỗi quy tắc nghiệp vụ "không bao giờ được sai" nên có một ràng buộc; kiểm tra ở ứng dụng để báo lỗi đẹp, ràng buộc ở database để không bao giờ sai.
+Nhiều đội thêm cột `deleted_at TIMESTAMPTZ` (xoá mềm — *soft delete*) vào mọi bảng để dễ khôi phục hoặc giữ dấu vết kiểm toán. Trước khi làm theo thói quen đó, hãy cân nhắc 3 hệ luỵ đi kèm:
+1. **Mọi câu `SELECT` phải nhớ thêm `WHERE deleted_at IS NULL`**; chỉ cần một query báo cáo quên lọc là dữ liệu đã xoá hiện lại lên màn hình.
+2. **Bảng và index phình to dần** vì mang theo hàng triệu dòng chết.
+3. **Kẹt ràng buộc `UNIQUE`:** Khách `an@shopnow.vn` xoá tài khoản (đặt `deleted_at = now()`), tuần sau muốn đăng ký lại đúng email đó liền bị lỗi `23505` vì `UNIQUE (email)` tính cả các dòng đã xoá mềm!
 
-### 3.7 Xoá mềm và UNIQUE
-
-Xoá mềm (`deleted_at timestamptz`) giữ lại dòng để khôi phục, đối soát, hoặc vì dữ liệu khác còn tham chiếu. Nó kéo theo ba vấn đề:
-
-1. **Mọi truy vấn phải nhớ `WHERE deleted_at IS NULL`**; quên một chỗ là hiển thị dữ liệu đã xoá.
-2. **`UNIQUE` vẫn tính dòng đã xoá**: không đăng ký lại được email của tài khoản đã xoá. Đó là sự cố ở mục 1.1.
-3. **Bảng phình** với dòng không dùng, index chứa cả chúng.
-
-Cách sửa vấn đề 2 là **unique index một phần** (partial index). Đã thử trên PostgreSQL 17:
+Trên PostgreSQL, giải pháp sạch nhất là thay `UNIQUE` toàn bảng bằng **Partial Unique Index** (index duy nhất một phần chỉ áp dụng cho dòng đang hoạt động, kèm `lower(email)` để chống trùng hoa/thường):
 
 ```sql
+-- Chỉ bắt buộc duy nhất với tài khoản chưa bị xoá mềm
 CREATE UNIQUE INDEX customers_email_active_uq
-    ON customers (email) WHERE deleted_at IS NULL;
+    ON customers (lower(email))
+    WHERE deleted_at IS NULL;
 ```
 
-Kết quả: tài khoản `an@shopnow.vn` đã xoá mềm, đăng ký mới cùng email thành công; nhưng tạo thêm một tài khoản **đang hoạt động** cùng email thì bị từ chối với `duplicate key value violates unique constraint "customers_email_active_uq"`. MySQL không có partial index; cách thường dùng là cột sinh `active_email = IF(deleted_at IS NULL, email, NULL)` với `UNIQUE` (MySQL cho nhiều NULL).
+Kiểm chứng thực tế trên PostgreSQL 17: sau khi gán `deleted_at = now()` cho `an@shopnow.vn`, lệnh tạo tài khoản mới với cùng email chạy thành công; nhưng nếu cố tạo thêm tài khoản thứ hai cùng email khi tài khoản đầu vẫn đang `deleted_at IS NULL`, database chặn ngay với `duplicate key value violates unique constraint "customers_email_active_uq"`.
 
-Sơ đồ dưới đây theo một lần xoá khách hàng qua kiểm tra khoá ngoại, so sánh có và không có index trên bảng con.
-
-```flow
-title: Xoá khách hàng và kiểm tra khoá ngoại ở bảng đơn hàng
-actors: Ứng dụng, PostgreSQL, Bảng customers, Bảng orders
-Ứng dụng -> PostgreSQL: DELETE FROM customers WHERE id = 42
-PostgreSQL -> Bảng customers: tìm và đánh dấu xoá dòng 42 (theo index PK)
-PostgreSQL -> Bảng orders: còn đơn nào có customer_id = 42 không? | Trigger nội bộ của khoá ngoại chạy cho mỗi dòng bị xoá.
-Bảng orders --> PostgreSQL: không có index trên customer_id nên quét toàn bộ 1 triệu dòng | Khoảng 36 ms mỗi khách; 200 khách mất 7,2 giây.
-Bảng orders --> PostgreSQL: có index trên customer_id nên tra index, trả lời ngay | 200 khách mất 2 ms.
-PostgreSQL --> Ứng dụng: lỗi khoá ngoại nếu còn đơn (NO ACTION), hoặc xoá thành công
-note: PostgreSQL không tự tạo index cho cột khoá ngoại ở bảng con; MySQL InnoDB thì có
-```
-
-**Hệ quả thực tế:** chỉ xoá mềm khi có lý do; nếu dùng, unique index một phần và view hoặc bộ lọc mặc định cho dòng còn hoạt động.
-
-## 4. Sử dụng trong thực tế
-
-Mục này dựng lại schema đơn hàng của ShopNow, sửa các sự cố ở mục 1.1, và đưa ra quy ước cùng cách kiểm tra.
-
-### 4.1 Schema đơn hàng của ShopNow
-
-Bối cảnh: thiết kế lại phần đặt hàng từ yêu cầu "khách đặt đơn gồm nhiều sản phẩm, giao tới một địa chỉ; sản phẩm thuộc một danh mục và có nhiều tag".
+*Khác biệt trên MySQL 8.4:* MySQL không hỗ trợ partial index có mệnh đề `WHERE`. Cách chuẩn là tạo thêm một **generated column** lưu email khi còn sống và `NULL` khi đã xoá (do MySQL cho phép nhiều giá trị `NULL` trong cột `UNIQUE`):
 
 ```sql
+-- MySQL 8.4: giả lập partial unique index bằng generated column
+ALTER TABLE customers
+    ADD COLUMN active_email VARCHAR(255)
+        GENERATED ALWAYS AS (IF(deleted_at IS NULL, LOWER(email), NULL)) STORED,
+    ADD UNIQUE KEY customers_email_active_uq (active_email);
+```
+
+## 5. Triển khai thực tế và kiểm thử tự động trong Spring Boot
+
+Mục này tổng hợp trọn bộ schema đã sửa sạch 7 sự cố của ShopNow, quy trình đồng bộ cột phi chuẩn hoá `total_vnd`, cách thêm FK không downtime vào bảng cũ và bài test JUnit 5 + Testcontainers tự động chặn PR thiếu PK hoặc thiếu index FK.
+
+### 5.1 Schema đơn hàng hoàn chỉnh của ShopNow (PostgreSQL 16+)
+
+Khối 1 định nghĩa danh mục, sản phẩm (3NF) và khách hàng (partial unique index cho xoá mềm):
+
+```sql
+-- V1__shopnow_catalog_and_customers.sql
 CREATE TABLE categories (
-    id        bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    parent_id bigint REFERENCES categories(id),
-    name      text NOT NULL
+    id        BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id BIGINT REFERENCES categories(id),
+    name      TEXT NOT NULL
 );
-CREATE INDEX ON categories (parent_id);
+CREATE INDEX idx_categories_parent_id ON categories (parent_id);
 
 CREATE TABLE products (
-    id          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    sku         varchar(20) NOT NULL UNIQUE,
-    name        text NOT NULL,
-    category_id bigint NOT NULL REFERENCES categories(id),
-    price_vnd   numeric(14,0) NOT NULL CHECK (price_vnd >= 0)   -- giá đang bán
+    id          BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    sku         VARCHAR(20) NOT NULL CONSTRAINT uq_products_sku UNIQUE,
+    name        TEXT NOT NULL,
+    category_id BIGINT NOT NULL REFERENCES categories(id),
+    price_vnd   NUMERIC(14,0) NOT NULL CHECK (price_vnd >= 0) -- giá hiện tại
 );
-CREATE INDEX ON products (category_id);
+CREATE INDEX idx_products_category_id ON products (category_id);
 
 CREATE TABLE customers (
-    id         bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    email      text NOT NULL,
-    full_name  text NOT NULL,
-    deleted_at timestamptz
+    id         BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    email      TEXT NOT NULL,
+    full_name  TEXT NOT NULL,
+    deleted_at TIMESTAMPTZ
 );
-CREATE UNIQUE INDEX customers_email_active_uq ON customers (lower(email)) WHERE deleted_at IS NULL;
+CREATE UNIQUE INDEX customers_email_active_uq
+    ON customers (lower(email)) WHERE deleted_at IS NULL;
+```
 
+Khối 2 định nghĩa bảng đơn hàng, dòng đơn hàng (có ảnh chụp lịch sử và `COMMENT` giải thích quyết định) và bảng nối N-N `product_tags`:
+
+```sql
+-- V2__shopnow_orders_and_tags.sql
 CREATE TABLE orders (
-    id               bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    customer_id      bigint NOT NULL REFERENCES customers(id),         -- NO ACTION: không xoá khách còn đơn
-    status           text NOT NULL DEFAULT 'PLACED',
-    shipping_name    text NOT NULL,                                    -- ảnh chụp tại lúc đặt
-    shipping_address text NOT NULL,                                    -- ảnh chụp tại lúc đặt
-    total_vnd        numeric(14,0) NOT NULL CHECK (total_vnd >= 0),    -- phi chuẩn hoá, tính trong cùng transaction
-    created_at       timestamptz NOT NULL DEFAULT now(),
-    paid_at          timestamptz,
-    CONSTRAINT orders_status_chk CHECK (status IN ('PLACED','PAID','SHIPPED','DELIVERED','CANCELLED'))
+    id               BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    customer_id      BIGINT NOT NULL REFERENCES customers(id),
+    status           TEXT NOT NULL DEFAULT 'PLACED',
+    shipping_name    TEXT NOT NULL,                             -- ảnh chụp
+    shipping_address TEXT NOT NULL,                             -- ảnh chụp
+    total_vnd        NUMERIC(14,0) NOT NULL CHECK (total_vnd >= 0),
+    created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+    paid_at          TIMESTAMPTZ,
+    CONSTRAINT orders_status_chk
+        CHECK (status IN ('PLACED','PAID','SHIPPED','DELIVERED','CANCELLED')),
+    CONSTRAINT orders_paid_at_chk
+        CHECK (status NOT IN ('PAID','SHIPPED','DELIVERED') OR paid_at IS NOT NULL)
 );
-CREATE INDEX ON orders (customer_id, created_at DESC);
+CREATE INDEX idx_orders_customer_created ON orders (customer_id, created_at DESC);
 
 CREATE TABLE order_items (
-    order_id   bigint NOT NULL REFERENCES orders(id) ON DELETE CASCADE,   -- dòng đơn là một phần của đơn
-    line_no    smallint NOT NULL,
-    product_id bigint NOT NULL REFERENCES products(id),
-    product_name text NOT NULL,                                          -- ảnh chụp tên lúc mua
-    qty        int NOT NULL CHECK (qty > 0),
-    unit_price numeric(14,0) NOT NULL CHECK (unit_price >= 0),          -- ảnh chụp giá lúc mua
+    order_id     BIGINT NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+    line_no      SMALLINT NOT NULL,
+    product_id   BIGINT NOT NULL REFERENCES products(id),
+    product_name TEXT NOT NULL,                                 -- ảnh chụp
+    qty          INT NOT NULL CHECK (qty > 0),
+    unit_price   NUMERIC(14,0) NOT NULL CHECK (unit_price >= 0),-- ảnh chụp
     PRIMARY KEY (order_id, line_no)
 );
-CREATE INDEX ON order_items (product_id);
+CREATE INDEX idx_order_items_product_id ON order_items (product_id);
+
+CREATE TABLE tags (
+    id   BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    name VARCHAR(40) NOT NULL UNIQUE
+);
+CREATE TABLE product_tags (
+    product_id BIGINT NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+    tag_id     BIGINT NOT NULL REFERENCES tags(id),
+    PRIMARY KEY (product_id, tag_id)
+);
+CREATE INDEX idx_product_tags_tag_id ON product_tags (tag_id);
+COMMENT ON COLUMN order_items.unit_price IS 'Ảnh chụp giá lúc mua';
 ```
 
-Các quyết định gắn với từng sự cố: `shipping_address` và `unit_price` là ảnh chụp; `categories` tách riêng (3NF); khoá ngoại có index đi kèm; `ON DELETE CASCADE` chỉ cho `order_items`; unique index một phần cho email; `product_tags` là bảng nối như mục 3.1. `orders(customer_id, created_at DESC)` vừa phục vụ khoá ngoại vừa phục vụ trang "đơn hàng của tôi" sắp theo mới nhất.
+**Quy ước đặt tên giúp schema dễ đọc qua nhiều năm:** Tên bảng danh từ số nhiều `snake_case` (`orders`, `order_items`), tránh từ khoá SQL (`order`, `user`, `group`) và chữ hoa; PK là `id`; FK là `<bảng_số_ít>_id`; thời điểm dùng `<động_từ>_at` (`created_at`, `paid_at`); cờ dùng `is_`/`has_`; tiền gắn hậu tố đơn vị (`price_vnd`); constraint đặt tên `<bảng>_<cột>_<loại>`.
 
-### 4.2 Giữ total_vnd đồng bộ
+### 5.2 Giữ cột phi chuẩn hoá `orders.total_vnd` đồng bộ và đối soát
 
-Bối cảnh: `orders.total_vnd` là phi chuẩn hoá; phải luôn bằng tổng các dòng.
-
-Cách đơn giản nhất: ứng dụng tạo đơn và các dòng trong **cùng một transaction**, tính tổng từ chính các dòng vừa chèn:
+Khi chấp nhận phi chuẩn hoá `orders.total_vnd`, hãy tính và cập nhật nó trong **cùng transaction** tạo đơn (ở Spring Boot là một method `@Transactional`), đồng thời chạy một job đối soát hằng đêm để báo alert ngay nếu có bug làm lệch số:
 
 ```sql
+-- Tạo đơn và tính tổng trong cùng 1 transaction (không tin tổng tiền client gửi lên)
 BEGIN;
 INSERT INTO orders (customer_id, shipping_name, shipping_address, total_vnd)
-VALUES (42, 'Nguyễn An', '12 Lý Thường Kiệt, Hà Nội', 0) RETURNING id;      -- giả sử id = 1001
+VALUES (42, 'Nguyễn An', '12 Lý Thường Kiệt, Hà Nội', 0) RETURNING id; -- vd: 1001
+
 INSERT INTO order_items (order_id, line_no, product_id, product_name, qty, unit_price)
 SELECT 1001, row_number() OVER (), p.id, p.name, c.qty, p.price_vnd
-FROM cart_items c JOIN products p ON p.id = c.product_id WHERE c.customer_id = 42;
-UPDATE orders SET total_vnd = (SELECT sum(qty * unit_price) FROM order_items WHERE order_id = 1001)
+FROM cart_items c JOIN products p ON p.id = c.product_id
+WHERE c.customer_id = 42;
+
+UPDATE orders
+SET total_vnd = (SELECT COALESCE(SUM(qty * unit_price), 0)
+                 FROM order_items WHERE order_id = 1001)
 WHERE id = 1001;
 COMMIT;
-```
 
-Kèm một truy vấn đối soát chạy hằng đêm, báo động khi có lệch:
-
-```sql
-SELECT o.id, o.total_vnd, sum(i.qty * i.unit_price) AS computed
+-- Truy vấn đối soát hằng đêm (kết quả phải luôn rỗng)
+SELECT o.id, o.total_vnd, SUM(i.qty * i.unit_price) AS computed
 FROM orders o JOIN order_items i ON i.order_id = o.id
 WHERE o.created_at >= now() - interval '1 day'
 GROUP BY o.id, o.total_vnd
-HAVING o.total_vnd <> sum(i.qty * i.unit_price);
+HAVING o.total_vnd <> SUM(i.qty * i.unit_price);
 ```
 
-### 4.3 Quy ước đặt tên
+### 5.3 Bổ sung khoá ngoại vào bảng lớn không downtime
 
-Bối cảnh: schema do nhiều người viết qua nhiều năm cần nhất quán.
-
-| Đối tượng | Quy ước của ShopNow | Ví dụ |
-|---|---|---|
-| Bảng | Danh từ số nhiều, snake_case | `orders`, `order_items` |
-| Khoá chính | `id` | `orders.id` |
-| Khoá ngoại | `<bảng số ít>_id` | `customer_id` |
-| Thời điểm | `<động từ>_at`, kiểu `timestamptz` | `created_at`, `paid_at` |
-| Ngày | `<danh từ>_on` hoặc `_date` | `birth_date` |
-| Cờ | `is_` / `has_` | `is_active` |
-| Tiền | hậu tố đơn vị | `total_vnd` |
-| Ràng buộc | `<bảng>_<cột>_<loại>` | `orders_status_chk`, `customers_email_active_uq` |
-
-Tránh từ khoá SQL làm tên (`order`, `user`, `group`) vì phải bao trong dấu nháy ở mọi truy vấn; tránh chữ hoa trong PostgreSQL (tên không có nháy bị chuyển thành chữ thường).
-
-### 4.4 Thêm ràng buộc vào bảng đang chạy
-
-Bối cảnh: bảng `order_items` cũ chưa có khoá ngoại, có dòng mồ côi, bảng lớn đang phục vụ production.
+Nếu bảng `order_items` trên production đã chứa hàng chục triệu dòng mà trước đó quên đặt FK, tuyệt đối không chạy `ADD CONSTRAINT ... FOREIGN KEY` trực tiếp (vì PostgreSQL sẽ giữ khoá chặn toàn bộ lệnh ghi suốt quá trình quét bảng). Thực hiện đúng 4 bước an toàn sau (chi tiết hơn ở [Migration không downtime](database-zero-downtime-migration)):
 
 ```sql
--- 1. Tìm dòng mồ côi
-SELECT count(*) FROM order_items i
+-- 1. Kiểm tra và dọn các dòng mồ côi trước (chuyển sang bảng lưu trữ rồi xoá)
+SELECT COUNT(*) FROM order_items i
 WHERE NOT EXISTS (SELECT 1 FROM orders o WHERE o.id = i.order_id);
 
--- 2. Xử lý chúng (chuyển sang bảng lưu trữ rồi xoá), sau đó tạo index trên bảng con không khoá ghi
-CREATE INDEX CONCURRENTLY order_items_order_id_idx ON order_items (order_id);
+-- 2. Tạo index trên cột FK không chặn ghi (đặt riêng 1 file Flyway)
+CREATE INDEX CONCURRENTLY idx_order_items_order_id ON order_items (order_id);
 
--- 3. Thêm khoá ngoại NOT VALID: chỉ kiểm tra dòng mới, gần như tức thì
-ALTER TABLE order_items ADD CONSTRAINT order_items_order_fk
+-- 3. Thêm FK với NOT VALID: chạy vài ms, bắt đầu kiểm tra ngay cho dòng mới
+ALTER TABLE order_items ADD CONSTRAINT fk_order_items_order
     FOREIGN KEY (order_id) REFERENCES orders(id) NOT VALID;
 
--- 4. Kiểm tra dữ liệu cũ với khoá nhẹ hơn, không chặn ghi
-ALTER TABLE order_items VALIDATE CONSTRAINT order_items_order_fk;
+-- 4. Quét xác nhận dữ liệu cũ với khoá nhẹ hơn (SHARE UPDATE EXCLUSIVE)
+ALTER TABLE order_items VALIDATE CONSTRAINT fk_order_items_order;
 ```
 
-Thêm khoá ngoại theo cách thường (`ADD CONSTRAINT ... FOREIGN KEY` không có `NOT VALID`) quét toàn bộ bảng con trong khi giữ khoá chặn ghi, nên với bảng lớn là downtime. Mẫu `NOT VALID` + `VALIDATE` áp dụng cả cho `CHECK`. Chi tiết về các bước này ở bài [Migration không downtime](database-zero-downtime-migration).
+### 5.4 Khoá chất lượng Schema bằng Testcontainers trên CI
 
-### 4.5 Kiểm tra schema định kỳ
+Đưa hai câu kiểm tra hệ thống (`pg_constraint` + `pg_index` và `information_schema`) vào một bài JUnit 5 test chạy cùng Flyway trên PostgreSQL container. Bất kỳ PR nào thêm bảng thiếu `PRIMARY KEY` hoặc thêm `FOREIGN KEY` mà quên đánh index sẽ bị chặn đỏ ngay trên CI:
 
-Bối cảnh: phát hiện sớm khoá ngoại thiếu index và bảng thiếu khoá chính.
+```java
+@SpringBootTest
+@Testcontainers
+class SchemaHealthPolicyIT {
+    @Container @ServiceConnection
+    static PostgreSQLContainer<?> pg =
+        new PostgreSQLContainer<>("postgres:16-alpine");
 
-```sql
--- Khoá ngoại (một cột) không có index nào bắt đầu bằng cột đó
-SELECT c.conrelid::regclass AS table_name, a.attname AS fk_column
-FROM pg_constraint c
-JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = c.conkey[1]
-WHERE c.contype = 'f' AND array_length(c.conkey, 1) = 1
-  AND NOT EXISTS (
-      SELECT 1 FROM pg_index i
-      WHERE i.indrelid = c.conrelid AND i.indkey[0] = c.conkey[1]
-  );
+    @Autowired JdbcClient jdbc;
 
--- Bảng không có khoá chính
-SELECT t.table_schema, t.table_name
-FROM information_schema.tables t
-WHERE t.table_type = 'BASE TABLE' AND t.table_schema NOT IN ('pg_catalog', 'information_schema')
-  AND NOT EXISTS (
-      SELECT 1 FROM information_schema.table_constraints tc
-      WHERE tc.table_schema = t.table_schema AND tc.table_name = t.table_name
-        AND tc.constraint_type = 'PRIMARY KEY');
+    @Test
+    void everyTableHasPkAndEveryFkHasLeadingIndex() {
+        var fksWithoutIndex = jdbc.sql("""
+            SELECT c.conrelid::regclass || '.' || a.attname
+            FROM pg_constraint c
+            JOIN pg_attribute a
+              ON a.attrelid = c.conrelid AND a.attnum = c.conkey[1]
+            WHERE c.contype = 'f' AND array_length(c.conkey, 1) = 1
+              AND NOT EXISTS (
+                SELECT 1 FROM pg_index i
+                WHERE i.indrelid = c.conrelid AND i.indkey[0] = c.conkey[1])
+            """).query(String.class).list();
+
+        var tablesWithoutPk = jdbc.sql("""
+            SELECT t.table_name FROM information_schema.tables t
+            WHERE t.table_type = 'BASE TABLE' AND t.table_schema = 'public'
+              AND NOT EXISTS (
+                SELECT 1 FROM information_schema.table_constraints tc
+                WHERE tc.table_schema = t.table_schema
+                  AND tc.table_name = t.table_name
+                  AND tc.constraint_type = 'PRIMARY KEY')
+            """).query(String.class).list();
+
+        assertThat(fksWithoutIndex).as("FK thiếu index").isEmpty();
+        assertThat(tablesWithoutPk).as("Bảng thiếu PK").isEmpty();
+    }
+}
 ```
 
-Chạy hai truy vấn này trong test tích hợp (Testcontainers) sau khi áp mọi migration; kết quả phải rỗng. Mỗi pull request thêm khoá ngoại mà quên index sẽ bị CI chặn.
+## 6. Bẫy thường gặp và sự cố
 
-### 4.6 Khi yêu cầu thay đổi
+Năm bẫy thiết kế schema phổ biến nhất trong các dự án Java/Spring thực tế:
 
-Bối cảnh: schema sẽ thay đổi; thiết kế để thay đổi rẻ.
+### 6.1 Quên đánh index cho cột khoá ngoại trên PostgreSQL
 
-- **Thêm cột cho phép NULL hoặc có mặc định** là thay đổi rẻ (PostgreSQL 11+ thêm cột với `DEFAULT` hằng số không viết lại bảng).
-- **Đổi quan hệ 1-n thành n-n** (một sản phẩm thuộc nhiều danh mục): tạo bảng nối, ghi kép, backfill, chuyển đọc, rồi bỏ cột cũ, theo mẫu expand/contract.
-- **Tránh "bảng thần thánh"** kiểu `entity_attributes(entity_id, key, value)` (EAV) cho dữ liệu có cấu trúc: mất kiểu, mất ràng buộc, truy vấn phức tạp. Thuộc tính thật sự linh hoạt dùng cột `jsonb`.
-- **Ghi lại quyết định**: comment trên bảng và cột (`COMMENT ON COLUMN orders.shipping_address IS 'Ảnh chụp địa chỉ lúc đặt, không cập nhật theo khách'`) giúp người sau không "sửa" nhầm thành tham chiếu.
+- **Triệu chứng:** Lệnh `DELETE` ở bảng cha (`customers`, `products`) chậm bất thường hàng giây, giữ lock lâu làm nghẽn connection pool; truy vấn lấy danh sách con theo cha bị `Seq Scan`.
+- **Nguyên nhân:** PostgreSQL không tự tạo index cho cột FK ở bảng con như MySQL InnoDB; trigger FK phải quét toàn bảng con cho từng dòng cha bị xoá.
+- **Cách phát hiện:** Chạy bài test quét `pg_constraint`/`pg_index` ở Mục 5.4, hoặc soi `EXPLAIN ANALYZE DELETE` thấy thời gian nằm ở trigger kiểm tra FK.
+- **Cách sửa:** Tạo index bằng `CREATE INDEX CONCURRENTLY` bắt đầu bằng cột FK (hoặc gộp làm cột đứng đầu của composite index như `(customer_id, created_at DESC)`).
 
-## 5. Bẫy thường gặp và sự cố
+### 6.2 Tham chiếu dữ liệu đang thay đổi thay vì lưu ảnh chụp lịch sử
 
-Các bẫy dưới đây thường chỉ lộ ra khi dữ liệu đã lớn hoặc đã sai.
+- **Triệu chứng:** Sửa giá sản phẩm hoặc khách đổi địa chỉ khiến doanh thu quý trước thay đổi và hoá đơn cũ hiển thị sai địa chỉ.
+- **Nguyên nhân:** Chỉ lưu `product_id` hoặc `customer_id` rồi `JOIN` đọc giá/địa chỉ hiện tại cho báo cáo và hoá đơn lịch sử.
+- **Cách phát hiện:** Thử đổi giá một sản phẩm và đổi địa chỉ khách trên staging rồi mở lại hoá đơn cũ kiểm tra xem tổng tiền và địa chỉ có bị đổi theo không.
+- **Cách sửa:** Chép `unit_price`, `product_name`, `shipping_address` vào bản ghi đơn hàng ngay lúc tạo và không cập nhật lại.
 
-### 5.1 Khoá ngoại không có index
+### 6.3 Bỏ khoá ngoại để "viết code cho nhanh"
 
-- **Triệu chứng:** xoá hoặc cập nhật khoá ở bảng cha chậm hàng giây, giữ khoá lâu; truy vấn "con của X" chậm.
-- **Nguyên nhân:** PostgreSQL không tự tạo index cho cột FK ở bảng con; mỗi lần kiểm tra quét toàn bảng (mục 3.3).
-- **Cách phát hiện:** truy vấn kiểm tra ở mục 4.5; `EXPLAIN ANALYZE DELETE` cho thấy thời gian trong trigger khoá ngoại.
-- **Cách sửa:** `CREATE INDEX CONCURRENTLY` trên cột FK.
+- **Triệu chứng:** Xuất hiện hàng nghìn dòng `order_items` mồ côi, câu `INNER JOIN` bị rơi mất dòng, tổng đối soát giữa hai báo cáo lệch nhau.
+- **Nguyên nhân:** Tin rằng tầng Service Java sẽ luôn giữ nhất quán tham chiếu, bỏ qua các script sửa tay, batch job và lỗi race condition.
+- **Cách phát hiện:** Chạy truy vấn `NOT EXISTS` đối chiếu từng bảng con với bảng cha.
+- **Cách sửa:** Dọn dữ liệu mồ côi và bổ sung FK không downtime bằng quy trình `NOT VALID` + `VALIDATE CONSTRAINT` ở Mục 5.3.
 
-### 5.2 Tham chiếu thay vì ảnh chụp
+### 6.4 Lưu danh sách phân tách dấu phẩy trong một cột chuỗi
 
-- **Triệu chứng:** hoá đơn cũ hiển thị giá hoặc địa chỉ mới; doanh thu quá khứ thay đổi.
-- **Nguyên nhân:** dữ liệu tại thời điểm giao dịch được đọc từ bảng gốc đang thay đổi (mục 3.5).
-- **Cách phát hiện:** sửa giá một sản phẩm ở staging rồi xem lại đơn cũ.
-- **Cách sửa:** chép giá, tên, địa chỉ vào bản ghi giao dịch lúc tạo.
+- **Triệu chứng:** Tìm sản phẩm theo tag dùng `LIKE '%sale%'` quét toàn bảng, chậm dần và khớp nhầm tag `'wholesale'`; không đếm hay ràng buộc tên tag hợp lệ được.
+- **Nguyên nhân:** Vi phạm 1NF khi gộp quan hệ N-N vào một cột chuỗi.
+- **Cách phát hiện:** Soi các cột mang tên số nhiều (`tags`, `role_ids`, `category_ids`) kiểu `TEXT`/`VARCHAR` chứa dấu phẩy.
+- **Cách sửa:** Tách thành bảng nối `product_tags(product_id, tag_id)` với PK ghép và index phụ trên `(tag_id)` (hoặc `text[]` + GIN index nếu thuần là nhãn đơn giản không có bảng quản trị riêng).
 
-### 5.3 Không có khoá ngoại
+### 6.5 Dùng xoá mềm nhưng vẫn giữ `UNIQUE` toàn bảng
 
-- **Triệu chứng:** dòng mồ côi, JOIN mất dòng, báo cáo lệch.
-- **Nguyên nhân:** toàn vẹn tham chiếu chỉ dựa vào code ứng dụng; script hoặc lỗi bỏ qua nó.
-- **Cách phát hiện:** truy vấn `NOT EXISTS` tìm dòng mồ côi.
-- **Cách sửa:** dọn dữ liệu, thêm FK với `NOT VALID` + `VALIDATE` (mục 4.4).
+- **Triệu chứng:** Người dùng sau khi xoá tài khoản không thể đăng ký lại bằng email cũ và nhận lỗi HTTP 409 (`23505`).
+- **Nguyên nhân:** Ràng buộc `UNIQUE(email)` kiểm tra trên mọi dòng, kể cả dòng có `deleted_at IS NOT NULL`.
+- **Cách phát hiện:** Viết test case: tạo tài khoản → xoá mềm → tạo lại cùng email.
+- **Cách sửa:** Đổi sang partial unique index `CREATE UNIQUE INDEX ... ON customers (lower(email)) WHERE deleted_at IS NULL` trên PostgreSQL (hoặc generated column trên MySQL).
 
-### 5.4 Danh sách trong một cột
+## 7. Trade-off, so sánh và khi nào không dùng
 
-- **Triệu chứng:** tìm theo phần tử dùng `LIKE '%x%'`, chậm và khớp nhầm; không đếm, không ràng buộc được.
-- **Nguyên nhân:** vi phạm 1NF (mục 3.4).
-- **Cách phát hiện:** cột chứa dấu phẩy, truy vấn `LIKE` hai đầu `%`.
-- **Cách sửa:** bảng nối; hoặc mảng/`jsonb` với index GIN khi chỉ là nhãn đơn giản.
+Thiết kế schema luôn là bài toán cân bằng giữa độ sạch dữ liệu, chi phí bảo trì và tốc độ truy vấn.
 
-### 5.5 Xoá mềm chặn UNIQUE
+**So sánh 4 chiến lược xử lý xoá dữ liệu:**
 
-- **Triệu chứng:** không tạo lại được bản ghi có cùng khoá tự nhiên với bản ghi đã xoá.
-- **Nguyên nhân:** `UNIQUE` tính cả dòng có `deleted_at` (mục 3.7).
-- **Cách phát hiện:** lỗi `23505` khi đăng ký lại.
-- **Cách sửa:** unique index một phần `WHERE deleted_at IS NULL` (MySQL: cột sinh + UNIQUE).
+| Chiến lược | Ưu điểm | Nhược điểm / Cái giá | Khi nào chọn |
+|---|---|---|---|
+| **Xoá cứng + FK `NO ACTION`** | Bảng gọn, index sạch, `UNIQUE` đơn giản | Mất lịch sử nếu chưa lưu ở nơi khác | Dữ liệu nháp, giỏ hàng, thực thể chưa phát sinh giao dịch |
+| **Xoá cứng + bảng lưu trữ (`*_archive`)** | Bảng chính luôn nhẹ, vẫn giữ trọn lịch sử kiểm toán | Thêm thao tác copy trước khi delete | Hệ thống lớn cần giữ lịch sử nhiều năm nhưng không làm chậm bảng nóng |
+| **Xoá mềm (`deleted_at`)** | Khôi phục dễ chỉ bằng 1 câu `UPDATE` | Mọi query phải lọc `deleted_at IS NULL`; `UNIQUE` cần partial index; phình bảng | Thực thể người dùng/danh mục cần undo nhanh với lượng xoá ít |
+| **Trạng thái vòng đời (`status = 'CLOSED'`)** | Diễn đạt đúng nghiệp vụ, không lẫn với xoá kỹ thuật | Chỉ áp dụng cho thực thể có state machine rõ | Đơn hàng (`CANCELLED`), sản phẩm (`DISCONTINUED`), tài khoản (`CLOSED`) |
 
-:::pitfall Khoá thay thế không chống trùng lặp nghiệp vụ
-Bảng có `id bigint identity` vẫn có thể chứa hai sản phẩm cùng SKU, hai khách cùng email. Khoá tự nhiên luôn cần ràng buộc `UNIQUE` riêng; kiểm tra "đã tồn tại chưa" ở ứng dụng không đủ khi hai request chạy đồng thời.
-:::
+**Chuẩn hoá 3NF vs Phi chuẩn hoá vs Mô hình EAV:**
 
-## 6. Trade-off, so sánh và khi nào không dùng
+| Phương án | Điểm mạnh | Điểm yếu / Rủi ro | Khuyến nghị |
+|---|---|---|---|
+| **Chuẩn hoá 3NF** | Không dị thường cập nhật, ghi đơn giản, ràng buộc chặt | Đọc phức tạp hơn chút vì cần `JOIN` | Mặc định cho 95% bảng nghiệp vụ OLTP |
+| **Phi chuẩn hoá có chủ đích** | Đọc siêu nhanh trên màn hình nóng, không phải `SUM` lặp lại | Phải đồng bộ khi ghi và chạy job đối soát | Chỉ áp dụng khi đã đo `EXPLAIN` thấy chậm và đã thử index/view trước |
+| **Bảng thần thánh EAV `(entity_id, key, value)`** | Thêm thuộc tính không cần `ALTER TABLE` | Mất hoàn toàn kiểu dữ liệu, mất `CHECK`/`FK`, query `JOIN` tự nối cực kỳ chậm và rối | **Tránh dùng!** Thay bằng cột `JSONB` (PostgreSQL) cho phần thuộc tính thật sự biến thiên |
 
-Mục này tóm lại các lựa chọn thiết kế chính.
+**Khi nào KHÔNG cần thiết kế chuẩn hoá quá chặt:** Prototype dùng một lần hoặc bảng staging tạm thời nhận file CSV thô trước khi ETL làm sạch. Tuy nhiên, ngay cả lúc làm nhanh, hãy luôn giữ tối thiểu `PRIMARY KEY`, kiểu dữ liệu đúng và `NOT NULL` cho các cột định danh.
 
-**Chuẩn hoá hay phi chuẩn hoá:**
-
-| | Chuẩn hoá (3NF) | Phi chuẩn hoá |
-|---|---|---|
-| Ghi | Đơn giản, một chỗ | Phải cập nhật nhiều chỗ |
-| Đọc | Cần JOIN | Ít JOIN, nhanh hơn |
-| Nhất quán | Tự nhiên | Cần cơ chế đồng bộ, đối soát |
-| Dùng khi | Mặc định cho hệ thống giao dịch | Truy vấn nóng đã đo là chậm; báo cáo |
-
-**Các cách xử lý xoá:**
-
-| Cách | Ưu | Nhược |
-|---|---|---|
-| Xoá cứng + FK `NO ACTION` | Đơn giản, dữ liệu sạch | Mất lịch sử |
-| Xoá cứng + bảng lưu trữ | Bảng chính gọn, vẫn có lịch sử | Thêm bước chuyển |
-| Xoá mềm `deleted_at` | Khôi phục dễ | Mọi truy vấn phải lọc; UNIQUE cần index một phần |
-| Trạng thái nghiệp vụ (`status = 'CLOSED'`) | Có ý nghĩa rõ | Chỉ hợp với thực thể có vòng đời |
-
-**Cây quyết định nhanh:**
+Cây quyết định nhanh khi thêm một thông tin mới vào schema:
 
 ```text
-Thêm một thông tin vào schema?
-├─ Là một "thứ" có thuộc tính riêng, được tham chiếu từ nhiều nơi? → bảng riêng + khoá ngoại (có index)
-├─ Là danh sách nhiều giá trị?                                    → bảng nối (hoặc mảng/jsonb nếu chỉ là nhãn)
-├─ Là giá trị tại thời điểm giao dịch (giá, địa chỉ, tên)?        → chép vào bản ghi giao dịch
-├─ Là số liệu dẫn xuất?  → tính khi đọc; chỉ lưu sẵn khi đo được chậm, kèm đồng bộ và đối soát
-├─ Có khoá tự nhiên duy nhất?                                      → UNIQUE (một phần nếu xoá mềm)
-└─ Có quy tắc "không bao giờ được sai"?                           → NOT NULL, CHECK, FK; tên ràng buộc rõ ràng
+Thêm một thông tin mới vào schema?
+  |-- Thực thể độc lập được nhiều bảng trỏ tới?
+  |     +-- Bảng riêng + Surrogate PK + UNIQUE tự nhiên + FK có index
+  |-- Danh sách nhiều giá trị (quan hệ N-N)?
+  |     +-- Bảng nối (PK ghép + index cột 2); tránh chuỗi dấu phẩy!
+  |-- Giá trị tại lúc giao dịch (giá, địa chỉ, tên SP)?
+  |     +-- Chép làm ảnh chụp (snapshot) + COMMENT giải thích rõ
+  |-- Số liệu dẫn xuất (tổng tiền, bộ đếm)?
+  |     +-- Tính khi đọc; chỉ phi chuẩn hoá khi đo chậm + đồng bộ
+  +-- Thuộc tính biến thiên theo ngành hàng?
+        +-- Cột JSONB (tránh tạo bảng EAV key-value!)
 ```
 
-## 7. Góc phỏng vấn
+## 8. Checklist khi Review PR Thiết kế Schema
 
-Câu hỏi thiết kế schema thường bắt đầu bằng "thiết kế database cho một cửa hàng online", sau đó đào vào các quyết định cụ thể.
+Sáu điểm kiểm tra trực tiếp cho mọi PR thêm bảng hoặc sửa cấu trúc dữ liệu:
 
-:::interview "Thiết kế bảng cho đơn hàng và sản phẩm. Bạn lưu giá ở đâu?"
-**Cấu trúc câu trả lời:**
+- **Mỗi bảng đã có `PRIMARY KEY` thay thế (`bigint`/`uuid`) và `UNIQUE` riêng cho khoá tự nhiên (`sku`, `email`) chưa?**
+- **Mọi cột khoá ngoại trên PostgreSQL đã có index bắt đầu bằng cột đó chưa?** (Kiểm tra xem có thể gộp thành composite index phục vụ luôn truy vấn đọc hay không).
+- **Hành vi `ON DELETE` đã hợp lý chưa?** Chặn mọi `ON DELETE CASCADE` đặt nhầm lên bảng cha chứa dữ liệu giao dịch độc lập (`customers`, `products`).
+- **Dữ liệu lịch sử (giá, tên sản phẩm, địa chỉ giao) đã được chép làm ảnh chụp thay vì tham chiếu sống chưa?**
+- **Nếu có cột `deleted_at` (xoá mềm), mọi ràng buộc `UNIQUE` liên quan đã đổi sang partial unique index `WHERE deleted_at IS NULL` chưa?**
+- **Nếu có phi chuẩn hoá (`total_vnd`, `items_count`), PR đã có cơ chế cập nhật trong cùng transaction và kế hoạch đối soát chưa?**
 
-1. Thực thể và quan hệ: `customers` 1-n `orders` 1-n `order_items` n-1 `products`; `order_items` là bảng nối có thuộc tính `qty`, `unit_price`.
-2. Giá ở **hai** chỗ với hai ý nghĩa: `products.price` là giá đang bán; `order_items.unit_price` là ảnh chụp giá lúc mua, không đổi khi giá sản phẩm đổi. Tương tự địa chỉ giao chép vào `orders`.
-3. Khoá: PK thay thế `bigint`, `sku UNIQUE`; khoá ngoại có index (PostgreSQL không tự tạo).
-4. Ràng buộc: `qty > 0`, `unit_price >= 0`, `status` trong tập giá trị, `ON DELETE CASCADE` chỉ cho `order_items`.
-5. `orders.total` là phi chuẩn hoá có chủ đích, tính trong cùng transaction và đối soát định kỳ.
+## 9. Góc phỏng vấn
 
-**Điểm cộng:** giải thích 3NF bằng ví dụ `category_name`; nhắc đo được 7 giây so với 2 ms khi thiếu index trên FK.
+:::interview "Thiết kế bảng cho đơn hàng và sản phẩm của sàn thương mại điện tử. Bạn lưu giá sản phẩm và địa chỉ giao hàng ở đâu, vì sao?"
+Đi lần lượt từ thực thể, quan hệ tới các quyết định bảo vệ lịch sử và toàn vẹn:
 
-**Câu trả lời bị trừ điểm:** tính doanh thu từ `products.price` hiện tại.
+1. **Thực thể và quan hệ:** `categories` 1-N `products`; `customers` 1-N `orders` 1-N `order_items` N-1 `products` (`order_items` thực chất là bảng nối có thuộc tính `qty`, `unit_price`, PK ghép `(order_id, line_no)`); `products` N-N `tags` qua bảng nối `product_tags(product_id, tag_id)`.
+2. **Lưu giá và địa chỉ ở hai nơi với hai ý nghĩa khác nhau:** `products.price_vnd` là giá đang bán hiện tại, còn `order_items.unit_price` và `order_items.product_name` là **ảnh chụp tại thời điểm mua** — tuyệt đối không đổi khi shop điều chỉnh giá sản phẩm. Tương tự, `orders.shipping_address` là ảnh chụp địa chỉ giao lúc đặt để khi khách chuyển nhà, hoá đơn cũ không bị biến dạng. Đây là hai sự thật khác nhau, không phải vi phạm chuẩn hoá.
+3. **Khoá, ràng buộc và index:** Dùng PK thay thế `bigint identity`, vẫn giữ `UNIQUE` trên `products.sku` và partial unique index trên `customers.email` (nếu xoá mềm). Đặt `CHECK (qty > 0)`, `CHECK (unit_price >= 0)`, `CHECK` liên cột cho `paid_at`. Dùng `ON DELETE CASCADE` chỉ cho `order_items → orders`, còn `orders → customers` và `order_items → products` giữ mặc định `NO ACTION`. Tạo tường minh index cho mọi cột FK trên PostgreSQL (`orders(customer_id, created_at DESC)`, `order_items(product_id)`).
+
+**Follow-up hay gặp:**
+- *"Nếu lưu cột `orders.total_vnd` (phi chuẩn hoá), bạn giữ nó đồng bộ với `order_items` bằng cách nào?"* → Tính và cập nhật `total_vnd` từ chính các dòng `order_items` ngay trong **cùng một transaction** ở backend (tuyệt đối không tin số tổng do client gửi lên), đồng thời chạy một job đối soát hằng đêm đối chiếu `orders.total_vnd <> SUM(qty * unit_price)` để cảnh báo ngay nếu có lệch.
+- *"Khi nào nên dùng `ON DELETE CASCADE` và khi nào tuyệt đối tránh?"* → Chỉ dùng khi bảng con hoàn toàn thuộc quyền sở hữu của cha và vô nghĩa nếu tách rời (như `order_items` theo `orders`, `product_tags` theo `products`). Tránh dùng trên quan hệ tới thực thể có lịch sử tài chính/kiểm toán (`customers → orders`, `products → order_items`) vì một lệnh xoá nhầm có thể lan truyền xoá sạch dữ liệu kế toán.
+
+**Bị trừ điểm:** Tính doanh thu lịch sử bằng cách `JOIN` lấy `products.price` hiện tại, quên đặt `UNIQUE` cho khoá tự nhiên vì tưởng đã có `id` làm PK là đủ, hoặc lưu danh sách tag bằng chuỗi phân tách dấu phẩy.
 :::
 
-:::interview "Chuẩn hoá là gì? Khi nào bạn phi chuẩn hoá?"
-**Trả lời:** Chuẩn hoá là tách bảng để mỗi sự thật lưu một chỗ, tránh dị thường cập nhật: 1NF mỗi ô một giá trị (không lưu danh sách trong chuỗi), 2NF cột phụ thuộc toàn bộ khoá ghép, 3NF không phụ thuộc bắc cầu (tên danh mục không nằm trong bảng sản phẩm). Phi chuẩn hoá khi một truy vấn quan trọng đã đo là chậm vì JOIN hoặc tính toán, và đã thử index trước: lưu sẵn tổng tiền đơn, số đơn của khách, kèm cơ chế đồng bộ (cùng transaction, trigger hoặc job) và đối soát. Phân biệt với dữ liệu ảnh chụp như giá lúc mua: đó không phải phi chuẩn hoá mà là một sự thật khác.
+:::interview "Chuẩn hoá 1NF, 2NF, 3NF là gì? Vì sao cột khoá ngoại cần index trong PostgreSQL?"
+- **Chuẩn hoá 1NF–3NF:** Tổ chức bảng để mỗi sự thật hiện tại chỉ nằm ở đúng một chỗ nhằm tránh dị thường khi cập nhật/thêm/xoá:
+  - **1NF:** Mỗi ô chứa đúng một giá trị nguyên tử (tách cột `tags = 'sale,new,hot'` thành bảng nối `product_tags`).
+  - **2NF:** Mọi cột không khoá phải phụ thuộc toàn bộ khoá chính ghép (tách tên hiện tại của sản phẩm khỏi `order_items(order_id, product_id)` về `products`).
+  - **3NF:** Loại bỏ phụ thuộc bắc cầu giữa các cột không khoá (tách `category_name` khỏi `products` về bảng `categories` để đổi tên danh mục chỉ cần sửa 1 dòng).
+- **Vì sao cột FK cần index trên PostgreSQL:** Database kiểm tra khoá ngoại ở cả hai chiều. Khi ghi bảng con, nó tra PK của bảng cha (đã có index sẵn). Nhưng khi **xoá hoặc đổi PK ở bảng cha**, PostgreSQL chạy trigger tìm các dòng con tham chiếu tới nó. Khác với MySQL InnoDB tự tạo index cho FK, **PostgreSQL không tự tạo index cho cột khoá ngoại**. Thiếu index này, mỗi dòng cha bị xoá sẽ kích hoạt `Seq Scan` toàn bảng con — đo thực tế trên PostgreSQL 17 với bảng con 1 triệu dòng, xoá 200 khách không có đơn mất **7.248 ms** khi thiếu index nhưng tụt xuống chỉ còn **2 ms** khi có index (chưa kể index này còn phục vụ trực tiếp truy vấn lấy các đơn hàng của khách X).
 
-**Câu trả lời bị trừ điểm:** "chuẩn hoá càng cao càng tốt" hoặc "phi chuẩn hoá cho nhanh" mà không nói cách giữ đồng bộ.
+**Follow-up hay gặp:**
+- *"Làm sao bổ sung khoá ngoại vào một bảng 100 triệu dòng đang chạy production mà không gây downtime?"* → Không dùng `ADD CONSTRAINT ... FOREIGN KEY` trực tiếp vì sẽ giữ khoá chặn ghi suốt lúc quét bảng. Đi theo 4 bước: (1) kiểm tra và dọn dòng mồ côi, (2) chạy `CREATE INDEX CONCURRENTLY` trên cột FK bảng con, (3) thêm FK với tuỳ chọn **`NOT VALID`** (chỉ mất vài ms và lập tức bảo vệ mọi dòng ghi mới), (4) chạy **`ALTER TABLE ... VALIDATE CONSTRAINT`** để quét dữ liệu cũ bằng khoá nhẹ không chặn đọc/ghi thường.
+- *"Khi nào bạn chủ động phi chuẩn hoá một schema đã đạt 3NF?"* → Chỉ khi truy vấn đọc thực sự nóng, đã đo `EXPLAIN ANALYZE` thấy chi phí `JOIN`/tổng hợp là nút thắt sau khi đã tối ưu index, và phải thiết kế sẵn cơ chế giữ đồng bộ (trong cùng transaction hoặc bất đồng bộ có chấp nhận trễ) cùng truy vấn đối soát định kỳ.
+
+**Bị trừ điểm:** Cho rằng PostgreSQL tự đánh index cho cột khoá ngoại giống MySQL InnoDB, hoặc nói "chuẩn hoá càng cao càng tốt" mà không phân biệt được dữ liệu ảnh chụp lịch sử với dữ liệu lặp.
 :::
 
 ## Key takeaways
 
-- Mỗi sự thật lưu một chỗ (3NF), trừ giá trị tại thời điểm giao dịch như giá lúc mua, địa chỉ giao: chép vào bản ghi giao dịch.
-- Quan hệ n-n luôn là bảng nối; danh sách trong một cột chuỗi vi phạm 1NF và không truy vấn được tử tế.
-- PK là khoá thay thế, khoá tự nhiên (email, SKU) vẫn cần UNIQUE để chống trùng lặp.
-- PostgreSQL không tự index cột khoá ngoại: xoá 200 khách trên bảng con 1 triệu dòng mất 7,2 giây, có index còn 2 ms.
-- Quy tắc nghiệp vụ "không bao giờ sai" là ràng buộc NOT NULL, CHECK, FK; thêm vào bảng lớn bằng NOT VALID rồi VALIDATE.
-- Xoá mềm cần unique index một phần `WHERE deleted_at IS NULL`; phi chuẩn hoá cần cơ chế đồng bộ và đối soát.
+- Thiết kế mặc định tới 3NF để mỗi sự thật hiện tại nằm một chỗ; riêng giá lúc mua, tên sản phẩm lúc mua và địa chỉ giao phải chép làm ảnh chụp lịch sử.
+- Quan hệ 1-N đặt FK ở phía nhiều; quan hệ N-N bắt buộc tách bảng nối với PK ghép và index cho cột thứ hai — không lưu chuỗi phân tách dấu phẩy.
+- Chọn surrogate key (`bigint identity`) làm PK cho gọn và bất biến, nhưng vẫn bắt buộc đặt `UNIQUE` cho khoá tự nhiên (`sku`, `email`) để chống trùng nghiệp vụ.
+- PostgreSQL không tự tạo index cho cột khoá ngoại: đo thực tế xoá 200 khách với bảng con 1 triệu dòng tốn 7.248 ms không index so với 2 ms khi có index.
+- Thêm FK/CHECK lên bảng lớn bằng `NOT VALID` rồi `VALIDATE CONSTRAINT`; khi xoá mềm (`deleted_at`), dùng partial unique index `WHERE deleted_at IS NULL`.
+- Tự động hoá kiểm tra schema trong CI (Testcontainers) để chặn ngay PR thêm bảng thiếu PK hoặc thêm khoá ngoại mà quên đánh index.
