@@ -2,448 +2,489 @@
 id: art-database-isolation-levels
 slug: database-isolation-levels
 title: "Isolation level và anomaly: lost update, write skew và Serializable trong PostgreSQL, MySQL"
-summary: "Các anomaly khi transaction chạy đồng thời (dirty read, phantom, lost update, write skew), mỗi isolation level chặn được gì, PostgreSQL và MySQL cài đặt khác nhau ra sao, dùng Serializable kèm retry."
+summary: "Giải phẫu từng anomaly bằng timeline xen kẽ (dirty read, phantom, lost update, write skew), 4 mức Isolation & SSI trên PostgreSQL so với Next-Key Lock của MySQL InnoDB, kèm retry 40001 và vận hành."
 topic: database
 subtopic: "Transaction & Isolation"
 level: advanced
-readTimeMin: 28
+readTimeMin: 35
 tags: [isolation, anomaly, lost-update, write-skew, serializable, ssi, postgresql, mysql]
-updatedAt: 2026-11-13
+updatedAt: 2026-12-19
 relatedQuestions: [q-database-04, q-database-23, q-database-26]
 relatedArticles: [database-mvcc, database-transactions-acid, database-locking]
 ---
 
-Chữ **I** trong ACID là chữ khó nhất: tiêu chuẩn SQL nói một đằng, mỗi database cài đặt một nẻo, và lỗi ở tầng này chỉ xuất hiện khi có nhiều transaction chạy cùng lúc. Kết quả là những bug khó tái hiện nhất: bán vượt tồn kho, voucher dùng quá số lượt, hai bác sĩ cùng xin nghỉ ca trực mà không ai bị chặn. Senior cần biết mỗi mức isolation **thật sự** chặn được gì trên database mình đang dùng, và chọn cách bảo vệ phù hợp.
+Chữ **I (Isolation)** là phần khó nhất trong ACID: chuẩn SQL định nghĩa một đằng, PostgreSQL và MySQL cài đặt theo hai cơ chế khác hẳn nhau, và mọi bug ở tầng này đều **vượt qua bài test một luồng** để rồi âm thầm phá hỏng dữ liệu lúc production đông khách. Voucher 1.000 lượt bị dùng thành 1.087 lượt, báo cáo đối soát lệch tiền, hay hai quản lý kho cùng xin nghỉ trực dù hệ thống đã kiểm tra "còn người khác trực" — nắm rõ bản chất từng **anomaly** và cơ chế cài đặt thật của database giúp bạn chọn đúng vũ khí bảo vệ mà không biến cả hệ thống thành nút thắt cổ chai.
 
-## 1. Tổng quan: isolation level là gì và tại sao cần
+*(Đã thuộc các anomaly cơ bản của chuẩn SQL? Bạn có thể lướt nhanh Mục 1–2 rồi đi thẳng vào Mục 3 để giải phẫu SSI của PostgreSQL vs MySQL InnoDB, và Mục 4 & 7 cho pattern retry `40001`, exclusion constraint và vận hành production.)*
 
-Mục này trả lời: khi các transaction chạy đồng thời có thể xảy ra những sai lệch gì, isolation level kiểm soát chúng ra sao, và cái giá của mức cao.
+## 1. Tổng quan: bài toán và bản chất của Isolation Level
 
-### 1.1 Vấn đề cần giải quyết
+Mục này đặt ra ba sự cố đồng thời thật trên hệ thống **ShopNow** và xác lập mô hình tư duy cốt lõi để bạn nhìn thấy bug isolation ngay khi đọc code.
 
-Ba sự cố ở **ShopNow**, tất cả chạy trên PostgreSQL với mức mặc định Read Committed và đều "chạy đúng" khi test một người dùng:
+### 1.1 Vấn đề thực tế trên production
 
-- Voucher `SALE10` giới hạn 1.000 lượt dùng. Code đọc `used`, kiểm tra `< 1000`, rồi ghi `used + 1`. Kết thúc chương trình, voucher được dùng **1.087 lần** (số liệu minh hoạ).
-- Báo cáo đối soát đọc tổng tiền đơn hàng rồi đọc tổng tiền thanh toán trong cùng transaction; hai con số **lệch nhau** dù dữ liệu thật khớp.
-- Quy định "mỗi kho phải có ít nhất một quản lý trực". Hai quản lý của kho Hà Nội cùng bấm "xin nghỉ" một lúc; mỗi transaction kiểm tra "còn người khác trực" rồi cập nhật. Kết quả: **không ai trực**.
+Cả ba luồng dưới đây của **ShopNow** đều bọc `@Transactional` đầy đủ, chạy trên PostgreSQL với mức mặc định **Read Committed**, và 100% pass unit test lẫn staging đơn luồng:
 
-### 1.2 Isolation level là gì
+- **Voucher bị dùng lố:** Mã `SALE10` giới hạn `max_uses = 1.000`. Code chạy `SELECT used`, kiểm tra `used < 1000` trong Java rồi `UPDATE vouchers SET used = used + 1` (hoặc ghi giá trị `used` đã tính). Cuối chiến dịch, mã được áp tới **1.087 lần** (số liệu minh hoạ).
+- **Báo cáo đối soát tự lệch:** Job cuối ngày mở một transaction đọc `SUM(total)` từ bảng `orders`, sau đó đọc `SUM(amount)` từ bảng `payments`. Dữ liệu thực tế khớp từng đồng, nhưng báo cáo vẫn liên tục báo lệch hàng chục triệu.
+- **Kho hàng không còn ai trực:** Quy định nghiệp vụ: "mỗi kho phải luôn có ít nhất 1 quản lý đang trực". Kho Hà Nội có 2 người trực là An và Bình. Cả hai bấm nút "Xin nghỉ trực" gần như cùng lúc; mỗi request đều kiểm tra `count(*) >= 2` rồi cập nhật dòng của chính mình thành `on_duty = false`. Kết quả: **0 người trực**.
 
-**Isolation level** là mức độ database cách ly các transaction chạy đồng thời: một transaction được phép thấy (hoặc bị ảnh hưởng bởi) thay đổi của transaction khác tới đâu. Mức càng cao, càng ít **anomaly** (hiện tượng sai lệch do chạy đồng thời), nhưng càng nhiều chờ khoá hoặc transaction bị huỷ phải chạy lại.
+### 1.2 Isolation Level là gì và câu hỏi vàng khi đọc code
 
-Tiêu chuẩn SQL định nghĩa bốn mức: **Read Uncommitted**, **Read Committed**, **Repeatable Read**, **Serializable**. Mức cao nhất, Serializable, hứa rằng kết quả giống như các transaction chạy **lần lượt từng cái một** theo một thứ tự nào đó.
-
-Hình dung nhiều người cùng sửa một bảng tính chia sẻ. Mức thấp: bạn có thể thấy con số người khác đang gõ dở. Mức cao hơn: chỉ thấy những gì người khác đã bấm lưu. Cao hơn nữa: bạn làm việc trên bản chụp lúc bắt đầu, không bị ai làm thay đổi giữa chừng. Cao nhất: hệ thống đảm bảo kết quả cuối cùng như thể mọi người làm lần lượt, và nếu không đảm bảo được thì bắt một người làm lại. Phép so sánh dừng ở chỗ: "làm việc trên bản chụp" vẫn để lọt những xung đột tinh vi (write skew), và đó là điểm nhiều người hiểu sai.
+**Isolation Level** quy định mức độ cách ly giữa các transaction chạy song song: một transaction được phép nhìn thấy hoặc bị ảnh hưởng bởi thay đổi của transaction khác tới đâu. Mức càng cao, càng ít **anomaly** (hiện tượng sai lệch do chạy đồng thời), nhưng cái giá phải trả là nhiều chờ khoá hơn hoặc nhiều transaction bị huỷ phải retry hơn:
 
 ```text
- Mức thấp -------------------------------------------------------------> Mức cao
- Read Uncommitted   Read Committed     Repeatable Read       Serializable
- (thấy dữ liệu dở)  (thấy dữ liệu đã   (một snapshot cho     (như chạy lần lượt;
-                     commit, mỗi câu    cả transaction)        xung đột thì huỷ một bên)
-                     một snapshot)
- ít chờ, nhiều anomaly                               ít anomaly, phải xử lý huỷ và retry
+Mức thấp --------------------------------------------------> Mức cao
+Read Uncommitted | Read Committed  | Repeatable Read | Serializable
+(đọc dữ liệu dở) | (1 snapshot /   | (1 snapshot /   | (như tuần tự;
+                 |  mỗi câu SQL)   |  cả tx)         |  đụng -> huỷ)
+<-- ít chờ, nhiều anomaly        ít anomaly, tốn retry / lock -->
 ```
 
-### 1.3 Dùng để làm gì
+**Câu hỏi vàng cần tự vấn trước mọi đoạn code "đọc → kiểm tra → ghi":** *"Nếu một transaction khác làm thay đổi chính dữ liệu tôi vừa đọc ngay trước lúc tôi `COMMIT`, kết quả cuối cùng có bị sai nghiệp vụ không?"* Nếu câu trả lời là **CÓ**, `@Transactional` mặc định (Read Committed trên PostgreSQL) **không hề bảo vệ bạn**.
 
-- **Hiểu đúng bảo đảm** của database mình đang dùng (mặc định của PostgreSQL và MySQL khác nhau).
-- **Chọn cách bảo vệ** cho từng luồng: mức isolation cao hơn, khoá tường minh, hay ràng buộc.
-- **Đọc nhất quán** nhiều bảng cho báo cáo, đối soát.
-- **Bảo vệ quy tắc nghiệp vụ** trải nhiều dòng (ít nhất một người trực, tổng hạn mức không vượt).
+## 2. Giải phẫu 5 Anomaly kinh điển bằng Timeline xen kẽ
 
-### 1.4 Vì sao chọn mức nào (và khi nào không cần mức cao)
+Thay vì học vẹt bảng lý thuyết, mục này vẽ trực tiếp trục thời gian hai transaction T1 và T2 chạy xen kẽ để bạn nhìn tận mắt từng anomaly xảy ra ở đúng mili giây nào.
 
-| Mức | Chặn | Còn lọt (PostgreSQL) | Cái giá |
-|---|---|---|---|
-| Read Committed (mặc định PostgreSQL) | Dirty read | Non-repeatable read, phantom, lost update (đọc rồi ghi trong code), write skew | Thấp nhất |
-| Repeatable Read (mặc định MySQL) | Thêm non-repeatable read, phantom; PostgreSQL còn phát hiện lost update khi hai bên cùng sửa một dòng | Write skew | Một bên bị huỷ (PostgreSQL) và phải retry |
-| Serializable | Mọi anomaly | Không | Nhiều transaction bị huỷ hơn, phải retry; chi phí theo dõi |
+### 2.1 Dirty Read, Non-Repeatable Read (Read Skew) và Phantom Read
 
-**Khi nào không cần nâng isolation level:**
+Đây là ba anomaly gốc được định nghĩa trong chuẩn ANSI SQL-92:
 
-- Luồng chỉ đọc một bảng, không cần nhất quán giữa nhiều câu lệnh.
-- Xung đột có thể giải bằng **một câu `UPDATE` nguyên tử có điều kiện** hoặc **ràng buộc** (`UNIQUE`, `CHECK`): đơn giản và nhanh hơn.
+```text
+1) DIRTY READ (đọc dữ liệu CHƯA COMMIT rồi bị ROLLBACK):
+   t1: T1 UPDATE wallets SET balance = 0 WHERE id='A' (chưa commit)
+   t2: T2 SELECT balance FROM wallets WHERE id='A'    --> thấy 0 (!)
+   t3: T1 ROLLBACK                                    (thực tế 500k)
 
-### 1.5 Bài viết này đi qua những gì
+2) NON-REPEATABLE READ (đọc 2 lần ra 2 số) & READ SKEW:
+   t1: T1 SELECT sum(total) FROM orders               --> 10.000.000
+   t2: T2 INSERT orders (+2M); INSERT payments (+2M); COMMIT
+   t3: T1 SELECT sum(amount) FROM payments            --> 12.000.000
+       (Hoặc T1 đọc lại đúng dòng ở t1 -> thấy giá trị mới)
 
-**Nên đọc trước:** [MVCC trong PostgreSQL](database-mvcc) (snapshot) và [Khoá trong database](database-locking).
+3) PHANTOM READ (chạy lại cùng WHERE ra SỐ DÒNG khác nhau):
+   t1: T1 SELECT count(*) FROM orders WHERE status='NEW' --> 5 dòng
+   t2: T2 INSERT INTO orders (status) VALUES ('NEW'); COMMIT
+   t3: T1 SELECT count(*) FROM orders WHERE status='NEW' --> 6 (!)
+```
 
-- **Mục 2**: bảng anomaly và thuật ngữ.
-- **Mục 3**: mỗi mức hoạt động thế nào trên PostgreSQL; lost update và write skew diễn ra ra sao; Serializable (SSI) phát hiện xung đột thế nào; MySQL khác ở đâu.
-- **Mục 4**: sửa ba sự cố của ShopNow; viết retry cho Serializable.
-- **Mục 5–6**: các bẫy; bảng chọn cách bảo vệ.
-- **Mục 7**: vận hành.
-- **Mục 8**: cách trả lời phỏng vấn.
+Nhìn vào timeline số 2, bạn thấy ngay nguyên nhân sự cố báo cáo đối soát ở Mục 1.1: **Read Skew** (biến thể nhiều bảng của Non-Repeatable Read) xảy ra vì hai câu `SELECT` trong cùng transaction ở Read Committed nhìn thấy hai thời điểm khác nhau.
 
-Đọc xong, bạn nhận diện được anomaly trong một đoạn code, biết mức mặc định của database mình chặn được gì, và chọn đúng giữa nâng isolation, khoá và ràng buộc.
+### 2.2 Lost Update và Write Skew — hai anomaly ngoài bảng chuẩn SQL
 
-## 2. Khái niệm nền và thuật ngữ
+Hai lỗi thực sự gây thiệt hại tiền bạc trên production lại không nằm trong bảng 3 anomaly của chuẩn SQL-92:
 
-Bảng anomaly là trọng tâm của bài; mỗi anomaly kèm ví dụ trong ShopNow.
+```text
+4) LOST UPDATE (2 tx cùng đọc và ghi đè LÊN CÙNG 1 DÒNG):
+   t1: T1 SELECT used FROM vouchers WHERE code='SALE10' --> 999
+   t2: T2 SELECT used FROM vouchers WHERE code='SALE10' --> 999
+   t3: T1 UPDATE vouchers SET used = 1000; COMMIT       (ghi 999+1)
+   t4: T2 UPDATE vouchers SET used = 1000; COMMIT       (đè mất T1!)
+   ==> 2 khách cùng dùng voucher nhưng cột used chỉ tăng lên 1!
 
-| Anomaly | Mô tả | Ví dụ |
-|---|---|---|
-| **Dirty read** | Đọc thay đổi chưa commit của transaction khác (có thể bị rollback) | Thấy số dư mà transaction chuyển tiền sau đó huỷ |
-| **Non-repeatable read** | Đọc cùng một dòng hai lần trong transaction, kết quả khác nhau | Tổng tiền đơn hàng đổi giữa hai câu của báo cáo |
-| **Phantom read** | Chạy cùng điều kiện hai lần, tập dòng khác nhau (có dòng mới xuất hiện) | Đếm đơn của ngày hôm nay hai lần ra hai số |
-| **Read skew** | Đọc hai dữ liệu liên quan ở hai thời điểm khác nhau, thấy trạng thái không nhất quán | Tổng đơn và tổng thanh toán lệch nhau |
-| **Lost update** | Hai transaction đọc cùng giá trị, cùng ghi giá trị tính từ đó; một cập nhật bị mất | Voucher dùng quá số lượt |
-| **Write skew** | Hai transaction đọc cùng tập dữ liệu, mỗi bên ghi **dòng khác nhau** dựa trên điều kiện đã đọc; kết hợp lại vi phạm quy tắc | Hai quản lý cùng nghỉ trực |
+5) WRITE SKEW (2 tx cùng đọc tập chung, ghi 2 DÒNG KHÁC NHAU):
+   t1: An   SELECT count(*) FROM shifts WHERE wh='HN' & on_duty -> 2
+   t2: Bình SELECT count(*) FROM shifts WHERE wh='HN' & on_duty -> 2
+   t3: An   UPDATE shifts SET on_duty=false WHERE manager='An'
+   t4: Bình UPDATE shifts SET on_duty=false WHERE manager='Bình'
+   t5: An COMMIT; Bình COMMIT (2 dòng khác nhau -> KHÔNG đụng lock!)
+   ==> Kết quả: 0 người trực ở kho HN, phá quy tắc ">= 1 người trực"!
+```
 
-| Thuật ngữ | Giải thích |
-|---|---|
-| **Snapshot isolation** | Transaction đọc trên một snapshot cố định; cách PostgreSQL cài Repeatable Read |
-| **SSI** | Serializable Snapshot Isolation: snapshot isolation + phát hiện mẫu phụ thuộc nguy hiểm, huỷ một transaction |
-| **Serialization failure** | Lỗi database trả khi phải huỷ transaction để giữ bảo đảm; SQLSTATE `40001` |
-| **Gap lock / next-key lock** | Khoá khoảng giá trị trong index (InnoDB) để chặn chèn dòng mới vào khoảng đó |
+**Phân biệt Phantom Read với Write Skew (câu hỏi follow-up rất hay gặp):**
+- **Phantom Read** là câu chuyện của việc **đọc**: chạy lại cùng câu `SELECT ... WHERE ...` thì thấy dòng mới được ai đó chèn vào khớp điều kiện.
+- **Write Skew** là câu chuyện của việc **ghi chéo nhau**: hai transaction cùng dựa trên một điều kiện đọc chung (có thể là tập dòng có sẵn hoặc khoảng trống chưa có dòng nào), rồi mỗi bên ghi vào **những dòng tách biệt** khiến cả hai không hề đụng khoá dòng của nhau, nhưng kết hợp sau khi commit lại vi phạm ràng buộc tổng thể. Chính vì không đụng cùng dòng nên **Snapshot Isolation (Repeatable Read của PostgreSQL) dù chặn sạch Phantom Read vẫn để lọt Write Skew!**
 
-**Mô hình tư duy:** với mỗi đoạn code "đọc rồi quyết định rồi ghi", hỏi: "**nếu một transaction khác thay đổi điều tôi vừa đọc trước khi tôi commit, kết quả có sai không?**". Nếu có, đoạn code cần được bảo vệ, và Read Committed mặc định **không** bảo vệ nó.
+## 3. Bên trong 4 mức Isolation của PostgreSQL và so sánh với MySQL InnoDB
 
-## 3. Cơ chế hoạt động
+Mục này giải phẫu cách từng mức hoạt động dựa trên kiến trúc MVCC Snapshot, Row Lock và **SSI** của PostgreSQL, rồi đối chiếu thẳng với **MySQL 8 InnoDB** để bạn không bao giờ chuyển code giữa hai database mà ngộ nhận bảo đảm giống nhau.
 
-Mục này đi qua từng mức trên PostgreSQL bằng ba sự cố của ShopNow, rồi so sánh với MySQL.
+Chuẩn SQL chỉ quy định mức tối thiểu phải chặn; database được phép làm **chặt hơn**. Bảng dưới đây là hành vi **thực tế của PostgreSQL 16+**:
 
-Tiêu chuẩn SQL định nghĩa bốn mức bằng cách liệt kê hiện tượng nào **bị cấm**; mỗi database được phép chặt hơn. Bảng dưới đây ghi hành vi thật của PostgreSQL:
-
-| Mức | Dirty read | Non-repeatable read | Phantom | Lost update | Write skew |
+| Mức Isolation (PostgreSQL) | Dirty Read | Non-Repeatable / Read Skew | Phantom Read | Lost Update *(cùng dòng)* | Write Skew *(khác dòng)* |
 |---|---|---|---|---|---|
-| Read Uncommitted | Không (PostgreSQL coi như Read Committed) | Có | Có | Có | Có |
-| Read Committed (mặc định) | Không | Có | Có | Có (khi đọc rồi ghi giá trị tính sẵn) | Có |
-| Repeatable Read | Không | Không | Không (chặt hơn tiêu chuẩn) | Phát hiện, một bên lỗi `40001` | Có |
-| Serializable | Không | Không | Không | Phát hiện | Phát hiện |
+| **Read Uncommitted** *(coi như Read Committed)* | Không | Có | Có | Có *(nếu đọc rồi ghi ở code)* | Có |
+| **Read Committed** *(mặc định)* | Không | Có | Có | Có *(nếu đọc rồi ghi ở code)* | Có |
+| **Repeatable Read** *(Snapshot Isolation)* | Không | Không | **Không** *(chặt hơn chuẩn SQL)* | **Phát hiện**, huỷ 1 bên (`40001`) | **Có (vẫn lọt!)** |
+| **Serializable** *(SSI)* | Không | Không | Không | **Phát hiện** (`40001`) | **Phát hiện** (`40001`) |
 
-Không có mức nào cho phép đọc dữ liệu chưa commit trên PostgreSQL: MVCC luôn đọc phiên bản đã commit, nên "Read Uncommitted" không có gì để nới thêm.
+*(Lưu ý: Trên PostgreSQL, `Read Uncommitted` được ánh xạ y hệt `Read Committed` vì MVCC không bao giờ đọc tuple chưa commit).*
 
-### 3.1 Read Committed: mỗi câu lệnh một snapshot
+### 3.1 Read Committed (Mặc định PostgreSQL): mỗi câu lệnh một Snapshot
 
-Ở Read Committed, **mỗi câu lệnh** lấy snapshot mới tại lúc nó bắt đầu. Hệ quả:
+Ở Read Committed, **mỗi câu lệnh SQL chụp một snapshot mới ngay tại thời điểm câu đó bắt đầu**. Nhờ đó không bao giờ có Dirty Read, nhưng hai câu `SELECT` cách nhau vài mili giây trong cùng transaction vẫn thấy dữ liệu khác nhau (Non-Repeatable Read, Read Skew, Phantom).
 
-- Không bao giờ thấy dữ liệu chưa commit (không dirty read).
-- Hai câu `SELECT` trong cùng transaction có thể thấy dữ liệu khác nhau nếu có transaction khác commit ở giữa: non-repeatable read, phantom, read skew. Đây là báo cáo đối soát lệch ở mục 1.1.
-- Code đọc giá trị rồi ghi giá trị đã tính trong ứng dụng bị **lost update**:
+Với thao tác đọc rồi ghi giá trị đã tính trong Java, ngay cả khi PostgreSQL có row lock cho `UPDATE`, **Lost Update vẫn xảy ra**:
 
 ```flow
-title: Lost update dưới Read Committed: voucher dùng quá số lượt
-actors: Transaction A, PostgreSQL, Transaction B
-Transaction A -> PostgreSQL: SELECT used FROM vouchers WHERE code = 'SALE10' | A đọc used = 999.
-Transaction B -> PostgreSQL: SELECT used FROM vouchers WHERE code = 'SALE10' | B cũng đọc used = 999 vì A chưa ghi gì.
-Transaction A -> PostgreSQL: UPDATE vouchers SET used = 1000 | Code A kiểm tra 999 < 1000 rồi ghi giá trị đã tính sẵn trong ứng dụng.
-Transaction B -> PostgreSQL: UPDATE vouchers SET used = 1000 | B cũng ghi 1000; B phải chờ khoá dòng của A.
-Transaction A -> PostgreSQL: COMMIT
-PostgreSQL --> Transaction B: cập nhật thành công, used = 1000 | Read Committed cho B ghi đè: lần dùng của A bị "mất", voucher được dùng 1.001 lần.
-note: Khoá dòng chỉ bắt B chờ, không bắt B đọc lại giá trị; giá trị B ghi đã được tính từ dữ liệu cũ
+title: Lost Update dưới Read Committed dù có row lock khi UPDATE
+actors: Tx A (Khách 1), PostgreSQL, Tx B (Khách 2)
+Tx A (Khách 1) -> PostgreSQL: SELECT used FROM vouchers WHERE code='SALE10' | A đọc snapshot 1: used = 999.
+Tx B (Khách 2) -> PostgreSQL: SELECT used FROM vouchers WHERE code='SALE10' | B đọc snapshot 2: cũng thấy used = 999.
+Tx A (Khách 1) -> PostgreSQL: UPDATE vouchers SET used = 1000 WHERE code='SALE10' | Code Java A đã tự tính 999+1=1000; A giữ row lock.
+Tx B (Khách 2) -> PostgreSQL: UPDATE vouchers SET used = 1000 WHERE code='SALE10' | B đứng chờ row lock của A.
+Tx A (Khách 1) -> PostgreSQL: COMMIT | A nhả khoá; giá trị mới trên đĩa là 1000.
+PostgreSQL --> Tx B (Khách 2): Cho B đi tiếp, ghi đè used = 1000! | Khoá dòng chỉ bắt B chờ chứ không tính lại số 1000 trong Java.
+note: Kết quả: cả A và B đều áp mã thành công (dùng 1.001 lần) dù cột used chỉ ghi 1.000
 ```
 
-Nếu viết `UPDATE vouchers SET used = used + 1 WHERE code = 'SALE10' AND used < 1000`, câu lệnh đọc và ghi trên dữ liệu mới nhất (PostgreSQL đánh giá lại điều kiện sau khi chờ khoá), nên lost update không xảy ra (bài Khoá trong database).
+Ngược lại, nếu bạn viết **câu nguyên tử** `UPDATE vouchers SET used = used + 1 WHERE code = 'SALE10' AND used < 1000`, Read Committed chạy cơ chế **đánh giá lại (re-evaluation)**: sau khi B chờ A commit xong, PostgreSQL lần theo chuỗi `ctid` tới phiên bản mới nhất (`used = 1000`), kiểm tra lại điều kiện `WHERE used < 1000` thấy sai nên bỏ qua và trả về 0 dòng cập nhật!
 
-Cơ chế "đánh giá lại" của Read Committed hoạt động như sau (rút gọn):
+*Ghi chú biên của re-evaluation:* Cơ chế này chỉ kiểm tra lại trên **những dòng đã khớp ở lần quét ban đầu**. Nếu một câu `UPDATE orders SET status = 'EXPIRED' WHERE status = 'NEW' AND ...` đang chạy song song với một transaction vừa đổi một đơn từ `'DRAFT'` sang `'NEW'`, đơn mới chuyển trạng thái đó sẽ **không** nằm trong tập dòng được quét lại ở lượt chạy này.
 
-1. Câu `UPDATE` quét bảng bằng snapshot của chính nó, tìm các dòng thoả `WHERE`.
-2. Với mỗi dòng tìm được, nó thử khoá phiên bản đó. Nếu phiên bản đã bị một transaction khác cập nhật và transaction đó **đang chạy**, câu lệnh chờ.
-3. Transaction kia commit: câu lệnh đi theo chuỗi phiên bản tới **phiên bản mới nhất**, đánh giá lại `WHERE` trên phiên bản đó. Còn thoả thì cập nhật phiên bản mới nhất; không thoả thì bỏ qua dòng.
-4. Transaction kia rollback: dùng lại phiên bản ban đầu.
+### 3.2 Repeatable Read (Snapshot Isolation): chặn Phantom nhưng vẫn lọt Write Skew
 
-Cơ chế này chỉ xem lại những dòng **đã tìm thấy ở bước 1**. Một dòng không thoả điều kiện trong snapshot nhưng vừa được transaction khác sửa thành thoả sẽ **không** được cập nhật. Ví dụ `UPDATE orders SET status = 'EXPIRED' WHERE status = 'NEW' AND created_at < ...` chạy song song với một transaction chuyển đơn từ `DRAFT` sang `NEW`: đơn đó bị bỏ sót ở lần chạy này. Với job định kỳ, lần chạy sau sẽ xử lý; với logic cần chính xác tuyệt đối, cần khoá hoặc mức isolation cao hơn.
+PostgreSQL cài đặt Repeatable Read bằng **Snapshot Isolation**:
 
-### 3.2 Repeatable Read: một snapshot cho cả transaction
+1. `BEGIN ISOLATION LEVEL REPEATABLE READ` **chưa** chụp snapshot; chính **câu lệnh SQL đầu tiên** trong transaction (kể cả `SELECT 1`) mới chụp snapshot và ghim chặt cho toàn bộ transaction.
+2. Mọi câu `SELECT` sau đó đều nhìn thấy dữ liệu tại đúng một mốc duy nhất → chặn sạch Non-Repeatable Read, Read Skew và cả Phantom Read. Transaction `READ ONLY` ở mức này **không bao giờ** bị lỗi serialization khi có người khác ghi đồng thời.
+3. **Phát hiện cập nhật cùng dòng (First-Committer-Wins):** Khi Tx B muốn `UPDATE` hoặc `FOR UPDATE` một dòng mà phiên bản mới nhất của dòng đó vừa được Tx A cập nhật và commit **sau** snapshot của B, PostgreSQL không được phép re-evaluate (vì phiên bản của A nằm ngoài thế giới snapshot của B) nên huỷ Tx B ngay với lỗi **`SQLSTATE 40001`: `could not serialize access due to concurrent update`**. Ứng dụng phải rollback và chạy lại cả transaction.
 
-Ở Repeatable Read, PostgreSQL lấy snapshot ở **câu lệnh đầu tiên** và dùng nó cho cả transaction (snapshot isolation, xem bài MVCC):
-
-- Đọc lại cùng dòng luôn cùng kết quả; chạy lại cùng điều kiện không thấy dòng mới (PostgreSQL chặn cả phantom, chặt hơn tiêu chuẩn yêu cầu).
-- Báo cáo đối soát chạy ở mức này thấy mọi bảng tại **cùng một thời điểm**: hết lệch.
-- Khi hai transaction cùng sửa **một dòng**, bên sau không được ghi đè lên thay đổi mà nó không nhìn thấy: PostgreSQL huỷ bên sau với lỗi `could not serialize access due to concurrent update` (SQLSTATE `40001`). Lost update trên cùng một dòng được phát hiện, nhưng ứng dụng phải **retry**.
-
-Chi tiết của Repeatable Read trên PostgreSQL:
-
-1. `BEGIN ISOLATION LEVEL REPEATABLE READ` **chưa** chụp snapshot; câu lệnh đầu tiên (kể cả `SELECT 1`) mới chụp. Thời gian giữa `BEGIN` và câu đầu tiên không được tính vào "thời điểm" của transaction.
-2. Khi transaction cập nhật hoặc khoá (`FOR UPDATE`) một dòng, PostgreSQL kiểm tra phiên bản mới nhất của dòng. Nếu phiên bản đó do một transaction **commit sau snapshot** tạo ra, hoặc dòng đã bị xoá bởi một transaction như vậy, câu lệnh lỗi `40001` ngay (nếu transaction kia còn đang chạy thì chờ nó kết thúc trước). Không có bước "đánh giá lại trên phiên bản mới" như Read Committed, vì phiên bản mới nằm ngoài snapshot.
-3. Sau lỗi, transaction ở trạng thái hỏng; chỉ còn cách `ROLLBACK` và chạy lại từ đầu với snapshot mới.
-4. Transaction chỉ đọc không bao giờ gặp lỗi này, vì lỗi chỉ phát sinh khi **ghi**.
-
-Nhưng Repeatable Read vẫn để lọt **write skew**, khi hai transaction ghi **hai dòng khác nhau**:
+Tuy nhiên, khi An và Bình cập nhật **hai dòng khác nhau** (không đụng cùng phiên bản dòng), Repeatable Read hoàn toàn bất lực trước **Write Skew**:
 
 ```flow
-title: Write skew dưới Repeatable Read: hai quản lý cùng nghỉ trực
-actors: Transaction An, PostgreSQL, Transaction Bình
-Transaction An -> PostgreSQL: SELECT count(*) FROM shifts WHERE warehouse = 'HN' AND on_duty | Snapshot của An: 2 người đang trực (An và Bình).
-Transaction Bình -> PostgreSQL: SELECT count(*) ... (cùng điều kiện) | Snapshot của Bình: cũng thấy 2 người.
-Transaction An -> PostgreSQL: UPDATE shifts SET on_duty = false WHERE manager = 'An' | 2 > 1 nên An được nghỉ; An chỉ sửa dòng của mình.
-Transaction Bình -> PostgreSQL: UPDATE shifts SET on_duty = false WHERE manager = 'Bình' | Bình cũng thấy 2 > 1 và sửa dòng của Bình: hai dòng khác nhau, không tranh khoá.
-Transaction An -> PostgreSQL: COMMIT
-Transaction Bình -> PostgreSQL: COMMIT | Cả hai đều thành công vì không ai ghi đè dòng của ai.
-note: Kết quả: 0 người trực. Mỗi transaction đúng trên snapshot của nó, nhưng kết hợp lại vi phạm quy tắc
+title: Write Skew lọt qua Repeatable Read (Snapshot Isolation)
+actors: Tx An, PostgreSQL, Tx Bình
+Tx An -> PostgreSQL: BEGIN REPEATABLE READ; SELECT count(*) ... WHERE wh='HN' AND on_duty | Snapshot của An: thấy 2 người trực (An, Bình).
+Tx Bình -> PostgreSQL: BEGIN REPEATABLE READ; SELECT count(*) ... WHERE wh='HN' AND on_duty | Snapshot của Bình: cũng thấy 2 người trực.
+Tx An -> PostgreSQL: UPDATE shifts SET on_duty=false WHERE manager='An' | 2 > 1 nên hợp lệ; An chỉ sửa dòng của An.
+Tx Bình -> PostgreSQL: UPDATE shifts SET on_duty=false WHERE manager='Bình' | Bình cũng thấy 2 > 1; Bình sửa dòng khác (dòng của Bình).
+Tx An -> PostgreSQL: COMMIT | Thành công.
+Tx Bình -> PostgreSQL: COMMIT | Thành công vì không hề đụng cùng dòng với An!
+note: Kết quả: 0 người trực ở kho Hà Nội — vi phạm hoàn toàn quy tắc nghiệp vụ
 ```
 
-### 3.3 Serializable (SSI): phát hiện và huỷ
+### 3.3 Serializable trên PostgreSQL: cơ chế SSI (Serializable Snapshot Isolation)
 
-PostgreSQL cài Serializable bằng **SSI** (từ 9.1): vẫn đọc trên snapshot như Repeatable Read, nhưng theo dõi **ai đã đọc dữ liệu mà người khác sau đó ghi** (phụ thuộc đọc–ghi). Khi phát hiện mẫu phụ thuộc có thể tạo ra kết quả không tương đương với bất kỳ thứ tự chạy lần lượt nào, nó **huỷ một transaction** với lỗi `40001`:
+Thay vì dùng khoá đọc nặng nề (Two-Phase Locking) làm đọc chặn ghi, PostgreSQL (từ bản 9.1+) cài đặt Serializable bằng thuật toán **SSI (*Serializable Snapshot Isolation*)**: vẫn giữ toàn bộ tốc độ "đọc không chặn ghi" của Snapshot Isolation, nhưng theo dõi ngầm các **phụ thuộc đọc–ghi** giữa các transaction chạy chồng thời gian để phát hiện vòng phụ thuộc và huỷ một bên bằng lỗi `40001`:
 
 ```flow
-title: Serializable phát hiện write skew và huỷ một bên
-actors: Transaction An, PostgreSQL, Transaction Bình
-Transaction An -> PostgreSQL: SELECT count(*) ... (SERIALIZABLE) | PostgreSQL ghi nhận: An đã đọc tập "người trực ở HN".
-Transaction Bình -> PostgreSQL: SELECT count(*) ... (SERIALIZABLE) | Bình cũng đọc cùng tập dữ liệu.
-Transaction An -> PostgreSQL: UPDATE dòng của An | Ghi vào tập mà Bình đã đọc: phụ thuộc Bình đọc trước An ghi.
-Transaction Bình -> PostgreSQL: UPDATE dòng của Bình | Ghi vào tập mà An đã đọc: vòng phụ thuộc theo hai chiều.
-Transaction An -> PostgreSQL: COMMIT | An commit trước, thành công.
-PostgreSQL -x Transaction Bình: ERROR 40001 could not serialize access | Không có thứ tự lần lượt nào cho ra kết quả này; Bình bị huỷ.
-Transaction Bình -> PostgreSQL: retry: BEGIN; SELECT count(*) ... | Ứng dụng chạy lại transaction của Bình từ đầu.
-PostgreSQL --> Transaction Bình: 1 người đang trực | Lần này Bình thấy chỉ còn mình; quy tắc nghiệp vụ từ chối cho nghỉ.
+title: Serializable (SSI) phát hiện Write Skew và huỷ một bên bằng 40001
+actors: Tx An, PostgreSQL (SSI), Tx Bình
+Tx An -> PostgreSQL (SSI): SELECT count(*) ... (SERIALIZABLE) | Gắn SIRead lock (dấu vết đọc, KHÔNG chặn ai) lên khoảng kho HN.
+Tx Bình -> PostgreSQL (SSI): SELECT count(*) ... (SERIALIZABLE) | Gắn SIRead lock của Bình lên khoảng kho HN.
+Tx An -> PostgreSQL (SSI): UPDATE dòng của An | An ghi vào tập Bình đã đọc -> cạnh phụ thuộc: Bình đọc trước An ghi.
+Tx Bình -> PostgreSQL (SSI): UPDATE dòng của Bình | Bình ghi vào tập An đã đọc -> cạnh ngược lại: An đọc trước Bình ghi!
+Tx An -> PostgreSQL (SSI): COMMIT | An commit trước thành công; dấu vết vẫn giữ tới khi tx chồng lấn xong.
+PostgreSQL (SSI) -x Tx Bình: ERROR 40001 could not serialize access | Phát hiện cấu trúc nguy hiểm (vòng 2 chiều) -> huỷ Bình!
+Tx Bình -> PostgreSQL (SSI): Retry từ đầu: BEGIN; SELECT count(*) ... | Ứng dụng bắt 40001 và chạy lại toàn bộ transaction.
+PostgreSQL (SSI) --> Tx Bình: count = 1 (chỉ còn mình Bình) | Logic nghiệp vụ từ chối cho nghỉ -> quy tắc được bảo toàn!
 ```
 
-Ba điều quan trọng về Serializable trên PostgreSQL:
+Bốn chi tiết nội bộ của **SSI** cực kỳ quan trọng khi chạy production:
 
-1. **Bắt buộc retry**: ứng dụng phải bắt lỗi `40001` và chạy lại toàn bộ transaction (kể cả các câu đọc).
-2. **Có thể huỷ nhầm** (false positive): SSI theo dõi ở mức page hoặc khoảng giá trị, đôi khi huỷ transaction không thật sự xung đột. Index phù hợp giúp theo dõi chính xác hơn và giảm huỷ nhầm.
-3. **Mọi transaction tham gia** phải chạy ở Serializable thì bảo đảm mới trọn vẹn.
+1. **SIRead Lock (Predicate Lock) không phải khoá chặn:** Nó chỉ là dấu vết ghi nhớ "transaction này đã quét phạm vi dữ liệu X" trong bộ nhớ chia sẻ (`pg_locks` với `mode = 'SIReadLock'`), được giữ **ngay cả sau khi transaction đã commit** cho tới khi mọi transaction chạy chồng lấn với nó kết thúc.
+2. **Cấu trúc nguy hiểm (*Dangerous Structure*) và nguồn gốc huỷ nhầm (*False Positive*):** SSI không tốn CPU duyệt toàn bộ đồ thị phụ thuộc khổng lồ; chỉ cần thấy một transaction nằm giữa 2 cạnh phụ thuộc đọc–ghi liên tiếp thoả điều kiện commit là nó chủ động huỷ 1 bên. Do đó SSI thỉnh thoảng huỷ nhầm cả những transaction không thật sự tạo vòng.
+3. **Thiếu Index sẽ biến SSI thành thảm hoạ `40001`:** Nếu câu `SELECT count(*) ... WHERE warehouse = 'HN'` dùng B-Tree index trên `warehouse`, SIRead lock chỉ đánh dấu trên đúng khoảng page lá của kho `'HN'`. Nếu **thiếu index** khiến PostgreSQL chạy `Seq Scan`, SIRead lock buộc phải đánh dấu lên **toàn bộ bảng `shifts`** — lúc đó nhân viên ở kho Sài Gòn cập nhật ca trực cũng va chạm SIRead lock với kho Hà Nội và nổ `40001` hàng loạt! Tương tự, mỗi transaction có trần `max_pred_locks_per_transaction` (mặc định **64**); vượt trần, lock bị gộp thô lên cấp page rồi cấp bảng làm tăng mạnh huỷ nhầm.
+4. **Mọi transaction liên quan đều phải chạy ở Serializable** thì bảo đảm mới trọn vẹn. Riêng với báo cáo chỉ đọc chạy lâu cần nhất quán tuyệt đối theo thứ tự tuần tự, PostgreSQL cung cấp **`BEGIN ISOLATION LEVEL SERIALIZABLE READ ONLY DEFERRABLE`**: transaction đợi ngắn lúc đầu để lấy một *safe snapshot* rồi chạy mượt mà không cần tạo SIRead lock và **không bao giờ bị huỷ `40001`** (ngăn cả read-only anomaly rất hiếm gặp ở Repeatable Read).
 
-Bên trong SSI (rút gọn):
+### 3.4 Khác biệt cốt tử: PostgreSQL 16+ vs MySQL 8 InnoDB
 
-1. **Ghi nhận việc đọc:** mỗi lần đọc ở mức Serializable để lại một **SIRead lock** (còn gọi là predicate lock). Đây không phải khoá chặn ai; nó chỉ là dấu vết "transaction này đã đọc dữ liệu ở đây". Mức chi tiết tuỳ cách đọc: đọc qua index để lại dấu vết trên dòng và trên **khoảng page index** đã quét; Seq Scan để lại dấu vết trên **cả bảng**.
-2. **Phát hiện phụ thuộc đọc–ghi:** khi một transaction ghi vào chỗ mà transaction khác đã để dấu vết đọc (và hai bên chạy chồng thời gian), PostgreSQL ghi nhận một cạnh phụ thuộc "người đọc phải đứng trước người ghi trong thứ tự lần lượt".
-3. **Tìm cấu trúc nguy hiểm:** một transaction có **cả** cạnh vào và cạnh ra loại này (đứng giữa hai cạnh liên tiếp), kèm điều kiện về thứ tự commit, là dấu hiệu có thể tồn tại vòng phụ thuộc. PostgreSQL không dựng toàn bộ đồ thị để chứng minh có vòng; thấy cấu trúc nguy hiểm là huỷ một bên. Đây là nguồn của huỷ nhầm.
-4. **Dấu vết được giữ cả sau commit**, cho tới khi mọi transaction chạy chồng với nó kết thúc, vì phụ thuộc có thể hình thành muộn.
+Cùng tên gọi theo chuẩn SQL, nhưng cách cài đặt giữa PostgreSQL và MySQL InnoDB khác nhau ở những chỗ chết người:
 
-Hệ quả thực tế:
-
-- **Index giảm huỷ nhầm.** Truy vấn `count(*) ... WHERE warehouse = 'HN'` chạy bằng Seq Scan đánh dấu đọc cả bảng `shifts`, nên **mọi** lần ghi vào bảng (kể cả kho khác) tạo phụ thuộc. Có index trên `warehouse`, dấu vết chỉ nằm trên khoảng của kho HN.
-- **Dấu vết bị gộp khi quá nhiều.** Mỗi transaction có giới hạn số SIRead lock (`max_pred_locks_per_transaction`, mặc định 64, cùng các ngưỡng `max_pred_locks_per_relation`, `max_pred_locks_per_page`); vượt ngưỡng thì nhiều dấu vết dòng được gộp thành dấu vết page, rồi cả bảng. Transaction đọc nhiều dòng vì thế dễ bị huỷ nhầm hơn.
-- **`SERIALIZABLE READ ONLY DEFERRABLE`** cho báo cáo dài: transaction chờ tới khi lấy được một snapshot "an toàn" (không thể tham gia vòng phụ thuộc nào), rồi chạy không cần ghi dấu vết và không bao giờ bị huỷ. Cái giá là có thể phải chờ một lúc lúc bắt đầu.
-
-Lý do có tuỳ chọn trên: ngay cả transaction **chỉ đọc** ở Repeatable Read cũng có thể thấy một trạng thái không tương ứng với thứ tự lần lượt nào (ví dụ báo cáo thấy khoản chi đã ghi nhận nhưng chưa thấy khoản thu được commit trước đó trong logic nghiệp vụ). Hiện tượng này hiếm, nhưng là lý do báo cáo cần đúng tuyệt đối nên dùng Serializable thay vì Repeatable Read.
-
-### 3.4 MySQL (InnoDB) khác ở đâu
-
-| | PostgreSQL | MySQL InnoDB |
+| Khía cạnh | PostgreSQL 16+ | MySQL 8 (InnoDB) |
 |---|---|---|
-| Mặc định | Read Committed | Repeatable Read |
-| `SELECT` thường ở Repeatable Read | Snapshot của transaction | Snapshot của transaction (consistent read) |
-| `UPDATE`, `SELECT ... FOR UPDATE` ở Repeatable Read | Ghi xung đột với thay đổi mới hơn snapshot thì lỗi `40001` | Đọc **bản mới nhất** đã commit (current read), không lỗi; dùng next-key lock chặn phantom |
-| Lost update kiểu đọc rồi ghi trong code ở Repeatable Read | Bị phát hiện (một bên lỗi) | **Không** bị phát hiện, vẫn mất cập nhật |
-| Serializable | SSI, huỷ khi phát hiện xung đột | Khoá: `SELECT` thường thành khoá chia sẻ (khi không autocommit), nhiều chờ khoá và deadlock |
+| **Mức mặc định** | **Read Committed** | **Repeatable Read** |
+| **`SELECT` thường ở Repeatable Read** | Đọc trên 1 snapshot của cả transaction | Đọc trên 1 snapshot (*Consistent Read* qua Undo Log) |
+| **`UPDATE` / `FOR UPDATE` ở Repeatable Read** | Kiểm tra bản mới nhất; nếu đã đổi sau snapshot → **lỗi `40001`** | Chuyển sang **Current Read** (đọc bản mới nhất đã commit), **không báo lỗi**; dùng **Next-Key Lock / Gap Lock** chặn phantom |
+| **Lost Update (đọc rồi ghi giá trị tính trong Java) ở Repeatable Read** | **Bị phát hiện** (bên sau lỗi `40001`) | **KHÔNG phát hiện — vẫn âm thầm mất cập nhật!** |
+| **Cài đặt `Serializable`** | **SSI** (đọc không chặn ghi; phát hiện phụ thuộc thì huỷ `40001`) | **Khoá (2PL)**: mọi `SELECT` thường (khi tắt autocommit) tự biến thành `SELECT ... FOR SHARE` → chờ khoá và deadlock tăng mạnh |
 
-Bài học: cùng tên "Repeatable Read" nhưng hành vi khác nhau; đừng chuyển code giữa hai database mà giả định bảo đảm giống nhau.
+*(Mở rộng với 2 hệ quản trị lớn khác: **Oracle** đặt tên mức Snapshot Isolation là `SERIALIZABLE` nên thực chất vẫn để lọt Write Skew; còn **SQL Server** mặc định chạy Read Committed dùng khoá đọc chặn ghi trừ khi bật `READ_COMMITTED_SNAPSHOT`, và cung cấp mức `SNAPSHOT` riêng tương đương Repeatable Read của PostgreSQL).*
 
-Hai database phổ biến khác cũng đặt tên theo cách riêng: **Oracle** gọi mức snapshot isolation là `SERIALIZABLE`, nên vẫn để lọt write skew; **SQL Server** mặc định Read Committed dùng khoá (đọc bị chặn bởi ghi) trừ khi bật `READ_COMMITTED_SNAPSHOT`, và có mức `SNAPSHOT` riêng tương đương Repeatable Read của PostgreSQL. Khi đọc tài liệu hay câu trả lời trên mạng về isolation level, luôn kiểm tra nó nói về database nào.
+## 4. Triển khai thực tế và kiểm thử trong Spring Boot 3 & PostgreSQL
 
-## 4. Sử dụng trong thực tế
+Mục này giải quyết dứt điểm cả 3 sự cố của **ShopNow** (cộng thêm bài toán tập dòng rỗng bằng Exclusion Constraint) và cung cấp bài test Testcontainers ép hai luồng xen kẽ để kiểm chứng Write Skew ngay trên CI.
 
-Các đoạn code dưới đây sửa ba sự cố của ShopNow, mỗi sự cố bằng công cụ phù hợp nhất.
+### 4.1 Sửa 3 sự cố ShopNow và bài toán "Tập dòng rỗng"
 
-### 4.1 Voucher: câu lệnh nguyên tử có điều kiện
-
-Không cần nâng isolation; một câu `UPDATE` vừa kiểm tra vừa ghi trên dữ liệu mới nhất:
+**1. Voucher (Lost Update) — dùng câu nguyên tử + `CHECK`, không cần nâng Isolation:**
 
 ```sql
+ALTER TABLE vouchers ADD CONSTRAINT chk_vouchers_used CHECK (used <= max_uses);
+
 UPDATE vouchers
 SET used = used + 1
 WHERE code = 'SALE10' AND used < max_uses
-RETURNING used;                              -- không trả dòng nào: voucher đã hết lượt
+RETURNING used; -- 0 dòng trả về -> voucher đã hết lượt
 ```
 
-Thêm ràng buộc làm lớp bảo vệ cuối: `CHECK (used <= max_uses)`.
-
-### 4.2 Báo cáo đối soát: Repeatable Read chỉ đọc
-
-Báo cáo đọc nhiều bảng cần một thời điểm nhất quán:
-
-```sql
-BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
-SELECT sum(total_vnd)  FROM orders   WHERE paid_at::date = '2026-11-12';
-SELECT sum(amount_vnd) FROM payments WHERE settled_at::date = '2026-11-12';
-COMMIT;
-```
-
-Transaction chỉ đọc không bao giờ bị lỗi `40001` vì cập nhật đồng thời. Nhớ rằng transaction dài giữ snapshot và chặn VACUUM; báo cáo rất dài nên chạy trên replica (bài MVCC).
-
-### 4.3 Ca trực: Serializable kèm retry, hoặc khoá tập dữ liệu
-
-**Cách 1: Serializable và retry.** Đoạn code Java dưới đây chạy transaction ở mức Serializable và thử lại khi gặp lỗi `40001` (và deadlock `40P01`), có giới hạn số lần và backoff:
-
-```java
-public void requestLeave(String manager, String warehouse) {
-    for (int attempt = 1; ; attempt++) {
-        try {
-            tx.execute(status -> {                                   // TransactionTemplate, isolation SERIALIZABLE
-                int onDuty = shifts.countOnDuty(warehouse);
-                if (onDuty <= 1) throw new LastManagerOnDutyException(warehouse);
-                shifts.markOffDuty(manager);
-                return null;
-            });
-            return;
-        } catch (ConcurrencyFailureException e) {   // Spring dịch 40001 (serialization) và 40P01 (deadlock) thành lớp con của exception này
-            if (attempt >= 3) throw e;
-            sleep(Duration.ofMillis(20L * attempt + ThreadLocalRandom.current().nextInt(20)));
-        }
-    }
-}
-```
-
-Toàn bộ transaction (kể cả câu `SELECT count`) phải nằm trong vòng retry. Không retry chỉ câu lệnh lỗi.
-
-**Cách 2: khoá tập dữ liệu được đọc.** Ở Read Committed, khoá các dòng làm cơ sở cho quyết định trước khi đọc:
-
-```sql
-BEGIN;
-SELECT manager FROM shifts
-WHERE warehouse = 'HN' AND on_duty
-FOR UPDATE;                                   -- Bình phải chờ An xong mới đọc
--- đếm trong ứng dụng; nếu > 1 thì:
-UPDATE shifts SET on_duty = false WHERE manager = 'An';
-COMMIT;
-```
-
-Cách này hoạt động vì cả hai transaction cùng khoá **cùng tập dòng**. Nó không chặn được trường hợp tập dòng đang **rỗng** (không có gì để khoá), ví dụ "chỉ cho đặt phòng nếu chưa ai đặt khung giờ này": khi đó dùng ràng buộc (`UNIQUE`, exclusion constraint) hoặc Serializable.
-
-### 4.4 Khai báo isolation trong Spring
-
-Với `@Transactional`, mức isolation được đặt lên connection ở đầu transaction và được HikariCP khôi phục khi connection trả về pool:
+**2. Báo cáo đối soát (Read Skew) — dùng `REPEATABLE READ` + `readOnly = true` trong Spring:**
 
 ```java
 @Service
 public class ReconciliationService {
 
+    private final OrderRepository orders;
+    private final PaymentRepository payments;
+
+    public ReconciliationService(OrderRepository orders, PaymentRepository payments) {
+        this.orders = orders;
+        this.payments = payments;
+    }
+
     @Transactional(isolation = Isolation.REPEATABLE_READ, readOnly = true)
     public ReconciliationReport reconcile(LocalDate day) {
-        long orders   = orderRepository.sumPaidOn(day);      // cả hai câu dùng chung một snapshot
-        long payments = paymentRepository.sumSettledOn(day);
-        return new ReconciliationReport(day, orders, payments);
+        long orderTotal = orders.sumPaidOn(day);     // câu 1 chụp snapshot cho cả tx
+        long paymentTotal = payments.sumSettledOn(day); // câu 2 dùng chung đúng snapshot đó
+        return new ReconciliationReport(day, orderTotal, paymentTotal);
     }
 }
 ```
 
-Các điểm cần đúng:
+Bốn lưu ý Spring khi đặt `isolation` trên `@Transactional`: (1) với JPA cần `HibernateJpaDialect` (Spring Boot tự cấu hình sẵn); (2) `isolation` **chỉ có tác dụng ở transaction ngoài cùng** — gọi vào method con có `Propagation.REQUIRED` sẽ giữ nguyên mức của transaction cha; (3) `readOnly = true` vừa tắt bước dirty checking của Hibernate, vừa đặt kết nối PostgreSQL thành `READ ONLY` (không thể ghi nhầm); (4) HikariCP tự khôi phục lại mức isolation mặc định khi trả connection về pool.
 
-1. **Với JPA, cần `HibernateJpaDialect`** (Spring Boot cấu hình sẵn khi dùng Hibernate). `JpaDialect` mặc định của chuẩn JPA không hỗ trợ isolation tuỳ chỉnh và ném lỗi khi gặp `isolation` khác mặc định.
-2. **Isolation chỉ có tác dụng ở transaction ngoài cùng.** Method được gọi bên trong một transaction đang chạy (propagation `REQUIRED`) dùng lại transaction đó với mức của nó; khai báo `isolation` trên method bên trong bị bỏ qua (Spring chỉ kiểm tra nếu bật `validateExistingTransaction`).
-3. **`readOnly = true`** khiến Spring đặt connection ở chế độ chỉ đọc; PostgreSQL từ chối mọi câu ghi trong transaction đó, và Hibernate bỏ qua bước kiểm tra thay đổi (dirty checking) khi flush.
-4. **Nhiều đọc dài trên replica:** gắn `readOnly` với định tuyến tới replica (ví dụ `AbstractRoutingDataSource`), nhưng nhớ replica có độ trễ (bài Replication).
-
-### 4.5 Khung giờ trống: exclusion constraint thay cho isolation
-
-Cách 2 ở mục 4.3 không chặn được trường hợp tập dòng **rỗng**. ShopNow cho khách đặt khung giờ giao hàng; mỗi xe chỉ nhận một khung giờ không chồng lấn. Hai khách cùng đặt xe 7 khung 9:00–10:00: cả hai kiểm tra thấy chưa có ai, cả hai chèn. Thay vì nâng isolation, để database cấm chồng lấn bằng **exclusion constraint**:
-
-```sql
-CREATE EXTENSION IF NOT EXISTS btree_gist;          -- cho phép dùng toán tử = của kiểu thường trong index GiST
-
-CREATE TABLE delivery_slots (
-    id        bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    truck_id  bigint    NOT NULL,
-    during    tstzrange NOT NULL,                    -- khoảng thời gian [bắt đầu, kết thúc)
-    order_id  bigint    NOT NULL,
-    EXCLUDE USING gist (truck_id WITH =, during WITH &&)   -- cùng xe và khoảng giao nhau: cấm
-);
-
-INSERT INTO delivery_slots (truck_id, during, order_id)
-VALUES (7, tstzrange('2026-11-14 09:00+07', '2026-11-14 10:00+07'), 5001);
-```
-
-Cách ràng buộc hoạt động: khi chèn, database tra index GiST tìm dòng có cùng `truck_id` **và** khoảng giao (`&&`) với khoảng mới. Có thì lỗi `23P01` (`exclusion_violation`). Hai transaction chèn đồng thời được xử lý giống `UNIQUE` (bài Mô hình quan hệ, mục 3.1): bên sau chờ bên trước kết thúc rồi mới quyết định. Ràng buộc đúng ở **mọi** mức isolation, không cần retry vòng lặp; ứng dụng chỉ cần bắt lỗi `23P01` và báo "khung giờ đã có người đặt".
-
-Kiểm chứng bằng test tích hợp: chạy hai luồng cùng chèn khung giờ chồng lấn cho xe 7, đồng bộ bằng `CountDownLatch` để chúng chèn gần như cùng lúc, lặp 100 lần; mỗi lần phải có đúng một luồng thành công và một luồng nhận `DataIntegrityViolationException` có SQLSTATE `23P01`.
-
-### 4.6 Tái hiện write skew trong test
-
-Bug isolation hiếm khi lộ ra khi test tuần tự. Để chứng minh Serializable (mục 4.3, cách 1) thật sự chặn write skew, test phải ép hai transaction **xen kẽ** đúng thứ tự trong sơ đồ ở mục 3.2:
+**3. Ca trực (Write Skew) — dùng `SERIALIZABLE` + vòng lặp Retry ngoài Transaction:**
 
 ```java
-@Test
-void serializableBlocksBothManagersFromLeaving() throws Exception {
-    CountDownLatch bothRead = new CountDownLatch(2);
-    Callable<Boolean> leave = () -> tx.execute(status -> {
-        int onDuty = shifts.countOnDuty("HN");     // cả hai cùng đọc thấy 2
-        bothRead.countDown();
-        await(bothRead);                           // chờ bên kia cũng đọc xong rồi mới ghi
-        if (onDuty <= 1) return false;
-        shifts.markOffDuty(Thread.currentThread().getName());
-        return true;
-    });
+@Service
+public class ShiftLeaveService {
 
-    ExecutorService pool = Executors.newFixedThreadPool(2, named("An", "Bình"));
-    List<Future<Boolean>> results = pool.invokeAll(List.of(leave, leave));
+    private final TransactionTemplate serializableTx;
+    private final ShiftRepository shifts;
 
-    long failures = results.stream().filter(this::failedWithSerializationError).count();
-    assertThat(failures).isEqualTo(1);             // đúng một bên bị huỷ với 40001
-    assertThat(shifts.countOnDuty("HN")).isEqualTo(1);
+    public ShiftLeaveService(PlatformTransactionManager txManager, ShiftRepository shifts) {
+        this.serializableTx = new TransactionTemplate(txManager);
+        this.serializableTx.setIsolationLevel(TransactionDefinition.ISOLATION_SERIALIZABLE);
+        this.shifts = shifts;
+    }
+
+    public void requestLeave(String manager, String warehouse) {
+        for (int attempt = 1; ; attempt++) {
+            try {
+                serializableTx.executeWithoutResult(status -> {
+                    int onDuty = shifts.countOnDuty(warehouse);
+                    if (onDuty <= 1) throw new LastManagerOnDutyException(warehouse);
+                    shifts.markOffDuty(manager);
+                });
+                return;
+            } catch (ConcurrencyFailureException e) { // Spring gom cả 40001 và 40P01 vào đây
+                if (attempt >= 3) throw e;
+                long waitMs = 20L * attempt + ThreadLocalRandom.current().nextInt(25);
+                sleepUninterruptibly(waitMs);
+            }
+        }
+    }
 }
 ```
 
-`tx` là `TransactionTemplate` đặt `ISOLATION_SERIALIZABLE`; `named(...)` là `ThreadFactory` đặt tên luồng theo quản lý, `await` và `failedWithSerializationError` là hàm phụ của test. Đổi `tx` sang Repeatable Read thì test hỏng: cả hai đều thành công và không còn ai trực, đúng hiện tượng của mục 3.2. Giữ test này trong bộ test tích hợp để không ai vô tình hạ mức isolation.
+*(Thay thế rẻ hơn khi tập dòng đã tồn tại: giữ Read Committed và chạy `SELECT manager FROM shifts WHERE warehouse = 'HN' AND on_duty FOR UPDATE` — cả hai transaction buộc phải khoá cùng tập dòng đang trực nên xếp hàng lần lượt).*
+
+**4. Khi tập dòng đang RỖNG — dùng Exclusion Constraint thay cho `FOR UPDATE`:**
+Giả sử khách đặt khung giờ giao hàng cho xe tải số 7 từ 9:00–10:00. Vì **chưa có dòng nào tồn tại** trong khoảng đó, `SELECT ... FOR UPDATE` trả về 0 dòng và **không khoá được gì cả** — hai khách vẫn cùng `INSERT` đè lịch nhau! Thay vì nâng cả hệ thống lên Serializable, PostgreSQL có vũ khí **Exclusion Constraint** (kết hợp `btree_gist`) chặn tuyệt đối mọi khung giờ giao nhau ở **mọi mức isolation** mà không cần vòng lặp retry:
+
+```sql
+CREATE EXTENSION IF NOT EXISTS btree_gist;
+
+CREATE TABLE delivery_slots (
+    id        BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    truck_id  BIGINT    NOT NULL,
+    during    TSTZRANGE NOT NULL,
+    order_id  BIGINT    NOT NULL,
+    EXCLUDE USING gist (truck_id WITH =, during WITH &&) -- cùng xe & khoảng thời gian giao nhau -> CẤM
+);
+```
+
+Khi hai transaction chèn khung giờ chồng lấn đồng thời, PostgreSQL xử lý giống ràng buộc `UNIQUE`: bên sau đợi bên trước kết thúc rồi văng lỗi `23P01` (`exclusion_violation` — Spring dịch sang `DataIntegrityViolationException`), ứng dụng chỉ việc báo "Khung giờ đã có người đặt".
+
+### 4.2 Integration Test ép 2 luồng xen kẽ chứng minh chặn Write Skew
+
+Lỗi isolation không bao giờ lộ ra khi test tuần tự. Dùng `CountDownLatch(2)` để ép đúng kịch bản An và Bình cùng đọc thấy `2` người trực trước khi cả hai cùng `UPDATE`:
+
+```java
+@SpringBootTest
+@Testcontainers
+class WriteSkewIT {
+
+    @Container @ServiceConnection
+    static PostgreSQLContainer<?> postgres =
+        new PostgreSQLContainer<>("postgres:16-alpine");
+
+    @Autowired PlatformTransactionManager txManager;
+    @Autowired ShiftRepository shifts;
+
+    @Test
+    void serializableBlocksWriteSkewWhenBothManagersLeaveSimultaneously() throws Exception {
+        shifts.seedOnDuty("HN", List.of("An", "Bình"));
+        var tx = new TransactionTemplate(txManager);
+        tx.setIsolationLevel(TransactionDefinition.ISOLATION_SERIALIZABLE);
+
+        var bothRead = new CountDownLatch(2);
+        Callable<String> leave = () -> tx.execute(status -> {
+            int onDuty = shifts.countOnDuty("HN");   // cả 2 luồng đều đọc thấy 2
+            bothRead.countDown();
+            await(bothRead);                         // giữ lại cho tới khi cả 2 cùng đọc xong
+            if (onDuty <= 1) return "REJECTED";
+            shifts.markOffDuty(Thread.currentThread().getName());
+            return "LEFT";
+        });
+
+        try (var pool = Executors.newFixedThreadPool(2, namedThreads("An", "Bình"))) {
+            List<Future<String>> results = pool.invokeAll(List.of(leave, leave));
+            long serializedErrors = results.stream()
+                .filter(this::failedWithSqlState40001).count();
+
+            assertThat(serializedErrors).isEqualTo(1);         // đúng 1 bên bị SSI huỷ (40001)
+            assertThat(shifts.countOnDuty("HN")).isEqualTo(1); // vẫn còn đúng 1 người trực!
+        }
+    }
+}
+```
+
+Nếu bạn thử đổi `ISOLATION_SERIALIZABLE` trong test trên thành `ISOLATION_REPEATABLE_READ`, test sẽ lập tức đỏ: `serializedErrors == 0` và `countOnDuty("HN") == 0`! Giữ bài test này trong pipeline CI để chặn mọi PR vô tình hạ mức isolation.
 
 ## 5. Bẫy thường gặp và sự cố
 
-Các bẫy dưới đây đều qua được test đơn luồng.
+### 5.1 Nghĩ rằng `@Transactional` mặc định đã chống được Lost Update
 
-### 5.1 Tin rằng mức mặc định bảo vệ "đọc rồi ghi"
+- **Triệu chứng:** Số lượt voucher vượt hạn mức, ví bị âm, điểm thưởng bị cộng thiếu lúc cao điểm.
+- **Nguyên nhân:** Read Committed mặc định của PostgreSQL không chặn mẫu `SELECT` → tính trong Java → `UPDATE` giá trị đã tính; và dù đặt câu `UPDATE ... WHERE balance >= ?` đúng, nếu API không có idempotency key mà client tự retry khi timeout mạng thì vẫn có thể trừ tiền 2 lần!
+- **Cách phát hiện:** Kiểm tra các service có mẫu `findById()` + `setX(getX() + 1)` + `save()` thiếu `@Version`/`@Lock`; viết test đa luồng (50 thread cùng gọi 1 API).
+- **Cách sửa:** Ưu tiên câu `UPDATE` nguyên tử có điều kiện kèm ràng buộc `CHECK`, hoặc `FOR UPDATE` / `@Version`; kết hợp idempotency key cho API tài chính.
 
-- **Triệu chứng:** vượt hạn mức, số dư sai, bộ đếm thiếu dưới tải.
-- **Nguyên nhân:** Read Committed không chặn lost update và write skew.
-- **Cách phát hiện:** tìm mẫu code `SELECT` giá trị → tính trong ứng dụng → `UPDATE` giá trị đã tính.
-- **Cách sửa:** câu lệnh nguyên tử, `FOR UPDATE`, version, ràng buộc, hoặc Serializable.
+### 5.2 Nâng lên `SERIALIZABLE` (hoặc `REPEATABLE READ` ghi trên PG) mà không có Retry
 
-### 5.2 Nâng lên Serializable mà không retry
+- **Triệu chứng:** Ngay sau khi nâng isolation level lên production, người dùng liên tục dính lỗi HTTP 500 ngẫu nhiên vào giờ cao điểm với log `ERROR: could not serialize access due to read/write dependencies` (`SQLSTATE 40001`).
+- **Nguyên nhân:** `40001` **không phải bug**, mà là cơ chế thiết kế mặc định của SSI (và Repeatable Read khi ghi cùng dòng trên PostgreSQL).
+- **Cách phát hiện:** Log ứng dụng xuất hiện `CannotSerializeTransactionException` hoặc `PessimisticLockingFailureException` mang SQLSTATE `40001`.
+- **Cách sửa:** Luôn bọc vòng lặp retry **bên ngoài** `@Transactional` để chạy lại toàn bộ transaction từ câu `SELECT` đầu tiên, có giới hạn số lần thử (3–5 lần) và backoff có jitter.
 
-- **Triệu chứng:** sau khi đổi mức, người dùng gặp lỗi 500 ngẫu nhiên lúc tải cao.
-- **Nguyên nhân:** lỗi `40001` là **một phần thiết kế** của Serializable (và của Repeatable Read trên PostgreSQL), không phải sự cố.
-- **Cách sửa:** retry toàn bộ transaction, có giới hạn và backoff; giữ transaction ngắn để giảm xung đột.
+### 5.3 Đặt side effect ngoài database bên trong Transaction có Retry
 
-### 5.3 Retry transaction có tác động bên ngoài
+- **Triệu chứng:** Khi có xung đột `40001`, khách hàng nhận 2 email xác nhận hoặc bị trừ thẻ thanh toán 2 lần dù đơn hàng chỉ tạo 1 lần.
+- **Nguyên nhân:** Transaction lần 1 đã kịp gọi HTTP cổng thanh toán / gửi email rồi mới bị SSI huỷ lúc `COMMIT`; vòng retry chạy lại transaction lần 2 tiếp tục gọi HTTP lần nữa.
+- **Cách phát hiện:** Đối chiếu số lượt gọi đối tác bên ngoài cao hơn số dòng commit trong DB, trùng thời điểm tăng metric `40001`.
+- **Cách sửa:** Tuyệt đối chỉ đặt thao tác DB trong transaction có retry; mọi tác động ngoài DB đẩy sang Outbox Pattern hoặc `@TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)` kèm idempotency key.
 
-- **Triệu chứng:** retry gửi email hai lần, gọi cổng thanh toán hai lần.
-- **Nguyên nhân:** transaction gọi hệ thống ngoài bên trong rồi bị huỷ và chạy lại.
-- **Cách sửa:** transaction chỉ chứa thao tác database; tác động ngoài đặt sau commit (outbox, `AFTER_COMMIT`), có idempotency key.
+### 5.4 Dùng `SELECT ... FOR UPDATE` để chặn ghi trùng trên tập dòng đang rỗng
 
-:::pitfall Giả định Repeatable Read của MySQL giống PostgreSQL
-Trên MySQL, `SELECT` thường đọc snapshot nhưng `UPDATE` đọc bản mới nhất; đoạn code đọc rồi ghi giá trị đã tính vẫn mất cập nhật ở Repeatable Read mà không có lỗi nào. Trên PostgreSQL, cùng đoạn code đó ở Repeatable Read sẽ gặp lỗi `40001`. Kiểm tra bảo đảm của đúng database bạn đang chạy.
+- **Triệu chứng:** Quy tắc "mỗi khách chỉ có tối đa 1 đơn nháp đang mở" hoặc "mỗi xe chỉ nhận 1 khung giờ không chồng lấn" vẫn bị phá khi hai request tới cùng mili giây.
+- **Nguyên nhân:** Khi chưa có dòng nào trong bảng, `SELECT ... WHERE user_id = 42 AND status = 'ACTIVE' FOR UPDATE` trả về **0 dòng** nên **không có dòng nào được khoá** — cả hai transaction đều qua lọt và cùng chạy `INSERT`!
+- **Cách phát hiện:** Dữ liệu xuất hiện 2 bản ghi `'ACTIVE'` cùng `user_id` hoặc 2 khung giờ giao nhau tạo trong cùng mili giây.
+- **Cách sửa:** Dùng **Partial Unique Index** (`CREATE UNIQUE INDEX ON bookings (user_id) WHERE status = 'ACTIVE'`), **Exclusion Constraint** (cho khoảng thời gian), khoá trên một **dòng cha/người gác** đã tồn tại (`SELECT id FROM users WHERE id = 42 FOR UPDATE`), hoặc `SERIALIZABLE`.
+
+:::pitfall Giả định Repeatable Read của MySQL InnoDB bảo vệ giống PostgreSQL
+Khi chuyển codebase từ PostgreSQL sang MySQL InnoDB (hoặc ngược lại), đây là cái bẫy cực dễ sập: trên PostgreSQL, đoạn code đọc rồi ghi giá trị đã tính ở mức Repeatable Read sẽ báo lỗi `40001` khi đụng nhau. Nhưng trên **MySQL InnoDB**, ở cùng mức Repeatable Read, `SELECT` đọc snapshot cũ còn `UPDATE` lại đọc bản mới nhất (**current read**) và **không báo bất kỳ lỗi nào** — cập nhật của bên trước vẫn bị ghi đè mất trắng!
 :::
 
 ## 6. Trade-off, so sánh và khi nào không dùng
 
-**Chọn cách bảo vệ theo loại xung đột:**
+Đừng bao giờ mặc định nâng cả hệ thống lên Serializable "cho an toàn". Luôn chọn công cụ **đơn giản và hẹp nhất** nhưng giải quyết triệt để đúng loại xung đột:
 
-| Xung đột | Cách đơn giản nhất đúng |
-|---|---|
-| Cập nhật một dòng dựa trên giá trị của chính nó (bộ đếm, tồn kho, voucher) | `UPDATE ... SET x = x + 1 WHERE ...` nguyên tử |
-| Không được trùng (một email một tài khoản, một khung giờ một đặt chỗ) | Ràng buộc `UNIQUE` / exclusion constraint |
-| Đọc nhiều bảng cần cùng thời điểm (báo cáo) | Repeatable Read chỉ đọc |
-| Quy tắc trải nhiều dòng, tập dòng xác định (ca trực) | `FOR UPDATE` tập dòng, hoặc Serializable |
-| Quy tắc phức tạp, khó xác định cần khoá gì | Serializable + retry |
-| Thao tác dài có người dùng (sửa form) | Optimistic locking (version) |
+| Loại xung đột / Yêu cầu nghiệp vụ | Công cụ tối ưu nhất | Lý do chọn |
+|---|---|---|
+| **Cập nhật 1 dòng theo giá trị của chính nó** (tồn kho, số dư ví, lượt voucher) | `UPDATE ... SET x = x - n WHERE x >= n` + `CHECK` | 1 câu lệnh, khoá cực ngắn, không cần nâng isolation hay retry `40001` |
+| **Cấm trùng lặp hoặc cấm chồng khoảng trên dòng chưa tồn tại** (email, đặt phòng, khung giờ) | `UNIQUE` / Partial Unique Index / **Exclusion Constraint** | Đúng ở mọi mức isolation, chặn hoàn hảo kể cả khi tập dòng đang rỗng |
+| **Đọc nhất quán nhiều bảng tại cùng 1 thời điểm** (báo cáo, đối soát) | `REPEATABLE READ READ ONLY` *(trên Replica nếu chạy lâu)* | Không bị Read Skew, không bao giờ dính lỗi `40001` |
+| **Quy tắc trải nhiều dòng đã tồn tại rõ ràng** (ca trực, giỏ nhiều SKU) | `SELECT ... FOR UPDATE` (sắp xếp theo ID) ở Read Committed | Không tạo SIRead lock, không bị false positive `40001` |
+| **Quy tắc phức tạp trải nhiều bảng khó xác định tập khoá** | `SERIALIZABLE` (SSI) + vòng retry ngoài tx + Index chuẩn | Đảm bảo toán học tương đương chạy tuần tự, chặn mọi Write Skew |
+| **Thao tác kéo dài có con người tương tác** (sửa form nhiều phút) | Optimistic Locking (`@Version`) | Không giữ khoá, không giữ snapshot chặn VACUUM |
 
-**Bảng tổng hợp anomaly theo mức trên PostgreSQL:**
+**Khi nào KHÔNG nên bật `SERIALIZABLE`:**
+- **Đặt `default_transaction_isolation = 'serializable'` cho toàn bộ database:** Mọi API đọc/ghi đơn giản đều phải trả chi phí theo dõi SIRead lock và gánh rủi ro `40001` dù không cần thiết; nhiều thư viện hoặc code cũ chưa viết vòng retry sẽ ném HTTP 500 khắp nơi.
+- **Luồng có câu truy vấn chạy `Seq Scan` trên bảng lớn ghi nhiều:** SIRead lock bị nâng lên cấp toàn bảng khiến tỷ lệ huỷ nhầm `40001` vọt lên 30–50%, đánh sập throughput hệ thống.
 
-| Anomaly | Read Committed | Repeatable Read | Serializable |
-|---|---|---|---|
-| Dirty read | Không | Không | Không |
-| Non-repeatable read | Có | Không | Không |
-| Phantom | Có | Không | Không |
-| Lost update (cùng dòng) | Có (đọc rồi ghi trong code) | Phát hiện, lỗi `40001` | Phát hiện, lỗi `40001` |
-| Write skew | Có | Có | Phát hiện, lỗi `40001` |
+Cây quyết định nhanh chọn cơ chế bảo vệ đồng thời:
+
+```text
+Đoạn code đọc rồi ghi có thể sai nếu dữ liệu đổi giữa chừng?
+  |-- Chỉ đọc nhiều bảng cần cùng thời điểm?
+  |     +-- Có -> REPEATABLE READ READ ONLY (chạy Replica nếu dài)
+  +-- Có ghi dữ liệu:
+        |-- Sửa 1 dòng theo giá trị chính nó? -> Atomic UPDATE + CHECK
+        |-- Cấm trùng / chồng khoảng INSERT?  -> UNIQUE / EXCLUDE gist
+        |-- Tập dòng tồn tại rõ ràng?         -> FOR UPDATE (ORDER BY)
+        +-- Quy tắc đa bảng phức tạp khó khoá? -> SERIALIZABLE + Retry
+```
 
 ## 7. Vận hành production
 
-- **Đặt mức theo transaction**, không đổi mặc định toàn database: chỉ những luồng cần mới chạy Serializable.
-- **Metric retry**: đếm số lần gặp `40001` và `40P01` theo luồng; tăng đột biến là dấu hiệu tranh chấp hoặc transaction quá dài.
-- **Giữ transaction Serializable ngắn**: càng dài càng dễ xung đột và giữ snapshot lâu (ảnh hưởng VACUUM).
-- **Index cho điều kiện của truy vấn trong transaction Serializable**: giúp SSI theo dõi ở mức khoảng giá trị hẹp, giảm huỷ nhầm.
-- **Kiểm thử đồng thời**: test với nhiều luồng chạy cùng luồng nghiệp vụ trên cùng dữ liệu (ví dụ 50 luồng cùng dùng một voucher), kiểm tra bất biến sau đó.
+Vận hành hệ thống có sử dụng `REPEATABLE READ` và `SERIALIZABLE` đòi hỏi giám sát sát sao tỷ lệ lỗi `40001`, tình trạng gộp SIRead lock và tuổi snapshot.
 
-## 8. Góc phỏng vấn
+### 7.1 Câu SQL chẩn đoán SIRead Lock và Transaction Isolation
 
-Câu hỏi isolation level là nơi phân biệt rõ người học thuộc bảng với người hiểu cài đặt thật.
+Khi tỷ lệ lỗi `40001` tăng bất thường trên một bảng dù các giao dịch chạm những dữ liệu khác nhau, kiểm tra ngay xem **SIRead lock** có đang bị phình lên cấp **`relation`** (toàn bảng — dấu hiệu của `Seq Scan` hoặc tràn `max_pred_locks_per_transaction`) hay không:
 
-:::interview "Repeatable Read khác Serializable thế nào? Write skew là gì?"
-Repeatable Read (PostgreSQL) đọc trên một snapshot cho cả transaction: chặn non-repeatable read, phantom, phát hiện hai bên cùng sửa một dòng (lỗi `40001`); nhưng để lọt write skew: hai transaction đọc cùng tập dữ liệu, mỗi bên ghi một dòng khác dựa trên điều kiện đã đọc, kết hợp vi phạm quy tắc (hai quản lý cùng nghỉ trực). Serializable (SSI) theo dõi phụ thuộc đọc–ghi, huỷ một bên; ứng dụng phải retry. Cách khác: `FOR UPDATE` tập dòng hoặc ràng buộc. Điểm cộng: nói MySQL Repeatable Read khác PostgreSQL. Bị trừ điểm: "Repeatable Read là đủ an toàn".
+```sql
+-- Kiểm tra phân bổ SIReadLock theo mức độ (tuple / page / relation)
+SELECT l.locktype,
+       l.relation::regclass AS table_name,
+       count(*)             AS siread_locks
+FROM pg_locks l
+WHERE l.mode = 'SIReadLock'
+GROUP BY l.locktype, l.relation
+ORDER BY siread_locks DESC;
+
+-- Kiểm tra cấu hình giới hạn predicate lock hiện tại
+SHOW max_pred_locks_per_transaction; -- mặc định 64
+SHOW max_pred_locks_per_relation;    -- mặc định -2 (tự tính theo page)
+SHOW default_transaction_isolation;  -- nên giữ 'read committed' toàn cục
+```
+
+### 7.2 Metric và ngưỡng Alert khuyến nghị
+
+| Metric cần theo dõi | Nguồn | Ngưỡng Alert gợi ý | Hành động xử lý |
+|---|---|---|---|
+| **Tỷ lệ lỗi `40001` (serialization failure)** | App metric (Micrometer counter theo endpoint) | Warning > 1% request; Critical > 5% | Kiểm tra `EXPLAIN ANALYZE` tìm `Seq Scan`, rút ngắn thời gian tx |
+| **Tỷ lệ retry chạm trần (exhausted retries)** | App metric / HTTP 500 | > 0 liên tục trong 5 phút | Xem lại mức contention, tăng backoff jitter hoặc đổi sang `FOR UPDATE` / ràng buộc |
+| **SIReadLock cấp `relation`** | `pg_locks` (`mode='SIReadLock'`) | Xuất hiện liên tục trên bảng OLTP lớn | Bổ sung B-Tree index cho điều kiện `WHERE` trong tx Serializable |
+| **Tuổi snapshot của báo cáo `REPEATABLE READ`** | `pg_stat_activity` (`backend_xmin`) | > 10 phút trên Primary | Dời báo cáo sang Read Replica hoặc tối ưu truy vấn để không chặn VACUUM |
+
+### 7.3 Quy trình xử lý khi bão `40001` xảy ra trên production
+
+1. **Xác định endpoint & cặp câu SQL xung đột:** Xem log ứng dụng và metric `40001` để khoanh vùng đúng luồng nghiệp vụ đang tăng đột biến lỗi.
+2. **Soi `EXPLAIN (ANALYZE, BUFFERS)` cho mọi câu `SELECT` bên trong transaction Serializable:** Nếu có bất kỳ câu nào rơi vào `Seq Scan`, tạo ngay B-Tree index (`CREATE INDEX CONCURRENTLY`) để thu hẹp SIRead lock từ toàn bảng về đúng vài trang lá.
+3. **Kiểm tra độ dài transaction & ngưỡng `max_pred_locks_per_transaction`:** Nếu transaction đọc quá nhiều dòng gây gộp lock lên cấp page/relation, cân nhắc tăng `max_pred_locks_per_transaction` (ví dụ lên 128–256, cần restart PostgreSQL) hoặc rút gọn phạm vi dữ liệu đọc.
+4. **Hạ nhiệt kiến trúc nếu contention tự nhiên quá cao:** Với quy tắc có thể ép bằng ràng buộc (`UNIQUE`, `EXCLUDE USING gist`) hoặc khoá dòng tường minh (`FOR UPDATE`), chuyển sang cách đó để bỏ hẳn chi phí SSI và retry.
+
+## 8. Checklist khi Review PR có Isolation & Retry
+
+- **PR có nâng `isolation` lên `REPEATABLE_READ` hay `SERIALIZABLE` mà quên vòng lặp retry cho `40001` không?** Kiểm tra kỹ vòng retry phải nằm ở bean ngoài `@Transactional`, có giới hạn số lần và backoff jitter.
+- **Transaction đặt `isolation` tuỳ chỉnh có đang bị gọi lồng bên trong một `@Transactional` cha không?** Với `Propagation.REQUIRED`, khai báo `isolation` ở method con sẽ bị bỏ qua âm thầm.
+- **Mọi câu `SELECT` bên trong transaction `SERIALIZABLE` đã có Index phù hợp cho mệnh đề `WHERE` chưa?** Tránh tuyệt đối `Seq Scan` gây SIRead lock toàn bảng và bão huỷ nhầm `40001`.
+- **Có lời gọi API ngoài, gửi email hay publish message trực tiếp nằm trong transaction có retry không?** Yêu cầu chuyển sang Outbox hoặc `AFTER_COMMIT` để không bị gửi đúp khi retry.
+- **Có dùng `SELECT ... FOR UPDATE` để chặn tạo trùng khi tập dòng có thể đang rỗng không?** Yêu cầu thay bằng Partial Unique Index, Exclusion Constraint hoặc khoá dòng cha.
+
+## 9. Góc phỏng vấn
+
+:::interview "Repeatable Read khác Serializable thế nào? Write Skew là gì, cho ví dụ thực tế và cách xử lý?"
+Trả lời rõ cơ chế của **PostgreSQL** và đối chiếu với **MySQL**:
+
+- **Repeatable Read trên PostgreSQL (Snapshot Isolation):** Chụp một snapshot duy nhất ở câu lệnh đầu tiên và giữ cho cả transaction. Nó chặn sạch Dirty Read, Non-Repeatable Read, Read Skew, Phantom Read, và phát hiện **Lost Update** khi hai bên sửa cùng một dòng (lỗi `40001`). Tuy nhiên nó vẫn để lọt **Write Skew**.
+- **Write Skew là gì:** Hai transaction cùng đọc một tập dữ liệu chung để kiểm tra một quy tắc nghiệp vụ, rồi mỗi bên cập nhật **những dòng khác nhau** nên không hề đụng row lock hay xung đột phiên bản dòng; khi cả hai cùng commit, kết quả gộp lại phá vỡ quy tắc. *Ví dụ:* Quy tắc luôn có ít nhất 1 quản lý trực kho Hà Nội — An và Bình cùng đọc thấy `count = 2`, An sửa dòng của An thành nghỉ, Bình sửa dòng của Bình thành nghỉ → cả hai commit thành công, còn 0 người trực.
+- **Serializable trên PostgreSQL (SSI):** Vẫn dùng snapshot không chặn đọc, nhưng gắn dấu vết **SIRead lock** theo dõi phụ thuộc đọc–ghi giữa các transaction chạy chồng lấn. Khi phát hiện cấu trúc phụ thuộc hai chiều (như An ↔ Bình), SSI huỷ một bên với **`SQLSTATE 40001`** — ứng dụng **bắt buộc phải retry toàn bộ transaction**.
+- **Giải pháp thay thế rẻ hơn Serializable:** Khoá tập dòng chung bằng `SELECT ... FOR UPDATE` (nếu dòng đã tồn tại), khoá dòng cha ("người gác"), hoặc dùng ràng buộc DB (`UNIQUE`, `CHECK`, **Exclusion Constraint** cho khung giờ rỗng).
+
+**Follow-up hay gặp:**
+- *"Phantom Read khác Write Skew ở điểm nào?"* → Phantom Read là hiện tượng **đọc lại** cùng điều kiện `WHERE` trong một transaction thấy xuất hiện thêm dòng mới do bên kia chèn; Snapshot Isolation đã chặn được Phantom Read. Còn Write Skew là hiện tượng **hai bên cùng ghi vào các dòng khác nhau** làm vỡ invariant nghiệp vụ — Snapshot Isolation vẫn không chặn được.
+- *"Tại sao bật Serializable mà tỷ lệ lỗi `40001` tăng cao dù các transaction thao tác trên các dữ liệu không liên quan nhau?"* → Do hiện tượng huỷ nhầm (*false positive*) của SSI: thường vì câu `SELECT` thiếu index dẫn tới `Seq Scan` làm SIRead lock bị đánh dấu lên **toàn bộ bảng**, hoặc vượt `max_pred_locks_per_transaction` (64) khiến lock bị gộp thô lên page/bảng. Bổ sung index chuẩn và giữ transaction ngắn sẽ giải quyết triệt để.
+
+**Bị trừ điểm:** Khẳng định "Repeatable Read là đủ an toàn cho mọi bài toán", bật Serializable nhưng không đề cập bắt buộc phải retry `40001`, hoặc nói về Repeatable Read mà không nêu rõ sự khác biệt giữa PostgreSQL và MySQL InnoDB.
 :::
 
-:::interview "Lost update xử lý thế nào?"
-Liệt kê theo độ ưu tiên: câu `UPDATE` nguyên tử có điều kiện; `SELECT ... FOR UPDATE` cho logic nhiều bước; optimistic locking bằng version; nâng isolation (Repeatable Read/Serializable trên PostgreSQL phát hiện và huỷ một bên, cần retry). Nêu rõ Read Committed mặc định không chặn lost update khi ứng dụng đọc rồi ghi giá trị đã tính.
+:::interview "Read Committed của PostgreSQL hoạt động thế nào? Bạn xử lý Lost Update theo thứ tự ưu tiên nào?"
+Trả lời trực diện cơ chế snapshot và thang ưu tiên giải pháp thực chiến:
+
+- **Read Committed (mặc định PostgreSQL):** Mỗi câu lệnh SQL chụp một snapshot mới tại thời điểm câu đó bắt đầu. Do đó không bao giờ có Dirty Read, nhưng hai câu `SELECT` trong cùng transaction có thể thấy kết quả khác nhau (**Non-Repeatable Read**, **Read Skew**, **Phantom Read**). Muốn báo cáo nhiều bảng nhất quán tại một thời điểm, nâng riêng transaction đó lên `REPEATABLE READ READ ONLY`.
+- **Vì sao Read Committed vẫn bị Lost Update:** Khi code đọc `used = 999` bằng `SELECT` thường, tự tính `1000` trong Java rồi chạy `UPDATE SET used = 1000`, khoá dòng chỉ bắt bên sau chờ chứ không bắt bên sau tính lại — bên sau ghi đè `1000` làm mất cập nhật của bên trước.
+- **Thứ tự ưu tiên xử lý Lost Update:**
+  1. **Câu `UPDATE` nguyên tử có điều kiện + `CHECK`** (`SET used = used + 1 WHERE used < max_uses`): PostgreSQL chờ khoá rồi tự đánh giá lại `WHERE` trên phiên bản mới nhất (re-evaluation) — nhanh và gọn nhất.
+  2. **`SELECT ... FOR UPDATE`** (theo thứ tự ID) cho logic nhiều bước liên bảng.
+  3. **Optimistic Locking (`@Version`)** cho thao tác kéo dài có người dùng sửa form.
+  4. **Nâng `REPEATABLE READ` / `SERIALIZABLE` trên PostgreSQL** kèm vòng lặp retry toàn bộ transaction khi gặp `40001`.
+
+**Follow-up hay gặp:**
+- *"Cùng đoạn code đọc rồi ghi giá trị đã tính trong Java, nếu chạy ở Repeatable Read trên MySQL InnoDB thì có báo lỗi `40001` như PostgreSQL không?"* → **Không!** Trên MySQL InnoDB, ở Repeatable Read, `SELECT` thường đọc snapshot cũ nhưng `UPDATE` lại chuyển sang *current read* (đọc bản mới nhất) và ghi đè luôn mà không văng lỗi — Lost Update vẫn xảy ra âm thầm trừ khi bạn dùng `UPDATE` nguyên tử, `FOR UPDATE` hoặc `@Version`.
+- *"Vì sao transaction chỉ đọc (`READ ONLY`) ở mức Repeatable Read trên PostgreSQL không bao giờ gặp lỗi `40001`?"* → Vì lỗi `40001` ở Repeatable Read chỉ phát sinh khi một transaction cố gắng **ghi/khoá** lên một dòng đã bị thay đổi sau snapshot của nó; transaction chỉ đọc không hề ghi nên không xung đột (chỉ lưu ý không chạy báo cáo quá lâu trên Primary để tránh giữ snapshot chặn VACUUM).
+
+**Bị trừ điểm:** Nghĩ mọi câu SQL trong một `@Transactional` mặc định đều nhìn thấy cùng một mốc thời gian, hoặc tin rằng chuyển sang MySQL Repeatable Read mặc định là tự động hết Lost Update.
 :::
 
 ## Key takeaways
 
-- Read Committed (mặc định PostgreSQL) chỉ chặn dirty read; đọc rồi ghi giá trị tính trong code bị lost update.
-- Repeatable Read của PostgreSQL dùng một snapshot cho cả transaction, phát hiện cập nhật cùng dòng, nhưng để lọt write skew.
-- Serializable (SSI) phát hiện mọi anomaly bằng cách huỷ một transaction; ứng dụng bắt buộc phải retry toàn bộ.
-- Cùng tên mức nhưng MySQL và PostgreSQL cài đặt khác nhau; kiểm tra bảo đảm của database đang dùng.
-- Ưu tiên công cụ đơn giản: câu lệnh nguyên tử, ràng buộc, `FOR UPDATE`; Serializable cho quy tắc khó khoá đúng.
+- Read Committed (mặc định PostgreSQL) chụp snapshot mới cho mỗi câu SQL: chặn Dirty Read nhưng còn Non-Repeatable Read, Read Skew, Phantom và Lost Update.
+- Repeatable Read trên PostgreSQL là Snapshot Isolation: chặn Phantom và phát hiện Lost Update cùng dòng (`40001`), nhưng vẫn để lọt Write Skew khác dòng.
+- Serializable trên PostgreSQL dùng SSI (SIRead lock + phát hiện phụ thuộc): chặn mọi anomaly bằng cách huỷ 1 bên (`40001`), ứng dụng bắt buộc retry cả tx.
+- MySQL InnoDB khác PostgreSQL: Repeatable Read mặc định vẫn để lọt Lost Update đọc-rồi-ghi, còn Serializable khoá cả `SELECT` thường bằng `FOR SHARE`.
+- Luôn ưu tiên công cụ hẹp nhất: `UPDATE` nguyên tử + `CHECK`, `UNIQUE`/Exclusion Constraint (cho tập dòng rỗng), `FOR UPDATE` trước khi dùng Serializable.
