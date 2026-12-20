@@ -2,621 +2,504 @@
 id: art-database-sql-aggregation-window
 slug: database-sql-aggregation-window
 title: "GROUP BY, HAVING, window function và CTE: viết truy vấn báo cáo đúng"
-summary: "Tổng hợp với GROUP BY, HAVING, FILTER, ROLLUP; window function ROW_NUMBER, RANK, LAG, tổng luỹ kế; top-N mỗi nhóm; CTE và CTE đệ quy; lỗi nhân đôi tổng sau JOIN. Ví dụ ShopNow chạy trên PostgreSQL 17 và MySQL 8.4."
+summary: "Làm chủ thứ tự thực thi SQL, phân biệt trực quan GROUP BY (gộp giảm dòng) với Window Function (giữ nguyên dòng, ROW_NUMBER/RANK/DENSE_RANK, frame ROWS vs RANGE), CTE thường/MATERIALIZED/RECURSIVE và lỗi fan-out JOIN."
 topic: database
 subtopic: "SQL"
 level: basic
-readTimeMin: 31
+readTimeMin: 35
 tags: [database, sql, group-by, window-function, cte, postgresql, mysql]
-updatedAt: 2026-12-06
+updatedAt: 2026-12-19
 relatedQuestions: [q-database-39, q-database-40]
 relatedArticles: [database-relational-basics, database-null-semantics, database-query-execution-basics]
 ---
 
-Phần lớn truy vấn báo cáo chỉ dùng vài công cụ: `GROUP BY` để gộp nhiều dòng thành một, window function để tính trên một "cửa sổ" dòng mà không gộp, và CTE để chia truy vấn dài thành các bước có tên. Biết cú pháp thì dễ; viết đúng mới khó: tổng doanh thu nhân đôi sau một phép JOIN, "đơn lớn nhất của mỗi khách" trả nhầm dòng, bảng xếp hạng nhảy số khi có giá trị bằng nhau. Bài này đi qua từng công cụ với báo cáo của ShopNow, mọi kết quả đã chạy trên PostgreSQL 17 và đối chiếu với MySQL 8.4.
+Hầu hết các báo cáo trên hệ thống backend đều xoay quanh ba công cụ SQL: `GROUP BY` để gộp dòng, **Window Function** để tính toán theo nhóm mà không làm mất chi tiết dòng, và **CTE** để chia nhỏ truy vấn phức tạp. Biết gõ cú pháp thì rất dễ, nhưng viết đúng giữa production mới là thử thách: nối thêm một bảng `order_items` là tổng doanh thu bị nhân đôi, câu lấy "đơn lớn nhất mỗi khách" bằng `GROUP BY` trả sai mã đơn, hay bảng xếp hạng tự nhảy thứ tự sau mỗi lần reload. Mọi lỗi đó sẽ trở nên hiển nhiên ngay khi bạn nắm chắc **thứ tự thực thi logic của câu SQL** và **dữ liệu biến đổi qua từng phép gộp, cửa sổ ra sao**.
 
-## 1. Tổng quan: truy vấn tổng hợp và window function
+*(Đã quen GROUP BY và HAVING? Bạn có thể lướt nhanh Mục 1–2 rồi nhảy thẳng sang Mục 3–5 để xem Window Frame, CTE `MATERIALIZED`/`RECURSIVE` và triển khai báo cáo an toàn trên Spring Boot.)*
 
-Mục này trả lời: các truy vấn báo cáo cần những công cụ nào, chúng khác nhau ở đâu, và những lỗi nào hay gặp.
+## 1. Tổng quan: bài toán báo cáo và thứ tự thực thi logic của SQL
 
-### 1.1 Vấn đề cần giải quyết
+Mục này điểm qua những lỗi báo cáo hay gặp nhất trên hệ thống thực tế, đồng thời dựng khung **thứ tự thực thi logic của SQL** — tấm bản đồ giải thích vì sao một số cú pháp bạn viết trông hợp lý nhưng database lại báo lỗi.
 
-Đội vận hành của **ShopNow** cần một loạt báo cáo hằng ngày, và các phiên bản đầu tiên đều có lỗi:
+### 1.1 Những lỗi báo cáo kinh điển trên ShopNow
 
-- **Doanh thu theo khách nhân đôi.** Truy vấn nối `orders` với `order_items` để vừa tính tổng tiền vừa đếm số sản phẩm; tổng tiền của khách mua nhiều mặt hàng trong một đơn bị cộng lặp lại.
-- **"Đơn lớn nhất của mỗi khách" sai.** Truy vấn `SELECT customer, id, max(total) ... GROUP BY customer` chạy được trên một máy MySQL cấu hình cũ nhưng trả `id` của một đơn bất kỳ, không phải đơn lớn nhất.
-- **Bảng xếp hạng sản phẩm nhảy số.** Hai sản phẩm cùng doanh số; tuỳ lần chạy, một trong hai đứng hạng 1, cái kia hạng 2.
-- **Báo cáo trạng thái phải chạy ba truy vấn.** Để có số đơn tổng, số đơn đã thanh toán và số đơn huỷ của mỗi khách, ai đó viết ba truy vấn rồi ghép ở Excel.
-- **Tổng luỹ kế tính bằng vòng lặp Java.** Báo cáo "doanh thu tích luỹ trong tháng" tải mọi đơn về ứng dụng rồi cộng dồn.
-- **Cây danh mục truy vấn từng tầng.** Trang danh mục gọi database một lần cho mỗi tầng con.
+Đội backend và dữ liệu của **ShopNow** gặp đúng sáu vấn đề lặp đi lặp lại mỗi khi làm màn hình thống kê:
 
-### 1.2 Ba công cụ chính
+- **Tổng doanh thu bị nhân đôi sau JOIN:** Nối `orders` với `order_items` để vừa tính tổng tiền vừa đếm số lượng sản phẩm, kết quả tiền của mọi đơn có nhiều mặt hàng bị cộng lặp nhiều lần.
+- **"Đơn lớn nhất mỗi khách" trả sai `id`:** Truy vấn `SELECT customer, id, max(total) ... GROUP BY customer` chạy lọt trên một máy MySQL cũ (tắt `ONLY_FULL_GROUP_BY`) nhưng trả về `id` của một đơn ngẫu nhiên chứ không phải đơn có `total` lớn nhất.
+- **Bảng xếp hạng sản phẩm đổi chỗ giữa hai lần chạy:** Hai sản phẩm bằng doanh thu, lúc sản phẩm A đứng hạng 1, lúc lại thành B.
+- **Một báo cáo trạng thái phải gọi 3 câu SQL:** Cần đếm tổng đơn, đơn đã thanh toán (`PAID`) và đơn huỷ (`CANCELLED`) theo khách nhưng lại chạy 3 truy vấn riêng rồi ghép ở Java.
+- **Cộng dồn luỹ kế bằng vòng lặp Java:** Kéo cả trăm nghìn dòng đơn hàng về JVM chỉ để tính tổng doanh thu luỹ kế theo ngày.
+- **Duyệt cây danh mục kiểu N+1 query:** Mỗi tầng danh mục cha–con gọi xuống database một lượt truy vấn mới.
 
-**`GROUP BY` + hàm tổng hợp** gộp các dòng có cùng khoá thành **một dòng** mỗi nhóm: "mỗi khách một dòng với tổng tiền". Chi tiết từng dòng bị mất sau khi gộp.
+### 1.2 Thứ tự thực thi logic của một câu `SELECT`
 
-**Window function** (`... OVER (PARTITION BY ... ORDER BY ...)`) tính một giá trị cho **mỗi dòng** dựa trên một nhóm dòng liên quan (cửa sổ), **không gộp**: "mỗi đơn kèm thứ hạng của nó trong các đơn của cùng khách", "mỗi ngày kèm tổng luỹ kế tới ngày đó".
-
-**CTE** (`WITH name AS (...)`) đặt tên cho một truy vấn con để dùng lại ở bước sau; **CTE đệ quy** (`WITH RECURSIVE`) duyệt cấu trúc cây hoặc đồ thị.
-
-**Một hình ảnh để dễ nhớ.** Hãy nghĩ tới bảng điểm của một trường. `GROUP BY lớp` giống bản tổng kết gửi Sở: mỗi lớp một dòng với điểm trung bình, không còn tên học sinh. Window function giống bảng điểm dán ở cửa lớp: vẫn đủ từng học sinh, nhưng mỗi người có thêm cột "hạng trong lớp" và "chênh lệch so với trung bình lớp". CTE giống các tờ nháp có tiêu đề: tờ 1 lọc học sinh khối 12, tờ 2 tính trung bình từ tờ 1.
-
-Phép so sánh đúng ở chỗ: gộp thì mất chi tiết, cửa sổ thì giữ. Nó thiếu một điểm: trong database, cả hai đều được tính sau `WHERE` và JOIN, nên dữ liệu đầu vào sai (dòng bị nhân bản bởi JOIN) thì cả hai đều sai theo.
-
-**Vị trí trong thứ tự xử lý logic của một câu SELECT.**
+Dù khi gõ bạn viết `SELECT` ở dòng đầu tiên, động cơ SQL **không** xử lý từ trên xuống dưới theo thứ tự văn bản. Về mặt logic (để hiểu cột nào đã tồn tại ở bước nào), database đi qua đúng 8 trạm sau (xem thêm tầng thực thi vật lý tại [Một câu SQL được thực thi thế nào](database-query-execution-basics)):
 
 ```text
- FROM / JOIN   →  WHERE  →  GROUP BY  →  HAVING  →  window function  →  SELECT  →  DISTINCT  →  ORDER BY  →  LIMIT
- (nối bảng)       (lọc       (gộp)        (lọc        (tính trên dòng      (đặt       (bỏ trùng)    (sắp xếp)
-                  dòng)                   nhóm)        đã gộp/lọc)          alias)
- Hệ quả: WHERE không dùng được hàm tổng hợp hay window function; window function không lọc được trong WHERE
-         cùng cấp (phải bọc vào truy vấn con); alias của SELECT chưa tồn tại khi HAVING chạy (theo chuẩn)
+Thứ tự thực thi logic của câu truy vấn SELECT:
+
+  1. FROM / JOIN    --> Nối các bảng, dựng tập dữ liệu đầu vào
+  2. WHERE          --> Lọc TỪNG DÒNG thô trước khi gộp
+  3. GROUP BY       --> Gộp dòng cùng khoá thành từng nhóm
+  4. HAVING         --> Lọc NHÓM sau khi đã gộp (dùng được SUM/COUNT)
+  5. SELECT/Window  --> Tính biểu thức, alias và Window Function
+  6. DISTINCT       --> Khử dòng trùng lặp trên kết quả đã chiếu
+  7. ORDER BY       --> Sắp xếp kết quả cuối cùng
+  8. LIMIT / OFFSET --> Cắt số dòng trả về
 ```
 
-### 1.3 Dùng để làm gì
+Chỉ cần nhớ đúng thứ tự 8 bước này, bạn giải thích được ngay bốn quy tắc tưởng như "trái khoáy" của SQL mà không cần học thuộc lòng:
+1. **Không thể viết `WHERE SUM(total) > 10000`:** Lúc `WHERE` chạy (bước 2), bảng chưa hề được `GROUP BY` (bước 3).
+2. **Không thể lọc Window Function ngay trong `WHERE` cùng cấp** (như `WHERE row_number() OVER (...) = 1`): Window Function chỉ được tính ở bước 5 (sau `WHERE`, `GROUP BY` và `HAVING`). Muốn lọc kết quả của nó, bạn phải bọc vào subquery hoặc CTE rồi lọc ở câu `SELECT` bên ngoài.
+3. **Alias khai báo ở `SELECT` không dùng được ở `WHERE` và (theo chuẩn SQL) cả ở `HAVING`:** Khi chạy `SELECT customer, sum(total) AS s ... HAVING s > 10000`, PostgreSQL báo `column "s" does not exist` vì `HAVING` (bước 4) chạy trước `SELECT` (bước 5). MySQL mở rộng cho phép dùng alias ở `HAVING`, nhưng bạn nên viết lại biểu thức `HAVING sum(total) > 10000` để chuẩn trên mọi hệ quản trị CSDL. Riêng `ORDER BY` (bước 7) chạy sau `SELECT` nên dùng alias thoải mái.
+4. **Dữ liệu phình to ở bước 1 (`FROM / JOIN`) sẽ làm sai mọi bước sau:** Nếu phép `JOIN` nhân bản dòng trước khi tới bước 3 (`GROUP BY`), toàn bộ `SUM` và `COUNT` phía sau đều bị sai lệch theo.
 
-- **Báo cáo tổng hợp**: doanh thu theo ngày, theo khách, theo danh mục; nhiều chỉ số trong một lần quét.
-- **Xếp hạng và top-N**: sản phẩm bán chạy, đơn lớn nhất mỗi khách.
-- **So sánh với dòng lân cận**: khoảng cách giữa hai lần mua, tăng trưởng so với hôm qua.
-- **Luỹ kế và trung bình trượt**: doanh thu tích luỹ, trung bình 7 ngày.
-- **Dữ liệu phân cấp**: cây danh mục, sơ đồ tổ chức, chuỗi giới thiệu.
+## 2. `GROUP BY`, `HAVING`, `FILTER` và lỗi nhân đôi sau JOIN
 
-Đẩy các phép tính này xuống database thay vì tải dữ liệu về ứng dụng giúp giảm dữ liệu truyền qua mạng và tận dụng index, sắp xếp đã tối ưu.
+Mục này giải phẫu cách `GROUP BY` biến đổi hình dạng bảng dữ liệu, phân biệt rõ vai trò của `WHERE`, `HAVING`, `FILTER`, `ROLLUP`, và bóc tách cơ chế gây lỗi **fan-out** (nhân đôi doanh thu) khi nối bảng 1–nhiều.
 
-### 1.4 Khi nào không nên dùng
+### 2.1 `GROUP BY` thực sự làm gì với bảng dữ liệu?
 
-- **Báo cáo phân tích nặng trên database giao dịch**: truy vấn tổng hợp quét hàng trăm triệu dòng nên chạy trên replica hoặc kho dữ liệu riêng, không trên primary phục vụ đặt hàng.
-- **Logic nghiệp vụ phức tạp, nhiều nhánh**: SQL dài 200 dòng khó test, khó review; tách phần tính toán nghiệp vụ ra ứng dụng khi nó không còn là "tổng hợp dữ liệu".
-- **Đồ thị lớn, sâu**: CTE đệ quy hợp với cây vài tầng; đồ thị hàng triệu cạnh cần công cụ chuyên dụng.
-
-### 1.5 Bài viết này đi qua những gì
-
-**Nên đọc trước:** [Mô hình quan hệ và SQL cốt lõi](database-relational-basics), [NULL trong SQL](database-null-semantics).
-
-- **Mục 2**: thuật ngữ và mô hình "gộp hay giữ dòng".
-- **Mục 3**: quy tắc GROUP BY, HAVING và FILTER, ROLLUP, window function và frame, các hàm xếp hạng, LAG/LEAD, CTE và CTE đệ quy, lỗi nhân đôi sau JOIN.
-- **Mục 4**: viết lại sáu báo cáo của ShopNow, index cho truy vấn tổng hợp, chạy báo cáo an toàn.
-- **Mục 5–6**: các bẫy và lựa chọn.
-- **Mục 7**: cách trả lời phỏng vấn.
-
-## 2. Khái niệm nền và thuật ngữ
-
-Mục này gom các thuật ngữ và mô hình tư duy nền.
-
-| Thuật ngữ | Giải thích | Ví dụ |
-|---|---|---|
-| **Hàm tổng hợp** | Tính một giá trị từ nhiều dòng | `count`, `sum`, `avg`, `min`, `max` |
-| **HAVING** | Lọc **nhóm** sau khi gộp | `HAVING sum(total) > 10000` |
-| **FILTER (WHERE ...)** | Chỉ đưa một phần dòng vào hàm tổng hợp | `count(*) FILTER (WHERE status='PAID')` |
-| **ROLLUP** | Thêm dòng tổng phụ và tổng chung | `GROUP BY ROLLUP(customer, status)` |
-| **Window function** | Hàm tính trên cửa sổ dòng, không gộp | `row_number() OVER (...)` |
-| **PARTITION BY** | Chia dòng thành các cửa sổ độc lập | Theo khách |
-| **Frame** | Phạm vi dòng trong cửa sổ được tính | `ROWS BETWEEN 2 PRECEDING AND CURRENT ROW` |
-| **CTE** | Truy vấn con có tên trong `WITH` | `WITH paid AS (...)` |
-| **CTE đệ quy** | CTE tự tham chiếu để duyệt cây | `WITH RECURSIVE tree AS (...)` |
-| **Fan-out** | JOIN 1-nhiều làm dòng bên "1" bị nhân bản | Đơn nối với các dòng sản phẩm |
-
-**Mô hình tư duy: mỗi câu hỏi báo cáo cần trả lời "kết quả có bao nhiêu dòng?"**
+Xét bảng mẫu `orders` của ShopNow gồm 5 đơn đã thanh toán (`PAID`) của ba khách hàng An, Bình, Chi. Khi bạn chạy `GROUP BY customer`, database gom tất cả dòng có cùng `customer` lại và **nén mỗi nhóm thành duy nhất một dòng**:
 
 ```text
- "Mỗi khách một dòng"                    → GROUP BY customer
- "Mỗi đơn một dòng, kèm số liệu nhóm"     → window function PARTITION BY customer
- "Mỗi khách một dòng là đơn lớn nhất"     → window function xếp hạng, rồi lọc rn = 1 ở truy vấn ngoài
- "Một dòng tổng chung thêm vào"           → ROLLUP / GROUPING SETS
- Trước khi gộp: kiểm tra JOIN có nhân bản dòng không (độ hạt của dữ liệu đầu vào)
+Đầu vào: 5 dòng đơn PAID                Sau GROUP BY customer: 3 dòng
++----+----------+-------+               +----------+-------+--------+
+| id | customer | total |               | customer | count |  sum   |
++----+----------+-------+               +----------+-------+--------+
+|  1 | An       |  4990 | --+           | An       |     2 |  12980 |
+|  2 | An       |  7990 | --+---------> | Bình     |     2 |  15980 |
+|  4 | Bình     |  7990 | --+   GỘP     | Chi      |     1 |   3990 |
+|  5 | Bình     |  7990 | --+---------> +----------+-------+--------+
+|  7 | Chi      |  3990 | ------------> (Chi tiết từng id đơn ĐÃ MẤT)
++----+----------+-------+
 ```
 
-## 3. Cơ chế hoạt động
+Vì nhiều dòng bị nén thành một, **mọi cột xuất hiện trong `SELECT` bắt buộc phải nằm trong `GROUP BY` hoặc nằm bên trong hàm tổng hợp** (`SUM`, `COUNT`, `MAX`, `MIN`, `AVG`). Nếu bạn viết `SELECT customer, id, max(total) FROM orders GROUP BY customer`, database không thể biết phải chọn `id = 1` hay `id = 2` cho nhóm của An:
+- **PostgreSQL 16/17:** Từ chối ngay lập tức với lỗi `column "orders.id" must appear in the GROUP BY clause or be used in an aggregate function`.
+- **MySQL 8.4:** Mặc định bật `ONLY_FULL_GROUP_BY` nên cũng báo `ERROR 1055`. Chỉ những hệ thống MySQL cấu hình cũ cố tình tắt `ONLY_FULL_GROUP_BY` mới cho chạy qua và trả về một `id` tuỳ ý — nguồn gốc của bug "đơn lớn nhất sai mã đơn".
+- **Ngoại lệ hợp lệ theo chuẩn SQL:** Nếu bạn `GROUP BY` theo **Primary Key** của bảng (ví dụ `GROUP BY c.id`), mọi cột khác của chính bảng `customers` (như `c.name`) phụ thuộc hàm vào khoá chính nên cả PostgreSQL lẫn MySQL 8 đều cho phép chọn trực tiếp mà không cần liệt kê lại trong `GROUP BY`.
 
-Mục này đi qua từng công cụ trên bảng mẫu `orders` của ShopNow (7 đơn của An, Bình, Chi với các trạng thái `PAID`, `CANCELLED`, `PLACED`). Mọi kết quả dưới đây là output thật của PostgreSQL 17.
+### 2.2 `WHERE`, `HAVING`, `FILTER` và `ROLLUP`
 
-### 3.1 Quy tắc của GROUP BY
+Khi cần tổng hợp nhiều điều kiện trong một báo cáo, hiểu đúng chỗ đặt từng mệnh đề giúp truy vấn vừa gọn vừa chỉ quét bảng đúng một lần:
 
-Sau `GROUP BY customer`, mỗi nhóm là một dòng, nên mọi cột trong `SELECT` phải là **khoá nhóm** hoặc **nằm trong hàm tổng hợp**. Một cột khác (ví dụ `status`) có nhiều giá trị trong nhóm, và database không biết chọn giá trị nào. Đã chạy:
+- **`WHERE`** lọc dòng thô trước khi gộp. Bất kỳ điều kiện nào lọc trên cột gốc (như `status = 'PAID'`, `created_at >= ...`) phải đặt ở `WHERE` để tận dụng index và giảm dữ liệu đưa vào bước gộp — tuyệt đối đừng đặt `HAVING customer = 'An'`.
+- **`HAVING`** chỉ dùng để lọc trên kết quả hàm tổng hợp sau khi đã gom nhóm, ví dụ `HAVING sum(total) > 10000`.
+- **`FILTER (WHERE ...)`** (chuẩn SQL, hỗ trợ trên PostgreSQL) gắn điều kiện lọc riêng vào từng hàm tổng hợp, giúp tính cùng lúc nhiều chỉ số khác điều kiện chỉ trong **một lần quét bảng** (thay cho 3 truy vấn ghép ở Excel). Trên **MySQL 8.4** (chưa hỗ trợ `FILTER`), bạn viết tương đương bằng `CASE WHEN` không có `ELSE` (dựa vào việc hàm tổng hợp bỏ qua `NULL`, xem bài [NULL trong SQL](database-null-semantics)):
+
+```sql
+-- PostgreSQL: 1 lần quét, tính nhiều chỉ số bằng FILTER
+SELECT customer,
+       count(*)                                   AS total_orders,
+       count(*)       FILTER (WHERE status='PAID') AS paid_orders,
+       sum(total_vnd) FILTER (WHERE status='PAID') AS paid_revenue
+FROM orders
+GROUP BY customer;
+
+-- MySQL 8.4 (và chạy được trên mọi DB): dùng CASE WHEN
+SELECT customer,
+       COUNT(*)                                              AS total_orders,
+       COUNT(CASE WHEN status = 'PAID' THEN 1 END)           AS paid_orders,
+       SUM(CASE WHEN status = 'PAID' THEN total_vnd END)     AS paid_revenue
+FROM orders
+GROUP BY customer;
+```
+
+- **`GROUP BY ROLLUP(customer, status)`** (MySQL viết `GROUP BY customer, status WITH ROLLUP`): tự động sinh thêm các dòng **tổng phụ** (*subtotal*) theo từng `customer` và một dòng **tổng chung** (*grand total*) ngay trong một truy vấn thay vì phải `UNION ALL` nhiều lần. Ở dòng tổng phụ, cột bị gộp mang giá trị `NULL`; hãy dùng hàm `GROUPING(status)` (trả `1` nếu là dòng tổng phụ, `0` nếu là dữ liệu gốc) để gắn nhãn `'Tổng cộng'` mà không nhầm với `NULL` thật trong bảng.
+
+### 2.3 Lỗi nhân đôi tổng sau JOIN (Fan-out)
+
+**Fan-out** xảy ra khi bạn `JOIN` một bảng ở phía "1" (`orders`, mỗi dòng là 1 đơn hàng có `total`) với bảng ở phía "nhiều" (`order_items`, mỗi đơn có nhiều dòng sản phẩm) rồi gọi `SUM(o.total)`. Hãy xem dữ liệu biến đổi thế nào ngay tại bước 1 (`FROM / JOIN`):
 
 ```text
-PostgreSQL: select customer, status, sum(total) from orders group by customer;
-  → ERROR: column "orders.status" must appear in the GROUP BY clause or be used in an aggregate function
-MySQL 8.4 (sql_mode có ONLY_FULL_GROUP_BY, mặc định):
-  → ERROR 1055 (42000): ... isn't in GROUP BY
+Bảng orders (1)        Bảng order_items (N)
++----+------+-------+  +----------+-----+
+| id | cust | total |  | order_id | qty |
++----+------+-------+  +----------+-----+
+|  1 | An   |  4990 |  |        1 |   1 |
+|  2 | An   |  7990 |  |        1 |   2 |
++----+------+-------+  |        2 |   1 |
+                       +----------+-----+
+         |
+         v   JOIN (order_id = id) -> Fan-out nhân bản đơn 1!
++----+------+-------+-----+
+| id | cust | total | qty |
++----+------+-------+-----+
+|  1 | An   |  4990 |   1 |
+|  1 | An   |  4990 |   2 |  <-- Đơn 1 bị lặp 2 lần!
+|  2 | An   |  7990 |   1 |
++----+------+-------+-----+
+Tổng thật của An: 12980   |   SUM(o.total) sau JOIN = 17970 (SAI!)
 ```
 
-MySQL cũ (trước 5.7) hoặc cấu hình bỏ `ONLY_FULL_GROUP_BY` sẽ **chạy được** và trả giá trị của một dòng bất kỳ trong nhóm: đó là sự cố "đơn lớn nhất của mỗi khách" ở mục 1.1. `SELECT customer, id, max(total) ... GROUP BY customer` trả `max(total)` đúng, nhưng `id` lấy từ một dòng không liên quan tới `max`.
+Đơn số `1` của An có 2 mặt hàng nên sau `JOIN`, dòng đơn `1` bị nhân bản thành 2 dòng — khiến `SUM(o.total)` cộng lặp `4990` hai lần thành **`17970`** thay vì **`12980`** (tương tự, đơn 5 của Bình có 2 mặt hàng làm tổng Bình nhảy từ `15980` lên `23970`).
 
-Ngoại lệ hợp lệ: nếu nhóm theo khoá chính của một bảng, các cột khác của bảng đó phụ thuộc hàm vào khoá, nên PostgreSQL và MySQL đều cho phép `GROUP BY c.id` rồi chọn `c.name`.
+Một lỗi chữa cháy cực nguy hiểm mà nhiều dev hay nghĩ tới là viết `SUM(DISTINCT o.total)` — cách này **sai nặng**, vì nếu Bình có hai đơn hàng **khác nhau** cùng giá trị `7990`, `DISTINCT` sẽ xoá mất một đơn!
 
-**Hệ quả thực tế:** không bao giờ tắt `ONLY_FULL_GROUP_BY`; "dòng có giá trị lớn nhất trong nhóm" không giải bằng GROUP BY mà bằng window function (mục 3.5).
+Cách sửa đúng chuẩn: **gộp bảng "nhiều" (`order_items`) về cùng độ hạt `order_id` trước rồi mới nối** (biến quan hệ 1–nhiều thành 1–1), hoặc dùng truy vấn con tương quan `(SELECT sum(qty) FROM order_items WHERE order_id = o.id)`. Mẹo kiểm tra nhanh mọi báo cáo có `JOIN`: đối chiếu `COUNT(*)` với `COUNT(DISTINCT o.id)` ngay sau `JOIN` — nếu hai số lệch nhau, dữ liệu đã bị nhân bản.
 
-### 3.2 WHERE, HAVING và FILTER
+## 3. Window Function: giữ nguyên số dòng và tính trên cửa sổ
 
-- **WHERE** lọc **dòng** trước khi gộp.
-- **HAVING** lọc **nhóm** sau khi gộp, nên dùng được hàm tổng hợp.
-- **FILTER (WHERE ...)** (PostgreSQL, chuẩn SQL) chỉ đưa một phần dòng vào một hàm tổng hợp, cho phép nhiều chỉ số khác điều kiện trong **một** lần quét.
+Nếu `GROUP BY` bắt buộc phải gộp bảng lại khiến bạn mất thông tin từng đơn hàng, thì **Window Function** là mảnh ghép hoàn hảo còn lại. Mục này mô hình hoá cách Window Function vận hành, phân biệt ba hàm xếp hạng, giải phẫu **Window Frame** (`ROWS` vs `RANGE`) và `LAG`/`LEAD`.
 
-Đã chạy:
+### 3.1 Mô hình Window Function so với `GROUP BY`
+
+**Window Function** (`hàm(...) OVER (PARTITION BY ... ORDER BY ... frame)`) tính một giá trị cho **từng dòng riêng lẻ** dựa trên một tập các dòng liên quan (gọi là **cửa sổ** — *window*), mà **không hề gộp dòng lại**.
+
+Đặt trực tiếp kết quả chạy trên cùng 5 dòng đơn hàng `PAID` để thấy sự khác biệt:
 
 ```text
-select customer, count(*) n,
-       count(*) filter (where status='PAID') paid,
-       sum(total) filter (where status='PAID') paid_total
-from orders group by customer order by customer;
+1. GROUP BY customer (nén 5 dòng -> 3 dòng, mất chi tiết từng đơn):
++------+-------+
+| cust |  avg  |
++------+-------+
+| An   |  6490 |
+| Bình |  7990 |
+| Chi  |  3990 |
++------+-------+
 
- customer | n | paid | paid_total
- An       | 3 |    2 |      12980
- Bình     | 2 |    2 |      15980
- Chi      | 2 |    1 |       3990
-
-select customer, sum(total) s from orders where status='PAID'
-group by customer having sum(total) > 10000;
- → An 12980, Bình 15980
+2. Window OVER (PARTITION BY customer) -> GIỮ NGUYÊN 5 dòng:
++----+------+-------+-------+--------+
+| id | cust | total | avg_c |  diff  |
++----+------+-------+-------+--------+
+|  1 | An   |  4990 |  6490 |  -1500 |  <-- Cửa sổ An
+|  2 | An   |  7990 |  6490 |  +1500 |
+|  4 | Bình |  7990 |  7990 |      0 |  <-- Cửa sổ Bình
+|  5 | Bình |  7990 |  7990 |      0 |
+|  7 | Chi  |  3990 |  3990 |      0 |  <-- Cửa sổ Chi
++----+------+-------+-------+--------+
 ```
 
-Đó là cách giải sự cố "ba truy vấn ghép ở Excel". MySQL không có `FILTER`; viết tương đương bằng `SUM(CASE WHEN status='PAID' THEN total END)` và `COUNT(CASE WHEN status='PAID' THEN 1 END)` (dựa vào việc hàm tổng hợp bỏ qua NULL: `CASE` không có `ELSE` trả NULL). Cách `CASE` chạy trên mọi database.
+Mệnh đề `OVER (...)` gồm 3 thành phần tuỳ chọn:
+1. **`PARTITION BY`:** Chia bảng thành các cửa sổ độc lập theo khoá (giống chia nhóm của `GROUP BY`, nhưng không nén dòng). Nếu bỏ trống `PARTITION BY`, toàn bộ tập kết quả là một cửa sổ duy nhất.
+2. **`ORDER BY`:** Sắp xếp thứ tự các dòng **bên trong mỗi cửa sổ** — bắt buộc cho hàm xếp hạng (`ROW_NUMBER`), `LAG`/`LEAD` và tổng luỹ kế.
+3. **Window Frame** (`ROWS BETWEEN ...` hoặc `RANGE BETWEEN ...`): Xác định chính xác từ dòng nào tới dòng nào trong cửa sổ được đưa vào phép tính cho dòng hiện tại.
 
-Alias trong HAVING: theo chuẩn, alias của `SELECT` chưa tồn tại khi `HAVING` chạy. Đã thử `... HAVING s > 1000`: PostgreSQL báo `column "s" does not exist`, MySQL chấp nhận (mở rộng riêng). Viết lại biểu thức đầy đủ để chạy trên cả hai.
+### 3.2 Xếp hạng (`ROW_NUMBER`, `RANK`, `DENSE_RANK`) và bài toán Top-N mỗi nhóm
 
-Điều kiện nào đặt được ở `WHERE` thì đừng đặt ở `HAVING`: `HAVING customer = 'An'` vẫn đúng nhưng buộc database gộp mọi khách trước rồi mới bỏ đi.
-
-**Hệ quả thực tế:** một lần quét, nhiều chỉ số với `FILTER` hoặc `CASE`; lọc dòng ở `WHERE`, lọc nhóm ở `HAVING`.
-
-### 3.3 ROLLUP và tổng phụ
-
-`GROUP BY ROLLUP(a, b)` tạo các nhóm `(a, b)`, `(a)` và `()`: tổng chi tiết, tổng phụ theo `a`, và tổng chung. Đã chạy:
-
-```text
-select customer, status, sum(total) from orders
-group by rollup(customer, status) order by customer nulls last, status nulls last;
-
- customer |  status   |  sum
- An       | CANCELLED |  2990
- An       | PAID      | 12980
- An       |           | 15970    ← tổng phụ của An
- Bình     | PAID      | 15980
- Bình     |           | 15980
- Chi      | PAID      |  3990
- Chi      | PLACED    |  1990
- Chi      |           |  5980
-          |           | 37930    ← tổng chung
-```
-
-Cột rỗng (NULL) ở dòng tổng phụ có thể nhầm với NULL thật trong dữ liệu; hàm `GROUPING(status)` trả 1 khi dòng là tổng phụ theo cột đó, dùng để gắn nhãn `'Tất cả'`. MySQL viết `GROUP BY customer, status WITH ROLLUP`. `GROUPING SETS` và `CUBE` (PostgreSQL) cho các tổ hợp tuỳ ý.
-
-**Hệ quả thực tế:** tổng phụ và tổng chung tính trong cùng một truy vấn, không cần `UNION ALL` nhiều lần.
-
-### 3.4 Window function: PARTITION BY, ORDER BY và frame
-
-Cú pháp: `hàm(...) OVER (PARTITION BY ... ORDER BY ... frame)`.
-
-- **PARTITION BY** chia dòng thành các cửa sổ độc lập (giống nhóm, nhưng không gộp).
-- **ORDER BY** sắp thứ tự trong cửa sổ, cần cho xếp hạng, LAG, tổng luỹ kế.
-- **Frame** chọn dòng nào trong cửa sổ được tính cho dòng hiện tại.
-
-Hàm tổng hợp dùng với `OVER` không gộp dòng. Đã chạy:
-
-```text
-select customer, total,
-       avg(total) over (partition by customer) avg_c,
-       total - avg(total) over (partition by customer) diff
-from orders where status='PAID';
-
- An   | 4990 | 6490 | -1500
- An   | 7990 | 6490 |  1500
- Bình | 7990 | 7990 |     0
- ...
-```
-
-Frame mặc định là điểm hay gây nhầm. Khi **có** `ORDER BY` trong `OVER`, frame mặc định là `RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW`: từ đầu cửa sổ tới dòng hiện tại, **kể cả các dòng cùng giá trị sắp xếp**. Vì thế `sum(total) OVER (ORDER BY created)` là tổng luỹ kế. Khi **không có** `ORDER BY`, frame là cả cửa sổ. Đã chạy:
-
-```text
-select id, created, total,
-       sum(total) over (order by created) running,
-       sum(total) over (order by created rows between 2 preceding and current row) last3
-from orders where status='PAID' order by created;
-
- id |  created   | total | running | last3
-  1 | 2026-11-01 |  4990 |    4990 |  4990
-  4 | 2026-11-02 |  7990 |   12980 | 12980
-  2 | 2026-11-03 |  7990 |   20970 | 20970
-  5 | 2026-11-06 |  7990 |   28960 | 23970
-  7 | 2026-11-07 |  3990 |   32950 | 19970
-```
-
-Nếu hai dòng có cùng `created`, frame `RANGE` mặc định cho chúng **cùng** tổng luỹ kế (gộp cả hai); `ROWS` thì tính từng dòng. Muốn luỹ kế từng dòng ổn định, thêm khoá phụ vào `ORDER BY` (`ORDER BY created, id`) hoặc dùng `ROWS` tường minh.
-
-`EXPLAIN` cho thấy window function cần dữ liệu đã sắp theo `PARTITION BY` + `ORDER BY`: kế hoạch là `WindowAgg → Sort → Seq Scan`. Một index khớp thứ tự đó giúp bỏ bước Sort.
-
-**Hệ quả thực tế:** tổng luỹ kế, trung bình trượt, so sánh với trung bình nhóm đều là một window function, không cần vòng lặp ở ứng dụng.
-
-### 3.5 Xếp hạng: ROW_NUMBER, RANK, DENSE_RANK và top-N mỗi nhóm
-
-Ba hàm xếp hạng khác nhau ở cách xử lý giá trị bằng nhau. Đã chạy trên bốn đơn có `total` 7990, 7990, 4990, 3990:
+Ba hàm xếp hạng xử lý các dòng **đồng giá trị** khác hẳn nhau. Chạy thử trên 4 đơn có `total` là `7990, 7990, 4990, 3990`:
 
 ```text
  id | total | row_number | rank | dense_rank
-  2 |  7990 |          1 |    1 |          1
-  4 |  7990 |          2 |    1 |          1
-  1 |  4990 |          3 |    3 |          2
+----+-------+------------+------+------------
+  2 |  7990 |          1 |    1 |          1   <-- đồng giá trị 7990
+  4 |  7990 |          2 |    1 |          1   <-- đồng giá trị 7990
+  1 |  4990 |          3 |    3 |          2   <-- rank nhảy, dense 2
   7 |  3990 |          4 |    4 |          3
 ```
 
-- **`row_number`**: luôn 1, 2, 3, 4; với giá trị bằng nhau, thứ tự giữa chúng **không xác định** nếu `ORDER BY` không phân biệt được. Đó là sự cố "bảng xếp hạng nhảy số".
-- **`rank`**: bằng nhau cùng hạng, hạng tiếp theo **nhảy** (1, 1, 3): kiểu xếp hạng thi đấu.
-- **`dense_rank`**: bằng nhau cùng hạng, hạng tiếp theo **liền** (1, 1, 2).
+- **`ROW_NUMBER()`:** Luôn đánh số duy nhất `1, 2, 3, 4`. Nếu thiếu cột phụ duy nhất trong `ORDER BY` (như `id`), thứ tự giữa hai dòng đồng giá trị `7990` là **không xác định** (có thể đổi chỗ giữa các lần chạy!).
+- **`RANK()`:** Đồng hạng cùng số, hạng kế tiếp **nhảy bậc** (`1, 1, 3, 4`) — giống huy chương thi đấu.
+- **`DENSE_RANK()`:** Đồng hạng cùng số, hạng kế tiếp **liền mạch** (`1, 1, 2, 3`) — hữu ích khi cần "các sản phẩm thuộc 3 mức doanh thu cao nhất".
 
-**Top-N mỗi nhóm** là bài toán kinh điển: "đơn lớn nhất của mỗi khách". Window function không đặt được trong `WHERE` cùng cấp, nên bọc vào truy vấn con:
+Để giải bài toán kinh điển **"Lấy đơn lớn nhất của mỗi khách kèm đầy đủ thông tin đơn"**, ta tính `ROW_NUMBER()` bên trong truy vấn con (có khoá phụ `id` để kết quả ổn định) rồi lọc `WHERE rn = 1` ở truy vấn ngoài:
 
-```text
-select * from (
-  select customer, id, total,
-         row_number() over (partition by customer order by total desc, id) rn
-  from orders where status='PAID') t
-where rn = 1;
-
- An   | 2 | 7990 | 1
- Bình | 4 | 7990 | 1
- Chi  | 7 | 3990 | 1
+```flow
+title: Luồng xử lý Top-1 mỗi khách bằng ROW_NUMBER và truy vấn con
+actors: Báo cáo, PostgreSQL, Bảng orders
+Báo cáo -> PostgreSQL: SELECT ... FROM (SELECT ..., ROW_NUMBER() OVER (PARTITION BY customer ORDER BY total DESC, id) rn ...) WHERE rn = 1
+PostgreSQL -> Bảng orders: Quét bảng và áp WHERE status = 'PAID'
+Bảng orders --> PostgreSQL: Trả 5 đơn đã thanh toán
+PostgreSQL -> PostgreSQL: Sort theo (customer, total DESC, id) | Bỏ được bước Sort nếu đã có index khớp thứ tự này.
+PostgreSQL -> PostgreSQL: WindowAgg đánh số 1, 2... trong từng cửa sổ | Bình có 2 đơn 7990, đơn id=4 nhỏ hơn nhận rn=1.
+PostgreSQL -> PostgreSQL: Truy vấn ngoài lọc giữ đúng các dòng rn = 1
+PostgreSQL --> Báo cáo: An đơn 2 (7990), Bình đơn 4 (7990), Chi đơn 7 (3990) | Đủ mọi cột, ổn định giữa mọi lần chạy.
+note: Window Function tính sau WHERE nên bắt buộc bọc subquery/CTE để lọc rn = 1
 ```
 
-Bình có hai đơn 7990; `id` trong `ORDER BY` làm khoá phụ để kết quả ổn định (đơn có id nhỏ hơn). Muốn lấy **mọi** đơn đồng hạng nhất, dùng `rank() ... WHERE rk = 1`. PostgreSQL còn có `DISTINCT ON (customer) ... ORDER BY customer, total DESC` cho top-1 ngắn gọn; `LATERAL` join với `LIMIT n` hiệu quả khi có index `(customer, total DESC)` và số nhóm nhỏ.
+Ngoài cách chuẩn bằng `ROW_NUMBER()` chạy được trên cả PostgreSQL và MySQL 8+, bạn nên biết thêm hai lựa chọn tối ưu trên PostgreSQL:
+- **`DISTINCT ON (customer_id)`:** Cú pháp rất gọn cho bài toán **Top-1** mỗi nhóm (`SELECT DISTINCT ON (customer_id) ... ORDER BY customer_id, total_vnd DESC, id`).
+- **`CROSS JOIN LATERAL (... ORDER BY total_vnd DESC LIMIT 3)`:** Cực nhanh khi cần lấy Top-N cho một danh sách ít khách hàng (ví dụ 20 khách đang hiển thị trên trang) và có sẵn composite index `(customer_id, total_vnd DESC)` — database nhảy thẳng index lấy đúng 3 dòng cho mỗi khách rồi dừng, không cần đánh số toàn bảng. Ngoài ra PostgreSQL 13+ hỗ trợ `FETCH FIRST 20 ROWS WITH TIES` để không cắt ngang giữa một nhóm đồng hạng.
 
-**Hệ quả thực tế:** chọn hàm xếp hạng theo câu hỏi nghiệp vụ về đồng hạng; luôn có khoá phụ duy nhất trong `ORDER BY` để kết quả xác định.
+### 3.3 Window Frame (`ROWS` vs `RANGE`) và `LAG` / `LEAD`
 
-### 3.6 LAG, LEAD và so sánh với dòng lân cận
+Một chi tiết cực dễ dính bug của Window Function nằm ở **Frame mặc định**:
+- Khi `OVER (...)` **không có `ORDER BY`**, frame mặc định là **toàn bộ cửa sổ**.
+- Khi `OVER (...)` **có `ORDER BY`**, frame mặc định là **`RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW`** — nghĩa là từ đầu cửa sổ tới dòng hiện tại, **bao gồm cả mọi dòng phía sau có cùng giá trị `ORDER BY`**!
 
-`LAG(col, n)` lấy giá trị của dòng thứ n **trước** trong cửa sổ, `LEAD` lấy dòng **sau**. Đã chạy khoảng cách ngày giữa hai đơn liên tiếp:
+Xem trực tiếp tổng luỹ kế (`running`) và tổng trượt 3 đơn gần nhất (`last3`) trên dữ liệu thật của ShopNow:
 
-```text
-select id, created, created - lag(created) over (order by created) gap
-from orders where status='PAID';
-
- 1 | 2026-11-01 |
- 4 | 2026-11-02 | 1
- 2 | 2026-11-03 | 1
- 5 | 2026-11-06 | 3
- 7 | 2026-11-07 | 1
+```sql
+SELECT id, created_at::date AS day, total_vnd,
+       SUM(total_vnd) OVER (ORDER BY created_at, id) AS running_total,
+       SUM(total_vnd) OVER (
+           ORDER BY created_at, id
+           ROWS BETWEEN 2 PRECEDING AND CURRENT ROW
+       ) AS last_3_orders
+FROM orders
+WHERE status = 'PAID'
+ORDER BY created_at, id;
 ```
 
-Dòng đầu không có dòng trước nên `gap` là NULL; `LAG(created, 1, created)` cho giá trị mặc định. Ứng dụng phổ biến: khoảng cách giữa hai lần mua của từng khách (`PARTITION BY customer`), tăng trưởng doanh thu so với hôm qua (`revenue - LAG(revenue)`), phát hiện phiên làm việc (khoảng cách hai sự kiện vượt 30 phút thì bắt đầu phiên mới).
+Hai cạm bẫy gắn liền với Frame mặc định:
+1. Nếu bạn viết `SUM(total) OVER (ORDER BY day)` mà ngày `2026-11-02` có hai đơn hàng, `RANGE` mặc định sẽ gộp cả hai đơn đó lại nên cả hai dòng đều hiển thị tổng luỹ kế sau khi đã cộng cả hai! Muốn cộng dồn tuần tự từng dòng, thêm khoá phụ `id` vào `ORDER BY` hoặc ghi tường minh `ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW`.
+2. Hàm `LAST_VALUE(col) OVER (ORDER BY ...)` với frame mặc định sẽ chỉ nhìn tới `CURRENT ROW` — tức là **trả về chính dòng hiện tại** thay vì dòng cuối cửa sổ! Bạn bắt buộc phải mở rộng frame thành `ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING`.
 
-`FIRST_VALUE`, `LAST_VALUE`, `NTH_VALUE` lấy giá trị tại vị trí trong frame; lưu ý `LAST_VALUE` với frame mặc định chỉ tới dòng hiện tại, nên thường cần `ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING`.
+Cuối cùng, **`LAG(col, n, default)`** và **`LEAD(col, n, default)`** cho phép đọc giá trị của dòng thứ `n` đứng trước hoặc đứng sau trong cùng cửa sổ mà không cần self-join — rất lý tưởng để tính khoảng cách ngày giữa hai lần mua của từng khách (`created_at - LAG(created_at) OVER (PARTITION BY customer_id ORDER BY created_at)`), hay tăng trưởng doanh thu so với hôm qua.
 
-**Hệ quả thực tế:** mọi câu hỏi "so với lần trước" là `LAG` với `PARTITION BY` đúng thực thể.
+Về hiệu năng, `EXPLAIN` của Window Function thường có dạng `WindowAgg → Sort → Scan`. Đánh composite index khớp `(partition_col, order_col DESC)` giúp PostgreSQL bỏ hẳn bước `Sort` tốn RAM.
 
-### 3.7 CTE, CTE đệ quy và lỗi nhân đôi sau JOIN
+## 4. CTE: tổ chức truy vấn, `MATERIALIZED` và CTE đệ quy
 
-**CTE** chia truy vấn thành bước có tên:
+Khi báo cáo cần nhiều bước nối tiếp (lọc → gộp theo đơn → tính luỹ kế), lồng 3–4 tầng subquery sẽ khiến câu SQL không ai đọc nổi. Mục này làm rõ **CTE** (*Common Table Expression*) hoạt động ra sao phía sau Query Planner và cách `WITH RECURSIVE` duyệt dữ liệu dạng cây.
+
+### 4.1 CTE thường vs `MATERIALIZED` (thay đổi lớn từ PostgreSQL 12+)
+
+**CTE** khai báo bằng từ khoá `WITH ten_buoc AS (...)` giúp đặt tên cho từng bước truy vấn trung gian như biến tạm:
 
 ```sql
 WITH paid AS (
-    SELECT customer, total FROM orders WHERE status = 'PAID'
-), per_customer AS (
-    SELECT customer, sum(total) AS s FROM paid GROUP BY customer
+    SELECT customer_id, total_vnd FROM orders WHERE status = 'PAID'
+),
+per_customer AS (
+    SELECT customer_id, sum(total_vnd) AS revenue
+    FROM paid
+    GROUP BY customer_id
 )
-SELECT * FROM per_customer WHERE s > 10000;
+SELECT * FROM per_customer WHERE revenue > 10000;
 ```
 
-Từ PostgreSQL 12, CTE không đệ quy, không có tác dụng phụ và chỉ được tham chiếu một lần sẽ được **gộp vào** truy vấn chính (planner tối ưu như truy vấn con); `MATERIALIZED` buộc tính riêng một lần. Trước PostgreSQL 12, mọi CTE đều là "hàng rào tối ưu", một nguồn chậm hay gặp khi nâng cấp hoặc đọc tài liệu cũ.
+Một chi tiết nội bộ Senior PostgreSQL hay bị hỏi: **trước PostgreSQL 12**, mọi CTE đều là một **hàng rào tối ưu** (*optimization fence*) — database luôn thực thi và ghi tạm kết quả CTE rồi mới chạy truy vấn ngoài, khiến điều kiện `WHERE` ở ngoài không đẩy được vào trong để dùng index. **Từ PostgreSQL 12 trở đi**, nếu CTE không đệ quy, không có tác dụng phụ (như `INSERT`/`UPDATE ... RETURNING`) và chỉ được tham chiếu **một lần**, planner sẽ tự động **inline** (gộp thẳng vào truy vấn chính như subquery). Bạn có thể kiểm soát chủ động bằng hai từ khoá:
+- **`WITH x AS MATERIALIZED (...)`:** Ép tính CTE đúng một lần và giữ kết quả tạm (hữu ích khi CTE chứa phép tính rất nặng hoặc hàm `VOLATILE` được gọi lặp lại nhiều lần ở câu chính).
+- **`WITH x AS NOT MATERIALIZED (...)`:** Ép gộp CTE vào câu chính ngay cả khi được tham chiếu nhiều lần, để điều kiện `WHERE` từng nhánh đẩy xuống tận dụng index.
 
-**CTE đệ quy** gồm phần neo và phần đệ quy nối bằng `UNION ALL`. Đã chạy trên bảng `categories(id, parent_id, name)`:
+### 4.2 CTE đệ quy (`WITH RECURSIVE`) duyệt dữ liệu phân cấp
+
+Khi bảng lưu cấu trúc cây qua cột `parent_id` (như danh mục sản phẩm `categories` của ShopNow), **`WITH RECURSIVE`** cho phép quét trọn cây con chỉ trong một câu SQL duy nhất thay vì gọi N+1 query theo từng tầng:
 
 ```text
-with recursive tree as (
-  select id, name, 1 depth, name::text path from categories where parent_id is null
-  union all
-  select c.id, c.name, t.depth + 1, t.path || ' > ' || c.name
-  from categories c join tree t on c.parent_id = t.id)
-select id, depth, path from tree order by path;
-
- 1 | 1 | Thời trang
- 2 | 2 | Thời trang > Nam
- 3 | 3 | Thời trang > Nam > Áo sơ mi
- 4 | 2 | Thời trang > Nữ
- 5 | 3 | Thời trang > Nữ > Váy
+Cây bảng categories(id, parent_id, name):
+  (1, NULL, 'Thời trang')             <-- Phần Neo (Anchor, depth=1)
+    ├── (2, 1, 'Nam')                 <-- Vòng đệ quy 1 (depth=2)
+    │     └── (3, 2, 'Áo sơ mi')      <-- Vòng đệ quy 2 (depth=3)
+    └── (4, 1, 'Nữ')                  <-- Vòng đệ quy 1 (depth=2)
+          └── (5, 4, 'Váy')           <-- Vòng đệ quy 2 (depth=3)
 ```
 
-Một truy vấn thay cho việc gọi database mỗi tầng. Dữ liệu có vòng (A là cha B, B là cha A) làm đệ quy chạy mãi; PostgreSQL 14+ có mệnh đề `CYCLE`, hoặc tự giới hạn `WHERE depth < 20`. MySQL 8.4 hỗ trợ `WITH RECURSIVE`, giới hạn độ sâu bằng `cte_max_recursion_depth` (mặc định 1000).
+Một CTE đệ quy luôn gồm đúng 2 phần nối với nhau bằng `UNION ALL`: **phần neo** (*anchor* — chọn nút gốc) và **phần đệ quy** (JOIN bảng gốc với chính tên CTE để mở rộng từng tầng cho tới khi không sinh thêm dòng nào):
 
-**Lỗi nhân đôi sau JOIN (fan-out).** Nối `orders` (1) với `order_items` (nhiều) rồi `sum(o.total)`: mỗi đơn xuất hiện một lần cho mỗi dòng sản phẩm, nên tổng tiền bị nhân lên. Đã chạy:
-
-```text
--- sai: đơn 1 có 2 dòng sản phẩm, đơn 5 có 2 dòng → total cộng 2 lần
-select o.customer, sum(o.total), sum(i.qty) from orders o join items i on i.order_id = o.id
-where o.status='PAID' group by o.customer;
- → An 17970 | 4,  Bình 23970 | 5,  Chi 3990 | 1
-
--- đúng: gộp items theo order_id trước, rồi mới nối (quan hệ 1-1)
-select o.customer, sum(o.total), sum(q.qty) from orders o
-join (select order_id, sum(qty) qty from items group by order_id) q on q.order_id = o.id
-where o.status='PAID' group by o.customer;
- → An 12980 | 4,  Bình 15980 | 5,  Chi 3990 | 1
+```sql
+WITH RECURSIVE tree AS (
+    -- Phần neo: nút gốc
+    SELECT id, parent_id, name, 1 AS depth, name::text AS path
+    FROM categories
+    WHERE parent_id IS NULL
+    UNION ALL
+    -- Phần đệ quy: tìm con của các nút vừa tìm được
+    SELECT c.id, c.parent_id, c.name, t.depth + 1, t.path || ' > ' || c.name
+    FROM categories c
+    JOIN tree t ON c.parent_id = t.id
+    WHERE t.depth < 10 -- chặn vòng lặp vô hạn nếu dữ liệu bẩn
+)
+SELECT id, depth, path FROM tree ORDER BY path;
 ```
 
-Đó là sự cố "doanh thu nhân đôi". `sum(DISTINCT o.total)` **không** phải cách sửa: hai đơn khác nhau cùng 7990 sẽ bị tính một lần.
+Luôn đánh index trên `categories(parent_id)` để mỗi bước đệ quy tra con nhanh. Nếu dữ liệu bị vòng (A là cha B, B là cha A), truy vấn sẽ chạy vô hạn: hãy giới hạn độ sâu `WHERE t.depth < 10`, hoặc dùng mệnh đề chuẩn **`CYCLE id SET is_cycle USING path_ids`** có từ **PostgreSQL 14+**. Trên **MySQL 8.4**, hệ thống có biến `cte_max_recursion_depth` (mặc định `1000`) tự cắt khi quá sâu. Với cây đọc cực nhiều và ít sửa, cân nhắc lưu thêm cột đường dẫn dạng `1/2/3` hoặc dùng kiểu `ltree` của PostgreSQL.
 
-Sơ đồ dưới đây theo truy vấn "đơn lớn nhất của mỗi khách" qua các bước xử lý logic.
+## 5. Triển khai thực tế và kiểm thử trong Spring Boot
 
-```flow
-title: Top-1 mỗi khách bằng ROW_NUMBER và truy vấn con
-actors: Báo cáo, PostgreSQL, Bảng orders
-Báo cáo -> PostgreSQL: SELECT ... ROW_NUMBER() OVER (PARTITION BY customer ORDER BY total DESC, id) rn ... WHERE rn = 1 ở truy vấn ngoài
-PostgreSQL -> Bảng orders: quét đơn, áp WHERE status = 'PAID'
-Bảng orders --> PostgreSQL: 5 đơn đã thanh toán
-PostgreSQL -> PostgreSQL: sắp theo customer, total DESC, id | Bước Sort trong kế hoạch, bỏ được nếu có index khớp thứ tự.
-PostgreSQL -> PostgreSQL: WindowAgg đánh số 1, 2, ... trong từng khách; Bình có hai đơn 7990, id nhỏ hơn được số 1
-PostgreSQL -> PostgreSQL: truy vấn ngoài giữ dòng rn = 1
-PostgreSQL --> Báo cáo: An đơn 2, Bình đơn 4, Chi đơn 7 | Mỗi khách đúng một dòng, kết quả ổn định giữa các lần chạy.
-note: GROUP BY customer với max(total) không trả được id đúng; window function giữ nguyên dòng nên lấy được mọi cột
-```
+Mục này đưa toàn bộ giải pháp báo cáo sạch vào thực tế cho ShopNow (chạy chuẩn trên PostgreSQL 16+), cách bảo vệ primary khỏi báo cáo nặng, và viết Integration Test với Testcontainers.
 
-**Hệ quả thực tế:** trước khi gộp, kiểm tra độ hạt của dữ liệu sau JOIN; gộp bảng "nhiều" trước rồi mới nối.
+### 5.1 Bộ truy vấn báo cáo chuẩn cho ShopNow
 
-## 4. Sử dụng trong thực tế
-
-Mục này viết lại sáu báo cáo của ShopNow ở mục 1.1, rồi nói về index và cách chạy báo cáo an toàn.
-
-### 4.1 Doanh thu và số sản phẩm theo khách
-
-Bối cảnh: sửa báo cáo nhân đôi doanh thu.
+**1. Doanh thu và tổng số sản phẩm theo khách (chống fan-out bằng CTE gộp bảng `order_items` trước):**
 
 ```sql
 WITH item_qty AS (
     SELECT order_id, sum(qty) AS qty
     FROM order_items
-    GROUP BY order_id                       -- mỗi đơn còn một dòng
+    GROUP BY order_id                     -- nén về độ hạt 1 dòng / đơn
 )
 SELECT o.customer_id,
-       count(*)                     AS paid_orders,
-       sum(o.total_vnd)             AS revenue,
-       coalesce(sum(q.qty), 0)      AS items
+       count(*)                AS paid_orders,
+       sum(o.total_vnd)        AS revenue,
+       coalesce(sum(q.qty), 0) AS total_items
 FROM orders o
-LEFT JOIN item_qty q ON q.order_id = o.id   -- quan hệ 1-1, không nhân bản
+LEFT JOIN item_qty q ON q.order_id = o.id -- JOIN 1-1, tuyệt đối không nhân bản
 WHERE o.status = 'PAID'
-  AND o.created_at >= date '2026-11-01' AND o.created_at < date '2026-12-01'
-GROUP BY o.customer_id;
+  AND o.created_at >= TIMESTAMPTZ '2026-11-01 00:00:00+07'
+  AND o.created_at <  TIMESTAMPTZ '2026-12-01 00:00:00+07'
+GROUP BY o.customer_id
+HAVING sum(o.total_vnd) > 10000;
 ```
 
-Cách kiểm tra nhanh mỗi khi viết báo cáo có JOIN: đếm số dòng sau JOIN so với số dòng bảng chính (`count(*)` và `count(DISTINCT o.id)`); nếu khác nhau, dữ liệu đã bị nhân bản và mọi `sum` trên cột của bảng chính đều sai. Một lựa chọn khác là truy vấn con tương quan `(SELECT sum(qty) FROM order_items WHERE order_id = o.id)` trong `SELECT`, dễ đọc khi chỉ cần một chỉ số.
+**2. Doanh thu luỹ kế và trung bình trượt 7 ngày lịch liên tục:**
 
-### 4.2 Đơn lớn nhất của mỗi khách
-
-Bối cảnh: thay truy vấn GROUP BY trả `id` sai.
+Một lỗi rất tinh vi khi dùng `ROWS BETWEEN 6 PRECEDING AND CURRENT ROW` trên bảng `daily` là `ROWS` đếm **7 dòng**, không đếm **7 ngày** — nếu có 2 ngày không bán được đơn nào, cửa sổ 7 dòng sẽ trải dài thành 9 ngày! Giải pháp triệt để là sinh đủ chuỗi ngày bằng `generate_series` rồi `LEFT JOIN` (hoặc dùng `RANGE BETWEEN interval '6 days' PRECEDING AND CURRENT ROW` có từ PostgreSQL 11+):
 
 ```sql
--- Chạy được trên PostgreSQL và MySQL 8
-SELECT customer_id, id, total_vnd, created_at
-FROM (
-    SELECT o.*,
-           row_number() OVER (PARTITION BY customer_id
-                              ORDER BY total_vnd DESC, id) AS rn
-    FROM orders o
-    WHERE status = 'PAID'
-) t
-WHERE rn = 1;
-
--- PostgreSQL: cách ngắn gọn
-SELECT DISTINCT ON (customer_id) customer_id, id, total_vnd, created_at
-FROM orders
-WHERE status = 'PAID'
-ORDER BY customer_id, total_vnd DESC, id;
-```
-
-Với bảng lớn và chỉ cần vài khách (trang chi tiết khách hàng), index `(customer_id, total_vnd DESC)` kèm điều kiện `customer_id = ?` và `LIMIT 1` nhanh hơn hẳn việc đánh số cả bảng. Top-3 mỗi khách cho một danh sách khách cụ thể dùng `LATERAL`:
-
-```sql
-SELECT c.id, t.*
-FROM customers c
-CROSS JOIN LATERAL (
-    SELECT id, total_vnd FROM orders
-    WHERE customer_id = c.id AND status = 'PAID'
-    ORDER BY total_vnd DESC LIMIT 3
-) t
-WHERE c.id = ANY(?);
-```
-
-### 4.3 Bảng xếp hạng sản phẩm ổn định
-
-Bối cảnh: hai sản phẩm cùng doanh số đổi chỗ giữa các lần chạy.
-
-Quyết định nghiệp vụ trước: đồng hạng hiển thị thế nào? Trang "Top bán chạy" của ShopNow chọn kiểu thi đấu (1, 1, 3) và sắp đồng hạng theo tên:
-
-```sql
-SELECT product_id, revenue,
-       rank() OVER (ORDER BY revenue DESC) AS rank_no
-FROM product_daily_revenue
-WHERE day = date '2026-12-05'
-ORDER BY revenue DESC, product_id
-LIMIT 20;
-```
-
-`ORDER BY` cuối truy vấn có `product_id` làm khoá phụ, nên thứ tự hiển thị luôn giống nhau; `rank()` cho số hạng đúng ý nghĩa. Lưu ý `LIMIT 20` có thể cắt giữa một nhóm đồng hạng; muốn giữ trọn nhóm, PostgreSQL 13+ có `FETCH FIRST 20 ROWS WITH TIES`.
-
-### 4.4 Báo cáo trạng thái trong một truy vấn
-
-Bối cảnh: thay ba truy vấn ghép ở Excel.
-
-```sql
--- PostgreSQL
-SELECT customer_id,
-       count(*)                                         AS all_orders,
-       count(*)   FILTER (WHERE status = 'PAID')         AS paid,
-       count(*)   FILTER (WHERE status = 'CANCELLED')    AS cancelled,
-       sum(total_vnd) FILTER (WHERE status = 'PAID')     AS paid_revenue,
-       round(100.0 * count(*) FILTER (WHERE status = 'CANCELLED') / count(*), 1) AS cancel_rate
-FROM orders
-WHERE created_at >= date '2026-11-01' AND created_at < date '2026-12-01'
-GROUP BY customer_id
-HAVING count(*) >= 3;
-
--- MySQL: FILTER viết bằng CASE
-SELECT customer_id,
-       COUNT(*) AS all_orders,
-       COUNT(CASE WHEN status = 'PAID' THEN 1 END) AS paid,
-       SUM(CASE WHEN status = 'PAID' THEN total_vnd END) AS paid_revenue
-FROM orders
-GROUP BY customer_id
-HAVING COUNT(*) >= 3;
-```
-
-`100.0 * ...` để phép chia không bị chia nguyên (trong PostgreSQL, `int / int` là chia nguyên: `1 / 3 = 0`).
-
-### 4.5 Doanh thu luỹ kế và trung bình 7 ngày
-
-Bối cảnh: thay vòng lặp cộng dồn trong Java.
-
-```sql
-WITH daily AS (
-    SELECT created_at::date AS day, sum(total_vnd) AS revenue
-    FROM orders
-    WHERE status = 'PAID' AND created_at >= date '2026-11-01' AND created_at < date '2026-12-01'
-    GROUP BY 1
+WITH days AS (
+    SELECT generate_series(date '2026-11-01', date '2026-11-30', interval '1 day')::date AS day
+),
+daily AS (
+    SELECT d.day, COALESCE(sum(o.total_vnd), 0) AS revenue
+    FROM days d
+    LEFT JOIN orders o
+           ON (o.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date = d.day
+          AND o.status = 'PAID'
+    GROUP BY d.day
 )
-SELECT day, revenue,
-       sum(revenue) OVER (ORDER BY day)                                   AS month_to_date,
-       round(avg(revenue) OVER (ORDER BY day ROWS BETWEEN 6 PRECEDING AND CURRENT ROW)) AS avg_7d,
-       revenue - lag(revenue) OVER (ORDER BY day)                         AS vs_yesterday
+SELECT day,
+       revenue,
+       sum(revenue) OVER (ORDER BY day ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS mtd_revenue,
+       round(avg(revenue) OVER (ORDER BY day ROWS BETWEEN 6 PRECEDING AND CURRENT ROW))  AS avg_7d,
+       revenue - lag(revenue) OVER (ORDER BY day)                                         AS vs_yesterday
 FROM daily
 ORDER BY day;
 ```
 
-Cửa sổ `ROWS BETWEEN 6 PRECEDING` đếm **dòng**, không đếm ngày: nếu một ngày không có đơn (không có dòng), "7 dòng" trải ra hơn 7 ngày. Hai cách sửa: sinh đủ ngày bằng `generate_series` rồi `LEFT JOIN` (ngày trống có doanh thu 0, như bài [NULL trong SQL](database-null-semantics)), hoặc dùng `RANGE BETWEEN interval '6 days' PRECEDING AND CURRENT ROW` (PostgreSQL 11+) để cửa sổ theo giá trị ngày. Lưu ý `created_at::date` cắt ngày theo múi giờ phiên làm việc: đặt múi giờ báo cáo rõ ràng (`AT TIME ZONE 'Asia/Ho_Chi_Minh'`).
+Lưu ý hai chi tiết nhỏ nhưng hay gây sai số: (a) luôn chỉ rõ múi giờ `AT TIME ZONE 'Asia/Ho_Chi_Minh'` thay vì ép `created_at::date` phụ thuộc timezone phiên kết nối; (b) khi tính phần trăm như tỉ lệ huỷ đơn trên PostgreSQL, nhân với `100.0 *` thay vì `100 *` vì `int / int` là chia lấy nguyên (`1 / 3 = 0`).
 
-### 4.6 Cây danh mục trong một truy vấn
+### 5.2 Chạy báo cáo an toàn trên Production
 
-Bối cảnh: thay việc gọi database mỗi tầng.
+Một truy vấn `GROUP BY` hay Window Function viết rất chuẩn vẫn có thể kéo sập Primary OLTP nếu quét 50 triệu dòng:
+- **Đánh index khớp `WHERE` + `PARTITION BY` + `ORDER BY`:** Ví dụ báo cáo Top-N theo khách hưởng lợi trực tiếp từ `(customer_id, total_vnd DESC)` để bỏ nút `Sort`.
+- **Tránh tràn đĩa `Sort Method: external merge`:** Nếu `EXPLAIN (ANALYZE, BUFFERS)` báo `HashAggregate` hoặc `Sort` tràn đĩa, nâng tạm `SET LOCAL work_mem = '256MB'` bên trong riêng transaction báo cáo — không nâng toàn cục vì `work_mem` áp cho từng nút xử lý của mỗi kết nối.
+- **Đẩy báo cáo sang Read Replica** kèm `statement_timeout` riêng cho role báo cáo, và dùng **Materialized View** (`REFRESH MATERIALIZED VIEW CONCURRENTLY`) hoặc bảng tổng hợp `product_daily_revenue` cho các màn hình quản trị mở hàng trăm lần mỗi ngày.
 
-```sql
-WITH RECURSIVE sub AS (
-    SELECT id, parent_id, name, 1 AS depth
-    FROM categories WHERE id = :rootId
-    UNION ALL
-    SELECT c.id, c.parent_id, c.name, s.depth + 1
-    FROM categories c JOIN sub s ON c.parent_id = s.id
-    WHERE s.depth < 10                                  -- chặn vòng lặp do dữ liệu bẩn
-)
-SELECT s.id, s.name, s.depth, count(p.id) AS products
-FROM sub s
-LEFT JOIN products p ON p.category_id = s.id
-GROUP BY s.id, s.name, s.depth
-ORDER BY s.depth, s.name;
+### 5.3 Kiểm chứng bằng Integration Test với Testcontainers
+
+Viết test bằng JUnit 5 + Testcontainers PostgreSQL để khoá chặt hai lỗi nghiêm trọng nhất: không nhân đôi doanh thu khi một đơn có nhiều sản phẩm, và Top-1 ổn định khi đồng giá trị:
+
+```java
+@SpringBootTest
+@Testcontainers
+class OrderReportIT {
+
+    @Container @ServiceConnection
+    static PostgreSQLContainer<?> pg = new PostgreSQLContainer<>("postgres:16-alpine");
+
+    @Autowired JdbcClient jdbc;
+
+    @Test
+    void customerRevenueDoesNotDoubleCountOrdersWithMultipleItems() {
+        jdbc.sql("INSERT INTO orders(id, customer_id, status, total_vnd) VALUES (1,100,'PAID',4990),(2,100,'PAID',7990)").update();
+        jdbc.sql("INSERT INTO order_items(order_id, qty) VALUES (1,1),(1,2),(2,1)").update();
+
+        record Row(long revenue, int items) {}
+        Row res = jdbc.sql("""
+            WITH item_qty AS (SELECT order_id, sum(qty) AS qty FROM order_items GROUP BY order_id)
+            SELECT sum(o.total_vnd) AS revenue, sum(q.qty) AS items
+            FROM orders o JOIN item_qty q ON q.order_id = o.id
+            WHERE o.customer_id = 100 AND o.status = 'PAID'
+            """).query(Row.class).single();
+
+        assertThat(res.revenue()).isEqualTo(12_980L); // không bị nhảy thành 17.970
+        assertThat(res.items()).isEqualTo(4);
+    }
+}
 ```
 
-Cần index trên `categories(parent_id)` để mỗi bước đệ quy tìm con nhanh. Cây đọc nhiều, sửa ít có thể lưu thêm cột đường dẫn (`path` dạng `1/2/3`, hoặc kiểu `ltree` của PostgreSQL) để truy vấn "mọi con cháu" bằng một điều kiện tiền tố.
+## 6. Bẫy thường gặp và sự cố
 
-### 4.7 Index và chạy báo cáo an toàn
+### 6.1 Nhân đôi tổng sau JOIN 1–nhiều (Fan-out) và chữa sai bằng `SUM(DISTINCT)`
 
-Bối cảnh: báo cáo đúng nhưng chạy 40 giây trên primary.
+- **Triệu chứng:** Tổng doanh thu cao hơn thực tế đúng ở những khách hàng có đơn chứa từ 2 sản phẩm trở lên; test với dữ liệu mỗi đơn 1 sản phẩm lại không phát hiện ra.
+- **Nguyên nhân:** JOIN quan hệ 1–nhiều nhân bản dòng bảng `orders` theo số dòng của `order_items` trước khi `GROUP BY` cộng dồn.
+- **Cách phát hiện:** Chạy kiểm tra `SELECT count(*), count(DISTINCT o.id) FROM ...` ngay sau mệnh đề `JOIN`, hoặc đối chiếu tổng tiền với câu `SELECT sum(total_vnd) FROM orders` không JOIN.
+- **Cách sửa:** Gộp bảng "nhiều" theo `order_id` trong CTE/subquery trước khi JOIN thành quan hệ 1–1; tuyệt đối không chữa bằng `SUM(DISTINCT o.total_vnd)`.
 
-- **Index khớp `WHERE` + `GROUP BY`/`PARTITION BY` + `ORDER BY`**: báo cáo theo tháng lọc `status, created_at` và gộp `customer_id` hưởng lợi từ index `(status, created_at)`; window function `PARTITION BY customer_id ORDER BY total_vnd DESC` hưởng lợi từ `(customer_id, total_vnd DESC)` để bỏ Sort. Đọc `EXPLAIN (ANALYZE, BUFFERS)` như bài [Truy vấn được thực thi thế nào](database-query-execution-basics).
-- **`work_mem`**: Sort và HashAggregate vượt `work_mem` sẽ tràn ra đĩa (`Sort Method: external merge`); tăng `work_mem` cho phiên báo cáo (`SET LOCAL work_mem = '256MB'` trong transaction), không tăng toàn cục.
-- **Chạy ở replica** và đặt `statement_timeout` cho người dùng báo cáo để một truy vấn sai không chiếm tài nguyên mãi.
-- **Bảng tổng hợp sẵn**: báo cáo xem nhiều lần mỗi ngày nên đọc từ bảng `product_daily_revenue` được cập nhật định kỳ hoặc materialized view (`REFRESH MATERIALIZED VIEW CONCURRENTLY`), thay vì gộp lại từ đầu mỗi lần.
+### 6.2 Chọn cột ngoài `GROUP BY` trên MySQL tắt `ONLY_FULL_GROUP_BY`
 
-## 5. Bẫy thường gặp và sự cố
+- **Triệu chứng:** Câu truy vấn lấy đơn lớn nhất trả đúng `MAX(total_vnd)` nhưng `id` và `created_at` lại thuộc về một đơn hàng khác.
+- **Nguyên nhân:** Cấu hình MySQL cũ tắt `ONLY_FULL_GROUP_BY`, nên database lấy bừa giá trị của một dòng bất kỳ trong nhóm.
+- **Cách phát hiện:** Kiểm tra `SELECT @@sql_mode;` và rà soát mọi truy vấn có cột trong `SELECT` không nằm ở `GROUP BY` hay hàm tổng hợp.
+- **Cách sửa:** Bật `ONLY_FULL_GROUP_BY` trên MySQL; giải bài toán Top-N mỗi nhóm bằng `ROW_NUMBER()` (hoặc `DISTINCT ON` trên PostgreSQL).
 
-Các bẫy dưới đây cho kết quả sai hoặc chậm mà truy vấn vẫn chạy.
+### 6.3 Xếp hạng không xác định khi thiếu khoá phụ trong `ORDER BY`
 
-### 5.1 Tổng nhân đôi sau JOIN
+- **Triệu chứng:** Hai sản phẩm có cùng doanh thu tự đổi chỗ giữa hạng 1 và hạng 2 ở những lần truy vấn khác nhau; phân trang bị lặp hoặc thiếu dòng.
+- **Nguyên nhân:** `ROW_NUMBER() OVER (ORDER BY revenue DESC)` không có tiêu chí phân định khi `revenue` bằng nhau, nên thứ tự phụ thuộc thứ tự đọc page vật lý.
+- **Cách phát hiện:** Chạy test lặp lại trên tập dữ liệu cố tình có hai bản ghi đồng giá trị sắp xếp.
+- **Cách sửa:** Luôn thêm khoá phụ duy nhất (`id`) vào cuối `ORDER BY` (`ORDER BY revenue DESC, id ASC`); chọn `RANK()` / `DENSE_RANK()` nếu nghiệp vụ cần giữ đồng hạng.
 
-- **Triệu chứng:** tổng tiền lớn hơn thực tế, chỉ ở một số khách (những người có đơn nhiều dòng).
-- **Nguyên nhân:** JOIN 1-nhiều nhân bản dòng bên "1" trước khi gộp (mục 3.7).
-- **Cách phát hiện:** so `count(*)` với `count(DISTINCT o.id)` sau JOIN; đối chiếu tổng với truy vấn không JOIN.
-- **Cách sửa:** gộp bảng "nhiều" trước rồi nối, hoặc truy vấn con tương quan; không dùng `sum(DISTINCT)`.
+### 6.4 Nhầm Frame mặc định (`RANGE` vs `ROWS`) khiến `LAST_VALUE` và trung bình trượt sai
 
-### 5.2 Cột không thuộc GROUP BY
+- **Triệu chứng:** `LAST_VALUE(total) OVER (ORDER BY day)` trả về đúng giá trị của dòng hiện tại; tổng luỹ kế giống hệt nhau trên các dòng cùng ngày; hoặc trung bình trượt 7 ngày thực chất gom tới 9–10 ngày lịch.
+- **Nguyên nhân:** Có `ORDER BY` trong `OVER` thì frame mặc định là `RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW` (dừng ở dòng hiện tại và gộp đồng giá trị); còn `ROWS BETWEEN 6 PRECEDING` đếm theo số dòng thay vì khoảng ngày.
+- **Cách phát hiện:** Kiểm tra kết quả tại các dòng có giá trị `ORDER BY` trùng nhau và kiểm tra chuỗi ngày có bị khuyết ngày không có đơn không.
+- **Cách sửa:** Khai báo tường minh `ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING` cho `LAST_VALUE`, và dùng `generate_series` (hoặc `RANGE BETWEEN interval '6 days' PRECEDING`) cho trung bình trượt theo ngày.
 
-- **Triệu chứng:** giá trị cột trả về không khớp với dòng có `max`/`min`; kết quả thay đổi giữa các lần chạy.
-- **Nguyên nhân:** MySQL cấu hình không có `ONLY_FULL_GROUP_BY` trả giá trị dòng bất kỳ (mục 3.1).
-- **Cách phát hiện:** `SELECT @@sql_mode`; review truy vấn chọn cột ngoài khoá nhóm.
-- **Cách sửa:** bật `ONLY_FULL_GROUP_BY`; top-N mỗi nhóm bằng window function.
-
-### 5.3 Xếp hạng không xác định
-
-- **Triệu chứng:** thứ tự các dòng đồng giá trị thay đổi giữa các lần chạy; phân trang trùng hoặc thiếu dòng.
-- **Nguyên nhân:** `ORDER BY` không có khoá duy nhất; `row_number` chọn tuỳ ý giữa các dòng bằng nhau (mục 3.5).
-- **Cách phát hiện:** chạy lặp lại trên dữ liệu có giá trị trùng.
-- **Cách sửa:** thêm khoá phụ duy nhất; chọn `rank`/`dense_rank` khi đồng hạng có ý nghĩa.
-
-### 5.4 Frame mặc định của window function
-
-- **Triệu chứng:** `last_value` trả chính dòng hiện tại; tổng luỹ kế giống nhau ở các dòng cùng ngày.
-- **Nguyên nhân:** có `ORDER BY` thì frame mặc định là `RANGE ... CURRENT ROW`, gộp các dòng đồng giá trị (mục 3.4).
-- **Cách phát hiện:** kiểm tra kết quả tại các dòng có giá trị sắp xếp trùng.
-- **Cách sửa:** viết frame tường minh (`ROWS BETWEEN ...`), thêm khoá phụ vào `ORDER BY`.
-
-### 5.5 Trung bình trượt theo dòng thay vì theo ngày
-
-- **Triệu chứng:** "trung bình 7 ngày" thực chất trải trên 9–10 ngày khi có ngày không có đơn.
-- **Nguyên nhân:** `ROWS BETWEEN 6 PRECEDING` đếm dòng (mục 4.5).
-- **Cách phát hiện:** kiểm tra chuỗi ngày có liên tục không.
-- **Cách sửa:** sinh đủ ngày bằng `generate_series`, hoặc `RANGE BETWEEN interval '6 days' PRECEDING`.
-
-:::pitfall Window function không lọc được trong WHERE
-`WHERE row_number() OVER (...) = 1` báo lỗi vì window function được tính sau `WHERE`. Bọc vào truy vấn con hoặc CTE rồi lọc ở truy vấn ngoài; PostgreSQL có `DISTINCT ON` cho top-1, một số database khác có `QUALIFY`.
+:::pitfall Viết Window Function trực tiếp trong mệnh đề WHERE
+Câu `SELECT * FROM orders WHERE row_number() OVER (PARTITION BY customer_id ORDER BY total DESC) = 1` sẽ báo lỗi ngay (`window functions are not allowed in WHERE`) vì `WHERE` chạy trước bước tính Window Function. Luôn bọc Window Function vào CTE hoặc subquery rồi lọc `WHERE rn = 1` ở truy vấn bên ngoài (một số hệ thống data warehouse như BigQuery/Snowflake có thêm mệnh đề `QUALIFY`, nhưng PostgreSQL và MySQL không có).
 :::
 
-## 6. Trade-off, so sánh và khi nào không dùng
+## 7. Trade-off, so sánh và khi nào không dùng
 
-Mục này so sánh các cách giải cùng một bài toán.
+Mỗi bài toán báo cáo có nhiều cách viết khác nhau — chọn đúng kỹ thuật giúp truy vấn vừa dễ đọc vừa tối ưu hiệu năng.
 
-**Top-N mỗi nhóm:**
+**So sánh các phương án giải bài toán Top-N mỗi nhóm:**
 
-| Cách | Ưu | Nhược | Khi nào |
+| Phương án | Ưu điểm | Nhược điểm | Khi nào nên chọn |
 |---|---|---|---|
-| `row_number()` + truy vấn con | Chạy trên mọi database hiện đại, lấy được mọi cột | Đánh số toàn bộ dòng | Mặc định, báo cáo cả bảng |
-| `DISTINCT ON` (PostgreSQL) | Ngắn gọn cho top-1 | Chỉ PostgreSQL, chỉ top-1 | Top-1 trên PostgreSQL |
-| `LATERAL ... LIMIT n` | Dùng index, dừng sớm | Cần danh sách nhóm, index phù hợp | Ít nhóm, mỗi nhóm nhiều dòng |
-| GROUP BY + JOIN lại với `max` | Chạy cả trên database cũ | Trả nhiều dòng khi đồng giá trị | Database không có window function |
+| **`ROW_NUMBER()` + subquery/CTE** | Chuẩn SQL (PG + MySQL 8+), lấy đủ cột, mở rộng Top-N dễ | Phải quét và đánh số toàn bộ tập dữ liệu khớp `WHERE` | Mặc định cho báo cáo toàn bảng hoặc khi cần Top-N linh hoạt |
+| **`DISTINCT ON` (PostgreSQL)** | Cú pháp cực ngắn gọn, dễ đọc | Chỉ riêng PostgreSQL, chỉ hỗ trợ **Top-1** | Lấy Top-1 mỗi nhóm trên hệ thống thuần PostgreSQL |
+| **`CROSS JOIN LATERAL ... LIMIT n`** | Tận dụng index `(group_col, sort_col DESC)`, dừng sớm cực nhanh | Cần bảng/danh sách nhóm ở vế trái và index khớp | Lấy Top-N cho một danh sách nhỏ nhóm (vd: 20 khách) trên bảng lớn |
+| **`GROUP BY` + JOIN lại theo `MAX`** | Chạy trên cả DB cổ không có Window Function | Nếu 2 dòng cùng đạt `MAX` sẽ trả về nhiều dòng trùng | Hầu như không còn lý do dùng trên PostgreSQL / MySQL 8+ |
 
-**GROUP BY hay window function:**
+**Khi nào KHÔNG nên dồn hết vào một truy vấn SQL tổng hợp:**
+- **Báo cáo phân tích nặng chạy trực tiếp trên Primary OLTP:** Truy vấn `GROUP BY` hay Window Function quét hàng chục triệu dòng sẽ chiếm CPU, đẩy sạch buffer pool (RAM) của luồng đặt hàng. Hãy tách sang Read Replica, Materialized View hoặc kho dữ liệu riêng (OLAP).
+- **Logic nghiệp vụ phức tạp 200 dòng SQL nhiều tầng rẽ nhánh:** SQL cực mạnh về gộp, lọc, xếp hạng dữ liệu; nhưng các quy tắc tính hoa hồng/khuyến mãi phức tạp nên xử lý ở tầng Java sau khi đã lấy dữ liệu gọn để dễ viết unit test và bảo trì.
+- **Duyệt đồ thị lớn có hàng triệu cạnh và nhiều chu trình:** `WITH RECURSIVE` rất đẹp cho cây danh mục vài tầng, nhưng không thay được Graph Database chuyên dụng cho bài toán đồ thị mạng xã hội.
 
-| Câu hỏi | Dùng |
-|---|---|
-| Mỗi nhóm một dòng | GROUP BY |
-| Giữ từng dòng, kèm số liệu nhóm | Window function với PARTITION BY |
-| So với dòng trước / sau | LAG / LEAD |
-| Luỹ kế, trượt | SUM/AVG OVER với frame |
-| Tổng phụ, tổng chung | ROLLUP / GROUPING SETS |
-
-**Cây quyết định nhanh:**
+Cây quyết định nhanh khi thiết kế truy vấn báo cáo:
 
 ```text
-Viết truy vấn báo cáo?
-├─ Có JOIN 1-nhiều?             → gộp bảng "nhiều" trước, kiểm tra count(*) so với count(DISTINCT id)
-├─ Kết quả mỗi nhóm một dòng?   → GROUP BY; lọc dòng ở WHERE, lọc nhóm ở HAVING; nhiều chỉ số → FILTER/CASE
-├─ Cần dòng cụ thể trong nhóm (lớn nhất, mới nhất)? → row_number() + truy vấn con (hoặc DISTINCT ON, LATERAL)
-├─ Cần thứ hạng?                → đồng hạng nhảy số: rank; liền số: dense_rank; luôn duy nhất: row_number + khoá phụ
-├─ So với lần trước, luỹ kế?    → LAG/LEAD, SUM OVER với frame tường minh
-├─ Dữ liệu dạng cây?            → WITH RECURSIVE, chặn độ sâu, index parent_id
-└─ Chạy thường xuyên trên bảng lớn? → replica, bảng tổng hợp sẵn hoặc materialized view
+Cần viết truy vấn tổng hợp / báo cáo?
+  |-- Có JOIN 1-nhiều?    -> Gộp bảng "nhiều" trước (check count)
+  |-- Mỗi nhóm ra 1 dòng? -> GROUP BY (dòng: WHERE, nhóm: HAVING)
+  |                          Nhiều chỉ số 1 lần quét -> FILTER / CASE
+  |                          Cần tổng phụ / tổng chung -> ROLLUP
+  |-- Giữ dòng + số nhóm? -> Window Function: OVER (PARTITION BY ...)
+  |-- Top-N mỗi nhóm?     -> ROW_NUMBER() + khoá phụ (LATERAL/DIST)
+  |-- So trước / luỹ kế?  -> LAG / LEAD, SUM OVER + viết rõ Frame
+  +-- Dữ liệu dạng cây?   -> WITH RECURSIVE + depth + index parent_id
 ```
 
-## 7. Góc phỏng vấn
+## 8. Checklist khi Review PR có truy vấn báo cáo
 
-Câu hỏi SQL ở phỏng vấn backend thường là một bài toán báo cáo cụ thể: "top 3 sản phẩm mỗi danh mục", "khách mua hai lần liên tiếp cách nhau dưới 7 ngày".
+- **Kiểm tra độ hạt sau `JOIN`:** Nếu câu SQL vừa `JOIN` bảng 1–nhiều vừa có `SUM`/`COUNT`, bảng "nhiều" đã được gộp trước thành quan hệ 1–1 chưa? Có ai dùng nhầm `SUM(DISTINCT ...)` không?
+- **Kiểm tra điều kiện lọc đặt đúng chỗ:** Mọi điều kiện trên cột gốc (không chứa hàm tổng hợp) đã nằm ở `WHERE` thay vì `HAVING` chưa?
+- **Kiểm tra tính xác định của xếp hạng:** Mọi `ROW_NUMBER()` và `ORDER BY ... LIMIT` đã kèm khoá phụ duy nhất (`id`) để chống đổi chỗ khi đồng giá trị chưa?
+- **Kiểm tra Frame và ngày bị khuyết:** Truy vấn dùng `LAST_VALUE` hoặc trung bình trượt 7 ngày đã khai báo frame tường minh (`ROWS`/`RANGE`) và xử lý ngày không có đơn chưa?
+- **Kiểm tra an toàn Production:** `WITH RECURSIVE` đã chặn vòng lặp (`depth < N` / `CYCLE`) và có index `parent_id` chưa? Báo cáo nặng đã chạy trên Replica kèm `statement_timeout` chưa?
 
-:::interview "Lấy đơn hàng lớn nhất của mỗi khách hàng, trả về đầy đủ thông tin đơn."
-**Cấu trúc câu trả lời:**
+## 9. Góc phỏng vấn
 
-1. Chỉ ra vì sao `GROUP BY customer` với `max(total)` không đủ: lấy được giá trị lớn nhất nhưng không lấy được id và các cột khác của đơn đó; chọn cột ngoài nhóm là lỗi (hoặc trả dòng bất kỳ trên MySQL cấu hình cũ).
-2. Dùng `row_number() OVER (PARTITION BY customer ORDER BY total DESC, id)` trong truy vấn con, lọc `rn = 1` ở ngoài, vì window function không lọc được trong `WHERE` cùng cấp.
-3. Đồng giá trị: thêm khoá phụ để kết quả ổn định, hoặc `rank()` nếu muốn lấy mọi đơn đồng hạng.
-4. Hiệu năng: index `(customer_id, total DESC)`; với ít khách dùng `LATERAL ... LIMIT 1`; PostgreSQL có `DISTINCT ON`.
+:::interview "Viết SQL lấy đơn hàng lớn nhất của mỗi khách hàng, trả về đầy đủ thông tin đơn (id, total, created_at)."
+Trả lời rõ từ gốc vấn đề đến tối ưu hiệu năng:
 
-**Điểm cộng:** phân biệt rõ `row_number`, `rank`, `dense_rank` bằng ví dụ 1,1,3 và 1,1,2.
+1. **Vì sao `GROUP BY customer_id` với `MAX(total_vnd)` không đủ:** `GROUP BY` nén mỗi khách thành 1 dòng nên bạn chỉ lấy được giá trị `MAX`, không chọn thêm được `id` hay `created_at` của đúng đơn đó (PostgreSQL và MySQL bật `ONLY_FULL_GROUP_BY` sẽ báo lỗi; MySQL tắt chế độ này sẽ trả bừa `id` của đơn khác).
+2. **Cách chuẩn bằng Window Function:** Dùng `ROW_NUMBER() OVER (PARTITION BY customer_id ORDER BY total_vnd DESC, id ASC) AS rn` bên trong CTE/subquery, rồi lọc `WHERE rn = 1` ở truy vấn ngoài (vì Window Function tính sau `WHERE` nên không lọc trực tiếp cùng cấp được). Thêm khoá phụ `id` để kết quả ổn định khi một khách có hai đơn cùng giá trị lớn nhất.
+3. **Tối ưu hiệu năng:** Kế hoạch thực thi là `WindowAgg → Sort → Scan`; đánh composite index `(customer_id, total_vnd DESC)` giúp bỏ bước `Sort`. Trên PostgreSQL, có thể dùng `DISTINCT ON (customer_id)` cho Top-1 gọn hơn, hoặc `CROSS JOIN LATERAL (... ORDER BY total_vnd DESC LIMIT 1)` nếu chỉ lấy cho một danh sách ít khách hàng.
 
-**Câu trả lời bị trừ điểm:** tải mọi đơn về ứng dụng rồi lọc.
+**Follow-up hay gặp:**
+- *"Nếu yêu cầu đổi thành lấy Top 3 sản phẩm bán chạy nhất mỗi danh mục thì sửa thế nào?"* → Đổi `PARTITION BY category_id ORDER BY revenue DESC, product_id` và ở ngoài đổi điều kiện thành `WHERE rn <= 3` (hoặc dùng `DENSE_RANK() <= 3` nếu muốn lấy tất cả sản phẩm nằm trong 3 mức doanh thu đầu tiên).
+- *"`RANK()` và `DENSE_RANK()` khác nhau ở đâu, dùng khi nào?"* → Với dãy `(7990, 7990, 4990, 3990)`, `RANK()` cho `1, 1, 3, 4` (nhảy số như bảng xếp hạng thi đấu thể thao), còn `DENSE_RANK()` cho `1, 1, 2, 3` (liền bậc, dùng khi cần lấy "3 mức giá cao nhất" bất kể có bao nhiêu sản phẩm đồng giá).
+
+**Bị trừ điểm:** Viết `SELECT customer_id, id, MAX(total) ... GROUP BY customer_id`, đặt `ROW_NUMBER()` ngay trong `WHERE`, quên khoá phụ khi đồng giá trị, hoặc đề xuất tải toàn bộ bảng về Java để tự lọc.
 :::
 
-:::interview "WHERE và HAVING khác nhau thế nào? Vì sao tổng doanh thu có thể bị nhân đôi khi JOIN?"
-**Trả lời:** WHERE lọc dòng trước khi gộp, không dùng được hàm tổng hợp; HAVING lọc nhóm sau khi gộp. Điều kiện nào đặt được ở WHERE thì đặt ở WHERE để giảm dữ liệu cần gộp. Tổng bị nhân đôi khi JOIN quan hệ 1-nhiều (đơn với dòng sản phẩm): mỗi đơn xuất hiện một lần cho mỗi dòng sản phẩm, nên `sum(o.total)` cộng lặp. Cách sửa là gộp bảng "nhiều" theo `order_id` trước rồi mới nối, hoặc dùng truy vấn con; `sum(DISTINCT total)` sai vì hai đơn khác nhau có thể cùng giá trị.
+:::interview "WHERE và HAVING khác nhau thế nào? Vì sao tổng doanh thu có thể bị nhân đôi khi JOIN orders với order_items?"
+Đi thẳng vào thứ tự thực thi logic và khái niệm độ hạt dữ liệu (fan-out):
 
-**Câu trả lời bị trừ điểm:** "dùng DISTINCT là hết trùng".
+- **`WHERE` vs `HAVING`:** Theo thứ tự thực thi logic (`FROM/JOIN → WHERE → GROUP BY → HAVING → SELECT/Window → ORDER BY → LIMIT`), `WHERE` lọc **từng dòng thô** trước khi gộp nên không dùng được hàm tổng hợp, còn `HAVING` lọc **từng nhóm** sau `GROUP BY` nên dùng được `SUM`, `COUNT`. Bất kỳ điều kiện nào lọc trên cột gốc đều phải đặt ở `WHERE` để tận dụng index và giảm dữ liệu trước khi gộp. Khi cần tính nhiều chỉ số khác điều kiện trong 1 lần quét, dùng `FILTER (WHERE ...)` (PostgreSQL) hoặc `CASE WHEN` (MySQL).
+- **Vì sao tổng doanh thu nhân đôi khi JOIN:** `orders` (1) nối với `order_items` (nhiều) gây **fan-out** — một đơn có 2 dòng sản phẩm sẽ bị nhân bản thành 2 dòng trong kết quả JOIN, nên `SUM(o.total_vnd)` cộng lặp giá trị đơn đó 2 lần. Cách sửa đúng là gộp `order_items` theo `order_id` trước trong CTE/subquery rồi mới JOIN (biến thành 1–1). Tuyệt đối không dùng `SUM(DISTINCT o.total_vnd)` vì hai đơn khác nhau có thể có cùng số tiền.
+
+**Follow-up hay gặp:**
+- *"Khi nào dùng truy vấn con tương quan `(SELECT sum(qty) FROM order_items WHERE order_id = o.id)` thay vì gộp trước rồi JOIN?"* → Khi truy vấn chính chỉ trả về rất ít đơn (ví dụ 20 đơn của 1 khách hàng) và `order_items(order_id)` có index — subquery tương quan chỉ tra index 20 lần thay vì gộp cả bảng `order_items` lớn. Ngược lại, báo cáo toàn bảng nên gộp trước trong CTE rồi Hash Join.
+- *"`ROLLUP` giúp gì cho báo cáo tài chính/vận hành?"* → `GROUP BY ROLLUP(customer, status)` sinh luôn cả chi tiết, tổng phụ theo từng khách và tổng chung trong một truy vấn duy nhất thay vì phải chạy nhiều câu `GROUP BY` rồi ghép `UNION ALL`, dùng kèm `GROUPING(col)` để phân biệt dòng tổng phụ với dữ liệu `NULL`.
+
+**Bị trừ điểm:** Đề xuất thêm `DISTINCT` hoặc `SUM(DISTINCT)` để chữa lỗi nhân đôi sau JOIN, hoặc đẩy điều kiện lọc `status = 'PAID'` xuống `HAVING`.
 :::
 
 ## Key takeaways
 
-- GROUP BY gộp mỗi nhóm thành một dòng; window function giữ từng dòng và thêm số liệu của cửa sổ.
-- Mọi cột trong SELECT phải thuộc khoá nhóm hoặc hàm tổng hợp; đừng tắt ONLY_FULL_GROUP_BY trên MySQL.
-- Top-N mỗi nhóm dùng `row_number()` trong truy vấn con kèm khoá phụ duy nhất; `rank` cho 1,1,3, `dense_rank` cho 1,1,2.
-- FILTER (hoặc CASE) tính nhiều chỉ số trong một lần quét; ROLLUP thêm tổng phụ và tổng chung.
-- JOIN 1-nhiều nhân bản dòng: gộp bảng "nhiều" trước rồi mới nối, không dùng sum(DISTINCT).
-- Frame mặc định khi có ORDER BY là RANGE tới dòng hiện tại; viết frame tường minh cho trung bình trượt.
+- Thứ tự thực thi logic là `FROM/JOIN → WHERE → GROUP BY → HAVING → SELECT/Window → DISTINCT → ORDER BY → LIMIT`; mọi lỗi cú pháp đều suy ra từ đây.
+- `GROUP BY` nén mỗi nhóm thành 1 dòng (mất chi tiết dòng); Window Function (`OVER`) giữ nguyên toàn bộ dòng và tính thêm cột trên cửa sổ.
+- Top-N mỗi nhóm dùng `ROW_NUMBER()` trong CTE/subquery kèm khoá phụ duy nhất; `RANK` cho `1, 1, 3`, `DENSE_RANK` cho `1, 1, 2`.
+- JOIN 1–nhiều gây fan-out làm nhân đôi `SUM`: luôn gộp bảng "nhiều" trước thành 1–1 rồi mới nối, tuyệt đối không dùng `SUM(DISTINCT)`.
+- Có `ORDER BY` trong `OVER`, frame mặc định là `RANGE ... CURRENT ROW`: hãy viết rõ `ROWS`/`RANGE` cho tổng luỹ kế, `LAST_VALUE` và trung bình trượt.
+- Từ PostgreSQL 12+, CTE gọi 1 lần tự được inline (dùng `MATERIALIZED` nếu muốn tính cố định); `WITH RECURSIVE` phải chặn độ sâu và có index `parent_id`.

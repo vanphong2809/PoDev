@@ -2,759 +2,533 @@
 id: art-postgres-explain-analyze
 slug: postgres-explain-analyze
 title: "Đọc EXPLAIN ANALYZE trong PostgreSQL: từ cost model đến sửa truy vấn chậm"
-summary: "Query planner và EXPLAIN ANALYZE là gì, planner ước lượng ra sao, cách đọc từng con số trong plan, thiết kế index đúng thứ tự cột, các bẫy kinh điển và case study 38 s xuống 0,07 ms."
+summary: "Giải phẫu cách đọc cây EXPLAIN (ANALYZE, BUFFERS) từ trong ra ngoài: cost, actual time, rows ước lượng vs thực tế, loops, Buffers, spill Disk; quy trình 5 bước, case study 38 s xuống 0,07 ms và vận hành production."
 topic: database
 subtopic: "Query plan"
 level: expert
-readTimeMin: 43
+readTimeMin: 36
 tags: [postgresql, explain, query-plan, index, statistics, performance]
-updatedAt: 2026-11-27
+updatedAt: 2026-12-19
 relatedQuestions: [q-database-05, q-database-29]
 relatedArticles: [database-query-execution-basics, database-index-advanced]
 ---
 
-Khi một truy vấn chạy chậm, phản xạ thường gặp là "thêm index". Đôi khi đúng, nhiều khi không: index đã có nhưng database không dùng, hoặc dùng sai. `EXPLAIN ANALYZE` là công cụ cho bạn thấy PostgreSQL **thực sự** đã làm gì với câu truy vấn và mất thời gian ở đâu. Senior cần đọc được nó để sửa đúng gốc rễ thay vì đoán.
+Khi một API trên production bất ngờ vọt lên 38 giây, phản xạ phổ biến nhất là "đánh thêm index". Nhưng thực tế, phần lớn truy vấn chậm xảy ra trên những bảng **đã có sẵn index** — chỉ vì Query Planner ước lượng sai số dòng nên bỏ qua index, chọn nhầm Nested Loop hàng trăm nghìn vòng, hoặc đi ngược index thời gian rồi quét sạch 40 triệu bản ghi. Đọc thông thạo `EXPLAIN (ANALYZE, BUFFERS)` giúp bạn nhìn thẳng vào quyết định nội bộ của PostgreSQL để chữa đúng gốc rễ thay vì đoán mò.
 
-## 1. Tổng quan: EXPLAIN ANALYZE là gì và tại sao cần
+*(Đã quen cấu trúc Cost Model và `pg_stats`? Bạn có thể lướt nhanh Mục 1–2 và nhảy thẳng tới Mục 3–4 để thực hành đọc cây plan từ trong ra ngoài, xem case study 38 giây xuống 0,07 ms và bộ công cụ vận hành production ở Mục 7.)*
 
-Mục này giải thích bối cảnh: vì sao cùng một câu SQL lúc nhanh lúc chậm, query planner là gì, và EXPLAIN ANALYZE giúp gì.
+## 1. Tổng quan: bài toán thực tế và bản chất của `EXPLAIN ANALYZE`
 
-### 1.1 Vấn đề cần giải quyết
+Mục này khởi đầu bằng một sự cố chậm bất thường có thật về mặt cơ chế trên bảng 40 triệu dòng, rồi phân định rạch ròi `EXPLAIN` và `EXPLAIN ANALYZE` đứng ở đâu trong đường đi của câu SQL.
 
-**ShopNow** là sàn thương mại điện tử cho phép nhiều người bán (seller) mở gian hàng. Mỗi seller có trang quản trị, trong đó có mục "Đơn hàng thanh toán lỗi gần đây": hiện 20 đơn mới nhất có trạng thái lỗi của seller đó. Bảng đơn hàng có **40 triệu dòng**, chung cho mọi seller.
+### 1.1 Ca sự cố 38 giây của ShopNow: nhanh với seller lớn, timeout với seller mới
 
-Một ngày, đội hỗ trợ báo: trang này **timeout** với vài seller mới, trong khi với các seller lớn thì mở tức thì. Câu SQL rất đơn giản, đã có index trên cột ngày tạo và cột seller. Đọc code không thấy gì sai. Đo ở phía ứng dụng chỉ biết "truy vấn mất 38 giây", không biết **vì sao**.
+Sàn thương mại điện tử **ShopNow** có bảng `orders` chứa **40 triệu dòng** dùng chung cho mọi người bán (seller). Trang quản trị có mục "20 đơn thanh toán lỗi mới nhất" chạy câu SQL rất đơn giản: lọc theo `seller_id`, `status = 'FAILED'`, sắp `ORDER BY created_at DESC LIMIT 20`. Bảng đã có sẵn hai index đơn là `orders_created_at_idx (created_at)` và `orders_seller_id_idx (seller_id)`.
 
-Vấn đề cốt lõi: SQL là ngôn ngữ **khai báo**. Bạn nói **muốn gì** ("20 đơn lỗi mới nhất của seller 42"), còn **cách lấy** (đọc bảng nào trước, dùng index nào, nối bảng thế nào) do PostgreSQL tự quyết. Khi nó quyết sai, bạn cần một cách để nhìn thấy quyết định đó.
+Thế nhưng đội hỗ trợ báo về một triệu chứng cực kỳ trái khoáy: các seller lớn (hàng triệu đơn) mở trang **tức thì dưới 20 ms**, còn vài seller mới mở gian hàng thì trang quay đúng **38 giây rồi timeout**. Log ở phía Spring Boot chỉ ghi chung chung *"truy vấn mất 38.214 ms"* chứ hoàn toàn không cho biết PostgreSQL đã làm gì bên dưới.
 
-### 1.2 Query planner và EXPLAIN ANALYZE là gì
+Nguyên nhân nằm ở bản chất khai báo của SQL: bạn chỉ nói **muốn lấy gì**, còn **Query Planner** tự chọn **cách lấy** dựa trên thống kê phân bố dữ liệu. Muốn bắt bệnh, bạn phải mở bảng kế hoạch thực thi (**execution plan**) mà Planner dựng ra.
 
-**Query planner** (bộ lập kế hoạch truy vấn) là phần của PostgreSQL nhận câu SQL và chọn ra **cách thực hiện rẻ nhất** trong nhiều cách có thể. Kết quả là một **plan** (kế hoạch thực thi): một cây các bước như "quét index này", "lọc theo điều kiện kia", "sắp xếp", "lấy 20 dòng đầu".
+### 1.2 Phân biệt `EXPLAIN` và `EXPLAIN ANALYZE` (và tương đương ở MySQL 8)
 
-- **EXPLAIN** in ra plan mà planner **định** dùng, kèm các con số **ước lượng**. Câu truy vấn không chạy.
-- **EXPLAIN ANALYZE** **chạy thật** câu truy vấn theo plan đó và ghi lại số liệu **thực tế** ở từng bước: mất bao lâu, trả về bao nhiêu dòng, đọc bao nhiêu dữ liệu.
-
-Hình dung **ứng dụng chỉ đường**:
-
-- Planner giống ứng dụng chọn tuyến đường dựa trên **dữ liệu giao thông ước lượng**.
-- EXPLAIN là xem tuyến đường được đề xuất trước khi đi.
-- EXPLAIN ANALYZE là **đi thật** và ghi lại thời gian thực tế trên từng đoạn đường.
-
-Nếu dữ liệu giao thông đã cũ (con đường vừa bị cấm), ứng dụng chọn tuyến tệ. Tương tự, planner dựa vào **thống kê** về dữ liệu; thống kê sai hoặc thiếu thì plan sai. Đây là nguyên nhân của phần lớn truy vấn chậm.
-
-Vị trí của planner trong quá trình xử lý một câu truy vấn:
+Cả hai lệnh đều in ra cây kế hoạch mà Planner chọn, nhưng khác biệt sống còn ở chỗ **có chạy thật câu SQL hay không**:
 
 ```text
-  Câu SQL
-     |
-  Parser: kiểm tra cú pháp, hiểu câu lệnh
-     |
-  Planner: liệt kê các cách thực hiện, ước lượng chi phí  <-- dùng thống kê
-     |        chọn cách rẻ nhất = plan                        (pg_stats)
-     |
-  Executor: chạy plan, đọc dữ liệu từ bảng và index
-     |
-  Kết quả
+  Câu SQL --> [ Parser / Rewriter ]
+                       |
+                       v
+              [ Query Planner ] <--- tra thống kê (pg_stats)
+                 |          |
+        EXPLAIN (chỉ xem    | (cây Plan với cost & rows ước lượng)
+        dự kiến, KHÔNG      v
+        chạy câu SQL) [ Executor ] <--- đọc Buffer Pool / Disk thật
+                            |
+                     EXPLAIN (ANALYZE, BUFFERS)
+                     (CHẠY THẬT + actual time, rows, loops, Buffers)
 ```
 
-EXPLAIN cho bạn xem đầu ra của Planner; EXPLAIN ANALYZE cho bạn xem thêm Executor đã thực sự làm gì.
+- **`EXPLAIN` (không `ANALYZE`):** Chỉ chạy tới hết bước Planner rồi in kế hoạch dự kiến kèm `cost` và `rows` ước lượng. An toàn để soi các câu truy vấn chạy hàng giờ hoặc câu `DELETE`/`UPDATE` trước khi chạy thật.
+- **`EXPLAIN (ANALYZE, BUFFERS)`:** **Thực thi thật** câu SQL trên Executor và gắn thêm số liệu thực tế vào từng nút: thời gian chạy thật (`actual time`), số dòng thật (`rows`), số vòng lặp (`loops`) và số page 8 KB chạm tới (`Buffers`). Từ **PostgreSQL 18**, tuỳ chọn `BUFFERS` tự động bật cùng `ANALYZE`; trên PostgreSQL 16–17 bạn luôn nên gõ tường minh.
+- **Lưu ý với MySQL:** Từ **MySQL 8.0.18+**, bạn có lệnh tương đương là `EXPLAIN ANALYZE` và `EXPLAIN FORMAT=TREE` (in dạng cây đọc từ trong ra ngoài khá giống PostgreSQL).
 
-### 1.3 Dùng để làm gì
+## 2. Giải phẫu Cost Model, Statistics (`pg_stats`) và cơ chế Executor
 
-- **Tìm nguyên nhân truy vấn chậm**: bước nào tốn thời gian, đọc bao nhiêu dữ liệu.
-- **Kiểm tra index có được dùng không**: sau khi tạo index, xác nhận planner thực sự chọn nó.
-- **Phát hiện ước lượng sai**: so số dòng planner đoán với số dòng thực tế.
-- **So sánh trước và sau khi tối ưu**: viết lại truy vấn, đổi index, đổi cấu hình, rồi đo lại.
-- **Giải thích vì sao truy vấn chậm trên production nhưng nhanh trên môi trường dev**.
+Để nhìn vào một plan sai và chỉ ngay ra *"tại sao Planner lại nghĩ quẩn như thế?"*, mục này mổ xẻ công thức tính chi phí, cách `ANALYZE` dựng thống kê `pg_stats`, và cơ chế kéo dữ liệu + chạy song song của Executor.
 
-### 1.4 Vì sao dùng EXPLAIN ANALYZE (và khi nào cần thận trọng)
+### 2.1 Cost Model: Planner tính con số `cost` như thế nào?
 
-EXPLAIN ANALYZE không phải công cụ duy nhất; nó bổ sung cho các công cụ khác:
+Planner không đo bằng mili giây mà tính bằng một đơn vị chi phí tương đối gọi là **cost** (mặc định 1 đơn vị = chi phí đọc tuần tự 1 page 8 KB), dựa trên các trọng số trong `postgresql.conf`:
 
-| Công cụ | Cho biết | Không cho biết | Dùng khi |
-|---|---|---|---|
-| Log thời gian ở ứng dụng / APM | Truy vấn nào chậm, chậm bao nhiêu | Vì sao chậm | Phát hiện vấn đề |
-| `pg_stat_statements` | Truy vấn nào tốn nhiều thời gian nhất **tổng cộng** | Plan cụ thể | Chọn truy vấn đáng sửa |
-| EXPLAIN (không ANALYZE) | Plan dự kiến | Thời gian thực, ước lượng có đúng không | Truy vấn quá lâu hoặc nguy hiểm để chạy thật |
-| **EXPLAIN ANALYZE** | Plan thực tế, thời gian và số dòng từng bước | Truy vấn nào cần xem (phải chọn trước) | Chẩn đoán nguyên nhân |
-| Đoán và thêm index | Không cho biết gì | Mọi thứ | Không nên |
-
-**Khi nào cần thận trọng:**
-
-- Với `UPDATE`, `DELETE`, `INSERT`: EXPLAIN ANALYZE **thay đổi dữ liệu thật** (mục 5.8).
-- Truy vấn chạy hàng giờ: chạy EXPLAIN không ANALYZE trước, hoặc thử trên bản sao dữ liệu.
-- Trên production đang quá tải: chính lần chạy để đo cũng tốn tài nguyên.
-
-### 1.5 Bài viết này đi qua những gì
-
-**Nên đọc trước:** [Một câu SQL được thực thi thế nào](database-query-execution-basics) và [Index nâng cao](database-index-advanced).
-
-- **Mục 2**: thuật ngữ cần biết và cách hình dung một plan.
-- **Mục 3**: planner tính chi phí và ước lượng số dòng thế nào, các loại bước trong plan, cách index B-tree hoạt động.
-- **Mục 4**: chạy và đọc EXPLAIN ANALYZE, quy trình chẩn đoán, thiết kế index, và giải quyết ca của ShopNow từ 38 giây xuống 0,07 ms.
-- **Mục 5**: các bẫy kinh điển làm index "có mà như không".
-- **Mục 6–8**: đánh đổi khi thêm index, công cụ production, cách trả lời phỏng vấn.
-
-Đọc xong, bạn đọc được một plan, chỉ ra bước gây chậm, giải thích vì sao planner chọn sai, và đưa ra cách sửa đúng gốc rễ.
-
-## 2. Khái niệm nền và thuật ngữ
-
-Plan dùng nhiều thuật ngữ viết tắt. Bảng dưới đây định nghĩa trước những gì sẽ gặp trong mục 3 và 4.
-
-| Thuật ngữ | Giải thích | Ví dụ |
+| Tham số cấu hình | Mặc định | Ý nghĩa trong công thức tính Cost |
 |---|---|---|
-| **Plan** | Cây các bước thực thi do planner chọn | Limit → Index Scan |
-| **Node** | Một bước trong plan | `Seq Scan on orders` |
-| **Cost** | Chi phí ước lượng, đơn vị tuỳ ý, chỉ để so sánh các plan | `cost=0.56..48210.32` |
-| **Cardinality / rows** | Số dòng một node trả về (ước lượng hoặc thực tế) | Ước lượng 800, thực tế 9 |
-| **Selectivity** | Tỉ lệ dòng thoả một điều kiện | `status = 'FAILED'` khớp 1% |
-| **Statistics** | Thống kê về phân bố dữ liệu, do lệnh `ANALYZE` thu thập | Lưu trong `pg_stats` |
-| **Seq Scan** | Đọc toàn bộ bảng từ đầu tới cuối | Đọc cả 40 triệu dòng |
-| **Index Scan** | Dùng index tìm dòng, rồi đọc dòng từ bảng | Tìm đơn theo id |
-| **Page / block / buffer** | Đơn vị lưu trữ 8 KB; buffer là page đã nằm trong bộ nhớ | `Buffers: shared hit=13` |
-| **B-tree** | Loại index mặc định, dữ liệu được sắp xếp theo khoá | Index trên `created_at` |
-| **Composite index** | Index trên nhiều cột | `(seller_id, status, created_at)` |
-| **work_mem** | Bộ nhớ tối đa cho mỗi bước sắp xếp hoặc băm | Mặc định 4 MB |
+| `seq_page_cost` | `1.0` | Đọc tuần tự 1 page 8 KB |
+| `random_page_cost` | `4.0` | Nhảy ngẫu nhiên đọc 1 page (đặt theo ổ HDD cũ; **trên SSD/NVMe nên đặt `1.1–1.5`**) |
+| `cpu_tuple_cost` | `0.01` | Xử lý 1 dòng dữ liệu đọc lên |
+| `cpu_index_tuple_cost` | `0.005` | Xử lý 1 mục index khi đi qua B-Tree |
+| `cpu_operator_cost` | `0.0025` | Đánh giá 1 phép so sánh hoặc hàm lọc (`WHERE`) |
+| `effective_cache_size` | `4 GB` | Gợi ý tổng RAM cache (`shared_buffers + OS cache`); không cấp phát RAM |
 
-**Mô hình tư duy: plan là một cây, dữ liệu chảy từ dưới lên.** Các node lá đọc dữ liệu từ bảng hoặc index. Mỗi node cha nhận dòng từ node con, xử lý (lọc, nối, sắp xếp, giới hạn) rồi chuyển lên trên. Node gốc trả kết quả cho client.
+Ví dụ minh hoạ công thức Planner chấm điểm một `Seq Scan` trên bảng 1.000.000 dòng nằm trên 10.000 page với 1 điều kiện lọc:
 
 ```text
-            Limit (lấy 20 dòng)            <- node gốc
-               |
-            Sort (sắp theo created_at)
-               |
-            Hash Join (nối orders với customers)
-             /                 \
-   Seq Scan customers     Index Scan orders     <- node lá: đọc dữ liệu
+total_cost = (10.000 page × 1.0)         -- I/O đọc tuần tự
+           + (1.000.000 dòng × 0.01)     -- CPU xử lý dòng
+           + (1.000.000 dòng × 0.0025)   -- CPU đánh giá WHERE
+           = 10.000 + 10.000 + 2.500 = 22.500
 ```
 
-Vì dữ liệu chảy từ dưới lên, khi đọc plan bạn cũng nên **đọc từ dưới lên, từ trong ra ngoài**.
+Nếu giữ mặc định `random_page_cost = 4.0` trên máy chủ SSD hiện đại, Planner sẽ coi mỗi lần nhảy Index Scan đắt gấp 4 lần đọc tuần tự và **bỏ qua index một cách oan uổng**. Ngoài ra, có ba ngưỡng quan trọng ảnh hưởng trực tiếp tới hình dạng plan:
+- **Giới hạn thứ tự JOIN:** Planner dùng quy hoạch động thử mọi thứ tự JOIN trong nhóm tối đa `join_collapse_limit` bảng (mặc định **8**). Từ `geqo_threshold` bảng (mặc định **12**) trở lên, nó chuyển sang thuật toán di truyền gần đúng (**GEQO**) — các câu query tự sinh nối 15 bảng có plan *"lúc nhanh lúc chậm"* thường rơi vào đây.
+- **Song song hoá (Parallel Query):** Các tham số `parallel_setup_cost` (`1.000`), `parallel_tuple_cost` (`0.1`) và `min_parallel_table_scan_size` (`8 MB`) quyết định bảng phải đủ lớn để bù chi phí khởi động worker.
+- **Biên dịch JIT (`jit_above_cost = 100.000`):** Khi tổng chi phí ước lượng vượt 100.000, PostgreSQL dùng LLVM biên dịch biểu thức sang mã máy. Nếu ước lượng sai làm một câu API giao dịch ngắn bị nhảy quá 100.000 cost, riêng thời gian biên dịch JIT đã ngốn 50–400 ms vô ích — nhiều hệ thống OLTP đặt `jit = off` hoặc nâng ngưỡng cao hơn.
 
-## 3. Cơ chế hoạt động
+### 2.2 Thống kê (`pg_stats`), MCV, Histogram và Extended Statistics
 
-Để đọc plan có ý nghĩa, cần biết planner nghĩ gì khi chọn plan: nó tính chi phí bằng công thức nào và đoán số dòng dựa trên đâu.
+Mọi phép tính cost ở trên đều nhân trực tiếp với **số dòng ước lượng (`rows`)**. Planner lấy dữ liệu để ước lượng từ bảng thống kê hệ thống `pg_stats`, được cập nhật bởi lệnh **`ANALYZE`** (chạy tay hoặc qua autovacuum). `ANALYZE` không đọc cả bảng mà lấy mẫu `300 × default_statistics_target` dòng (mặc định `100` → **30.000 dòng**) rồi lưu 4 nhóm thông số cho mỗi cột:
 
-### 3.1 Cost model: planner tính chi phí thế nào
-
-Planner gán chi phí cho mỗi thao tác cơ bản bằng các tham số cấu hình:
-
-| Tham số | Mặc định | Ý nghĩa |
-|---|---|---|
-| `seq_page_cost` | 1,0 | Đọc một page theo thứ tự |
-| `random_page_cost` | 4,0 | Đọc một page ở vị trí ngẫu nhiên |
-| `cpu_tuple_cost` | 0,01 | Xử lý một dòng |
-| `cpu_index_tuple_cost` | 0,005 | Xử lý một mục trong index |
-| `cpu_operator_cost` | 0,0025 | Đánh giá một phép so sánh hoặc hàm |
-| `effective_cache_size` | 4 GB | Ước lượng bộ nhớ cache dành cho truy vấn; chỉ ảnh hưởng ước lượng |
-
-Ví dụ: chi phí đọc toàn bộ một bảng 1.000.000 dòng nằm trên 10.000 page, có một điều kiện lọc:
-
-```text
-cost = 10.000 page × 1,0          (đọc page)
-     + 1.000.000 dòng × 0,01      (xử lý dòng)
-     + 1.000.000 dòng × 0,0025    (đánh giá điều kiện)
-     = 10.000 + 10.000 + 2.500 = 22.500
-```
-
-Index Scan bị tính `random_page_cost = 4`: mỗi lần nhảy từ index sang bảng được coi đắt gấp 4 lần đọc tuần tự. Con số này được chọn cho ổ đĩa quay. Trên SSD/NVMe, hoặc khi dữ liệu nằm gần hết trong RAM, nên đặt khoảng **1,1**; nếu không, planner sẽ tránh dùng index một cách vô lý.
-
-Planner tính chi phí cho nhiều plan ứng viên và chọn plan có **tổng chi phí thấp nhất**. Chi phí lại phụ thuộc trực tiếp vào **số dòng ước lượng**, nên ước lượng sai thì so sánh sai.
-
-Không gian plan ứng viên cũng có giới hạn. Với câu JOIN nhiều bảng, planner thử các thứ tự nối bằng quy hoạch động, nhưng chỉ xét tự do trong nhóm tối đa `join_collapse_limit` bảng (mặc định 8); vượt ngưỡng thì thứ tự viết trong câu SQL được giữ một phần. Từ `geqo_threshold` bảng (mặc định 12) trở lên, planner chuyển sang thuật toán di truyền (GEQO): kết quả không còn chắc là tối ưu và có thể khác nhau giữa các lần lập plan. Truy vấn sinh tự động nối 15 bảng có plan "lúc nhanh lúc chậm" thường rơi vào trường hợp này.
-
-Hai nhóm tham số chi phí nữa xuất hiện trong plan thực tế:
-
-| Tham số | Mặc định | Ảnh hưởng |
-|---|---|---|
-| `parallel_setup_cost` | 1.000 | Chi phí khởi động worker song song |
-| `parallel_tuple_cost` | 0,1 | Chi phí chuyển một dòng từ worker về tiến trình chính |
-| `min_parallel_table_scan_size` | 8 MB | Bảng nhỏ hơn không được quét song song |
-| `jit_above_cost` | 100.000 | Plan có tổng chi phí trên ngưỡng thì biên dịch biểu thức sang mã máy (JIT) |
-
-JIT giúp truy vấn phân tích lớn nhưng thêm thời gian biên dịch (vài chục tới vài trăm mili giây) vào truy vấn **giao dịch** có chi phí ước lượng cao do ước lượng sai. Thấy mục `JIT:` cuối plan với `Timing: ... Total` chiếm phần lớn `Execution Time` là dấu hiệu nên nâng ngưỡng hoặc tắt JIT (`jit = off`) cho workload giao dịch.
-
-### 3.2 Ước lượng số dòng từ thống kê
-
-Lệnh `ANALYZE` (chạy tay hoặc tự động bởi autovacuum) lấy mẫu bảng (300 × `default_statistics_target`, tức 30.000 dòng với mặc định 100) và lưu thống kê cho từng cột, xem được qua view `pg_stats`:
-
-| Thông tin | Dùng để ước lượng |
+| Cột trong `pg_stats` | Công dụng khi Planner ước lượng |
 |---|---|
-| `most_common_vals` / `most_common_freqs` (MCV) | Điều kiện bằng với các giá trị phổ biến: `status = 'PAID'` |
-| `n_distinct` | Điều kiện bằng với giá trị **không** nằm trong MCV: phần còn lại chia đều |
-| `histogram_bounds` | Điều kiện khoảng: `created_at > '2026-11-01'` |
-| `correlation` | Thứ tự vật lý trên đĩa có khớp thứ tự giá trị không (ảnh hưởng chi phí Index Scan) |
+| `most_common_vals` / `most_common_freqs` (**MCV**) | Danh sách tối đa 100 giá trị phổ biến nhất kèm tần suất (ví dụ `status = 'PAID'` chiếm 92%) |
+| `n_distinct` | Số giá trị phân biệt; mọi giá trị **không nằm trong MCV** bị chia đều phần tần suất còn lại |
+| `histogram_bounds` | Chia phần giá trị ngoài MCV thành các khoảng đều nhau để ước lượng phép so sánh khoảng (`>`, `BETWEEN`) |
+| `correlation` | Độ tương quan (`-1` tới `1`) giữa thứ tự giá trị cột và vị trí vật lý trên đĩa (càng gần ±1 thì Index Scan càng ít nhảy đĩa) |
 
-Ba hệ quả quan trọng:
+Bốn "điểm mù" của `pg_stats` là nguồn gốc của trên 80% plan xấu trên production:
 
-1. **Giá trị hiếm bị đoán theo trung bình.** Seller mới của ShopNow không có trong danh sách MCV, nên planner đoán số đơn của họ bằng "số đơn trung bình mỗi seller", có thể sai hàng trăm lần.
-2. **Nhiều điều kiện được coi là độc lập.** Planner **nhân** tỉ lệ các điều kiện với nhau. Nếu các cột liên quan (thành phố quyết định quốc gia), ước lượng sẽ quá thấp.
-3. **Thống kê cập nhật chậm với bảng lớn.** Autovacuum chạy ANALYZE khi số dòng thay đổi vượt 50 + 10% số dòng của bảng. Bảng 500 triệu dòng phải thay đổi 50 triệu dòng mới được cập nhật thống kê.
+1. **Giá trị hiếm bị đoán theo mức trung bình:** Seller 42 mới mở không nằm trong top 100 MCV, nên Planner chia đều phần còn lại và đoán họ có **800 đơn** dù thực tế chỉ có **9 đơn**.
+2. **Giả định các cột độc lập nhau:** Khi gặp `WHERE country = 'VN' AND city = 'Hanoi'`, Planner **nhân** xác suất hai điều kiện với nhau (`30% × 6% = 1,8%`), trong khi mọi khách ở Hà Nội đều ở Việt Nam (thực tế là **6%**, lệch 3,3 lần — ghép 3–4 cột tương quan có thể lệch hàng trăm lần!). Từ **PostgreSQL 10+** (và `mcv` từ **PG 12+**), bạn sửa triệt để bằng **Extended Statistics** (`CREATE STATISTICS ... (dependencies, ndistinct, mcv) ON country, city FROM customers;`).
+3. **Biểu thức không có thống kê rơi về tỉ lệ giả định cứng:** Với `WHERE lower(email) = $1` (không có expression index hay extended statistics trên biểu thức của PG 14+), Planner đoán mù **0,5%** bảng (40 triệu dòng → tưởng 200.000 dòng!); với so sánh khoảng một phía trên biểu thức (`price * qty > $1`) nó đoán **33%**.
+4. **Ngưỡng `autovacuum` quá rộng cho bảng khổng lồ:** Mặc định autovacuum chỉ tự chạy `ANALYZE` khi số dòng thay đổi vượt `50 + 10%` số dòng của bảng. Bảng 400 triệu dòng phải biến động **40 triệu dòng** mới tự cập nhật thống kê!
 
-Khi không có thống kê để dựa vào, planner dùng **tỉ lệ mặc định** cố định. Đây là nguồn gốc của nhiều con số ước lượng "kỳ lạ" trong plan:
+### 2.3 Executor chạy kiểu kéo, 3 thuật toán JOIN và Plan Song Song
 
-| Điều kiện planner không ước lượng được | Tỉ lệ giả định |
-|---|---|
-| So sánh bằng trên biểu thức không có thống kê (`lower(email) = $1`, không có expression index) | 0,5% số dòng |
-| So sánh khoảng một phía trên biểu thức (`price * qty > $1`) | 33% số dòng |
-| `LIKE` / khớp mẫu không phân tích được | 0,5% số dòng |
-
-Với bảng 40 triệu dòng, "0,5%" là 200.000 dòng: truy vấn thật trả 1 dòng nhưng planner tưởng 200.000 và chọn Hash Join hoặc Seq Scan. Cách sửa là cho planner thống kê trên đúng biểu thức (expression index, hoặc từ PostgreSQL 14 `CREATE STATISTICS ... ON (lower(email)) FROM customers`).
-
-**Thống kê mở rộng** (`CREATE STATISTICS`, PostgreSQL 10+) sửa hệ quả thứ hai ở trên bằng cách thu thập thống kê **trên tổ hợp cột**:
-
-- `dependencies`: mức độ một cột quyết định cột khác (`city` quyết định `country`). Planner bớt nhân tỉ lệ khi các điều kiện phụ thuộc nhau.
-- `ndistinct`: số tổ hợp giá trị khác nhau, dùng cho `GROUP BY city, country`, giúp ước lượng số nhóm.
-- `mcv` (PostgreSQL 12+): danh sách tổ hợp giá trị phổ biến kèm tần suất, chính xác nhất cho điều kiện bằng trên nhiều cột.
-
-Ước lượng cho **JOIN** dựa trên `n_distinct` của cột nối ở hai bên: với `orders.customer_id = customers.id`, planner giả định mỗi giá trị `customer_id` khớp đều với các dòng bên kia. Phân bố lệch (một khách doanh nghiệp có 2 triệu đơn) làm ước lượng JOIN sai dù thống kê từng bảng đúng, và sai số **nhân lên** qua mỗi tầng JOIN. Đó là lý do plan nối nhiều bảng hay có ước lượng lệch ở các node trên cùng dù các node lá chính xác.
-
-### 3.3 Executor chạy plan thế nào
-
-Executor chạy plan theo kiểu **kéo**: node gốc xin một dòng từ node con, node con xin tiếp từ node con của nó, cứ thế tới node lá. Hệ quả quan trọng: node `Limit` có thể **dừng sớm**. Khi đã đủ 20 dòng, nó ngừng xin, các node bên dưới dừng theo.
-
-Đó là lý do mỗi node có hai con số chi phí: **startup cost** (chi phí trước khi trả được dòng đầu tiên) và **total cost** (chi phí để trả hết mọi dòng). Với truy vấn có `LIMIT`, planner ưu tiên plan có startup cost thấp và trả dòng theo đúng thứ tự cần, vì nó tin sẽ dừng sớm. Niềm tin này là nguồn gốc của bẫy ở mục 5.1.
-
-Sơ đồ dưới đây chạy plan `Limit → Index Scan` của truy vấn "20 đơn mới nhất của khách 42" để thấy mô hình kéo và việc dừng sớm.
+Plan là một cây các toán tử (**node**). Executor vận hành theo cơ chế **kéo (pull-based)**: node gốc xin từng dòng từ node con kéo xuống tới node lá. Nhờ đó node `Limit` có thể **dừng sớm** ngay khi gom đủ 20 dòng — đây là lý do mỗi node luôn có hai con số **`startup cost`** (chi phí ra dòng đầu tiên) và **`total cost`** (chi phí ra hết mọi dòng):
 
 ```flow
-title: Executor kéo từng dòng: Limit dừng sớm Index Scan
-actors: Client, Limit (20), Index Scan, Heap
-Client -> Limit (20): cho tôi kết quả | Node gốc của plan nhận yêu cầu và bắt đầu kéo dòng từ node con.
-Limit (20) -> Index Scan: dòng tiếp theo? | Limit không biết dữ liệu ở đâu; nó chỉ hỏi node con từng dòng một.
-Index Scan -> Heap: đọc dòng theo TID mới nhất | Index trên (customer_id, created_at DESC) trả dòng đúng thứ tự cần.
-Heap --> Index Scan: đơn #1
-Index Scan --> Limit (20): đơn #1 | Lặp lại cho tới đơn #20.
-Limit (20) --> Client: 20 dòng, dừng | Đủ 20 dòng: Limit ngừng kéo, Index Scan dừng theo dù khách có 5.000 đơn.
-note: Chi phí thật gần với startup cost, không phải total cost: đó là lý do planner thích plan trả dòng đúng thứ tự khi có LIMIT
+title: Executor chạy theo mô hình kéo: Limit dừng sớm Index Scan
+actors: Client, Limit (20), Index Scan, Heap Table
+Client -> Limit (20): Yêu cầu kết quả | Node gốc bắt đầu kéo từng dòng từ node con.
+Limit (20) -> Index Scan: Xin dòng tiếp theo | Index trên (seller_id, status, created_at DESC) đã xếp sẵn.
+Index Scan -> Heap Table: Đọc dòng theo TID mới nhất | Startup cost cực thấp vì không có bước Sort chặn luồng.
+Heap Table --> Index Scan: Đơn lỗi #1
+Index Scan --> Limit (20): Trả đơn lỗi #1 | Lặp tiếp tới khi đủ 20 dòng (hoặc hết 9 dòng của seller).
+Limit (20) --> Client: Đủ 20 dòng -> NGỪNG KÉO! | Index Scan dừng tức thì dù bảng có 40 triệu dòng.
 ```
 
-### 3.4 Các loại node thường gặp
-
-**Node đọc dữ liệu:**
-
-| Node | Khi nào được chọn | Dấu hiệu cần chú ý |
-|---|---|---|
-| `Seq Scan` | Lấy phần lớn bảng, bảng nhỏ, hoặc không có index phù hợp | `Rows Removed by Filter` rất lớn trên bảng lớn |
-| `Index Scan` | Lấy ít dòng, hoặc cần thứ tự của index cho `ORDER BY` | Mỗi dòng là một lần đọc ngẫu nhiên vào bảng |
-| `Index Only Scan` | Mọi cột cần lấy đều có trong index | `Heap Fetches` cao: cần VACUUM |
-| `Bitmap Heap Scan` | Số dòng vừa phải, hoặc kết hợp nhiều index | `lossy` trong `Heap Blocks`: thiếu `work_mem` |
-
-**Node nối bảng:**
-
-| Node | Phù hợp khi | Dấu hiệu cần chú ý |
-|---|---|---|
-| `Nested Loop` | Bảng ngoài ít dòng, bảng trong có index | `loops` rất lớn ở node bên trong |
-| `Hash Join` | Hai bảng lớn, điều kiện bằng | `Batches` > 1: bảng băm tràn ra đĩa |
-| `Merge Join` | Hai bên đã được sắp xếp | Node `Sort` nặng bên dưới |
-
-Hash Join và Nested Loop khác nhau ở cách đọc bảng bên trong. Sơ đồ dưới đây cho thấy Hash Join làm việc theo hai pha: dựng bảng băm từ bảng nhỏ, rồi đọc bảng lớn một lượt và tra.
+Khi nối hai bảng, Planner chọn 1 trong 3 node JOIN (kèm node **`Memoize`** từ **PostgreSQL 14+** để cache lại kết quả tra cứu lặp của bảng trong cho Nested Loop):
 
 ```flow
-title: Hash Join nối orders với customers: pha build rồi pha probe
-actors: Hash Join, Seq Scan customers, Hash table (work_mem), Seq Scan orders
-Hash Join -> Seq Scan customers: đọc bảng nhỏ hơn | Pha build: planner chọn bảng ước lượng ít dòng hơn làm bên băm.
-Seq Scan customers --> Hash table (work_mem): đưa từng khách vào bảng băm theo id | Bảng băm nằm trong work_mem; vượt quá thì chia batch và tràn ra disk.
-Hash Join -> Seq Scan orders: đọc bảng lớn một lượt | Pha probe: mỗi đơn hàng chỉ đọc một lần.
-Seq Scan orders -> Hash table (work_mem): tra customer_id của từng đơn | Tra bảng băm trong RAM, không cần index trên customers.
-Hash table (work_mem) --> Hash Join: cặp (đơn, khách) khớp | Kết quả trả lên trên theo mô hình kéo.
-note: Nested Loop thì ngược lại: với mỗi dòng bên ngoài, tra index bảng bên trong một lần; rẻ khi bên ngoài ít dòng, rất đắt khi bên ngoài hàng trăm nghìn dòng
+title: Hash Join chạy 2 pha (Build bảng nhỏ trong work_mem -> Probe bảng lớn)
+actors: Hash Join, Seq Scan (nhỏ), Hash Table (RAM), Seq Scan (lớn)
+Hash Join -> Seq Scan (nhỏ): Đọc hết tập ước lượng nhỏ hơn | Pha Build: phải đọc xong toàn bộ bên này mới trả dòng đầu (startup cost cao).
+Seq Scan (nhỏ) --> Hash Table (RAM): Băm khoá nối vào work_mem | Nếu vượt work_mem -> chia nhiều Batches ghi tạm ra đĩa!
+Hash Join -> Seq Scan (lớn): Quét tập lớn đúng 1 lượt | Pha Probe: không cần index trên bảng lớn.
+Seq Scan (lớn) -> Hash Table (RAM): Tra khoá nối O(1) trên RAM
+Hash Table (RAM) --> Hash Join: Trả các cặp dòng khớp lên trên | Nếu Nested Loop, bảng nhỏ phải ở ngoài và bảng trong cần index.
 ```
 
-**Node xử lý khác:** `Sort` (sắp xếp; tràn ra đĩa nếu vượt `work_mem`), `Hash`, `Aggregate` (GROUP BY, COUNT), `Limit`, `Memoize` (PostgreSQL 14+, cache kết quả tra cứu lặp lại trong Nested Loop).
+Tóm tắt nhanh nhóm node đọc và nối bạn sẽ gặp liên tục trong plan:
 
-### 3.5 Index B-tree và thứ tự cột
+| Nhóm Node | Loại Node | Dấu hiệu bình thường vs Cần báo động |
+|---|---|---|
+| **Quét (Scan)** | `Seq Scan` / `Index Scan` / `Index Only Scan` / `Bitmap Heap Scan` | Báo động khi `Seq Scan` có `Rows Removed by Filter` hàng triệu; `Index Only Scan` có `Heap Fetches` cao; `Bitmap Heap Scan` hiện `Heap Blocks: lossy` (thiếu `work_mem`). |
+| **Nối (Join)** | `Nested Loop` / `Hash Join` / `Merge Join` | Báo động khi `Nested Loop` có `loops` hàng chục nghìn ở node con; `Hash Join` có `Batches > 1` (tràn đĩa); `Merge Join` phải kéo theo node `Sort` khổng lồ bên dưới. |
+| **Song song** | `Gather` / `Gather Merge` + `Parallel Seq Scan` / `Partial Aggregate` | Chia block không trùng cho `Workers Launched` + 1 tiến trình chính (**`loops = workers + 1`**). Lưu ý: truy vấn đọc qua cursor (như PgJDBC đặt `fetchSize`) hoặc chứa hàm `PARALLEL UNSAFE` **không** được chạy song song! |
 
-Index B-tree lưu các khoá **đã sắp xếp**, cho phép tìm một giá trị hoặc một khoảng mà không đọc toàn bộ. Với **composite index** `(a, b, c)`, dữ liệu được sắp theo `a`; trong cùng `a` sắp theo `b`; trong cùng `a, b` sắp theo `c`. Giống danh bạ sắp theo họ, rồi tên đệm, rồi tên.
+## 3. Giải phẫu cách đọc một cây `EXPLAIN (ANALYZE, BUFFERS)` từ trong ra ngoài
 
-Hai hệ quả:
+Mục này cầm tay chỉ việc cách đọc một bản in `EXPLAIN (ANALYZE, BUFFERS)` hoàn chỉnh: đi từ dưới lên trên, giải mã chính xác từng con số và nhận diện ngay nút thắt cổ chai chỉ trong 30 giây.
 
-- **Leftmost prefix**: index `(a, b, c)` phục vụ tốt điều kiện trên `a`, trên `a, b`, hoặc trên `a, b, c`. Chỉ có điều kiện trên `b` thì giống tìm theo tên đệm trong danh bạ sắp theo họ: phải lật cả cuốn. PostgreSQL 18 bổ sung **skip scan** giúp trường hợp này khi cột `a` có ít giá trị, nhưng đừng thiết kế dựa vào nó.
-- **Quy tắc thứ tự cột (ESR)**: đặt cột so sánh **bằng** (Equality) trước, cột **sắp xếp** (Sort) tiếp theo, cột so sánh **khoảng** (Range) sau cùng. Khi đó index vừa thu hẹp đúng phạm vi, vừa trả dòng đúng thứ tự `ORDER BY`, và `LIMIT` dừng được ngay.
+### 3.1 Quy tắc đọc cây từ trong ra ngoài và giải mã từng con số
 
-### 3.6 Plan song song: Gather và worker
-
-Với bảng lớn, PostgreSQL có thể chia việc quét cho nhiều tiến trình **worker**. Plan song song có cấu trúc riêng và cách đọc số liệu riêng:
-
-1. Node **`Gather`** (hoặc `Gather Merge` khi cần giữ thứ tự) khởi động tối đa `Workers Planned` worker, giới hạn bởi `max_parallel_workers_per_gather` (mặc định 2) và tổng số worker còn rảnh trong `max_parallel_workers` (mặc định 8). Không đủ worker rảnh thì `Workers Launched` nhỏ hơn `Workers Planned`, và truy vấn chậm hơn dự kiến mà không báo lỗi.
-2. Bên dưới, **`Parallel Seq Scan`** chia các page của bảng cho tiến trình chính và các worker: mỗi tiến trình lấy lần lượt các khối page chưa ai đọc, nên không đọc trùng.
-3. Tổng hợp chạy hai tầng: **`Partial Aggregate`** trong từng tiến trình, rồi **`Finalize Aggregate`** phía trên `Gather` gộp các kết quả từng phần.
-4. **Hash Join song song** (`Parallel Hash`) cho các tiến trình cùng dựng **một** bảng băm dùng chung, thay vì mỗi worker dựng một bản.
-
-Cách đọc số liệu: node bên dưới `Gather` có `loops` bằng số tiến trình tham gia (worker cộng tiến trình chính), và `rows` là **trung bình mỗi tiến trình**. `rows=1250000 loops=3` nghĩa là tổng cộng khoảng 3,75 triệu dòng. Với `VERBOSE`, plan liệt kê số liệu riêng của từng worker; một worker xử lý nhiều hơn hẳn các worker khác cho biết việc chia không đều.
-
-Song song không giúp truy vấn giao dịch ngắn (chi phí khởi động worker lớn hơn lợi ích) và không được dùng trong một số trường hợp: truy vấn ghi dữ liệu (trừ `CREATE TABLE AS` và một số trường hợp đặc biệt), hàm được đánh dấu `PARALLEL UNSAFE`, hoặc khi con trỏ (cursor) đọc dần kết quả. Truy vấn chạy qua JDBC với `fetchSize` (cursor) vì vậy có thể nhận plan khác truy vấn chạy trong `psql`.
-
-## 4. Sử dụng trong thực tế
-
-Phần này chuyển cơ chế thành thao tác cụ thể: chạy EXPLAIN ANALYZE, đọc từng con số, áp dụng quy trình chẩn đoán, và giải quyết ca của ShopNow.
-
-### 4.1 Chạy EXPLAIN với các tuỳ chọn hữu ích
-
-Câu lệnh dưới đây là dạng nên dùng mặc định khi chẩn đoán. Từ PostgreSQL 18, `BUFFERS` được bật tự động cùng `ANALYZE`:
-
-```sql
-EXPLAIN (ANALYZE, BUFFERS, SETTINGS)
-SELECT id, total_amount, created_at
-FROM   orders
-WHERE  seller_id = 42 AND status = 'FAILED'
-ORDER  BY created_at DESC
-LIMIT  20;
-```
-
-| Tuỳ chọn | Cho bạn thấy |
-|---|---|
-| `ANALYZE` | Chạy thật, thêm thời gian, số dòng, số lần lặp thực tế |
-| `BUFFERS` | Số page đọc từ bộ nhớ (`hit`) và từ đĩa (`read`) |
-| `SETTINGS` | Các tham số planner đang khác mặc định |
-| `VERBOSE` | Danh sách cột output, thông tin worker song song |
-| `FORMAT JSON` | Đầu ra để dán vào công cụ trực quan (mục 7) |
-
-Bật thêm `track_io_timing = on` để plan hiện dòng `I/O Timings`, cho biết bao nhiêu thời gian là chờ đĩa.
-
-### 4.2 Đọc một node
-
-Một node trong plan trông như sau. Bảng bên dưới giải thích từng phần:
+Dữ liệu chảy từ **node lá sâu nhất** đi ngược lên **node gốc ở trên cùng**. Vì vậy, khi mở một plan, hãy đọc **từ trong ra ngoài (thụt lề sâu nhất trước), từ dưới lên trên**:
 
 ```text
-Index Scan using orders_customer_id_idx on orders o
-  (cost=0.43..18.30 rows=1 width=32)
-  (actual time=0.005..0.006 rows=1 loops=11870)
+  [Bước 4 - Node gốc]  Limit (actual time=85.3..85.3 rows=20 loops=1)
+                          ^
+  [Bước 3 - Giữa]      -> Nested Loop (actual time=0.05..85.3)
+                           /                              \
+  [Bước 1 - Nhánh ngoài]  /          [Bước 2 - Nhánh trong, 11870 lần]
+   Index Scan customers              Index Scan orders
+   (cost=0.42..310 rows=120)         (cost=0.43..18.30 rows=1)
+   (actual time=0.02..2.1            (actual time=0.005..0.006
+    rows=11870 loops=1)               rows=1 loops=11870)
 ```
 
-| Phần | Ý nghĩa |
+Giải phẫu trọn bộ các thông số xuất hiện trong một node:
+
+| Thông số trên Plan | Ý nghĩa chính xác & Công thức đọc bắt buộc |
 |---|---|
-| `cost=0.43..18.30` | Startup cost .. total cost (ước lượng) |
-| `rows=1` (ngoặc đầu) | Planner **ước lượng** mỗi lần chạy trả 1 dòng |
-| `width=32` | Kích thước trung bình mỗi dòng, tính bằng byte |
-| `actual time=0.005..0.006` | Thời gian thực (ms) tới dòng đầu .. tới dòng cuối, **trung bình mỗi lần lặp** |
-| `rows=1` (ngoặc sau) | Số dòng thực, **trung bình mỗi lần lặp** |
-| `loops=11870` | Node được chạy 11.870 lần |
+| `cost=0.43..18.30` | `startup_cost..total_cost` **ước lượng** của Planner (đơn vị tương đối, không phải ms). |
+| `rows=1` *(ngoặc đầu)* | Số dòng Planner **ước lượng** mỗi vòng lặp. |
+| `width=32` | Kích thước trung bình mỗi dòng (byte). |
+| `actual time=0.005..0.006` | Thời gian thực (ms) tới dòng đầu .. tới dòng cuối, **trung bình cho 1 lần lặp**. |
+| `rows=1` *(ngoặc sau)* | Số dòng thực trả về, **trung bình cho 1 lần lặp**. |
+| **`loops=11870`** | Số lần node này bị gọi lại (do `Nested Loop` hoặc số tiến trình trong `Parallel`). |
+| `Buffers: shared hit=X read=Y dirtied=Z` | Số page 8 KB đọc từ `shared_buffers` (`hit`), phải xin từ OS/đĩa (`read`), hoặc bị làm bẩn (`dirtied`, thường do hint-bit/ghi). Bật `track_io_timing = on` để thấy thêm `I/O Timings` đo chính xác ms chờ đĩa. |
+| `Sort Method: external merge Disk: 52MB` | Dữ liệu sắp xếp vượt `work_mem` và phải **tràn ra đĩa tạm** (cực chậm so với `quicksort Memory`). Tương tự với `Hash` hiện `Batches: 16`. |
 
-Ba quy tắc đọc:
+**Ba quy tắc vàng không bao giờ được quên khi đọc số liệu:**
+1. **LUÔN nhân `actual time` và `rows` với `loops`:** Trong ví dụ trên, node `Index Scan orders` ghi `actual time=0.005..0.006 rows=1 loops=11870`. Đừng nhìn `0.006 ms` mà tưởng nó nhanh — tổng thời gian thật của nó là **`0,006 × 11.870 ≈ 71,2 ms`** và trả tổng **`11.870` dòng**!
+2. **Thời gian của node cha ĐÃ BAO GỒM mọi node con:** Để tính thời gian riêng của node `Nested Loop` (`85,3 ms`), phải trừ thời gian của hai node con (`2,1 ms` + `71,2 ms` = `73,3 ms`) → bản thân `Nested Loop` tốn `12 ms`.
+3. **Đi tìm node đầu tiên (từ dưới lên) bị lệch ước lượng `rows`:** Nếu `rows` ước lượng và `actual rows` lệch **10 lần** là tín hiệu cảnh báo; lệch **100 lần** trở lên gần như chắc chắn là nguyên nhân gốc đẩy mọi node cha phía trên chọn sai thuật toán.
 
-- **Nhân với loops**: thời gian thực của node này là 0,006 × 11.870 ≈ 71 ms, không phải 0,006 ms.
-- **Thời gian bao gồm node con**: thời gian của node cha đã tính cả các node con. Muốn biết node tự tốn bao nhiêu, lấy thời gian của nó trừ đi thời gian các con.
-- **So rows ước lượng với rows thực**: lệch 10 lần trở lên là tín hiệu; lệch 100 lần gần như chắc chắn là nguyên nhân.
+### 3.2 Đọc trọn vẹn một Plan bị ước lượng sai (Nested Loop thảm hoạ)
 
-### 4.3 Đọc cả plan: ước lượng sai dẫn tới chọn sai cách nối
-
-Báo cáo "đơn hàng của khách VIP tại Việt Nam" của ShopNow chạy chậm hơn dự kiến. Plan dưới đây cho thấy cách lần ra nguyên nhân. Đọc từ dưới lên:
+Báo cáo "đơn hàng của khách VIP Việt Nam" của ShopNow chạy chậm hơn kỳ vọng. Hãy chạy `EXPLAIN (ANALYZE, BUFFERS)` và đọc từ dưới lên:
 
 ```text
-Nested Loop  (cost=0.85..2510.40 rows=120 width=48)
-             (actual time=0.045..85.310 rows=11870 loops=1)
+Nested Loop (cost=0.85..2510.40 rows=120 width=48)
+            (actual time=0.045..85.310 rows=11870 loops=1)
   Buffers: shared hit=47622
-  ->  Index Scan using customers_country_idx on customers c
-        (cost=0.42..310.22 rows=120 width=16)
-        (actual time=0.020..2.110 rows=11870 loops=1)
-        Index Cond: (country = 'VN'::text)
-        Filter: (tier = 'GOLD'::text)
-        Rows Removed by Filter: 31002
-  ->  Index Scan using orders_customer_id_idx on orders o
-        (cost=0.43..18.30 rows=1 width=32)
-        (actual time=0.005..0.006 rows=1 loops=11870)
-        Index Cond: (customer_id = c.id)
-Planning Time: 0.302 ms
-Execution Time: 86.004 ms
+  -> Index Scan using customers_country_idx on customers c
+       (cost=0.42..310.22 rows=120 width=16)
+       (actual time=0.020..2.110 rows=11870 loops=1)
+       Index Cond: (country = 'VN')
+       Filter: (tier = 'GOLD')
+       Rows Removed by Filter: 31002
+  -> Index Scan using orders_customer_id_idx on orders o
+       (cost=0.43..18.30 rows=1 width=32)
+       (actual time=0.005..0.006 rows=1 loops=11870)
+       Index Cond: (customer_id = c.id)
+Planning Time: 0.302 ms | Execution Time: 86.004 ms
 ```
 
-1. Node quét `customers` ước lượng **120** dòng, thực tế **11.870**, lệch khoảng 100 lần. Index trả 42.872 khách ở VN, bộ lọc loại 31.002 khách không phải GOLD.
-2. Với 120 dòng bên ngoài, Nested Loop (tra index `orders` 120 lần) là hợp lý. Với 11.870 dòng, Hash Join đọc một lượt có thể rẻ hơn.
-3. Nguyên nhân: ShopNow vừa import hàng chục nghìn khách VN nhưng chưa chạy ANALYZE; thống kê vẫn nghĩ VN chỉ có khoảng 4.000 khách. Cách sửa đầu tiên là `ANALYZE customers;`, không phải thêm index.
+Chẩn đoán trong 3 bước:
+1. Nhánh lá đầu tiên (`customers`) có ước lượng `rows=120`, nhưng thực tế trả **`11.870`** dòng — **lệch gần 100 lần**! Đồng thời `Rows Removed by Filter: 31002` cho thấy index chỉ lọc `country = 'VN'` (42.872 dòng) rồi phải lọc tay cột `tier = 'GOLD'`.
+2. Vì tin chỉ có 120 khách ở nhánh ngoài, Planner chọn **`Nested Loop`** (tra index bảng `orders` 120 lần thì siêu rẻ). Thực tế nó phải xoay **11.870 vòng** (`loops=11870`), chạm tới **47.622 page**!
+3. **Nguyên nhân & Cách sửa:** ShopNow vừa import hàng chục nghìn khách Việt Nam nhưng chưa chạy `ANALYZE`. Cách sửa đầu tiên là chạy `ANALYZE customers;` (và cân nhắc composite index `(country, tier)` nếu báo cáo chạy thường xuyên) — không cần đụng vào cấu hình `enable_nestloop`.
 
-### 4.4 Quy trình chẩn đoán năm bước
+### 3.3 Đọc Plan Song Song (`Gather`) và phần `JIT`
 
-Đọc plan là bước thứ ba, không phải bước đầu tiên:
+Với báo cáo doanh thu tháng quét 12 triệu dòng chạy mất 9 giây, plan xuất hiện thêm `Gather Merge`, `Sort Method: external merge Disk` và khối `JIT:`:
 
-1. **Chọn đúng truy vấn**: dùng `pg_stat_statements`, sắp theo **tổng thời gian**. Truy vấn 5 ms chạy 2 triệu lần mỗi giờ đắt hơn truy vấn 3 giây chạy 10 lần.
-2. **Tái hiện với tham số thật**: lấy giá trị gây chậm (seller mới, khách đặc biệt) từ log hoặc `auto_explain`. Cùng câu SQL có thể có plan khác nhau tuỳ tham số.
-3. **Chạy `EXPLAIN (ANALYZE, BUFFERS)`** trên dữ liệu và thống kê giống production.
-4. **Tìm node đầu tiên (từ dưới lên) có rows ước lượng lệch xa thực tế**, và xác định vì sao lệch.
-5. **Sửa gốc rễ** (thống kê, index, cách viết truy vấn), rồi đo lại.
+```text
+Finalize GroupAggregate
+  (actual time=8712.4..8890.1 rows=48210 loops=1)
+  -> Gather Merge (actual time=8712.3..8851.7 rows=96402 loops=1)
+       Workers Planned: 4 | Workers Launched: 1
+       -> Sort (actual time=8698.0..8721.5 rows=48201 loops=2)
+            Sort Key: seller_id
+            Sort Method: external merge  Disk: 1824kB
+            -> Partial HashAggregate (rows=48201 loops=2)
+                 -> Parallel Seq Scan on orders (rows=6000000 loops=2)
+                      Filter: (created_at >= '2026-11-01' AND ...)
+                      Rows Removed by Filter: 14000000
+JIT: Functions: 18 | Timing: ... Total 403.7 ms
+Execution Time: 8902.6 ms
+```
 
-Câu truy vấn dưới đây dùng cho bước 1. Để ý cột `max_ms`: nếu nó lệch rất xa `mean_ms`, plan chỉ tệ với **một số giá trị tham số**:
+Bốn tín hiệu đắt giá lộ diện ngay trên 12 dòng plan:
+1. **`Workers Planned: 4 | Workers Launched: 1`:** Planner dự trù 4 worker nhưng hệ thống đang hết slot `max_parallel_workers` (mặc định 8) nên chỉ cấp được 1 worker + 1 tiến trình chính (`loops=2`). Tổng dòng quét = `6.000.000 × 2 = 12 triệu` dòng.
+2. **`Sort Method: external merge Disk: 1824kB`:** Sắp xếp chưa tới 2 MB mà đã tràn ra đĩa tạm vì `work_mem` quá thấp! Đặt `SET LOCAL work_mem = '64MB'` riêng cho transaction báo cáo là hết spill đĩa ngay.
+3. **`Rows Removed by Filter: 14000000` (× 2 = 28 triệu dòng bị loại):** Quét 40 triệu dòng để lấy 30% dữ liệu tháng 11 — bài toán kinh điển để **Partitioning theo tháng**.
+4. **`JIT ... Total 403.7 ms`:** Chiếm 4,5% với báo cáo 9 giây là ổn, nhưng nếu con số 403 ms này rơi vào một API 50 ms thì chính JIT là thủ phạm cần tắt (`jit = off`).
+
+## 4. Quy trình chẩn đoán 5 bước và Case Study 38 giây xuống 0,07 ms
+
+Mục này tổng hợp quy trình xử lý truy vấn chậm chuẩn Senior từ lúc nhận alert đến khi đo lại, giải quyết dứt điểm ca sự cố 38 giây của ShopNow ở Mục 1.1 và hướng dẫn tái hiện Generic Plan / viết test tự động.
+
+### 4.1 Quy trình chẩn đoán 5 bước và tái hiện đúng tham số thật
+
+Đọc `EXPLAIN` là **bước số 3**, tuyệt đối không phải bước đầu tiên:
+
+1. **Chọn đúng câu SQL đắt nhất bằng `pg_stat_statements`:** Sắp theo **`total_exec_time DESC`** (một câu 5 ms chạy 2 triệu lần/giờ đốt CPU gấp nhiều lần câu 3 giây chạy 10 lần/ngày), và để ý tỉ lệ `max_exec_time` so với `mean_exec_time`:
 
 ```sql
 SELECT queryid, calls,
-       round(total_exec_time)            AS total_ms,
-       round(mean_exec_time::numeric, 1) AS mean_ms,
-       round(max_exec_time)              AS max_ms,
+       round(total_exec_time::numeric)    AS total_ms,
+       round(mean_exec_time::numeric, 1)  AS mean_ms,
+       round(max_exec_time::numeric)      AS max_ms,
        shared_blks_read,
-       left(query, 70)                   AS query
-FROM   pg_stat_statements
-ORDER  BY total_exec_time DESC
-LIMIT  10;
+       left(query, 65)                    AS query
+FROM pg_stat_statements
+ORDER BY total_exec_time DESC
+LIMIT 10;
 ```
 
-### 4.5 Thiết kế index cho truy vấn
-
-Ngoài composite index theo quy tắc ESR (mục 3.5), PostgreSQL có các loại index chuyên dụng. Mỗi dòng dưới đây giải quyết một tình huống cụ thể của ShopNow:
+2. **Lấy đúng tham số thật gây chậm:** `pg_stat_statements` không lưu giá trị tham số. Hãy lấy từ log `auto_explain` / `log_min_duration_statement`, hoặc ở staging bật log Hibernate 6 (`org.hibernate.SQL: DEBUG` và `org.hibernate.orm.jdbc.bind: TRACE` — lưu ý không bật log bind ở production để tránh lộ PII).
+3. **Chạy `EXPLAIN (ANALYZE, BUFFERS, SETTINGS)`** trên dữ liệu có kích thước và `pg_stats` sát production. Nếu câu SQL chạy trong Java qua `PreparedStatement`, nhớ kiểm tra cả **generic plan** (từ PostgreSQL 16+ dùng trực tiếp `EXPLAIN (GENERIC_PLAN)`, hoặc `PREPARE` rồi `EXECUTE` lặp 6 lần):
 
 ```sql
--- Composite index theo ESR: bằng, bằng, rồi cột sắp xếp
-CREATE INDEX ON orders (seller_id, status, created_at DESC);
-
--- Covering index (PG 11+): thêm cột vào index để không phải đọc bảng (Index Only Scan)
-CREATE INDEX ON orders (seller_id, created_at DESC) INCLUDE (total_amount);
-
--- Partial index: chỉ index đơn lỗi (khoảng 1% bảng), nhỏ và nhanh
-CREATE INDEX ON orders (seller_id, created_at DESC) WHERE status = 'FAILED';
-
--- Expression index: tìm khách theo email không phân biệt hoa thường
-CREATE INDEX ON customers (lower(email));
-
--- Tìm sản phẩm theo tên chứa chuỗi (LIKE '%áo%'): B-tree không dùng được, cần trigram
-CREATE EXTENSION IF NOT EXISTS pg_trgm;
-CREATE INDEX ON products USING gin (name gin_trgm_ops);
-```
-
-Với expression index, truy vấn phải dùng **đúng biểu thức** đó (`WHERE lower(email) = lower($1)`). Với partial index, điều kiện của truy vấn phải khớp điều kiện index tại thời điểm lập plan (mục 5.4 giải thích trường hợp không khớp).
-
-### 4.6 Case study: trang "Đơn hàng thanh toán lỗi" từ 38 giây xuống 0,07 ms
-
-*Số liệu dưới đây là ví dụ minh hoạ, được dựng nhất quán để luyện đọc plan.*
-
-Quay lại vấn đề ở mục 1.1. Bảng `orders` có 40 triệu dòng, các index sẵn có: `orders_created_at_idx (created_at)` và `orders_seller_id_idx (seller_id)`.
-
-**Bước 1.** Trong `pg_stat_statements`, truy vấn của trang này có `mean_ms` vài mili giây nhưng `max_ms` hơn 38.000. Plan chỉ tệ với một số seller.
-
-**Bước 2.** Chạy EXPLAIN ANALYZE với seller 42, một seller mới:
-
-```text
-Limit  (cost=0.56..48210.32 rows=20 width=32)
-       (actual time=6.412..38214.551 rows=9 loops=1)
-  Buffers: shared hit=38912450 read=2875402
-  ->  Index Scan Backward using orders_created_at_idx on orders
-        (cost=0.56..1928390.77 rows=800 width=32)
-        (actual time=6.410..38214.540 rows=9 loops=1)
-        Filter: ((seller_id = 42) AND (status = 'FAILED'::text))
-        Rows Removed by Filter: 39999991
-        Buffers: shared hit=38912450 read=2875402
-Planning Time: 0.214 ms
-Execution Time: 38214.602 ms
-```
-
-**Bước 3. Đọc plan:**
-
-- Planner chọn đi **ngược** trên index `created_at` (để có sẵn thứ tự mới nhất trước), rồi lọc từng dòng theo seller và trạng thái.
-- Planner ước lượng **800** dòng khớp, thực tế chỉ có **9**. Seller 42 mới, không có trong MCV, nên bị đoán theo trung bình; điều kiện `status` được nhân độc lập.
-- Chi phí của `Limit` = 0,56 + (1.928.390,77 − 0,56) × 20 / 800 ≈ 48.210. Planner tin rằng chỉ cần đi **1/40** quãng index là gặp đủ 20 dòng, rẻ hơn phương án dùng index seller rồi sắp xếp.
-- Thực tế chỉ có 9 dòng, `LIMIT 20` không bao giờ đủ, nên plan quét **toàn bộ 40 triệu mục** và loại 39.999.991 dòng. Gần 2,9 triệu page (khoảng 22 GB) phải đọc từ ngoài bộ nhớ đệm.
-- Với seller lớn (hàng triệu đơn, đơn lỗi rải đều theo thời gian), giả định của planner đúng và truy vấn nhanh. Đó là lý do `mean_ms` thấp.
-
-**Bước 4. Sửa gốc rễ** bằng index theo quy tắc ESR. `CONCURRENTLY` cho phép tạo index mà không khoá ghi vào bảng:
-
-```sql
-CREATE INDEX CONCURRENTLY orders_seller_status_created_idx
-    ON orders (seller_id, status, created_at DESC);
-ANALYZE orders;
-```
-
-**Bước 5. Plan sau khi sửa:**
-
-```text
-Limit  (cost=0.56..36.12 rows=20 width=32)
-       (actual time=0.031..0.058 rows=9 loops=1)
-  Buffers: shared hit=13
-  ->  Index Scan using orders_seller_status_created_idx on orders
-        (cost=0.56..1423.07 rows=800 width=32)
-        (actual time=0.030..0.055 rows=9 loops=1)
-        Index Cond: ((seller_id = 42) AND (status = 'FAILED'::text))
-        Buffers: shared hit=13
-Planning Time: 0.190 ms
-Execution Time: 0.074 ms
-```
-
-Điều kiện chuyển từ `Filter` (lọc sau khi đọc) sang `Index Cond` (index tìm thẳng tới đúng dòng). 13 page thay vì hơn 41 triệu lần đọc page. Ước lượng **vẫn sai** (800 so với 9) nhưng không còn quan trọng: index trả đúng các dòng cần, đã sắp xếp sẵn, và dừng ngay khi hết. Bài học: plan tốt không cần ước lượng hoàn hảo; nó cần một đường truy cập **chịu được** sai số ước lượng.
-
-**Bước 6. Cân nhắc thêm.** Nếu trang chỉ phục vụ đơn `FAILED`, partial index ở mục 4.5 nhỏ hơn khoảng 100 lần. Sau đó, index `orders_seller_id_idx` có thể đã thừa vì index mới bắt đầu bằng cùng cột; xác nhận nó không được dùng trên mọi replica trước khi xoá (mục 6).
-
-### 4.7 Xem plan của truy vấn có tham số
-
-Ứng dụng Java gửi truy vấn có tham số (`WHERE seller_id = $1`). Plan chạy thật có thể là **generic plan** (không phụ thuộc giá trị tham số) chứ không phải plan bạn thấy khi dán giá trị cụ thể vào `psql`. Hai cách tái hiện đúng:
-
-```sql
--- Cách 1 (PostgreSQL 16+): xem generic plan mà không cần giá trị
+-- PostgreSQL 16+: soi thẳng generic plan với tham số $1, $2
 EXPLAIN (GENERIC_PLAN)
 SELECT id, total_amount FROM orders
 WHERE seller_id = $1 AND status = $2
 ORDER BY created_at DESC LIMIT 20;
-
--- Cách 2: mô phỏng đúng như driver, chạy đủ số lần để server chuyển sang generic plan
-PREPARE failed_orders(bigint, text) AS
-  SELECT id, total_amount FROM orders
-  WHERE seller_id = $1 AND status = $2
-  ORDER BY created_at DESC LIMIT 20;
-
-EXPLAIN (ANALYZE, BUFFERS) EXECUTE failed_orders(42, 'FAILED');   -- chạy lặp 6 lần
 ```
 
-Từ lần thứ sáu, nếu plan đổi và trong plan xuất hiện `$1`, `$2` thay vì giá trị cụ thể, server đã chọn generic plan. So sánh thời gian với năm lần đầu: generic plan chậm hơn hẳn với seller 42 là nguyên nhân của hiện tượng "lúc nhanh lúc chậm". Cách xử lý, theo thứ tự ưu tiên:
+4. **Lần từ dưới lên trên** tìm node đầu tiên có `rows` ước lượng lệch xa thực tế, `Rows Removed by Filter` lớn, `loops` cao hoặc `Disk` spill.
+5. **Sửa đúng gốc rễ** (thống kê → index theo quy tắc ESR → viết lại SQL → `SET LOCAL work_mem`), rồi chạy lại `EXPLAIN (ANALYZE, BUFFERS)` đối chiếu số page đọc (`hit + read`).
 
-1. Sửa index để **mọi** giá trị tham số đều có plan tốt (thường là index đúng thứ tự ESR, mục 3.5).
-2. Với giá trị nằm trong điều kiện của partial index (`status = 'FAILED'`), viết cố định trong câu SQL thay vì truyền tham số.
-3. Buộc custom plan cho đúng role hoặc phiên cần: `ALTER ROLE reporting SET plan_cache_mode = force_custom_plan;`.
+### 4.2 Case Study ShopNow: giải cứu truy vấn 38 giây xuống 0,07 ms
 
-### 4.8 Lấy câu SQL và tham số thật từ ứng dụng Spring
+*Số liệu dưới đây là ví dụ minh hoạ tự nhất quán dựa trên ca sự cố ở Mục 1.1 (bảng `orders` 40 triệu dòng, có sẵn 2 index đơn `orders_created_at_idx` và `orders_seller_id_idx`).*
 
-Để tái hiện ở bước 2 của quy trình (mục 4.4), cần câu SQL **kèm giá trị tham số** của lần chạy chậm. Ba nguồn, từ ít tốn kém tới nhiều:
-
-1. **`auto_explain`** trong log PostgreSQL (bài Thực thi truy vấn, mục 4.4) ghi plan thật kèm câu lệnh; bật `auto_explain.log_parameter_max_length` (PostgreSQL 16+) hoặc dựa vào `log_min_duration_statement` để có giá trị tham số.
-2. **Log của Hibernate 6** ở môi trường test hoặc staging:
-
-```yaml
-logging:
-  level:
-    org.hibernate.SQL: DEBUG                 # câu SQL được sinh
-    org.hibernate.orm.jdbc.bind: TRACE       # giá trị từng tham số (Hibernate 6)
-```
-
-3. **`pg_stat_statements`** cho biết câu nào chậm nhưng **không** lưu giá trị tham số; dùng nó để chọn câu, không dùng để tái hiện.
-
-Không bật log tham số ở production cho mọi câu lệnh: vừa tốn I/O, vừa ghi dữ liệu cá nhân (email, số điện thoại) vào log.
-
-### 4.9 Đọc plan song song và phần JIT
-
-Báo cáo "doanh thu theo seller trong tháng" chạy 9 giây. Plan (rút gọn):
+**Trước khi sửa — chạy với seller mới `seller_id = 42`:**
 
 ```text
-Finalize GroupAggregate  (actual time=8712.4..8890.1 rows=48210 loops=1)
-  Group Key: seller_id
-  ->  Gather Merge  (actual time=8712.3..8851.7 rows=96402 loops=1)
-        Workers Planned: 4
-        Workers Launched: 1
-        ->  Sort  (actual time=8698.0..8721.5 rows=48201 loops=2)
-              Sort Key: seller_id
-              Sort Method: external merge  Disk: 1824kB
-              ->  Partial HashAggregate  (actual time=8580.2..8640.9 rows=48201 loops=2)
-                    ->  Parallel Seq Scan on orders  (actual time=0.03..6120.4 rows=6000000 loops=2)
-                          Filter: (created_at >= '2026-11-01' AND created_at < '2026-12-01')
-                          Rows Removed by Filter: 14000000
-Planning Time: 0.9 ms
-JIT:
-  Functions: 18
-  Timing: Generation 2.1 ms, Inlining 41.0 ms, Optimization 210.4 ms, Emission 150.2 ms, Total 403.7 ms
-Execution Time: 8902.6 ms
+Limit (cost=0.56..48210.32 rows=20 width=32)
+      (actual time=6.412..38214.551 rows=9 loops=1)
+  Buffers: shared hit=38912450 read=2875402
+  -> Index Scan Backward using orders_created_at_idx on orders
+       (cost=0.56..1928390.77 rows=800 width=32)
+       (actual time=6.410..38214.540 rows=9 loops=1)
+       Filter: ((seller_id = 42) AND (status = 'FAILED'))
+       Rows Removed by Filter: 39999991
+       Buffers: shared hit=38912450 read=2875402
+Planning Time: 0.214 ms | Execution Time: 38214.602 ms
 ```
 
-Đọc theo thứ tự:
+Đọc plan chỉ mất 10 giây để thấy toàn bộ bi kịch:
+- Planner ước lượng seller 42 có **800** đơn lỗi (vì không có trong MCV nên bị đoán theo trung bình).
+- Nó cược rằng nếu đi ngược theo index `orders_created_at_idx` (để có sẵn thứ tự mới nhất khỏi Sort), nó chỉ phải lội `20 / 800 = 1/40` chiều dài bảng là đủ 20 dòng (`cost Limit ≈ 1.928.390 × 20 / 800 ≈ 48.210`), rẻ hơn hẳn việc tra `orders_seller_id_idx` rồi Sort.
+- Nhưng thực tế seller 42 chỉ có đúng **9 đơn lỗi** — không bao giờ chạm đủ `LIMIT 20`! Executor bị buộc phải đi ngược quét sạch **40 triệu mục**, vứt bỏ **39.999.991 dòng** và đọc gần **2,9 triệu page từ ngoài RAM (~22 GB)** mất 38,2 giây! Với seller lớn có đơn lỗi rải đều mỗi phút, cú cược này lại trúng phóc nên trang mở tức thì.
 
-1. **`Workers Planned: 4`, `Workers Launched: 1`**: chỉ có một worker, cộng tiến trình chính là 2 tiến trình (`loops=2`). Các worker khác đang bị truy vấn khác chiếm hết `max_parallel_workers`. Truy vấn chậm gần gấp đôi dự kiến vì lý do không nằm trong câu SQL.
-2. **`Parallel Seq Scan`** trả `rows=6000000 loops=2`: tổng 12 triệu dòng của tháng 11, loại 28 triệu dòng (14 triệu mỗi tiến trình) ngoài khoảng. Quét cả bảng 40 triệu dòng để lấy 30%: nếu báo cáo chạy thường xuyên, partition theo tháng (bài Partitioning) phù hợp hơn index.
-3. **`Sort Method: external merge Disk: 1824kB`**: phần sắp xếp tràn ra disk dù chỉ 1,8 MB; `work_mem` của phiên đang rất thấp. Đặt `SET LOCAL work_mem = '64MB'` cho riêng báo cáo này.
-4. **`JIT ... Total 403.7 ms`**: chiếm khoảng 4,5% thời gian; chấp nhận được với báo cáo 9 giây. Cùng con số này trên truy vấn API 50 ms thì JIT chính là vấn đề.
+**Sửa gốc rễ — thiết kế Composite Index theo quy tắc ESR (Equality → Sort → Range):**
 
-Sau ba thay đổi (chạy báo cáo ngoài giờ cao điểm để có đủ worker, tăng `work_mem` cho phiên, partition theo tháng), báo cáo chỉ đọc partition tháng 11 và chạy khoảng 2 giây (số liệu minh hoạ).
-
-## 5. Bẫy thường gặp và sự cố
-
-Các bẫy dưới đây giải thích phần lớn trường hợp "đã có index mà vẫn chậm". Mỗi bẫy trình bày theo: triệu chứng, nguyên nhân, cách phát hiện, cách sửa.
-
-### 5.1 ORDER BY ... LIMIT với dữ liệu phân bố lệch
-
-- **Triệu chứng**: truy vấn có `ORDER BY ... LIMIT` nhanh với đa số tham số, cực chậm với một số ít.
-- **Nguyên nhân**: planner giả định dòng khớp **rải đều** trong thứ tự sắp xếp, nên đi theo index của cột sắp xếp và lọc dần, tin rằng sẽ dừng sớm. Khi dòng khớp dồn vào một đầu hoặc ít hơn `LIMIT`, plan phải đọc gần hết bảng.
-- **Cách phát hiện**: `Limit` nằm trên `Index Scan` (thường là `Backward`) của cột sắp xếp, các điều kiện chính nằm ở `Filter`, `Rows Removed by Filter` khổng lồ.
-- **Cách sửa**: composite index theo ESR để điều kiện vào `Index Cond` (mục 4.6), hoặc partial index.
-
-### 5.2 Thống kê cũ sau khi nạp dữ liệu lớn
-
-- **Triệu chứng**: truy vấn chậm đột ngột sau đợt import, migrate hoặc xoá dữ liệu lớn.
-- **Nguyên nhân**: thống kê chưa được cập nhật; autovacuum chỉ chạy ANALYZE khi thay đổi vượt 10% bảng.
-- **Cách phát hiện**: ước lượng rows lệch lớn; cột `last_autoanalyze` và `last_analyze` trong `pg_stat_user_tables` cho thấy lần cập nhật đã lâu.
-- **Cách sửa**: chạy `ANALYZE <bảng>` ngay sau mỗi đợt nạp dữ liệu lớn; với bảng rất lớn, giảm ngưỡng cho riêng bảng đó:
+Đặt hai cột so sánh bằng `=` (`seller_id, status`) lên trước, cột sắp xếp (`created_at DESC`) đứng sau. Nếu trang chỉ bao giờ lọc đơn `'FAILED'` (1% bảng), bạn thậm chí có thể biến nó thành Partial Index `WHERE status = 'FAILED'` nhỏ hơn 100 lần:
 
 ```sql
-ALTER TABLE orders SET (autovacuum_analyze_scale_factor = 0.01);   -- 1% thay vì 10%
-ALTER TABLE orders ALTER COLUMN seller_id SET STATISTICS 1000;      -- thống kê chi tiết hơn
+CREATE INDEX CONCURRENTLY idx_orders_seller_status_created
+    ON orders (seller_id, status, created_at DESC);
 ANALYZE orders;
 ```
 
-### 5.3 Các cột tương quan bị coi là độc lập
+**Sau khi sửa — chạy lại với đúng `seller_id = 42`:**
 
-- **Triệu chứng**: truy vấn có nhiều điều kiện trên các cột liên quan được ước lượng ra rất ít dòng, planner chọn Nested Loop, thực tế trả về rất nhiều dòng.
-- **Nguyên nhân**: planner nhân tỉ lệ các điều kiện. Ví dụ khách của ShopNow: 30% ở VN, 6% ở Hà Nội. Planner ước lượng 0,30 × 0,06 = 1,8%, nhưng mọi khách ở Hà Nội đều ở VN, nên thực tế là 6%, cao gấp 3,3 lần. Ba bốn điều kiện tương quan nhân với nhau làm sai số lên hàng trăm lần.
-- **Cách phát hiện**: ước lượng thấp hơn thực tế nhiều lần ở node có nhiều điều kiện trên các cột liên quan.
-- **Cách sửa**: tạo **extended statistics** (PostgreSQL 10+; `mcv` từ PostgreSQL 12) để planner biết các cột liên quan:
+```text
+Limit (cost=0.56..36.12 rows=20 width=32)
+      (actual time=0.031..0.058 rows=9 loops=1)
+  Buffers: shared hit=13
+  -> Index Scan using idx_orders_seller_status_created on orders
+       (cost=0.56..1423.07 rows=800 width=32)
+       (actual time=0.030..0.055 rows=9 loops=1)
+       Index Cond: ((seller_id = 42) AND (status = 'FAILED'))
+       Buffers: shared hit=13
+Planning Time: 0.190 ms | Execution Time: 0.074 ms
+```
+
+Cả hai điều kiện lọc nhảy từ `Filter` (đọc lên rồi mới vứt) vào thẳng **`Index Cond`** (nhảy trúng ngay khoanh vùng của seller 42). Số lần chạm page tụt từ **41,7 triệu** xuống còn đúng **13 page**, thời gian từ **38.214 ms** xuống **0,074 ms**! Hãy để ý chi tiết cực sâu: ước lượng `rows=800` **vẫn sai** so với thực tế `9`, nhưng plan mới **chịu được sai số ước lượng** vì nó không còn đánh cược vào sự phân bố đều của dữ liệu nữa.
+
+### 4.3 Kiểm chứng kế hoạch thực thi tự động bằng Testcontainers (Java 21)
+
+Với các câu truy vấn trọng yếu trong Spring Boot, bạn có thể parse trực tiếp JSON đầu ra của `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)` trong integration test để chặn sớm các regression làm tràn đĩa (`External Merge`) hoặc mất index:
+
+```java
+@SpringBootTest
+@Testcontainers
+class OrderExplainPlanIT {
+
+    @Container @ServiceConnection
+    static PostgreSQLContainer<?> pg = new PostgreSQLContainer<>("postgres:16-alpine");
+
+    @Autowired JdbcClient jdbc;
+
+    @Test
+    void failedOrdersBySellerUsesEsrIndexWithoutFilterWaste() {
+        String planJson = jdbc.sql("""
+            SET LOCAL enable_seqscan = off;
+            EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)
+            SELECT id, total_amount, created_at FROM orders
+            WHERE seller_id = :sid AND status = 'FAILED'
+            ORDER BY created_at DESC LIMIT 20
+            """)
+            .param("sid", 42L)
+            .query(String.class).single();
+
+        assertThat(planJson)
+            .contains("\"Index Name\": \"idx_orders_seller_status_created\"")
+            .doesNotContain("\"Sort Method\": \"external merge\"")
+            .doesNotContain("\"Filter\"");
+    }
+}
+```
+
+## 5. Bẫy thường gặp và sự cố
+
+### 5.1 Bẫy `ORDER BY ... LIMIT` với dữ liệu phân bố lệch
+
+- **Triệu chứng:** Truy vấn `WHERE seller_id = ? ORDER BY created_at DESC LIMIT 20` chạy vài ms với đa số seller nhưng treo hàng chục giây với seller mới hoặc seller đã lâu không có đơn.
+- **Nguyên nhân:** Planner dùng index trên cột `created_at` với kỳ vọng các dòng khớp rải đều sẽ sớm đủ `LIMIT 20`, dẫn tới lội ngược cả bảng khi seller không có đơn mới.
+- **Cách phát hiện:** `Limit` đứng trên `Index Scan Backward` của cột thời gian kèm `Filter` loại hàng chục triệu dòng (`Rows Removed by Filter`).
+- **Cách sửa:** Tạo composite index theo thứ tự ESR `(seller_id, created_at DESC)` — không phải `(created_at, seller_id)` — để điều kiện nhảy vào `Index Cond`.
+
+### 5.2 Thống kê cũ sau đợt bulk load khiến truy vấn chậm rồi "tự khỏi"
+
+- **Triệu chứng:** Ngay sau job nạp 20 triệu dòng của một khách hàng lớn mới, trang của khách đó đột ngột chậm từ 20 ms lên 30 giây, nhưng vài tiếng sau lại tự nhiên nhanh trở lại dù không ai sửa code.
+- **Nguyên nhân:** Lúc vừa nạp xong, `pg_stats` chưa có khách mới nên Planner ước lượng `rows=1` và chọn `Nested Loop` thay vì `Hash Join`; vài tiếng sau autovacuum mới chạy `ANALYZE` cập nhật thống kê nên triệu chứng "tự khỏi".
+- **Cách phát hiện:** `EXPLAIN` lúc chậm hiện ước lượng `rows=1` so với hàng triệu dòng thực tế; `last_autoanalyze` trong `pg_stat_user_tables` cũ hơn thời điểm nạp dữ liệu.
+- **Cách sửa:** Luôn chạy `ANALYZE <bảng>;` ở bước cuối mọi batch job nạp dữ liệu lớn; với bảng vài trăm triệu dòng, hạ ngưỡng tự phân tích xuống 1% và tăng độ chi tiết mẫu cho cột lệch:
+
+```sql
+ALTER TABLE orders SET (autovacuum_analyze_scale_factor = 0.01);
+ALTER TABLE orders ALTER COLUMN seller_id SET STATISTICS 1000;
+ANALYZE orders;
+```
+
+### 5.3 Các cột tương quan (`country` và `city`) làm sai ước lượng JOIN
+
+- **Triệu chứng:** Câu `WHERE country = 'VN' AND city = 'Hanoi'` kết hợp `JOIN` ước lượng ít hơn thực tế nhiều lần, khiến Planner chọn `Nested Loop` chạy hàng chục nghìn vòng.
+- **Nguyên nhân:** Planner mặc định coi các cột độc lập nhau và nhân các tỉ lệ lọc lại, làm sụt giảm giả con số `rows` ước lượng.
+- **Cách phát hiện:** Node lá có 2–3 điều kiện trên các cột phụ thuộc nhau có `rows` ước lượng nhỏ hơn thực tế hàng chục lần dù vừa chạy `ANALYZE`.
+- **Cách sửa:** Tạo thống kê mở rộng (PG 10+; `mcv` từ PG 12+) rồi chạy `ANALYZE`:
 
 ```sql
 CREATE STATISTICS customers_geo_stats (dependencies, ndistinct, mcv)
-  ON country, city FROM customers;
+    ON country, city FROM customers;
 ANALYZE customers;
 ```
 
-### 5.4 Prepared statement chuyển sang generic plan
+### 5.4 PreparedStatement chuyển sang Generic Plan và bẫy tăng `work_mem` toàn server
 
-- **Triệu chứng**: "chạy trong psql thì nhanh, trong ứng dụng thì chậm", và thường chỉ chậm sau khi ứng dụng chạy được một lúc.
-- **Nguyên nhân**: driver JDBC của PostgreSQL chuyển sang prepared statement phía server sau `prepareThreshold` lần thực thi (mặc định 5). Phía server, với `plan_cache_mode = auto`, 5 lần đầu lập plan theo giá trị tham số thật (custom plan); sau đó, nếu plan chung không biết giá trị tham số (generic plan) có chi phí ước lượng không cao hơn đáng kể, server chuyển hẳn sang plan chung. Plan chung tối ưu cho giá trị "trung bình", nên chạy rất tệ với seller lớn bất thường hoặc trạng thái hiếm. Partial index có điều kiện `status = 'FAILED'` cũng không dùng được khi truy vấn viết `status = $1` trong plan chung.
-- **Cách phát hiện**: tái hiện trong psql bằng `PREPARE` rồi chạy `EXPLAIN EXECUTE` nhiều hơn 5 lần, hoặc `SET plan_cache_mode = force_generic_plan` rồi xem plan.
-- **Cách sửa**: với role hoặc database gặp vấn đề, ép lập plan theo tham số thật:
+- **Triệu chứng:** (1) Chạy tay trong `psql` thấy nhanh, nhưng trong ứng dụng Java sau vài lượt gọi lại chậm đột biến với một vài tham số hiếm; hoặc (2) Thấy `Sort Method: external merge Disk: 180MB`, DBA tăng `work_mem = 512MB` toàn server thì vài tiếng sau máy chủ PostgreSQL chết **OOM Killer**.
+- **Nguyên nhân:** (1) PgJDBC chuyển sang server-side prepared statement sau 5 lần chạy (`prepareThreshold`), và server chuyển sang **generic plan** từ lần chạy thứ 6 — tệ cho dữ liệu lệch hoặc làm mất Partial Index nếu cột điều kiện viết `= $1`. (2) `work_mem` là hạn mức cho **từng node** sort/hash (chứ không phải cho cả server hay cả connection): 1 câu phức tạp có 4 node hash × 2 worker song song × 150 connection có thể ăn tới `1.200 × work_mem` RAM!
+- **Cách phát hiện:** Dùng `EXPLAIN (GENERIC_PLAN)` (PG 16+) để thấy plan đổi thành `$1`; kiểm tra `Batches > 1` hoặc `Disk:` trong plan.
+- **Cách sửa:** Ép `plan_cache_mode = force_custom_plan` đúng phạm vi (`ALTER ROLE reporting SET ...` hoặc session), và luôn tăng `work_mem` cục bộ theo từng transaction báo cáo bằng **`SET LOCAL work_mem = '256MB';`** thay vì sửa toàn cục.
 
-```sql
-ALTER ROLE shopnow_reporting SET plan_cache_mode = force_custom_plan;
-```
-
-### 5.5 Điều kiện làm index không dùng được
-
-- **Triệu chứng**: có index trên cột nhưng plan vẫn là `Seq Scan`.
-- **Nguyên nhân**: điều kiện bọc cột trong hàm hoặc biểu thức, nên index (lưu giá trị gốc) không khớp.
-- **Cách phát hiện**: so điều kiện trong `Filter` với định nghĩa index.
-- **Cách sửa**: viết lại điều kiện để cột đứng một mình:
-
-| Viết thế này | Viết lại |
-|---|---|
-| `WHERE date(created_at) = '2026-11-12'` | `WHERE created_at >= '2026-11-12' AND created_at < '2026-11-13'` |
-| `WHERE total_amount + 0 > 100` | `WHERE total_amount > 100` |
-| `WHERE id = 42.0` (cột `bigint`; từ Java là `setBigDecimal`) | `WHERE id = 42` (`setLong`) |
-| `WHERE name LIKE 'Ngu%'` với collation không phải `C` | Index với `text_pattern_ops` |
-| `WHERE seller_id = 1 OR customer_id = 2` | Index riêng từng cột (BitmapOr) hoặc `UNION ALL` |
-
-Không phải cứ lệch kiểu là plan chậm đi. Trên PostgreSQL, so cột `text` với một số (`phone = 84901234567`) **báo lỗi** `42883 operator does not exist`, nên cần viết `phone = '84901234567'`. Chuyện câu lệnh vẫn chạy nhưng âm thầm bỏ index trong trường hợp này là hành vi của MySQL.
-
-### 5.6 Sắp xếp và băm tràn ra đĩa
-
-- **Triệu chứng**: báo cáo có `ORDER BY`, `GROUP BY` hoặc join lớn chạy chậm, I/O đĩa tăng.
-- **Nguyên nhân**: dữ liệu cần sắp xếp hoặc băm vượt `work_mem` (mặc định 4 MB), phải ghi tạm ra đĩa.
-- **Cách phát hiện**: plan có `Sort Method: external merge  Disk: 184320kB` hoặc `Batches: 16` ở node Hash.
-- **Cách sửa**: tăng `work_mem` **cho riêng transaction** chạy báo cáo, không tăng toàn cục. `work_mem` áp dụng cho **mỗi node**, nên một truy vấn có 5 node băm trên 200 kết nối có thể dùng 1.000 lần `work_mem`:
-
-```sql
-BEGIN;
-SET LOCAL work_mem = '256MB';   -- chỉ có hiệu lực trong transaction này
-SELECT ... ;                    -- báo cáo nặng
-COMMIT;
-```
-
-### 5.7 Phân trang bằng OFFSET sâu
-
-- **Triệu chứng**: trang 1 của danh sách đơn hàng nhanh, trang 10.000 rất chậm.
-- **Nguyên nhân**: `OFFSET 200000` vẫn phải đọc rồi bỏ 200.000 dòng.
-- **Cách phát hiện**: `Limit` với `rows` thực tế nhỏ nhưng node con trả về hàng trăm nghìn dòng.
-- **Cách sửa**: **keyset pagination**: nhớ giá trị của dòng cuối trang trước và lấy tiếp từ đó:
-
-```sql
-SELECT id, created_at, total_amount
-FROM   orders
-WHERE  seller_id = $1
-  AND  (created_at, id) < ($2, $3)      -- created_at và id của dòng cuối trang trước
-ORDER  BY created_at DESC, id DESC
-LIMIT  20;
--- Index: (seller_id, created_at DESC, id DESC)
-```
-
-### 5.8 EXPLAIN ANALYZE làm thay đổi dữ liệu
-
-- **Triệu chứng**: dữ liệu bị xoá hoặc sửa sau khi "chỉ xem plan".
-- **Nguyên nhân**: EXPLAIN ANALYZE chạy thật câu lệnh, kể cả `UPDATE`, `DELETE`, `INSERT`; trigger cũng chạy.
-- **Cách phát hiện**: kiểm tra lịch sử lệnh đã chạy.
-- **Cách sửa**: luôn bọc câu lệnh ghi trong transaction và rollback. Lưu ý sequence vẫn tăng, vì sequence không rollback:
-
-```sql
-BEGIN;
-EXPLAIN (ANALYZE, BUFFERS) DELETE FROM orders WHERE created_at < '2020-01-01';
-ROLLBACK;
-```
+:::pitfall Chạy `EXPLAIN ANALYZE` lên `UPDATE` / `DELETE` trên production
+`EXPLAIN ANALYZE` **thực thi thật** câu lệnh kèm mọi trigger của nó! Đừng bao giờ chạy trần `EXPLAIN ANALYZE DELETE FROM orders ...` trên dữ liệu thật — luôn bọc trong transaction và huỷ ngay sau khi xem plan (`BEGIN; EXPLAIN (ANALYZE, BUFFERS) DELETE ...; ROLLBACK;`). Lưu ý nhỏ: với `INSERT`, giá trị của `SEQUENCE` vẫn tăng lên dù bạn `ROLLBACK`.
+:::
 
 ## 6. Trade-off, so sánh và khi nào không dùng
 
-Mỗi cách sửa có cái giá riêng. Mục này giúp chọn cách sửa phù hợp và tránh "sửa quá tay".
+Chẩn đoán truy vấn chậm luôn là sự phối hợp công cụ đúng chỗ và sửa đúng nguyên nhân gốc — tuyệt đối tránh "sửa triệu chứng" như tắt `enable_seqscan` hay `enable_nestloop` toàn cục.
 
-**Index không miễn phí.** Mỗi index làm chậm `INSERT` và mọi `UPDATE` chạm cột được index, tốn dung lượng đĩa và bộ nhớ cache. Đặc biệt, `UPDATE` một cột **có index** ngăn PostgreSQL dùng **HOT update** (cập nhật chỉ trong bảng mà không phải sửa index), buộc mọi index của bảng phải thêm mục mới. Bảng đơn hàng có 12 index thì mỗi lần cập nhật trạng thái có thể phải ghi 12 chỗ.
+**Chọn công cụ chẩn đoán theo câu hỏi cần trả lời:**
 
-**Chọn cách sửa theo nguyên nhân:**
-
-| Nguyên nhân | Cách sửa ưu tiên | Không nên |
+| Công cụ | Trả lời câu hỏi gì | Không trả lời được |
 |---|---|---|
-| Thống kê cũ | `ANALYZE`, giảm ngưỡng autovacuum cho bảng | Thêm index |
-| Cột tương quan | `CREATE STATISTICS` | Viết lại truy vấn để "lừa" planner |
-| Thiếu đường truy cập phù hợp | Composite / partial / covering index | Ép planner bằng cách tắt tham số `enable_*` trong production |
-| Generic plan với dữ liệu lệch | `plan_cache_mode = force_custom_plan` cho role cụ thể | Tắt prepared statement toàn bộ ứng dụng |
-| Điều kiện bọc hàm | Viết lại điều kiện, hoặc expression index | Thêm index thường trên cột |
-| `random_page_cost` mặc định trên SSD | Đặt khoảng 1,1 | Thêm index rồi thắc mắc vì sao không dùng |
+| **APM / Log ứng dụng** | API nào chậm, câu SQL nào chiếm thời gian | Tại sao DB chạy chậm ở bước nào |
+| **`pg_stat_statements`** | Câu SQL nào tốn nhiều tổng tài nguyên nhất (`total_exec_time`, `calls`, `max` vs `mean`) | Plan cụ thể và giá trị tham số của từng lần chạy |
+| **`EXPLAIN` (không `ANALYZE`)** | Kế hoạch dự kiến an toàn không chạy thật | Thời gian thật và mức độ sai số ước lượng |
+| **`EXPLAIN (ANALYZE, BUFFERS)`** | Plan thật, thời gian thật, sai số `rows`, I/O page, spill Disk | Vấn đề ngoài SQL (chờ lock, N+1, băng thông mạng) |
 
-**Tìm index không dùng** để giảm chi phí ghi. Truy vấn dưới đây liệt kê index chưa từng được quét, sắp theo dung lượng:
+**Chọn cách sửa theo đúng nguyên nhân gốc:**
 
-```sql
-SELECT relname, indexrelname, idx_scan,
-       pg_size_pretty(pg_relation_size(indexrelid)) AS size
-FROM   pg_stat_user_indexes
-WHERE  idx_scan = 0
-ORDER  BY pg_relation_size(indexrelid) DESC;
+| Nguyên nhân phát hiện trên Plan | Cách sửa trúng gốc | Cách làm sai (tránh tuyệt đối) |
+|---|---|---|
+| `rows` ước lượng lệch sau bulk load | `ANALYZE`, hạ `autovacuum_analyze_scale_factor` | Thêm thêm index |
+| Lệch ước lượng do cột phụ thuộc nhau | `CREATE STATISTICS` (`dependencies`, `mcv`) | Viết mẹo SQL lắt léo để "lừa" Planner |
+| `Filter` loại hàng triệu dòng / `ORDER BY LIMIT` sai | Composite Index theo ESR / Partial / Covering Index | Đặt `enable_seqscan = off` trên production |
+| Nhanh ở `psql`, chậm ở app sau 5 lần | `plan_cache_mode = force_custom_plan` cho role/session | Tắt `PreparedStatement` toàn hệ thống |
+| `Sort Disk` hoặc `Hash Batches > 1` | `SET LOCAL work_mem` cho riêng transaction báo cáo | Tăng `work_mem` lên hàng trăm MB toàn server |
+| `random_page_cost = 4.0` trên SSD | Hạ `random_page_cost` xuống `1.1–1.5` | Tạo hàng loạt index rồi thắc mắc sao không dùng |
+
+**Khi nào `EXPLAIN ANALYZE` KHÔNG giải quyết được vấn đề:**
+- **Truy vấn đang bị nghẽn Lock (chờ transaction khác):** `EXPLAIN ANALYZE` chỉ đo thời gian chạy sau khi đã lấy được lock hoặc bị treo cứng cùng câu lệnh; phải soi **`pg_locks`** và cột `wait_event_type` / `wait_event` trong **`pg_stat_activity`**.
+- **Lỗi N+1 Query hoặc truyền tải payload khổng lồ qua mạng:** Từng câu SQL chạy 0,5 ms có plan hoàn hảo, nhưng gọi 200 lần hoặc trả về 50 MB JSON làm nghẽn mạng và GC ở JVM — phải soi `calls` trong `pg_stat_statements` và APM tracing.
+
+Cây quyết định nhanh khi nhìn vào một bản `EXPLAIN (ANALYZE, BUFFERS)`:
+
+```text
+Đọc plan từ dưới lên trên -> So rows ước lượng với actual rows:
+  |-- Lệch >= 10-100 lần?
+  |     |-- Mới import / bảng lớn? --> ANALYZE & hạ autoanalyze
+  |     |-- Cột liên quan nhau?    --> CREATE STATISTICS (mcv/dep)
+  |     +-- Biểu thức / giá trị?   --> Expression stats / STATISTICS
+  +-- Ước lượng ổn -> Tìm node tốn (actual time × loops) lớn nhất:
+        |-- Filter loại triệu dòng --> Index ESR / bỏ hàm trên cột
+        |-- Sort Disk / Batches>1  --> SET LOCAL work_mem / Index sort
+        |-- shared read cao        --> Giảm số page / kiểm tra RAM
+        +-- JIT / thiếu Worker     --> Tắt JIT OLTP / tách giờ báo cáo
 ```
-
-Thống kê này tính **riêng từng node**: index không dùng trên primary có thể đang phục vụ truy vấn đọc trên replica. Index phục vụ ràng buộc `UNIQUE` cũng không được xoá dù `idx_scan = 0`.
-
-**Khi nào EXPLAIN ANALYZE không đủ:** vấn đề nằm ở khoá (truy vấn chờ khoá của transaction khác, xem `pg_locks`), ở ứng dụng (N+1 query: mỗi truy vấn đều nhanh nhưng có hàng nghìn truy vấn; nhận ra qua `calls` cực lớn trong `pg_stat_statements`), hoặc ở mạng (trả về quá nhiều dữ liệu).
 
 ## 7. Vận hành production
 
-Trên production, bạn hiếm khi có cơ hội chạy EXPLAIN ANALYZE đúng lúc sự cố xảy ra. Các công cụ dưới đây ghi lại plan và số liệu tự động.
+Trên production, hiếm khi bạn ngồi rình chạy tay `EXPLAIN ANALYZE` đúng khoảnh khắc sự cố xảy ra. Hệ thống cần cơ chế tự động ghi lại plan thật và bộ dashboard giám sát định kỳ.
 
-**`pg_stat_statements`**: thống kê tổng hợp theo từng mẫu truy vấn (số lần gọi, tổng/trung bình/tối đa thời gian, số page đọc). Dùng để chọn truy vấn đáng sửa (mục 4.4).
+### 7.1 Cấu hình `pg_stat_statements` và `auto_explain` an toàn ở tải cao
 
-**`auto_explain`**: tự ghi plan của truy vấn chậm vào log, kèm đúng tham số và đúng plan tại thời điểm chậm. Cấu hình dưới đây ghi plan của truy vấn trên 500 ms, chỉ lấy mẫu 10% để giảm overhead:
+`auto_explain` tự động ghi trọn cây plan thật của mọi câu truy vấn vượt ngưỡng thời gian vào log PostgreSQL. Lưu ý cực quan trọng: bật `log_analyze = on` có chi phí đo thời gian đồng hồ cho mọi node trên mọi câu lệnh được lấy mẫu, nên trên hệ thống OLTP tải cao **bắt buộc kết hợp `sample_rate` và tắt `log_timing`**:
 
 ```properties
-# postgresql.conf
+# postgresql.conf (thay đổi shared_preload_libraries cần restart)
 shared_preload_libraries = 'pg_stat_statements,auto_explain'
+track_io_timing = on
+
 auto_explain.log_min_duration = '500ms'
 auto_explain.log_analyze = on
 auto_explain.log_buffers = on
-auto_explain.log_timing = off          # bỏ đo thời gian từng node để giảm overhead
+auto_explain.log_timing = off           # giảm mạnh overhead CPU trên tải cao
 auto_explain.log_nested_statements = on
-auto_explain.sample_rate = 0.1
+auto_explain.sample_rate = 0.1          # chỉ lấy mẫu 10% câu lệnh
 ```
 
-`log_analyze = on` thêm overhead cho mọi truy vấn được lấy mẫu, vì phải đo trong lúc chạy; đó là lý do dùng `log_timing = off` và `sample_rate` trên hệ thống tải cao.
+### 7.2 Bộ câu SQL chẩn đoán và ngưỡng Alert Production
 
-**Bảng theo dõi định kỳ:**
+| Nguồn theo dõi (`pg_stat_*`) | Ngưỡng Alert gợi ý | Hành động xử lý |
+|---|---|---|
+| `pg_stat_statements`: `max_exec_time / mean_exec_time` | Chênh lệch > **50×** (và `max > 2 s`) | Nghi ngờ lệch dữ liệu (bẫy `ORDER BY LIMIT` hoặc Generic Plan) → tái hiện bằng `auto_explain` / `GENERIC_PLAN` |
+| `pg_stat_database`: `temp_bytes` / `temp_files` | Tăng đột biến liên tục | Có câu SQL bị `Sort Disk` / `Hash Batches > 1` → tìm bằng `pg_stat_statements.temp_blks_written` và chỉnh index / `SET LOCAL work_mem` |
+| `pg_stat_database`: cache hit ratio (`blks_hit / (blks_hit + blks_read)`) | Tụt dưới **99%** ở OLTP | Truy vấn mới dính `Seq Scan` bảng lớn hoặc working set đã vượt RAM |
+| `pg_stat_user_tables`: `last_autoanalyze`, `seq_scan` | Bảng lớn > 1 GB có `seq_scan` tăng mạnh hoặc lâu chưa `ANALYZE` | Kiểm tra missing index, chạy `ANALYZE` và hạ `autovacuum_analyze_scale_factor` |
+| `pg_stat_user_indexes` & `pg_index` | `idx_scan = 0` dài ngày hoặc `NOT indisvalid` | Xoá index `INVALID` ngay; đối chiếu **cả Primary lẫn mọi Read Replica** (loại trừ `UNIQUE`/`PK`) trước khi `DROP INDEX CONCURRENTLY` |
 
-| Nguồn | Câu hỏi trả lời |
-|---|---|
-| `pg_stat_statements` | Truy vấn nào tốn thời gian nhất? `max` có lệch xa `mean` không? |
-| `pg_stat_user_tables` | Bảng lớn nào bị `seq_scan` nhiều? `n_dead_tup` cao? Lần ANALYZE gần nhất? |
-| `pg_stat_user_indexes` | Index nào không bao giờ được dùng? |
-| `pg_stats` | Phân bố giá trị của cột bị ước lượng sai |
-| Log của `auto_explain` | Plan thực tế của các lần chậm bất thường |
+Câu lệnh nhanh kiểm tra index chưa từng được dùng và index bị hỏng `INVALID` trên từng node:
 
-**Tạo index trên bảng đang chạy**: luôn dùng `CREATE INDEX CONCURRENTLY` để không khoá ghi. Nó chậm hơn và không chạy được trong transaction. Nếu thất bại giữa chừng, index bị để lại ở trạng thái `INVALID` (kiểm tra cột `indisvalid` trong `pg_index`); cần `DROP INDEX CONCURRENTLY` rồi tạo lại.
+```sql
+-- 1. Tìm index hỏng sau lần chạy CREATE INDEX CONCURRENTLY bị ngắt
+SELECT indexrelid::regclass AS invalid_idx FROM pg_index WHERE NOT indisvalid;
 
-**Trực quan hoá plan**: dán output (text hoặc `FORMAT JSON`) vào explain.dalibo.com hoặc explain.depesz.com để thấy ngay node tốn thời gian nhất, đã trừ thời gian node con và nhân với loops.
+-- 2. Liệt kê index không dùng (NHỚ kiểm tra cả trên mọi Read Replica trước khi xoá!)
+SELECT s.relname, s.indexrelname,
+       pg_size_pretty(pg_relation_size(s.indexrelid)) AS size
+FROM pg_stat_user_indexes s
+JOIN pg_index i ON i.indexrelid = s.indexrelid
+WHERE s.idx_scan = 0 AND NOT i.indisunique AND NOT i.indisprimary
+ORDER BY pg_relation_size(s.indexrelid) DESC;
+```
 
-## 8. Góc phỏng vấn
+Khi đọc một plan phức tạp hàng chục node lấy từ `auto_explain` hoặc `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)`, bạn có thể dán vào các công cụ trực quan hoá như **explain.dalibo.com** hoặc **explain.depesz.com** để hệ thống tự tính phép trừ thời gian node con, tự nhân với `loops` và tô đỏ ngay node nóng nhất.
 
-Câu hỏi về truy vấn chậm xuất hiện ở hầu hết phỏng vấn Senior backend. Interviewer muốn thấy bạn có **quy trình**, không phải phản xạ "thêm index".
+## 8. Checklist khi Review PR & Tối ưu truy vấn
 
-**Các câu hỏi hay gặp:**
+- **Đã kiểm tra plan với dữ liệu sát production chưa?** Tuyệt đối không kết luận hiệu năng từ `EXPLAIN` trên bảng dev chỉ có vài trăm dòng.
+- **Đọc plan đã nhân với `loops` và bật `BUFFERS` chưa?** Đánh giá cải thiện dựa trên tổng số page chạm tới (`shared hit + read`) thay vì thời gian chạy lần 2 trên cache nóng.
+- **Có bọc `BEGIN; ... ROLLBACK;` khi đo `UPDATE`/`DELETE` chưa?** Bảo vệ dữ liệu tuyệt đối khỏi chạy thật không mong muốn.
+- **Không có thay đổi toàn cục nguy hiểm?** Không đặt `work_mem` quá lớn toàn server, không tắt `enable_seqscan` / `enable_nestloop` để "ép" Planner, và mọi `CREATE/DROP INDEX` trên bảng sẵn có đều kèm `CONCURRENTLY`.
+- **Đã kiểm tra khả năng mất index ở điều kiện `WHERE` và generic plan chưa?** Không bọc hàm lên cột, khớp kiểu dữ liệu Java/JDBC với cột DB, và viết hằng số cố định cho điều kiện của Partial Index.
 
-- Một truy vấn chậm, bạn bắt đầu từ đâu?
-- Trong EXPLAIN ANALYZE, bạn nhìn vào những con số nào?
-- Đã có index mà PostgreSQL không dùng, có thể vì sao?
-- Composite index nên xếp thứ tự cột thế nào?
-- Vì sao truy vấn nhanh khi chạy tay nhưng chậm trong ứng dụng?
-- Thêm index có nhược điểm gì?
+## 9. Góc phỏng vấn
 
-:::interview "Một truy vấn chậm, bạn bắt đầu từ đâu?"
-Trả lời theo quy trình: tìm bằng `pg_stat_statements` theo tổng thời gian; tái hiện với tham số thật; chạy `EXPLAIN (ANALYZE, BUFFERS)`; tìm node đầu tiên có rows ước lượng lệch xa thực tế; xác định vì sao lệch (thống kê cũ, cột tương quan, generic plan, giá trị hiếm); sửa gốc rễ rồi đo lại. Điểm cộng: nhắc tới bẫy `ORDER BY ... LIMIT`, việc phải nhân với `loops`, và EXPLAIN ANALYZE thực sự chạy câu lệnh ghi.
+:::interview "Khi một truy vấn trên production chạy chậm, quy trình điều tra và đọc `EXPLAIN ANALYZE` của bạn bắt đầu từ đâu?"
+Trình bày có hệ thống theo 5 bước thay vì nhảy ngay vào "thêm index":
+
+1. **Xác định đúng câu SQL cần tối ưu:** Dùng `pg_stat_statements` xếp theo `total_exec_time` (cả câu chậm lẻ lẫn câu chạy dày đặc) và soi `max_exec_time` so với `mean_exec_time` để phát hiện lỗi phụ thuộc tham số.
+2. **Tái hiện với tham số thật** (lấy từ `auto_explain` hoặc slow log) và chạy `EXPLAIN (ANALYZE, BUFFERS, SETTINGS)` trên dữ liệu có phân bố giống production (nếu là `UPDATE`/`DELETE` bắt buộc bọc `BEGIN; ... ROLLBACK;`).
+3. **Đọc cây plan từ dưới lên trên (trong ra ngoài):**
+   - Tìm node đầu tiên có **`rows` ước lượng lệch xa `actual rows`** (10×–100×) — đây thường là gốc rễ khiến Planner chọn sai thuật toán JOIN hay Scan.
+   - Tìm node tốn thời gian thật cao nhất: **nhân `actual time` với `loops`** và trừ thời gian node con.
+   - Soi dấu hiệu bất thường: `Rows Removed by Filter` lớn, `Buffers: shared read` cao, `Sort Method: external merge Disk` hay `Hash Batches > 1` (thiếu `work_mem`), `Heap Fetches` cao.
+4. **Sửa trúng nguyên nhân gốc** (`ANALYZE` / `CREATE STATISTICS` / Index ESR / sửa SQL / `SET LOCAL work_mem`) rồi đo lại bằng tổng số page đọc.
+
+**Follow-up hay gặp:**
+- *"Trong `EXPLAIN ANALYZE`, node bên trong của Nested Loop hiện `actual time=0.01..0.05 rows=2 loops=40000`. Bạn đọc con số này ra sao?"* → `actual time` và `rows` là trung bình **mỗi vòng lặp**, nên phải nhân với `loops`: tổng thời gian thực của node là `0,05 × 40.000 = 2.000 ms` (2 giây) với tổng `80.000` dòng trả về. Số vòng khổng lồ này thường do node ngoài bị ước lượng thấp hơn thực tế rất nhiều.
+- *"Tại sao một câu `ORDER BY created_at DESC LIMIT 20` nhanh với hầu hết khách hàng nhưng chậm 30 giây với một vài khách?"* → Planner cược rằng dòng khớp rải đều nên đi ngược index `created_at` để dừng sớm; với khách mới hoặc lâu không có đơn, nó không bao giờ đủ 20 dòng nên phải lội ngược gần hết bảng. Sửa bằng composite index ESR đặt cột `=` trước cột sắp xếp: `(seller_id, created_at DESC)`.
+
+**Bị trừ điểm:** Chỉ nhìn `cost` mà quên nhân `actual time` với `loops`; kết luận mọi `Seq Scan` đều xấu; chạy `EXPLAIN ANALYZE DELETE` không bọc transaction; hoặc đề xuất đặt `enable_seqscan = off` trên production.
 :::
 
-:::interview "Đã có index mà không được dùng?"
-Liệt kê theo nhóm: điều kiện bọc hàm hoặc ép kiểu; thứ tự cột không khớp leftmost prefix; planner ước lượng lấy quá nhiều dòng nên Seq Scan rẻ hơn (có thể đúng!); thống kê cũ; `random_page_cost` mặc định trên SSD; generic plan không khớp partial index. Sau đó nói cách kiểm chứng bằng EXPLAIN ANALYZE thay vì đoán.
+:::interview "PostgreSQL chọn Nested Loop, Hash Join hay Merge Join dựa vào đâu? Vì sao thống kê sai hoặc `work_mem` sai lại phá hỏng kế hoạch JOIN?"
+- **Nguyên tắc chọn của Planner:** Dựa trên bài toán chi phí từ thống kê `pg_stats` (`MCV`, `n_distinct`, `histogram_bounds`):
+  - **Nested Loop:** Tốt khi tập ngoài **nhỏ** và tập trong có **index** (lặp tra index ít lần).
+  - **Hash Join:** Tốt khi **hai tập đều lớn** với điều kiện nối `=`; pha Build dựng bảng băm từ bên nhỏ hơn trong `work_mem`, pha Probe quét bên lớn đúng 1 lượt.
+  - **Merge Join:** Tốt khi hai bên **đã được sắp xếp sẵn** theo khoá nối (từ index hoặc bước trước), chỉ cần 2 con trỏ trượt song song một lượt.
+- **Tác hại khi thống kê sai:** Nếu `pg_stats` lỗi thời sau bulk load hoặc hai cột lọc tương quan nhau (`country` & `city`) khiến Planner ước lượng tập ngoài chỉ còn `10` dòng thay vì `500.000` dòng, nó sẽ chọn **Nested Loop** chạy 500.000 vòng tra index thay vì Hash Join. Hoặc nếu ước lượng bên Build của Hash Join quá thấp, bảng băm vượt `work_mem` bị chia nhiều **`Batches > 1`** tràn ra đĩa tạm gây tăng mạnh I/O.
+
+**Follow-up hay gặp:**
+- *"Thấy `Sort Method: external merge Disk: 180MB` hoặc `Batches: 16`, tăng `work_mem` lên 512 MB toàn server được không?"* → Tuyệt đối không! `work_mem` áp dụng cho **mỗi node sort/hash riêng lẻ**, không phải cho cả server hay mỗi connection. Một câu nhiều node cộng worker song song nhân hàng trăm connection sẽ gây OOM cả máy chủ. Hãy tăng cục bộ trong transaction báo cáo bằng `SET LOCAL work_mem = '256MB'`.
+- *"Vì sao cùng một truy vấn chạy tay trong `psql` thì nhanh nhưng chạy trong ứng dụng Java sau vài lần lại chậm?"* → Do server-side `PreparedStatement` sau 5 lần chạy custom plan sẽ cân nhắc chuyển sang **generic plan** không biết giá trị tham số cụ thể; với dữ liệu phân bố lệch hoặc Partial Index, generic plan có thể rất tệ. Xử lý bằng index chịu được sai số (ESR), viết hằng số cho điều kiện partial, hoặc đặt `plan_cache_mode = force_custom_plan` đúng phạm vi.
+
+**Bị trừ điểm:** Khẳng định "Hash Join lúc nào cũng nhanh hơn Nested Loop", đề xuất tắt `enable_nestloop` toàn cục, hoặc nhầm `work_mem` là tổng RAM cho cả kết nối/server.
 :::
-
-**Câu trả lời bị trừ điểm:**
-
-- "Thêm index cho mọi cột trong WHERE." Bỏ qua thứ tự cột, chi phí ghi và nguyên nhân thực sự.
-- Đọc `actual time` mà không nhân với `loops`.
-- Cho rằng Seq Scan luôn xấu. Với truy vấn lấy phần lớn bảng, Seq Scan là lựa chọn đúng.
-- Chạy EXPLAIN ANALYZE cho `DELETE` trên production mà không bọc transaction.
-- Đề xuất tắt `enable_seqscan` trên production để "ép" dùng index.
 
 ## Key takeaways
 
-- Plan tệ gần như luôn bắt nguồn từ ước lượng số dòng sai; tìm node đầu tiên có rows ước lượng lệch xa thực tế.
-- Đọc plan từ dưới lên, nhân với loops, nhớ thời gian đã gồm node con; dùng BUFFERS để thấy chi phí I/O thật.
-- Sửa thống kê trước khi thêm index: ANALYZE sau khi nạp dữ liệu, tăng statistics target, CREATE STATISTICS cho cột tương quan.
-- Composite index xếp cột bằng → sắp xếp → khoảng để LIMIT dừng sớm; partial và covering index cho truy vấn nóng.
-- Cảnh giác bẫy ORDER BY ... LIMIT, generic plan của prepared statement, điều kiện bọc hàm và OFFSET sâu.
-- Đặt random_page_cost khoảng 1,1 trên SSD; bật pg_stat_statements và auto_explain để bắt plan thật trên production.
+- Đọc `EXPLAIN (ANALYZE, BUFFERS)` từ dưới lên trên; luôn nhân `actual time` và `rows` với `loops`, trừ thời gian node con và đối chiếu tổng số page.
+- Hầu hết plan xấu bắt nguồn từ ước lượng `rows` sai: sửa thống kê (`ANALYZE`, `SET STATISTICS`, `CREATE STATISTICS`) trước khi vội đánh thêm index.
+- Thiết kế Composite Index theo quy tắc ESR (cột `=` trước, cột `ORDER BY` sau) để dứt điểm bẫy `ORDER BY ... LIMIT` và chịu được sai số ước lượng.
+- Không tăng `work_mem` quá lớn toàn server (áp dụng cho từng node); dùng `SET LOCAL work_mem` cho báo cáo bị `external merge Disk` hay `Batches > 1`.
+- Luôn bọc `BEGIN; ... ROLLBACK;` khi chạy `EXPLAIN ANALYZE` trên `UPDATE`/`DELETE`, và dùng `EXPLAIN (GENERIC_PLAN)` khi nghi bẫy `PreparedStatement`.
+- Đặt `random_page_cost` ~1,1–1,5 trên SSD; bật `pg_stat_statements` và `auto_explain` (`sample_rate`, `log_timing = off`) để bắt plan thật trên production.

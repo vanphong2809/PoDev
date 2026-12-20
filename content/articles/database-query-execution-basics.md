@@ -2,243 +2,272 @@
 id: art-database-query-execution-basics
 slug: database-query-execution-basics
 title: "Một câu SQL được thực thi thế nào: parser, planner, executor và buffer pool"
-summary: "Hành trình của một câu SQL từ ứng dụng tới disk và quay về: kết nối, parser, planner, executor, page, buffer pool; vì sao lần chạy thứ hai nhanh hơn và vì sao nhiều câu nhỏ (N+1) chậm hơn một câu lớn."
+summary: "Giải phẫu đường đi của câu SQL qua 4 tầng Parser, Rewriter, Planner (cost model, pg_stats) và Executor; kiến trúc Buffer Pool + Page 8 KB + OS Page Cache; 3 thuật toán JOIN và cách bắt N+1 query."
 topic: database
 subtopic: "Query execution"
 level: basic
-readTimeMin: 25
+readTimeMin: 33
 tags: [sql, query-execution, planner, buffer-pool, page, round-trip, n-plus-one]
-updatedAt: 2026-11-13
+updatedAt: 2026-12-19
 relatedQuestions: [q-database-10, q-database-11, q-database-03]
 relatedArticles: [database-relational-basics, database-index-basics, postgres-explain-analyze, database-transactions-acid, database-sql-aggregation-window]
 ---
 
-Bạn gửi một câu `SELECT`, vài mili giây sau có kết quả. Ở giữa là cả một dây chuyền: kiểm tra cú pháp, chọn cách đọc dữ liệu, đọc từng trang dữ liệu từ bộ nhớ hoặc từ disk. Hiểu dây chuyền đó giải thích được những hiện tượng hằng ngày: vì sao câu truy vấn lần hai chạy nhanh hơn lần đầu, vì sao index có lúc không được dùng, và vì sao 200 câu SQL nhỏ chậm hơn hẳn một câu lớn.
+Bạn gửi một câu `SELECT`, vài mili giây sau Spring Boot nhận về danh sách đơn hàng. Nhưng chỉ cần một buổi sáng sau đợt deploy, API quen thuộc bỗng vọt lên 400 ms rồi tự tụt xuống 15 ms ở lần gọi kế tiếp; hay màn hình lịch sử đơn hàng chạy 101 câu SQL mỗi câu chỉ 1 ms mà tổng thời gian chờ lên tới hơn 300 ms. Muốn chẩn đoán trúng gốc thay vì đoán mò, bạn cần nhìn xuyên qua "hộp đen" database: **một câu SQL đi qua những tầng nào**, **dữ liệu nằm trong Page 8 KB và RAM ra sao**, và **database chọn thuật toán đọc hay JOIN bằng cách nào**.
 
-## 1. Tổng quan: thực thi truy vấn là gì và tại sao cần hiểu
+*(Đã nắm cơ bản luồng Parser → Planner → Executor? Bạn có thể lướt nhanh Mục 1–2 và nhảy thẳng tới Mục 3–5 để xem kiến trúc Buffer Pool 2 tầng, bắt N+1 bằng `pg_stat_statements` và các bẫy hay gặp trên production.)*
 
-Mục này trả lời: database làm những gì giữa lúc nhận câu SQL và lúc trả kết quả, và vì sao lập trình viên backend cần biết.
+## 1. Tổng quan: bài toán thực tế và bức tranh một câu SQL
 
-### 1.1 Vấn đề cần giải quyết
+Mục này đặt vấn đề từ các sự cố hàng ngày trong hệ thống backend và dựng mô hình tổng thể cho đường đi của một câu SQL trước khi giải phẫu từng thành phần.
 
-Ba câu hỏi từ đội backend của **ShopNow** trong một tuần:
+### 1.1 Ba câu hỏi thực tế trên hệ thống ShopNow
 
-- API "chi tiết đơn hàng" mất 400 ms ngay sau khi deploy, những lần sau chỉ 15 ms. Có phải database "khởi động chậm"?
-- Trang "lịch sử đơn hàng" hiển thị 50 đơn, mỗi câu SQL trong log chỉ mất 1–2 ms, vậy mà API mất gần 300 ms.
-- Một đồng nghiệp nói "database tự chọn cách chạy câu SQL, có lúc chọn sai". Database chọn bằng cách nào?
+Trong một tuần vận hành bình thường, đội Java backend của sàn thương mại điện tử **ShopNow** đụng liền ba tình huống khó hiểu:
 
-### 1.2 Thực thi truy vấn là gì
+1. **Hiệu ứng "lần đầu chậm, lần sau nhanh":** API chi tiết đơn hàng mất **400 ms** ngay sau khi restart database, nhưng chỉ 2 giây sau, cùng câu truy vấn đó chạy hết đúng **15 ms**. Nhiều người kết luận "PostgreSQL khởi động chậm".
+2. **Không câu SQL nào chậm nhưng API vẫn bò:** Màn hình "Lịch sử đơn hàng" lấy 50 đơn gần nhất. Soi slow query log (ngưỡng 100 ms) hoàn toàn trống trơn — câu nào cũng 1–2 ms — vậy mà gọi API mất gần **300 ms**.
+3. **Database tự đổi cách chạy:** Sau đợt job nhập 2 triệu đơn hàng mới từ đối tác, một câu `JOIN` vốn chạy vài mili giây bỗng chậm gấp trăm lần, dù không ai đụng vào một dòng code SQL nào.
 
-Khi nhận một câu SQL, database không chạy nó theo đúng thứ tự chữ bạn viết. SQL chỉ nói **muốn gì** (lấy các đơn của khách 42 trong tuần này); database tự quyết định **làm thế nào** (đọc cả bảng hay dùng index, ghép bảng theo cách nào). Quá trình gồm bốn chặng chính:
-
-1. **Parser**: kiểm tra cú pháp, chuyển chữ thành cấu trúc dữ liệu.
-2. **Analyzer/rewriter**: kiểm tra bảng, cột có tồn tại, quyền truy cập, mở rộng view.
-3. **Planner (optimizer)**: ước lượng chi phí của nhiều cách thực hiện và chọn cách rẻ nhất, gọi là **plan**.
-4. **Executor**: chạy plan, đọc dữ liệu qua **buffer pool** (vùng RAM giữ các trang dữ liệu), trả từng dòng về client.
-
-Hình dung thủ thư nhận phiếu yêu cầu "tất cả sách về Java xuất bản sau 2020". Thủ thư đọc phiếu xem có hợp lệ không (parser), kiểm tra kho có loại sách đó không (analyzer), cân nhắc nên đi dọc từng kệ hay tra mục lục theo chủ đề (planner), rồi đi lấy sách, ưu tiên sách đã nằm sẵn trên bàn (executor và buffer pool). Phép so sánh dừng ở chỗ: thủ thư database quyết định dựa trên **thống kê** về kho sách, và thống kê cũ có thể khiến nó chọn sai đường.
-
-### 1.3 Dùng để làm gì
-
-Hiểu dây chuyền này giúp bạn:
-
-- **Đọc được `EXPLAIN`** và hiểu vì sao database chọn một plan (bài EXPLAIN ANALYZE ở nấc chuyên gia).
-- **Giải thích khác biệt giữa lần chạy đầu và các lần sau** (cache).
-- **Thiết kế truy vấn ít round trip**: tránh N+1, gom truy vấn.
-- **Biết index giúp ở chặng nào**: chỉ giúp nếu planner chọn dùng nó.
-
-### 1.4 Vì sao cần hiểu (và khi nào không cần đào sâu)
-
-| Hiểu sai | Hệ quả | Hiểu đúng |
-|---|---|---|
-| "Câu SQL nhanh thì API nhanh" | Bỏ qua chi phí mạng của hàng trăm câu nhỏ | Mỗi câu là một round trip; số câu cũng quan trọng như tốc độ mỗi câu |
-| "Database chạy SQL theo thứ tự tôi viết" | Cố sắp xếp lại `JOIN` để "tối ưu" | Planner tự chọn thứ tự dựa trên chi phí ước lượng |
-| "Lần đầu chậm là do database khởi động" | Đổ lỗi sai chỗ | Lần đầu phải đọc từ disk, lần sau đọc từ buffer pool |
-
-**Khi nào không cần đào sâu:** bảng nhỏ (vài nghìn dòng), truy vấn đơn giản theo khoá chính; mọi cách thực thi đều nhanh.
-
-### 1.5 Bài viết này đi qua những gì
-
-**Nên đọc trước:** [Mô hình quan hệ và SQL cốt lõi](database-relational-basics).
-
-- **Mục 2**: thuật ngữ (page, heap, buffer pool, plan, round trip...).
-- **Mục 3**: hành trình của câu SQL qua từng chặng; dữ liệu được đọc theo trang; cache; round trip.
-- **Mục 4**: xem plan và số trang đọc của một truy vấn; sửa N+1 của ShopNow.
-- **Mục 5–6**: các bẫy; gom truy vấn hay tách truy vấn.
-- **Mục 7**: cách trả lời phỏng vấn.
-
-Đọc xong, bạn mô tả được hành trình của một câu SQL, giải thích được hiện tượng "lần hai nhanh hơn", và nhận ra N+1 từ log database.
-
-## 2. Khái niệm nền và thuật ngữ
-
-Các thuật ngữ dưới đây xuất hiện ở hầu hết bài sau trong lộ trình.
-
-| Thuật ngữ | Giải thích | Ví dụ |
-|---|---|---|
-| **Page (block)** | Đơn vị đọc ghi nhỏ nhất của database; PostgreSQL dùng trang 8 KB | Một page chứa vài chục dòng `orders` |
-| **Heap** | Vùng lưu các dòng của bảng, không theo thứ tự nào | File dữ liệu của bảng `orders` |
-| **Buffer pool / shared buffers** | Vùng RAM giữ các page đã đọc để dùng lại | `shared_buffers` của PostgreSQL |
-| **Cache hit / miss** | Page đã có / chưa có trong buffer pool | Hit: đọc RAM; miss: đọc từ hệ điều hành hoặc disk |
-| **Plan** | Cách thực hiện cụ thể mà planner chọn | Index Scan trên `orders_customer_id_idx` |
-| **Seq Scan** | Đọc toàn bộ các page của bảng | Lọc theo cột không có index |
-| **Index Scan** | Dùng index để tìm vị trí dòng rồi đọc đúng page đó | Tìm đơn theo `id` |
-| **Statistics** | Thống kê về dữ liệu (số dòng, phân bố giá trị) planner dùng để ước lượng | Cập nhật bằng `ANALYZE` |
-| **Round trip** | Một lượt gửi câu lệnh và nhận kết quả qua mạng | Mỗi câu SQL ít nhất một round trip |
-| **N+1** | 1 câu lấy danh sách + N câu lấy dữ liệu liên quan của từng phần tử | 1 câu lấy 50 đơn + 50 câu lấy dòng sản phẩm |
-
-**Mô hình tư duy:** thời gian một truy vấn ≈ **số round trip × độ trễ mạng** + **số page phải đọc × chi phí đọc mỗi page** (RAM rẻ, disk đắt). Hầu hết tối ưu hoá truy vấn là giảm một trong hai thừa số này.
-
-## 3. Cơ chế hoạt động
-
-Mục này đi theo câu truy vấn "đơn hàng của khách 42 trong tuần này" từ ứng dụng tới disk và quay về.
-
-### 3.1 Hành trình của một câu SQL
-
-Ứng dụng gửi `SELECT * FROM orders WHERE customer_id = 42 AND created_at >= ...` qua một connection đã mở. PostgreSQL xử lý mỗi connection bằng một **tiến trình backend** riêng. Sơ đồ dưới đây đi qua từng chặng; bấm "Phát" để xem tuần tự.
-
-```flow
-title: Hành trình của một câu SELECT trong PostgreSQL
-actors: OrderService, Parser + Planner, Executor, Buffer pool
-OrderService -> Parser + Planner: SELECT ... WHERE customer_id = 42 | Câu SQL tới tiến trình backend của connection qua mạng (một round trip bắt đầu).
-Parser + Planner -> Parser + Planner: kiểm tra cú pháp, bảng, cột | Parser biến chữ thành cây cú pháp; analyzer kiểm tra bảng orders và các cột có tồn tại.
-Parser + Planner -> Parser + Planner: ước lượng chi phí, chọn plan | Planner dùng statistics: khách 42 có khoảng 30 đơn, nên Index Scan rẻ hơn đọc cả bảng.
-Parser + Planner -> Executor: Index Scan trên orders_customer_id_idx | Plan được giao cho executor chạy.
-Executor -> Buffer pool: cần page index và page heap | Executor yêu cầu từng page 8 KB chứa dữ liệu cần thiết.
-Buffer pool --> Executor: page có sẵn trong RAM (hit) | Page đã được đọc trước đó nên trả ngay, không chạm disk.
-Executor --> OrderService: 30 dòng kết quả | Kết quả gửi về qua mạng; round trip kết thúc.
-```
-
-Ba điểm đáng nhớ từ sơ đồ:
-
-- Planner quyết định **cách đọc** trước khi đọc bất kỳ dòng nào, và quyết định dựa trên **ước lượng**.
-- Executor không đọc từng dòng từ disk; nó đọc **từng page** qua buffer pool.
-- Cả hành trình nằm trong **một round trip**; thời gian mạng cộng thêm vào mỗi câu lệnh.
-
-Chi tiết hơn, bên trong tiến trình backend câu lệnh đi qua sáu chặng (rút gọn):
-
-1. **Parse:** tách câu SQL thành cây cú pháp. Chỉ kiểm tra ngữ pháp, chưa biết bảng `orders` có tồn tại hay không. Sai chính tả từ khoá báo lỗi ở chặng này (`42601 syntax_error`).
-2. **Analyze:** tra **system catalog** (`pg_class`, `pg_attribute`...) để gắn tên bảng, tên cột với đối tượng thật, xác định kiểu dữ liệu, kiểm tra quyền. Bảng hoặc cột không tồn tại báo lỗi ở đây (`42P01`, `42703`). Bảng được khoá ở mức nhẹ nhất (`ACCESS SHARE`) để không ai xoá bảng trong lúc truy vấn chạy.
-3. **Rewrite:** thay view bằng câu truy vấn định nghĩa nó, áp dụng rule và chính sách row-level security.
-4. **Plan:** sinh các cách thực hiện có thể (đọc tuần tự, đọc qua từng index, các thứ tự và thuật toán JOIN), ước lượng chi phí từng cách từ statistics, chọn cách rẻ nhất. Với câu nhiều JOIN, số cách tăng rất nhanh; từ 12 bảng trở lên (`geqo_threshold`) PostgreSQL chuyển sang thuật toán tìm kiếm gần đúng.
-5. **Execute:** plan là một cây các **node** (Index Scan, Sort, Hash Join, Limit...). Executor chạy theo mô hình **kéo**: node trên cùng xin node con một dòng, node con xin tiếp node con của nó, cứ thế tới node đọc dữ liệu. Nhờ vậy `LIMIT 20` có thể dừng sớm mà không đọc hết dữ liệu phía dưới.
-6. **Gửi kết quả:** các dòng được gửi dần về client theo giao thức của PostgreSQL; client nhận xong mới biết câu lệnh kết thúc.
-
-### 3.2 Dữ liệu được đọc theo page
-
-Dòng dữ liệu không được đọc riêng lẻ. Bảng `orders` là một chuỗi page 8 KB; mỗi page chứa vài chục dòng. Muốn đọc một dòng, database phải đọc **cả page** chứa nó.
-
-- **Seq Scan** đọc mọi page của bảng theo thứ tự: rẻ cho mỗi page (đọc tuần tự), nhưng bảng lớn thì nhiều page.
-- **Index Scan** đọc vài page của index để biết dòng nằm ở page nào, rồi đọc đúng page đó: ít page, nhưng mỗi lần là một lần đọc "nhảy cóc".
-
-Planner so sánh hai chi phí này. Khi điều kiện lọc trả về **phần lớn bảng**, đọc tuần tự cả bảng lại rẻ hơn nhảy cóc qua index hàng trăm nghìn lần. Đây là lý do index có lúc không được dùng (bài Index B-Tree).
-
-**Bên trong một page dữ liệu** (rút gọn):
+Điểm chung của cả ba tình huống đều xoay quanh một công thức cốt lõi để ước lượng thời gian thực thi phía database:
 
 ```text
- +----------------------------------------------------------+
- | header 24 byte | con trỏ 1 | con trỏ 2 | con trỏ 3 | ...   |
- |                                                          |
- |                 (vùng trống)                             |
- |                                                          |
- |        ... | dòng 3 | dòng 2 | dòng 1  (xếp từ cuối page) |
- +----------------------------------------------------------+
+Thời gian DB ≈ (Số round trip × Độ trễ mạng)
+             + (Số Page 8 KB phải đọc × Chi phí đọc mỗi Page)
 ```
 
-- Đầu page là mảng **con trỏ dòng** (line pointer), mỗi con trỏ 4 byte chỉ tới vị trí thật của dòng trong page. Địa chỉ một dòng là `(số page, số con trỏ)`, chính là TID mà index lưu.
-- Các dòng được xếp từ cuối page ngược lên; page đầy khi hai vùng gặp nhau.
-- Mỗi dòng có phần đầu khoảng 23 byte chứa thông tin cho MVCC (transaction nào tạo, transaction nào xoá), rồi mới tới dữ liệu các cột.
-- Giá trị lớn (một dòng vượt khoảng 2 KB, ví dụ cột `description` dài) được nén và/hoặc chuyển sang bảng phụ **TOAST**; dòng chính chỉ giữ con trỏ. Đọc cột đó buộc database đọc thêm bảng TOAST và giải nén.
+Mọi thao tác tối ưu truy vấn ở tầng backend đều nhằm cắt giảm một trong hai thừa số đó: hoặc giảm **số lượt gửi câu lệnh qua mạng** (tránh N+1), hoặc giảm **số page phải chạm tới trên đĩa/RAM** (nhờ index, thống kê đúng và chọn cột gọn).
 
-Hệ quả: dòng càng **rộng** thì mỗi page chứa càng ít dòng, quét cùng số dòng phải đọc càng nhiều page. `SELECT *` không chỉ gửi thêm dữ liệu qua mạng mà còn có thể kéo theo việc đọc TOAST cho những cột không dùng tới.
+### 1.2 SQL chỉ nói "muốn gì", còn Database tự chọn "làm thế nào"
 
-### 3.3 Buffer pool: vì sao lần hai nhanh hơn
+SQL là ngôn ngữ **khai báo** (*declarative*). Khi bạn viết `SELECT id, status FROM orders WHERE customer_id = 42`, bạn chỉ mô tả **tập kết quả mong muốn**, tuyệt đối không ra lệnh cho database phải đọc bảng theo thứ tự nào hay dùng vòng lặp ra sao.
 
-Khi executor cần một page, buffer manager làm như sau:
+Nhận chuỗi văn bản SQL qua một kết nối TCP đã mở, PostgreSQL giao cho một **tiến trình backend** (*backend process*) riêng biệt đưa câu lệnh đi qua **4 tầng xử lý** trước khi chạm xuống tầng bộ nhớ và ổ đĩa:
 
-1. Page đã có trong `shared_buffers`: trả ngay (cache hit), chi phí khoảng micro giây.
-2. Chưa có: yêu cầu hệ điều hành đọc. Hệ điều hành có thể trả từ **page cache** của nó (vẫn là RAM) hoặc phải đọc từ **disk** (chậm hơn nhiều lần).
-3. Page vừa đọc được giữ lại trong `shared_buffers`; khi đầy thì page ít dùng bị thay ra.
-
-Sơ đồ dưới đây so sánh lần chạy đầu (dữ liệu chưa có trong RAM) với lần chạy sau.
-
-```flow
-title: Lần chạy đầu và lần chạy sau của cùng một truy vấn
-actors: Executor, Buffer pool, Disk
-note: Lần 1: ngay sau khi deploy hoặc khởi động lại database
-Executor -> Buffer pool: cần page 1.204 của orders | Buffer pool chưa có page này (cache miss).
-Buffer pool -> Disk: đọc page 8 KB | Đọc từ disk tốn thời gian nhất trong cả hành trình.
-Disk --> Buffer pool: page 1.204 | Page được đưa vào RAM và giữ lại.
-Buffer pool --> Executor: page 1.204 | Executor tiếp tục xử lý; lần chạy đầu mất 400 ms vì nhiều lần đọc disk như vậy.
-note: Lần 2: vài giây sau, cùng truy vấn
-Executor -> Buffer pool: cần page 1.204 của orders | Page đã nằm sẵn trong RAM (cache hit).
-Buffer pool --> Executor: page 1.204 | Không chạm disk; lần chạy sau chỉ còn 15 ms.
+```text
+  [ App Spring Boot ] --(1 round trip TCP/SQL)--> [ Backend Process ]
+                                                         |
+        +------------------------------------------------+
+        v
+  1. PARSER            : Kiểm tra cú pháp -> sinh Parse Tree
+        |
+  2. ANALYZER/REWRITER : Tra Catalog (bảng/cột/quyền), mở rộng View
+        |
+  3. PLANNER/OPTIMIZER : Tra pg_stats tính cost -> chọn Plan rẻ nhất
+        |
+  4. EXECUTOR          : Chạy cây Plan theo cơ chế kéo (Pull)
+        |
+        v
+  [ shared_buffers ] --miss--> [ OS Page Cache ] --miss--> [ Disk ]
 ```
 
-Đây là lời giải cho câu hỏi đầu tiên ở mục 1.1: database không "khởi động chậm", nó chỉ chưa có dữ liệu trong RAM. Kích thước `shared_buffers` (mặc định 128 MB, thường đặt khoảng 25% RAM của máy database) và lượng RAM còn lại cho page cache của hệ điều hành quyết định bao nhiêu dữ liệu "nóng" được giữ trong bộ nhớ.
+Một hệ quả quan trọng ít người để ý: vì PostgreSQL tự quyết định chiến lược đọc (`Seq Scan`, `Index Scan`, quét song song...) dựa trên trạng thái dữ liệu hiện tại, nên **khi câu `SELECT` không có `ORDER BY`, database không bao giờ bảo đảm thứ tự các dòng trả về**. Thứ tự có thể đổi bất ngờ sau một đợt `UPDATE`, `VACUUM` hoặc khi Planner đổi sang plan khác — do đó mọi truy vấn có `LIMIT` hoặc phân trang bắt buộc phải đi kèm `ORDER BY` rõ ràng.
 
-Vài chi tiết của buffer pool PostgreSQL cần biết:
+## 2. Giải phẫu 4 tầng thực thi một câu SQL và 3 thuật toán JOIN
 
-- **Chọn page để thay ra** bằng thuật toán *clock sweep*: mỗi page có bộ đếm số lần dùng (tối đa 5); một "kim đồng hồ" quay vòng qua các page, giảm bộ đếm, page nào về 0 thì bị thay. Page được dùng thường xuyên luôn được tăng lại nên ở lại lâu.
-- **Quét tuần tự bảng lớn không đẩy hết cache:** khi Seq Scan một bảng lớn hơn 1/4 `shared_buffers`, PostgreSQL dùng một vòng đệm nhỏ (256 KB) riêng cho lần quét đó, để một báo cáo đọc cả bảng không xoá sạch các page nóng của truy vấn khác.
-- **Ghi cũng đi qua buffer pool:** `UPDATE` sửa page trong RAM và đánh dấu page "bẩn"; page bẩn được ghi xuống disk sau, bởi tiến trình *background writer* và *checkpointer*. Độ bền của dữ liệu đã commit được đảm bảo bởi WAL, không phải bởi việc ghi page ngay (bài Transaction và ACID).
-- **`effective_cache_size`** chỉ là con số gợi ý cho planner về tổng RAM có thể dùng làm cache (shared_buffers cộng page cache của hệ điều hành), không cấp phát bộ nhớ nào.
+Mục này mổ xẻ từng chặng xử lý bên trong tiến trình backend của PostgreSQL, cách Planner chọn một trong ba thuật toán JOIN, và cách `PreparedStatement` tái sử dụng kết quả phân tích.
 
-Tỉ lệ cache hit của cả database xem bằng `blks_hit` và `blks_read` trong `pg_stat_database`. Hệ thống giao dịch (OLTP) khoẻ mạnh thường có tỉ lệ hit trên 99%; tỉ lệ tụt đột ngột cho biết dữ liệu nóng không còn vừa bộ nhớ hoặc có truy vấn mới quét nhiều dữ liệu lạnh.
+### 2.1 Đường đi qua 4 tầng: Parser → Rewriter → Planner → Executor
 
-### 3.4 Round trip: vì sao nhiều câu nhỏ chậm
-
-Mỗi câu SQL là ít nhất một round trip: ứng dụng gửi, chờ, nhận kết quả. Giả sử mạng giữa ứng dụng và database có độ trễ khoảng 1 ms mỗi chiều (số liệu minh hoạ, cùng vùng mạng của cloud). Trang lịch sử đơn hàng của ShopNow chạy:
-
-- 1 câu lấy 50 đơn.
-- 50 câu lấy dòng sản phẩm của từng đơn.
-- 50 câu lấy thông tin thanh toán của từng đơn.
-
-Tổng 101 câu. Dù mỗi câu chỉ chạy 1 ms trong database, chi phí mạng cộng thêm khoảng 2 ms mỗi câu, tổng khoảng 300 ms. Đó là **N+1** nhìn từ phía database: không câu nào chậm, nhưng số lượng câu làm API chậm.
-
-Độ trễ mạng chưa phải là tất cả. Mỗi câu lệnh còn tốn: mượn và trả connection từ pool, chặng parse và plan phía database (vài chục tới vài trăm micro giây cho câu đơn giản), chuyển đổi kết quả thành đối tượng Java, và với JPA là kiểm tra persistence context. Gom 50 câu thành một câu loại bỏ 49 lần tất cả các chi phí này, không chỉ chi phí mạng.
+Hãy theo dõi câu truy vấn lấy đơn hàng tuần gần nhất của khách `42` đi qua dây chuyền xử lý trong PostgreSQL:
 
 ```flow
-title: N+1 so với một truy vấn gom
+title: Hành trình câu SELECT qua 4 tầng trong PostgreSQL
+actors: OrderService, Parser/Rewriter, Planner, Executor/RAM
+OrderService -> Parser/Rewriter: SELECT id, status FROM orders WHERE customer_id = 42 | Bắt đầu 1 round trip qua mạng tới tiến trình backend.
+Parser/Rewriter -> Parser/Rewriter: Parse cú pháp & tra pg_class/pg_attribute | Kiểm tra bảng, cột, quyền; giữ khoá ACCESS SHARE; mở rộng View.
+Parser/Rewriter -> Planner: Query Tree hợp lệ | Giao cây truy vấn đã chuẩn hoá cho bộ tối ưu.
+Planner -> Planner: Tra pg_stats & tính cost các phương án | Ước lượng khách 42 có ~30 đơn -> Index Scan rẻ hơn Seq Scan.
+Planner -> Executor/RAM: Cây Plan (Index Scan trên orders_customer_idx) | Chọn plan có tổng chi phí ước lượng thấp nhất.
+Executor/RAM -> Executor/RAM: Kéo từng dòng qua Buffer Pool | Đọc page index rồi page heap (hit trên RAM nếu đã nóng).
+Executor/RAM --> OrderService: Trả 30 dòng kết quả | Hoàn tất round trip.
+```
+
+Đi sâu vào trách nhiệm cụ thể của từng tầng:
+
+1. **Parser (Phân tích cú pháp):** Tách chuỗi SQL thành các token và dựng thành **cây cú pháp** (*Parse Tree*). Ở bước này PostgreSQL chỉ kiểm tra đúng ngữ pháp SQL, hoàn toàn chưa biết bảng `orders` hay cột `customer_id` có tồn tại hay không. Gõ sai chính tả từ khoá (`SELEC ...`) sẽ chết ngay tại đây với mã lỗi `42601` (`syntax_error`).
+2. **Analyzer & Rewriter (Kiểm tra ngữ nghĩa & Viết lại):**
+   - **Analyzer** tra **System Catalog** (các bảng hệ thống như `pg_class`, `pg_attribute`) để ánh xạ tên bảng/cột thành đối tượng thật, kiểm tra kiểu dữ liệu và quyền truy cập, đồng thời lấy khoá nhẹ nhất (`ACCESS SHARE`) lên bảng để tránh ai đó `DROP TABLE` giữa lúc truy vấn đang chạy. Bảng hoặc cột không tồn tại sẽ báo lỗi ở đây (`42P01`, `42703`).
+   - **Rewriter** mở rộng các `VIEW` thành câu SQL gốc định nghĩa chúng, áp dụng các rule và chính sách **Row-Level Security (RLS)** nếu có.
+3. **Planner / Optimizer (Lập kế hoạch theo chi phí):** Đây là "bộ não" của database. Nó liệt kê nhiều chiến lược khả dĩ (quét tuần tự `Seq Scan`, dùng từng index, các thứ tự ghép bảng và thuật toán JOIN khác nhau), rồi dùng **cost model** (mô hình chi phí) kết hợp với **statistics** (thống kê phân bố dữ liệu trong view `pg_stats`, được thu thập bởi lệnh `ANALYZE`) để chấm điểm từng phương án và chọn **Plan** có chi phí ước lượng thấp nhất. Khi một câu SQL ghép quá nhiều bảng — từ **12 bảng** trở lên (`geqo_threshold = 12` theo mặc định) — số tổ hợp thứ tự JOIN bùng nổ theo giai thừa nên PostgreSQL chuyển sang thuật toán di truyền gần đúng (**GEQO**) thay vì vét cạn.
+4. **Executor (Thực thi theo mô hình kéo):** Plan do Planner tạo ra là một **cây các toán tử (node)** (ví dụ `Limit` → `Index Scan`). Executor vận hành theo cơ chế **kéo (pull-based / Volcano model)**: node gốc gọi `next()` xin 1 dòng từ node con, node con lại xin tiếp từ node dưới nữa cho tới node lá đọc dữ liệu.
+   - Cơ chế kéo giải thích vì sao `LIMIT 20` đôi khi dừng tức thì sau khi đọc đúng 20 dòng (nếu node dưới là `Index Scan` trả sẵn đúng thứ tự cần thiết).
+   - Ngược lại, nếu bên dưới `LIMIT 20` có một node **chặn luồng** như `Sort` (khi không có index hỗ trợ sắp xếp) hoặc `HashAggregate`, node đó bắt buộc phải kéo **toàn bộ hàng triệu dòng** lên sắp xếp/gom nhóm xong mới trả được dòng đầu tiên cho `Limit`.
+
+### 2.2 Bên trong 3 thuật toán JOIN: Nested Loop, Hash Join và Merge Join
+
+Khi câu SQL có `orders JOIN customers ON orders.customer_id = customers.id`, Planner không "nối" theo một kiểu duy nhất mà cân nhắc giữa **3 thuật toán vật lý** dựa trên kích thước ước lượng và index sẵn có.
+
+Hãy nhìn mô hình hoạt động trực quan của cả 3 thuật toán với dữ liệu mẫu `orders` (bảng đơn) và `customers` (bảng khách):
+
+```text
+1. NESTED LOOP JOIN (Tốt khi tập ngoài NHỎ, tập trong CÓ INDEX)
+   Outer (orders lọc còn 20 dòng)      Inner (Index customers.id)
+   +-----------------------+           +-------------------------+
+   | ord#1 (cust=42)  -----+--lookup-->| B-Tree tìm id=42 -> "An"|
+   | ord#2 (cust=18)  -----+--lookup-->| B-Tree tìm id=18 -> "Bi"|
+   +-----------------------+           +-------------------------+
+   => Lặp 20 lần tra index: rất nhanh!
+      Nhưng nếu Outer = 500k dòng -> thảm hoạ!
+
+2. HASH JOIN (Tốt cho 2 tập LỚN với điều kiện "=", KHÔNG cần index)
+   Pha 1 - Build (bảng nhỏ hơn vào RAM work_mem):
+     customers -> hash(id) -> [ Bucket 42: "An" | Bucket 18: "Bi" ]
+   Pha 2 - Probe (quét bảng lớn 1 lượt duy nhất):
+     ord#1 (cust=42) -> hash(42) -> khớp "An" (O(1) trên RAM)
+     ord#2 (cust=18) -> hash(18) -> khớp "Bi" (O(1) trên RAM)
+   => Vượt work_mem (mặc định 4 MB) thì chia nhiều batch tràn ra đĩa.
+
+3. MERGE JOIN (Tốt khi 2 tập ĐÃ SẮP XẾP sẵn theo khoá nối)
+   orders (đã xếp cust_id)       customers (đã xếp id)
+     [18] <==== khớp ====> [18: "Bi"]    (cả 2 con trỏ trượt xuống)
+     [42] <==== khớp ====> [42: "An"]    (mỗi bên đi đúng 1 lượt)
+     [42] <==== khớp ====/
+     [91]                  [70: "Chi"]   (70 < 91 -> trượt phải)
+```
+
+Nhìn vào cấu trúc trên, bạn thấy ngay lý do **statistics cũ lại gây tai hoạ**: nếu `customers` sau khi lọc thực tế có 100.000 dòng nhưng `pg_stats` lỗi thời khiến Planner ước lượng chỉ còn 5 dòng, Planner sẽ tự tin chọn **Nested Loop** và thực hiện 100.000 vòng tra cứu thay vì dựng **Hash Join** một lượt!
+
+### 2.3 PreparedStatement, Plan Cache và Custom vs Generic Plan
+
+Trong Java, `JdbcTemplate`, `JdbcClient` hay Spring Data JPA đều dùng **`PreparedStatement`** với tham số (`?` phía JDBC, `$1` phía PostgreSQL) thay vì cộng chuỗi SQL. Ngoài tác dụng sống còn là **chống SQL Injection** (giá trị được gửi tách biệt như dữ liệu thuần, không thể bị biên dịch thành cú pháp SQL) và khỏi tự escape dấu nháy, cơ chế này giúp tiết kiệm đáng kể chi phí Parse và Plan thông qua giao thức mở rộng 3 pha **Parse → Bind → Execute**:
+
+1. **Phía driver PgJDBC:** Mặc định `prepareThreshold = 5`. Bốn lần đầu chạy cùng một câu lệnh trên cùng connection, driver gửi câu vô danh nên server vẫn parse lại. Từ **lần thứ 5**, driver đăng ký thành **server-side prepared statement** có tên (như `S_1`) để các lần sau chỉ cần gửi `Bind` (giá trị tham số) + `Execute`.
+2. **Phía server PostgreSQL (chế độ mặc định `plan_cache_mode = auto`):** Trong **5 lần chạy đầu** của server-side prepared statement, PostgreSQL lập **custom plan** riêng dựa theo giá trị tham số thật (ví dụ biết khách `42` có 30 đơn). Từ **lần thứ 6**, PostgreSQL thử dựng một **generic plan** dùng chung không phụ thuộc giá trị tham số; nếu chi phí ước lượng của generic plan không đắt hơn trung bình các custom plan, nó lưu cứng generic plan đó và bỏ qua hoàn toàn bước Planner cho mọi lần chạy tiếp theo.
+
+Lưu ý một điểm rất dễ nhầm: `PreparedStatement` chỉ cache **câu lệnh đã parse và kế hoạch thực thi**, tuyệt đối **không cache kết quả dữ liệu** — mỗi lần chạy vẫn đọc dữ liệu mới nhất trong bảng. Ngoài ra, nếu dữ liệu bị lệch nặng (khách lẻ có 20 đơn, đại lý lớn có 2 triệu đơn), generic plan có thể chạy rất tệ cho đại lý lớn; từ PostgreSQL 12+, bạn có thể ép lập plan theo từng giá trị bằng `plan_cache_mode = force_custom_plan` cho session hoặc role cụ thể. Và nếu đi qua PgBouncer ở chế độ transaction pooling, server-side prepared statement chỉ hoạt động ổn định từ PgBouncer 1.21+ khi bật `max_prepared_statements` (xem bài [Connection và connection pool](database-connections-and-pooling)).
+
+## 3. Giải phẫu lưu trữ: Page 8 KB, Buffer Pool (`shared_buffers`) và OS Page Cache
+
+Mục này giải thích điều xảy ra ở tầng thấp nhất khi Executor cần đọc một dòng dữ liệu — câu trả lời trực diện cho hiện tượng "lần đầu 400 ms, lần sau 15 ms" ở Mục 1.1.
+
+### 3.1 Cấu trúc một Page 8 KB trên đĩa và cơ chế TOAST
+
+PostgreSQL **không** đọc ghi từng dòng riêng lẻ xuống ổ đĩa. Mọi file dữ liệu của bảng (gọi là **heap**) và của index đều được cắt thành các khối cố định gọi là **Page** (hay **Block**), mặc định đúng **8 KB** (8.192 byte) trong PostgreSQL (MySQL InnoDB mặc định 16 KB). Muốn lấy duy nhất 1 dòng 80 byte, database bắt buộc phải kéo nguyên cả Page 8 KB chứa dòng đó lên RAM.
+
+Bố cục bên trong một Page 8 KB của PostgreSQL được thiết kế theo kiểu hai đầu mọc vào giữa:
+
+```text
++--------------------------------------------------------------------+
+| Page Header (24B) | Line Ptr 1 (4B) | Line Ptr 2 (4B) | Ptr 3 ...  |
+|                   +--- trỏ tới vị trí thật của từng dòng           |
+|                                                                    |
+|                      <<< Vùng trống (Free Space) >>>               |
+|                                                                    |
+| ... | [Hdr 23B | Dòng 3] | [Hdr 23B | Dòng 2] | [Hdr 23B | Dòng 1] |
++--------------------------------------------------------------------+
+                       (Các dòng xếp từ cuối Page ngược lên)
+```
+
+Ba chi tiết kỹ thuật bên trong Page ảnh hưởng trực tiếp tới hiệu năng code backend của bạn:
+
+- **Địa chỉ dòng TID `(page, slot)`:** Mảng con trỏ ở đầu page (*line pointer*, 4 byte/phần tử) giúp index lưu địa chỉ ổn định `(số page, vị trí slot)` mà không bị gãy khi PostgreSQL dồn chống phân mảnh bên trong page.
+- **Overhead 23 byte MVCC mỗi dòng:** Trước các cột dữ liệu thật, mỗi dòng mang sẵn khoảng 23 byte header lưu dấu vết transaction nào tạo/xoá dòng đó (cơ chế MVCC). Dòng càng **rộng** (nhiều cột nặng), mỗi page 8 KB chứa càng ít dòng, khiến cùng một thao tác quét 10.000 dòng phải đọc nhiều page hơn.
+- **Cơ chế TOAST (*The Oversized-Attribute Storage Technique*):** Một dòng PostgreSQL không được phép vắt ngang hai page. Khi một cột văn bản/JSON quá dài làm dòng vượt ngưỡng khoảng **2 KB**, PostgreSQL tự động nén và/hoặc đẩy giá trị cột đó ra một bảng phụ gọi là **TOAST table**, chỉ giữ lại một con trỏ 18 byte ở bảng chính. Nếu API danh sách sản phẩm chỉ cần `id, name, price` nhưng bạn tiện tay viết `SELECT *`, PostgreSQL phải nhảy thêm sang bảng TOAST để đọc và giải nén cột `description` dài hàng chục KB không ai dùng tới, vừa tốn I/O đĩa vừa tốn băng thông mạng và phá luôn cơ hội chạy Index-Only Scan!
+
+### 3.2 Kiến trúc 2 tầng RAM: Buffer Pool (`shared_buffers`) + OS Page Cache
+
+Khác với nhiều hệ quản trị CSDL quản lý đĩa trực tiếp (*Direct I/O*), PostgreSQL sử dụng **kiến trúc bộ nhớ đệm 2 tầng** phối hợp cùng hệ điều hành Linux:
+
+```text
+                         [ Executor cần Page #1204 ]
+                                     |
+                                     v
+             +-----------------------------------------------+
+             | Tầng 1: PostgreSQL Buffer Pool                |
+             |         (shared_buffers, thường ~25% RAM)     |
+             +-----------------------------------------------+
+                    |                                |
+                Cache HIT                        Cache MISS
+              (vài µs, trả ngay)              (gọi syscall read)
+                                                     |
+                                                     v
+             +-----------------------------------------------+
+             | Tầng 2: OS Page Cache (RAM còn lại của Linux) |
+             +-----------------------------------------------+
+                    |                                |
+               OS Cache HIT                     OS Cache MISS
+            (vẫn là RAM, ~10 µs)              (đọc SSD/NVMe thật)
+                                                     |
+                                                     v
+                                           [ Ổ đĩa SSD / NVMe ]
+```
+
+Hãy theo dõi sự khác biệt giữa lần chạy đầu (cache lạnh) và lần chạy thứ hai (cache nóng) qua sơ đồ luồng sau:
+
+```flow
+title: Lần chạy đầu (Cold Cache) so với lần chạy sau (Warm Cache)
+actors: Executor, shared_buffers, OS Page Cache, Disk (SSD)
+note: Lần 1 — ngay sau khi restart DB, cả 2 tầng RAM đều trống
+Executor -> shared_buffers: Xin Page #1204 của bảng orders | Cache miss ở tầng 1.
+shared_buffers -> OS Page Cache: Syscall read() lấy Page #1204 | Cache miss luôn ở tầng 2.
+OS Page Cache -> Disk (SSD): Đọc khối 8 KB từ ổ đĩa | Bước chậm nhất trong cả hành trình.
+Disk (SSD) --> OS Page Cache: Trả Page #1204 | OS giữ bản sao trong Page Cache.
+OS Page Cache --> shared_buffers: Nạp vào slot trống trong shared_buffers | Lặp lại nhiều page -> lần 1 mất 400 ms.
+shared_buffers --> Executor: Trả Page #1204
+note: Lần 2 — 2 giây sau, cùng truy vấn
+Executor -> shared_buffers: Xin Page #1204 của bảng orders | Page đã nằm sẵn trong RAM (shared hit)!
+shared_buffers --> Executor: Trả ngay không chạm OS/Disk | Không còn I/O đĩa -> lần 2 chỉ mất 15 ms.
+```
+
+Những cơ chế vận hành cốt lõi của Buffer Pool bạn cần nắm chắc:
+
+- **Tại sao `shared_buffers` mặc định 128 MB và thường chỉ đặt ~25% RAM (không đặt 80%)?** Nếu cấp quá nhiều RAM cho `shared_buffers`, bạn đang thu hẹp **OS Page Cache** (vốn cần cho file dữ liệu, WAL và tiến trình OS), tăng hiện tượng lưu trùng trang ở cả hai tầng (*double buffering*) và làm nặng bước quét ghi dirty page lúc checkpoint. Tham số **`effective_cache_size`** (thường đặt ~50–75% tổng RAM) **không cấp phát RAM** mà chỉ báo cho Planner biết tổng ước lượng của `shared_buffers + OS Page Cache` để Planner tự tin hơn khi chọn Index Scan.
+- **Thuật toán đẩy trang (*Clock Sweep*):** Mỗi page trong `shared_buffers` có bộ đếm tần suất dùng (`usage_count`, tối đa **5**). Khi cần chỗ trống, "kim đồng hồ" quay vòng giảm dần bộ đếm; page nào tụt về 0 sẽ bị thay ra, nhờ vậy các page nóng (như Root/Branch của B-Tree) luôn trụ vững trên RAM.
+- **Chống "báo cáo phá sạch cache" (*Buffer Ring*):** Khi một câu `Seq Scan` quét bảng lớn hơn **1/4 `shared_buffers`**, PostgreSQL cấp riêng cho nó một vòng đệm nhỏ đúng **256 KB** để xoay vòng, đảm bảo một câu báo cáo quét 50 GB lịch sử không hất văng toàn bộ dữ liệu nóng của các API đặt hàng ra khỏi RAM.
+- **Ghi dữ liệu cũng đi qua Buffer Pool:** Lệnh `UPDATE` chỉ sửa page ngay trong RAM và đánh dấu **dirty page** (trang bẩn), rồi ghi bản ghi **WAL** xuống đĩa lúc `COMMIT` để đảm bảo bền vững. Các tiến trình nền (*background writer* và *checkpointer*) sẽ gom các trang bẩn ghi tuần tự xuống file dữ liệu sau.
+- **Chỉ số sức khoẻ:** Kiểm tra tỉ lệ cache hit qua `blks_hit` và `blks_read` trong `pg_stat_database`. Hệ thống OLTP khoẻ mạnh thường đạt **trên 99%**.
+
+## 4. Round trip, N+1 Query và Triển khai thực tế trong Spring Boot
+
+Mục này giải quyết vấn đề thứ hai của ShopNow (101 câu SQL mỗi câu 1 ms thành 300 ms), hướng dẫn đọc số page qua `EXPLAIN (ANALYZE, BUFFERS)`, bắt N+1 từ phía database và khoá chặt nó bằng test tự động trong Spring Boot.
+
+### 4.1 N+1 Query nhìn từ phía Database: độ trễ mạng ăn sạch hiệu năng
+
+Mỗi câu SQL gửi đi đều tốn ít nhất **1 round trip** mạng (gửi câu lệnh → chờ DB xử lý → nhận kết quả). Ngay cả khi ứng dụng Spring Boot và PostgreSQL nằm cùng Availability Zone trên cloud, mỗi round trip mạng vẫn tốn khoảng **0,5–2 ms** (số liệu minh hoạ).
+
+Khi màn hình lịch sử lấy 50 đơn hàng nhưng lại dính lazy-loading trong vòng lặp:
+- **1 câu** lấy 50 đơn.
+- **50 câu** lấy `order_lines` cho từng đơn.
+- **50 câu** lấy `payments` cho từng đơn.
+
+Tổng cộng **101 round trip**. Nếu mỗi câu DB chỉ chạy 1 ms và độ trễ mạng đi-về là 2 ms, tổng thời gian chờ tuần tự là `101 × (1 + 2) ≈ 303 ms` — trong đó **hai phần ba thời gian nằm ở dây mạng**, cộng thêm 101 lượt mượn/trả connection, Parse/Plan phía DB và chuyển đổi object phía Java!
+
+```flow
+title: N+1 (51 round trip) so với truy vấn gom ANY($1) (2 round trip)
 actors: OrderService, PostgreSQL
-OrderService -> PostgreSQL: SELECT 50 đơn mới nhất | Câu 1: một round trip.
-PostgreSQL --> OrderService: 50 dòng
-OrderService -> PostgreSQL: SELECT lines WHERE order_id = 1 | Câu 2 tới câu 51: mỗi đơn một round trip.
-PostgreSQL --> OrderService: dòng của đơn 1
-note: ... lặp lại 49 lần nữa, mỗi lần thêm khoảng 2 ms độ trễ mạng
-OrderService -> PostgreSQL: SELECT lines WHERE order_id IN (1, 2, ..., 50) | Cách sửa: một câu lấy dòng của cả 50 đơn.
-PostgreSQL --> OrderService: dòng của 50 đơn | Tổng còn 2 round trip thay vì 51.
+OrderService -> PostgreSQL: SELECT id, status FROM orders WHERE customer_id = 42 LIMIT 50 | Lượt 1: lấy danh sách 50 đơn.
+PostgreSQL --> OrderService: Trả về 50 dòng đơn hàng
+note: Cách lỗi N+1: lặp qua 50 đơn, mỗi đơn bắn 1 câu riêng
+OrderService -> PostgreSQL: SELECT ... FROM order_lines WHERE order_id = 1001 | Lượt 2 (thêm ~2 ms mạng).
+PostgreSQL --> OrderService: Dòng sản phẩm đơn 1001
+OrderService -> PostgreSQL: SELECT ... FROM order_lines WHERE order_id = 1002 | Lặp lại tới lượt 51 -> tổng ~153 ms!
+PostgreSQL --> OrderService: Dòng sản phẩm đơn 1002
+note: Cách sửa: gom 50 order_id vào đúng 1 truy vấn
+OrderService -> PostgreSQL: SELECT ... FROM order_lines WHERE order_id = ANY($1) | Lượt 2 duy nhất cho cả 50 đơn.
+PostgreSQL --> OrderService: Toàn bộ dòng sản phẩm của 50 đơn | Cắt giảm từ 51 xuống còn 2 round trip!
 ```
 
-### 3.5 Prepared statement và plan cache
+Nhìn sơ đồ trên, bạn hiểu ngay vì sao **đánh thêm index không bao giờ chữa được N+1**: index có thể kéo thời gian thực thi mỗi câu từ 1 ms xuống 0,1 ms, nhưng nó không giảm được một round trip mạng nào trong 101 lượt đi về cả!
 
-Khi ứng dụng dùng `PreparedStatement` (JPA, JdbcTemplate đều dùng), giao thức mở rộng của PostgreSQL chia một lần chạy thành các bước **Parse** (gửi câu có tham số `$1`), **Bind** (gửi giá trị tham số), **Execute**. Câu đã parse có thể được giữ lại để lần sau chỉ cần Bind và Execute:
+### 4.2 Soi số Page đọc bằng `EXPLAIN (ANALYZE, BUFFERS)` và bắt N+1 bằng `pg_stat_statements`
 
-1. Driver PgJDBC chỉ chuyển sang **prepared statement phía server** khi cùng một câu lệnh được chạy đủ `prepareThreshold` lần (mặc định 5); trước đó mỗi lần vẫn parse lại.
-2. Phía server, năm lần chạy đầu của một prepared statement dùng **custom plan**: lập kế hoạch riêng với giá trị tham số thật.
-3. Từ lần thứ sáu, PostgreSQL thử một **generic plan** không phụ thuộc giá trị tham số; nếu chi phí ước lượng của generic plan không tệ hơn trung bình các custom plan đáng kể, nó dùng generic plan từ đó về sau và bỏ qua bước lập kế hoạch.
-
-Hệ quả: câu lệnh lặp lại nhiều lần được tiết kiệm thời gian parse và plan. Nhưng với dữ liệu lệch (khách 42 có 30 đơn, một tài khoản doanh nghiệp có 2 triệu đơn), generic plan có thể hợp cho đa số giá trị và rất tệ cho một số ít. Triệu chứng là câu lệnh chạy nhanh vài lần đầu rồi bỗng chậm với cùng tham số. Có thể buộc dùng custom plan bằng `plan_cache_mode = force_custom_plan` cho phiên hoặc người dùng cụ thể (PostgreSQL 12+).
-
-Khi đi qua PgBouncer ở chế độ transaction pooling, prepared statement phía server chỉ dùng được từ PgBouncer 1.21 với `max_prepared_statements` khác 0 (bài Connection và pooling).
-
-## 4. Sử dụng trong thực tế
-
-Phần này dùng công cụ của PostgreSQL để nhìn thấy plan, số page đọc và số câu lệnh.
-
-### 4.1 Xem plan và số page đọc
-
-`EXPLAIN (ANALYZE, BUFFERS)` chạy thật câu truy vấn và cho biết plan cùng số page đọc từ buffer pool (`hit`) và từ ngoài (`read`):
+Trước khi sửa bất cứ truy vấn nào, hãy đo đúng **số page chạm tới** (`shared hit` từ RAM vs `shared read` từ OS/đĩa) thay vì chỉ nhìn tổng thời gian:
 
 ```sql
 EXPLAIN (ANALYZE, BUFFERS)
 SELECT id, status, created_at
 FROM orders
-WHERE customer_id = 42 AND created_at >= now() - interval '7 days';
+WHERE customer_id = 42
+  AND created_at >= now() - interval '7 days';
 ```
 
+Kết quả trả về cho thấy rõ bức tranh thực thi (số liệu minh hoạ):
+
 ```text
-Index Scan using orders_customer_id_idx on orders  (cost=0.43..96.12 rows=28 width=24)
-                                                   (actual time=0.031..0.084 rows=30 loops=1)
+Index Scan using idx_orders_customer on orders
+  (cost=0.43..96.12 rows=28 width=24)
+  (actual time=0.031..0.084 rows=30 loops=1)
   Index Cond: (customer_id = 42)
   Filter: (created_at >= (now() - '7 days'::interval))
   Buffers: shared hit=34
@@ -246,157 +275,186 @@ Planning Time: 0.120 ms
 Execution Time: 0.110 ms
 ```
 
-Đọc nhanh: planner ước lượng 28 dòng, thực tế 30 (thống kê khá chính xác); dùng index trên `customer_id`; 34 page đều đọc từ buffer pool (`shared hit`), không có `read` từ ngoài. Lần chạy đầu sau khi khởi động sẽ thấy `shared read=...`. Bài EXPLAIN ANALYZE ở nấc chuyên gia đọc plan chi tiết hơn.
+Nhìn vào hai dòng quan trọng nhất: Planner ước lượng `rows=28` sát với thực tế `rows=30` (thống kê tốt), và `Buffers: shared hit=34` chứng tỏ cả 34 page 8 KB đều nằm sẵn trong `shared_buffers`, không tốn một lần đọc ngoài nào. Nếu là lần chạy lạnh ngay sau khi restart, bạn sẽ thấy `shared read=34`.
 
-### 4.2 Tìm N+1 từ phía database
-
-Extension `pg_stat_statements` (bật qua `shared_preload_libraries`) gom các câu lệnh giống nhau (khác tham số) và đếm số lần gọi. Câu ngắn nhưng bị gọi rất nhiều lần là dấu hiệu N+1:
+Để bắt N+1 trên production — nơi không câu nào đủ chậm để lọt vào slow query log — hãy dùng extension **`pg_stat_statements`** (nạp qua `shared_preload_libraries`) và sắp xếp theo số lần gọi **`calls DESC`**:
 
 ```sql
 SELECT calls,
        round(mean_exec_time::numeric, 2) AS avg_ms,
        round(total_exec_time::numeric)   AS total_ms,
-       left(query, 80)                   AS query
+       left(query, 65)                   AS query
 FROM pg_stat_statements
 ORDER BY calls DESC
 LIMIT 10;
 ```
 
-Một dòng như `calls = 2.400.000, avg_ms = 0.05, query = SELECT ... FROM order_lines WHERE order_id = $1` trong khi API danh sách đơn chỉ được gọi 48.000 lần cho thấy mỗi lần gọi API chạy câu này khoảng 50 lần.
+Nếu API danh sách đơn chỉ được gọi 48.000 lần trong ngày, mà bảng thống kê hiện `calls = 2.400.000, avg_ms = 0.08` cho câu `SELECT ... FROM order_lines WHERE order_id = $1`, bạn vừa bắt quả tang lỗi N+1 nhân đúng 50 lần!
 
-### 4.3 Gom truy vấn
+Để ghi lại cả plan thật kèm tham số của các câu chạy chậm đột xuất trên production, bật thêm `log_min_duration_statement` và `auto_explain` trong `postgresql.conf`:
 
-Thay 50 câu lấy dòng sản phẩm bằng một câu với danh sách id, hoặc một JOIN:
+```properties
+log_min_duration_statement = 200ms
+shared_preload_libraries = 'pg_stat_statements,auto_explain'
+auto_explain.log_min_duration = 500ms
+auto_explain.log_analyze = on
+auto_explain.log_buffers = on
+auto_explain.sample_rate = 0.1      # chỉ lấy mẫu 10% để giảm overhead
+```
+
+### 4.3 Gom truy vấn, Streaming với `fetchSize` và Test chặn N+1 trên CI
+
+Để sửa N+1 trên màn hình lịch sử đơn hàng của ShopNow, bạn gom 50 câu nhỏ thành một câu dùng toán tử mảng `ANY($1)` của PostgreSQL (ưu điểm so với `IN (?,?,...)` là chỉ tạo **1 mẫu câu lệnh** duy nhất cho PreparedStatement và `pg_stat_statements` bất kể mảng có 5 hay 50 phần tử):
 
 ```sql
--- Cách 1: một câu IN (ứng dụng ghép kết quả theo order_id)
+-- Cách 1: 1 câu lấy dòng của cả 50 đơn, ghép Map<orderId, List<Line>> ở Java
 SELECT order_id, product_id, quantity, price_vnd
 FROM order_lines
-WHERE order_id = ANY($1);            -- $1 là mảng 50 id đơn
+WHERE order_id = ANY($1);
 
--- Cách 2: JOIN trong một câu (phù hợp khi cần ít cột)
+-- Cách 2: JOIN một lượt (chỉ đẹp khi quan hệ N-1 hoặc 1-1, ít cột lặp)
 SELECT o.id, o.status, l.product_id, l.quantity
 FROM (SELECT id, status FROM orders WHERE customer_id = $1
       ORDER BY created_at DESC LIMIT 50) o
 LEFT JOIN order_lines l ON l.order_id = o.id;
 ```
 
-Với JPA/Hibernate, cách tương đương là fetch join, `@EntityGraph` hoặc batch fetch (xem bài Hiệu năng Spring Data JPA).
-
-### 4.4 Ghi lại truy vấn chậm ngay trong log database
-
-`pg_stat_statements` cho con số tổng hợp; để thấy **từng lần** chạy chậm kèm tham số và plan, bật hai thiết lập trong `postgresql.conf` (hoặc bằng `ALTER SYSTEM`, rồi `SELECT pg_reload_conf()`):
-
-```text
-log_min_duration_statement = 200ms        # ghi mọi câu chạy lâu hơn 200 ms, kèm giá trị tham số
-shared_preload_libraries = 'pg_stat_statements,auto_explain'   # thay đổi cần khởi động lại
-auto_explain.log_min_duration = 500ms     # câu chạy lâu hơn 500 ms thì ghi luôn plan
-auto_explain.log_analyze = on             # plan kèm số liệu thực tế
-auto_explain.log_buffers = on
-```
-
-Các điểm quyết định:
-
-1. **Ngưỡng 200 ms** chọn theo mục tiêu độ trễ của API (ví dụ p99 dưới 500 ms); đặt quá thấp thì log phình to và chính việc ghi log làm chậm database.
-2. **`auto_explain.log_analyze = on`** đo thời gian từng node cho **mọi** câu lệnh, kể cả câu không bị ghi log, nên có chi phí. Trên hệ thống tải cao, bật kèm `auto_explain.sample_rate = 0.1` để chỉ đo 10% câu lệnh, hoặc `auto_explain.log_timing = off`.
-3. Plan trong log là plan **thật** của lần chạy chậm, với đúng tham số đã gây chậm; chạy lại bằng tay có thể ra plan khác vì cache đã nóng hoặc tham số khác.
-
-### 4.5 Đếm số câu lệnh trong test của ứng dụng Spring
-
-N+1 dễ quay lại sau mỗi lần sửa code. Cách bền nhất là viết test khẳng định số câu lệnh của một API. Với Hibernate, bật thống kê trong cấu hình test (`spring.jpa.properties.hibernate.generate_statistics=true`) rồi đếm:
+**Chặn N+1 tái xuất hiện bằng Test tự động:** Lỗi N+1 rất dễ quay lại sau vài tháng khi một đồng nghiệp thêm một trường lazy mới vào DTO. Hãy khoá cứng số lượng câu SQL trong bài integration test bằng Hibernate `Statistics` (`spring.jpa.properties.hibernate.generate_statistics=true` trong profile test):
 
 ```java
 @SpringBootTest
-class OrderHistoryQueryCountTest {
+class OrderHistoryQueryCountIT {
 
     @Autowired OrderHistoryService service;
     @Autowired EntityManagerFactory emf;
 
     @Test
-    void orderHistoryUsesConstantNumberOfQueries() {
+    void orderHistoryExecutesConstantQueryCountRegardlessOfOrderSize() {
         Statistics stats = emf.unwrap(SessionFactory.class).getStatistics();
         stats.clear();
 
-        service.history(42L, 50);                                  // khách có 50 đơn trong dữ liệu test
+        // Khách 42 có sẵn 50 đơn trong dữ liệu test
+        var result = service.getHistory(42L, 50);
 
-        assertThat(stats.getPrepareStatementCount()).isLessThanOrEqualTo(3);  // không phụ thuộc số đơn
+        assertThat(result).hasSize(50);
+        // Phải là hằng số (<= 3 câu), tuyệt đối không tăng tuyến tính theo 50 đơn
+        assertThat(stats.getPrepareStatementCount()).isLessThanOrEqualTo(3);
     }
 }
 ```
 
-Test này hỏng ngay khi ai đó thêm một quan hệ lazy được đọc trong vòng lặp. Con số cần khẳng định là **hằng số**, không tăng theo số đơn: chạy với 5 đơn và 50 đơn phải cho cùng số câu lệnh.
-
-Bài toán ngược lại cũng cần lưu ý: đọc **rất nhiều** dòng trong một câu. PgJDBC mặc định đọc **toàn bộ** kết quả vào bộ nhớ trước khi trả dòng đầu tiên. Muốn đọc dần (ví dụ xuất file 2 triệu dòng), phải tắt autocommit (chạy trong transaction) và đặt `fetchSize`, khi đó driver dùng cursor và lấy từng đợt:
+**Lưu ý bài toán ngược lại — đọc hàng triệu dòng trong 1 câu SQL (Export CSV):** Mặc định driver **PgJDBC** đọc **toàn bộ** kết quả câu `SELECT` nạp vào RAM Heap của JVM trước khi trả dòng đầu tiên — xuất bảng 2 triệu đơn sẽ ném ngay `OutOfMemoryError`. Để chuyển sang đọc cuốn chiếu từng đợt bằng server-side cursor, bạn bắt buộc phải **tắt autocommit** (chạy trong `@Transactional(readOnly = true)`) và đặt `fetchSize` trên một `JdbcTemplate` cục bộ:
 
 ```java
 @Transactional(readOnly = true)
-public void exportOrders(Writer out) {
-    JdbcTemplate exportJdbc = new JdbcTemplate(dataSource); // bản riêng, không đổi bean dùng chung
-    exportJdbc.setFetchSize(1_000);                         // mỗi đợt 1.000 dòng
-    exportJdbc.query("SELECT id, status, total_vnd FROM orders", rs -> {
-        writeCsvLine(out, rs);                             // xử lý từng dòng, bộ nhớ không phình
-    });
+public void exportOrdersCsv(Writer out) {
+    // Khởi tạo bản riêng để không ảnh hưởng bean JdbcTemplate dùng chung
+    JdbcTemplate streamingJdbc = new JdbcTemplate(dataSource);
+    streamingJdbc.setFetchSize(1_000); // PgJDBC kéo mỗi đợt 1.000 dòng
+
+    streamingJdbc.query(
+        "SELECT id, status, total_vnd FROM orders ORDER BY id",
+        rs -> writeCsvLine(out, rs)
+    );
 }
 ```
 
-`JdbcTemplate` mới vẫn lấy connection qua `DataSourceUtils`, nên chạy trong đúng transaction của `@Transactional`; không đặt `fetchSize` lên bean `JdbcTemplate` dùng chung vì sẽ ảnh hưởng mọi nơi khác.
+Đừng bao giờ gọi `setFetchSize` trực tiếp lên bean `JdbcTemplate` singleton dùng chung toàn ứng dụng vì mọi truy vấn ngắn khác sẽ bị ép mở cursor (và mất luôn khả năng chạy Parallel Query của PostgreSQL).
 
 ## 5. Bẫy thường gặp và sự cố
 
-Các bẫy dưới đây đều không có câu SQL nào "chậm" trong log, nên dễ bị bỏ qua.
+### 5.1 N+1 ẩn trong ORM không bao giờ xuất hiện trong Slow Query Log
 
-### 5.1 N+1 ẩn trong ORM
+- **Triệu chứng:** API danh sách chậm tỉ lệ thuận với tham số `pageSize` (lấy 10 đơn mất 40 ms, lấy 50 đơn mất 200 ms), nhưng slow query log trên database hoàn toàn sạch bóng.
+- **Nguyên nhân:** Hibernate/JPA kích hoạt lazy-loading cho từng phần tử trong vòng lặp (hoặc đổi bừa sang `FetchType.EAGER` khiến mọi nơi tải Entity đều kéo theo dây chuyền truy vấn phụ).
+- **Cách phát hiện:** Soi `pg_stat_statements` sắp xếp `ORDER BY calls DESC`, hoặc xem distributed tracing thấy hàng chục span SQL giống hệt nhau nối đuôi dưới cùng một HTTP request.
+- **Cách sửa:** Gom bằng `ANY($1)`, `JOIN FETCH`, `@EntityGraph` hoặc `@BatchSize` / `hibernate.default_batch_fetch_size`; viết test khẳng định số câu SQL là hằng số như Mục 4.3.
 
-- **Triệu chứng:** API chậm tỉ lệ thuận với số phần tử trong danh sách; log có hàng chục câu giống nhau.
-- **Nguyên nhân:** ORM nạp quan hệ lười cho từng phần tử.
-- **Cách phát hiện:** `pg_stat_statements` sắp theo `calls`; đếm câu SQL theo request trong test.
-- **Cách sửa:** gom bằng `IN`/JOIN; trong JPA dùng fetch join, entity graph, batch fetch.
+### 5.2 Đánh giá tối ưu truy vấn bị Buffer Pool đánh lừa
 
-### 5.2 Đánh giá truy vấn chỉ bằng lần chạy đầu hoặc lần chạy sau
+- **Triệu chứng:** Bạn sửa một câu SQL trên máy dev hoặc staging, thấy thời gian giảm từ 320 ms xuống 12 ms rồi tự tin đẩy lên production — nhưng production vẫn chạy chậm y như cũ.
+- **Nguyên nhân:** Bạn đang so **lần chạy 1 (cold cache, phải đọc đĩa)** của câu cũ với **lần chạy 2 (warm cache, đọc từ RAM)** của câu mới; hơn nữa dữ liệu máy dev quá nhỏ nên nằm gọn 100% trong RAM.
+- **Cách phát hiện:** Luôn bật `BUFFERS` khi đo (`EXPLAIN (ANALYZE, BUFFERS)`); nếu câu cũ hiện `shared read=15000` còn câu mới hiện `shared hit=15000` thì **tổng số page chạm tới không hề giảm**!
+- **Cách sửa:** Đánh giá dựa trên **tổng số page chạm tới (`hit + read`)** — đây là chỉ số ổn định không bị cache làm nhiễu — và chạy lặp nhiều lần trên dữ liệu có kích thước gần sát production.
 
-- **Triệu chứng:** tối ưu "thành công" trên máy dev nhưng production vẫn chậm, hoặc ngược lại.
-- **Nguyên nhân:** lần đầu đọc disk, lần sau đọc RAM; dữ liệu dev nhỏ nằm trọn trong RAM.
-- **Cách sửa:** đo cả hai, xem `shared hit` và `read` trong `EXPLAIN (ANALYZE, BUFFERS)`; thử trên dữ liệu kích thước gần thật.
+### 5.3 Thống kê cũ (`pg_stats`) khiến Planner chọn sai thuật toán
 
-### 5.3 Statistics cũ khiến planner chọn sai
+- **Triệu chứng:** Truy vấn đột nhiên chậm hàng trăm lần sau đợt import dữ liệu lớn, hoặc vừa tạo bảng mới nạp 5 triệu dòng; `EXPLAIN ANALYZE` hiện Planner ước lượng `rows=1` nhưng thực tế trả về `500.000` dòng và chọn `Nested Loop` thay vì `Hash Join`.
+- **Nguyên nhân:** `ANALYZE` chưa kịp chạy (autovacuum chỉ tự chạy `ANALYZE` sau khi bảng thay đổi quá ngưỡng mặc định `50 + 10%` số dòng). Lưu ý tránh nhầm 3 lệnh khác nhau: **`ANALYZE`** lấy mẫu cập nhật thống kê cho Planner, **`VACUUM`** dọn dòng chết, còn **`EXPLAIN ANALYZE`** chạy thật câu SQL để đo kế hoạch thực thi.
+- **Cách phát hiện:** Kiểm tra cột `last_analyze`, `last_autoanalyze` trong `pg_stat_user_tables` và đối chiếu `rows` ước lượng với `actual rows` trong plan.
+- **Cách sửa:** Chủ động chạy `ANALYZE <ten_bang>;` ngay cuối mỗi job bulk load / migration dữ liệu lớn.
 
-- **Triệu chứng:** sau khi nhập một lượng lớn dữ liệu, truy vấn đột nhiên chậm; `EXPLAIN` ước lượng `rows=1` nhưng thực tế hàng trăm nghìn dòng.
-- **Nguyên nhân:** statistics chưa được cập nhật nên ước lượng sai, planner chọn plan không phù hợp.
-- **Cách sửa:** chạy `ANALYZE orders;` sau khi nạp dữ liệu lớn; autovacuum thường làm việc này định kỳ.
-
-:::pitfall SELECT * trong code ứng dụng
-`SELECT *` đọc và gửi mọi cột, kể cả cột văn bản lớn không dùng tới, làm tăng dữ liệu đi qua mạng và có thể ngăn database dùng index-only scan. Chỉ chọn cột cần thiết, đặc biệt ở API danh sách.
+:::pitfall Lạm dụng `SELECT *` và quên `ORDER BY` khi dùng `LIMIT`
+Viết `SELECT *` trên bảng có cột `TEXT`/`JSONB` lớn khiến PostgreSQL phải đọc thêm bảng phụ **TOAST** để giải nén dữ liệu không dùng tới, đồng thời khoá chết cơ hội chạy Index-Only Scan. Bên cạnh đó, dùng `LIMIT 20` mà thiếu `ORDER BY` (hoặc `ORDER BY` trên cột có giá trị trùng mà không thêm `id` làm tie-breaker) sẽ trả về danh sách nhảy lung tung ngay khi bảng có `UPDATE`, `VACUUM` hoặc Planner đổi plan.
 :::
 
 ## 6. Trade-off, so sánh và khi nào không dùng
 
-**Gom thành một truy vấn lớn hay tách nhiều truy vấn nhỏ:**
+Khi tối ưu số round trip, câu hỏi thực tế nhất là: nên gom hết vào một câu `JOIN` khổng lồ hay tách thành 2–3 câu truy vấn gọn dùng `ANY($1)`?
 
-| Cách | Ưu | Nhược | Hợp khi |
+| Chiến lược truy vấn | Ưu điểm | Nhược điểm / Cái giá | Khi nào phù hợp |
 |---|---|---|---|
-| Nhiều câu nhỏ (N+1) | Code đơn giản | Nhiều round trip, chậm theo N | Không nên cho danh sách |
-| Một câu `IN (...)` cho dữ liệu liên quan | Ít round trip, kết quả không nhân bản | Ứng dụng phải ghép kết quả | Danh sách kèm quan hệ một–nhiều |
-| Một câu JOIN | Một round trip | Kết quả nhân bản dòng khi join quan hệ một–nhiều | Cần ít cột, quan hệ một–một hoặc nhiều–một |
-| Một câu cực lớn gom mọi thứ | Một round trip | Khó đọc, plan khó dự đoán | Báo cáo, cần đo kỹ |
+| **Nhiều câu nhỏ (N+1)** | Code ORM mặc định cực ngắn | Hàng chục–trăm round trip mạng; cạn connection pool khi tải cao | Tuyệt đối tránh cho API danh sách |
+| **2–3 câu gọn dùng `ANY($1)`** | Giữ ít round trip (hằng số 2–3), **không nhân bản dòng**, dễ đọc và cache | Code Java tự nhóm kết quả vào `Map<orderId, List<...>>` | Danh sách có nhiều quan hệ **1–nhiều** (`orders` + `lines` + `payments`) |
+| **1 câu `JOIN`** | Đúng **1 round trip** duy nhất | Nhân bản dữ liệu (Cartesian explosion) nếu `JOIN` nhiều bảng 1–nhiều cùng lúc | Quan hệ **1–1** hoặc **nhiều–1** (đơn kèm tên khách), hoặc ít cột |
+| **1 siêu query gom mọi thứ** | 1 round trip | Câu SQL khó bảo trì, Planner dễ ước lượng sai khi nối > 8–12 bảng | Báo cáo phức tạp, cần đo `EXPLAIN` kỹ và tách CTE rõ ràng |
 
-**Prepared statement:** câu lệnh được chuẩn bị một lần, chạy nhiều lần với tham số khác nhau, bỏ được bước parse (và có thể cả bước lập plan) ở các lần sau. Driver JDBC của PostgreSQL tự chuyển sang prepared statement phía server sau vài lần chạy cùng một câu. Luôn dùng tham số (`?`, `$1`) thay vì ghép chuỗi, vừa nhanh hơn vừa chống SQL injection.
+**Khi nào KHÔNG cần cố gom thành 1 câu SQL duy nhất:**
+- **Hai bảng 1–nhiều song song (Cartesian product):** Nếu 1 đơn có 10 sản phẩm và 5 lịch sử thanh toán, `JOIN` thẳng 3 bảng sẽ phình thành `10 × 5 = 50` dòng trùng lặp cho mỗi đơn! Tách thành **3 câu truy vấn gọn** (1 câu lấy đơn, 1 câu lấy lines theo `ANY($1)`, 1 câu lấy payments theo `ANY($1)`) tốn đúng 3 round trip nhưng sạch, nhanh và nhẹ RAM hơn nhiều.
+- **Lấy dữ liệu lớn theo lô / Export:** Cố nhồi hàng triệu dòng qua một lượt kéo không `fetchSize` sẽ làm JVM tràn Heap; hãy tách trang theo Keyset hoặc stream bằng cursor.
 
-## 7. Góc phỏng vấn
+Cây quyết định nhanh khi thiết kế truy vấn lấy danh sách kèm dữ liệu liên quan:
 
-Câu hỏi này kiểm tra bạn có hình dung được database "bên trong" không, thay vì coi nó là hộp đen.
+```text
+API lấy danh sách N bản ghi kèm quan hệ liên quan?
+  |-- Quan hệ 1-1 hoặc N-1 (VD: đơn -> tên khách)
+  |     +--> Gom bằng 1 câu JOIN (chỉ SELECT cột cần dùng)
+  +-- Quan hệ 1-N (VD: đơn -> danh sách sản phẩm)
+        |-- Chỉ 1 quan hệ 1-N, ít cột --> JOIN hoặc 2 câu ANY($1)
+        +-- Từ 2 quan hệ 1-N trở lên -> Tách mỗi quan hệ 1 câu ANY($1)
+                                        (3 round trip, không phình)
+```
 
-:::interview "Một câu SELECT được database thực thi qua những bước nào?"
-Kể theo chặng: connection và tiến trình backend; parser kiểm tra cú pháp; analyzer kiểm tra bảng, cột, quyền; planner dùng statistics ước lượng chi phí và chọn plan (seq scan hay index scan, thứ tự và cách join); executor chạy plan, đọc dữ liệu theo page qua buffer pool, cache miss thì đọc từ hệ điều hành hoặc disk; kết quả gửi về. Điểm cộng: giải thích vì sao lần hai nhanh hơn, vì sao statistics cũ làm plan sai.
+## 7. Checklist khi Review PR có truy vấn SQL / JPA
+
+- **Không có `SELECT *` ở API danh sách?** Luôn liệt kê rõ cột (DTO Projection) để tránh kéo cột `TEXT`/`JSONB` trong TOAST và giữ đường cho Index-Only Scan.
+- **Có vòng lặp gọi DB hoặc lazy-loading ẩn không?** Kiểm tra kỹ chỗ map Entity sang DTO; các endpoint danh sách quan trọng phải có test khẳng định số lượng SQL là hằng số.
+- **Mọi câu có `LIMIT` đều có `ORDER BY` ổn định?** Đảm bảo có cột duy nhất (như `id`) làm tie-breaker để thứ tự không nhảy loạn khi dữ liệu thay đổi.
+- **Tham số truyền qua `PreparedStatement`?** Không bao giờ nối chuỗi giá trị người dùng vào SQL; với danh sách ID động trên PostgreSQL, ưu tiên `= ANY($1)` thay vì sinh chuỗi `IN (?,?,...)` dài biến thiên.
+- **Job đọc dữ liệu lớn đã stream đúng cách chưa?** Đảm bảo chạy trong `@Transactional(readOnly = true)` kèm `fetchSize` trên `JdbcTemplate` cục bộ thay vì nạp toàn bộ bảng vào `List<>`.
+
+## 8. Góc phỏng vấn
+
+:::interview "Một câu SELECT được PostgreSQL thực thi qua những bước nào? Vì sao lần chạy thứ hai lại nhanh hơn lần đầu?"
+Trình bày rõ 4 tầng thực thi và 2 tầng RAM cache:
+
+1. **Tiến trình backend & 4 tầng xử lý:** Câu SQL đi qua mạng tới backend process của connection → **Parser** kiểm tra cú pháp tạo Parse Tree → **Analyzer/Rewriter** tra catalog (`pg_class`, `pg_attribute`) kiểm tra bảng/cột/quyền và mở rộng View → **Planner (Optimizer)** dùng thống kê `pg_stats` (cập nhật bởi `ANALYZE`) tính chi phí các phương án quét (`Seq Scan`/`Index Scan`) và JOIN (`Nested Loop`/`Hash Join`/`Merge Join`) để chọn **Plan** rẻ nhất → **Executor** chạy cây Plan theo mô hình kéo (*pull-based*).
+2. **Page 8 KB & 2 tầng RAM:** Database đọc dữ liệu theo từng **Page 8 KB** qua **Buffer Pool (`shared_buffers`)**. Lần chạy đầu (cold), page chưa có trong `shared_buffers` lẫn **OS Page Cache** nên phải đọc từ đĩa (chậm nhất). Lần chạy sau (warm), page đã nằm sẵn trong RAM (`shared hit`) nên trả về chỉ trong vài micro giây.
+
+**Follow-up hay gặp:**
+- *"Đặt `shared_buffers` thật lớn (ví dụ 80% RAM máy chủ) có làm database nhanh hơn không?"* → Không, thường phản tác dụng trên PostgreSQL. Vì PostgreSQL dùng chung với **OS Page Cache**, cấp 80% cho `shared_buffers` sẽ bỏ đói OS cache, gây trùng lặp page ở 2 tầng (*double buffering*) và tăng mạnh chi phí quét dirty page lúc checkpoint. Mức khởi điểm thực tế thường là **~25% RAM**.
+- *"`PreparedStatement` giúp bỏ qua bước nào và có bẫy gì không?"* → Bỏ được bước **Parse** và (từ lần chạy thứ 6 trên server khi chuyển sang **generic plan**) bỏ luôn bước **Plan**. Bẫy là khi dữ liệu bị lệch nặng, generic plan có thể tệ với giá trị hiếm; khi đó cần ép `plan_cache_mode = force_custom_plan` ở phạm vi phù hợp.
+
+**Bị trừ điểm:** Cho rằng database thực thi SQL theo đúng thứ tự viết chữ, nhầm `PreparedStatement` là "cache kết quả câu SELECT", hoặc đổ lỗi "database khởi động chậm" thay vì giải thích cơ chế Buffer Pool cold/warm.
 :::
 
-:::interview "N+1 là gì nhìn từ phía database?"
-Mỗi câu SQL là một round trip; 1 + N câu nhỏ cộng dồn độ trễ mạng dù từng câu đều nhanh. Nhận diện bằng `pg_stat_statements` (câu ngắn có `calls` rất lớn) hoặc đếm câu SQL theo request. Sửa bằng `IN (...)`/JOIN, hoặc fetch join/batch fetch ở ORM. Bị trừ điểm: chỉ nói "thêm index", vì index không giảm số round trip.
+:::interview "N+1 query nhìn từ phía database là gì? Làm sao phát hiện trên production và sửa thế nào?"
+N+1 là 1 câu lấy danh sách N bản ghi cộng N câu truy vấn lẻ lấy dữ liệu liên quan cho từng phần tử. Dù mỗi câu trong DB chỉ tốn dưới 1 ms, mỗi câu vẫn là **1 round trip mạng** (cộng thêm chi phí parse/plan và giữ connection), nên 101 câu dễ kéo API lên vài trăm mili giây mà **không câu nào xuất hiện trong slow query log**.
+
+- **Phát hiện:** Soi **`pg_stat_statements`** sắp theo `ORDER BY calls DESC` — thấy một câu ngắn có `calls` cao gấp N lần lưu lượng gọi API; ở môi trường test thì bật Hibernate `Statistics` khẳng định số câu lệnh là hằng số.
+- **Cách sửa:** Gom thành 1 câu dùng `WHERE order_id = ANY($1)` (ghép trong app, tránh phình dòng với quan hệ 1–nhiều) hoặc `JOIN` (với quan hệ N–1); ở JPA dùng `JOIN FETCH`, `@EntityGraph` hoặc `@BatchSize`.
+
+**Follow-up hay gặp:**
+- *"Tại sao thêm index vào khoá ngoại không sửa được lỗi N+1?"* → Index chỉ giúp mỗi câu con chạy nhanh hơn bên trong DB (từ 1 ms xuống 0,1 ms), nhưng **không giảm được số lượng round trip mạng**; với 100 round trip × 2 ms mạng thì API vẫn chậm trên 200 ms.
+- *"Khi nào nên gom bằng `ANY($1)` thay vì `JOIN`?"* → Khi có từ 2 quan hệ 1–nhiều song song (như đơn hàng kèm cả `order_lines` và `payments`), `JOIN` một cục sẽ gây tích Đề-các nhân bản hàng loạt dòng dữ liệu truyền qua mạng; tách thành 2–3 câu `ANY($1)` giữ round trip ở mức hằng số mà dữ liệu truyền về cực gọn.
+
+**Bị trừ điểm:** Chỉ trả lời "bật slow query log để tìm" hoặc "đổi `@OneToMany` sang `FetchType.EAGER` để sửa N+1".
 :::
 
 ## Key takeaways
 
-- Database chạy SQL qua parser, analyzer, planner (chọn plan theo chi phí ước lượng) và executor.
-- Dữ liệu được đọc theo page 8 KB qua buffer pool; cache miss mới phải đọc từ hệ điều hành hoặc disk.
-- Lần chạy thứ hai nhanh hơn vì page đã nằm trong RAM; đo hiệu năng phải tính cả hai trường hợp.
-- Mỗi câu SQL là một round trip; N+1 chậm vì số câu, không phải vì từng câu chậm.
-- Dùng `EXPLAIN (ANALYZE, BUFFERS)` để xem plan và số page đọc, `pg_stat_statements` để tìm câu bị gọi quá nhiều.
+- PostgreSQL thực thi SQL qua 4 tầng: Parser, Analyzer/Rewriter, Planner (cost-based dựa trên `pg_stats`) và Executor vận hành theo mô hình kéo.
+- Dữ liệu đọc ghi theo Page 8 KB qua 2 tầng RAM (`shared_buffers` và OS Page Cache); lần hai nhanh hơn lần đầu nhờ cache hit, không phải do DB "khởi động".
+- Planner chọn Nested Loop, Hash Join hay Merge Join hoàn toàn theo ước lượng dòng; thống kê cũ (`ANALYZE`) là nguyên nhân hàng đầu gây chọn sai plan.
+- Mỗi câu SQL là một round trip mạng; N+1 chậm do số lượng câu quá lớn, cần bắt bằng `pg_stat_statements` (xếp theo `calls`) và gom bằng `ANY($1)`/JOIN.
+- Luôn đo hiệu năng bằng tổng số page (`EXPLAIN (ANALYZE, BUFFERS)`), tránh `SELECT *` kéo dữ liệu TOAST và dùng `fetchSize` khi đọc tập kết quả lớn.

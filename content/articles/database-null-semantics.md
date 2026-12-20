@@ -2,118 +2,91 @@
 id: art-database-null-semantics
 slug: database-null-semantics
 title: "NULL trong SQL: logic ba giá trị, NOT IN, COUNT, UNIQUE và các bẫy"
-summary: "NULL không phải giá trị mà là 'không biết': so sánh trả UNKNOWN, WHERE <> loại mất dòng NULL, NOT IN gặp NULL trả rỗng, SUM rỗng ra NULL, UNIQUE cho nhiều NULL; khác biệt PostgreSQL và MySQL, có số liệu chạy thật."
+summary: "Giải phẫu NULL từ gốc: NULL không phải 0 hay chuỗi rỗng, cách lưu NULL bitmap trong tuple header, bảng chân trị 3 giá trị giải thích bẫy WHERE != NULL, NOT IN, COUNT/AVG, UNIQUE NULLS NOT DISTINCT và IS DISTINCT FROM."
 topic: database
 subtopic: "SQL"
 level: basic
-readTimeMin: 27
+readTimeMin: 29
 tags: [database, sql, sql-null, three-valued-logic, postgresql, mysql]
-updatedAt: 2026-12-06
+updatedAt: 2026-12-19
 relatedQuestions: [q-database-37, q-database-38]
 relatedArticles: [database-relational-basics, database-sql-aggregation-window, database-data-types]
 ---
 
-NULL là nguồn của một nhóm lỗi SQL rất riêng: truy vấn chạy không báo lỗi, trả kết quả trông hợp lý, nhưng thiếu dòng hoặc sai con số. Báo cáo "khách chưa phải hạng vàng" bỏ sót mọi khách chưa có hạng; truy vấn "sản phẩm chưa từng bán" trả rỗng chỉ vì một dòng có cột NULL; trung bình đơn hàng cao hơn thực tế vì NULL bị bỏ qua. Bài này giải thích logic ba giá trị phía sau, đi qua từng chỗ NULL hành xử khác trực giác, với ví dụ của ShopNow đã chạy trên PostgreSQL 17 và MySQL 8.4.
+`NULL` là nguồn sinh ra loại bug SQL khó chịu nhất trên production: truy vấn chạy êm ru không một dòng exception, trả kết quả nhìn rất hợp lý, nhưng âm thầm làm biến mất hàng nghìn bản ghi hoặc làm sai lệch con số báo cáo. Chiến dịch gửi voucher cho "khách chưa phải hạng vàng" bỏ sót toàn bộ khách mới; câu truy vấn tìm "sản phẩm chưa từng bán" bằng `NOT IN` trả về 0 dòng chỉ vì một dòng dữ liệu bị `NULL`; chỉ số giảm giá trung bình bỗng dưng tăng vọt gấp rưỡi thực tế. Muốn không bao giờ bị `NULL` úp sọt khi viết SQL hay review PR, bạn cần nắm rõ **NULL thực chất được lưu thế nào trong bản ghi**, **bảng chân trị ba giá trị vận hành ra sao**, và **cách các mệnh đề từ `WHERE`, `JOIN`, `COUNT` đến `UNIQUE` đối xử với nó**.
 
-## 1. Tổng quan: NULL là gì và vì sao gây lỗi
+*(Đã quen logic ba giá trị? Bạn có thể lướt nhanh Mục 1–2 rồi nhảy sang Mục 3–6 để xem cách xử lý NULL trên Spring Boot/JDBC, Integration Test và Checklist Review PR.)*
 
-Mục này trả lời: NULL mang ý nghĩa gì, những lỗi nào đến từ nó, và cách nhìn đúng trước khi đi vào chi tiết.
+## 1. Tổng quan: bài toán thực tế và bản chất vật lý của NULL
 
-### 1.1 Vấn đề cần giải quyết
+Mục này làm rõ những lỗi âm thầm mà `NULL` gây ra trên hệ thống thật, đồng thời giải phẫu `NULL` là cái gì và database lưu trữ nó bên dưới trang dữ liệu (page) ra sao.
 
-Đội dữ liệu của **ShopNow** gặp các báo cáo sai, đều không có lỗi nào trong log:
+### 1.1 Những báo cáo sai không một dòng log lỗi trên ShopNow
 
-- **Chiến dịch "nâng hạng" bỏ sót khách.** Truy vấn `WHERE tier <> 'gold'` để tìm khách chưa phải hạng vàng chỉ trả khách hạng bạc; khách mới chưa được xếp hạng (`tier` là NULL) không có trong danh sách.
-- **"Sản phẩm chưa từng bán" trả rỗng.** Truy vấn `WHERE id NOT IN (SELECT product_id FROM order_items)` không trả dòng nào, dù kho có hàng trăm sản phẩm chưa bán. Nguyên nhân: một dòng `order_items` có `product_id` NULL (sản phẩm tặng kèm nhập tay).
-- **Doanh thu ngày lễ hiện trống thay vì 0.** Báo cáo `SUM(total)` cho ngày không có đơn trả NULL, và dashboard hiển thị ô trống, bị hiểu là lỗi hệ thống.
-- **Giá trị đơn trung bình bị thổi phồng.** `AVG(discount)` chỉ tính trên các đơn có giảm giá, bỏ qua đơn không giảm (NULL), nên "giảm giá trung bình mỗi đơn" cao gấp rưỡi thực tế.
-- **Tên hiển thị trống.** `first_name || ' ' || middle_name || ' ' || last_name` ra NULL cho mọi khách không có tên đệm.
-- **Hai khách cùng một email.** Cột `email` có ràng buộc `UNIQUE`, nhưng hai bản ghi với email NULL vẫn được chèn và về sau một luồng "điền email bổ sung" ghi trùng.
+Đội backend và dữ liệu của **ShopNow** liên tục nhận ticket phản ánh sai số liệu từ team vận hành, và điểm chung là ứng dụng không hề ném bất kỳ `SQLException` nào:
 
-### 1.2 NULL là gì
+- **Chiến dịch nâng hạng bỏ sót khách mới:** Câu SQL `WHERE tier <> 'gold'` chỉ lọc ra khách hạng `'silver'`; toàn bộ khách mới chưa xếp hạng (`tier` đang là `NULL`) biến mất khỏi danh sách nhận email.
+- **"Sản phẩm chưa từng bán" trả về 0 dòng:** Câu `WHERE id NOT IN (SELECT product_id FROM order_items)` trả rỗng dù kho còn hàng trăm mã hàng tồn. Nguyên nhân nằm ở duy nhất một dòng quà tặng nhập tay trong `order_items` có `product_id` là `NULL`.
+- **Dashboard doanh thu ngày lễ hiện ô trống:** Ngày không có đơn hàng, `SUM(total_vnd)` trả `NULL` thay vì `0`, khiến frontend tưởng API lỗi.
+- **Giảm giá trung bình bị thổi phồng:** `AVG(discount_vnd)` tự động bỏ qua các đơn không áp mã (`discount_vnd IS NULL`), dẫn đến mức giảm trung bình mỗi đơn cao gấp rưỡi thực tế.
+- **Tên khách hàng mất sạch trên giao diện:** Biểu thức `first_name || ' ' || middle_name || ' ' || last_name` trên PostgreSQL biến thành `NULL` với mọi khách không có tên đệm.
 
-**NULL** là dấu hiệu "**giá trị không biết hoặc không có**", không phải một giá trị. NULL không bằng 0, không bằng chuỗi rỗng, và quan trọng nhất là **không bằng chính nó**: hai giá trị không biết thì không thể nói là bằng nhau.
+### 1.2 NULL thực chất là gì và được lưu ra sao trong Tuple Header
 
-Vì vậy SQL dùng **logic ba giá trị**: mỗi điều kiện có thể là `TRUE`, `FALSE` hoặc `UNKNOWN`. Mọi phép so sánh có NULL (`=`, `<>`, `<`, `>`) cho `UNKNOWN`. Và quy tắc quyết định: **`WHERE` chỉ giữ dòng có điều kiện `TRUE`**; `FALSE` và `UNKNOWN` đều bị loại.
+**`NULL`** trong SQL **không phải một giá trị** — nó không bằng số `0`, không bằng chuỗi rỗng `''`, không bằng `false`, và quan trọng nhất là **không bằng chính nó**. `NULL` là một dấu hiệu mang nghĩa **"không biết"** (*unknown*) hoặc **"không áp dụng"** (*not applicable*, ví dụ `paid_at` của đơn chưa thanh toán).
 
-**Một hình ảnh để dễ nhớ.** Hãy nghĩ tới một phiếu khảo sát có ô "tuổi" bị bỏ trống. Hỏi "người này trên 30 tuổi không?" thì câu trả lời đúng là "không biết", không phải "không". Hỏi "hai người bỏ trống ô tuổi có cùng tuổi không?" cũng là "không biết". Nếu bạn lọc "những người không trên 30 tuổi", người bỏ trống không thuộc nhóm đó, mà cũng không thuộc nhóm "trên 30": họ rơi khỏi cả hai danh sách.
-
-Phép so sánh đúng ở chỗ: NULL là "không biết", và mọi câu hỏi về nó đều ra "không biết". Nó thiếu một điểm: SQL không nhất quán tuyệt đối; một số chỗ như `GROUP BY`, `DISTINCT`, `ORDER BY` lại coi các NULL là "giống nhau" để gom hoặc sắp xếp chúng.
-
-**Vị trí trong truy vấn.**
+Ở tầng lưu trữ vật lý trên đĩa, sự khác biệt giữa `NULL` và giá trị thật (như `''` hay `0`) thể hiện ngay trong cấu trúc mỗi dòng dữ liệu (gọi là **tuple**) nằm trên Heap Page 8 KB của PostgreSQL (xem thêm nền tảng ở [Mô hình quan hệ và SQL cốt lõi](database-relational-basics)). Mỗi dòng đều có một phần đầu **Tuple Header** cố định 23 byte. Khi một dòng có ít nhất một cột mang giá trị `NULL`, PostgreSQL bật cờ `HEAP_HASNULL` trong header và gắn ngay phía sau một mảng bit gọi là **NULL Bitmap** (mỗi cột của bảng ứng với đúng 1 bit: `1` là có dữ liệu, `0` là `NULL`):
 
 ```text
- Dòng dữ liệu         Điều kiện WHERE tier <> 'gold'      Kết quả
- tier = 'gold'   ──▶   FALSE                         ──▶   loại
- tier = 'silver' ──▶   TRUE                          ──▶   giữ
- tier = NULL     ──▶   UNKNOWN                       ──▶   loại   ← dòng "biến mất" không báo lỗi
- Muốn giữ NULL: WHERE tier IS DISTINCT FROM 'gold'   hoặc   tier <> 'gold' OR tier IS NULL
+Bố cục vật lý của 2 dòng bảng customers(id, name, tier, phone):
+
+Dòng 1: (1, 'An', NULL, '0901')  --> tier là NULL (không lưu payload)
++-------------------+--------------+-------------------------+
+| Tuple Header 23 B | NULL Bitmap  | Payload dữ liệu         |
+| (HEAP_HASNULL=1)  | [1, 1, 0, 1] | id=1 | 'An' | '0901'    |
++-------------------+--------------+-------------------------+
+                             ^ bit=0: bỏ qua cột tier, tốn 0 byte!
+
+Dòng 2: (2, 'An', '', '0901')    --> tier là chuỗi rỗng '' (CÓ lưu)
++-------------------+--------------+-------------------------+
+| Tuple Header 23 B | (Không cần   | Payload dữ liệu         |
+| (HEAP_HASNULL=0)  |  bitmap)     | id=2 | 'An' | '' |'0901'|
++-------------------+--------------+-------------------------+
+                                             ^ tốn 1 byte varlena
 ```
 
-### 1.3 Dùng NULL để làm gì
+Nhìn vào sơ đồ trên, bạn sẽ thấy ngay hai sự thật vật lý:
+1. Chuỗi rỗng `''` hay số `0` là những **giá trị cụ thể** nằm trong phần payload dữ liệu (cột `TEXT` rỗng vẫn tốn 1 byte header độ dài `varlena`, cột `INT` bằng `0` tốn 4 byte). Ngược lại, một cột `NULL` chỉ được đánh dấu bằng một bit `0` trong **NULL Bitmap** và hoàn toàn không chiếm byte nào trong payload.
+2. Mọi cột `NOT NULL` không bao giờ sinh ra các bẫy trong bài viết này. Chỉ khi cột cho phép `NULL` — hoặc khi bạn dùng `LEFT JOIN` (tự sinh `NULL` cho bảng bên phải nếu không khớp) — bài toán logic ba giá trị mới xuất hiện.
 
-NULL có chỗ đứng hợp lý:
+## 2. Logic ba giá trị và hành vi cốt lõi của NULL trong SQL
 
-- **Giá trị chưa biết**: ngày giao hàng dự kiến chưa xác định.
-- **Không áp dụng**: `paid_at` của đơn chưa thanh toán; `cancelled_reason` của đơn không huỷ.
-- **Khoá ngoại tuỳ chọn**: đơn không có mã giới thiệu.
+Mục này giải thích nền tảng toán học đằng sau mọi hành vi "khác trực giác" của `NULL`: **logic ba giá trị** (*Three-Valued Logic — 3VL*), rồi lần lượt đi qua `WHERE`, `NOT IN`, hàm tổng hợp, nối chuỗi, `UNIQUE`, `GROUP BY`, `ORDER BY` và `LEFT JOIN`.
 
-Mỗi chỗ dùng NULL là một chỗ mọi truy vấn về sau phải nhớ xử lý. Vì vậy câu hỏi khi thiết kế không phải "có cho NULL không" mà là "NULL ở đây nghĩa là gì, và có giá trị mặc định nào tốt hơn không".
+### 2.1 Bảng chân trị ba giá trị (TRUE / FALSE / UNKNOWN)
 
-### 1.4 Nguyên tắc chung
+Trong Java, biểu thức điều kiện chỉ có hai trạng thái `true` hoặc `false`. Nhưng trong SQL, khi bạn hỏi *"khách này có `tier = 'gold'` không?"* trong khi `tier` là `NULL` ("không biết"), database không thể trả lời "đúng" mà cũng không thể khẳng định "sai" — câu trả lời duy nhất hợp lý là **`UNKNOWN`** (trong kết quả SELECT, PostgreSQL và MySQL hiển thị nó là `NULL`).
 
-| Nguyên tắc | Ví dụ |
-|---|---|
-| Mặc định `NOT NULL`, chỉ cho NULL khi có ý nghĩa rõ | `status NOT NULL`, `paid_at` cho phép NULL |
-| Kiểm tra NULL bằng `IS NULL`, không bằng `= NULL` | `WHERE phone IS NULL` |
-| So sánh "khác" muốn tính NULL thì dùng `IS DISTINCT FROM` | `tier IS DISTINCT FROM 'gold'` |
-| `NOT EXISTS` thay cho `NOT IN (subquery)` | Mục 3.3 |
-| Bọc tổng bằng `COALESCE` khi hiển thị | `COALESCE(SUM(total), 0)` |
-
-**Khi nào không cần lo nhiều:** cột `NOT NULL` không bao giờ gây các bẫy trong bài. Chỉ cột cho phép NULL, và các phép `LEFT JOIN` (sinh NULL cho phía không khớp), mới cần chú ý.
-
-### 1.5 Bài viết này đi qua những gì
-
-**Nên đọc trước:** [Mô hình quan hệ và SQL cốt lõi](database-relational-basics).
-
-- **Mục 2**: thuật ngữ và bảng chân trị ba giá trị.
-- **Mục 3**: so sánh, `WHERE`, `NOT IN` và `NOT EXISTS`, hàm tổng hợp, biểu thức và nối chuỗi, sắp xếp, `UNIQUE` và `GROUP BY`, `LEFT JOIN`.
-- **Mục 4**: sửa sáu báo cáo của ShopNow, ánh xạ NULL sang Java, thiết kế cột để ít NULL, kiểm thử.
-- **Mục 5–6**: các bẫy và lựa chọn.
-- **Mục 7**: cách trả lời phỏng vấn.
-
-## 2. Khái niệm nền và thuật ngữ
-
-Mục này gom thuật ngữ và đưa ra bảng chân trị cần nhớ.
-
-| Thuật ngữ | Giải thích | Ví dụ |
-|---|---|---|
-| **NULL** | Dấu hiệu không biết / không có | `tier` của khách mới |
-| **UNKNOWN** | Giá trị logic thứ ba, kết quả của so sánh với NULL | `NULL = 1` |
-| **IS NULL / IS NOT NULL** | Kiểm tra NULL, luôn trả TRUE hoặc FALSE | `phone IS NULL` |
-| **IS DISTINCT FROM** | So sánh "khác" coi NULL như một giá trị | `NULL IS DISTINCT FROM NULL` là FALSE |
-| **`<=>`** | Toán tử so sánh "bằng" an toàn với NULL của MySQL | `NULL <=> NULL` là 1 |
-| **COALESCE(a, b, ...)** | Trả giá trị khác NULL đầu tiên | `COALESCE(SUM(x), 0)` |
-| **NULLIF(a, b)** | Trả NULL nếu a = b, ngược lại trả a | `x / NULLIF(y, 0)` |
-| **NULLS FIRST / LAST** | Vị trí của NULL khi sắp xếp | `ORDER BY x NULLS LAST` |
-
-**Bảng chân trị logic ba giá trị.**
+Mọi phép so sánh thông thường (`=`, `<>`, `<`, `>`, `<=`, `>=`) có dính `NULL` đều trả về `UNKNOWN`. Dưới đây là bảng chân trị đầy đủ cho `AND`, `OR` và `NOT`:
 
 ```text
- AND       TRUE     FALSE    UNKNOWN          OR        TRUE   FALSE    UNKNOWN
- TRUE      TRUE     FALSE    UNKNOWN          TRUE      TRUE   TRUE     TRUE
- FALSE     FALSE    FALSE    FALSE            FALSE     TRUE   FALSE    UNKNOWN
- UNKNOWN   UNKNOWN  FALSE    UNKNOWN          UNKNOWN   TRUE   UNKNOWN  UNKNOWN
+AND     | TRUE    FALSE   UNKNOWN      OR      | TRUE  FALSE   UNKNOWN
+--------+------------------------      --------+----------------------
+TRUE    | TRUE    FALSE   UNKNOWN      TRUE    | TRUE  TRUE    TRUE
+FALSE   | FALSE   FALSE   FALSE        FALSE   | TRUE  FALSE   UNKNOWN
+UNKNOWN | UNKNOWN FALSE   UNKNOWN      UNKNOWN | TRUE  UNKNOWN UNKNOWN
 
- NOT TRUE = FALSE     NOT FALSE = TRUE     NOT UNKNOWN = UNKNOWN   ← phủ định không "cứu" được dòng NULL
- WHERE và JOIN ON giữ dòng TRUE.   CHECK constraint chấp nhận TRUE và UNKNOWN (chỉ từ chối FALSE).
+NOT TRUE = FALSE  |  NOT FALSE = TRUE  |  NOT UNKNOWN = UNKNOWN
 ```
 
-**Mô hình tư duy:** mỗi khi một cột có thể NULL xuất hiện trong điều kiện, hãy hỏi "dòng NULL sẽ đi về đâu?". Nếu câu trả lời là "bị loại" và bạn không cố ý, truy vấn sai.
+Ba quy tắc vàng rút thẳng từ bảng trên mà bạn phải nằm lòng:
+1. **`NOT UNKNOWN` vẫn là `UNKNOWN`:** Phủ định một câu hỏi "không biết" vẫn ra "không biết", nên thêm `NOT (...)` không bao giờ cứu được dòng `NULL`.
+2. **`WHERE` và `JOIN ... ON` chỉ giữ dòng có kết quả `TRUE`:** Cả `FALSE` lẫn `UNKNOWN` đều bị loại bỏ lặng lẽ.
+3. **`CHECK` constraint ngược lại — chấp nhận cả `TRUE` và `UNKNOWN`:** Ràng buộc `CHECK` chỉ từ chối khi điều kiện trả về `FALSE`.
 
-## 3. Cơ chế hoạt động
+### 2.2 Phép so sánh, WHERE và toán tử `IS DISTINCT FROM`
 
-Mục này đi qua từng chỗ NULL hành xử đặc biệt. Bảng mẫu dùng xuyên suốt:
+Hãy chạy thử trên bảng mẫu `customers` của ShopNow gồm 4 dòng (kết quả kiểm chứng trên PostgreSQL 17):
 
 ```sql
 CREATE TABLE customers (id int PRIMARY KEY, name text, tier text, phone text);
@@ -124,199 +97,117 @@ INSERT INTO customers VALUES
   (4, 'Dũng', NULL,     NULL);
 ```
 
-### 3.1 So sánh với NULL
-
-Đã chạy trên PostgreSQL 17:
+Khi chạy câu lọc khách chưa phải hạng vàng `WHERE tier <> 'gold'`, từng dòng đi qua bộ lọc như sau:
 
 ```text
-select null = null, null <> null, 1 = null;                → null | null | null
-select null is null, null is distinct from null;           → true | false
-select 1 is distinct from null, 1 is not distinct from 1;  → true | true
+Dòng trong bảng      | tier <> 'gold' | Kết quả WHERE
+---------------------+----------------+-------------------------
+1 | An   | NULL      | UNKNOWN        | LOẠI (mất khách mới!)
+2 | Bình | 'gold'    | FALSE          | LOẠI
+3 | Chi  | 'silver'  | TRUE           | GIỮ
+4 | Dũng | NULL      | UNKNOWN        | LOẠI (mất khách mới!)
 ```
 
-`NULL = NULL` không phải `TRUE` mà là `NULL` (UNKNOWN). Vì thế `WHERE phone = NULL` **không bao giờ** trả dòng nào, kể cả dòng có `phone` NULL; cách đúng là `WHERE phone IS NULL`. Một số công cụ và ORM cũ sinh `= NULL` khi tham số là null: đó là lý do truy vấn "tìm khách chưa có số điện thoại" qua API trả rỗng.
+- **Kiểm tra thiếu giá trị:** Vì `NULL = NULL` trả về `UNKNOWN`, câu `WHERE phone = NULL` hoặc `WHERE phone != NULL` **không bao giờ trả về dòng nào**. Bạn bắt buộc phải dùng **`IS NULL`** hoặc **`IS NOT NULL`** (luôn trả `TRUE` hoặc `FALSE`).
+- **So sánh "khác" an toàn với `NULL`:** Chuẩn SQL và PostgreSQL cung cấp toán tử **`IS DISTINCT FROM`** (và **`IS NOT DISTINCT FROM`**). Toán tử này coi `NULL` như một giá trị bình thường: `NULL IS DISTINCT FROM NULL` là `FALSE`, còn `NULL IS DISTINCT FROM 'gold'` là `TRUE`. Chạy `WHERE tier IS DISTINCT FROM 'gold'` sẽ trả đủ cả **An, Chi, Dũng**.
+- **Khác biệt trên MySQL 8.4:** MySQL không hỗ trợ cú pháp `IS DISTINCT FROM`, thay vào đó cung cấp toán tử so sánh bằng an toàn với NULL là **`<=>`** (*NULL-safe equal*). Phép "khác" viết thành `WHERE NOT (tier <=> 'gold')`, hoặc viết dạng chuẩn chạy được trên mọi hệ quản trị CSDL: `WHERE tier <> 'gold' OR tier IS NULL`.
 
-`IS DISTINCT FROM` và `IS NOT DISTINCT FROM` là phiên bản "an toàn với NULL" của `<>` và `=`: coi hai NULL là bằng nhau, NULL khác mọi giá trị. MySQL không có cú pháp này (MySQL 8.4 chỉ có `<=>` cho "bằng", "khác" viết là `NOT (a <=> b)`).
+Lưu ý về hiệu năng trên PostgreSQL: `IS DISTINCT FROM` hiện không tận dụng được B-Tree index thông thường tốt như điều kiện `tier <> 'gold' OR tier IS NULL` (planner có thể dùng index cho nhánh `IS NULL`), và tuyệt đối tránh viết `COALESCE(tier, 'none') <> 'gold'` vì bọc hàm lên cột sẽ vô hiệu hoá index (xem [Index B-Tree](database-index-basics)).
 
-**Hệ quả thực tế:** không bao giờ viết `= NULL`; dùng `IS NULL`, và `IS [NOT] DISTINCT FROM` khi so sánh hai cột có thể NULL.
+### 2.3 Cú lừa `NOT IN (SELECT ...)` và sức mạnh của `NOT EXISTS`
 
-### 3.2 WHERE loại dòng UNKNOWN
-
-Đã chạy trên bảng mẫu:
-
-```text
-select name from customers where tier <> 'gold';                  → Chi
-select name from customers where tier is distinct from 'gold';    → An, Chi, Dũng
-select name from customers where not (tier = 'gold');             → Chi
-```
-
-Với `tier <> 'gold'`, An và Dũng có điều kiện UNKNOWN nên bị loại: đó là sự cố "chiến dịch nâng hạng bỏ sót khách". Thêm `NOT` cũng không giúp: `NOT UNKNOWN` vẫn là UNKNOWN.
-
-Câu hỏi nghiệp vụ quyết định cách viết. "Khách không phải hạng vàng" thường **bao gồm** khách chưa có hạng: viết `tier IS DISTINCT FROM 'gold'` hoặc `tier <> 'gold' OR tier IS NULL`, hoặc `COALESCE(tier, 'none') <> 'gold'`. Cách cuối gói cột vào hàm, làm index trên `tier` không dùng được; hai cách đầu dễ đọc hơn.
-
-Điều tương tự xảy ra với `JOIN ... ON`: `ON a.x = b.x` không ghép hai dòng có `x` cùng là NULL.
-
-**Hệ quả thực tế:** mọi điều kiện phủ định (`<>`, `NOT`, `NOT LIKE`) trên cột cho phép NULL là một câu hỏi: dòng NULL có thuộc kết quả không?
-
-### 3.3 NOT IN gặp NULL trả rỗng
-
-Đây là bẫy nổi tiếng nhất. Bảng `order_items` có một dòng `product_id` NULL:
+Đây là câu hỏi phỏng vấn SQL kinh điển nhất về `NULL`. Giả sử ShopNow có 3 sản phẩm và 2 dòng trong `order_items`, trong đó 1 dòng có `product_id` là `NULL`:
 
 ```sql
 CREATE TABLE products (id int PRIMARY KEY, name text);
-INSERT INTO products VALUES (10,'Áo'), (11,'Quần'), (12,'Mũ');
+INSERT INTO products VALUES (10, 'Áo'), (11, 'Quần'), (12, 'Mũ');
+
 CREATE TABLE order_items (order_id int, product_id int);
 INSERT INTO order_items VALUES (1, 10), (2, NULL);
 ```
 
-Đã chạy:
-
-```text
-select count(*) from products where id not in (select product_id from order_items);
-  → 0
-select count(*) from products p where not exists
-  (select 1 from order_items oi where oi.product_id = p.id);
-  → 2
-```
-
-Vì sao `NOT IN` trả 0? `11 NOT IN (10, NULL)` tương đương `11 <> 10 AND 11 <> NULL` = `TRUE AND UNKNOWN` = `UNKNOWN`. Với mọi id không có trong danh sách, kết quả luôn UNKNOWN; với id có trong danh sách thì FALSE. Không dòng nào TRUE. Một dòng NULL duy nhất trong subquery làm toàn bộ truy vấn trả rỗng: đó là sự cố "sản phẩm chưa từng bán".
-
-`NOT EXISTS` không bị ảnh hưởng: nó hỏi "có dòng nào khớp không", và dòng NULL không khớp với sản phẩm nào, nên không chặn gì. `IN` (không có `NOT`) cũng an toàn vì `x IN (..., NULL)` vẫn TRUE khi x có trong danh sách.
-
-Cách sửa, theo thứ tự ưu tiên:
-
-1. **`NOT EXISTS`**: đúng với NULL, planner thường biến thành anti join hiệu quả.
-2. `LEFT JOIN ... WHERE oi.product_id IS NULL`: tương đương anti join.
-3. Giữ `NOT IN` nhưng thêm `WHERE product_id IS NOT NULL` trong subquery: đúng, nhưng dễ quên ở lần sửa sau.
-
-Trong PostgreSQL, `NOT IN (subquery)` còn có thể chậm vì planner khó biến nó thành anti join (chính vì ngữ nghĩa NULL).
-
-**Hệ quả thực tế:** quy ước team "không dùng `NOT IN` với subquery"; dùng `NOT EXISTS`.
-
-### 3.4 Hàm tổng hợp và NULL
-
-Các hàm tổng hợp (`COUNT(col)`, `SUM`, `AVG`, `MIN`, `MAX`) **bỏ qua NULL**; `COUNT(*)` đếm dòng. Đã chạy trên bảng mẫu:
-
-```text
-select count(*), count(phone), count(tier) from customers;     → 4 | 2 | 2
-```
-
-Bảng `payments(amount)` có giá trị 100, 300, NULL:
-
-```text
-select avg(amount), sum(amount)::numeric / count(*) from payments;   → 200 | 133.33
-select sum(amount) from payments where false;                        → NULL
-select coalesce(sum(amount), 0) from payments where false;           → 0
-```
-
-Ba hệ quả:
-
-- **`AVG` chia cho số dòng khác NULL**, không phải tổng số dòng. Nếu NULL nghĩa là "không giảm giá" (tức 0), `AVG(discount)` cao hơn thực tế: sự cố "giảm giá trung bình thổi phồng". Cách đúng: `AVG(COALESCE(discount, 0))`, hoặc tốt hơn là thiết kế cột `discount NOT NULL DEFAULT 0`.
-- **`SUM` trên tập rỗng là NULL**, không phải 0: sự cố "doanh thu ngày lễ trống". `COUNT` trên tập rỗng là 0.
-- **`COUNT(col)` khác `COUNT(*)`**: `COUNT(phone)` là số khách có điện thoại. Dùng `COUNT(*)` khi muốn đếm dòng; `COUNT(DISTINCT col)` bỏ qua NULL.
-
-**Hệ quả thực tế:** hỏi "NULL ở cột này nghĩa là 0 hay nghĩa là không biết?" trước khi dùng `AVG`; luôn `COALESCE` cho `SUM` hiển thị.
-
-### 3.5 Biểu thức, nối chuỗi và hàm
-
-Hầu hết phép toán và hàm **lan truyền NULL**: một toán hạng NULL thì kết quả NULL. Đã chạy:
-
-```text
-PostgreSQL: select 'Nguyễn ' || null, concat('Nguyễn ', null, 'An');   → null | Nguyễn An
-            select 10 + null, null * 0;                               → null | null
-MySQL:      select concat('a', null), concat_ws(' ', 'a', null, 'b');  → NULL | a b
-```
-
-Trong PostgreSQL, toán tử `||` lan truyền NULL nhưng hàm `concat()` và `concat_ws()` bỏ qua NULL. Trong MySQL, ngược lại, `CONCAT()` lan truyền NULL (chỉ `CONCAT_WS` bỏ qua). Code chuyển từ database này sang database kia rất dễ dính: sự cố "tên hiển thị trống".
-
-`COALESCE` và `NULLIF` là hai công cụ chính:
-
-- `COALESCE(middle_name, '')` thay NULL bằng chuỗi rỗng.
-- `total / NULLIF(qty, 0)` tránh lỗi chia cho 0 bằng cách biến mẫu 0 thành NULL (kết quả NULL thay vì lỗi).
-
-Trong `CASE WHEN col = 'x' THEN ...`, dòng NULL rơi vào nhánh `ELSE` (vì điều kiện UNKNOWN): nếu không có `ELSE`, kết quả là NULL.
-
-**Hệ quả thực tế:** đọc rõ hàm nào lan truyền, hàm nào bỏ qua NULL trên database đang dùng; ghép chuỗi hiển thị dùng `concat_ws`.
-
-### 3.6 Sắp xếp, UNIQUE, GROUP BY và DISTINCT
-
-Ở các chỗ này SQL coi NULL "giống nhau" hoặc đặt nó ở một đầu, và mỗi database đặt một kiểu.
-
-**Sắp xếp.** Đã chạy `ORDER BY tier ASC`:
-
-- PostgreSQL: NULL **cuối** (`gold, silver, NULL, NULL`); `DESC` thì NULL đầu. Coi NULL lớn hơn mọi giá trị.
-- MySQL: NULL **đầu** khi `ASC`. Coi NULL nhỏ hơn mọi giá trị.
-
-PostgreSQL hỗ trợ `NULLS FIRST` / `NULLS LAST` tường minh; MySQL không có cú pháp này, phải viết `ORDER BY tier IS NULL, tier`. Phân trang theo cột có NULL mà không chỉ rõ thứ tự sẽ ra kết quả khác nhau giữa hai database, và phân trang keyset (`WHERE col > ?`) bỏ sót các dòng NULL.
-
-**UNIQUE.** Theo chuẩn SQL, hai NULL không bằng nhau, nên ràng buộc `UNIQUE` cho phép **nhiều dòng NULL**. Đã chạy cả PostgreSQL và MySQL: chèn hai dòng `email` NULL vào cột `UNIQUE` đều thành công. PostgreSQL 15+ có `UNIQUE NULLS NOT DISTINCT`: đã thử, dòng NULL thứ hai báo `duplicate key value violates unique constraint`. Đó là sự cố "hai khách cùng email" ở mục 1.1: điều cần sửa thực ra là thiết kế (email có bắt buộc không), xem mục 4.5.
-
-**GROUP BY và DISTINCT** gom mọi NULL vào **một nhóm**. `SELECT tier, count(*) FROM customers GROUP BY tier` trả ba nhóm: `gold 1`, `silver 1`, `NULL 2`. Báo cáo cần đặt tên cho nhóm này: `COALESCE(tier, '(chưa xếp hạng)')`.
-
-**Hệ quả thực tế:** luôn chỉ rõ `NULLS FIRST/LAST` khi sắp xếp cột có NULL; biết rằng `UNIQUE` không chặn NULL trùng.
-
-### 3.7 LEFT JOIN sinh ra NULL
-
-Ngay cả khi mọi cột đều `NOT NULL`, `LEFT JOIN` sinh NULL cho phía phải khi không có dòng khớp. Hai lỗi phổ biến:
-
-- **Điều kiện phía phải đặt trong WHERE** biến LEFT JOIN thành INNER JOIN:
-
-```sql
--- Sai: khách không có đơn bị loại, vì o.status là NULL → UNKNOWN
-SELECT c.name, o.id FROM customers c LEFT JOIN orders o ON o.customer_id = c.id
-WHERE o.status = 'PAID';
--- Đúng: điều kiện của bảng phải nằm trong ON
-SELECT c.name, o.id FROM customers c LEFT JOIN orders o
-  ON o.customer_id = c.id AND o.status = 'PAID';
-```
-
-- **`COUNT(*)` sau LEFT JOIN** đếm 1 cho khách không có đơn (dòng có phía phải toàn NULL). Đếm số đơn phải dùng `COUNT(o.id)`.
-
-Sơ đồ dưới đây theo truy vấn "sản phẩm chưa từng bán" đi qua `NOT IN` và `NOT EXISTS` trên cùng dữ liệu.
+Nếu bạn viết `SELECT count(*) FROM products WHERE id NOT IN (SELECT product_id FROM order_items)`, PostgreSQL trả về **`0`** thay vì `2`! Hãy nhìn luồng xử lý bên trong database để thấy vì sao chỉ **một** dòng `NULL` lại phá hỏng cả câu truy vấn, và vì sao `NOT EXISTS` miễn nhiễm hoàn toàn:
 
 ```flow
-title: NOT IN và NOT EXISTS khi subquery chứa một dòng NULL
+title: So sánh NOT IN và NOT EXISTS khi subquery chứa một dòng NULL
 actors: Báo cáo, PostgreSQL, Bảng order_items
-Báo cáo -> PostgreSQL: products WHERE id NOT IN (SELECT product_id FROM order_items) | Muốn tìm sản phẩm chưa bán.
-PostgreSQL -> Bảng order_items: đọc product_id
-Bảng order_items --> PostgreSQL: danh sách (10, NULL)
-PostgreSQL -> PostgreSQL: 11 NOT IN (10, NULL) = TRUE AND UNKNOWN = UNKNOWN; mọi id đều UNKNOWN hoặc FALSE
-PostgreSQL --> Báo cáo: 0 dòng | Không lỗi, chỉ thiếu dữ liệu.
-Báo cáo -> PostgreSQL: products p WHERE NOT EXISTS (order_items khớp p.id)
-PostgreSQL -> PostgreSQL: anti join; dòng NULL không khớp sản phẩm nào nên không chặn
-PostgreSQL --> Báo cáo: 2 dòng (Quần, Mũ)
-note: Một dòng NULL làm NOT IN trả rỗng; NOT EXISTS đúng với mọi dữ liệu
+Báo cáo -> PostgreSQL: products WHERE id NOT IN (SELECT product_id FROM order_items)
+PostgreSQL -> Bảng order_items: Đọc toàn bộ product_id
+Bảng order_items --> PostgreSQL: Trả tập (10, NULL)
+PostgreSQL -> PostgreSQL: Với id=11: 11<>10 AND 11<>NULL = TRUE AND UNKNOWN = UNKNOWN | Với id=10 là FALSE; không sản phẩm nào đạt TRUE!
+PostgreSQL --> Báo cáo: 0 dòng | Không báo lỗi, dữ liệu âm thầm rỗng.
+Báo cáo -> PostgreSQL: products p WHERE NOT EXISTS (order_items oi WHERE oi.product_id = p.id)
+PostgreSQL -> PostgreSQL: Chạy Hash Anti Join: dòng NULL không khớp id nào nên không chặn
+PostgreSQL --> Báo cáo: 2 dòng (11 Quần, 12 Mũ) | Đúng nghiệp vụ và tối ưu kế hoạch thực thi.
+note: Một dòng NULL duy nhất làm NOT IN trả rỗng; NOT EXISTS an toàn tuyệt đối
 ```
 
-**Hệ quả thực tế:** sau `LEFT JOIN`, điều kiện lọc bảng phải đặt trong `ON`, đếm bằng cột khoá của bảng phải.
+Hai câu hỏi follow-up rất hay gặp từ cơ chế trên:
+- **Vì sao `IN` (không có `NOT`) không bị ảnh hưởng bởi `NULL`?** Vì `10 IN (10, NULL)` khai triển thành phép `OR`: `10 = 10 OR 10 = NULL` = `TRUE OR UNKNOWN` = **`TRUE`** (theo bảng chân trị ở Mục 2.1). Chỉ phép `NOT IN` khai triển bằng `AND` mới dính bẫy `TRUE AND UNKNOWN = UNKNOWN`.
+- **`LEFT JOIN ... WHERE oi.product_id IS NULL` có tương đương `NOT EXISTS` không?** Có, cả hai đều là phép **Anti Join** và đều miễn nhiễm với `NULL` trong `order_items.product_id`. Tuy nhiên `NOT EXISTS` diễn đạt ý định nghiệp vụ rõ ràng hơn và tự dừng ngay khi gặp dòng khớp đầu tiên (không bị nhân bản dòng nếu bảng phải có nhiều bản ghi trùng). Ngoài ra, trên PostgreSQL, `NOT IN (subquery)` thường chạy chậm hơn vì planner khó chuyển sang `Hash Anti Join` chính do ngữ nghĩa xử lý `NULL` phức tạp của nó.
 
-## 4. Sử dụng trong thực tế
+### 2.4 Hàm tổng hợp (`COUNT`, `SUM`, `AVG`), nối chuỗi và `LEFT JOIN`
 
-Mục này sửa sáu báo cáo ở mục 1.1, rồi đi vào ánh xạ Java, thiết kế cột và kiểm thử. Lệnh đã chạy trên PostgreSQL 17 và MySQL 8.4.
+Mọi **hàm tổng hợp** (*aggregate function*) gồm `COUNT(col)`, `SUM`, `AVG`, `MIN`, `MAX` đều **bỏ qua `NULL`** trước khi tính toán; duy chỉ có `COUNT(*)` là đếm tổng số dòng bất kể cột nào mang `NULL`.
 
-### 4.1 Sửa chiến dịch nâng hạng
+Xét bảng `customers` (4 dòng, 2 khách có `phone`) và bảng `payments(amount)` gồm 3 dòng `(100), (300), (NULL)` chạy trên PostgreSQL 17:
 
-Bối cảnh: tìm khách "chưa phải hạng vàng", bao gồm khách chưa được xếp hạng.
-
-```sql
--- PostgreSQL
-SELECT id, name FROM customers WHERE tier IS DISTINCT FROM 'gold';
-
--- MySQL (không có IS DISTINCT FROM)
-SELECT id, name FROM customers WHERE NOT (tier <=> 'gold');
--- hoặc viết rõ, chạy trên mọi database
-SELECT id, name FROM customers WHERE tier <> 'gold' OR tier IS NULL;
+```text
+Câu truy vấn                           | KQ     | Lý do
+---------------------------------------+--------+----------------
+COUNT(*) trên customers                | 4      | Đếm mọi dòng
+COUNT(phone) trên customers            | 2      | Bỏ 2 dòng NULL
+AVG(amount) trên (100, 300, NULL)      | 200    | (100+300) / 2
+SUM(amount)::numeric / COUNT(*)        | 133.33 | (100+300) / 3
+SUM(amount) trên tập rỗng (WHERE 1=0)  | NULL   | Tập rỗng -> NULL
+COALESCE(SUM(amount), 0) tập rỗng      | 0      | Thay NULL -> 0
+COUNT(*) trên tập rỗng (WHERE 1=0)     | 0      | Đếm rỗng -> 0
 ```
 
-Trong PostgreSQL, `IS DISTINCT FROM` không dùng được index B-Tree thông thường như `=`; với bảng lớn, dạng `tier <> 'gold' OR tier IS NULL` cho planner nhiều lựa chọn hơn (index có thể phục vụ `IS NULL`). Tốt hơn nữa là sửa gốc: khách mới được gán `tier = 'standard'` mặc định, cột `NOT NULL`. Khi đó câu hỏi "chưa xếp hạng" không còn tồn tại và mọi truy vấn trở lại đơn giản.
+Từ bảng đối chiếu này, bốn điểm bạn cần nắm chắc khi làm báo cáo (đọc sâu thêm ở bài [GROUP BY, HAVING, window function và CTE](database-sql-aggregation-window)):
+1. **`AVG(col)` chia cho số dòng khác `NULL`:** Nếu `NULL` trong cột `discount` thực chất mang nghĩa "giảm 0 đồng", dùng `AVG(discount)` sẽ làm sai lệch mẫu số. Hãy viết `AVG(COALESCE(discount, 0))` — hoặc tốt nhất thiết kế cột `discount NOT NULL DEFAULT 0`. Hàm `COUNT(DISTINCT col)` cũng bỏ qua `NULL`.
+2. **`SUM` trên tập rỗng ra `NULL`, không phải `0`:** Luôn bọc `COALESCE(SUM(total_vnd), 0)` cho báo cáo và dashboard. Hàm **`COALESCE(a, b, ...)`** trả về đối số đầu tiên khác `NULL`.
+3. **Biểu thức toán học và nối chuỗi lan truyền `NULL`:** `10 + NULL` và `NULL * 0` đều ra `NULL`. Khi tránh chia cho 0, dùng **`NULLIF(a, b)`** (trả về `NULL` nếu `a = b`, ngược lại trả `a`), ví dụ `total / NULLIF(qty, 0)` sẽ trả `NULL` thay vì ném lỗi `division by zero`. Với nối chuỗi, chú ý khác biệt lớn giữa hai hệ quản trị CSDL:
+   - **PostgreSQL:** Toán tử `||` lan truyền `NULL` (`'Nguyễn ' || NULL` → `NULL`), còn hàm `concat()` và `concat_ws()` **bỏ qua `NULL`**.
+   - **MySQL 8.4:** Hàm `CONCAT()` **lan truyền `NULL`** (`CONCAT('a', NULL)` → `NULL`), chỉ có **`CONCAT_WS()`** bỏ qua `NULL`. Dùng `concat_ws(' ', ...)` giúp code chạy nhất quán trên cả hai database (nhưng lưu ý nó không bỏ qua chuỗi rỗng `''`).
+4. **`LEFT JOIN` tự sinh `NULL` dù mọi cột đều `NOT NULL`:** Khi khách chưa có đơn hàng, `LEFT JOIN orders o` vẫn giữ dòng khách và điền `NULL` vào toàn bộ các cột của `o`. Nếu bạn đặt `WHERE o.status = 'PAID'`, điều kiện với khách không có đơn thành `NULL = 'PAID'` (`UNKNOWN`) và bị loại sạch — biến `LEFT JOIN` thành `INNER JOIN`! Điều kiện lọc bảng bên phải phải nằm trong mệnh đề **`ON`**, và muốn đếm số đơn của từng khách phải dùng **`COUNT(o.id)`** thay vì `COUNT(*)` (vì `COUNT(*)` sẽ đếm `1` cho khách không có đơn).
 
-Đặt quy tắc review: mỗi điều kiện `<>` / `NOT` trên cột cho phép NULL phải có comment hoặc xử lý NULL tường minh.
+### 2.5 `GROUP BY`, `DISTINCT`, `UNIQUE` và `ORDER BY` (PostgreSQL vs MySQL)
 
-### 4.2 Sửa sản phẩm chưa từng bán
+Dù trong biểu thức so sánh `NULL = NULL` là `UNKNOWN`, SQL lại hành xử khác ở bốn mệnh đề sau:
 
-Bối cảnh: truy vấn `NOT IN` trả rỗng.
+- **`GROUP BY` và `DISTINCT` gom toàn bộ `NULL` vào chung một nhóm:** Chạy `SELECT tier, count(*) FROM customers GROUP BY tier` trả ra 3 nhóm: `'gold' (1)`, `'silver' (1)`, và `NULL (2)`. Khi xuất báo cáo, nhớ gắn nhãn bằng `COALESCE(tier, '(chưa xếp hạng)')`.
+- **`UNIQUE` mặc định cho phép nhiều dòng `NULL`:** Vì theo chuẩn SQL hai `NULL` không bằng nhau, cả PostgreSQL và MySQL đều cho phép chèn nhiều dòng có `email = NULL` vào cột `UNIQUE`. Tuy nhiên từ **PostgreSQL 15+**, bạn có thêm tuỳ chọn **`UNIQUE NULLS NOT DISTINCT`** để chỉ cho phép **tối đa một dòng `NULL`** — rất hữu ích khi bảng cấu hình đa khách hàng (`tenant_id`) chỉ được có đúng một bản ghi cấu hình mặc định mang `tenant_id IS NULL`.
+- **`ORDER BY` xếp `NULL` ngược hẳn nhau giữa PostgreSQL và MySQL:**
+  - **PostgreSQL:** Coi `NULL` lớn hơn mọi giá trị → `ORDER BY tier ASC` đẩy `NULL` xuống **cuối** (`gold, silver, NULL, NULL`), còn `DESC` đẩy `NULL` lên **đầu**. Hỗ trợ cú pháp chuẩn `NULLS FIRST` / `NULLS LAST`.
+  - **MySQL 8.4:** Coi `NULL` nhỏ hơn mọi giá trị → `ORDER BY tier ASC` đẩy `NULL` lên **đầu**. Không hỗ trợ `NULLS LAST`, phải viết `ORDER BY tier IS NULL, tier ASC`.
+
+## 3. Triển khai thực tế và kiểm thử trong Spring Boot
+
+Mục này sửa dứt điểm các truy vấn báo cáo của ShopNow bằng SQL chuẩn PostgreSQL 16+, hướng dẫn ánh xạ `NULL` an toàn qua JDBC / Spring Data JPA, và viết Integration Test với Testcontainers để chặn bug tái diễn trên CI.
+
+### 3.1 Viết đúng truy vấn báo cáo và thêm `NOT NULL` không downtime
+
+Báo cáo doanh thu từng ngày trong tháng của ShopNow kết hợp trọn 3 điểm xử lý `NULL` (`COALESCE(SUM)`, `COUNT(o.id)`, điều kiện bảng phải đặt trong `ON`), kèm hai chỉ số giảm giá trung bình đặt tên tường minh để không gây hiểu nhầm:
 
 ```sql
+-- 1. Doanh thu & số đơn theo ngày, kể cả ngày không có đơn
+SELECT d::date                       AS day,
+       COALESCE(SUM(o.total_vnd), 0) AS revenue,
+       COUNT(o.id)                   AS paid_orders -- không dùng COUNT(*)
+FROM generate_series('2026-11-01'::date, '2026-11-30', interval '1 day') AS d
+LEFT JOIN orders o
+       ON o.created_at >= d AND o.created_at < d + interval '1 day'
+      AND o.status = 'PAID'                         -- đặt trong ON, không ở WHERE
+GROUP BY d
+ORDER BY d;
+
+-- 2. Phân tách rõ 2 câu hỏi trung bình giảm giá
+SELECT AVG(COALESCE(discount_vnd, 0)) AS avg_discount_all_orders,
+       AVG(discount_vnd)              AS avg_discount_when_applied
+FROM orders WHERE status = 'PAID';
+
+-- 3. Tìm sản phẩm chưa từng bán: luôn dùng NOT EXISTS
 SELECT p.id, p.name
 FROM products p
 WHERE NOT EXISTS (
@@ -324,204 +215,194 @@ WHERE NOT EXISTS (
 );
 ```
 
-Kiểm tra kế hoạch: `EXPLAIN` cho thấy `Hash Anti Join` (PostgreSQL) thay vì một subplan chạy cho từng dòng. Cùng lúc, sửa dữ liệu nguồn: dòng `order_items` không có `product_id` là dữ liệu bẩn. Thêm ràng buộc:
+Để trị tận gốc dữ liệu bẩn `order_items.product_id IS NULL` trên bảng production lớn mà không chặn toàn bộ ghi khi chạy `ALTER TABLE ... SET NOT NULL` (vốn giữ khoá mạnh `ACCESS EXCLUSIVE` trong lúc quét cả bảng), PostgreSQL 12+ cho phép chia làm 3 bước không downtime (chi tiết ở [Migration không downtime](database-zero-downtime-migration)):
 
 ```sql
--- Kiểm tra dữ liệu hiện có
-SELECT count(*) FROM order_items WHERE product_id IS NULL;
--- Sửa / xoá các dòng đó, rồi
+-- Bước 1: Thêm constraint NOT VALID (không quét dữ liệu cũ, khoá rất ngắn)
+ALTER TABLE order_items
+    ADD CONSTRAINT chk_oi_product_not_null CHECK (product_id IS NOT NULL) NOT VALID;
+-- Bước 2: Quét xác thực dữ liệu cũ với khoá nhẹ (vẫn đọc/ghi bình thường)
+ALTER TABLE order_items VALIDATE CONSTRAINT chk_oi_product_not_null;
+-- Bước 3: PG 12+ thấy constraint đã valid nên bỏ qua bước quét khi SET NOT NULL
 ALTER TABLE order_items ALTER COLUMN product_id SET NOT NULL;
+ALTER TABLE order_items DROP CONSTRAINT chk_oi_product_not_null;
 ```
 
-Trên bảng lớn, `SET NOT NULL` quét cả bảng dưới khoá mạnh; cách không downtime là thêm `CHECK (product_id IS NOT NULL) NOT VALID`, `VALIDATE CONSTRAINT` (khoá nhẹ), rồi `SET NOT NULL` (PostgreSQL 12+ dùng constraint đã validate để bỏ qua bước quét). Chi tiết ở bài [Migration không downtime](database-zero-downtime-migration).
+### 3.2 Ánh xạ NULL an toàn sang Java 21, JDBC và Spring Data JPA
 
-### 4.3 Sửa báo cáo doanh thu và giá trị trung bình
-
-Bối cảnh: ngày không có đơn hiện trống; giảm giá trung bình bị thổi phồng.
-
-```sql
--- Doanh thu từng ngày trong tháng, kể cả ngày không có đơn
-SELECT d::date AS day,
-       COALESCE(SUM(o.total_vnd), 0) AS revenue,
-       COUNT(o.id)                   AS orders          -- không phải COUNT(*)
-FROM generate_series('2026-11-01'::date, '2026-11-30', interval '1 day') d
-LEFT JOIN orders o
-       ON o.created_at >= d AND o.created_at < d + interval '1 day'
-      AND o.status = 'PAID'                              -- điều kiện của bảng phải nằm trong ON
-GROUP BY d
-ORDER BY d;
-```
-
-Ba điểm NULL trong một truy vấn: `COALESCE(SUM(...), 0)`, `COUNT(o.id)` thay vì `COUNT(*)` (ngày không có đơn đếm 0 chứ không phải 1), và `o.status = 'PAID'` trong `ON` thay vì `WHERE` (nếu không, ngày không có đơn bị loại hẳn).
-
-Giảm giá trung bình:
-
-```sql
-SELECT AVG(COALESCE(discount_vnd, 0)) AS avg_discount_per_order,    -- trên mọi đơn
-       AVG(discount_vnd)              AS avg_discount_when_applied   -- chỉ đơn có giảm
-FROM orders WHERE status = 'PAID';
-```
-
-Hai con số đều có nghĩa, nhưng là hai câu hỏi khác nhau; đặt tên cột rõ để người đọc báo cáo không nhầm.
-
-### 4.4 Sửa tên hiển thị
-
-Bối cảnh: ghép tên ra NULL khi thiếu tên đệm.
-
-```sql
--- PostgreSQL và MySQL đều có concat_ws, bỏ qua NULL
-SELECT concat_ws(' ', last_name, middle_name, first_name) AS full_name FROM customers;
-```
-
-`concat_ws` bỏ qua NULL nhưng **không** bỏ qua chuỗi rỗng: nếu dữ liệu có `middle_name = ''`, kết quả có hai dấu cách. Chuẩn hoá ở đầu ghi: chuỗi rỗng thành NULL (`NULLIF(trim(middle_name), '')`) hoặc ngược lại, chọn một quy ước và áp dụng nhất quán. Trộn cả NULL và chuỗi rỗng cho cùng một ý nghĩa "không có" là nguồn lỗi kéo dài (Oracle còn coi chuỗi rỗng là NULL, làm mọi thứ phức tạp thêm khi di chuyển dữ liệu).
-
-### 4.5 Sửa email trùng với UNIQUE và NULL
-
-Bối cảnh: cột `email UNIQUE` cho phép nhiều NULL, và luồng điền email bổ sung về sau ghi trùng.
-
-Ràng buộc `UNIQUE` vẫn chặn trùng ở **giá trị khác NULL**: hai khách không thể cùng điền `an@shopnow.vn`. Sự cố thật đến từ luồng điền bổ sung chạy `UPDATE` không kiểm tra lỗi trùng ở ứng dụng và nuốt exception. Cách sửa gồm hai phần:
-
-1. Xử lý lỗi `23505 unique_violation` ở ứng dụng thay vì bỏ qua.
-2. Quyết định ngữ nghĩa: nếu mỗi khách bắt buộc có email, cột `NOT NULL` là đủ. Nếu email tuỳ chọn và nhiều NULL là hợp lệ, giữ `UNIQUE` thường. Chỉ dùng `UNIQUE NULLS NOT DISTINCT` (PostgreSQL 15+) khi thật sự muốn "tối đa một dòng NULL", ví dụ một cấu hình mặc định duy nhất có `tenant_id` NULL.
-
-So sánh email thường cần không phân biệt hoa thường: `CREATE UNIQUE INDEX ON customers (lower(email))`. Index này cũng cho phép nhiều NULL.
-
-### 4.6 NULL ở phía Java
-
-Bối cảnh: NULL đi qua JDBC và JPA cũng gây lỗi.
+Không ít lỗi `NULL` lại phát sinh ngay lúc dữ liệu đi từ PostgreSQL lên tầng Java:
 
 ```java
-// JDBC: getInt trả 0 khi cột NULL; phải hỏi wasNull()
-int points = rs.getInt("loyalty_points");
-if (rs.wasNull()) { /* không biết, không phải 0 */ }
+// JDBC thuần: tránh rs.getInt() vì cột NULL sẽ âm thầm biến thành 0!
+int badPoints = rs.getInt("loyalty_points");
+if (rs.wasNull()) {
+    // Phải kiểm tra wasNull() ngay sau khi đọc nếu dùng kiểu nguyên thuỷ
+}
 
-// Tốt hơn: đọc kiểu đối tượng, NULL thành null
-Integer pointsOrNull = rs.getObject("loyalty_points", Integer.class);
+// Cách sạch và an toàn trong Java 21 / JDBC 4.2+: dùng getObject kèm class
+Integer points = rs.getObject("loyalty_points", Integer.class); // trả null thật
 
-// Truyền tham số NULL: dùng setNull với kiểu SQL, hoặc setObject(i, null, Types.INTEGER)
+// Truyền tham số NULL vào PreparedStatement phải kèm kiểu SQL
 ps.setNull(3, java.sql.Types.VARCHAR);
 ```
 
-Với JPA, thuộc tính kiểu nguyên thuỷ (`int`, `long`, `boolean`) gặp cột NULL sẽ báo lỗi khi nạp entity; dùng kiểu bọc (`Integer`, `Long`, `Boolean`) cho cột cho phép NULL. Spring Data JPA với phương thức `findByPhone(String phone)` sinh `WHERE phone = ?`, và gọi với `null` thì không trả gì; dùng `findByPhoneIsNull()` cho trường hợp đó.
+Với **Spring Data JPA**, hãy ghi nhớ hai bẫy lớn:
+1. Khai báo field Entity bằng kiểu nguyên thuỷ (`int`, `long`, `boolean`) cho cột có thể `NULL` sẽ làm Hibernate ném `PropertyAccessException` khi nạp dòng `NULL` — luôn dùng kiểu wrapper (`Integer`, `Long`, `Boolean`) cho cột nullable.
+2. Method dẫn xuất `findByPhone(String phone)` sinh ra `WHERE phone = ?`. Nếu bạn truyền `phone = null`, nó chạy `WHERE phone = NULL` và trả về danh sách rỗng! Hãy dùng `findByPhoneIsNull()` riêng, hoặc viết `@Query` xử lý tường minh.
 
-### 4.7 Thiết kế để ít NULL và kiểm thử
+### 3.3 Integration Test với Testcontainers chống bug NULL tái diễn
 
-Bối cảnh: giảm số chỗ phải nhớ xử lý NULL.
+Mọi truy vấn báo cáo quan trọng nên có ít nhất một bài test trên **Testcontainers** chạy đúng phiên bản PostgreSQL production (đừng dùng H2 vì hành vi `NULLS FIRST/LAST`, `CONCAT`, và `IS DISTINCT FROM` khác nhau), với dữ liệu cố tình gài `NULL` và tập rỗng:
 
-- Cột có giá trị mặc định tự nhiên thì `NOT NULL DEFAULT`: `discount_vnd NOT NULL DEFAULT 0`, `tier NOT NULL DEFAULT 'standard'`, `is_active NOT NULL DEFAULT true`.
-- Thuộc tính chỉ áp dụng cho một số dòng và có nhiều cột đi kèm (thông tin huỷ đơn: lý do, người huỷ, thời điểm) có thể tách bảng riêng `order_cancellations`, thay vì ba cột NULL ở mọi đơn.
-- Giữ NULL khi "không biết" khác thật sự với mọi giá trị: `delivered_at` của đơn chưa giao.
+```java
+@SpringBootTest
+@Testcontainers
+class NullSemanticsReportIT {
 
-Kiểm thử: mỗi truy vấn báo cáo có test với **bộ dữ liệu chứa NULL** ở mọi cột cho phép NULL, và với tập rỗng (ngày không có đơn). Testcontainers chạy đúng phiên bản database production, vì thứ tự NULL và hành vi `CONCAT` khác nhau giữa PostgreSQL và MySQL; test trên H2 không phát hiện được.
+    @Container @ServiceConnection
+    static PostgreSQLContainer<?> pg = new PostgreSQLContainer<>("postgres:16-alpine");
 
-## 5. Bẫy thường gặp và sự cố
+    @Autowired JdbcClient jdbc;
 
-Mỗi bẫy dưới đây cho kết quả sai mà không có lỗi.
+    @Test
+    void notExistsFindsUnsoldProductsEvenWhenOrderItemsHasNullProductId() {
+        jdbc.sql("INSERT INTO products(id, name) VALUES (10,'Áo'),(11,'Quần'),(12,'Mũ')").update();
+        jdbc.sql("INSERT INTO order_items(order_id, product_id) VALUES (1,10),(2,NULL)").update();
 
-### 5.1 So sánh = NULL
+        Integer viaNotIn = jdbc.sql("""
+            SELECT count(*) FROM products
+            WHERE id NOT IN (SELECT product_id FROM order_items)
+            """).query(Integer.class).single();
 
-- **Triệu chứng:** truy vấn tìm dòng thiếu dữ liệu luôn trả rỗng.
-- **Nguyên nhân:** `col = NULL` là UNKNOWN với mọi dòng (mục 3.1).
-- **Cách phát hiện:** tìm `= NULL`, `<> NULL` trong code; ORM sinh `= ?` với tham số null.
-- **Cách sửa:** `IS NULL`, `IS DISTINCT FROM`; phương thức `...IsNull` trong Spring Data.
+        Integer viaNotExists = jdbc.sql("""
+            SELECT count(*) FROM products p
+            WHERE NOT EXISTS (SELECT 1 FROM order_items oi WHERE oi.product_id = p.id)
+            """).query(Integer.class).single();
 
-### 5.2 NOT IN với subquery có NULL
+        assertThat(viaNotIn).isZero();       // minh chứng bẫy NOT IN
+        assertThat(viaNotExists).isEqualTo(2); // trả đúng Quần & Mũ
+    }
+}
+```
 
-- **Triệu chứng:** truy vấn "những X không có Y" trả rỗng sau khi dữ liệu có một dòng NULL.
-- **Nguyên nhân:** `x NOT IN (..., NULL)` không bao giờ TRUE (mục 3.3).
-- **Cách phát hiện:** kiểm tra subquery có cột cho phép NULL; so kết quả với `NOT EXISTS`.
-- **Cách sửa:** `NOT EXISTS`; cột `NOT NULL` khi có thể.
+## 4. Bẫy thường gặp và sự cố
 
-### 5.3 AVG và SUM với NULL
+Mỗi bẫy dưới đây đều tạo ra kết quả sai mà không có dòng stack trace nào trong log ứng dụng.
 
-- **Triệu chứng:** trung bình cao hơn thực tế; tổng hiện trống.
-- **Nguyên nhân:** hàm tổng hợp bỏ qua NULL; `SUM` trên tập rỗng là NULL (mục 3.4).
-- **Cách phát hiện:** so `AVG(col)` với `SUM(col) / COUNT(*)`.
-- **Cách sửa:** `COALESCE` theo đúng ngữ nghĩa; `NOT NULL DEFAULT 0`.
+### 4.1 Dùng `= NULL` hoặc phủ định `<> 'x'` làm biến mất dòng NULL
 
-### 5.4 Điều kiện LEFT JOIN đặt trong WHERE
+- **Triệu chứng:** Truy vấn tìm bản ghi thiếu dữ liệu trả rỗng; truy vấn lọc "khác trạng thái X" làm rơi mất toàn bộ bản ghi đang mang giá trị `NULL`.
+- **Nguyên nhân:** Mọi phép so sánh `=`, `<>`, `NOT LIKE` với `NULL` đều trả `UNKNOWN`, và `WHERE` loại bỏ cả `UNKNOWN` (kể cả khi bọc thêm `NOT (...)`).
+- **Cách phát hiện:** Quét code tìm `= NULL`, `<> NULL`, hoặc method Spring Data truyền đối số `null` vào điều kiện `=`; chạy thử query trên bộ dữ liệu có dòng `NULL`.
+- **Cách sửa:** Dùng `IS NULL` / `IS NOT NULL`; với điều kiện phủ định muốn giữ cả `NULL`, dùng `col IS DISTINCT FROM 'x'` hoặc `col <> 'x' OR col IS NULL` (trên MySQL dùng `NOT (col <=> 'x')`).
 
-- **Triệu chứng:** dòng không khớp ở bảng trái biến mất; LEFT JOIN hành xử như INNER JOIN.
-- **Nguyên nhân:** cột bảng phải là NULL, điều kiện WHERE thành UNKNOWN (mục 3.7).
-- **Cách phát hiện:** đếm dòng trước và sau thêm điều kiện; `EXPLAIN` cho thấy planner đã chuyển thành inner join.
-- **Cách sửa:** đưa điều kiện của bảng phải vào `ON`.
+### 4.2 `NOT IN (SELECT ...)` trả về 0 dòng vì một bản ghi NULL
 
-### 5.5 Thứ tự NULL khác giữa các database
+- **Triệu chứng:** Tính năng "tìm đối tượng chưa từng xuất hiện ở bảng B" chạy bình thường nhiều tháng, đột ngột trả rỗng toàn bộ sau khi phát sinh một dòng dữ liệu bẩn có khoá ngoại `NULL`.
+- **Nguyên nhân:** `x NOT IN (a, NULL)` tương đương `x <> a AND x <> NULL`, luôn đánh giá ra `UNKNOWN` hoặc `FALSE` cho mọi dòng.
+- **Cách phát hiện:** Rà soát mọi câu `NOT IN (SELECT ...)`, kiểm tra xem cột trong subquery có cho phép `NULL` không; đối chiếu kết quả với `NOT EXISTS`.
+- **Cách sửa:** Chuyển sang `NOT EXISTS` (hoặc `LEFT JOIN ... WHERE right.col IS NULL`) làm quy ước bắt buộc của team, đồng thời siết `NOT NULL` cho cột khoá nếu nghiệp vụ cho phép.
 
-- **Triệu chứng:** phân trang trả dòng trùng hoặc thiếu; kết quả sắp xếp khác giữa PostgreSQL và MySQL.
-- **Nguyên nhân:** PostgreSQL đặt NULL cuối khi ASC, MySQL đặt đầu (mục 3.6).
-- **Cách phát hiện:** test sắp xếp với dữ liệu NULL trên đúng database.
-- **Cách sửa:** `NULLS LAST` tường minh (MySQL: `ORDER BY col IS NULL, col`); phân trang keyset theo cột `NOT NULL`.
+### 4.3 `AVG` bị thổi phồng, `SUM` trả NULL và `LEFT JOIN` bị biến thành `INNER JOIN`
 
-:::pitfall CHECK chấp nhận UNKNOWN
-Ràng buộc `CHECK (discount_vnd >= 0)` không chặn giá trị NULL, vì `NULL >= 0` là UNKNOWN và CHECK chỉ từ chối FALSE. Muốn bắt buộc có giá trị, thêm `NOT NULL` riêng; `CHECK` không thay được nó.
+- **Triệu chứng:** Giá trị trung bình cao bất thường; dashboard hiện trống ở ngày không có giao dịch; hoặc dòng bảng trái không khớp bị biến mất sau khi thêm điều kiện lọc bảng phải.
+- **Nguyên nhân:** `AVG`/`SUM` bỏ qua `NULL`; `SUM` tập rỗng ra `NULL`; điều kiện bảng phải đặt trong `WHERE` so sánh với `NULL` sinh ra từ `LEFT JOIN` cho ra `UNKNOWN`; `COUNT(*)` sau `LEFT JOIN` đếm 1 cho dòng không khớp.
+- **Cách phát hiện:** So sánh `AVG(col)` với `SUM(col)::numeric / COUNT(*)`; đếm tổng số dòng trước và sau khi thêm điều kiện `WHERE`; đọc `EXPLAIN` xem planner có đổi `Left Join` thành `Inner Join` không.
+- **Cách sửa:** Đưa điều kiện lọc bảng phải lên mệnh đề `ON`, đếm bằng `COUNT(bảng_phải.id)`, bọc `COALESCE(SUM(...), 0)` khi hiển thị và `AVG(COALESCE(col, 0))` khi `NULL` mang nghĩa `0`.
+
+### 4.4 Thứ tự `ORDER BY` lệch giữa PostgreSQL và MySQL, hỏng phân trang
+
+- **Triệu chứng:** Phân trang bằng keyset (`WHERE updated_at > :cursor`) bỏ sót toàn bộ dòng `NULL`, hoặc giao diện sắp xếp hiển thị khác nhau giữa môi trường test và production.
+- **Nguyên nhân:** PostgreSQL đặt `NULL` cuối khi `ASC`, còn MySQL đặt `NULL` đầu; phép so sánh `>` trong keyset pagination loại toàn bộ dòng `NULL`.
+- **Cách phát hiện:** Kiểm thử sắp xếp và phân trang với tập dữ liệu có giá trị `NULL` trên đúng engine database production.
+- **Cách sửa:** Ghi rõ `NULLS LAST` / `NULLS FIRST` trên PostgreSQL (hoặc `ORDER BY col IS NULL, col` trên MySQL), và luôn thiết kế cột làm con trỏ phân trang keyset là `NOT NULL`.
+
+:::pitfall Ràng buộc CHECK chấp nhận UNKNOWN — không chặn được NULL
+Một câu lệnh `ALTER TABLE orders ADD CONSTRAINT chk_discount CHECK (discount_vnd >= 0)` sẽ **cho phép chèn `discount_vnd = NULL`** bình thường! Bởi vì `NULL >= 0` cho ra `UNKNOWN`, mà `CHECK` chỉ từ chối khi điều kiện là `FALSE`. Nếu muốn cột bắt buộc phải có số không âm, bạn phải khai báo **cả `NOT NULL` lẫn `CHECK (discount_vnd >= 0)`**.
 :::
 
-## 6. Trade-off, so sánh và khi nào không dùng
+## 5. Trade-off, so sánh và khi nào không dùng
 
-Mục này tóm lại các lựa chọn khi làm việc với NULL.
+Cách giảm lỗi `NULL` bền vững nhất không phải cố nhớ mọi mẹo SQL, mà là **hạn chế tối đa số cột cho phép `NULL` ngay từ lúc thiết kế schema**.
 
-| Tình huống | Cách viết an toàn | Tránh |
+Bảng tra cứu một lần duy nhất cho các thao tác SQL thường gặp với `NULL`:
+
+| Tình huống | Cách viết an toàn | Cần tránh |
 |---|---|---|
-| Kiểm tra thiếu giá trị | `col IS NULL` | `col = NULL` |
-| "Khác X" kể cả NULL | `IS DISTINCT FROM` (MySQL `NOT (a <=> b)`) | `col <> X` |
-| "Không có trong tập" | `NOT EXISTS` | `NOT IN (subquery)` |
-| Tổng hiển thị | `COALESCE(SUM(x), 0)` | `SUM(x)` trần |
+| Kiểm tra thiếu giá trị | `col IS NULL` / `IS NOT NULL` | `col = NULL`, `col <> NULL` |
+| So sánh "khác X" giữ cả NULL | `col IS DISTINCT FROM 'X'` hoặc `col <> 'X' OR col IS NULL` | `col <> 'X'` |
+| Loại trừ theo bảng khác | `NOT EXISTS (SELECT 1 ...)` | `NOT IN (SELECT ...)` |
+| Tổng hiển thị / đếm sau LEFT JOIN | `COALESCE(SUM(x), 0)` và `COUNT(right.id)` | `SUM(x)` trần, `COUNT(*)` |
 | Trung bình khi NULL nghĩa là 0 | `AVG(COALESCE(x, 0))` | `AVG(x)` |
-| Ghép chuỗi | `concat_ws` | `||` (PostgreSQL), `CONCAT` (MySQL) |
-| Chia an toàn | `a / NULLIF(b, 0)` | `a / b` |
-| Sắp xếp | `NULLS FIRST/LAST` | Dựa vào mặc định |
-| Tối đa một NULL | `UNIQUE NULLS NOT DISTINCT` (PG15+) | `UNIQUE` thường |
+| Ghép chuỗi bỏ qua NULL | `concat_ws(' ', a, b, c)` | `\|\|` (PostgreSQL), `CONCAT` (MySQL) |
+| Chống chia cho 0 | `a / NULLIF(b, 0)` | `a / b` |
+| Chỉ cho phép tối đa 1 NULL | `UNIQUE NULLS NOT DISTINCT` (PG 15+) | `UNIQUE` thường |
 
-**Cho phép NULL hay không:**
+**Khi nào KHÔNG nên cho phép cột nhận `NULL`:**
+- **Cột có giá trị mặc định mang nghĩa nghiệp vụ rõ ràng:** Ví dụ số tiền giảm giá (`discount_vnd NOT NULL DEFAULT 0`), cờ trạng thái (`is_active NOT NULL DEFAULT true`), hạng thành viên (`tier NOT NULL DEFAULT 'standard'`). Đừng trộn lẫn cả `NULL` lẫn chuỗi rỗng `''` cho cùng một nghĩa "trống" — hãy chuẩn hoá nhất quán ở tầng ghi (ví dụ `NULLIF(trim(col), '')`).
+- **Cột tham gia phân trang keyset hoặc khoá tìm kiếm chính:** Để `NULL` ở đây làm hỏng điều kiện `>` / `<` và gây rối thứ tự sắp xếp.
+- **Nhóm nhiều cột chỉ áp dụng cho một phần nhỏ dữ liệu:** Ví dụ một đơn hàng có 5 cột huỷ đơn (`cancelled_at`, `cancelled_by`, `cancel_reason`...) bị `NULL` ở 95% số dòng → cân nhắc tách sang bảng phụ `order_cancellations` thay vì rải `NULL` tràn lan trên bảng chính.
 
-| Lựa chọn | Ưu | Nhược |
-|---|---|---|
-| `NOT NULL DEFAULT` | Truy vấn đơn giản, không bẫy | Phải có giá trị mặc định có nghĩa |
-| Cho phép NULL | Phân biệt "không biết" với giá trị thật | Mọi truy vấn phải nhớ xử lý |
-| Tách bảng phụ | Không có cột NULL hàng loạt | Thêm JOIN |
-
-**Cây quyết định nhanh:**
+Cây quyết định nhanh khi thiết kế cột mới và viết truy vấn:
 
 ```text
-Cột mới có cần cho phép NULL?
-├─ Có giá trị mặc định tự nhiên (0, false, 'standard')? → NOT NULL DEFAULT
-├─ Chỉ áp dụng cho ít dòng, nhiều cột đi kèm?             → bảng phụ
-└─ "Không biết / chưa xảy ra" khác mọi giá trị?            → cho phép NULL, và:
-     ├─ điều kiện phủ định       → IS DISTINCT FROM hoặc OR col IS NULL
-     ├─ loại trừ theo bảng khác  → NOT EXISTS
-     ├─ tổng hợp                 → COALESCE theo đúng ngữ nghĩa
-     └─ sắp xếp, phân trang      → NULLS FIRST/LAST tường minh
+Cột mới có thực sự cần cho phép NULL không?
+  |-- Có giá trị mặc định tự nhiên (0, false)? -> NOT NULL DEFAULT
+  |-- Nhóm nhiều cột chỉ cho <5% bản ghi?      -> Tách bảng phụ
+  +-- "Chưa biết / chưa xảy ra" khác mọi giá trị (vd: paid_at)?
+        -> Cho phép NULL, và tuân thủ khi truy vấn:
+           * Lọc phủ định   -> IS DISTINCT FROM / OR col IS NULL
+           * Loại trừ bảng  -> NOT EXISTS
+           * Tổng hợp       -> COALESCE theo đúng ngữ nghĩa
+           * Sắp xếp        -> NULLS FIRST / LAST tường minh
 ```
+
+## 6. Checklist khi Review PR có SQL và Entity
+
+Dùng 5 điểm kiểm tra nhanh này mỗi khi review PR thêm cột mới, viết `@Query` hoặc báo cáo:
+
+- **Schema mới có mặc định `NOT NULL` chưa?** Mọi cột không khai báo `NOT NULL` cần có lý do rõ ràng "NULL ở đây mang ý nghĩa gì?" và không trùng lặp với `0` hay `''`.
+- **Có lệnh `NOT IN (SELECT ...)` nào lọt vào PR không?** Yêu cầu chuyển sang `NOT EXISTS` (hoặc `LEFT JOIN ... IS NULL`) bất kể cột subquery hiện tại có `NOT NULL` hay chưa, để phòng tương lai đổi schema.
+- **Điều kiện phủ định (`<>`, `!=`, `NOT LIKE`) trên cột nullable có xử lý dòng `NULL` chưa?** Xác nhận lại nghiệp vụ xem dòng `NULL` cần được giữ hay bỏ.
+- **Truy vấn `LEFT JOIN` và báo cáo đã đúng chỗ chưa?** Kiểm tra điều kiện bảng phải có nằm nhầm trong `WHERE` không, đếm số lượng có dùng `COUNT(right.id)` không, và `SUM` đã bọc `COALESCE(..., 0)` chưa.
+- **Java Entity / JDBC Mapper có an toàn với `NULL` không?** Cột nullable phải map sang kiểu wrapper (`Integer`, `Long`, `Boolean`) và đọc JDBC qua `getObject(col, Class)` thay vì `getInt()` trần.
 
 ## 7. Góc phỏng vấn
 
-Câu hỏi về NULL rất hay xuất hiện ở vòng SQL: người phỏng vấn đưa một truy vấn và hỏi vì sao nó trả rỗng.
+:::interview "Vì sao WHERE id NOT IN (SELECT ...) có thể trả về rỗng dù rõ ràng có nhiều dòng thoả mãn?"
+Đi thẳng vào bản chất logic ba giá trị của SQL:
 
-:::interview "Vì sao WHERE id NOT IN (SELECT ...) trả rỗng dù rõ ràng có dòng thoả mãn?"
-**Cấu trúc câu trả lời:**
+1. **Nguyên nhân cốt lõi:** SQL dùng **logic ba giá trị** (`TRUE`, `FALSE`, `UNKNOWN`). Mọi phép so sánh với `NULL` trả `UNKNOWN`, và mệnh đề `WHERE` chỉ giữ các dòng cho kết quả `TRUE`.
+2. **Khai triển `NOT IN`:** Với danh sách trả về từ subquery là `(10, NULL)`, biểu thức `11 NOT IN (10, NULL)` tương đương `11 <> 10 AND 11 <> NULL` = `TRUE AND UNKNOWN` = `UNKNOWN`. Các dòng trùng `10` thì cho `FALSE`. Do đó chỉ cần subquery dính **một dòng `NULL` duy nhất**, không có bất kỳ dòng nào đạt `TRUE` và cả truy vấn trả về `0` dòng.
+3. **Cách khắc phục:** Thay bằng **`NOT EXISTS`** (vừa an toàn với `NULL`, vừa giúp planner PostgreSQL dễ chuyển sang `Hash Anti Join` nhanh hơn) hoặc `LEFT JOIN ... WHERE right.col IS NULL`. Về dài hạn, siết cột thành `NOT NULL` nếu nghiệp vụ không cho phép thiếu khoá.
 
-1. SQL dùng logic ba giá trị; so sánh với NULL cho UNKNOWN, và WHERE chỉ giữ dòng TRUE.
-2. `x NOT IN (a, NULL)` bằng `x <> a AND x <> NULL` = `TRUE AND UNKNOWN` = UNKNOWN: chỉ cần subquery có một NULL là không dòng nào TRUE.
-3. Sửa bằng `NOT EXISTS` (anti join, không bị NULL ảnh hưởng) hoặc lọc `IS NOT NULL` trong subquery; tốt nhất cột `NOT NULL`.
-4. Kèm theo: `IN` không bị ảnh hưởng; `NOT EXISTS` thường còn nhanh hơn trong PostgreSQL.
+**Follow-up hay gặp:**
+- *"Vì sao `IN` (không có `NOT`) lại không bị ảnh hưởng bởi `NULL` trong subquery?"* → Vì `10 IN (10, NULL)` khai triển bằng phép **`OR`** (`10 = 10 OR 10 = NULL` = `TRUE OR UNKNOWN` = `TRUE`), nên các dòng khớp giá trị khác `NULL` vẫn được trả về bình thường.
+- *"`LEFT JOIN ... WHERE right.id IS NULL` có tương đương `NOT EXISTS` không?"* → Về mặt kết quả chống `NULL` là tương đương (đều là Anti Join), nhưng `NOT EXISTS` diễn đạt mục đích rõ hơn và không bị nhân bản dòng trung gian nếu bảng phải có nhiều bản ghi trùng khoá.
 
-**Điểm cộng:** nhắc `WHERE col <> 'x'` cũng loại dòng NULL; `IS DISTINCT FROM`.
-
-**Câu trả lời bị trừ điểm:** "do lỗi database" hay "NOT IN chậm nên trả rỗng".
+**Bị trừ điểm:** Đổ lỗi do "bug của PostgreSQL/MySQL", nói `NOT IN` trả rỗng vì chạy chậm/timeout, hoặc gợi ý bọc `COALESCE(col, -1)` lên cột gây mất index.
 :::
 
-:::interview "COUNT(*), COUNT(col) và AVG(col) xử lý NULL thế nào?"
-**Trả lời:** `COUNT(*)` đếm mọi dòng; `COUNT(col)` đếm dòng có col khác NULL; `SUM`, `AVG`, `MIN`, `MAX` bỏ qua NULL. Vì thế `AVG(col)` chia cho số dòng khác NULL: với 100, 300, NULL ra 200 chứ không phải 133,33. Nếu NULL nghĩa là 0 thì dùng `AVG(COALESCE(col, 0))`. `SUM` trên tập rỗng trả NULL, nên báo cáo bọc `COALESCE(SUM(...), 0)`. Sau `LEFT JOIN`, đếm bằng `COUNT(cột_khoá_bảng_phải)` để dòng không khớp được 0.
+:::interview "COUNT(*), COUNT(col), SUM và AVG xử lý NULL khác nhau thế nào?"
+Phân tách rõ quy tắc chung và các tình huống thực chiến hay gây sai báo cáo:
 
-**Câu trả lời bị trừ điểm:** "COUNT(col) và COUNT(*) như nhau".
+- **`COUNT(*)`** đếm toàn bộ số dòng (kể cả dòng toàn `NULL`); trên tập rỗng trả `0`.
+- **`COUNT(col)`**, **`COUNT(DISTINCT col)`**, **`SUM`**, **`AVG`**, **`MIN`**, **`MAX`** đều **bỏ qua `NULL`**.
+- **Hệ quả ở `AVG` và `SUM`:** Trên tập `(100, 300, NULL)`, `AVG(amount)` chia cho `2` ra **`200`**, trong khi `SUM(amount) / COUNT(*)` chia cho `3` ra **`133,33`**. Nếu `NULL` thực chất mang nghĩa `0` (như không giảm giá), phải dùng `AVG(COALESCE(col, 0))`. Ngoài ra `SUM` trên tập rỗng trả về **`NULL`**, nên báo cáo luôn bọc `COALESCE(SUM(...), 0)`.
+- **Hệ quả sau `LEFT JOIN`:** Khách không có đơn vẫn sinh ra 1 dòng có phía phải toàn `NULL`, nên `COUNT(*)` sẽ đếm ra `1`. Muốn đếm số đơn phải dùng `COUNT(o.id)`, và điều kiện lọc bảng phải phải đặt trong `ON` thay vì `WHERE`.
+
+**Follow-up hay gặp:**
+- *"Vì sao `COUNT(*)` sau `LEFT JOIN` lại trả về 1 cho khách không có đơn?"* → Vì `LEFT JOIN` luôn bảo toàn ít nhất 1 dòng của bảng trái dù bảng phải không khớp (điền `NULL` cho các cột bảng phải), và `COUNT(*)` đếm sự tồn tại của dòng đó thay vì kiểm tra giá trị cột.
+- *"Khi nào nên giữ `NULL` thay vì dùng `NOT NULL DEFAULT 0`?"* → Khi "chưa có dữ liệu / không áp dụng" khác hoàn toàn với giá trị `0` về mặt nghiệp vụ (ví dụ điểm đánh giá sản phẩm chưa ai chấm phải là `NULL`, nếu điền `0` sẽ kéo tụt điểm trung bình một cách giả tạo).
+
+**Bị trừ điểm:** Khẳng định `COUNT(*)` và `COUNT(col)` cho kết quả giống nhau, hoặc quên mất `SUM` trên tập rỗng trả về `NULL` thay vì `0`.
 :::
 
 ## Key takeaways
 
-- NULL là "không biết": mọi so sánh với NULL cho UNKNOWN, và WHERE chỉ giữ dòng TRUE nên dòng NULL lặng lẽ biến mất.
-- Dùng `IS NULL` và `IS DISTINCT FROM`; `col <> 'x'` loại cả dòng NULL, `col = NULL` không bao giờ khớp.
-- `NOT IN (subquery)` gặp một NULL là trả rỗng; dùng `NOT EXISTS`.
-- Hàm tổng hợp bỏ qua NULL: AVG chia cho số dòng khác NULL, SUM tập rỗng là NULL, `COUNT(col)` khác `COUNT(*)`.
-- UNIQUE cho nhiều NULL, GROUP BY gom NULL thành một nhóm, thứ tự NULL khác giữa PostgreSQL và MySQL.
-- Cách phòng tốt nhất là thiết kế: `NOT NULL DEFAULT` khi có giá trị mặc định có nghĩa, chỉ giữ NULL khi "không biết" thật sự.
+- `NULL` không phải `0` hay `''` mà là "không biết"; trên đĩa PostgreSQL đánh dấu nó bằng NULL Bitmap trong tuple header và không lưu payload.
+- SQL dùng logic 3 giá trị (`TRUE`, `FALSE`, `UNKNOWN`): mọi so sánh với `NULL` ra `UNKNOWN`; `WHERE` loại cả `FALSE`/`UNKNOWN`, còn `CHECK` chấp nhận `UNKNOWN`.
+- Luôn dùng `IS NULL` / `IS DISTINCT FROM` thay cho `= NULL` hoặc `<> 'x'`, và dùng `NOT EXISTS` thay cho `NOT IN (SELECT ...)` để tránh trả rỗng khi gặp `NULL`.
+- `COUNT(*)` đếm mọi dòng, còn `COUNT(col)`, `SUM`, `AVG` bỏ qua `NULL`; luôn bọc `COALESCE(SUM(...), 0)` và dùng `COUNT(right.id)` sau `LEFT JOIN`.
+- `UNIQUE` mặc định cho nhiều `NULL` (dùng `UNIQUE NULLS NOT DISTINCT` ở PG 15+ nếu chỉ cho 1 `NULL`); `ORDER BY` xếp `NULL` ngược nhau giữa PostgreSQL và MySQL.
+- Phòng bệnh hơn chữa bệnh: mặc định khai báo `NOT NULL DEFAULT` khi có giá trị mặc định rõ ràng, và map cột nullable sang kiểu wrapper trong Java.
