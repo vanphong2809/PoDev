@@ -51,6 +51,30 @@ public final class AdminPolicy {
         return coversSensitive(actorPerms, targetPerms);
     }
 
+    /**
+     * Có được nhìn thấy tài khoản, vai trò hoặc dấu vết của {@code targetRole} hay không.
+     * Super Admin ẩn danh hoàn toàn với mọi vai trò khác.
+     */
+    public static boolean canSeeRole(String actorRole, String targetRole) {
+        return !isSuperAdmin(targetRole) || isSuperAdmin(actorRole);
+    }
+
+    /**
+     * Có được xem dòng nhật ký quản trị do {@code entryActorRole} thực hiện hay không.
+     * Kể cả khi vai trò khác được bật quyền {@code admin.audit.all}, chỉ Super Admin mới xem được thao tác của Super Admin.
+     */
+    public static boolean canViewAuditOf(String actorRole, String entryActorRole) {
+        return canSeeRole(actorRole, entryActorRole);
+    }
+
+    /**
+     * Có được xem thông tin hoạt động tóm tắt (đăng nhập gần nhất, lượt AI hôm nay) của {@code targetRole}
+     * trong danh sách người dùng hay không: chỉ Super Admin thấy thông tin hoạt động của chính Super Admin.
+     */
+    public static boolean canViewActivitySummary(String actorRole, String targetRole) {
+        return canSeeRole(actorRole, targetRole);
+    }
+
     /** Vai trò của người đang là Super Admin không đổi được: hệ thống luôn giữ đúng một Super Admin. */
     public static boolean canChangeRoleOf(String targetRole) {
         return !isSuperAdmin(targetRole);

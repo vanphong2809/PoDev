@@ -8,7 +8,11 @@ import org.springframework.stereotype.Component;
 @Component
 public class ContentStatusTracker {
 
-    public record LastImport(Instant at, String trigger, boolean ok, String summary, String error) {}
+    public record LastImport(Instant at, String trigger, boolean bySuperAdmin, boolean ok, String summary, String error) {
+        public LastImport(Instant at, String trigger, boolean ok, String summary, String error) {
+            this(at, trigger, false, ok, summary, error);
+        }
+    }
 
     private final AtomicReference<LastImport> last = new AtomicReference<>();
 

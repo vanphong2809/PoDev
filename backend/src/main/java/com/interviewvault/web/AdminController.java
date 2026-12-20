@@ -43,8 +43,8 @@ public class AdminController {
 
     @PreAuthorize("@perm.has('admin.overview')")
     @GetMapping("/stats")
-    public Stats stats() {
-        return admin.stats();
+    public Stats stats(@AuthenticationPrincipal Jwt jwt) {
+        return admin.stats(CurrentUser.id(jwt));
     }
 
     @PreAuthorize("@perm.has('admin.users.view')")
@@ -81,8 +81,8 @@ public class AdminController {
 
     @PreAuthorize("@perm.has('admin.overview')")
     @GetMapping("/content")
-    public ContentStatus content() {
-        return admin.contentStatus();
+    public ContentStatus content(@AuthenticationPrincipal Jwt jwt) {
+        return admin.contentStatus(CurrentUser.id(jwt));
     }
 
     /** Nạp lại nội dung từ thư mục content/ (idempotent). */
@@ -95,8 +95,9 @@ public class AdminController {
     @PreAuthorize("@perm.has('admin.reports.resolve')")
     @GetMapping("/tutor-reports")
     public PageResponse<ReportRow> reports(@RequestParam(defaultValue = "OPEN") String status,
-                                           @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size) {
-        return admin.reports(status, page, size);
+                                           @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size,
+                                           @AuthenticationPrincipal Jwt jwt) {
+        return admin.reports(CurrentUser.id(jwt), status, page, size);
     }
 
     @PreAuthorize("@perm.has('admin.reports.resolve')")

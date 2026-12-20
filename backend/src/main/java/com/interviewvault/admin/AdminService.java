@@ -106,8 +106,10 @@ public class AdminService {
     @Transactional(readOnly = true)
     public PageResponse<UserRow> listUsers(UUID actorId, String q, String role, Boolean locked, int page, int size) {
         AppUser me = actor(actorId);
+        boolean seeSuperAdmin = AdminPolicy.canSeeRole(me.getRole(), RolePermissions.SUPER_ADMIN);
         Specification<AppUser> spec = (root, query, cb) -> {
             List<Predicate> ps = new ArrayList<>();
+            if (!seeSuperAdmin) ps.add(cb.notEqual(root.get("role"), RolePermissions.SUPER_ADMIN));
             if (q != null && !q.isBlank()) {
                 String like = "%" + q.trim().toLowerCase(Locale.ROOT) + "%";
                 ps.add(cb.or(cb.like(cb.lower(root.get("email")), like), cb.like(cb.lower(root.get("displayName")), like)));
@@ -118,7 +120,10 @@ public class AdminService {
         };
         Page<AppUser> p = users.findAll(spec, PageRequest.of(Math.max(page, 0), Math.min(Math.max(size, 1), 100),
             Sort.by(Sort.Direction.DESC, "createdAt")));
-        Map<UUID, Integer> usage = aiUsageToday(p.getContent().stream().map(AppUser::getId).toList());
+        List<UUID> visibleIds = p.getContent().stream()
+            .filter(u -> AdminPolicy.canViewActivitySummary(me.getRole(), u.getRole()))
+            .map(AppUser::getId).toList();
+        Map<UUID, Integer> usage = aiUsageToday(visibleIds);
         List<UserRow> rows = p.getContent().stream().map(u -> toRow(me, u, usage.getOrDefault(u.getId(), 0))).toList();
         return new PageResponse<>(rows, p.getNumber(), p.getSize(), p.getTotalElements(), p.getTotalPages());
     }
@@ -127,15 +132,18 @@ public class AdminService {
     @Transactional(readOnly = true)
     public UserDetail detail(UUID actorId, UUID targetId, boolean canViewActivity) {
         AppUser me = actor(actorId);
-        AppUser target = target(targetId);
-        return new UserDetail(toRow(me, target, aiUsageToday(List.of(target.getId())).getOrDefault(target.getId(), 0)),
-            target.getDailyGoalMinutes(), target.getInterviewDate(), canViewActivity);
+        AppUser target = visibleTarget(me, targetId);
+        int aiUsed = AdminPolicy.canViewActivitySummary(me.getRole(), target.getRole())
+            ? aiUsageToday(List.of(target.getId())).getOrDefault(target.getId(), 0) : 0;
+        return new UserDetail(toRow(me, target, aiUsed),
+            canViewActivity ? target.getDailyGoalMinutes() : 0,
+            canViewActivity ? target.getInterviewDate() : null, canViewActivity);
     }
 
     @Transactional
     public UserRow lock(UUID actorId, UUID targetId, String reason) {
         AppUser me = actor(actorId);
-        AppUser target = target(targetId);
+        AppUser target = visibleTarget(me, targetId);
         requireManage(me, target);
         if (target.isLocked()) throw ApiException.conflict("Tài khoản đã bị khoá");
         if (AdminPolicy.removesLastSuperAdmin(target.getRole(), target.isLocked(), users.countByRoleAndLockedFalse(RolePermissions.SUPER_ADMIN))) {
@@ -151,7 +159,7 @@ public class AdminService {
     @Transactional
     public UserRow unlock(UUID actorId, UUID targetId) {
         AppUser me = actor(actorId);
-        AppUser target = target(targetId);
+        AppUser target = visibleTarget(me, targetId);
         requireManage(me, target);
         if (!target.isLocked()) throw ApiException.conflict("Tài khoản đang không bị khoá");
         target.unlock();
@@ -163,7 +171,7 @@ public class AdminService {
     @Transactional
     public UserRow resetAiQuota(UUID actorId, UUID targetId) {
         AppUser me = actor(actorId);
-        AppUser target = target(targetId);
+        AppUser target = visibleTarget(me, targetId);
         requireManage(me, target);
         target.resetAiQuota(clock.instant());
         audit.log(me, AuditService.RESET_AI_QUOTA, target, "Đã dùng trước khi đặt lại: "
@@ -174,8 +182,11 @@ public class AdminService {
     @Transactional
     public UserRow changeRole(UUID actorId, UUID targetId, String roleCode) {
         AppUser me = actor(actorId);
-        AppUser target = target(targetId);
+        AppUser target = visibleTarget(me, targetId);
         String newRole = roleCode.strip();
+        if (!AdminPolicy.canSeeRole(me.getRole(), newRole)) {
+            throw ApiException.badRequest("Vai trò không tồn tại");
+        }
         String newName = roles.name(newRole).orElseThrow(() -> ApiException.badRequest("Vai trò không tồn tại"));
         requireManage(me, target);
         if (!AdminPolicy.canChangeRoleOf(target.getRole())) {
@@ -203,60 +214,69 @@ public class AdminService {
     // ---------------- Thống kê ----------------
 
     @Transactional(readOnly = true)
-    public Stats stats() {
+    public Stats stats(UUID actorId) {
+        AppUser me = actor(actorId);
+        boolean seeSuperAdmin = AdminPolicy.canSeeRole(me.getRole(), RolePermissions.SUPER_ADMIN);
         Instant now = clock.instant();
         Instant today = LocalDate.now(clock.withZone(ZONE)).atStartOfDay(ZONE).toInstant();
         Instant week = now.minus(Duration.ofDays(7));
         Map<String, Long> byRole = new LinkedHashMap<>();
+        String roleFilter = seeSuperAdmin ? "r.code <> 'GUEST'" : "r.code not in ('GUEST', 'SUPER_ADMIN')";
         jdbc.query("select r.code, count(u.id) from app_role r left join app_user u on u.role = r.code "
-                + "where r.code <> 'GUEST' group by r.code, r.created_at order by r.created_at, r.code",
+                + "where " + roleFilter + " group by r.code, r.created_at order by r.created_at, r.code",
             rs -> { byRole.put(rs.getString(1), rs.getLong(2)); });
+        String userFilter = seeSuperAdmin ? "" : " and role <> 'SUPER_ADMIN'";
+        String notSaUser = seeSuperAdmin ? "" : " and user_id not in (select id from app_user where role = 'SUPER_ADMIN')";
         return new Stats(byRole,
-            count("select count(*) from app_user where locked"),
-            count("select count(*) from app_user where created_at >= ?", ts(week)),
-            count("select count(*) from app_user where last_login_at >= ?", ts(today)),
-            count("select count(*) from app_user where last_login_at >= ?", ts(week)),
-            aiCalls(today), aiCalls(week),
-            count("select coalesce(sum(input_tokens + output_tokens), 0) from tutor_question where created_at >= ?", ts(today))
-                + count("select coalesce(sum(input_tokens + output_tokens), 0) from tutor_answer where created_at >= ?", ts(today)),
-            count("select count(*) from tutor_session where started_at >= ?", ts(today)),
-            count("select count(*) from exam_attempt where status = 'SUBMITTED' and submitted_at >= ?", ts(week)),
+            count("select count(*) from app_user where locked" + userFilter),
+            count("select count(*) from app_user where created_at >= ?" + userFilter, ts(week)),
+            count("select count(*) from app_user where last_login_at >= ?" + userFilter, ts(today)),
+            count("select count(*) from app_user where last_login_at >= ?" + userFilter, ts(week)),
+            aiCalls(today, notSaUser), aiCalls(week, notSaUser),
+            count("select coalesce(sum(input_tokens + output_tokens), 0) from tutor_question where created_at >= ?" + notSaUser, ts(today))
+                + count("select coalesce(sum(input_tokens + output_tokens), 0) from tutor_answer where created_at >= ?" + notSaUser, ts(today)),
+            count("select count(*) from tutor_session where started_at >= ?" + notSaUser, ts(today)),
+            count("select count(*) from exam_attempt where status = 'SUBMITTED' and submitted_at >= ?" + notSaUser, ts(week)),
             reports.countByStatus(TutorReport.OPEN));
     }
 
-    private long aiCalls(Instant since) {
-        return count("select count(*) from tutor_question where created_at >= ?", ts(since))
-            + count("select count(*) from tutor_answer where provider is not null and created_at >= ?", ts(since));
+    private long aiCalls(Instant since, String userFilter) {
+        return count("select count(*) from tutor_question where created_at >= ?" + userFilter, ts(since))
+            + count("select count(*) from tutor_answer where provider is not null and created_at >= ?" + userFilter, ts(since));
     }
 
     // ---------------- Nội dung ----------------
 
     @Transactional(readOnly = true)
-    public ContentStatus contentStatus() {
+    public ContentStatus contentStatus(UUID actorId) {
+        AppUser me = actor(actorId);
+        boolean seeSuperAdmin = AdminPolicy.canSeeRole(me.getRole(), RolePermissions.SUPER_ADMIN);
         ContentStatusTracker.LastImport last = tracker.last();
+        String trigger = last == null ? null : (last.bySuperAdmin() && !seeSuperAdmin ? "Hệ thống" : last.trigger());
         return new ContentStatus(count("select count(*) from article"), count("select count(*) from question"),
             count("select count(*) from quiz_question"), count("select count(*) from exam"), count("select count(*) from exam_question"),
-            last == null ? null : last.at(), last == null ? null : last.trigger(), last == null ? null : last.ok(),
+            last == null ? null : last.at(), trigger, last == null ? null : last.ok(),
             last == null ? null : last.summary(), last == null ? null : last.error());
     }
 
     /** Nạp lại nội dung (bài viết, câu hỏi, trắc nghiệm) và bài thi; ghi trạng thái và nhật ký. */
     public ContentStatus reloadContent(UUID actorId) {
         AppUser me = actor(actorId);
+        boolean bySa = RolePermissions.SUPER_ADMIN.equals(me.getRole());
         Instant at = clock.instant();
         try {
             ImportReport r = importer.importAll();
             int exams = examImporter.importAll(Path.of(appProps.content().path()));
             String summary = r.articlesTotal() + " bài viết, " + r.questionsTotal() + " câu hỏi, " + r.quizzesTotal()
                 + " câu trắc nghiệm, " + exams + " bài thi (" + r.millis() + " ms)";
-            tracker.record(new ContentStatusTracker.LastImport(at, "Nạp lại bởi " + me.getEmail(), true, summary, null));
+            tracker.record(new ContentStatusTracker.LastImport(at, "Nạp lại bởi " + me.getEmail(), bySa, true, summary, null));
             auditInTx(me, AuditService.RELOAD_CONTENT, null, summary);
         } catch (RuntimeException e) {
-            tracker.record(new ContentStatusTracker.LastImport(at, "Nạp lại bởi " + me.getEmail(), false, null, e.getMessage()));
+            tracker.record(new ContentStatusTracker.LastImport(at, "Nạp lại bởi " + me.getEmail(), bySa, false, null, e.getMessage()));
             auditInTx(me, AuditService.RELOAD_CONTENT, null, "Lỗi: " + e.getMessage());
             throw ApiException.badRequest("Nạp nội dung thất bại: " + e.getMessage());
         }
-        return contentStatus();
+        return contentStatus(actorId);
     }
 
     /** Ghi nhật ký ngoài giao dịch nạp nội dung (repository tự mở giao dịch riêng). */
@@ -267,17 +287,21 @@ public class AdminService {
     // ---------------- Báo cáo câu hỏi AI sai ----------------
 
     @Transactional(readOnly = true)
-    public PageResponse<ReportRow> reports(String status, int page, int size) {
+    public PageResponse<ReportRow> reports(UUID actorId, String status, int page, int size) {
+        AppUser me = actor(actorId);
         PageRequest pr = PageRequest.of(Math.max(page, 0), Math.min(Math.max(size, 1), 50));
         Page<TutorReport> p = status == null || status.isBlank() || "ALL".equalsIgnoreCase(status)
             ? reports.findAllByOrderByCreatedAtDesc(pr) : reports.findByStatusOrderByCreatedAtDesc(status.toUpperCase(Locale.ROOT), pr);
         Map<UUID, TutorQuestion> qs = tutorQuestions.findAllById(p.getContent().stream().map(TutorReport::getQuestionId).toList())
             .stream().collect(Collectors.toMap(TutorQuestion::getId, Function.identity()));
-        Map<UUID, String> emails = users.findAllById(p.getContent().stream().map(TutorReport::getUserId).distinct().toList())
-            .stream().collect(Collectors.toMap(AppUser::getId, AppUser::getEmail));
+        Map<UUID, AppUser> reporters = users.findAllById(p.getContent().stream().map(TutorReport::getUserId).distinct().toList())
+            .stream().collect(Collectors.toMap(AppUser::getId, Function.identity()));
         List<ReportRow> rows = p.getContent().stream().map(r -> {
             TutorQuestion q = qs.get(r.getQuestionId());
-            return new ReportRow(r.getId(), r.getStatus(), r.getReason(), r.getCreatedAt(), emails.get(r.getUserId()),
+            AppUser reporter = reporters.get(r.getUserId());
+            String reporterEmail = reporter != null && AdminPolicy.canSeeRole(me.getRole(), reporter.getRole())
+                ? reporter.getEmail() : null;
+            return new ReportRow(r.getId(), r.getStatus(), r.getReason(), r.getCreatedAt(), reporterEmail,
                 r.getQuestionId(), q == null ? null : q.getTopic(), q == null ? null : q.getLevel(),
                 q == null ? null : q.getQuestionMd(), q == null ? List.of() : q.getReference().keyPoints(),
                 q == null ? null : q.getReference().modelAnswer(), r.getResolutionNote(), r.getResolvedAt());
@@ -322,8 +346,14 @@ public class AdminService {
     public PageResponse<AuditRow> audit(UUID actorId, int page, int size) {
         AppUser me = actor(actorId);
         PageRequest pr = PageRequest.of(Math.max(page, 0), Math.min(Math.max(size, 1), 100));
-        Page<AuditLog> p = rolePerms.has(me.getRole(), Permission.ADMIN_AUDIT_ALL)
-            ? auditRepo.findAllByOrderByCreatedAtDesc(pr) : auditRepo.findByActorIdOrderByCreatedAtDesc(me.getId(), pr);
+        Page<AuditLog> p;
+        if (rolePerms.has(me.getRole(), Permission.ADMIN_AUDIT_ALL)) {
+            p = AdminPolicy.canViewAuditOf(me.getRole(), RolePermissions.SUPER_ADMIN)
+                ? auditRepo.findAllByOrderByCreatedAtDesc(pr)
+                : auditRepo.findExcludingRole(RolePermissions.SUPER_ADMIN, pr);
+        } else {
+            p = auditRepo.findByActorIdOrderByCreatedAtDesc(me.getId(), pr);
+        }
         List<AuditRow> rows = p.getContent().stream().map(a -> new AuditRow(a.getId(), a.getActorEmail(), a.getActorRole(),
             a.getAction(), a.getTargetEmail(), a.getDetail(), a.getCreatedAt())).toList();
         return new PageResponse<>(rows, p.getNumber(), p.getSize(), p.getTotalElements(), p.getTotalPages());
@@ -336,8 +366,12 @@ public class AdminService {
         return users.findById(id).orElseThrow(() -> ApiException.unauthorized("Tài khoản không tồn tại"));
     }
 
-    private AppUser target(UUID id) {
-        return users.findById(id).orElseThrow(() -> ApiException.notFound("Không tìm thấy người dùng"));
+    private AppUser visibleTarget(AppUser me, UUID id) {
+        AppUser target = users.findById(id).orElseThrow(() -> ApiException.notFound("Không tìm thấy người dùng"));
+        if (!AdminPolicy.canSeeRole(me.getRole(), target.getRole())) {
+            throw ApiException.notFound("Không tìm thấy người dùng");
+        }
+        return target;
     }
 
     private boolean canManage(AppUser me, AppUser target) {
@@ -355,9 +389,11 @@ public class AdminService {
 
     private UserRow toRow(AppUser me, AppUser u, int aiUsed) {
         boolean manage = canManage(me, u);
+        boolean showActivity = AdminPolicy.canViewActivitySummary(me.getRole(), u.getRole());
         return new UserRow(u.getId(), u.getEmail(), u.getDisplayName(), u.getRole(),
             roles.name(u.getRole()).orElse(u.getRole()), u.isLocked(), u.getLockedReason(),
-            u.getLockedAt(), u.getCreatedAt(), u.getLastLoginAt(), aiUsed, manage,
+            u.getLockedAt(), u.getCreatedAt(), showActivity ? u.getLastLoginAt() : null,
+            showActivity ? aiUsed : null, manage,
             manage && rolePerms.has(me.getRole(), Permission.ADMIN_USERS_ROLE) && AdminPolicy.canChangeRoleOf(u.getRole()));
     }
 

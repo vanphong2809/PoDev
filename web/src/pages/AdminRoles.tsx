@@ -208,7 +208,7 @@ function MatrixEditor({ m }: { m: PermissionMatrix }) {
         </div>
       </div>
 
-      <Legend readOnly={!canManage} />
+      <Legend readOnly={!canManage} showLocked={actorIsSa} />
 
       {dialog === 'review' && <ReviewDialog m={m} changes={changes} original={original} edited={permsOf} onClose={() => setDialog(null)} onSaved={onSaved} />}
       {dialog === 'create' && <CreateRoleDialog roles={m.roles} onClose={() => setDialog(null)} onCreated={onSaved} />}
@@ -217,13 +217,13 @@ function MatrixEditor({ m }: { m: PermissionMatrix }) {
   );
 }
 
-function Legend({ readOnly }: { readOnly: boolean }) {
+function Legend({ readOnly, showLocked }: { readOnly: boolean; showLocked: boolean }) {
   const item = (box: ReactNode, text: string) => <span className="flex items-center gap-2">{box}<span className="text-caption text-subtext-color">{text}</span></span>;
   return (
     <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
       {item(<span className="flex h-4 w-4 items-center justify-center rounded-sm bg-brand-600"><svg viewBox="0 0 24 24" width={12} height={12} className="text-on-brand"><path d={ON_PATH} fill="currentColor" /></svg></span>, 'Có quyền')}
       {item(<span className="flex h-4 w-4 items-center justify-center rounded-sm bg-brand-600"><span className="h-0.5 w-2 bg-on-brand" /></span>, 'Có một phần chức năng trong nhóm')}
-      {item(<span className="flex h-4 w-4 items-center justify-center rounded-sm bg-neutral-400"><svg viewBox="0 0 24 24" width={12} height={12} className="text-on-brand"><path d={ON_PATH} fill="currentColor" /></svg></span>, 'Cố định, không sửa được')}
+      {showLocked && item(<span className="flex h-4 w-4 items-center justify-center rounded-sm bg-neutral-400"><svg viewBox="0 0 24 24" width={12} height={12} className="text-on-brand"><path d={ON_PATH} fill="currentColor" /></svg></span>, 'Cố định, không sửa được')}
       {item(<span className="text-caption text-tertiary-font">—</span>, 'Khách không dùng được (cần đăng nhập)')}
       {item(<span className="h-4 w-4 rounded-sm bg-warning-100" />, 'Đã đổi, chưa lưu')}
       {readOnly && <span className="text-caption text-tertiary-font">Bạn đang xem ở chế độ chỉ đọc.</span>}

@@ -53,7 +53,7 @@ export default function UserActivityPage({ id, renderUser }: { id: string; rende
             {d.canViewActivity
               ? <><Overview id={id} /><ActivityLog id={id} /></>
               : <p className={cx(CARD, 'px-5 py-10 text-center text-body text-tertiary-font')}>
-                  Bạn không xem được hoạt động của tài khoản này (Super Admin, hoặc tài khoản có quyền nhạy cảm mà bạn không có).
+                  Bạn không xem được hoạt động của tài khoản này (tài khoản có quyền nhạy cảm mà bạn không có).
                 </p>}
           </>
         )}

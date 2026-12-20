@@ -16,7 +16,7 @@ public final class AdminDtos {
     private AdminDtos() {}
 
     public record UserRow(UUID id, String email, String displayName, String role, String roleName, boolean locked, String lockedReason,
-                          Instant lockedAt, Instant createdAt, Instant lastLoginAt, int aiUsedToday,
+                          Instant lockedAt, Instant createdAt, Instant lastLoginAt, Integer aiUsedToday,
                           boolean canManage, boolean canChangeRole) {}
 
     public record LockRequest(@NotBlank(message = "Hãy nhập lý do khoá") @Size(max = 500) String reason) {}

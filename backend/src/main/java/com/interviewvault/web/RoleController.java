@@ -52,15 +52,15 @@ public class RoleController {
 
     @PreAuthorize("@perm.has('admin.roles.view')")
     @GetMapping("/api/admin/permission-matrix")
-    public Matrix matrix() {
-        return roles.matrix();
+    public Matrix matrix(@AuthenticationPrincipal Jwt jwt) {
+        return roles.matrix(CurrentUser.id(jwt));
     }
 
     /** Danh sách vai trò cho bộ lọc và ô chọn vai trò ở tab Người dùng. */
     @PreAuthorize("@perm.any('admin.users.view', 'admin.roles.view')")
     @GetMapping("/api/admin/roles")
-    public List<RoleInfo> list() {
-        return roles.roles();
+    public List<RoleInfo> list(@AuthenticationPrincipal Jwt jwt) {
+        return roles.roles(CurrentUser.id(jwt));
     }
 
     @PreAuthorize("@perm.has('admin.roles.manage')")

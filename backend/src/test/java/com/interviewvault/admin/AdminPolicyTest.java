@@ -83,6 +83,28 @@ class AdminPolicyTest {
     }
 
     @Test
+    void superAdminIsCompletelyHiddenFromNonSuperAdmin() {
+        // Chỉ Super Admin mới thấy vai trò, nhật ký quản trị và tóm tắt hoạt động của Super Admin
+        assertThat(AdminPolicy.canSeeRole(SA, SA)).isTrue();
+        assertThat(AdminPolicy.canSeeRole(SA, ADMIN)).isTrue();
+        assertThat(AdminPolicy.canSeeRole(ADMIN, SA)).isFalse();
+        assertThat(AdminPolicy.canSeeRole(DEV, SA)).isFalse();
+        assertThat(AdminPolicy.canSeeRole(ADMIN, ADMIN)).isTrue();
+        assertThat(AdminPolicy.canSeeRole(ADMIN, DEV)).isTrue();
+
+        assertThat(AdminPolicy.canViewAuditOf(SA, SA)).isTrue();
+        assertThat(AdminPolicy.canViewAuditOf(SA, ADMIN)).isTrue();
+        assertThat(AdminPolicy.canViewAuditOf(ADMIN, SA)).isFalse();
+        assertThat(AdminPolicy.canViewAuditOf(ADMIN, ADMIN)).isTrue();
+
+        assertThat(AdminPolicy.canViewActivitySummary(SA, SA)).isTrue();
+        assertThat(AdminPolicy.canViewActivitySummary(SA, ADMIN)).isTrue();
+        assertThat(AdminPolicy.canViewActivitySummary(ADMIN, SA)).isFalse();
+        assertThat(AdminPolicy.canViewActivitySummary(ADMIN, ADMIN)).isTrue();
+        assertThat(AdminPolicy.canViewActivitySummary(ADMIN, DEV)).isTrue();
+    }
+
+    @Test
     void lastActiveSuperAdminIsProtected() {
         assertThat(AdminPolicy.removesLastSuperAdmin(SA, false, 1)).isTrue();
         assertThat(AdminPolicy.removesLastSuperAdmin(SA, false, 2)).isFalse();

@@ -9,7 +9,7 @@ import { MarkdownInline } from '../components/Markdown';
 import { Async, Button, LevelBadge, PageHeader, cx } from '../components/ui';
 import { LEVELS, topicName } from '../lib/labels';
 import { P } from '../lib/permissions';
-import { roleLabel } from '../lib/roles';
+import { isSuperAdmin, roleLabel } from '../lib/roles';
 import NotFound from './NotFound';
 import PermissionMatrixTab from './AdminRoles';
 import UserActivityPage from './AdminUserActivity';
@@ -314,8 +314,9 @@ function Users() {
           {list.data && <span className="ml-auto text-body text-subtext-color">{num(list.data.totalItems)} người dùng</span>}
         </div>
         <p className="text-caption text-tertiary-font">
-          Thao tác hiện theo quyền của vai trò bạn trong ma trận phân quyền. Không thao tác được với chính mình, với Super Admin
-          (trừ khi bạn là Super Admin) và với tài khoản có quyền nhạy cảm mà bạn không có.
+          {isSuperAdmin(user?.role)
+            ? 'Thao tác hiện theo quyền của vai trò bạn trong ma trận phân quyền. Không thao tác được với chính mình, với Super Admin (trừ khi bạn là Super Admin) và với tài khoản có quyền nhạy cảm mà bạn không có.'
+            : 'Thao tác hiện theo quyền của vai trò bạn trong ma trận phân quyền. Không thao tác được với chính mình và với tài khoản có quyền nhạy cảm mà bạn không có.'}
         </p>
       </div>
 
@@ -392,7 +393,7 @@ function UserRow({ u, self, roles, canLock, canQuota, noLink }: {
         <span className={cx(COL.login, 'text-body text-subtext-color mobile:w-auto')} title={`Đăng ký ${fmt(u.createdAt)}`}>
           <span className="hidden mobile:inline">Đăng nhập </span>{fmtShort(u.lastLoginAt)}
         </span>
-        <span className={cx(COL.ai, 'text-body text-default-font mobile:w-auto')}><span className="hidden mobile:inline">AI hôm nay: </span>{u.aiUsedToday}</span>
+        <span className={cx(COL.ai, 'text-body text-default-font mobile:w-auto')}><span className="hidden mobile:inline">AI hôm nay: </span>{u.aiUsedToday ?? '—'}</span>
         <div className={cx(COL.act, 'flex items-center justify-end gap-1 mobile:basis-full mobile:justify-start')}>
           {self ? <span className="text-caption text-tertiary-font">Không thao tác trên chính mình</span>
             : !lockable && !quota && !canRole ? <span className="text-caption text-tertiary-font">Không có quyền thao tác</span>
@@ -439,7 +440,7 @@ function UserRow({ u, self, roles, canLock, canQuota, noLink }: {
                 onClick={() => act.mutate(() => api.adminSetRole(u.id, newRole))}>Lưu vai trò</Button>
             </div>
           </div>
-          <span className="text-caption text-tertiary-font">Người này sẽ phải đăng nhập lại. Không thể hạ vai trò Super Admin cuối cùng.</span>
+          <span className="text-caption text-tertiary-font">Người này sẽ phải đăng nhập lại.</span>
         </div>
       )}
 
@@ -600,7 +601,7 @@ function AiSettings() {
               <div className="flex items-center justify-between gap-6 border-b border-neutral-border px-6 py-5 mobile:flex-col mobile:items-start mobile:px-4">
                 <div className="flex flex-col gap-0.5">
                   <label htmlFor="ai-limit" className="text-body-bold text-default-font">Hạn mức lượt AI mỗi người mỗi ngày</label>
-                  <span className="text-caption text-subtext-color">Từ 0 đến 10.000. Làm mới lúc 0 giờ. Super Admin và Admin cũng tính lượt.</span>
+                  <span className="text-caption text-subtext-color">Từ 0 đến 10.000. Làm mới lúc 0 giờ. Tài khoản quản trị cũng tính lượt.</span>
                   {!valid && <span className="text-caption text-error-800">Nhập số nguyên từ 0 đến 10.000.</span>}
                 </div>
                 <input id="ai-limit" type="number" inputMode="numeric" min={0} max={10000} value={lim} disabled={ro}

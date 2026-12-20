@@ -139,7 +139,7 @@ export interface TutorSessionSummary { id: string; status: 'ACTIVE' | 'ENDED'; s
 // ---------------- Quản trị ----------------
 export interface AdminUserRow {
   id: string; email: string; displayName: string; role: string; roleName: string; locked: boolean; lockedReason: string | null;
-  lockedAt: string | null; createdAt: string; lastLoginAt: string | null; aiUsedToday: number; canManage: boolean; canChangeRole: boolean;
+  lockedAt: string | null; createdAt: string; lastLoginAt: string | null; aiUsedToday: number | null; canManage: boolean; canChangeRole: boolean;
 }
 export interface AdminStats {
   usersByRole: Record<string, number>; lockedUsers: number; newUsers7d: number; activeToday: number; active7d: number;

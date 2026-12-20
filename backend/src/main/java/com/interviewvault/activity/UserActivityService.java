@@ -262,6 +262,9 @@ public class UserActivityService {
     private AppUser requireView(UUID actorId, UUID targetId) {
         AppUser actor = users.findById(actorId).orElseThrow(() -> ApiException.unauthorized("Tài khoản không tồn tại"));
         AppUser target = users.findById(targetId).orElseThrow(() -> ApiException.notFound("Không tìm thấy người dùng"));
+        if (!AdminPolicy.canSeeRole(actor.getRole(), target.getRole())) {
+            throw ApiException.notFound("Không tìm thấy người dùng");
+        }
         if (!canView(actor, target)) {
             throw ApiException.forbidden(RolePermissions.SUPER_ADMIN.equals(target.getRole())
                 ? "Không xem được hoạt động của Super Admin" : "Bạn không thể xem hoạt động của tài khoản có quyền cao hơn mình");

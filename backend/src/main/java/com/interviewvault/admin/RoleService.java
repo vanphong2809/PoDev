@@ -59,13 +59,20 @@ public class RoleService {
     }
 
     @Transactional(readOnly = true)
-    public Matrix matrix() {
-        return new Matrix(catalog(), roles());
+    public Matrix matrix(UUID actorId) {
+        return new Matrix(catalog(), roles(actorId));
     }
 
-    /** Thứ tự: Super Admin, Admin, vai trò tự tạo (theo ngày tạo), Developer, Khách. */
+    /** Thứ tự: Super Admin (chỉ hiện với Super Admin), Admin, vai trò tự tạo (theo ngày tạo), Developer, Khách. */
     @Transactional(readOnly = true)
-    public List<RoleInfo> roles() {
+    public List<RoleInfo> roles(UUID actorId) {
+        AppUser me = actor(actorId);
+        boolean seeSuperAdmin = AdminPolicy.canSeeRole(me.getRole(), RolePermissions.SUPER_ADMIN);
+        return roles().stream().filter(r -> seeSuperAdmin || !RolePermissions.SUPER_ADMIN.equals(r.code())).toList();
+    }
+
+    /** Danh sách đầy đủ tất cả vai trò (nội bộ). */
+    private List<RoleInfo> roles() {
         return jdbc.query("""
                 select r.code, r.name, r.description, r.is_system, r.version,
                        (select count(*) from app_user u where u.role = r.code) as users
@@ -93,6 +100,7 @@ public class RoleService {
     @Transactional
     public RoleInfo updatePermissions(UUID actorId, String code, int version, List<String> addCodes, List<String> removeCodes) {
         AppUser me = actor(actorId);
+        if (!AdminPolicy.canSeeRole(me.getRole(), code)) throw notFound();
         RoleRow role = lockRole(code);
         if (RolePermissions.SUPER_ADMIN.equals(code)) throw ApiException.badRequest("Super Admin luôn có toàn quyền, không sửa được");
         if (role.version() != version) throw ApiException.conflict("Ma trận đã được người khác thay đổi. Hãy tải lại rồi sửa tiếp.");
@@ -136,7 +144,9 @@ public class RoleService {
         String code = uniqueCode(codeFrom(trimmed));
         Set<Permission> initial = EnumSet.noneOf(Permission.class);
         if (copyFrom != null && !copyFrom.isBlank()) {
-            if (!exists(copyFrom)) throw ApiException.badRequest("Vai trò để chép quyền không tồn tại");
+            if (!AdminPolicy.canSeeRole(me.getRole(), copyFrom) || !exists(copyFrom)) {
+                throw ApiException.badRequest("Vai trò để chép quyền không tồn tại");
+            }
             // Không chép "toàn quyền" của Super Admin sang vai trò khác: hệ thống chỉ có một Super Admin.
             if (RolePermissions.SUPER_ADMIN.equals(copyFrom)) throw ApiException.badRequest("Không chép được quyền của Super Admin");
             initial = rolePerms.of(copyFrom);
@@ -154,6 +164,7 @@ public class RoleService {
     @Transactional
     public RoleInfo update(UUID actorId, String code, int version, String name, String description) {
         AppUser me = actor(actorId);
+        if (!AdminPolicy.canSeeRole(me.getRole(), code)) throw notFound();
         RoleRow role = lockRole(code);
         if (role.system()) throw ApiException.badRequest("Không đổi tên vai trò có sẵn của hệ thống");
         if (role.version() != version) throw ApiException.conflict("Vai trò đã được người khác thay đổi. Hãy tải lại.");
@@ -168,6 +179,7 @@ public class RoleService {
     @Transactional
     public void delete(UUID actorId, String code) {
         AppUser me = actor(actorId);
+        if (!AdminPolicy.canSeeRole(me.getRole(), code)) throw notFound();
         RoleRow role = lockRole(code);
         if (role.system()) throw ApiException.badRequest("Không xoá được vai trò có sẵn của hệ thống");
         long holders = users.countByRole(code);
