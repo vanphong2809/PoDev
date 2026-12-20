@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import type { LevelSlug, QuizQuestion, QuizType } from '../api/types';
 import { useQuizzes, useTopicOptions, useTopics } from '../lib/hooks';
 import { LEVELS, levelName } from '../lib/labels';
@@ -248,14 +249,17 @@ function Runner({ items, onFinish, onQuit }: { items: QuizQuestion[]; onFinish: 
  */
 function useSaveAttempt(topic: string, items: QuizQuestion[], correct: number, seconds: number) {
   const { user, can } = useAuth();
+  const qc = useQueryClient();
   const sent = useRef(false);
   useEffect(() => {
     if (sent.current || !user || !can(P.QUIZ_TAKE) || items.length === 0) return;
     sent.current = true;
     const levels = new Set(items.map((q) => q.level));
     const level = levels.size === 1 ? items[0].level : null;
-    api.saveQuizAttempt({ topic, level, total: items.length, correct, durationSeconds: Math.min(seconds, 86_400) }).catch(() => { /* không chặn người học */ });
-  }, [user, can, topic, items, correct, seconds]);
+    api.saveQuizAttempt({ topic, level, total: items.length, correct, durationSeconds: Math.min(seconds, 86_400) })
+      .then(() => { qc.invalidateQueries({ queryKey: ['dashboard'] }); qc.invalidateQueries({ queryKey: ['progress'] }); })
+      .catch(() => { /* không chặn người học */ });
+  }, [user, can, qc, topic, items, correct, seconds]);
 }
 
 const firstLine = (md: string) => plainText(md.split('\n').find((l) => l.trim() && !l.startsWith('```')) ?? md).trim();

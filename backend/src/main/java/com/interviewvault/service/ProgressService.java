@@ -8,6 +8,7 @@ import com.interviewvault.repo.ArticleReadRepository;
 import com.interviewvault.repo.ArticleRepository;
 import com.interviewvault.repo.QuestionRepository;
 import com.interviewvault.repo.ReviewLogRepository;
+import com.interviewvault.repo.StudyTimeRepository;
 import com.interviewvault.repo.TopicLevelCount;
 import com.interviewvault.repo.UserQuestionProgressRepository;
 import com.interviewvault.repo.UserQuestionProgressRepository.TopicProgressRow;
@@ -44,16 +45,18 @@ public class ProgressService {
     private final ReviewLogRepository logs;
     private final ArticleRepository articles;
     private final ArticleReadRepository reads;
+    private final StudyTimeRepository studyTime;
     private final Clock clock;
 
     public ProgressService(UserQuestionProgressRepository progress, QuestionRepository questions,
                            ReviewLogRepository logs, ArticleRepository articles,
-                           ArticleReadRepository reads, Clock clock) {
+                           ArticleReadRepository reads, StudyTimeRepository studyTime, Clock clock) {
         this.progress = progress;
         this.questions = questions;
         this.logs = logs;
         this.articles = articles;
         this.reads = reads;
+        this.studyTime = studyTime;
         this.clock = clock;
     }
 
@@ -90,8 +93,13 @@ public class ProgressService {
         }
         long newCount = Math.max(0, total - learning - mastered);
 
-        Map<LocalDate, Long> perDay = countPerDay(logs.reviewTimes(userId, now.minus(HISTORY_DAYS, ChronoUnit.DAYS)), zone);
-        Set<LocalDate> activeDays = new HashSet<>(perDay.keySet());
+        Instant since = now.minus(HISTORY_DAYS, ChronoUnit.DAYS);
+        Map<LocalDate, Long> perDay = countPerDay(logs.reviewTimes(userId, since), zone);
+        Set<LocalDate> activeDays = collectActiveDays(
+            perDay.keySet(),
+            studyTime.activeStudyDates(userId, today.minusDays(HISTORY_DAYS)),
+            studyTime.otherActivityTimes(userId, since),
+            zone);
 
         List<DayActivity> last14 = new ArrayList<>();
         for (int i = 13; i >= 0; i--) {
@@ -113,6 +121,19 @@ public class ProgressService {
             .orElseGet(() -> new ArticleRead(userId, article.getId(), now));
         read.touch(now);
         reads.save(read);
+    }
+
+    /** Hợp nhất tất cả các ngày có hoạt động học (ôn thẻ, thời gian học, đọc bài, trắc nghiệm, đề thi, luyện AI). */
+    static Set<LocalDate> collectActiveDays(Set<LocalDate> reviewDays, List<LocalDate> studyDays,
+                                            List<Instant> activityTimes, ZoneId zone) {
+        Set<LocalDate> activeDays = new HashSet<>(reviewDays);
+        activeDays.addAll(studyDays);
+        for (Instant at : activityTimes) {
+            if (at != null) {
+                activeDays.add(LocalDate.ofInstant(at, zone));
+            }
+        }
+        return activeDays;
     }
 
     /** Đếm lượt ôn theo ngày lịch của múi giờ người dùng. */

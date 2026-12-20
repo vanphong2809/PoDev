@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError, api } from '../api/client';
 import type { ArticleChatModel } from '../api/types';
 import {
@@ -24,6 +24,7 @@ export function ArticleChat({ slug, title }: { slug: string; title: string }) {
   const abort = useRef<AbortController | null>(null);
   const bottom = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
+  const qc = useQueryClient();
 
   const opts = useQuery({ queryKey: ['article-chat-options'], queryFn: api.articleChatOptions, enabled: open, staleTime: 60_000 });
   const models: ArticleChatModel[] = opts.data?.models ?? [];
@@ -54,6 +55,8 @@ export function ArticleChat({ slug, title }: { slug: string; title: string }) {
         webSearch: r.webSearch, sources: r.sources,
       }]);
       setQuota(r.quota.remaining);
+      qc.invalidateQueries({ queryKey: ['dashboard'] });
+      qc.invalidateQueries({ queryKey: ['progress'] });
     } catch (e) {
       if (ctl.signal.aborted) return;
       const msg = e instanceof ApiError ? e.message : 'Không kết nối được máy chủ, vui lòng thử lại.';

@@ -235,10 +235,10 @@ function Topbar({ title, onSearch }: { title: string; onSearch: () => void }) {
       <span className="truncate text-subheader text-default-font">{title}</span>
       <div className="flex items-center gap-4">
         <button type="button" onClick={onSearch}
-          className="flex h-10 w-80 flex-none items-center gap-2 rounded-md border border-neutral-border bg-subtle-background px-3 text-left max-lg:w-56">
+          className="flex h-10 w-80 flex-none cursor-pointer items-center gap-2 rounded-md border border-neutral-border bg-subtle-background px-3 text-left transition-colors hover:border-neutral-300 hover:bg-neutral-100 max-lg:w-56">
           <Svg d={PATH.search} className="text-subtext-color" />
-          <span className="grow shrink-0 basis-0 text-body text-tertiary-font">Tìm bài viết, câu hỏi…</span>
-          <kbd className="flex h-6 items-center rounded-sm border border-neutral-border bg-default-background px-1.5 text-caption text-subtext-color">⌘K</kbd>
+          <span className="min-w-0 flex-1 truncate text-body text-tertiary-font">Tìm bài viết, câu hỏi…</span>
+          <kbd className="flex h-6 shrink-0 items-center rounded-sm border border-neutral-border bg-default-background px-1.5 text-caption text-subtext-color">⌘K</kbd>
         </button>
         {user && daysLeft !== null && daysLeft !== undefined && (
           <span className="hidden h-8 items-center whitespace-nowrap rounded-full bg-warning-100 px-3 text-caption-bold text-warning-800 lg:flex">

@@ -5,8 +5,8 @@ import { api } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { P } from '../lib/permissions';
 
-/** Trang tính là "đang học": đọc bài, câu hỏi, ôn tập, phỏng vấn thử, trắc nghiệm, ôn tập với AI. */
-const LEARNING = [/^\/articles\/[^/]+$/, /^\/questions\/[^/]+$/, /^\/review$/, /^\/mock\/[^/]+$/, /^\/topics\/[^/]+\/quiz$/, /^\/tutor\/[^/]+$/];
+/** Trang tính là "đang học": đọc bài, câu hỏi, ôn tập, phỏng vấn thử, trắc nghiệm, đề thi, ôn tập với AI. */
+const LEARNING = [/^\/articles\/[^/]+$/, /^\/questions\/[^/]+$/, /^\/review$/, /^\/mock\/[^/]+$/, /^\/topics\/[^/]+\/quiz$/, /^\/exams\/attempts\/[^/]+$/, /^\/tutor\/[^/]+$/];
 const IDLE_MS = 60_000; // không thao tác quá 60 giây thì ngừng tính
 const FLUSH_SECONDS = 30; // gửi lên máy chủ mỗi 30 giây học thực tế
 
@@ -38,7 +38,10 @@ export function StudyTimeTracker() {
       const s = Math.min(120, Math.floor(pending.current));
       if (s < 1) return;
       pending.current -= s;
-      api.studyTime(s).then(() => qc.invalidateQueries({ queryKey: ['dashboard'] })).catch(() => { pending.current += s; });
+      api.studyTime(s).then(() => {
+        qc.invalidateQueries({ queryKey: ['dashboard'] });
+        qc.invalidateQueries({ queryKey: ['progress'] });
+      }).catch(() => { pending.current += s; });
     };
     const tick = setInterval(() => {
       if (learning && document.visibilityState === 'visible' && Date.now() - lastActive.current < IDLE_MS) {

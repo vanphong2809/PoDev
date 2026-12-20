@@ -39,8 +39,7 @@ export default function TutorChat() {
     onMutate: () => setErr(null),
     onSuccess: (data) => {
       qc.setQueryData(key, data);
-      qc.invalidateQueries({ queryKey: ['tutor-quota'] });
-      qc.invalidateQueries({ queryKey: ['tutor-sessions'] });
+      for (const k of ['tutor-quota', 'tutor-sessions', 'dashboard', 'progress']) qc.invalidateQueries({ queryKey: [k] });
     },
     onError: (e) => setErr(e instanceof ApiError ? e.message : 'Có lỗi xảy ra, vui lòng thử lại.'),
   });

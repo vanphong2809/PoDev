@@ -54,7 +54,7 @@ function Run({ d }: { d: ExamAttemptView }) {
     setBusy(true); setErr(null);
     try {
       const r = await api.submitExam(d.attemptId, answers);
-      qc.invalidateQueries({ queryKey: ['exams'] }); qc.invalidateQueries({ queryKey: ['exam-history'] });
+      for (const k of ['exams', 'exam-history', 'dashboard', 'progress']) qc.invalidateQueries({ queryKey: [k] });
       qc.setQueryData(['exam-result', d.attemptId], r);
       nav(`/exams/attempts/${d.attemptId}/result`, { replace: true });
     } catch (e) { setErr(e instanceof ApiError ? e.message : 'Không nộp được bài, thử lại.'); setBusy(false); }

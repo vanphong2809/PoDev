@@ -106,7 +106,7 @@ export function MockRun() {
     mutationFn: () => api.finishMock(id),
     onSuccess: (r) => {
       qc.setQueryData(['mock-result', id, user?.id], r);
-      for (const k of ['mock-history', 'progress', 'questions', 'question']) qc.invalidateQueries({ queryKey: [k] });
+      for (const k of ['mock-history', 'progress', 'dashboard', 'questions', 'question']) qc.invalidateQueries({ queryKey: [k] });
       nav(`/mock/${id}/result`, { replace: true });
     },
   });

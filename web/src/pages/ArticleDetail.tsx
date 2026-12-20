@@ -45,7 +45,7 @@ export default function ArticleDetail() {
 
   const markRead = useMutation({
     mutationFn: () => api.markRead(slug),
-    onSuccess: () => { for (const k of ['article', 'articles', 'progress']) qc.invalidateQueries({ queryKey: [k] }); },
+    onSuccess: () => { for (const k of ['article', 'articles', 'progress', 'dashboard']) qc.invalidateQueries({ queryKey: [k] }); },
   });
 
   const a = q.data;
@@ -83,7 +83,13 @@ export default function ArticleDetail() {
     sentPct.current = 0;
     const send = () => {
       const pct = latestPct.current;
-      if (pct > sentPct.current && pct >= 1) { sentPct.current = pct; api.saveArticleProgress(a.slug, pct).catch(() => { sentPct.current = 0; }); }
+      if (pct > sentPct.current && pct >= 1) {
+        const first = sentPct.current === 0;
+        sentPct.current = pct;
+        api.saveArticleProgress(a.slug, pct)
+          .then(() => { if (first) { qc.invalidateQueries({ queryKey: ['dashboard'] }); qc.invalidateQueries({ queryKey: ['progress'] }); } })
+          .catch(() => { sentPct.current = 0; });
+      }
     };
     const t = setInterval(send, 5000);
     return () => { clearInterval(t); send(); };

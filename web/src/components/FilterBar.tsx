@@ -30,7 +30,7 @@ export function FilterBar({ value, onChange, sorts, showFrequent }: {
           <span className="sr-only">Tìm kiếm</span>
           <IconSearch size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-tertiary-font" />
           <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Tìm theo tiêu đề…"
-            className="h-10 w-full rounded-md border border-neutral-border bg-surface-card pl-9 pr-3 text-body text-default-font placeholder:text-tertiary-font" />
+            className="h-10 w-full rounded-md border border-neutral-border bg-surface-card pl-9 pr-3 text-body text-default-font outline-none placeholder:text-tertiary-font focus:border-brand-600 focus:ring-2 focus:ring-brand-500/20" />
         </label>
         <select aria-label="Chủ đề" className={selectCls} value={value.topic ?? ''} onChange={(e) => onChange({ topic: e.target.value || undefined })}>
           <option value="">Tất cả chủ đề</option>

@@ -65,6 +65,28 @@ class ServiceLogicTest {
     }
 
     @Test
+    void activeDaysCombineReviewsStudyTimeAndOtherLearningActivities() {
+        java.time.ZoneId vn = ProgressService.parseZone("Asia/Ho_Chi_Minh");
+        LocalDate day1 = LocalDate.of(2026, 11, 21);
+        LocalDate day2 = LocalDate.of(2026, 11, 22);
+        LocalDate day3 = LocalDate.of(2026, 11, 23);
+
+        // Không có lượt review_log nào nhưng vẫn học qua đọc bài / study_time / trắc nghiệm
+        Set<LocalDate> active = ProgressService.collectActiveDays(
+            Set.of(),
+            List.of(day1),
+            List.of(
+                java.time.Instant.parse("2026-11-22T15:00:00Z"), // 22:00 ngày 22/11 giờ VN
+                java.time.Instant.parse("2026-11-22T17:30:00Z")  // 00:30 ngày 23/11 giờ VN
+            ),
+            vn);
+
+        assertThat(active).containsExactlyInAnyOrder(day1, day2, day3);
+        assertThat(StreakCalculator.currentStreak(active, day3)).isEqualTo(3);
+        assertThat(StreakCalculator.longestStreak(active)).isEqualTo(3);
+    }
+
+    @Test
     void likePatternEscapesWildcards() {
         assertThat(ContentQueryService.likePattern("  100%_Java\\ ")).isEqualTo("%100\\%\\_java\\\\%");
     }
